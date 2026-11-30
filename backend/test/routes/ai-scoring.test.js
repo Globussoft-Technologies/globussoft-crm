@@ -204,6 +204,40 @@ describe('GET /score/:dealId — deal-based scoring', () => {
     expect(res.body.confidence).toBe('Low');
   });
 
+  test('normalizes lost stage casing and whitespace before applying the terminal cap', async () => {
+    prisma.deal.findFirst.mockResolvedValue({
+      id: 10,
+      title: 'Normalized lost deal',
+      stage: '  LOST  ',
+      amount: 10_000_000,
+      contact: { activities: new Array(100).fill({}) },
+      expectedClose: new Date(Date.now() + 1 * 24 * 60 * 60 * 1000),
+    });
+    const app = makeApp();
+    const res = await request(app).get('/api/ai-scoring/score/10');
+    expect(res.status).toBe(200);
+    expect(res.body.probability).toBe(1);
+    expect(res.body.predictiveVariables.stageWeight).toBe(0);
+    expect(res.body.predictiveVariables.budgetBonus).toBe(0);
+  });
+
+  test('treats the canonical closed-lost stage as terminal', async () => {
+    prisma.deal.findFirst.mockResolvedValue({
+      id: 11,
+      title: 'Closed lost deal',
+      stage: 'closed-lost',
+      amount: 10_000_000,
+      contact: { activities: new Array(100).fill({}) },
+      expectedClose: new Date(Date.now() + 1 * 24 * 60 * 60 * 1000),
+    });
+    const app = makeApp();
+    const res = await request(app).get('/api/ai-scoring/score/11');
+    expect(res.status).toBe(200);
+    expect(res.body.probability).toBe(1);
+    expect(res.body.predictiveVariables.stageWeight).toBe(0);
+    expect(res.body.predictiveVariables.budgetBonus).toBe(0);
+  });
+
   test('contacted stage with mid engagement lands "Low" or "Moderate" (boundary >50)', async () => {
     // stage=contacted → 25, mid budget, 3 activities → +5.
     prisma.deal.findFirst.mockResolvedValue({

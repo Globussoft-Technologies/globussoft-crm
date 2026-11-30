@@ -767,6 +767,8 @@ const FILTERABLE_FIELDS = {
   gst: { column: "gst", kind: "text", label: "GSTIN", verticals: ["generic"] },
   billingStateCode: { column: "billingStateCode", kind: "text", label: "Billing State Code", verticals: ["generic"] },
   assignedToId: { column: "assignedToId", kind: "id", label: "Sales Owner" },
+  createdById: { column: "createdById", kind: "id", label: "Created By", verticals: ["generic"] },
+  updatedById: { column: "updatedById", kind: "id", label: "Updated By", verticals: ["generic"] },
 };
 
 // Generic web-form tracking columns are displayed by the Leads table from
@@ -2485,7 +2487,7 @@ router.get("/filter-values/:field", async (req, res) => {
       });
       return res.json({ values });
     }
-    if (req.params.field === "assignedToId") {
+    if (["assignedToId", "createdById", "updatedById"].includes(req.params.field)) {
       const users = await prisma.user.findMany({
         where: { tenantId },
         select: { id: true, name: true, email: true },

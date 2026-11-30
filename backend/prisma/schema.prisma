@@ -1429,7 +1429,7 @@ model Deal {
   subBrand        String?
   diagnosticId    Int?
   createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  updatedAt       DateTime  @default(now()) @updatedAt
   // #167: soft-delete column (see Contact).
   deletedAt       DateTime?
 

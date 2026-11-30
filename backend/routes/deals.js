@@ -676,9 +676,7 @@ async function validateDealInput(body, { tenantId, isUpdate: _isUpdate = false, 
   }
   if (body.expectedClose !== undefined && body.expectedClose !== null && body.expectedClose !== "") {
     const expectedCloseDate = String(body.expectedClose).slice(0, 10);
-    const today = new Date().toISOString().slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(expectedCloseDate)) return { status: 400, error: "Invalid expected close date", code: "INVALID_EXPECTED_CLOSE" };
-    if (expectedCloseDate < today) return { status: 400, error: "Expected close date cannot be in the past", code: "PAST_EXPECTED_CLOSE" };
   }
   if (body.amount !== undefined && body.amount !== null && body.amount !== "") {
     const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { vertical: true } });

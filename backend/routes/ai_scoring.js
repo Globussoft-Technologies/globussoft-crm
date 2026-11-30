@@ -23,15 +23,18 @@ router.get("/score/:dealId", async (req, res) => {
 
     if (!deal) return res.status(404).json({ error: "Deal not found" });
 
-    let probabilityScore = weights.stage[deal.stage.toLowerCase()] || 10;
-    const budgetBonus = Math.min(deal.amount * weights.budgetMultiplier, 20);
+    const stageKey = String(deal.stage || '').toLowerCase();
+    let probabilityScore = weights.stage[stageKey] || 10;
+    const budgetBonus = stageKey === 'lost' ? 0 : Math.min(deal.amount * weights.budgetMultiplier, 20);
     probabilityScore += budgetBonus;
 
     const engagementMetrics = deal.contact?.activities?.length || 0;
-    if (engagementMetrics > 5) probabilityScore += 15;
-    else if (engagementMetrics > 0) probabilityScore += 5;
+    if (stageKey !== 'lost') {
+      if (engagementMetrics > 5) probabilityScore += 15;
+      else if (engagementMetrics > 0) probabilityScore += 5;
+    }
 
-    if (deal.expectedClose) {
+    if (stageKey !== 'lost' && deal.expectedClose) {
       const daysUntilClose =
         (new Date(deal.expectedClose) - new Date()) / (1000 * 3600 * 24);
       if (daysUntilClose < 0) probabilityScore -= 30;
@@ -48,7 +51,7 @@ router.get("/score/:dealId", async (req, res) => {
       dealId: deal.id,
       title: deal.title,
       predictiveVariables: {
-        stageWeight: weights.stage[deal.stage.toLowerCase()] || 0,
+        stageWeight: weights.stage[stageKey] || 0,
         budgetBonus: Math.round(budgetBonus),
         engagementLevel: engagementMetrics,
       },

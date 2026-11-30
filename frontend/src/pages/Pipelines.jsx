@@ -34,7 +34,6 @@ const Pipelines = () => {
   const [loadingStages, setLoadingStages] = useState(false);
   const [editingStageId, setEditingStageId] = useState(null);
   const [originalStages, setOriginalStages] = useState([]);
-  const [showStagesModal, setShowStagesModal] = useState(false);
   const [existingStagePickerOpen, setExistingStagePickerOpen] = useState(false);
   const [existingStageSearch, setExistingStageSearch] = useState('');
   const existingStagePickerRef = useRef(null);
@@ -70,20 +69,6 @@ const Pipelines = () => {
   }, [isGeneric]);
 
   useEffect(() => { fetchPipelines(); }, [fetchPipelines]);
-
-  useEffect(() => {
-    if (!showStagesModal) return undefined;
-    const previousBodyOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') setShowStagesModal(false);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.body.style.overflow = previousBodyOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [showStagesModal]);
 
   const openCreate = () => {
     setEditing(null);
@@ -472,32 +457,6 @@ const Pipelines = () => {
       )}
 
       {!isGeneric && <PipelineStagesManager />}
-
-      {isGeneric && showStagesModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Pipeline stages"
-          onClick={() => setShowStagesModal(false)}
-          style={{ position: 'fixed', inset: 0, zIndex: 1100, padding: 'clamp(1rem, 4vw, 3rem)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-        >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            style={{ position: 'relative', width: 'min(100%, 1100px)', height: 'min(88vh, 900px)', overflow: 'hidden' }}
-          >
-            <button
-              type="button"
-              onClick={() => setShowStagesModal(false)}
-              aria-label="Close pipeline stages"
-              title="Close"
-              style={{ ...iconBtn, position: 'absolute', top: '1.25rem', right: '1.25rem', zIndex: 1 }}
-            >
-              <X size={16} />
-            </button>
-            <PipelineStagesManager embedded genericDialog protectTerminalStages />
-          </div>
-        </div>
-      )}
 
       {/* Modal */}
       {showModal && (

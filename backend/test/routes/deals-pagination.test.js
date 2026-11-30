@@ -56,6 +56,8 @@ prisma.deal.findMany = vi.fn();
 prisma.deal.count = vi.fn();
 prisma.tenant = prisma.tenant || {};
 prisma.tenant.findUnique = vi.fn();
+prisma.currency = prisma.currency || {};
+prisma.currency.findMany = vi.fn();
 
 import express from 'express';
 import request from 'supertest';
@@ -87,6 +89,7 @@ function makeApp({ tenantId = TENANT_ID, userId = USER_ID, role = 'ADMIN' } = {}
 
 beforeEach(() => {
   prisma.tenant.findUnique.mockReset().mockResolvedValue({ vertical: 'travel', defaultCurrency: 'USD' });
+  prisma.currency.findMany.mockReset().mockResolvedValue([]);
   prisma.deal.findMany.mockReset().mockResolvedValue([SAMPLE_DEAL]);
   prisma.deal.count.mockReset().mockResolvedValue(1);
 });

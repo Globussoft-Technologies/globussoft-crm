@@ -243,10 +243,10 @@ router.post("/", ...adminOnly, async (req, res) => {
     // Atomic create: default selection, pipeline row, newly-created shared
     // stages, and per-pipeline assignments either all commit or all roll back.
     const pipeline = await prisma.$transaction(async (tx) => {
-      const existingPipelines = await tx.pipeline.findMany({
+      const existingPipelines = (await tx.pipeline.findMany({
         where: { tenantId },
         select: { name: true },
-      });
+      })) || [];
       if (existingPipelines.some((existing) => String(existing.name || '').trim().toLowerCase() === name.trim().toLowerCase())) {
         throw pipelineInputError(
           "A pipeline with this name already exists. Please choose a different name.",

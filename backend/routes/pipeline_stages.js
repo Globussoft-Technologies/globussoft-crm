@@ -236,8 +236,9 @@ router.delete('/:id', async (req, res) => {
       if (!pipeline) return res.status(404).json({ error: 'Pipeline not found' });
       const existing = await prisma.pipelineStage.findFirst({ where: { id: stageId, tenantId: req.user.tenantId } });
       if (!existing) return res.status(404).json({ error: 'Pipeline stage not found' });
-      if (pipeline.isDefault && pipeline.name === 'Default Pipeline' && isProtectedDefaultStage(existing.name)) {
-        return res.status(400).json({ error: 'Default pipeline stages are required and cannot be removed', code: 'REQUIRED_PIPELINE_STAGE' });
+      if (pipeline.isDefault && isProtectedDefaultStage(existing.name)) {
+        const terminalStage = ['won', 'lost'].includes(String(existing.name || '').trim().toLowerCase());
+        return res.status(400).json({ error: terminalStage ? 'Won and Lost stages are required and cannot be removed' : 'Default pipeline stages are required and cannot be removed', code: 'REQUIRED_PIPELINE_STAGE' });
       }
       const removed = await prisma.pipelineStageAssignment.deleteMany({ where: { tenantId: req.user.tenantId, pipelineId, stageId } });
       if (removed.count === 0) return res.status(404).json({ error: 'Pipeline stage assignment not found' });

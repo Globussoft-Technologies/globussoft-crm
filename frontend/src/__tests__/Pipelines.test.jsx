@@ -185,35 +185,12 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     expect(travelCard).not.toHaveClass('generic-pipeline-card');
   });
 
-  it('opens the global Pipeline Stages manager from View all stages', async () => {
+  it('does not render a global Pipeline Stages manager in Generic CRM', async () => {
     render(<Pipelines />);
     await screen.findByText('Default Pipeline');
     expect(screen.queryByRole('heading', { name: 'Pipeline Stages' })).not.toBeInTheDocument();
-    const stagesButton = screen.getByRole('button', { name: 'View all stages' });
-    expect(stagesButton.closest('header')).not.toBeNull();
-    fireEvent.click(stagesButton);
-    const stagesDialog = await screen.findByRole('dialog', { name: 'Pipeline stages' });
-    expect(stagesDialog).toBeInTheDocument();
-    expect(stagesDialog.style.background).toBe('');
-    expect(stagesDialog.style.backdropFilter).toBe('');
-    expect(stagesDialog.querySelectorAll('.card')).toHaveLength(1);
-    const stageManager = stagesDialog.querySelector('.pipelines-stage-manager');
-    expect(stageManager).toHaveStyle({ background: 'var(--modal-bg, #fff)', opacity: '1', backdropFilter: 'none' });
-    expect(stageManager).toHaveStyle({ height: '100%', display: 'flex', overflow: 'hidden' });
-    expect(screen.getByTestId('generic-pipeline-stage-list')).toHaveStyle({ overflowY: 'auto', minHeight: '0' });
-    expect(document.body).toHaveStyle({ overflow: 'hidden' });
-    expect(screen.queryByText('All pipeline stages')).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Pipeline Stages' })).toBeInTheDocument();
-    expect(await screen.findByText('New Lead')).toBeInTheDocument();
-    const addStageForm = screen.getByRole('textbox', { name: 'New pipeline stage name' }).closest('form');
-    expect(addStageForm.compareDocumentPosition(screen.getByText('New Lead')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText('Qualified')).toBeInTheDocument();
-    expect(screen.getByText('Position 1')).toBeInTheDocument();
-    expect(screen.getByText('Position 2')).toBeInTheDocument();
-    expect(fetchApiMock.mock.calls.some(([url]) => url === '/api/pipeline_stages')).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Close pipeline stages' }));
+    expect(screen.queryByRole('button', { name: 'View all stages' })).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Pipeline stages' })).not.toBeInTheDocument();
-    expect(document.body.style.overflow).toBe('');
   });
 
   it('keeps the existing inline stage manager outside Generic CRM', async () => {
@@ -235,48 +212,6 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
       url === '/api/pipeline_stages' && opts?.method === 'POST'
     ))).toBe(true));
     expect(notifySuccess).not.toHaveBeenCalled();
-  });
-
-  it('adds a stage with the existing API contract and refreshes the stage list', async () => {
-    render(<Pipelines />);
-    await screen.findByText('Default Pipeline');
-    fireEvent.click(screen.getByRole('button', { name: 'View all stages' }));
-    await screen.findByText('New Lead');
-    fireEvent.change(screen.getByRole('textbox', { name: 'New pipeline stage name' }), { target: { value: 'Negotiation' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add Stage' }));
-
-    await waitFor(() => {
-      const post = fetchApiMock.mock.calls.find(([url, opts]) => url === '/api/pipeline_stages' && opts?.method === 'POST');
-      expect(JSON.parse(post[1].body)).toEqual({ name: 'Negotiation', color: '#3b82f6', position: 2 });
-    });
-    await waitFor(() => {
-      const gets = fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/pipeline_stages' && (!opts || !opts.method || opts.method === 'GET'));
-      expect(gets.length).toBeGreaterThanOrEqual(2);
-    });
-    expect(notifySuccess).toHaveBeenCalledWith('Stage added successfully');
-  });
-
-  it('reorders and deletes stages from the Sales Pipelines page', async () => {
-    render(<Pipelines />);
-    await screen.findByText('Default Pipeline');
-    fireEvent.click(screen.getByRole('button', { name: 'View all stages' }));
-    await screen.findByText('New Lead');
-
-    expect(screen.getByRole('button', { name: 'Move New Lead up' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Move New Lead down' }));
-    await waitFor(() => {
-      const reorder = fetchApiMock.mock.calls.find(([url, opts]) => url === '/api/pipeline_stages/reorder' && opts?.method === 'PUT');
-      expect(JSON.parse(reorder[1].body).stages).toEqual([
-        { id: 22, position: 0 },
-        { id: 21, position: 1 },
-      ]);
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Delete New Lead' }));
-    await waitFor(() => expect(confirmMock).toHaveBeenCalledWith('Delete this pipeline stage?'));
-    await waitFor(() => {
-      expect(fetchApiMock.mock.calls.some(([url, opts]) => url === '/api/pipeline_stages/21' && opts?.method === 'DELETE')).toBe(true);
-    });
   });
 
   it('default-flagged pipeline shows the "Default" badge and hides Set-Default + Delete buttons', async () => {

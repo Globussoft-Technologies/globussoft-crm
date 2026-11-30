@@ -116,6 +116,8 @@ beforeEach(() => {
           { key: "title", label: "Job Title" },
           { key: "industry", label: "Service Type" },
           { key: "source", label: "Source" },
+          { key: "createdBy", label: "Created By", webhookField: "createdBy" },
+          { key: "updatedBy", label: "Updated By", webhookField: "updatedBy" },
           { key: "utm_source", label: "UTM Source" },
           { key: "actions", label: "Actions", lockedVisible: true },
         ],
@@ -266,6 +268,8 @@ describe("<LeadFields />", () => {
     expect(screen.getByRole("button", { name: "Email" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Lead ID" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Company" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Created By" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Updated By" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Account" })).not.toBeInTheDocument();
     await user.type(screen.getByRole("searchbox", { name: "Search fields" }), "phone");
     expect(screen.getByText("Phone")).toBeInTheDocument();

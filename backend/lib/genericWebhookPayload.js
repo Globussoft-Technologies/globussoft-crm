@@ -1,4 +1,6 @@
 const prisma = require("./prisma");
+const { formatInTenantTZ } = require("./datetime");
+const { getGenericCrmTimezone } = require("./tenantSettings");
 
 const CONTACT_WEBHOOK_FIELDS = [
   "name", "email", "phone", "whatsappPhone", "company", "aiScore", "source",
@@ -53,6 +55,12 @@ async function safely(run, fallback = null) {
   try { return await run(); } catch (_error) { return fallback; }
 }
 
+function formatWebhookTimestamp(value, timezone) {
+  if (value == null) return null;
+  const formatted = formatInTenantTZ(value, timezone, "dd MMM yyyy, h:mm a");
+  return formatted === "—" ? null : formatted;
+}
+
 /**
  * Hydrate a Generic CRM contact event for a configured workflow webhook.
  *
@@ -73,13 +81,16 @@ async function hydrateGenericWebhookPayload(payload, tenantId) {
   if (tenant?.vertical !== "generic") return payload;
 
   const select = Object.fromEntries(["id", "tagsJson", ...CONTACT_WEBHOOK_FIELDS].map((field) => [field, true]));
+  select.createdBy = { select: { id: true, name: true, email: true } };
+  select.updatedBy = { select: { id: true, name: true, email: true } };
   const contact = await safely(() => prisma.contact.findFirst({
     where: { id: contactId, tenantId, deletedAt: null },
     select,
   }));
   if (!contact) return payload;
 
-  const [submission, touchpoint, definitions, values, callLogs, pickup, booking] = await Promise.all([
+  const [timezone, submission, touchpoint, definitions, values, callLogs, pickup, booking] = await Promise.all([
+    safely(() => getGenericCrmTimezone(tenantId), "Asia/Kolkata"),
     safely(() => prisma.webFormSubmission.findFirst({
       where: { contactId, tenantId, scope: "generic" },
       orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
@@ -108,10 +119,13 @@ async function hydrateGenericWebhookPayload(payload, tenantId) {
   const storedPayload = parseJson(submission?.payloadJson, {});
   const tracking = storedPayload?._meta?.tracking || {};
   const byFieldId = new Map((values || []).map((value) => [value.fieldId, value]));
-  const customFields = Object.fromEntries((definitions || []).map((definition) => [
-    definition.fieldKey,
-    customFieldValue(definition, byFieldId.get(definition.id)),
-  ]));
+  const canonicalAuditKeys = new Set(["createdby", "createdbyid", "updatedby", "updatedbyid"]);
+  const customFields = Object.fromEntries((definitions || [])
+    .filter((definition) => !canonicalAuditKeys.has(String(definition.fieldKey || "").replace(/[^a-z0-9]/gi, "").toLowerCase()))
+    .map((definition) => [
+      definition.fieldKey,
+      customFieldValue(definition, byFieldId.get(definition.id)),
+    ]));
   const names = splitName(contact.name);
   const latestScore = (callLogs || []).map((log) => qualityScore(log.notes)).find((score) => score != null) ?? null;
   const formName = submission?.webForm?.name || null;
@@ -124,6 +138,10 @@ async function hydrateGenericWebhookPayload(payload, tenantId) {
     ...Object.fromEntries(Object.entries(tracking).filter(([, value]) => value != null && value !== "")),
     ...Object.fromEntries(Object.entries(storedPayload).filter(([key, value]) => key !== "_meta" && value != null)),
     ...Object.fromEntries(CONTACT_WEBHOOK_FIELDS.map((field) => [field, contact[field]])),
+    createdAt: formatWebhookTimestamp(contact.createdAt, timezone),
+    updatedAt: formatWebhookTimestamp(contact.updatedAt, timezone),
+    createdBy: contact.createdBy?.name || contact.createdBy?.email || null,
+    updatedBy: contact.updatedBy?.name || contact.updatedBy?.email || null,
     contactId: contact.id,
     tags: parseTags(contact.tagsJson),
     ...names,
@@ -146,7 +164,7 @@ async function hydrateGenericWebhookPayload(payload, tenantId) {
     utm_id: tracking.utm_id || storedPayload.utm_id || null,
     utm_term: tracking.utm_term || touchpoint?.utmTerm || null,
     utm_content: tracking.utm_content || touchpoint?.utmContent || null,
-    submittedAt: submission?.submittedAt || touchpoint?.timestamp || null,
+    submittedAt: formatWebhookTimestamp(submission?.submittedAt || touchpoint?.timestamp, timezone),
     browser: tracking.browser || null,
     operatingSystem: tracking.operatingSystem || null,
     deviceType: tracking.deviceType || null,

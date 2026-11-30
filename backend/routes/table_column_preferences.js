@@ -93,6 +93,8 @@ const BUILTIN_COLUMNS = {
     { key: "tags", label: "Tags" },
     { key: "assignedTo", label: "Assigned To" },
     { key: "createdAt", label: "Created" },
+    { key: "createdBy", label: "Created By", webhookField: "createdBy" },
+    { key: "updatedBy", label: "Updated By", webhookField: "updatedBy" },
     { key: "campaign", label: "Callified Campaign" },
     { key: "callStatus", label: "Call Status" },
     { key: "callifiedAi", label: "Callified AI call" },
@@ -233,7 +235,10 @@ async function getAvailableColumns(tableKey, tenantId, vertical) {
     where: { tenantId },
     orderBy: [{ displayOrder: "asc" }, { id: "asc" }],
   });
-  const custom = customDefs.map((f) => ({
+  const canonicalAuditKeys = new Set(["createdby", "updatedby"]);
+  const custom = customDefs.filter((f) => !(
+    vertical === "generic" && canonicalAuditKeys.has(String(f.fieldKey || "").replace(/[^a-z0-9]/gi, "").toLowerCase())
+  )).map((f) => ({
     key: `${CUSTOM_FIELD_KEY_PREFIX}${f.fieldKey}`,
     label: f.label,
     // Workflow webhook payloads use the definition fieldKey directly.

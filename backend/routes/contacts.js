@@ -31,7 +31,12 @@ const {
 } = require("../utils/deduplication");
 const { notify } = require("../lib/notificationService");
 const { notifyAdminsOfNewLead } = require("../lib/leadNotifications");
-const { getSetting, setSetting, KEYS, getGenericCrmTimezone } = require("../lib/tenantSettings");
+const {
+  getSetting,
+  setSetting,
+  KEYS,
+  normalizeWorkspaceTimezone,
+} = require("../lib/tenantSettings");
 const { parseDateTimeLocalInTZ, formatInTenantTZ } = require('../lib/datetime');
 const {
   evaluateAutoCampaignRules,
@@ -897,6 +902,18 @@ function dayRange(value, timezone = "UTC") {
     gte: parseDateTimeLocalInTZ(`${startDay}T00:00`, timezone),
     lt: parseDateTimeLocalInTZ(`${endDay}T00:00`, timezone),
   };
+}
+
+// Contact date filters predate the Generic workspace-timezone default and
+// historically interpret date-only values as UTC unless a tenant has saved an
+// explicit timezone. Keep that compatibility contract while still honoring
+// Organization Settings when present.
+async function getContactTimestampTimezone(tenantId) {
+  const value = await getSetting(tenantId, KEYS.CALLIFIED_RETRY_TIMEZONE, {
+    coerce: String,
+    fallback: "UTC",
+  });
+  return normalizeWorkspaceTimezone(value) || "UTC";
 }
 
 // An end date is inclusive of its entire local calendar day.
@@ -1825,7 +1842,7 @@ router.get("/", async (req, res) => {
     // here means stale client cache, not attacker input.
     let timezonePromise;
     const timestampZone = () => timezonePromise ??= isGenericCrmRequest(req)
-      ? getGenericCrmTimezone(req.user.tenantId)
+      ? getContactTimestampTimezone(req.user.tenantId)
       : Promise.resolve("UTC");
     if (req.query.filters) {
       let parsed;
@@ -2109,6 +2126,10 @@ router.get("/", async (req, res) => {
         activities: true,
         tasks: true,
         assignedTo: { select: { id: true, name: true, email: true } },
+        ...(isGenericCrmRequest(req) ? {
+          createdBy: { select: { id: true, name: true, email: true } },
+          updatedBy: { select: { id: true, name: true, email: true } },
+        } : {}),
         webFormSubmissions: {
           select: { id: true, payloadJson: true, sourceUrl: true, submittedAt: true, webForm: { select: { id: true, name: true } } },
           orderBy: { submittedAt: "desc" },
@@ -2695,7 +2716,7 @@ router.get("/filter-values/:field", async (req, res) => {
     // how a human reads a date column in a table, not exact timestamps.
     if (fieldDef.kind === "date") {
       const zone = isGenericCrmRequest(req) && ["createdAt", "updatedAt"].includes(fieldDef.column)
-        ? await getGenericCrmTimezone(tenantId)
+        ? await getContactTimestampTimezone(tenantId)
         : "UTC";
       const days = [
         ...new Set(
@@ -3087,6 +3108,12 @@ router.post("/", requireContactOrLeadWrite, async (req, res) => {
     );
     // PRD Gap §1.1e — strip walletBalance from writes (read-only computed surface).
     req.body = stripWalletBalanceWrite(req.body);
+    // Creator/updater are server-owned audit fields. Never accept actor ids or
+    // nested relation shapes from a form, import client, or forged request.
+    delete req.body.createdBy;
+    delete req.body.createdById;
+    delete req.body.updatedBy;
+    delete req.body.updatedById;
     // Generic-vertical-only Lead custom fields (Settings > Lead Fields) —
     // customFields is NOT a real Contact column, so it must never reach
     // prisma.contact.create's spread below. Captured here, written to
@@ -3191,6 +3218,10 @@ router.post("/", requireContactOrLeadWrite, async (req, res) => {
       (skipInitialAssignee && normalised.status === "Lead");
     if (normalised.assignedToId == null && !shouldSkipInitialAssignee) {
       normalised.assignedToId = req.user.userId;
+    }
+    if (isGenericCrmRequest(req)) {
+      normalised.createdById = req.user.userId;
+      normalised.updatedById = req.user.userId;
     }
 
     // Auto-assign new Leads to a matching Callified campaign based on the
@@ -3460,7 +3491,10 @@ router.put(
     if (assignableIds.length > 0) {
       await prisma.contact.updateMany({
         where: { id: { in: assignableIds }, tenantId: req.user.tenantId },
-        data: { assignedToId: nextAssignedToId },
+        data: {
+          assignedToId: nextAssignedToId,
+          ...((req.user?.vertical || "generic") === "generic" ? { updatedById: req.user.userId } : {}),
+        },
       });
     }
 
@@ -3956,6 +3990,10 @@ const updateContactById = async (req, res) => {
     );
     // PRD Gap §1.1e — strip walletBalance from writes (read-only computed surface).
     req.body = stripWalletBalanceWrite(req.body);
+    delete req.body.createdBy;
+    delete req.body.createdById;
+    delete req.body.updatedBy;
+    delete req.body.updatedById;
     // Generic-vertical-only Lead custom fields — see the POST handler above
     // for why this must be stripped before the Prisma spread.
     const customFields = req.body.customFields;
@@ -4010,6 +4048,7 @@ const updateContactById = async (req, res) => {
       where: { id: req.user.tenantId },
       select: { vertical: true },
     });
+    if (tenant?.vertical === "generic") updateData.updatedById = req.user.userId;
     let lifecycleStagesConfig = null;
     if (Object.prototype.hasOwnProperty.call(updateData, "lifecycleStageKey")) {
       if (tenant?.vertical === "wellness") {
@@ -4592,7 +4631,10 @@ router.put("/:id/assign", requireContactOrLeadUpdate, async (req, res) => {
     }
     const contact = await prisma.contact.update({
       where: { id: existing.id },
-      data: { assignedToId: nextAssignedToId },
+      data: {
+        assignedToId: nextAssignedToId,
+        ...((req.user?.vertical || "generic") === "generic" ? { updatedById: req.user.userId } : {}),
+      },
       include: {
         assignedTo: { select: { id: true, name: true, email: true } },
       },

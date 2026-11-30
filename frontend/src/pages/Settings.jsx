@@ -730,7 +730,7 @@ export default function Settings() {
         body: JSON.stringify({
           name: tenant.name,
           ownerEmail: tenant.ownerEmail,
-          ...(isGenericVertical ? { timezone: tenant.timezone || "UTC" } : {}),
+          ...(isGenericVertical ? { timezone: tenant.timezone || "Asia/Kolkata" } : {}),
         }),
       });
       // Shared date formatters read the cached tenant during render.
@@ -1239,8 +1239,8 @@ export default function Settings() {
                 </div>
                 {isGenericVertical && <div style={{ minWidth: 0 }}>
                   <label htmlFor="workspace-timezone" style={{ display: "block", marginBottom: "0.4rem", fontSize: "0.875rem", color: "var(--text-secondary)" }}>Workspace timezone</label>
-                  <select id="workspace-timezone" className="input-field" value={tenant.timezone || "UTC"} onChange={(event) => setTenantState({ ...tenant, timezone: event.target.value })}>
-                    {[...new Set([...WORKSPACE_TIMEZONES, tenant.timezone || "UTC"])].map((zone) => (
+                  <select id="workspace-timezone" className="input-field" value={tenant.timezone || "Asia/Kolkata"} onChange={(event) => setTenantState({ ...tenant, timezone: event.target.value })}>
+                    {[...new Set([...WORKSPACE_TIMEZONES, tenant.timezone || "Asia/Kolkata"])].map((zone) => (
                       <option key={zone} value={zone}>{zone === "Asia/Kolkata" ? "India (IST)" : zone}</option>
                     ))}
                   </select>

@@ -712,6 +712,8 @@ model User {
   notifications      Notification[]
   auditLogs          AuditLog[]
   assignedContacts   Contact[]           @relation("AssignedContacts")
+  createdContacts    Contact[]           @relation("CreatedContacts")
+  updatedContacts    Contact[]           @relation("UpdatedContacts")
   activities         Activity[]
   callLogs           CallLog[]
   emailMessages      EmailMessage[]
@@ -1072,6 +1074,13 @@ model Contact {
   assignedToId Int?
   assignedTo   User? @relation("AssignedContacts", fields: [assignedToId], references: [id], onDelete: SetNull)
 
+  // Generic CRM audit ownership. These stay nullable so automated intake and
+  // the wellness/travel verticals keep their existing behaviour.
+  createdById Int?
+  createdBy   User? @relation("CreatedContacts", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById Int?
+  updatedBy   User? @relation("UpdatedContacts", fields: [updatedById], references: [id], onDelete: SetNull)
+
   activities                Activity[]
   deals                     Deal[]
   emails                    EmailMessage[]
@@ -1132,6 +1141,8 @@ model Contact {
   /// confirmation before creating a second lead.
   @@index([tenantId, email])
   @@index([tenantId, status])
+  @@index([tenantId, createdById])
+  @@index([tenantId, updatedById])
   @@index([tenantId, createdAt])
   @@index([tenantId, assignedToId])
   @@index([tenantId, deletedAt])

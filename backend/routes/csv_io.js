@@ -460,6 +460,8 @@ function normalizeLifecycleValue(value) {
 function normalizeGenericImportTarget(target) {
   const normalized = normalizeLifecycleValue(target);
   if (normalized === "description") return "note";
+  if (normalized === "createdby" || normalized === "createdbyid") return "createdById";
+  if (normalized === "updatedby" || normalized === "updatedbyid") return "updatedById";
   if (normalized === "lifecyclestage" || normalized === "lifecyclestagekey") {
     return "lifecycleStageKey";
   }
@@ -519,6 +521,7 @@ const GENERIC_IMPORT_NATIVE_FIELDS = new Set([
 const GENERIC_IMPORT_STORED_TARGETS = new Set([
   "name", "firstName", "lastName", "email", "phone", "company", "title",
   "status", "source", "lifecycleStageKey", "assignedTo", "assignedToId", "tags",
+  "createdBy", "createdById", "updatedBy", "updatedById",
   ...GENERIC_IMPORT_NATIVE_FIELDS,
 ]);
 const IMPORT_FIELD_TYPES = new Set(["text", "textarea", "number", "dropdown", "radio", "date", "url", "checkbox", "multiselect"]);
@@ -627,6 +630,20 @@ function buildGenericNativeImportData(row) {
     if (recentNote) data.note = sanitizeCellForExport(recentNote);
   }
   return data;
+}
+
+async function resolveImportedAuditUserId(value, tenantId) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  const numericId = /^\d+$/.test(raw) ? Number(raw) : null;
+  const user = await prisma.user.findFirst({
+    where: {
+      tenantId,
+      ...(numericId ? { id: numericId } : { OR: [{ email: raw }, { name: raw }] }),
+    },
+    select: { id: true },
+  });
+  return user?.id || null;
 }
 
 async function resolveImportedAssigneeId(rawValue, tenantId) {
@@ -1007,6 +1024,27 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
             }
             nativeImportData.assignedToId = assignedToId;
           }
+          const auditMappings = [
+            { target: "createdById", aliases: ["createdById", "createdBy"], label: "created by" },
+            { target: "updatedById", aliases: ["updatedById", "updatedBy"], label: "updated by" },
+          ];
+          for (const auditMapping of auditMappings) {
+            const raw = getSpreadsheetValue(mappedRow, auditMapping.aliases);
+            if (!String(raw ?? "").trim()) continue;
+            const userId = await resolveImportedAuditUserId(raw, req.user.tenantId);
+            if (!userId) {
+              recordImportError(
+                auditMapping.target,
+                `${auditMapping.label} user not found: ${String(raw).trim()}`,
+                raw,
+              );
+              continue;
+            }
+            nativeImportData[auditMapping.target] = userId;
+          }
+          if (errors.at(-1)?.rowNumber === rowNumber) continue;
+          nativeImportData.createdById ||= req.user.userId;
+          nativeImportData.updatedById ||= req.user.userId;
         }
         Object.assign(createData, nativeImportData);
         // When the source only provides the original creation date, a newly
@@ -1019,7 +1057,8 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
           // assignedTo/assignedToId are native Contact ownership fields. A
           // legacy custom field with the same key must not capture an import
           // that is now correctly mapped to the real owner relation.
-          if (definition.fieldKey === "assignedTo" || definition.fieldKey === "assignedToId") continue;
+          const normalizedDefinitionKey = String(definition.fieldKey || "").replace(/[^a-z0-9]/gi, "").toLowerCase();
+          if (["assignedto", "assignedtoid", "createdby", "createdbyid", "updatedby", "updatedbyid"].includes(normalizedDefinitionKey)) continue;
           const mappedKey = `cf_${definition.fieldKey}`;
           if (Object.prototype.hasOwnProperty.call(row, mappedKey)) {
             customFields[definition.fieldKey] = row[mappedKey];
@@ -1043,6 +1082,8 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
         if (isGeneric) {
           delete updateData.createdAt;
           delete updateData.updatedAt;
+          delete updateData.createdById;
+          updateData.updatedById = nativeImportData.updatedById || req.user.userId;
         }
 
         let existing = null;

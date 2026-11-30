@@ -55,7 +55,7 @@ export function tenantLocale() {
 }
 
 export function tenantTimezone(tenant = readTenant()) {
-  return tenant?.vertical === 'generic' ? tenant.timezone || 'UTC' : undefined;
+  return tenant?.vertical === 'generic' ? tenant.timezone || 'Asia/Kolkata' : undefined;
 }
 
 export function workspaceDayKey(value) {
@@ -123,6 +123,22 @@ export function formatDateLong(value, locale) {
  */
 export function formatDateTime(value, locale) {
   return formatTimestamp(value, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }, locale);
+}
+
+/**
+ * Generic CRM timestamp contract used by lead lists, details, and outbound
+ * webhook previews: `25 Feb 2026, 11:11 AM` in the workspace timezone.
+ */
+export function formatGenericCrmDateTime(value, timeZone = tenantTimezone() || 'UTC') {
+  return formatTimestamp(value, {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+    timeZone,
+  }, 'en-GB').replace(/\b(am|pm)\b/gi, (period) => period.toUpperCase());
 }
 
 /**

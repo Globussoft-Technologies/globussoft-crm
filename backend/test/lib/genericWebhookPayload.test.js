@@ -8,6 +8,7 @@ const { hydrateGenericWebhookPayload } = require("../../lib/genericWebhookPayloa
 describe("Generic CRM workflow webhook payload hydration", () => {
   beforeEach(() => {
     prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: "generic" });
+    prisma.tenantSetting.findUnique = vi.fn().mockResolvedValue({ value: "Asia/Kolkata" });
     prisma.contact.findFirst = vi.fn().mockResolvedValue({
       id: 42,
       name: "Ada Lovelace",
@@ -19,6 +20,8 @@ describe("Generic CRM workflow webhook payload hydration", () => {
       callifiedLeadStatus: "qualified",
       createdAt: new Date("2026-01-01T00:00:00.000Z"),
       updatedAt: new Date("2026-01-02T00:00:00.000Z"),
+      createdBy: { id: 10, name: "Creator User", email: "creator@example.com" },
+      updatedBy: { id: 11, name: "Updater User", email: "updater@example.com" },
     });
     prisma.webFormSubmission.findFirst = vi.fn().mockResolvedValue({
       payloadJson: JSON.stringify({
@@ -68,6 +71,11 @@ describe("Generic CRM workflow webhook payload hydration", () => {
       budget: 25000,
       products: ["CRM", "Voice"],
       changedFields: ["status"],
+      createdAt: "01 Jan 2026, 5:30 AM",
+      updatedAt: "02 Jan 2026, 5:30 AM",
+      createdBy: "Creator User",
+      updatedBy: "Updater User",
+      submittedAt: "01 Jan 2026, 5:30 AM",
     });
     expect(prisma.contact.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 42, tenantId: 7, deletedAt: null },
@@ -80,6 +88,7 @@ describe("Generic CRM workflow webhook payload hydration", () => {
 
     await expect(hydrateGenericWebhookPayload(payload, 7)).resolves.toBe(payload);
     expect(prisma.contact.findFirst).not.toHaveBeenCalled();
+    expect(prisma.tenantSetting.findUnique).not.toHaveBeenCalled();
   });
 
   it("leaves events without a contact id unchanged", async () => {

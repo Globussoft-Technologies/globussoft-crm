@@ -1,6 +1,6 @@
 import { fetchApi } from "../utils/api";
 import { useNotify } from "../utils/notify";
-import { formatDateMedium as formatDate, formatDateTime, formatTimestamp, tenantTimezone } from "../utils/date";
+import { formatDateMedium as formatDate, formatDateTime, formatGenericCrmDateTime, formatTimestamp, tenantTimezone } from "../utils/date";
 import {
   Fragment,
   useState,
@@ -884,6 +884,8 @@ const GENERIC_LEAD_IMPORT_DEFAULT_FIELDS = [
   { key: "assignedTo", label: "Assigned To", fieldType: "text" },
   { key: "createdAt", label: "Created", fieldType: "date" },
   { key: "lastUpdated", label: "Last Updated", fieldType: "date" },
+  { key: "createdBy", fieldKey: "createdById", label: "Created By", fieldType: "text" },
+  { key: "updatedBy", fieldKey: "updatedById", label: "Updated By", fieldType: "text" },
   { key: "pickupLocation", label: "Pickup Location", fieldType: "text" },
   { key: "plotAssign", label: "Plot Assign", fieldType: "text" },
   { key: "overallPickupStatus", label: "Overall Status", fieldType: "text" },
@@ -925,6 +927,8 @@ const GENERIC_FIELD_CONFIG_SYSTEM_FIELDS = [
   { key: "firstTouchSource", label: "First touch source", fieldType: "text" },
   { key: "lastTouchSource", label: "Last touch source", fieldType: "text" },
   { key: "tags", label: "Tags", fieldType: "multiselect" },
+  { key: "createdBy", fieldKey: "createdById", label: "Created By", fieldType: "text" },
+  { key: "updatedBy", fieldKey: "updatedById", label: "Updated By", fieldType: "text" },
 ];
 const LEADS_COLUMN_DEFAULT_WIDTHS = {
   select: 48,
@@ -7763,6 +7767,7 @@ const Leads = ({ initialListState = null } = {}) => {
         key === "tags" ||
         key === "assignedTo" ||
         key === "createdAt" ||
+        (isGeneric && (key === "createdBy" || key === "updatedBy")) ||
         // Extended Freshsales-parity set (backend catalog) — plain Contact
         // scalars/derivations, rendered read-only except Job Title.
         key === "status" ||
@@ -7856,6 +7861,8 @@ const Leads = ({ initialListState = null } = {}) => {
       if (key === "tags") return { key, label: isTravel ? "Travel Tags" : "Tags" };
       if (key === "assignedTo") return { key, label: "Assigned To" };
       if (key === "createdAt") return { key, label: "Created" };
+      if (key === "createdBy") return { key, label: "Created By" };
+      if (key === "updatedBy") return { key, label: "Updated By" };
       if (key === "status") return { key, label: "Status" };
       if (key === "title") return { key, label: "Job Title" };
       if (key === "firstName") return { key, label: "First Name" };
@@ -10428,9 +10435,27 @@ const Leads = ({ initialListState = null } = {}) => {
               fontSize: "0.875rem",
             })}
           >
-            {formatDate(lead.createdAt)}
+            {isGeneric
+              ? formatGenericCrmDateTime(lead.createdAt, retryTimezone)
+              : formatDate(lead.createdAt)}
           </td>
         );
+      case "createdBy":
+      case "updatedBy": {
+        const actor = column.key === "createdBy" ? lead.createdBy : lead.updatedBy;
+        const value = actor?.name || actor?.email || "—";
+        return (
+          <td
+            style={getBodyCellStyle(column.key, {
+              color: actor ? "var(--text-primary)" : "var(--text-secondary)",
+              fontSize: "0.875rem",
+            })}
+            title={actor?.email || value}
+          >
+            {value}
+          </td>
+        );
+      }
       case "lifecycleStage": {
         const configuredStage = isGeneric
           ? genericLifecycleOptions.find(
@@ -10811,7 +10836,11 @@ const Leads = ({ initialListState = null } = {}) => {
             title={value ? String(value) : undefined}
             onClick={(e) => e.stopPropagation()}
           >
-            {value ? formatDateTime(value) : "—"}
+            {value
+              ? (isGeneric
+                ? formatGenericCrmDateTime(value, retryTimezone)
+                : formatDateTime(value))
+              : "—"}
           </td>
         );
       }

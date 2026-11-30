@@ -136,7 +136,7 @@ describe('GET /api/tenants/current', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       id: 42,
-      timezone: 'UTC',
+      timezone: 'Asia/Kolkata',
       name: 'Acme Corp',
       plan: 'enterprise',
       ownerEmail: 'owner@acme.test',
@@ -151,6 +151,16 @@ describe('GET /api/tenants/current', () => {
     const res = await request(makeApp({ tenantId: 999 })).get('/api/tenants/current');
     expect(res.status).toBe(404);
     expect(res.body.error).toMatch(/not found/i);
+  });
+
+  test('preserves an explicitly saved UTC timezone for a Generic workspace', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ id: 42, vertical: 'generic' });
+    prisma.tenantSetting.findUnique.mockResolvedValue({ value: 'UTC' });
+
+    const res = await request(makeApp({ tenantId: 42 })).get('/api/tenants/current');
+
+    expect(res.status).toBe(200);
+    expect(res.body.timezone).toBe('UTC');
   });
 
   test('Prisma error → 500', async () => {
@@ -169,6 +179,7 @@ describe('PUT /api/tenants/current', () => {
     const timezoneKey = 'feature.callified.retry.timezone';
     prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic' });
     prisma.tenant.update.mockResolvedValue({ id: 1, vertical: 'generic' });
+    prisma.tenantSetting.findUnique.mockResolvedValue({ value: 'UTC' });
     prisma.tenantSetting.upsert = vi.fn();
     prisma.tenantSetting.findMany = vi.fn().mockResolvedValue([{ key: 'feature.callified.pending_retry.mode' }]);
     prisma.contact.updateMany = vi.fn();

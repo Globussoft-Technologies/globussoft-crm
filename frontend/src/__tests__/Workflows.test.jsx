@@ -760,7 +760,7 @@ describe("Workflows page", () => {
     expect(screen.queryByRole("checkbox", { name: "Custom field 198" })).not.toBeInTheDocument();
   });
 
-  it("offers Lead ID in Generic CRM workflow conditions and webhook fields", async () => {
+  it("offers Lead ID and audit actors in Generic CRM workflow webhook fields", async () => {
     const user = userEvent.setup();
     fetchApiMock.mockImplementation((path) => {
       if (path === "/api/table-column-prefs/leads") {
@@ -768,6 +768,8 @@ describe("Workflows page", () => {
           availableColumns: [
             { key: "id", label: "Lead ID", webhookField: "contactId", filterField: "id", filterKind: "number" },
             { key: "name", label: "Name" },
+            { key: "createdBy", label: "Created By", webhookField: "createdBy" },
+            { key: "updatedBy", label: "Updated By", webhookField: "updatedBy" },
           ],
           visible: ["name"],
         });
@@ -785,5 +787,7 @@ describe("Workflows page", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "Action 1" }), "send_webhook");
     await user.click(screen.getByRole("button", { name: /edit webhook settings/i }));
     expect(screen.getByRole("checkbox", { name: "Lead ID" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Created By" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Updated By" })).toBeInTheDocument();
   });
 });

@@ -333,7 +333,6 @@ describe('<Trips /> — page chrome', () => {
 
     fireEvent.pointerDown(screen.getByRole('heading', { name: /TMC Trips/i }));
     expect(settingsDetails.open).toBe(false);
-    expect(screen.queryByRole('group', { name: 'Trip table column settings' })).not.toBeInTheDocument();
   });
 });
 

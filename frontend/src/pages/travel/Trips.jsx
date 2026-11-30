@@ -1470,6 +1470,7 @@ export default function Trips() {
         </button>
         <details ref={columnSettingsRef} style={{ position: "relative", zIndex: 40, marginLeft: "auto" }}>
           <summary
+            role="button"
             aria-label="Column settings"
             aria-controls="travel-trips-column-settings"
             style={{

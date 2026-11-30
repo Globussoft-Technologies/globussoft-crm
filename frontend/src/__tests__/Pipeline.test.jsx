@@ -75,6 +75,7 @@ function mockApi({ deals = DEALS, stages = STAGES, pipelines = [], pipelineStage
     }
     if (url.startsWith('/api/pipelines')) return Promise.resolve(pipelines);
     if (url.startsWith('/api/staff')) return Promise.resolve([{ id: 11, name: 'Anita' }, { id: 12, name: 'Vikram' }]);
+    if (url.startsWith('/api/contacts')) return Promise.resolve([{ id: 77, name: 'Alice' }]);
     return Promise.resolve([]);
   });
 }
@@ -208,6 +209,17 @@ describe('Deals and Pipelines page', () => {
     expect(screen.getByRole('combobox', { name: 'Date range' })).toHaveValue('last30');
   });
 
+  it('opens an empty custom range after switching from a preset', async () => {
+    renderPipeline();
+    const dateRange = screen.getByRole('combobox', { name: 'Date range' });
+    fireEvent.change(dateRange, { target: { value: 'lastQuarter' } });
+    await waitFor(() => expect(dateRange).toHaveValue('lastQuarter'));
+    fireEvent.change(dateRange, { target: { value: 'custom' } });
+    await waitFor(() => expect(dateRange).toHaveValue('custom'));
+    expect(screen.getByLabelText('Created from')).toHaveValue('');
+    expect(screen.getByLabelText('Created to')).toHaveValue('');
+  });
+
   it('preserves URL date filters on load and allows switching to Last 7 days', async () => {
     renderPipeline('/pipeline?from=2026-10-15&to=2026-10-20');
     await waitFor(() => {
@@ -299,7 +311,7 @@ describe('Deals and Pipelines page', () => {
     expect(screen.getAllByRole('heading', { name: 'Stage 1' })).toHaveLength(1);
   });
 
-  it('shows all pipelines by default when the URL does not specify one', async () => {
+  it('selects the default pipeline when the URL does not specify one', async () => {
     mockApi({ pipelines: [
       { id: 41, name: 'Default Sales', isDefault: true },
       { id: 42, name: 'Secondary', isDefault: false },
@@ -307,11 +319,11 @@ describe('Deals and Pipelines page', () => {
 
     renderPipeline();
 
-    await waitFor(() => expect(screen.getByRole('combobox', { name: /pipeline/i })).toHaveValue(''));
-    expect(fetchApi).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/deals\?(?!.*pipelineId=)/));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: /pipeline/i })).toHaveValue('41'));
+    expect(fetchApi).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/deals\?.*pipelineId=41/));
   });
 
-  it('loads the dynamic assigned-stage union for Generic CRM when All pipelines is selected', async () => {
+  it('loads only the selected pipeline stages for Generic CRM', async () => {
     const allStages = [
       { id: 1, name: 'New Lead', color: '#3b82f6', position: 0 },
       { id: 2, name: 'Proposal Sent', color: '#a855f7', position: 1 },
@@ -326,9 +338,18 @@ describe('Deals and Pipelines page', () => {
 
     renderGenericPipeline();
 
-    expect(await screen.findByRole('heading', { name: 'Proposal Sent' })).toBeInTheDocument();
-    expect(fetchApi).toHaveBeenCalledWith('/api/pipeline_stages?assigned=true');
+    expect(await screen.findByRole('heading', { name: 'New Lead' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Proposal Sent' })).not.toBeInTheDocument();
     expect(fetchApi.mock.calls.some(([url]) => url === '/api/pipeline_stages?pipelineId=41')).toBe(true);
+  });
+
+  it('shows Generic CRM amount and lead filters and sends them to the deals API', async () => {
+    renderGenericPipeline();
+    fireEvent.click(await screen.findByRole('button', { name: /more filters/i }));
+
+    expect(screen.getByRole('button', { name: 'Lead selector' })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Minimum amount' }), { target: { value: '1000' } });
+    await waitFor(() => expect(fetchApi.mock.calls.some(([url]) => String(url).includes('minAmount=1000'))).toBe(true));
   });
 
   it('preserves an explicitly selected pipeline from the URL', async () => {

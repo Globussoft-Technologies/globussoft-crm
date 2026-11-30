@@ -83,47 +83,54 @@ describe('<DealDetails />', () => {
     }));
   });
 
-  it.each(['missing', 'failed', 'invalid', 'pending'])('does not save a currency change with %s rates', async (scenario) => {
+  it('shows deal amounts only in the selected base currency', async () => {
+    fetchApiMock.mockImplementation((url) => url === '/api/deals/42'
+      ? Promise.resolve({ ...deal, amount: 8300, currency: 'INR', displayAmount: 100, displayCurrency: 'USD' })
+      : Promise.resolve([]));
+    renderPage();
+    expect(await screen.findByText('Amount: $100')).toBeInTheDocument();
+    expect(screen.getByText('$100')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Deal currency' })).not.toBeInTheDocument();
+  });
+
+  it('converts the generic deal amount locally without saving the deal', async () => {
     fetchApiMock.mockImplementation((url) => {
-      if (url === '/api/deals/42') return Promise.resolve({ ...deal, amount: 8300, currency: 'INR' });
-      if (url === '/api/currencies') {
-        if (scenario === 'failed') return Promise.reject(new Error('Currency request failed'));
-        if (scenario === 'pending') return new Promise(() => {});
-        return Promise.resolve(scenario === 'invalid' ? [{ code: 'INR', exchangeRate: 0 }, { code: 'USD', exchangeRate: 1 }] : []);
-      }
+      if (url === '/api/deals/42') return Promise.resolve({ ...deal, amount: 8300, currency: 'INR', displayAmount: 100, displayCurrency: 'USD' });
+      if (url === '/api/currencies') return Promise.resolve([{ code: 'USD', exchangeRate: 1 }, { code: 'CAD', exchangeRate: 1.36 }]);
       return Promise.resolve([]);
     });
     renderPage();
-    const control = await screen.findByRole('combobox', { name: 'Deal currency' });
-    fireEvent.change(control, { target: { value: 'USD' } });
-    await waitFor(() => expect(control).not.toBeDisabled());
-    expect(control).toHaveValue('INR');
+    await screen.findByRole('heading', { name: deal.title });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Convert deal amount currency' }));
+    const converter = await screen.findByRole('dialog', { name: 'Convert deal amount' });
+    fireEvent.change(within(converter).getByRole('combobox', { name: 'Conversion currency' }), { target: { value: 'CAD' } });
+    expect(await within(converter).findByLabelText('Converted deal amount')).toHaveTextContent('CA$136');
     expect(fetchApiMock.mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false);
   });
 
-  it('saves a correctly converted deal currency when rates are available', async () => {
-    const rates = [{ code: 'INR', exchangeRate: 83 }, { code: 'USD', exchangeRate: 1 }];
-    fetchApiMock.mockImplementation((url, options) => {
-      if (url === '/api/deals/42') return Promise.resolve({ ...deal, amount: 8300, currency: 'INR', ...(options?.method === 'PUT' ? JSON.parse(options.body) : {}) });
-      if (url === '/api/currencies') return Promise.resolve(rates);
-      return Promise.resolve([]);
-    });
+  it('saves only the amount from the amount pencil editor', async () => {
+    fetchApiMock.mockImplementation((url, options) => url === '/api/deals/42'
+      ? Promise.resolve({ ...deal, amount: options?.method === 'PUT' ? JSON.parse(options.body).amount : 8300, currency: 'INR' }) : Promise.resolve([]));
     renderPage();
-    const control = await screen.findByRole('combobox', { name: 'Deal currency' });
-    await act(async () => {});
-    fireEvent.change(control, { target: { value: 'USD' } });
+    await screen.findByRole('heading', { name: deal.title });
+    act(() => window.dispatchEvent(new CustomEvent('deal-details-edit', { detail: { field: 'amount', anchor: { bottom: 100, left: 10 } } })));
+    const dialog = screen.getByRole('dialog', { name: 'Edit Amount' });
+    fireEvent.change(within(dialog).getByRole('spinbutton'), { target: { value: '9000' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/deals/42', {
-      method: 'PUT', body: JSON.stringify({ amount: 100, currency: 'USD' }),
+      method: 'PUT', body: JSON.stringify({ amount: 9000 }),
     }));
+    expect(fetchApiMock.mock.calls.find(([, options]) => options?.method === 'PUT')?.[1].body).not.toContain('currency');
   });
 
-  it.each(['amount', 'currency'])('blocks the inline %s editor from saving without exchange rates', async (field) => {
+  it('blocks the inline currency editor from saving without exchange rates', async () => {
     fetchApiMock.mockImplementation((url) => url === '/api/deals/42'
       ? Promise.resolve({ ...deal, amount: 8300, currency: 'INR' }) : Promise.resolve([]));
     renderPage();
     await screen.findByRole('heading', { name: deal.title });
-    act(() => window.dispatchEvent(new CustomEvent('deal-details-edit', { detail: { field, anchor: { bottom: 100, left: 10 } } })));
-    const dialog = screen.getByRole('dialog', { name: field === 'amount' ? 'Edit Amount' : 'Edit Currency' });
+    act(() => window.dispatchEvent(new CustomEvent('deal-details-edit', { detail: { field: 'currency', anchor: { bottom: 100, left: 10 } } })));
+    const dialog = screen.getByRole('dialog', { name: 'Edit Currency' });
     fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: 'USD' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(/Exchange rates unavailable/);
@@ -152,8 +159,11 @@ describe('<DealDetails />', () => {
     const tracker = within(document.querySelector('.deal-reference-tracker'));
     expect(tracker.getByText('Contacted')).toBeInTheDocument();
     expect(tracker.getByText('Proposal')).toBeInTheDocument();
-    expect(tracker.getByText('Won')).toBeInTheDocument();
-    expect(tracker.getByText('Lost')).toBeInTheDocument();
+    const terminalStage = tracker.getByRole('button', { name: /Won \/ Lost/i });
+    expect(terminalStage).toBeInTheDocument();
+    fireEvent.click(terminalStage);
+    expect(tracker.getByRole('menuitem', { name: 'Won' })).toBeInTheDocument();
+    expect(tracker.getByRole('menuitem', { name: 'Lost' })).toBeInTheDocument();
     expect(fetchApiMock).toHaveBeenCalledWith('/api/pipeline_stages?pipelineId=7', { silent: true });
     expect(tracker.getByText('Proposal')).toHaveClass('current');
     expect(tracker.getByText('Lead')).not.toHaveClass('current');

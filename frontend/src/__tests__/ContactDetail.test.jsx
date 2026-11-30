@@ -22,7 +22,7 @@ vi.mock('../utils/notify', () => ({ useNotify: () => notifyObj }));
 import ContactDetail from '../pages/ContactDetail';
 import ContactDetailsDrawer from '../components/contact/ContactDetailsDrawer';
 import { AuthContext } from '../appContexts';
-import { formatDateTime } from '../utils/date';
+import { formatDateTime, formatGenericCrmDateTime } from '../utils/date';
 
 const BASE_CONTACT = {
   id: 42,
@@ -746,7 +746,7 @@ describe('ContactDetail — current profile contract', () => {
     expect(within(basicSection).getByText(String(BASE_CONTACT.id))).toBeInTheDocument();
   });
 
-  it('shows the exact created date and time in the Generic CRM overview', async () => {
+  it('uses the Contact Details created-at format in the Generic CRM overview', async () => {
     const createdAt = '2026-11-26T09:15:00.000Z';
     fetchApiMock.mockImplementation(makeFetchImpl({
       contact: { kind: 'ok', data: { ...BASE_CONTACT, createdAt } },
@@ -755,7 +755,8 @@ describe('ContactDetail — current profile contract', () => {
     const profile = await getProfile();
 
     const createdField = profile.getByText('Created at', { exact: true }).closest('.cp-field');
-    expect(within(createdField).getByText(formatDateTime(createdAt))).toBeInTheDocument();
+    expect(within(createdField).getByText(formatGenericCrmDateTime(createdAt))).toBeInTheDocument();
+    expect(within(createdField).queryByText(formatDateTime(createdAt))).toBeNull();
     expect(within(createdField).queryByText('yesterday')).toBeNull();
   });
 

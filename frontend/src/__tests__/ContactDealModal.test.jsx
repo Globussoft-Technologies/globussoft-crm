@@ -113,12 +113,11 @@ describe('DealModal — add deal drawer', () => {
     expect(screen.queryByRole('button', { name: /Add products/ })).toBeNull();
     const pipeline = screen.getByLabelText('Pipeline');
     expect(pipeline.closest('label')).toHaveTextContent('Pipeline *');
-    expect(screen.getByText('Related lead')).toBeTruthy();
+    expect(screen.getByText('Related customer')).toBeTruthy();
     expect(screen.getByText('Rakesh Rana')).toBeTruthy();
     const stage = await screen.findByLabelText('Deal stage');
-    expect(stage).toBeDisabled();
-    expect(within(stage).getByRole('option', { name: 'Select pipeline first' })).toBeTruthy();
-    await selectPipeline(user);
+    expect(await screen.findByLabelText('Pipeline')).toHaveValue('3');
+    expect(stage).not.toBeDisabled();
     await waitFor(() => {
       expect(within(stage).getByRole('option', { name: 'Sales Qualified' })).toBeTruthy();
     });
@@ -212,7 +211,7 @@ describe('DealModal — add deal drawer', () => {
     const user = userEvent.setup();
     renderModal({ contact: null });
     await selectPipeline(user);
-    const search = await screen.findByLabelText('Search related lead');
+    const search = await screen.findByLabelText('Search related customer');
     await user.type(search, 'Kanchan');
     await user.click(await screen.findByRole('option', { name: /Kanchan Gupta/ }));
     expect(screen.getByText('Kanchan Gupta')).toBeTruthy();
@@ -233,9 +232,7 @@ describe('DealModal — add deal drawer', () => {
     const user = userEvent.setup();
     renderModal();
     const pipeline = await screen.findByLabelText('Pipeline');
-    expect(pipeline).toHaveValue('');
-    expect(screen.getByLabelText('Deal stage')).toBeDisabled();
-    await user.selectOptions(pipeline, '3');
+    expect(pipeline).toHaveValue('3');
     const stage = await screen.findByLabelText('Deal stage');
     expect(within(stage).getByRole('option', { name: 'Qualification' })).toBeTruthy();
     await user.selectOptions(stage, 'qualification');

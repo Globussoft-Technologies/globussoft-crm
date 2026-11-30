@@ -80,7 +80,7 @@ const WELLNESS_SIDEBAR_PERMISSION_SPECS = [
   ['/privacy', 'wellness_privacy', 'settings', 'manage'],
   ['/settings', 'wellness_settings', 'settings', 'read'],
   ['/field-permissions', 'wellness_field_permissions', 'field_permissions', 'read'],
-  ['/data-import-export', 'wellness_data_import_export', 'settings', 'manage'],
+  ['/wellness/data-import-export', 'wellness_data_import_export', 'settings', 'manage'],
   ['/document-templates', 'wellness_document_templates', 'document_templates', 'read'],
   ['/objects', 'wellness_custom_objects', 'custom_objects', 'read'],
 ];

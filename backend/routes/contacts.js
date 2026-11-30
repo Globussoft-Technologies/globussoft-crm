@@ -2080,6 +2080,9 @@ router.get("/", async (req, res) => {
     // shape (no-op for fields not present, full-effect for fields it
     // recognises) so the #464 field-permission layer keeps composing.
     const isSummary = req.query.fields === "summary";
+    const includeDealCount =
+      (req.user.vertical || "generic") === "generic" &&
+      req.query.includeDealCount === "true";
     const sortBy = req.query.sortBy === undefined ? null : String(req.query.sortBy);
     const sortDirection = req.query.sortDirection === undefined
       ? "asc"
@@ -2154,6 +2157,11 @@ router.get("/", async (req, res) => {
           take: 1,
         },
       };
+      if (includeDealCount) {
+        findManyArgs.include._count = {
+          select: { deals: { where: { deletedAt: null } } },
+        };
+      }
     }
     const contacts = await prisma.contact.findMany(findManyArgs);
     // #464: strip read-restricted fields per the caller's role.

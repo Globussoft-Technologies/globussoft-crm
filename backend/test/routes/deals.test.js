@@ -91,6 +91,7 @@ eventBus.emitEvent = vi.fn().mockResolvedValue(undefined);
 prisma.deal = {
   findMany: vi.fn(),
   findFirst: vi.fn(),
+  count: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
 };
@@ -148,6 +149,7 @@ function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
 beforeEach(() => {
   prisma.deal.findMany.mockReset();
   prisma.deal.findFirst.mockReset();
+  prisma.deal.count.mockReset();
   prisma.deal.create.mockReset();
   prisma.deal.update.mockReset();
   prisma.activity.create.mockReset();
@@ -169,6 +171,7 @@ beforeEach(() => {
   prisma.activity.create.mockResolvedValue({ id: 100 });
   prisma.activity.findMany.mockResolvedValue([]);
   prisma.activity.count.mockResolvedValue(0);
+  prisma.deal.count.mockResolvedValue(0);
   prisma.tenant.findUnique.mockResolvedValue({ defaultCurrency: 'USD' });
   prisma.currency.findMany.mockResolvedValue([{ code: 'USD', exchangeRate: 1 }]);
   prisma.user.findUnique.mockReset();
@@ -456,7 +459,7 @@ describe('GET /api/deals/:id — fetch one (#188)', () => {
 
 describe('GET /api/deals/:id/activities — paginated activity feed', () => {
   test('returns a tenant-scoped page and pagination metadata', async () => {
-    prisma.deal.findFirst.mockResolvedValue({ contactId: 17, deletedAt: null });
+    prisma.deal.findFirst.mockResolvedValue({ contactId: 17, title: 'Acme Deal', deletedAt: null });
     prisma.activity.findMany.mockResolvedValue([{ id: 3, type: 'Note', description: 'Third' }]);
     prisma.activity.count.mockResolvedValue(21);
 
@@ -471,11 +474,27 @@ describe('GET /api/deals/:id/activities — paginated activity feed', () => {
       totalPages: 3,
     });
     expect(prisma.activity.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { contactId: 17, tenantId: 1 },
+      where: {
+        contactId: 17,
+        tenantId: 1,
+        OR: [
+          { type: { in: ['Note', 'Meeting', 'Appointment'] } },
+          { type: 'Deal', description: { contains: '[deal:7]' } },
+          { type: 'Deal', description: { contains: 'Deal "Acme Deal"' } },
+        ],
+      },
       skip: 10,
       take: 10,
     }));
-    expect(prisma.activity.count).toHaveBeenCalledWith({ where: { contactId: 17, tenantId: 1 } });
+    expect(prisma.activity.count).toHaveBeenCalledWith({ where: {
+      contactId: 17,
+      tenantId: 1,
+      OR: [
+        { type: { in: ['Note', 'Meeting', 'Appointment'] } },
+        { type: 'Deal', description: { contains: '[deal:7]' } },
+        { type: 'Deal', description: { contains: 'Deal "Acme Deal"' } },
+      ],
+    } });
   });
 });
 
@@ -513,7 +532,7 @@ describe('POST /api/deals — create (#162 #168 #173 validation)', () => {
 
   test('generic lead deals accept non-customer lifecycle statuses', async () => {
     prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic', defaultCurrency: 'USD' });
-    prisma.contact.findFirst.mockResolvedValue({ status: 'Prospect' });
+    prisma.contact.findFirst.mockResolvedValue({ id: 9 });
     prisma.deal.create.mockResolvedValue({
       id: 12, title: 'Kanchan Gupta Deal', amount: 1200, probability: 50,
       stage: 'lead', currency: 'USD', tenantId: 1, ownerId: 7,
@@ -525,14 +544,18 @@ describe('POST /api/deals — create (#162 #168 #173 validation)', () => {
     expect(res.status).toBe(201);
     expect(prisma.contact.findFirst).toHaveBeenCalledWith({
       where: { id: 9, tenantId: 1 },
-      select: { status: true },
+      select: { id: true },
+    });
+    expect(prisma.deal.count).toHaveBeenCalledWith({
+      where: { tenantId: 1, contactId: 9, deletedAt: null },
     });
     expect(prisma.deal.create.mock.calls[0][0].data.contactId).toBe(9);
   });
 
   test('generic lead deals still reject customer records', async () => {
     prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic', defaultCurrency: 'USD' });
-    prisma.contact.findFirst.mockResolvedValue({ status: 'Customer' });
+    prisma.contact.findFirst.mockResolvedValue({ id: 10 });
+    prisma.deal.count.mockResolvedValue(1);
     const res = await request(makeApp()).post('/api/deals').send({
       title: 'Wrong type', amount: 1200, contactId: 10, contactType: 'lead',
     });

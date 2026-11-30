@@ -117,13 +117,36 @@ async function addDealTypeFilter(where, tenantId, dealType) {
   }
 }
 
+async function addDisplayAmounts(rows, tenantId, targetCurrency) {
+  const target = String(targetCurrency || '').toUpperCase();
+  if (!target || !Array.isArray(rows) || !rows.length) return rows;
+  const configured = await prisma.currency.findMany({
+    where: { tenantId },
+    select: { code: true, exchangeRate: true },
+  });
+  const rates = Object.fromEntries(configured.map((currency) => [String(currency.code).toUpperCase(), Number(currency.exchangeRate)]));
+  const targetRate = rates[target];
+  return rows.map((row) => {
+    if (row.amount == null) return row;
+    const source = String(row.currency || target).toUpperCase();
+    const sourceRate = rates[source];
+    const amount = Number(row.amount);
+    const canConvert = Number.isFinite(amount) && Number.isFinite(sourceRate) && sourceRate > 0 && Number.isFinite(targetRate) && targetRate > 0;
+    return {
+      ...row,
+      displayAmount: canConvert ? amount * targetRate / sourceRate : row.amount,
+      displayCurrency: canConvert ? target : source,
+    };
+  });
+}
+
 // ─── GET / — list deals with filters ─────────────────────────────────
 // #167: soft-deleted deals are hidden by default. Pass ?includeDeleted=true
 // for admin/audit views. The /stats endpoint and aggregations are NOT yet
 // filtered (see follow-up note at end of file).
 router.get("/", async (req, res) => {
   try {
-    const { stage, ownerId, pipelineId, dealType, dealKind, contactId, subBrand, from, to, channel, search } = req.query;
+    const { stage, ownerId, pipelineId, dealType, dealKind, contactId, minAmount, maxAmount, subBrand, from, to, channel, search } = req.query;
     let where = { tenantId: req.user.tenantId };
 
     if (stage) where.stage = stage;
@@ -138,6 +161,17 @@ router.get("/", async (req, res) => {
     }
     if (dealKind) where.dealKind = String(dealKind);
     if (contactId) where.contactId = parseInt(contactId);
+    if (minAmount !== undefined || maxAmount !== undefined) {
+      const parsedMin = minAmount === undefined || minAmount === '' ? null : Number(minAmount);
+      const parsedMax = maxAmount === undefined || maxAmount === '' ? null : Number(maxAmount);
+      if ((parsedMin !== null && !Number.isFinite(parsedMin)) || (parsedMax !== null && !Number.isFinite(parsedMax)) || (parsedMin !== null && parsedMin < 0) || (parsedMax !== null && parsedMax < 0) || (parsedMin !== null && parsedMax !== null && parsedMin > parsedMax)) {
+        return res.status(400).json({ error: "Invalid amount range", code: "INVALID_AMOUNT_RANGE" });
+      }
+      where.amount = {
+        ...(parsedMin !== null ? { gte: parsedMin } : {}),
+        ...(parsedMax !== null ? { lte: parsedMax } : {}),
+      };
+    }
     // Travel-vertical filter (v3.9.0 added Deal.subBrand). Tolerant of
     // missing column on legacy tenants — Prisma matches by exact value.
     if (subBrand) where.subBrand = String(subBrand);
@@ -171,7 +205,7 @@ router.get("/", async (req, res) => {
     if (req.query.includeDeleted !== "true") where.deletedAt = null;
     const tenant = await prisma.tenant.findUnique({
       where: { id: req.user.tenantId },
-      select: { vertical: true },
+      select: { vertical: true, defaultCurrency: true },
     });
     if (tenant?.vertical === "generic" && search) {
       const normalizedSearch = String(search).toLowerCase().replace(/\s+/g, "");
@@ -280,11 +314,19 @@ router.get("/", async (req, res) => {
       ...(tenant?.vertical === "generic" ? { displayName: genericDealDisplayName(d) } : {}),
       channel: channelFromContactSource(d.contact?.source) || null,
     }));
-    if (!paginated) return res.json(enriched);
+    const displayCurrency = String(req.query.currency || tenant?.defaultCurrency || 'USD').toUpperCase();
+    const displayEnriched = (await addDisplayAmounts(enriched, req.user.tenantId, displayCurrency)).map((row) => ({
+      ...row,
+      originalAmount: row.amount,
+      originalCurrency: row.currency,
+      amount: row.displayAmount ?? row.amount,
+      currency: row.displayCurrency ?? row.currency,
+    }));
+    if (!paginated) return res.json(displayEnriched);
     const total = await prisma.deal.count({ where });
     const effPage = req.query.offset !== undefined ? Math.floor(offset / limit) + 1 : page;
     return res.json({
-      data: enriched,
+      data: displayEnriched,
       total,
       page: effPage,
       limit,
@@ -328,6 +370,18 @@ router.get("/stats", async (req, res) => {
       await addDealTypeFilter(where, tid, req.query.dealType);
     }
     if (req.query.ownerId) where.ownerId = parseInt(req.query.ownerId);
+    if (req.query.contactId) where.contactId = parseInt(req.query.contactId);
+    if (req.query.minAmount !== undefined || req.query.maxAmount !== undefined) {
+      const parsedMin = req.query.minAmount === undefined || req.query.minAmount === '' ? null : Number(req.query.minAmount);
+      const parsedMax = req.query.maxAmount === undefined || req.query.maxAmount === '' ? null : Number(req.query.maxAmount);
+      if ((parsedMin !== null && !Number.isFinite(parsedMin)) || (parsedMax !== null && !Number.isFinite(parsedMax)) || (parsedMin !== null && parsedMin < 0) || (parsedMax !== null && parsedMax < 0) || (parsedMin !== null && parsedMax !== null && parsedMin > parsedMax)) {
+        return res.status(400).json({ error: "Invalid amount range", code: "INVALID_AMOUNT_RANGE" });
+      }
+      where.amount = {
+        ...(parsedMin !== null ? { gte: parsedMin } : {}),
+        ...(parsedMax !== null ? { lte: parsedMax } : {}),
+      };
+    }
     if (req.query.subBrand) where.subBrand = String(req.query.subBrand);
     if (req.query.from || req.query.to) {
       where.createdAt = {};
@@ -456,7 +510,7 @@ router.get("/:id/activities", async (req, res) => {
   try {
     const deal = await prisma.deal.findFirst({
       where: { id: parseInt(req.params.id), tenantId: req.user.tenantId },
-      select: { contactId: true, deletedAt: true },
+      select: { contactId: true, title: true, deletedAt: true },
     });
     if (!deal || (deal.deletedAt && req.query.includeDeleted !== "true")) {
       return res.status(404).json({ error: "Deal not found" });
@@ -465,7 +519,15 @@ router.get("/:id/activities", async (req, res) => {
     const limit = Math.max(1, Math.min(parseInt(req.query.limit) || 10, 100));
     const page = Math.max(1, parseInt(req.query.page) || 1);
     const skip = (page - 1) * limit;
-    const where = { contactId: deal.contactId, tenantId: req.user.tenantId };
+    const where = {
+      contactId: deal.contactId,
+      tenantId: req.user.tenantId,
+      OR: [
+        { type: { in: ['Note', 'Meeting', 'Appointment'] } },
+        { type: 'Deal', description: { contains: `[deal:${parseInt(req.params.id)}]` } },
+        { type: 'Deal', description: { contains: `Deal "${deal.title}"` } },
+      ],
+    };
     const [activities, total] = await Promise.all([
       deal.contactId
         ? prisma.activity.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip, take: limit })
@@ -517,7 +579,10 @@ router.get("/:id", async (req, res) => {
 
     // #464: strip read-restricted fields per the caller's role.
     const filtered = await filterReadFields({ ...deal, activities }, req.user.role, "Deal", req.user.tenantId);
-    res.json(filtered);
+    const tenant = await prisma.tenant.findUnique({ where: { id: req.user.tenantId }, select: { defaultCurrency: true } });
+    const displayCurrency = String(req.query.currency || tenant?.defaultCurrency || deal.currency || 'USD').toUpperCase();
+    const [displayDeal] = await addDisplayAmounts([filtered], req.user.tenantId, displayCurrency);
+    res.json(displayDeal);
   } catch (error) {
     console.error("[deals] get-by-id error:", error.message);
     res.status(500).json({ error: "Failed to fetch deal" });
@@ -609,6 +674,12 @@ async function validateDealInput(body, { tenantId, isUpdate: _isUpdate = false, 
     if (e) return e;
     if (body.dealKind === "one-time") return { status: 400, error: "Billing period is only valid for recurring deals", code: "INVALID_BILLING_PERIOD" };
   }
+  if (body.expectedClose !== undefined && body.expectedClose !== null && body.expectedClose !== "") {
+    const expectedCloseDate = String(body.expectedClose).slice(0, 10);
+    const today = new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expectedCloseDate)) return { status: 400, error: "Invalid expected close date", code: "INVALID_EXPECTED_CLOSE" };
+    if (expectedCloseDate < today) return { status: 400, error: "Expected close date cannot be in the past", code: "PAST_EXPECTED_CLOSE" };
+  }
   if (body.amount !== undefined && body.amount !== null && body.amount !== "") {
     const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { vertical: true } });
     const e = ensureNumberInRange(body.amount, { min: tenant?.vertical === "generic" ? 0.01 : 0, max: 1e12, field: "amount", code: "INVALID_AMOUNT" });
@@ -640,13 +711,16 @@ async function validateGenericDealDetails(body, { tenantId } = {}) {
   }
   if (body.contactType && !body.contactId) return { status: 400, error: "A related contact is required", code: "CONTACT_REQUIRED" };
   if (!body.contactId || !body.contactType) return null;
-  const contact = await prisma.contact.findFirst({ where: { id: parseInt(body.contactId), tenantId }, select: { status: true } });
+  const contact = await prisma.contact.findFirst({ where: { id: parseInt(body.contactId), tenantId }, select: { id: true } });
   if (!contact) return { status: 400, error: "Related contact was not found", code: "INVALID_CONTACT" };
-  const isCustomer = String(contact.status || "").toLowerCase() === "customer";
-  const typeMismatch = body.contactType === "customer" ? !isCustomer : isCustomer;
+  const dealCount = await prisma.deal.count({
+    where: { tenantId, contactId: contact.id, deletedAt: null },
+  });
+  const hasExistingDeal = dealCount > 0;
+  const typeMismatch = body.contactType === "customer" ? !hasExistingDeal : hasExistingDeal;
   if (typeMismatch) {
-    const expectedStatus = body.contactType === "customer" ? "Customer" : "Lead";
-    return { status: 400, error: `Select a ${expectedStatus} contact`, code: "CONTACT_TYPE_MISMATCH" };
+    const expectedType = body.contactType === "customer" ? "existing customer" : "new customer";
+    return { status: 400, error: `Select a ${expectedType}`, code: "CONTACT_TYPE_MISMATCH" };
   }
   return null;
 }
@@ -657,8 +731,14 @@ router.post("/", async (req, res) => {
     // #464: strip write-restricted fields BEFORE destructuring so a USER
     // who has canWrite=false on Deal.amount can't push a value through.
     req.body = await filterWriteFields(req.body, req.user.role, "Deal", req.user.tenantId);
-    const { title, amount, probability, stage, dealType, contactId, contactType, dealKind, billingPeriod, paymentInfo, notes, pipelineId, expectedClose, currency, subBrand, lostReason, winLossReasonId, autoName } = req.body;
-    if (!title) return res.status(400).json({ error: "Title is required" });
+    const { title, amount, probability, stage, dealType, contactId, contactType, dealKind, billingPeriod, paymentInfo, notes, pipelineId, expectedClose, currency, subBrand, lostReason, winLossReasonId } = req.body;
+    const normalizedTitle = String(title || '').trim();
+    if (!normalizedTitle) return res.status(400).json({ error: "Title is required" });
+    const duplicate = await prisma.deal.findFirst({
+      where: { tenantId: req.user.tenantId, title: normalizedTitle },
+      select: { id: true },
+    });
+    if (duplicate) return res.status(409).json({ error: "A deal with this name already exists.", code: "DUPLICATE_DEAL_NAME" });
     // #162: validate amount, probability, stage so bad inputs return 400.
     const inputErr = await validateDealInput(req.body, { tenantId: req.user.tenantId, isUpdate: false });
     if (inputErr) return res.status(inputErr.status).json(inputErr);
@@ -666,7 +746,7 @@ router.post("/", async (req, res) => {
     if (genericErr) return res.status(genericErr.status).json(genericErr);
 
     const data = {
-      title,
+      title: normalizedTitle,
       amount: parseFloat(amount) || 0,
       probability: parseInt(probability) || 50,
       stage: stage || "lead",
@@ -698,14 +778,6 @@ router.post("/", async (req, res) => {
     }
 
     let deal = await prisma.deal.create({ data, include: dealRelations });
-    if (autoName) {
-      deal = await prisma.deal.update({
-        where: { id: deal.id },
-        data: { title: `${String(dealType || 'Deal').replace(/\s+/g, '')}-${deal.id}` },
-        include: dealRelations,
-      });
-    }
-
     // Activity for the associated contact
     if (deal.contactId) {
       try {
@@ -718,6 +790,18 @@ router.post("/", async (req, res) => {
             userId: req.user.userId,
           },
         });
+        const dealNote = String(notes || '').trim();
+        if (dealNote) {
+          await prisma.activity.create({
+            data: {
+              type: "Note",
+              description: dealNote,
+              contactId: deal.contactId,
+              tenantId: req.user.tenantId,
+              userId: req.user.userId,
+            },
+          });
+        }
       } catch (_) { /* non-critical */ }
     }
 
@@ -746,6 +830,15 @@ router.put("/:id", async (req, res) => {
     // #464: strip write-restricted fields per the caller's role.
     req.body = await filterWriteFields(req.body, req.user.role, "Deal", req.user.tenantId);
     const { title, amount, probability, stage, dealType, contactId, contactType, dealKind, billingPeriod, paymentInfo, notes, pipelineId, expectedClose, currency, lostReason, winLossReasonId, subBrand } = req.body;
+    if (title !== undefined) {
+      const normalizedTitle = String(title || '').trim();
+      if (!normalizedTitle) return res.status(400).json({ error: "Title is required" });
+      const duplicate = await prisma.deal.findFirst({
+        where: { tenantId: req.user.tenantId, title: normalizedTitle, id: { not: existing.id } },
+        select: { id: true },
+      });
+      if (duplicate && Number(duplicate.id) !== existing.id) return res.status(409).json({ error: "A deal with this name already exists.", code: "DUPLICATE_DEAL_NAME" });
+    }
     // #168 #173: same validation as POST — PUT can no longer accept negative
     // amount / out-of-range probability / unknown stage.
     const validationBody = {
@@ -783,7 +876,7 @@ router.put("/:id", async (req, res) => {
 
     const data = {};
 
-    if (title !== undefined) data.title = title;
+    if (title !== undefined) data.title = String(title).trim();
     if (amount !== undefined) data.amount = parseFloat(amount);
     if (probability !== undefined) data.probability = parseInt(probability);
     if (stage !== undefined) data.stage = stage;
@@ -814,13 +907,34 @@ router.put("/:id", async (req, res) => {
       include: dealRelations,
     });
 
-    // Stage-change activity
-    if (stageChanged && deal.contactId) {
+    if (notes !== undefined && deal.contactId && String(notes || '').trim() && String(notes || '').trim() !== String(existing.notes || '').trim()) {
       try {
         await prisma.activity.create({
           data: {
+            type: "Note",
+            description: String(notes).trim(),
+            contactId: deal.contactId,
+            tenantId: req.user.tenantId,
+            userId: req.user.userId,
+          },
+        });
+      } catch (_) { /* non-critical */ }
+    }
+
+    // Deal activity: keep the deal timeline current for every meaningful deal
+    // update, not only stage transitions. Notes and meetings remain shared
+    // with the related lead through their existing activity records.
+    if (Object.keys(data).length && deal.contactId) {
+      try {
+        const description = stageChanged
+          ? `[deal:${deal.id}] Deal "${deal.title}" moved from ${existing.stage} to ${deal.stage}`
+          : data.amount !== undefined || data.currency !== undefined
+            ? `[deal:${deal.id}] Deal amount updated to ${formatMoney(deal.amount, { currency: deal.currency })}`
+            : `[deal:${deal.id}] Deal "${deal.title}" updated: ${Object.keys(data).join(', ')}`;
+        await prisma.activity.create({
+          data: {
             type: "Deal",
-            description: `Deal "${deal.title}" moved from ${existing.stage} to ${deal.stage}`,
+            description,
             contactId: deal.contactId,
             tenantId: req.user.tenantId,
             userId: req.user.userId,

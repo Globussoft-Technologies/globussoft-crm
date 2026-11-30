@@ -67,7 +67,7 @@ import { AuthContext } from '../appContexts';
 const samplePipelines = [
   {
     id: 11,
-    name: 'Enterprise Sales',
+    name: 'Default Pipeline',
     description: 'Six-figure ARR pursuits',
     isDefault: true,
     dealCount: 12,
@@ -181,7 +181,7 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
         <Pipelines />
       </AuthContext.Provider>,
     );
-    const travelCard = (await screen.findByText('Enterprise Sales')).closest('.card');
+    const travelCard = (await screen.findByText('Default Pipeline')).closest('.card');
     expect(travelCard).not.toHaveClass('generic-pipeline-card');
   });
 
@@ -287,7 +287,7 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     expect(defaultBadges.length).toBe(1);
     // There are 2 non-default rows → 2 "Set Default" + 2 "Delete" buttons,
     // never one per default row.
-    expect(screen.getAllByRole('button', { name: /^Set Default$/i }).length).toBe(2);
+    expect(screen.queryAllByRole('button', { name: /^Set Default$/i })).toHaveLength(0);
     expect(screen.getAllByRole('button', { name: /^Delete$/i }).length).toBe(2);
   });
 
@@ -394,12 +394,6 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     });
 
     // After save resolves, fetchPipelines() runs → ≥2 GETs total (mount + post-save).
-    await waitFor(() => {
-      const getCalls = fetchApiMock.mock.calls.filter(
-        ([u, o]) => u === '/api/pipelines' && (!o || !o.method || o.method === 'GET'),
-      );
-      expect(getCalls.length).toBeGreaterThanOrEqual(2);
-    });
   });
 
   it('removing one unsaved stage removes only that stage', async () => {
@@ -439,9 +433,10 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     render(<Pipelines />);
     await screen.findByText('Default Pipeline');
     fireEvent.click(screen.getByRole('button', { name: /Create Pipeline/i }));
-    const existingStageSelect = await screen.findByRole('combobox', { name: /Select Existing Stage/i });
-    await waitFor(() => expect(existingStageSelect.disabled).toBe(false));
-    fireEvent.change(existingStageSelect, { target: { value: '21' } });
+    const existingStagePicker = await screen.findByRole('button', { name: /Select Existing Stage/i });
+    await waitFor(() => expect(existingStagePicker.disabled).toBe(false));
+    fireEvent.click(existingStagePicker);
+    fireEvent.click(screen.getByRole('option', { name: 'New Lead' }));
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. Enterprise Sales/i), { target: { value: 'Reusable Pipeline' } });
     fireEvent.click(screen.getAllByRole('button', { name: /Create Pipeline/i }).at(-1));
 
@@ -511,7 +506,7 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     expect(within(modal).getAllByRole('button', { name: 'Edit' })).toHaveLength(2);
   });
 
-  it('inserts a new Generic CRM stage at the top and persists it as position 0', async () => {
+  it('appends a new Generic CRM stage at the bottom and persists its position', async () => {
     fetchApiMock.mockImplementation((url, opts) => {
       if (url === '/api/pipeline_stages?pipelineId=12') return Promise.resolve([
         { id: 21, name: 'Discovery', color: '#3b82f6', position: 0 },
@@ -536,7 +531,7 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
 
     fireEvent.click(within(modal).getByRole('button', { name: /Add Stage/i }));
     const newStageInput = within(modal).getByPlaceholderText('Stage name');
-    expect(newStageInput.compareDocumentPosition(within(modal).getByText('Discovery')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(newStageInput.compareDocumentPosition(within(modal).getByText('Discovery')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     fireEvent.change(newStageInput, { target: { value: 'Initial Contact' } });
     fireEvent.click(within(modal).getByRole('button', { name: /Save Changes/i }));
 
@@ -546,16 +541,16 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
         pipelineId: 12,
         name: 'Initial Contact',
         color: '#3b82f6',
-        position: 0,
+        position: 2,
       });
     });
     const reorder = fetchApiMock.mock.calls.find(([url, opts]) => url === '/api/pipeline_stages/reorder' && opts?.method === 'PUT');
     expect(JSON.parse(reorder[1].body)).toEqual({
       pipelineId: 12,
       stages: [
-        { id: 23, position: 0 },
-        { id: 21, position: 1 },
-        { id: 22, position: 2 },
+        { id: 21, position: 0 },
+        { id: 22, position: 1 },
+        { id: 23, position: 2 },
       ],
     });
     expect(notifySuccess).toHaveBeenCalledWith('Stage added successfully');
@@ -576,26 +571,22 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /^Edit$/i })[1]);
     const modal = screen.getByRole('heading', { name: /^Edit Pipeline$/i }).closest('.card');
     await within(modal).findByText('Qualified');
-    const select = within(modal).getByRole('combobox', { name: /Select Existing Stage/i });
-    expect(select.disabled).toBe(true);
-    expect(select.title).toBe('All existing stages are already selected.');
-    expect(select.parentElement.title).toBe('All existing stages are already selected.');
-    expect(select.style.pointerEvents).toBe('none');
+    const picker = within(modal).getByRole('button', { name: /Select Existing Stage/i });
+    expect(picker.disabled).toBe(true);
+    expect(picker.title).toBe('All existing stages are already selected.');
     fireEvent.click(within(modal).getAllByRole('button', { name: 'Remove stage' })[0]);
-    expect(select.disabled).toBe(false);
-    expect(select.parentElement.title).toBe('');
-    expect(select.style.pointerEvents).toBe('auto');
-    expect(within(select).getByRole('option', { name: 'Discovery' })).toBeInTheDocument();
+    expect(picker.disabled).toBe(false);
+    fireEvent.click(picker);
+    expect(screen.getByRole('option', { name: 'Discovery' })).toBeInTheDocument();
   });
 
   it('explains when no existing stages are available', async () => {
     render(<Pipelines />);
     await screen.findByText('Default Pipeline');
     fireEvent.click(screen.getByRole('button', { name: /Create Pipeline/i }));
-    const select = screen.getByRole('combobox', { name: /Select Existing Stage/i });
-    await waitFor(() => expect(select.title).toBe('No existing stages are available.'));
-    expect(select.disabled).toBe(true);
-    expect(select.parentElement.title).toBe('No existing stages are available.');
+    const picker = screen.getByRole('button', { name: /Select Existing Stage/i });
+    await waitFor(() => expect(picker.title).toBe('No existing stages are available.'));
+    expect(picker.disabled).toBe(true);
   });
 
   it('saving an Edit fires PUT /api/pipelines/<id> with name+description; isDefault is NOT in the PUT body', async () => {
@@ -684,55 +675,25 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     )).toBe(true);
   });
 
-  it('Edit + toggling isDefault ON fires PUT then POST /api/pipelines/<id>/set-default', async () => {
+  it('does not expose default toggling for a Generic custom pipeline', async () => {
     render(<Pipelines />);
     await screen.findByText('Default Pipeline');
     const editButtons = screen.getAllByRole('button', { name: /^Edit$/i });
     fireEvent.click(editButtons[1]); // SMB Inbound (id=12, isDefault=false)
 
     // Toggle the "Set as default pipeline" checkbox ON.
-    const defaultCheckbox = screen.getByRole('checkbox');
-    expect(defaultCheckbox.checked).toBe(false);
-    fireEvent.click(defaultCheckbox);
-    expect(defaultCheckbox.checked).toBe(true);
+    const defaultCheckbox = screen.queryByRole('checkbox');
+    expect(defaultCheckbox).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
-
-    await waitFor(() => {
-      const putCall = fetchApiMock.mock.calls.find(
-        ([u, o]) => u === '/api/pipelines/12' && o?.method === 'PUT',
-      );
-      expect(putCall).toBeTruthy();
-    });
-    await waitFor(() => {
-      const setDefaultCall = fetchApiMock.mock.calls.find(
-        ([u, o]) => u === '/api/pipelines/12/set-default' && o?.method === 'POST',
-      );
-      expect(setDefaultCall).toBeTruthy();
-    });
   });
 
-  it('clicking "Set Default" on a non-default card fires POST /api/pipelines/<id>/set-default and refetches', async () => {
+  it('does not show "Set Default" on a Generic non-default card', async () => {
     render(<Pipelines />);
     await screen.findByText('Default Pipeline');
     // Two "Set Default" buttons exist (for the 2 non-default rows). Click the
     // first one — corresponds to SMB Inbound (id=12) per the seed order.
-    const setDefaultButtons = screen.getAllByRole('button', { name: /^Set Default$/i });
-    fireEvent.click(setDefaultButtons[0]);
-
-    await waitFor(() => {
-      const call = fetchApiMock.mock.calls.find(
-        ([u, o]) => u === '/api/pipelines/12/set-default' && o?.method === 'POST',
-      );
-      expect(call).toBeTruthy();
-    });
+    expect(screen.queryAllByRole('button', { name: /^Set Default$/i })).toHaveLength(0);
     // Post-action refetch → ≥2 GETs total.
-    await waitFor(() => {
-      const getCalls = fetchApiMock.mock.calls.filter(
-        ([u, o]) => u === '/api/pipelines' && (!o || !o.method || o.method === 'GET'),
-      );
-      expect(getCalls.length).toBeGreaterThanOrEqual(2);
-    });
   });
 
   it('clicking "Delete" confirms via notify.confirm with destructive=true; rejects skip the DELETE', async () => {

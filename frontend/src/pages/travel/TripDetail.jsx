@@ -1866,6 +1866,7 @@ function RoomingBand({ room, totalParticipants, pct }) {
 function StatusBadge({ status }) {
   const colors = {
     confirmed: { bg: "rgba(47,122,77,0.14)", color: "#2F7A4D" },
+    PUBLISHED: { bg: "rgba(47,122,77,0.14)", color: "#2F7A4D" },
     "in-trip": { bg: "rgba(200,154,78,0.18)", color: "#9A6F2E" },
     completed: { bg: "rgba(38,88,85,0.16)", color: "#265855" },
     cancelled: { bg: "rgba(168,50,63,0.14)", color: "#A8323F" },

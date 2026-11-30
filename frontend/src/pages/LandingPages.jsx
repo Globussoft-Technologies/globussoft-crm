@@ -1,16 +1,26 @@
-import { useState, useEffect, useMemo } from 'react';
-import { PanelTop, Plus, Copy, Trash2, Globe, FileEdit, Star, Sparkles, AlertCircle, ExternalLink, Search, X, LoaderCircle, LockKeyhole } from 'lucide-react';
+import './LandingPagesList.css';
+import './LandingPageGenerator.css';
+import { createPortal } from 'react-dom';
+import CreatedDateFilter from '../components/landing-pages/CreatedDateFilter';
+import IconTooltipScope from '../components/ui/IconTooltipScope';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { PanelTop, Plus, Copy, Check, Link as LinkIcon, Trash2, Globe, FileEdit, EyeOff, Sparkles, AlertCircle, ExternalLink, Search, X, LoaderCircle } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { formatPercent } from '../utils/percent';
-import { getLandingPageSharePath, getLandingPageShareUrl, isTravelLandingPage } from '../utils/landingPageUtils';
+import { formatLandingPageDate, getLandingPageSharePath, getLandingPageShareUrl } from '../utils/landingPageUtils';
 import { listWanderluxThemePresets, resolveWanderluxThemePreset } from '../utils/wanderluxThemePresets';
-import ThemePaletteEditor, { createThemeDraft } from '../components/landing-pages/ThemePaletteEditor';
+import { THEME_COLOR_FIELDS, createThemeDraft } from '../components/landing-pages/ThemePaletteEditor';
 import { useNotify } from '../utils/notify';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { DateRangeFilter, resolveDateRange, EMPTY_DATE_FILTER } from '../components/wellness/DateRangeFilter';
+import { resolveDateRange, EMPTY_DATE_FILTER } from '../components/wellness/DateRangeFilter';
 
-const STATUS_COLORS = { DRAFT: { bg: 'rgba(59,130,246,0.1)', color: '#3b82f6' }, PUBLISHED: { bg: 'rgba(16,185,129,0.1)', color: '#10b981' }, ARCHIVED: { bg: 'rgba(107,114,128,0.1)', color: '#6b7280' } };
 const LANDING_PAGES_PUBLIC_EXPERIENCE_LABEL = 'Public experience';
+const tripTypeLabels = { international: 'International trip', domestic: 'Domestic trip', day_trip: 'Day trip' };
+const subBrandLabels = { tmc: 'TMC (school trips)', rfu: 'RFU (Umrah)', travelstall: 'Travel Stall (family / holidays)', visasure: 'Visa Sure' };
+function paletteGradient(theme) {
+  return `linear-gradient(135deg, ${theme.brandColor}, color-mix(in srgb, ${theme.darkColor} 55%, ${theme.accentColor}), ${theme.accentColor})`;
+}
+
 function isDarkDocumentTheme() {
   if (typeof document === 'undefined') return false;
   return document.documentElement.getAttribute('data-theme') === 'dark';
@@ -57,45 +67,6 @@ function getLandingPageCardStyle(isDarkTheme) {
   };
 }
 
-function getLandingPageMetricTileStyle(isDarkTheme) {
-  return {
-    textAlign: 'center',
-    padding: '0.75rem 0.5rem',
-    background: isDarkTheme
-      ? 'linear-gradient(180deg, rgba(26, 31, 40, 0.98), rgba(18, 22, 29, 0.96))'
-      : 'linear-gradient(180deg, rgba(246, 249, 252, 0.98), rgba(239, 244, 249, 0.94))',
-    border: isDarkTheme
-      ? '1px solid rgba(255, 255, 255, 0.05)'
-      : '1px solid rgba(148, 163, 184, 0.14)',
-    borderRadius: '8px',
-    boxShadow: isDarkTheme
-      ? 'inset 0 1px 0 rgba(255, 255, 255, 0.03)'
-      : 'inset 0 1px 0 rgba(255, 255, 255, 0.72)',
-  };
-}
-
-function getLandingPagesFilterButtonStyle(isDarkTheme, active) {
-  return {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '0.4rem',
-    padding: '0.45rem 0.8rem',
-    borderRadius: 999,
-    border: active ? '1px solid transparent' : '1px solid var(--border-color)',
-    background: active
-      ? 'linear-gradient(135deg, var(--primary-color, var(--accent-color)), var(--accent-hover))'
-      : isDarkTheme
-        ? 'rgba(255,255,255,0.03)'
-        : 'rgba(255,255,255,0.8)',
-    color: active ? '#fff' : 'var(--text-primary)',
-    boxShadow: active ? '0 10px 18px rgba(37, 99, 235, 0.18)' : 'none',
-    cursor: 'pointer',
-    fontSize: '0.8rem',
-    fontWeight: 600,
-    whiteSpace: 'nowrap',
-  };
-}
-
 function friendlyAiError(rawError) {
   if (!rawError) return null;
   const m = String(rawError).toLowerCase();
@@ -113,7 +84,7 @@ function createGenFormDefaults(tripContext = null, overrides = {}) {
   return {
     destination: tripContext?.destination || '',
     durationDays: tripContext?.durationDays || 7,
-    audience: tripContext?.audience || '',
+    audience: '',
     tripType: tripContext?.tripType || 'international',
     subBrand: tripContext?.subBrand || 'tmc',
     themeId: defaultTheme.id,
@@ -278,6 +249,20 @@ export default function LandingPages() {
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   // PR-B — AI Generate modal state.
   const [showGenerateModal, setShowGenerateModal] = useState(false);
+  const handledTripEntry = useRef(null);
+  const [draftChoices, setDraftChoices] = useState([]);
+  const [readyDraft, setReadyDraft] = useState(null);
+  const openBuilderButton = useRef(null);
+  const generatorDialog = useRef(null);
+  useEffect(() => {
+    if (!showGenerateModal) return;
+    const opener = document.activeElement;
+    generatorDialog.current?.focus();
+    return () => opener?.focus();
+  }, [showGenerateModal]);
+  useEffect(() => {
+    if (readyDraft) openBuilderButton.current?.focus();
+  }, [readyDraft]);
   const [genForm, setGenForm] = useState({
     destination: '',
     durationDays: 7,
@@ -302,9 +287,17 @@ export default function LandingPages() {
   });
   const [dateFilter, setDateFilter] = useState(EMPTY_DATE_FILTER);
   const [copiedId, setCopiedId] = useState(null);
-  const [featuringId, setFeaturingId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const deleteDialog = useRef(null);
+  const [toast, setToast] = useState(null);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 3000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  useEffect(() => { if (deleteTarget) deleteDialog.current?.showModal(); }, [deleteTarget]);
   const cardSurfaceStyle = getLandingPageCardStyle(isDarkTheme);
-  const metricTileStyle = getLandingPageMetricTileStyle(isDarkTheme);
+
   useEffect(() => {
     const requested = new URLSearchParams(location.search).get('status');
     setStatusFilter(['PUBLISHED', 'DRAFT'].includes(requested) ? requested : 'ALL');
@@ -320,7 +313,20 @@ export default function LandingPages() {
     subBrand: genForm.subBrand,
   }), [genForm.destination, genForm.subBrand]);
   useEffect(() => {
-    if (tripLandingPageContext) {
+    if (!tripLandingPageContext) {
+      handledTripEntry.current = null;
+      return;
+    }
+    if (!loading && handledTripEntry.current !== location.key) {
+      handledTripEntry.current = location.key;
+      const linked = pages.find(page => page.tripId != null && String(page.tripId) === String(tripLandingPageContext.tripId));
+      if (linked) {
+        navigate(`/landing-pages/builder/${linked.id}`, { replace: true, state: pageReturnState });
+        return;
+      }
+      const destination = tripLandingPageContext.destination?.trim().toLowerCase();
+      setDraftChoices(pages.filter(page => destination && page.status === 'DRAFT' && page.tripId == null &&
+        page.subBrand === 'tmc' && page.destination?.trim().toLowerCase() === destination));
       const nextForm = createGenFormDefaults(tripLandingPageContext);
       setGenForm(nextForm);
       setThemeSelectionManual(false);
@@ -333,7 +339,7 @@ export default function LandingPages() {
       setGenError(null);
       setShowGenerateModal(true);
     }
-  }, [tripLandingPageContext]);
+  }, [loading, location.key, navigate, pageReturnState, pages, tripLandingPageContext]);
   const openGenerateModal = () => {
     const nextForm = tripLandingPageContext ? createGenFormDefaults(tripLandingPageContext) : createGenFormDefaults();
     setGenForm(nextForm);
@@ -400,7 +406,19 @@ export default function LandingPages() {
     // Explore is intentionally disabled. Preserve its database row but keep it
     // out of the manager, counters, search results, and operator actions.
     const managedPages = pages.filter((page) => !isExploreMarketingPage(page));
-    const counts = managedPages.reduce((acc, page) => {
+    const term = searchQuery.trim().toLowerCase();
+    const filtered = managedPages.filter((page) => {
+      if (rangeStart && rangeEnd) {
+        const ts = new Date(page.createdAt).getTime();
+        if (ts < rangeStart.getTime() || ts > rangeEnd.getTime()) return false;
+      }
+      if (term) {
+        const haystack = [page.title, page.slug, page.status].filter(Boolean).join(' ').toLowerCase();
+        if (!haystack.includes(term)) return false;
+      }
+      return true;
+    });
+    const counts = filtered.reduce((acc, page) => {
       acc.total += 1;
       if (page.status === 'PUBLISHED') acc.published += 1;
       else if (page.status === 'DRAFT') acc.draft += 1;
@@ -408,19 +426,7 @@ export default function LandingPages() {
       return acc;
     }, { total: 0, published: 0, draft: 0, archived: 0 });
 
-    const term = searchQuery.trim().toLowerCase();
-    const filtered = managedPages.filter((page) => {
-      if (rangeStart && rangeEnd) {
-        const ts = new Date(page.createdAt).getTime();
-        if (ts < rangeStart.getTime() || ts > rangeEnd.getTime()) return false;
-      }
-      if (statusFilter !== 'ALL' && page.status !== statusFilter) return false;
-      if (term) {
-        const haystack = [page.title, page.slug, page.status].filter(Boolean).join(' ').toLowerCase();
-        if (!haystack.includes(term)) return false;
-      }
-      return true;
-    }).slice().sort((a, b) => {
+    const visiblePages = filtered.filter(page => statusFilter === 'ALL' || page.status === statusFilter).sort((a, b) => {
       // Pin: featured+published always first, then published, then drafts.
       const rank = (p) => (p.isFeatured && p.status === 'PUBLISHED') ? 0 : p.status === 'PUBLISHED' ? 1 : 2;
       return rank(a) - rank(b);
@@ -428,10 +434,10 @@ export default function LandingPages() {
 
     return {
       counts,
-      visiblePages: filtered,
+      visiblePages, managedCount: managedPages.length,
     };
   }, [dateFilter, pages, searchQuery, statusFilter]);
-  const { counts, visiblePages: filteredPages } = summaryAndVisiblePages;
+  const { counts, managedCount, visiblePages: filteredPages } = summaryAndVisiblePages;
   const visiblePages = filteredPages;
   const builderNavigationState = pageReturnState || undefined;
   const statusFilterOptions = [
@@ -543,33 +549,76 @@ export default function LandingPages() {
   const handleCopyUrl = (page) => {
     const url = getLandingPageShareUrl(page);
     navigator.clipboard.writeText(url).then(() => {
+      setToast({ text: 'Link copied' });
       setCopiedId(page.id);
       setTimeout(() => setCopiedId(null), 2000);
     });
   };
 
-  const handleFeature = async (page) => {
-    if (!page?.id || featuringId) return;
-    setFeaturingId(page.id);
-    try {
-      if (page.isFeatured) {
-        await fetchApi(`/api/landing-pages/${page.id}/unfeature`, { method: 'POST' });
-      } else {
-        await fetchApi(`/api/landing-pages/${page.id}/feature`, { method: 'POST' });
-      }
+
+  const dismissGenerator = () => {
+    if (generating) return;
+    setShowGenerateModal(false);
+    setDraftChoices([]);
+    if (readyDraft) {
+      setReadyDraft(null);
+      notify.success('Draft saved to Landing Pages');
+    }
+    if (tripLandingPageContext && pageReturnState?.returnTo?.path) {
+      navigate(pageReturnState.returnTo.path, { replace: true, state: pageReturnState });
+    } else if (readyDraft) {
       loadPages();
-    } catch (err) {
-      notify.error(err?.message || 'Failed to update featured status.');
-    } finally {
-      setFeaturingId(null);
     }
   };
-
-  // PR-B — AI Generate flow. Posts to /generate-from-destination with
-  // autoCreate=true so the backend creates the DRAFT row + returns its
-  // id, then navigate straight to /landing-pages/builder/<id>?ai=1.
-  // The ?ai=1 query lets the builder show a one-time "AI draft — review
-  // before publishing" banner.
+  const generatorKeys = (event) => {
+    if (event.key === 'Escape') dismissGenerator();
+    if (event.key !== 'Tab') return;
+    const controls = [...generatorDialog.current.querySelectorAll('button:enabled,input:enabled,select:enabled,summary')]
+      .filter(node => node.getClientRects().length);
+    const first = controls[0], last = controls.at(-1);
+    if (!first || (event.shiftKey && [first, generatorDialog.current].includes(document.activeElement)) ||
+        (!event.shiftKey && document.activeElement === last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  };
+  const audienceField = <label className="dg-audience">Audience *
+    <input value={genForm.audience} onChange={e => updateGenField('audience', e.target.value)} maxLength={200}
+      required disabled={generating}/>
+  </label>;
+  const explainTripField = () => notify.info('This comes from the trip, so it can’t be edited here. Edit the trip to change it.');
+  const tripCode = tripLandingPageContext?.tripCode;
+  const linkDraftToOrigin = async (id) => {
+    const tripId = tripLandingPageContext.tripId;
+    const updated = await fetchApi(`/api/landing-pages/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tripId, linkIfUnassigned: true }),
+    });
+    if (Number(updated?.tripId) !== Number(tripId)) throw new Error('The draft could not be linked to this trip.');
+  };
+  const openDraftForTrip = async (id) => {
+    setGenerating(true);
+    setGenError(null);
+    try {
+      await linkDraftToOrigin(id);
+      navigate(`/landing-pages/builder/${id}`, { state: pageReturnState });
+    } catch (err) {
+      setGenError(err.message || 'Unable to link this draft.');
+    } finally {
+      setGenerating(false);
+    }
+  };
+  const renderColorField = ({key, label}) => (
+    <div className="dg-color" key={key}>
+      <input type="color" value={customTheme[key]} aria-label={label + ' picker'} disabled={generating}
+        onChange={e => setCustomTheme(createThemeDraft({...customTheme, [key]: e.target.value}))}/>
+      <span>{{brandColor:'Primary',darkColor:'Secondary',accentColor:'Accent'}[key] || label}
+        <input type="text" aria-label={label + ' hex value'} value={customTheme[key]} maxLength={9} disabled={generating}
+          onChange={e => setCustomTheme(createThemeDraft({...customTheme, [key]: e.target.value}))}/>
+      </span>
+    </div>
+  );
   const handleGenerate = async () => {
     const dest = genForm.destination.trim();
     const days = parseInt(genForm.durationDays, 10);
@@ -602,11 +651,26 @@ export default function LandingPages() {
           themeId: genForm.themeId || suggestedTheme.id,
           themeOverrides: customColorsEnabled ? customTheme : null,
           autoCreate: true,
+          ...(tripLandingPageContext?.tripId && { tripId: tripLandingPageContext.tripId }),
           style: genForm.style || 'premium',
         }),
       });
       if (!res?.page?.id) {
         throw new Error('Generation succeeded but no page was returned.');
+      }
+      if (res.existing) {
+        navigate(`/landing-pages/builder/${res.page.id}`, { replace: true, state: builderNavigationState });
+        return;
+      }
+      if (tripLandingPageContext?.tripId && Number(res.page.tripId) !== Number(tripLandingPageContext.tripId)) {
+        // Older generators may return a saved draft without its trip association.
+        // Retain its ID so a failed link can be retried without creating another draft.
+        try {
+          await linkDraftToOrigin(res.page.id);
+        } catch (err) {
+          setDraftChoices([res.page]);
+          throw err;
+        }
       }
       // Surface stub-mode + scrubbed verdicts to the operator so they
       // know whether the page is real-mode AI or a placeholder.
@@ -618,12 +682,8 @@ export default function LandingPages() {
         notify.info('AI content failed validation; a deterministic placeholder draft was used. Edit before publishing.');
       } else if (res.generation?.verdict === 'scrubbed') {
         notify.info('AI content was generated but some fields were scrubbed by the safety guard. Review carefully.');
-      } else {
-        notify.success('AI draft created. Review every section before publishing.');
       }
-      setShowGenerateModal(false);
-      if (builderNavigationState) navigate(`/landing-pages/builder/${res.page.id}?ai=1`, { state: builderNavigationState });
-      else navigate(`/landing-pages/builder/${res.page.id}?ai=1`);
+      setReadyDraft(res.page.id);
     } catch (err) {
       if (err?.status === 429 && err?.code === 'LLM_BUDGET_EXCEEDED') {
         setGenError("This tenant has reached its monthly LLM spend cap. Try again next month or raise the cap in tenant settings.");
@@ -638,23 +698,9 @@ export default function LandingPages() {
   };
 
   const handleDelete = async (id) => {
-    // #452: name + status-aware confirm dialog so the user can tell
-    // *which* draft they're deleting from a list of similar names, and
-    // sees a stronger warning when deleting a published page (public URL
-    // goes down + analytics/submissions are no longer reachable).
-    const page = pages.find(p => p.id === id) || {};
-    const name = page.title || `page ${id}`;
-    const isPublished = page.status === 'PUBLISHED';
-    const publicPath = getLandingPageSharePath(page);
-    const submissionsLine = page.submissions > 0
-      ? `\n\nThis page has ${page.submissions} submission${page.submissions === 1 ? '' : 's'} (kept in the contacts/deals tables; only the page record is removed).`
-      : '';
-    const publishedLine = isPublished
-      ? `\n\n⚠ This page is currently PUBLISHED. Deleting takes the public URL ${publicPath} offline.`
-      : '';
-    const msg = `Delete "${name}"?${publishedLine}${submissionsLine}\n\nThis cannot be undone.`;
-    if (!await notify.confirm(msg)) return;
+    setDeleteTarget(null);
     const result = await fetchApi(`/api/landing-pages/${id}`, { method: 'DELETE' });
+    setToast({ text: 'Landing page deleted' });
     if (result?.promotionalWebsite?.removed === false) {
       notify.info('Landing page deleted from CRM. The promotional website copy could not be removed and will remain unavailable.');
     }
@@ -662,7 +708,7 @@ export default function LandingPages() {
   };
 
   return (
-    <div className="landing-pages-page" style={{ padding: '1.5rem 0 0', width: '100%', minWidth: 0, boxSizing: 'border-box', animation: 'fadeIn 0.3s ease' }}>
+    <IconTooltipScope className="landing-pages-page" style={{ padding: '1.5rem 0 0', width: '100%', minWidth: 0, boxSizing: 'border-box', animation: 'fadeIn 0.3s ease' }}>
       {pageReturnState && (
         <nav
           aria-label="Breadcrumb"
@@ -700,243 +746,46 @@ export default function LandingPages() {
           </Link>
         </nav>
       )}
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <PanelTop size={24} style={{ color: 'var(--accent-color)' }} />
-          <div>
-            <h2 style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>Landing Pages</h2>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>Manage pre-trip marketing and confirmed-trip landing pages</p>
+      <section className="lp-manager">
+        <header className="lp-header">
+          <span className="lp-tile"><PanelTop size={24}/></span>
+          <div><h2>Landing Pages</h2><p>Manage pre-trip marketing and confirmed-trip landing pages</p></div>
+          <button className="lp-primary" onClick={openGenerateModal}><Plus size={16}/> Create page</button>
+        </header>
+        {managedCount > 0 && <div className="lp-filter-grid">
+          <div className="lp-search"><Search size={16}/>
+            <input role="searchbox" aria-label="Search landing pages" placeholder="Search landing pages" value={searchQuery} onChange={e => setSearchQuery(e.target.value)}/>
+            {searchQuery && <button aria-label="Clear search" data-icon-tip="Clear search" onClick={() => setSearchQuery('')}><X size={16}/></button>}
           </div>
-        </div>
-        <div style={{ display: 'flex', gap: '0.6rem' }}>
-          <button className="btn-primary" onClick={openGenerateModal} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Plus size={18} /> Create Page
-          </button>
-        </div>
-      </header>
-
-      {/* Explore management UI intentionally disabled. */}
-
-
-      {counts.total > 0 && (
-        <>
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', flex: '1 1 560px', minWidth: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flex: '1 1 320px', maxWidth: '420px', minWidth: 'min(240px, 100%)', border: '1px solid var(--border-color)', borderRadius: 10, background: 'var(--input-bg)', paddingLeft: '0.75rem' }}>
-                <Search size={15} aria-hidden style={{ color: 'var(--text-secondary)', flex: '0 0 auto' }} />
-                <input
-                  type="text"
-                  role="searchbox"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search landing pages"
-                  aria-label="Search landing pages"
-                  className="input-field landing-pages-search"
-                  style={{ flex: '1 1 auto', minWidth: 0, width: '100%', border: 'none', outline: 'none', background: 'transparent', padding: '0.8rem 0.5rem 0.8rem 0' }}
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    aria-label="Clear search"
-                    style={{
-                      border: 'none',
-                      background: 'transparent',
-                      color: 'var(--text-secondary)',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      padding: 0,
-                      flex: '0 0 auto',
-                      marginRight: '0.45rem',
-                    }}
-                  >
-                    <X size={14} aria-hidden />
-                  </button>
-                )}
-              </div>
-              <DateRangeFilter value={dateFilter} onChange={setDateFilter} label="Filter by created date" />
+          <CreatedDateFilter value={dateFilter} onChange={setDateFilter}/>
+          <div className="lp-filters">{statusFilterOptions.map(option =>
+            <button key={option.value} aria-pressed={option.value === statusFilter} onClick={() => setStatusFilter(option.value)}>{option.label} <span>{option.count}</span></button>)}</div>
+        </div>}
+        {loading ? <p role="status">Loading...</p> : visiblePages.length === 0 ? <div className="lp-empty">
+          <span className="lp-tile"><Search size={22}/></span>
+          <h3>{managedCount ? 'No landing pages found' : 'No landing pages yet'}</h3>
+          <p>{managedCount ? 'Try another search or clear your filters.' : 'Create a confirmed-trip landing page to start publishing the trip experience.'}</p>
+          {managedCount ? <button onClick={() => { setSearchQuery(''); setDateFilter(EMPTY_DATE_FILTER); setStatusFilter('ALL'); }}>Clear filters</button> :
+            <button className="lp-primary" onClick={openGenerateModal}><Plus size={16}/> Create page</button>}
+        </div> : <div className="lp-grid">{visiblePages.map(page => {
+          const published = page.status === 'PUBLISHED';
+          const conversion = page.visits > 0 ? page.submissions / page.visits * 100 : 0;
+          return <article key={page.id} className="lp-card">
+            <h3 className="lp-card-title" data-icon-tip={page.title} data-tip-wrap="true" tabIndex={0}>{page.title}</h3>
+            <div className="lp-meta"><span data-status={page.status}>{page.status}</span>
+              {page.createdAt && <time dateTime={page.createdAt}>Created {formatLandingPageDate(page.createdAt)}</time>}</div>
+            <div className="lp-card-tools">
+              <button className="lp-icon" onClick={() => handleDuplicate(page.id)} aria-label="Duplicate page" data-icon-tip="Duplicate page" data-tip-position="below"><Copy size={18}/></button>
+              <button className="lp-icon lp-delete" onClick={() => setDeleteTarget(page)} aria-label="Delete page" data-icon-tip="Delete page" data-tip-position="below" data-tip-tone="danger"><Trash2 size={18}/></button>
             </div>
-            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', alignSelf: 'center' }}>
-              {statusFilterOptions.map((option) => {
-                const active = statusFilter === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    onClick={() => setStatusFilter(option.value)}
-                    aria-pressed={active}
-                    style={getLandingPagesFilterButtonStyle(isDarkTheme, active)}
-                  >
-                    <span>{option.label}</span>
-                    <span style={{
-                      minWidth: '1.75rem',
-                      padding: '0.1rem 0.45rem',
-                      borderRadius: 999,
-                      background: active ? 'rgba(255,255,255,0.18)' : 'var(--subtle-bg)',
-                      color: active ? '#fff' : 'var(--text-secondary)',
-                      fontSize: '0.72rem',
-                      fontWeight: 700,
-                      textAlign: 'center',
-                    }}>
-                      {option.count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          {visiblePages.length !== counts.total && (
-            <div style={{ marginBottom: '0.9rem', color: 'var(--text-secondary)', fontSize: '0.78rem' }}>
-              Showing {visiblePages.length.toLocaleString()} of {counts.total.toLocaleString()} landing pages
-            </div>
-          )}
-        </>
-      )}
-
-      {loading ? <p style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>Loading...</p> : counts.total === 0 ? (
-        <div className="card" style={{ ...cardSurfaceStyle, padding: '4rem', textAlign: 'center' }}>
-          <PanelTop size={48} style={{ color: 'var(--text-secondary)', opacity: 0.3, marginBottom: '1rem' }} />
-          <h3 style={{ marginBottom: '0.5rem' }}>No landing pages yet</h3>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginBottom: '1.5rem' }}>Create a confirmed-trip landing page to start publishing the trip experience.</p>
-          <button className="btn-primary" onClick={openGenerateModal}><Plus size={16} style={{ marginRight: '0.375rem', verticalAlign: 'middle' }} /> Create Page</button>
-        </div>
-      ) : (
-        <>
-          {visiblePages.length === 0 ? (
-            <div className="card" style={{ ...cardSurfaceStyle, padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-              No landing pages match the current search or filters.
-            </div>
-          ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '1rem' }}>
-          {visiblePages.map(page => {
-            const sc = STATUS_COLORS[page.status] || STATUS_COLORS.DRAFT;
-            // #639 — keep the raw numeric so formatPercent renders consistently
-            // (1-decimal "0.0%") on list, detail, and CSV. Pre-fix the list used
-            // an integer 0 fallback that rendered as bare "0%".
-            const convRate = page.visits > 0 ? (page.submissions / page.visits) * 100 : 0;
-            return (
-              <div key={page.id} className="card" style={{
-                ...cardSurfaceStyle,
-                padding: '0.85rem',
-                ...(page.isFeatured && page.status === 'PUBLISHED' ? {
-                  border: '1.5px solid rgba(200,154,78,0.45)',
-                  boxShadow: isDarkTheme
-                    ? '0 0 0 3px rgba(200,154,78,0.08), 0 20px 50px rgba(0, 0, 0, 0.42)'
-                    : '0 0 0 3px rgba(200,154,78,0.08), 0 18px 42px rgba(15, 23, 42, 0.08)',
-                } : {}),
-              }}>
-                {/* Pinned banner */}
-                {page.isFeatured && page.status === 'PUBLISHED' && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.7rem', fontWeight: 700, color: '#b8893b', marginBottom: '0.6rem', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M16 3a1 1 0 0 1 .7 1.7l-1.4 1.4 1 5-4.3 2.5V20l-1 1-1-1v-6.4L5.7 11.1l1-5L5.3 4.7A1 1 0 0 1 7 3.3L8.4 4.7A3 3 0 0 1 12 4a3 3 0 0 1 3.6.7L17 3.3A1 1 0 0 1 16 3z"/></svg>
-                    Pinned · Active Trip
-                  </div>
-                )}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.65rem', gap: '0.4rem' }}>
-                  <h3 style={{ fontWeight: '600', fontSize: '0.82rem', lineHeight: 1.35, flex: 1, minWidth: 0, margin: 0 }}>{page.title}</h3>
-                  <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                    {page.isFeatured && (
-                      <span
-                        title="This page is currently shown on /trips"
-                        style={{
-                          padding: '0.18rem 0.45rem',
-                          borderRadius: '4px',
-                          fontSize: '0.7rem',
-                          fontWeight: '600',
-                          background: 'rgba(184, 137, 59, 0.15)',
-                          color: '#b8893b',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.25rem',
-                        }}
-                      >
-                        <Star size={11} fill="currentColor" /> Featured
-                      </span>
-                    )}
-                    <span style={{ padding: '0.18rem 0.45rem', borderRadius: '4px', fontSize: '0.62rem', fontWeight: '700', background: sc.bg, color: sc.color, whiteSpace: 'nowrap' }}>{page.status}</span>
-                  </div>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.55rem', marginBottom: '0.75rem' }}>
-                  <div style={metricTileStyle}>
-                    <div style={{ fontSize: '1rem', fontWeight: '600' }}>{page.visits}</div>
-                    <div style={{ fontSize: '0.62rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Visits</div>
-                  </div>
-                  <div style={metricTileStyle}>
-                    <div style={{ fontSize: '1rem', fontWeight: '600' }}>{page.submissions}</div>
-                    <div style={{ fontSize: '0.62rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Leads</div>
-                  </div>
-                  <div style={metricTileStyle}>
-                    <div style={{ fontSize: '1rem', fontWeight: '600', color: '#10b981' }}>{formatPercent(convRate)}</div>
-                    <div style={{ fontSize: '0.62rem', color: 'var(--text-secondary)', textTransform: 'uppercase' }}>Conv.</div>
-                  </div>
-                </div>
-              <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', alignItems: 'center', minWidth: 0, maxWidth: '100%' }}>
-                  <Link to={`/landing-pages/builder/${page.id}`} state={builderNavigationState} className="btn-primary" style={{ padding: '0.35rem 0.5rem', fontSize: '0.68rem', display: 'flex', alignItems: 'center', gap: '0.2rem', textDecoration: 'none', whiteSpace: 'nowrap' }}>
-                    <FileEdit size={13} /> Edit
-                  </Link>
-                  {/* View button removed — the hardcoded :5173→:5000 host
-                      swap only worked on the default Vite dev port, so the
-                      button opened a blank SPA route in production and on
-                      any non-default dev port. The Preview action inside
-                      the Edit builder already serves the same need
-                      (renders the live page via /:id/preview without
-                      leaving the admin shell), and the public URL is
-                      always reachable directly at <host>/trips or
-                      <host>/trips/<id> for published travel pages. */}
-                  <button
-                    onClick={() => handlePublish(page.id, page.status === 'PUBLISHED' ? 'unpublish' : 'publish')}
-                    title={
-                      page.status === 'PUBLISHED'
-                        ? 'Take this page down — its public URL will no longer serve it'
-                        : `Publish this page and make it live at ${getLandingPageSharePath({ ...page, status: 'PUBLISHED', isFeatured: Boolean(page.isFeatured) })}`
-                    }
-                    style={{ padding: '0.35rem 0.5rem', fontSize: '0.68rem', display: 'flex', alignItems: 'center', gap: '0.2rem', border: '1px solid var(--border-color)', borderRadius: '6px', background: 'none', color: page.status === 'PUBLISHED' ? '#f59e0b' : '#10b981', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                  >
-                    <Globe size={13} /> {page.status === 'PUBLISHED' ? 'Unpublish' : 'Publish'}
-                  </button>
-                  {page.status === 'PUBLISHED' && isTravelLandingPage(page) && (
-                    <button
-                      onClick={() => handleFeature(page)}
-                      disabled={featuringId === page.id}
-                      title={page.isFeatured ? 'Remove this trip from /trips' : 'Make this trip the featured /trips page'}
-                      style={{ padding: '0.35rem 0.5rem', fontSize: '0.68rem', display: 'flex', alignItems: 'center', gap: '0.2rem', border: '1px solid var(--border-color)', borderRadius: '6px', background: page.isFeatured ? 'rgba(245, 158, 11, 0.08)' : 'none', color: page.isFeatured ? '#f59e0b' : '#10b981', cursor: featuringId === page.id ? 'wait' : 'pointer', whiteSpace: 'nowrap' }}
-                    >
-                      <Star size={13} /> {page.isFeatured ? 'Unfeature' : 'Feature'}
-                    </button>
-                  )}
-                  <button onClick={() => handleDuplicate(page.id)} title="Duplicate" style={{ padding: '0.35rem 0.45rem', fontSize: '0.68rem', border: '1px solid var(--border-color)', borderRadius: '6px', background: 'none', color: 'var(--text-secondary)', cursor: 'pointer', display: 'inline-flex' }}>
-                    <Copy size={13} />
-                  </button>
-                  <button onClick={() => handleDelete(page.id)} title="Delete" style={{ padding: '0.35rem 0.45rem', fontSize: '0.68rem', border: '1px solid var(--border-color)', borderRadius: '6px', background: 'none', color: '#ef4444', cursor: 'pointer', display: 'inline-flex' }}>
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-
-                {/* Public link share panel — only for published pages */}
-                {page.status === 'PUBLISHED' && (
-                  <div style={{ marginTop: '1rem', paddingTop: '0.9rem', borderTop: '1px solid var(--border-color)' }}>
-                    <div style={{ fontSize: '0.62rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.35rem' }}>
-                      Public Link
-                    </div>
-                    {/* URL + copy + open */}
-                    <div style={{ display: 'flex', gap: '0.4rem', marginBottom: '0.6rem' }}>
-                      <input
-                        readOnly
-                        value={getLandingPageShareUrl(page)}
-                        onClick={e => e.target.select()}
-                        style={{ flex: 1, fontSize: '0.72rem', padding: '5px 8px', borderRadius: '5px', border: '1px solid var(--border-color)', background: 'var(--subtle-bg)', color: 'var(--text-primary)', minWidth: 0, cursor: 'text' }}
-                      />
-                      <button
-                        onClick={() => handleCopyUrl(page)}
-                        title="Copy public URL"
-                        style={{ padding: '5px 10px', borderRadius: '5px', border: '1px solid var(--border-color)', background: copiedId === page.id ? '#10b981' : 'none', color: copiedId === page.id ? '#fff' : 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '3px', fontSize: '0.72rem', fontWeight: 600, flexShrink: 0, transition: 'background 0.2s, color 0.2s' }}
-                      >
-                        <Copy size={11} /> {copiedId === page.id ? 'Copied!' : 'Copy'}
-                      </button>
-                      <a
-                        href={getLandingPageShareUrl(page)}
-                        onClick={() => {
+            <div className="lp-stats"><div><strong>{page.visits}</strong>Visits</div><div><strong>{page.submissions}</strong>Leads</div>
+              <div><strong data-conversion={conversion >= 10 ? 'high' : conversion === 0 ? 'zero' : undefined}>{formatPercent(conversion)}</strong>Conversion</div></div>
+            <div className="lp-actions"><Link className="lp-primary" data-icon-tip="Edit page" data-tip-position="below" to={`/landing-pages/builder/${page.id}`} state={builderNavigationState}><FileEdit size={16}/> Edit</Link>
+              <button data-icon-tip={published ? 'Unpublish page' : `Publish page - make it live at ${getLandingPageSharePath({ ...page, status: 'PUBLISHED' })}`} data-tip-wrap="true" data-tip-position="below" onClick={() => handlePublish(page.id, published ? 'unpublish' : 'publish')}>{published ? <EyeOff size={16} color="#aa6410"/> : <Globe size={16} color="#16815b"/>}{published ? 'Unpublish' : 'Publish'}</button></div>
+            <div className="lp-share"><div className="lp-caption">Public link</div>{published ? <div className="lp-url">
+              <input readOnly aria-label="Public link" value={getLandingPageShareUrl(page)} onClick={e => e.target.select()}/>
+              <button className="lp-icon" onClick={() => handleCopyUrl(page)} aria-label="Copy link" data-icon-tip="Copy link">{copiedId === page.id ? <Check size={18}/> : <LinkIcon size={18}/>}</button>
+              <a className="lp-icon" href={getLandingPageShareUrl(page)} onClick={() => {
                           // Open live starts a new visitor session. Do not
                           // carry an abandoned or completed draft into it.
                           try {
@@ -947,308 +796,103 @@ export default function LandingPages() {
                               .filter((key) => key.startsWith('landing-registration-draft:'))
                               .forEach((key) => window.sessionStorage.removeItem(key));
                           } catch (_err) { /* storage may be unavailable */ }
-                        }}
-                        target="_blank"
-                        rel="noreferrer"
-                        title="Open public page in new tab"
-                        style={{ padding: '5px 8px', borderRadius: '5px', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', textDecoration: 'none', flexShrink: 0 }}
-                      >
-                        <ExternalLink size={12} />
-                      </a>
-                    </div>
+                        }} target="_blank" rel="noreferrer" aria-label="Open page in new tab" data-icon-tip="Open page in new tab"><ExternalLink size={18}/></a>
+            </div> : <div className="lp-unpublished">Publish this page to get a public link</div>}</div>
+          </article>;
+        })}</div>}
+        {toast && <div role="status" className="lp-toast">{toast.text}</div>}
+        {deleteTarget && <dialog className="lp-confirm" ref={deleteDialog} onClose={() => setDeleteTarget(null)} aria-labelledby="lp-delete-title">
+          <span className="lp-tile"><Trash2 size={22}/></span>
+          <h3 id="lp-delete-title">Delete &quot;{deleteTarget.title}&quot;?</h3>
+          <p>{deleteTarget.status === 'PUBLISHED' ? 'This page is published. Deleting it takes its public link offline. ' : ''}This action cannot be undone.</p>
+          {deleteTarget.submissions > 0 && <p>Existing submissions are kept in contacts and deals.</p>}
+          <div className="lp-actions"><button autoFocus onClick={() => setDeleteTarget(null)}>Cancel</button><button className="lp-danger" onClick={() => handleDelete(deleteTarget.id)}>Delete page</button></div>
+        </dialog>}
+      </section>
+
+      {showGenerateModal && createPortal(
+        <div className="dg-overlay" data-ready={readyDraft ? true : undefined} onClick={e => { if (e.target === e.currentTarget) dismissGenerator(); }}>
+          <section ref={generatorDialog} className={`dg-dialog${readyDraft ? ' dg-ready' : draftChoices.length ? ' dg-draft-choices' : ''}`} role="dialog"
+            aria-modal="true" aria-labelledby="generate-modal-title" tabIndex={-1} onKeyDown={generatorKeys}>
+            {draftChoices.length ? <>
+              <h2 id="generate-modal-title">Existing drafts for {tripLandingPageContext.destination}</h2>
+              <p>Opening a draft links it to {tripCode || 'this trip'}.</p>
+              {genError && <p role="alert">{genError}</p>}
+              {draftChoices.map(page => <button key={page.id} disabled={generating} onClick={() => openDraftForTrip(page.id)}>Open {page.title}</button>)}
+              <div className="dg-buttons"><button disabled={generating} onClick={dismissGenerator}>Cancel</button>
+                <button disabled={generating} onClick={() => { setDraftChoices([]); setGenError(null); }}>Create new draft</button></div>
+            </> : readyDraft ? <>
+              <span className="dg-check" aria-hidden="true"><Check size={28} strokeWidth={3}/></span>
+              <h2 id="generate-modal-title">Your draft is ready</h2>
+              <p>Review it in the builder before publishing.</p>
+              <div className="dg-buttons"><button onClick={dismissGenerator}>Stay here</button>
+                <button ref={openBuilderButton} className="dg-primary" onClick={() => {
+                  const path = `/landing-pages/builder/${readyDraft}?ai=1`;
+                  setShowGenerateModal(false);
+                  setReadyDraft(null);
+                  if (builderNavigationState) navigate(path, { state: builderNavigationState });
+                  else navigate(path);
+                }}>Open in builder</button></div>
+            </> : <>
+              <header className="dg-head"><span className="dg-spark"><Sparkles size={20}/></span>
+                <div><h2 id="generate-modal-title">Generate destination landing page</h2>
+                  <p>AI drafts the hero copy, highlights, city descriptions, inclusions, itinerary, FAQs and SEO meta. You review and edit every section before publishing.</p></div>
+                <button className="dg-close" aria-label="Close dialog" onClick={dismissGenerator} disabled={generating}><X size={18}/></button>
+              </header>
+              <div className="dg-body">
+                <div className="dg-notice"><AlertCircle size={18}/><span><strong>AI never generates</strong> pricing values, testimonials, ratings, discounts, vendor names or image URLs. You add those yourself in the builder.</span></div>
+                {tripLandingPageContext ? <div className="dg-trip">
+                  <button className="dg-banner" style={{backgroundImage:paletteGradient(customColorsEnabled ? customTheme : activeThemeChoice.theme)}}
+                    onClick={explainTripField} aria-label={`Destination: ${genForm.destination}. Set by the trip.`}>
+                    <small>Destination</small><strong>{genForm.destination}</strong>{tripCode && <span><LinkIcon size={14}/>{tripCode}</span>}
+                  </button>
+                  <div className="dg-tiles">
+                    {[['Trip type',tripTypeLabels[genForm.tripType]],['Duration',genForm.durationDays + ' days'],['Sub-brand',subBrandLabels[genForm.subBrand]]].map(([label,value]) =>
+                      <button key={label} aria-label={`${label}: ${value}. Set by the trip.`} onClick={explainTripField}><small>{label}</small><strong>{value}</strong></button>)}
+                    {audienceField}
                   </div>
-                )}
+                </div> : <div className="dg-form">
+                  <label className="dg-destination">Destination *<input value={genForm.destination} maxLength={80} placeholder="e.g. Umrah, Bali, Japan, Switzerland"
+                    disabled={generating} onChange={e => updateGenField('destination',e.target.value)}/></label>
+                  <label>Trip type *<select disabled={generating} value={genForm.tripType} onChange={e => updateGenField('tripType',e.target.value)}>
+                    {Object.entries(tripTypeLabels).map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+                  <label>Duration (days) *<input type="number" min={1} max={60} value={genForm.durationDays} disabled={generating} onChange={e => updateGenField('durationDays',e.target.value)}/></label>
+                  <label>Sub-brand<select disabled={generating} value={genForm.subBrand} onChange={e => updateGenField('subBrand',e.target.value)}>
+                    {Object.entries(subBrandLabels).map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+                  {audienceField}
+                </div>}
+                <section className="dg-palette">
+                  <span className="dg-tag dg-suggestion">{themeSelectionManual || customColorsEnabled ? 'Chosen by you' : 'AI suggestion'}</span>
+                  <small><Sparkles size={13}/> AI-generated template</small><h3>Pick a palette</h3>
+                  <p>The suggestion follows the destination until you choose another.</p>
+                  <div className="dg-choices">{themeChoices.map(({id,label,theme,description}) =>
+                    <button key={id} className="dg-choice" aria-pressed={genForm.themeId === id} disabled={generating} onClick={() => handleThemeChoice(id)}>
+                      <span className="dg-preview" style={{backgroundImage:paletteGradient(theme)}}>{genForm.themeId === id && <Check size={24}/>}</span>
+                      <strong>{label}{id === suggestedTheme.id && <span className="dg-tag">AI</span>}</strong>
+                      <span>{description}</span><span className="dg-bars">{[theme.brandColor,theme.accentColor,theme.softBg,theme.lightBg].map((color,i) => <i key={i} style={{background:color}}/>)}</span>
+                    </button>)}</div>
+                  <label className="dg-toggle"><span><strong>Use custom colours</strong><span>Adjust the palette colours for this draft.</span></span>
+                    <input type="checkbox" checked={customColorsEnabled} disabled={generating} onChange={e => handleCustomColorsToggle(e.target.checked)}/></label>
+                  {customColorsEnabled && <>
+                    <div className="dg-colors">{['brandColor','darkColor','accentColor'].map(key => renderColorField(THEME_COLOR_FIELDS.find(f => f.key === key)))}</div>
+                    <details><summary>More colours</summary><div className="dg-colors">{THEME_COLOR_FIELDS.filter(f => !['brandColor','darkColor','accentColor'].includes(f.key)).map(renderColorField)}</div></details>
+                    <button disabled={generating} onClick={() => setCustomTheme(createThemeDraft(activeThemeChoice.theme))}>Reset colors</button>
+                  </>}
+                </section>
               </div>
-            );
-          })}
-        </div>
-          )}
-        </>
-      )}
-
-      {/* PR-B — Generate Destination Landing Page modal. Posts the
-          inputs to /api/landing-pages/generate-from-destination with
-          autoCreate=true; navigates to the builder on success. */}
-      {showGenerateModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="generate-modal-title"
-          style={{ position: 'fixed', inset: 0, background: 'var(--overlay-bg, rgba(0,0,0,0.5))', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }}
-          onClick={(e) => { if (e.target === e.currentTarget && !generating) setShowGenerateModal(false); }}
-        >
-          <div className="card landing-page-generate-modal" style={{ ...cardSurfaceStyle, padding: '1.75rem', width: 'min(1020px, 96vw)', maxHeight: '90vh', overflowY: 'auto' }}>
-            <h3 id="generate-modal-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, marginBottom: '0.4rem', fontSize: '1.2rem' }}>
-              <Sparkles size={20} style={{ color: '#b8893b' }} /> Generate Destination Landing Page
-            </h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1.1rem' }}>
-              AI will draft hero copy, highlights, city descriptions, inclusions, itinerary, FAQs, and SEO meta. You review and edit every section before publishing.
-            </p>
-
-            {/* Strict rules — operator needs to see what AI WILL and WILL
-                NOT do BEFORE the generation runs, so expectations are set
-                upfront. The backend guardrail enforces these rules but
-                the warning is part of the UX contract. */}
-            <div style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.3)', borderRadius: 6, padding: '0.6rem 0.8rem', marginBottom: '1.25rem', fontSize: '0.78rem', color: 'var(--text-primary)', display: 'flex', gap: '0.4rem', alignItems: 'flex-start' }}>
-              <AlertCircle size={14} style={{ color: '#f59e0b', flexShrink: 0, marginTop: 2 }} />
-              <div>
-                <strong>AI never generates:</strong> pricing values, testimonials, ratings, discounts, vendor names, or image URLs. You add those manually in the builder.
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginBottom: '1rem' }}>
-              <div style={{ border: '1px solid var(--border-color)', borderRadius: 8, padding: '0.85rem 0.95rem', background: 'rgba(255,255,255,0.38)' }}>
-                {tripLandingPageContext && (
-                  <div role="note" style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', padding: '0.55rem 0.65rem', marginBottom: '0.8rem', border: '1px solid var(--border-color)', borderRadius: 7, background: 'var(--subtle-bg)', color: 'var(--text-secondary)', fontSize: '0.76rem' }}>
-                    <LockKeyhole size={14} aria-hidden="true" />
-                    Trip details are prefilled. Adjust the audience for the page you want to create.
-                  </div>
-                )}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.85rem' }}>
-                  <div style={{ gridColumn: '1 / -1' }}>
-                    <label htmlFor="gen-destination" style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.25rem', fontWeight: 600 }}>Destination *</label>
-                    <input
-                      id="gen-destination"
-                      type="text"
-                      value={genForm.destination}
-                      onChange={(e) => updateGenField('destination', e.target.value)}
-                      placeholder="e.g. Umrah, Bali, Japan, Switzerland"
-                      maxLength={80}
-                      disabled={generating}
-                      readOnly={Boolean(tripLandingPageContext)}
-                      className="input-field"
-                      style={{ width: '100%', padding: '0.55rem 0.75rem', fontSize: '0.9rem', ...(tripLandingPageContext ? { background: 'var(--subtle-bg)', cursor: 'not-allowed' } : {}) }}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="gen-trip-type" style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.25rem', fontWeight: 600 }}>Trip type *</label>
-                    <select id="gen-trip-type" value={genForm.tripType} onChange={(e) => updateGenField('tripType', e.target.value)} disabled={generating || Boolean(tripLandingPageContext)} className="input-field" style={{ width: '100%', padding: '0.55rem 0.75rem', fontSize: '0.9rem', ...(tripLandingPageContext ? { background: 'var(--subtle-bg)', cursor: 'not-allowed' } : {}) }}>
-                      <option value="international">International trip</option>
-                      <option value="domestic">Domestic trip</option>
-                      <option value="day_trip">Day trip</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label htmlFor="gen-duration" style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.25rem', fontWeight: 600 }}>Duration (days) *</label>
-                    <input
-                      id="gen-duration"
-                      type="number"
-                      min={1}
-                      max={60}
-                      value={genForm.durationDays}
-                      onChange={(e) => updateGenField('durationDays', e.target.value)}
-                      disabled={generating}
-                      readOnly={Boolean(tripLandingPageContext)}
-                      className="input-field"
-                      style={{ width: '100%', padding: '0.55rem 0.75rem', fontSize: '0.9rem', ...(tripLandingPageContext ? { background: 'var(--subtle-bg)', cursor: 'not-allowed' } : {}) }}
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="gen-subbrand" style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.25rem', fontWeight: 600 }}>Sub-brand</label>
-                    <select
-                      id="gen-subbrand"
-                      value={genForm.subBrand}
-                      onChange={(e) => updateGenField('subBrand', e.target.value)}
-                      disabled={generating || Boolean(tripLandingPageContext)}
-                      className="input-field"
-                      style={{ width: '100%', padding: '0.55rem 0.75rem', fontSize: '0.9rem', ...(tripLandingPageContext ? { background: 'var(--subtle-bg)', cursor: 'not-allowed' } : {}) }}
-                      >
-                        <option value="tmc">TMC (school trips)</option>
-                        <option value="rfu">RFU (Umrah)</option>
-                        <option value="travelstall">Travel Stall (family / holidays)</option>
-                        <option value="visasure">Visa Sure</option>
-                      </select>
-                  </div>
-                  <div style={{ gridColumn: '1 / -1' }}>
-                    <label htmlFor="gen-audience" style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.25rem', fontWeight: 600 }}>Audience *</label>
-                    <input
-                      id="gen-audience"
-                      type="text"
-                      value={genForm.audience}
-                      onChange={(e) => updateGenField('audience', e.target.value)}
-                      placeholder='e.g. "Pilgrims", "Honeymooners", "School students Grades 6-12"'
-                      maxLength={200}
-                      disabled={generating}
-                      className="input-field"
-                      style={{ width: '100%', padding: '0.55rem 0.75rem', fontSize: '0.9rem' }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ border: '1px solid var(--border-color)', borderRadius: 8, padding: '0.85rem 0.95rem', background: 'rgba(184, 137, 59, 0.04)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.72rem', letterSpacing: '0.08em', textTransform: 'uppercase', fontWeight: 700, color: '#b8893b', marginBottom: '0.45rem' }}>
-                  <Sparkles size={13} style={{ color: '#b8893b' }} />
-                  AI-generated template
-                </div>
-                <div style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.45, marginBottom: '0.75rem' }}>
-                  AI fills hero copy, highlights, safety, inclusions, itinerary, and FAQs. Pick a palette below, or switch on custom colors to tailor the look yourself.
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.65rem', flexWrap: 'wrap', marginBottom: '0.7rem' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.08rem' }}>
-                    <div style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                      Suggested palette: {suggestedTheme.label}
-                    </div>
-                    <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
-                      The recommendation follows the destination until you choose a different palette.
-                    </div>
-                  </div>
-                  <span style={{ fontSize: '0.7rem', color: '#b8893b', background: 'rgba(184,137,59,0.1)', padding: '0.18rem 0.45rem', borderRadius: 999, letterSpacing: '0.05em', textTransform: 'uppercase', fontWeight: 700 }}>
-                    {themeSelectionManual || customColorsEnabled ? 'Chosen by you' : 'AI suggestion'}
-                  </span>
-                </div>
-
-                <div className="landing-page-generate-palette-grid" style={{ display: 'grid', gap: '0.6rem' }}>
-                  {themeChoices.map((choice) => {
-                    const selected = genForm.themeId === choice.id;
-                    const theme = choice.theme || {};
-                    const swatches = [theme.brandColor, theme.accentColor, theme.softBg, theme.lightBg].filter(Boolean);
-                    const borderColor = selected ? 'rgba(184,137,59,0.9)' : 'var(--border-color)';
-                    return (
-                      <button
-                        key={choice.id}
-                        type="button"
-                        onClick={() => handleThemeChoice(choice.id)}
-                        disabled={generating}
-                        aria-pressed={selected}
-                        className="landing-page-generate-palette-card"
-                        style={{
-                          border: `1px solid ${borderColor}`,
-                          borderRadius: 12,
-                          background: selected ? 'rgba(184, 137, 59, 0.08)' : 'rgba(255,255,255,0.6)',
-                          cursor: generating ? 'wait' : 'pointer',
-                          padding: '0.7rem',
-                          textAlign: 'left',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '0.55rem',
-                          boxShadow: selected ? '0 0 0 1px rgba(184, 137, 59, 0.24), 0 12px 24px rgba(15, 23, 42, 0.08)' : 'none',
-                          transition: 'all 0.18s ease',
-                        }}
-                        onMouseEnter={(e) => {
-                          if (generating) return;
-                          e.currentTarget.style.transform = 'translateY(-1px)';
-                          if (!selected) e.currentTarget.style.borderColor = 'rgba(184, 137, 59, 0.35)';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.transform = 'translateY(0)';
-                          e.currentTarget.style.borderColor = borderColor;
-                        }}
-                      >
-                        <div className="landing-page-generate-palette-preview" style={{ height: '52px', borderRadius: 10, background: `linear-gradient(135deg, ${theme.brandColor || '#123B63'}, ${theme.accentColor || '#D9A441'})`, border: `1px solid ${theme.borderColor || 'rgba(255,255,255,0.08)'}` }} />
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                          <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-primary)' }}>{choice.label}</div>
-                          {choice.id === suggestedTheme.id && (
-                            <span style={{ fontSize: '0.62rem', color: '#b8893b', background: 'rgba(184,137,59,0.1)', padding: '0.14rem 0.35rem', borderRadius: 999, letterSpacing: '0.05em', textTransform: 'uppercase', fontWeight: 700 }}>
-                              AI suggestion
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                          {choice.description}
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${swatches.length || 1}, minmax(0, 1fr))`, gap: '0.25rem' }}>
-                          {swatches.map((swatch) => (
-                            <span
-                              key={swatch}
-                              aria-hidden="true"
-                              style={{
-                                height: '10px',
-                                borderRadius: 999,
-                                background: swatch,
-                                border: '1px solid rgba(15, 23, 42, 0.06)',
-                              }}
-                            />
-                          ))}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div style={{ display: 'block', fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '0.7rem', lineHeight: 1.45 }}>
-                  The selected palette is saved with the draft so the builder opens in the same theme.
-                </div>
-
-                <div style={{ marginTop: '0.9rem', borderTop: '1px solid var(--border-color)', paddingTop: '0.85rem' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.5rem', fontSize: '0.84rem', color: 'var(--text-primary)', fontWeight: 600, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={customColorsEnabled}
-                    onChange={(e) => handleCustomColorsToggle(e.target.checked)}
-                    disabled={generating}
-                  />
-                  Use custom colors
-                </label>
-                {customColorsEnabled ? (
-                  <ThemePaletteEditor
-                    title="Custom colors"
-                    description="Fine-tune the selected palette before we generate the draft."
-                    note="These colors are saved with the draft and the builder opens with the same look."
-                    baseThemeLabel={activeThemeChoice.label}
-                    theme={customTheme}
-                    onChange={(nextTheme) => {
-                      setCustomColorsEnabled(true);
-                      setThemeSelectionManual(true);
-                      setCustomTheme(createThemeDraft(nextTheme));
-                    }}
-                    onReset={() => {
-                      const baseTheme = resolveWanderluxThemePreset({
-                        themeId: genForm.themeId,
-                        destination: genForm.destination,
-                        subBrand: genForm.subBrand,
-                      });
-                      setCustomTheme(createThemeDraft(baseTheme.theme));
-                    }}
-                    resetLabel="Reset colors"
-                    disabled={!customColorsEnabled || generating}
-                  />
-                ) : (
-                  <div style={{ border: '1px dashed var(--border-color)', borderRadius: 8, padding: '0.7rem 0.85rem', background: 'rgba(255,255,255,0.45)', fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                    Turn this on if you want to tweak the AI palette by hand. The selected theme stays as the default until you edit it.
-                  </div>
-                )}
-              </div>
-            </div>
-            </div>
-
-            {genError && (
-              <div role="alert" style={{ background: 'rgba(239,68,68,0.08)', color: '#ef4444', padding: '0.55rem 0.75rem', borderRadius: 6, marginBottom: '0.9rem', fontSize: '0.82rem', display: 'flex', gap: '0.4rem', alignItems: 'flex-start' }}>
-                <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 2 }} /> <span>{genError}</span>
-              </div>
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-              <button
-                type="button"
-                onClick={() => { if (!generating) setShowGenerateModal(false); }}
-                disabled={generating}
-                style={{ padding: '0.55rem 1rem', borderRadius: 6, border: '1px solid var(--border-color)', background: 'transparent', cursor: generating ? 'not-allowed' : 'pointer', fontSize: '0.85rem' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleGenerate}
-                disabled={generating}
-                aria-busy={generating}
-                style={{ minWidth: 154, padding: '0.55rem 1.1rem', borderRadius: 6, border: 'none', background: '#b8893b', color: '#fff', cursor: generating ? 'not-allowed' : 'pointer', fontWeight: 600, fontSize: '0.9rem', display: 'inline-flex', justifyContent: 'center', alignItems: 'center', gap: '0.45rem' }}
-              >
-                {generating
-                  ? (
-                    <span role="status" aria-label="Generating landing page" style={{ display: 'inline-flex', alignItems: 'center' }}>
-                      <LoaderCircle size={17} aria-hidden="true" style={{ animation: 'spin 0.8s linear infinite', flexShrink: 0 }} />
-                    </span>
-                  )
-                  : <Sparkles size={14} />}
-                {generating ? 'Generating page…' : 'Generate Draft'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
+              <footer className="dg-footer">
+                {genError && <div role="alert">{genError}</div>}
+                <span>{tripLandingPageContext ? `Trip details come from ${tripCode || 'the selected trip'}` : 'Fill in the trip details, then generate a draft'}</span>
+                <div className="dg-buttons"><button disabled={generating} onClick={dismissGenerator}>Cancel</button>
+                  <button className="dg-primary" disabled={generating} aria-busy={generating} onClick={handleGenerate}>
+                    {generating ? <span role="status" aria-label="Generating landing page"><LoaderCircle size={17}/></span> : <Sparkles size={15}/>}
+                    {generating ? 'Generating draft' : 'Generate draft'}
+                  </button></div>
+              </footer>
+            </>}
+          </section>
+        </div>, document.body)}
+        
       {/* Create Page Modal */}
       {showTemplatePicker && (
         <div
@@ -1326,6 +970,6 @@ export default function LandingPages() {
           </div>
         </div>
       )}
-    </div>
+    </IconTooltipScope>
   );
 }

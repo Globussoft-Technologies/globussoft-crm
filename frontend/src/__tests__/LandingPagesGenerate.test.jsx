@@ -111,10 +111,66 @@ describe('<LandingPages /> — Generate modal', () => {
     confirmMock.mockResolvedValue(true);
   });
 
+  it.each(['Stay here', 'Escape', 'backdrop'])('dismisses a saved trip draft via %s', async action => {
+    const user = userEvent.setup();
+    fetchApiMock.mockImplementation((url, opts) => opts?.method === 'POST'
+      ? Promise.resolve({ page: { id: 555, tripId: 101 } })
+      : defaultFetchMock(url, opts));
+    renderPage([{ pathname: '/landing-pages', state: TRIP_PAGE_STATE }]);
+    await user.type(await screen.findByLabelText('Audience *'), 'Families');
+    await user.click(screen.getByRole('button', { name: 'Generate draft' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Your draft is ready' });
+    const generation = fetchApiMock.mock.calls.find(([url]) => url.endsWith('/generate-from-destination'));
+    expect(JSON.parse(generation[1].body).tripId).toBe(101);
+    expect(screen.getByRole('button', { name: 'Open in builder' })).toHaveFocus();
+    if (action === 'Escape') await user.keyboard('{Escape}');
+    else if (action === 'backdrop') await user.click(dialog.parentElement);
+    else await user.click(screen.getByRole('button', { name: action }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(navigateMock).toHaveBeenCalledWith(TRIP_PAGE_STATE.returnTo.path, { replace: true, state: TRIP_PAGE_STATE });
+    expect(notifySuccess).toHaveBeenCalledWith('Draft saved to Landing Pages');
+  });
+
   it('opens the generator modal from the Create Page button', async () => {
     const user = userEvent.setup();
     await openGenerateModal(user);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close dialog' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['Close dialog', 'Cancel'])('%s returns to the originating trip overview', async (name) => {
+    const user = userEvent.setup();
+    renderPage([{ pathname: '/landing-pages', state: TRIP_PAGE_STATE }]);
+    await user.click(await screen.findByRole('button', { name, exact: true }));
+    expect(navigateMock).toHaveBeenCalledWith(TRIP_PAGE_STATE.returnTo.path, {
+      replace: true, state: TRIP_PAGE_STATE,
+    });
+  });
+
+  it('opens the linked draft directly when entering from its trip', async () => {
+    fetchApiMock.mockResolvedValue([{ id: 77, tripId: 101, status: 'DRAFT' }]);
+    renderPage([{ pathname: '/landing-pages', state: TRIP_PAGE_STATE }]);
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/landing-pages/builder/77', {
+      replace: true, state: TRIP_PAGE_STATE,
+    }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('offers a matching unlinked draft without claiming a different trip’s page', async () => {
+    const user = userEvent.setup();
+    const draft = { id: 77, title: 'Andaman tour', status: 'DRAFT', subBrand: 'tmc', destination: 'Andaman' };
+    fetchApiMock.mockImplementation(async (url, opts) => opts?.method === 'PUT'
+      ? { ...draft, tripId: 101 }
+      : [draft, { ...draft, id: 78, title: 'Another tour', tripId: 102 }]);
+    renderPage([{ pathname: '/landing-pages', state: TRIP_PAGE_STATE }]);
+    await user.click(await screen.findByRole('button', { name: 'Open Andaman tour' }));
+    expect(screen.queryByRole('button', { name: 'Open Another tour' })).not.toBeInTheDocument();
+    expect(fetchApiMock).toHaveBeenCalledWith('/api/landing-pages/77', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ tripId: 101, linkIfUnassigned: true }),
+    }));
+    expect(navigateMock).toHaveBeenCalledWith('/landing-pages/builder/77', { state: TRIP_PAGE_STATE });
   });
 
   it('prefills the generate modal from the trip context and keeps audience editable', async () => {
@@ -124,12 +180,14 @@ describe('<LandingPages /> — Generate modal', () => {
       state: TRIP_PAGE_STATE,
     }]);
 
-    expect(screen.getByLabelText(/^Destination/)).toHaveValue('Andaman');
-    expect(screen.getByLabelText(/Duration/i)).toHaveValue(7);
-    expect(screen.getByLabelText(/Audience/i)).toHaveValue('School students');
-    expect(screen.getByLabelText(/Sub-brand/i)).toHaveValue('tmc');
+    expect(screen.getByRole('button', { name: /^Destination: Andaman/ })).toHaveTextContent('Andaman');
+    expect(screen.getByRole('button', { name: /Duration/i })).toHaveTextContent('7 days');
+    expect(screen.getByLabelText(/Audience/i)).toHaveValue('');
+    expect(screen.getByRole('button', { name: /^Sub-brand:/i })).toHaveTextContent('TMC (school trips)');
 
-    await user.clear(screen.getByLabelText(/Audience/i));
+    expect(screen.getByLabelText(/Audience/i)).toBeRequired();
+    await user.click(screen.getByRole('button', { name: /Generate draft/i }));
+    expect(await screen.findByText(/Audience is required/i)).toBeInTheDocument();
     await user.type(screen.getByLabelText(/Audience/i), 'School students (Grades 6-12)');
     expect(screen.getByLabelText(/Audience/i)).toHaveValue('School students (Grades 6-12)');
   });
@@ -144,11 +202,11 @@ describe('<LandingPages /> — Generate modal', () => {
     expect(screen.getByLabelText(/Audience/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Sub-brand/i)).toBeInTheDocument();
     expect(screen.getByText(/AI-generated template/i)).toBeInTheDocument();
-    expect(screen.getByText(/Suggested palette/i)).toBeInTheDocument();
+    expect(screen.getByText(/Pick a palette/i)).toBeInTheDocument();
     expect(screen.getAllByText(/AI suggestion/i).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: /Keep current palette/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Keep current palette/i })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByLabelText(/Use custom colors/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Use custom colours/i)).toBeInTheDocument();
     expect(screen.queryByText(/Block-based \(legacy\)/i)).not.toBeInTheDocument();
     // Strict-bans warning visible.
     expect(screen.getByText(/AI never generates/i)).toBeInTheDocument();
@@ -211,8 +269,9 @@ describe('<LandingPages /> — Generate modal', () => {
 
     await user.click(screen.getByRole('button', { name: /Generate Draft/i }));
 
+    await user.click(await screen.findByRole('button', { name: 'Open in builder' }));
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/landing-pages/builder/555?ai=1'));
-    expect(notifySuccess).toHaveBeenCalledWith(expect.stringMatching(/Review every section/i));
+    expect(notifySuccess).not.toHaveBeenCalled();
   });
 
   it('shows an animated loading indicator and disables Generate while the request is in flight', async () => {
@@ -233,9 +292,7 @@ describe('<LandingPages /> — Generate modal', () => {
     expect(generatingButton).toBeDisabled();
     expect(generatingButton).toHaveAttribute('aria-busy', 'true');
     const loadingStatus = screen.getByRole('status', { name: /Generating landing page/i });
-    expect(loadingStatus.querySelector('svg')).toHaveStyle({
-      animation: 'spin 0.8s linear infinite',
-    });
+    expect(loadingStatus.querySelector('svg')).toBeInTheDocument();
   });
 
   it('requires and submits the selected domestic or international trip type', async () => {
@@ -274,7 +331,7 @@ describe('<LandingPages /> — Generate modal', () => {
     await user.type(screen.getByLabelText(/^Destination/), 'Bali');
     await user.type(screen.getByLabelText(/Audience/i), 'Honeymooners');
     await user.selectOptions(screen.getByLabelText(/Sub-brand/i), 'travelstall');
-    await user.click(screen.getByLabelText(/Use custom colors/i));
+    await user.click(screen.getByLabelText(/Use custom colours/i));
     const brandPicker = screen.getByLabelText(/Brand color picker/i);
     const accentPicker = screen.getByLabelText(/Accent color picker/i);
     fireEvent.change(brandPicker, { target: { value: '#1d4ed8' } });
@@ -295,8 +352,9 @@ describe('<LandingPages /> — Generate modal', () => {
       accentColor: '#F97316',
     });
 
+    await user.click(await screen.findByRole('button', { name: 'Open in builder' }));
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/landing-pages/builder/557?ai=1'));
-    expect(notifySuccess).toHaveBeenCalledWith(expect.stringMatching(/Review every section/i));
+    expect(notifySuccess).not.toHaveBeenCalled();
   });
 
   it('missing AI configuration surfaces an error and does not navigate', async () => {
@@ -364,6 +422,7 @@ describe('<LandingPages /> — Generate modal', () => {
     await user.type(screen.getByLabelText(/Audience/i), 'Honeymooners');
     await user.click(screen.getByRole('button', { name: /Generate Draft/i }));
 
+    await user.click(await screen.findByRole('button', { name: 'Open in builder' }));
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/landing-pages/builder/321?ai=1'));
     expect(notifyError).toHaveBeenCalledWith('Gemini limit has been exhausted. Please try again later.');
   });

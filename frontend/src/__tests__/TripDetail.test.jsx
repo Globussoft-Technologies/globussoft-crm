@@ -2037,6 +2037,7 @@ describe('<TripDetail /> — Phase 8 Public Experience: LandingPageCard', () => 
     await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     expect(await screen.findByText('Bali Trip — bali2026')).toBeInTheDocument();
     const manageLink = screen.getByTestId('manage-landing-page-link');
+    expect(screen.getByText('PUBLISHED')).toHaveStyle({ color: '#2F7A4D' });
     expect(manageLink.getAttribute('href')).toBe('/landing-pages/builder/77');
     // No duplicate Edit/Open/Copy buttons embedded in the trip detail.
     expect(screen.queryByTestId('open-landing-page-link')).not.toBeInTheDocument();

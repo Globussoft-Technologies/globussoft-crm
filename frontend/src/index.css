@@ -1309,45 +1309,6 @@ button {
   font-family: inherit;
 }
 
-/* The destination palette cards are content-rich buttons, not compact form
-   controls. Keep them out of the shared Travel control sizing contract. */
-.landing-page-generate-modal {
-  box-sizing: border-box;
-  container-type: inline-size;
-  width: min(1020px, calc(100vw - 48px)) !important;
-  max-width: calc(100vw - 48px);
-  max-height: calc(100vh - 48px) !important;
-  overflow-x: hidden !important;
-}
-
-.landing-page-generate-palette-grid {
-  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-  align-items: stretch;
-  grid-auto-rows: auto;
-}
-
-.landing-page-generate-palette-card {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  height: auto !important;
-  min-height: 158px !important;
-  align-items: stretch;
-  overflow: visible;
-  transform: none !important;
-}
-
-.landing-page-generate-palette-preview {
-  flex: 0 0 52px;
-  height: 52px !important;
-  min-height: 52px !important;
-}
-
-.landing-page-generate-palette-card > div {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 /* Campaign layout cards contain a label and multi-line description. Give the
    copy enough width to wrap inside each card instead of spilling into its
    neighbours when the modal is viewed at laptop or narrow desktop widths. */
@@ -1379,28 +1340,6 @@ button {
 @media (max-width: 520px) {
   .landing-site-generate-layout-grid {
     grid-template-columns: 1fr;
-  }
-}
-
-@container (max-width: 900px) {
-  .landing-page-generate-palette-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-  }
-}
-
-@container (max-width: 600px) {
-  .landing-page-generate-palette-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  }
-}
-
-@container (max-width: 420px) {
-  .landing-page-generate-modal {
-    padding: 1rem !important;
-  }
-
-  .landing-page-generate-palette-grid {
-    grid-template-columns: 1fr !important;
   }
 }
 

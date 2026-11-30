@@ -5,6 +5,10 @@
 
 import { SUB_BRAND_IDS } from './travelSubBrand';
 
+export function formatLandingPageDate(date) {
+  return new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 /**
  * Safely validate and normalize URLs based on context (image, link, iframe).
  * Implements the same allowlist as the backend renderer (#447).

@@ -186,6 +186,24 @@ describe('GET /score/:dealId — deal-based scoring', () => {
     expect(res.body.probability).toBeLessThanOrEqual(50);
   });
 
+  test('lost stage remains low even with engagement and expected close data', async () => {
+    prisma.deal.findFirst.mockResolvedValue({
+      id: 9,
+      title: 'Lost deal with stale signals',
+      stage: 'lost',
+      amount: 100000,
+      contact: { activities: new Array(20).fill({}) },
+      expectedClose: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
+    });
+    const app = makeApp();
+    const res = await request(app).get('/api/ai-scoring/score/9');
+    expect(res.status).toBe(200);
+    expect(res.body.predictiveVariables.stageWeight).toBe(0);
+    expect(res.body.predictiveVariables.budgetBonus).toBe(0);
+    expect(res.body.probability).toBe(1);
+    expect(res.body.confidence).toBe('Low');
+  });
+
   test('contacted stage with mid engagement lands "Low" or "Moderate" (boundary >50)', async () => {
     // stage=contacted → 25, mid budget, 3 activities → +5.
     prisma.deal.findFirst.mockResolvedValue({

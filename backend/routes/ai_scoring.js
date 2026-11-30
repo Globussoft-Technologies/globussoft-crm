@@ -24,7 +24,9 @@ router.get("/score/:dealId", async (req, res) => {
     if (!deal) return res.status(404).json({ error: "Deal not found" });
 
     const stageKey = String(deal.stage || '').toLowerCase();
-    let probabilityScore = weights.stage[stageKey] || 10;
+    // A zero stage weight is meaningful for terminal lost deals; do not
+    // replace it with the generic fallback.
+    let probabilityScore = weights.stage[stageKey] ?? 10;
     const budgetBonus = stageKey === 'lost' ? 0 : Math.min(deal.amount * weights.budgetMultiplier, 20);
     probabilityScore += budgetBonus;
 

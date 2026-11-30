@@ -134,7 +134,6 @@ export default function SearchableDropdownSelect({
       <button
         ref={triggerRef}
         type="button"
-        value={normalizedValue}
         role="combobox"
         aria-label={ariaLabel}
         aria-required="true"

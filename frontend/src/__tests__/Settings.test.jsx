@@ -242,7 +242,7 @@ describe("<Settings /> — page shell + representative card pin", () => {
     expect(screen.queryByRole("heading", { name: "Callified Integration", hidden: true }) !== null).toBe(vertical !== "travel");
     expect(within(directory).queryByRole("button", { name: /SendGrid/ }) !== null).toBe(vertical !== "wellness");
     expect(within(directory).queryByRole("button", { name: /Google Maps/ }) !== null).toBe(vertical === "generic");
-    expect(within(directory).queryByRole("button", { name: /WhatsApp \/ Meta/ }) !== null).toBe(vertical === "generic");
+    expect(within(directory).queryByRole("button", { name: /WhatsApp \/ Meta/ }) !== null).toBe(vertical !== "travel");
     for (const [label, path] of [["Gmail", "/gmail"], ["Google Drive", "/travel/trip-knowledge"], ["Google Calendar", "/calendar-sync"]]) {
       const tile = within(directory).queryByRole("link", { name: new RegExp(label) });
       if (vertical === "travel") expect(tile).toHaveAttribute("href", path);
@@ -253,7 +253,7 @@ describe("<Settings /> — page shell + representative card pin", () => {
       expect(fetchApiMock.mock.calls.some(([url]) => url === "/api/wellness/consent-templates" || url === "/api/wellness/role-types")).toBe(false);
     }
     if (vertical !== "travel") {
-      expect(directory.querySelectorAll(".gs-app-connection")).toHaveLength(vertical === "generic" ? 6 : 2);
+      expect(directory.querySelectorAll(".gs-app-connection")).toHaveLength(vertical === "generic" ? 6 : 3);
       expect(fetchApiMock.mock.calls.some(([url]) => url === "/api/travel/email-provider" || url === "/api/travel/promotional-website" || url === "/api/brand-kits" || url === "/api/travel/dashboard/readiness")).toBe(false);
     }
   }, 10000); // Full settings navigation matrix needs headroom on loaded CI workers.
@@ -358,14 +358,18 @@ describe("<Settings /> — page shell + representative card pin", () => {
     });
     renderSettings({ authValue: { tenant, user: { role: "ADMIN" }, setTenant: vi.fn() } });
     fireEvent.click(screen.getByRole("button", { name: "Integrations" }));
-    const names = vertical === "generic" ? ["AdsGPT", "Callified", "WhatsApp / Meta", "Twilio", "Google Maps", "SendGrid"] : ["AdsGPT", "Callified"];
+    const names = vertical === "generic"
+      ? ["AdsGPT", "Callified", "WhatsApp / Meta", "Twilio", "Google Maps", "SendGrid"]
+      : vertical === "wellness" ? ["AdsGPT", "Callified", "WhatsApp / Meta"] : ["AdsGPT", "Callified"];
     for (const name of names) {
       const tile = screen.getByRole("button", { name: new RegExp(`${name}.*Manage integration`, "i") });
       expect(await within(tile).findByText(connected ? "Connected" : "Not connected")).toBeInTheDocument();
     }
-    for (const endpoint of ["/api/settings/google-maps", "/api/sms/config", "/api/whatsapp/config/status"]) {
+    for (const endpoint of ["/api/settings/google-maps", "/api/sms/config"]) {
       expect(fetchApiMock.mock.calls.filter(([url]) => url === endpoint)).toHaveLength(vertical === "generic" ? 1 : 0);
     }
+    expect(fetchApiMock.mock.calls.filter(([url]) => url === "/api/whatsapp/config/status"))
+      .toHaveLength(vertical === "travel" ? 0 : 1);
   });
 
   it("keeps Generic integration badges unknown when configuration requests fail", async () => {

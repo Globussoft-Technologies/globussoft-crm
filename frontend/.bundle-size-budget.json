@@ -74,7 +74,8 @@
   ],
 
   "totals": {
-    "all-js-maxKB": 11275,
+    "all-js-maxKB": 11350,
+    "//pr1710-travel-wellness-workflows-js": "11275 -> 11350 KB: PR #1710 adds TMC trip filtering and column controls, Wellness attendance regularization and WhatsApp setup, searchable invoice selections, and permission controls. The Node 24 Windows production build measures 11306.5 KB; retain 43.5 KB aggregate headroom while preserving every per-chunk cap.",
     "//generic-rich-notes-leads-js": "11200 -> 11275 KB: commit 13cd9a13 expands Generic CRM rich-note transport/rendering, contact and deal profile actions, lead communication workflows, and phone validation without adding a runtime dependency. The Node 24 Windows production build measures 11239.5 KB; retain 35.5 KB of aggregate headroom while preserving every entry, vendor, and feature-chunk cap.",
     "//tmc-rooming-consent-catalogue-js": "11150 -> 11200 KB: the TMC rooming, consent, catalogue, and trip-management workflows add 41.6 KB across travel route-split chunks, with no new dependency. The parent build measured 11144.7 KB and this Node 24 Windows build measures 11186.3 KB; Linux CI measured 11180.6 KB. Retain 13.7 KB against the larger measurement; all per-chunk caps remain unchanged.",
     "//generic-rbac-pipelines-email-js": "11110 -> 11150 KB: sidebar-aligned RBAC administration, Generic pipeline-stage management, contact workflow refinements, and tenant SendGrid settings bring Linux CI to 11123.5 KB and the local Windows production build to 11129.2 KB. No oversized dependency or individual chunk regression was introduced; retain 20.8 KB against the larger measurement while preserving every per-chunk cap.",

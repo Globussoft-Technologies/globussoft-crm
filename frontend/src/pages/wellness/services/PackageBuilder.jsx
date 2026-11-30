@@ -137,6 +137,7 @@ export default function PackageBuilder({ services, onSaved }) {
   }, [services]);
 
   const [selectedIds, setSelectedIds] = useState([]);
+  const initialSelectionApplied = useRef(false);
   // Sessions per service, keyed by id. A package is no longer "the bundle, N
   // times": 5 sessions can be 3 of one treatment and 2 of another, and the
   // price follows that split. The slider below still exists — it sets every
@@ -158,6 +159,14 @@ export default function PackageBuilder({ services, onSaved }) {
   const [sellByDate, setSellByDate] = useState('');
   const [copied, setCopied] = useState(false);
   const copyResetTimerRef = useRef(null);
+
+  // Keep the legacy first-service default on initial load, while allowing the
+  // operator to clear the selection later and save an empty draft if needed.
+  useEffect(() => {
+    if (initialSelectionApplied.current || eligible.length === 0) return;
+    initialSelectionApplied.current = true;
+    setSelectedIds((current) => current.length ? current : [eligible[0].id]);
+  }, [eligible]);
 
   // Drop selections whose service disappeared (category filter, deletion)
   // rather than silently pricing a service that is no longer on the list.
@@ -552,9 +561,7 @@ export default function PackageBuilder({ services, onSaved }) {
                     borderRadius: 6,
                     cursor: 'pointer',
                     border: `1px solid ${sessionMode === opt.value ? 'var(--accent-color)' : 'var(--border-color)'}`,
-                    background: sessionMode === opt.value
-                      ? 'var(--wellness-sidebar-active-bg, var(--subtle-bg-3))'
-                      : 'var(--subtle-bg-2)',
+                    background: sessionMode === opt.value ? 'var(--accent-bg)' : 'var(--subtle-bg-2)',
                   }}
                 >
                   <input

@@ -340,7 +340,7 @@ describe('Deals and Pipelines page', () => {
     renderGenericPipeline();
 
     expect(await screen.findByRole('heading', { name: 'New Lead' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Proposal Sent' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Proposal Sent' })).not.toBeInTheDocument());
     expect(fetchApi.mock.calls.some(([url]) => url === '/api/pipeline_stages?pipelineId=41')).toBe(true);
   });
 

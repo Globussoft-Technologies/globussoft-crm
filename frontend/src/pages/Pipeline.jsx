@@ -176,7 +176,7 @@ export default function Pipeline() {
     tenantId: tenant?.id ?? user?.tenantId,
     userId: user?.userId,
   });
-  const [deals, setDeals] = useState([]); const [stages, setStages] = useState([]); const [pipelines, setPipelines] = useState([]); const [pipelineStageSlugs, setPipelineStageSlugs] = useState({}); const [, setDealTypes] = useState([]);
+  const [deals, setDeals] = useState([]); const [stages, setStages] = useState([]); const [stagesPipelineId, setStagesPipelineId] = useState(''); const [pipelines, setPipelines] = useState([]); const [pipelineStageSlugs, setPipelineStageSlugs] = useState({}); const [, setDealTypes] = useState([]);
   const [staff, setStaff] = useState([]); const [leads, setLeads] = useState([]); const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [view, setView] = useState(() => { try { return localStorage.getItem(viewKey) === 'list' ? 'list' : 'kanban'; } catch { return 'kanban'; } }); const [search, setSearch] = useState(''); const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1); const [pageSize, setPageSize] = useState(50); const [total, setTotal] = useState(0); const [totalPages, setTotalPages] = useState(1);
@@ -362,6 +362,7 @@ export default function Pipeline() {
       setStats(statsData && !Array.isArray(statsData) ? statsData : null);
       const normalizedStages = normalizePipelineStages(stageData, isGeneric);
       setStages(normalizedStages);
+      setStagesPipelineId(isGeneric && pipelineId ? String(pipelineId) : '');
       setPipelines(Array.isArray(pipelineData) ? pipelineData : []);
       if (isGeneric) {
         if (pipelineId) {
@@ -453,7 +454,7 @@ export default function Pipeline() {
     () => isGeneric && debouncedSearch ? deals.filter((deal) => dealMatchesSearch(deal, debouncedSearch, true)) : deals,
     [deals, isGeneric, debouncedSearch],
   );
-  const effectiveStages = stages;
+  const effectiveStages = isGeneric && pipelineId && stagesPipelineId !== String(pipelineId) ? [] : stages;
   const stageRows = useMemo(() => {
     const allStages = [...effectiveStages];
     const known = new Set(allStages.map((stage) => stage.id));

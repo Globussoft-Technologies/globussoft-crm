@@ -116,7 +116,7 @@ describe('DealModal — add deal drawer', () => {
     expect(screen.getByText('Related customer')).toBeTruthy();
     expect(screen.getByText('Rakesh Rana')).toBeTruthy();
     const stage = await screen.findByLabelText('Deal stage');
-    expect(await screen.findByLabelText('Pipeline')).toHaveValue('3');
+    await waitFor(() => expect(pipeline).toHaveValue('3'));
     expect(stage).not.toBeDisabled();
     await waitFor(() => {
       expect(within(stage).getByRole('option', { name: 'Sales Qualified' })).toBeTruthy();
@@ -140,7 +140,8 @@ describe('DealModal — add deal drawer', () => {
     const user = userEvent.setup();
     renderModal({ defaultToWon: true });
 
-    expect(await screen.findByLabelText('Pipeline')).toHaveValue('3');
+    const pipeline = await screen.findByLabelText('Pipeline');
+    await waitFor(() => expect(pipeline).toHaveValue('3'));
     await waitFor(() => expect(screen.getByLabelText('Deal stage')).toHaveValue('won'));
     await user.type(screen.getByLabelText('Deal value'), '25000');
     await user.click(screen.getByRole('button', { name: 'Save' }));

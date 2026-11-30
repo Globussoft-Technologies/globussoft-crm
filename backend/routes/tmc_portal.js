@@ -1487,8 +1487,8 @@ router.get(
   verifyToken,
   requireTravelTenant,
   requireAnyPermission([
+    { module: "teacher_onboarding", action: "read" },
     { module: "trips", action: "update" },
-    { module: "roles", action: "read" },
   ]),
   async (req, res) => {
     try {
@@ -1608,10 +1608,7 @@ router.get(
   "/staff/teachers/:teacherId/overview",
   verifyToken,
   requireTravelTenant,
-  requireAnyPermission([
-    { module: "trips", action: "update" },
-    { module: "roles", action: "read" },
-  ]),
+  requireAnyPermission([{ module: "teacher_onboarding", action: "read" }]),
   async (req, res) => {
     try {
       const teacherId = Number(req.params.teacherId);

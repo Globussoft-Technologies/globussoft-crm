@@ -394,6 +394,9 @@ const TRAVEL_MODULES = {
   visa: ['read', 'write', 'update', 'delete', 'manage'],
   // Sub-brand specific (TMC school trips / RFU Umrah)
   // TMC vertical school-trip planning surfaces
+  // Independently assigned access to the TMC teacher registration and
+  // profile directory. This key exists in the Travel catalog only.
+  teacher_onboarding: ['read'],
   curriculum: ['read', 'write', 'update', 'delete'],
   school_terms: ['read', 'write', 'update', 'delete'],
   // RFU Umrah sub-brand surfaces
@@ -547,6 +550,10 @@ const TRAVEL_DOMAINS_BODY = [
   {
     domain: 'Travel Sub-brand',
     modules: ['curriculum', 'school_terms', 'religious_packets', 'rfu_profiles'],
+  },
+  {
+    domain: 'Travel Administration',
+    modules: ['teacher_onboarding'],
   },
   {
     domain: 'Travel Marketing',

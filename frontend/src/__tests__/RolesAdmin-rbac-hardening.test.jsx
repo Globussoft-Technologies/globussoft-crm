@@ -324,21 +324,9 @@ describe('Phase 3 — critical permission removal warning', () => {
     fireEvent.click(await screen.findByRole('button', { name: /View permissions for Administrator/i }));
     await screen.findByText(/Permissions: Administrator/i);
 
-    // Uncheck roles.manage by clicking its checkbox label
-    const rolesManageCheckbox = (await screen.findAllByRole('checkbox')).find((cb) => {
-      const label = cb.closest('label');
-      return label && label.textContent && label.textContent.includes('manage') && cb.parentElement.parentElement.textContent.includes('roles');
-    });
-    // Fallback: find by label text "manage" under the roles card
-    if (rolesManageCheckbox) {
-      fireEvent.click(rolesManageCheckbox);
-    } else {
-      // Find any checkbox in the roles module's row and toggle the second action ("manage")
-      const allCheckboxes = await screen.findAllByRole('checkbox');
-      // The matrix renders contacts (2), roles (2), staff (2) in domain order;
-      // roles.manage is the 4th checkbox.
-      fireEvent.click(allCheckboxes[3]);
-    }
+    // Uncheck roles.manage directly; bulk selectors are separate from permission actions.
+    const dialog = screen.getByRole('dialog', { name: /Permissions: Administrator/i });
+    fireEvent.click(dialog.querySelector('[aria-describedby="perm-desc-roles-manage"]'));
 
     fireEvent.click(await screen.findByRole('button', { name: /Save permissions/i }));
 
@@ -355,8 +343,8 @@ describe('Phase 3 — critical permission removal warning', () => {
     await screen.findByText(/Permissions: Administrator/i);
 
     // Toggle contacts.write only (non-critical)
-    const allCheckboxes = await screen.findAllByRole('checkbox');
-    fireEvent.click(allCheckboxes[1]); // contacts.write
+    const dialog = screen.getByRole('dialog', { name: /Permissions: Administrator/i });
+    fireEvent.click(dialog.querySelector('[aria-describedby="perm-desc-contacts-write"]'));
     fireEvent.click(await screen.findByRole('button', { name: /Save permissions/i }));
 
     // The critical warning should NOT appear; the PUT goes straight
@@ -393,9 +381,9 @@ describe('Phase 3 — critical permission removal warning', () => {
     fireEvent.click(await screen.findByRole('button', { name: /View permissions for Administrator/i }));
     await screen.findByText(/Permissions: Administrator/i);
 
-    // Uncheck roles.manage (the 4th checkbox per our catalog order)
-    const allCheckboxes = await screen.findAllByRole('checkbox');
-    fireEvent.click(allCheckboxes[3]);
+    // Uncheck roles.manage directly; bulk selectors are separate from permission actions.
+    const dialog = screen.getByRole('dialog', { name: /Permissions: Administrator/i });
+    fireEvent.click(dialog.querySelector('[aria-describedby="perm-desc-roles-manage"]'));
 
     fireEvent.click(await screen.findByRole('button', { name: /Save permissions/i }));
     const continueBtn = await screen.findByTestId('critical-perms-continue');
@@ -482,10 +470,10 @@ describe('Scenario 1 — 409 LOCKOUT_PREVENTED surfaces the error banner with re
 
     fireEvent.click(await screen.findByRole('button', { name: /View permissions for Administrator/i }));
     await screen.findByText(/Permissions: Administrator/i);
-    // Uncheck BOTH critical perms (roles.read at index 2, roles.manage at index 3)
-    const allCheckboxes = await screen.findAllByRole('checkbox');
-    fireEvent.click(allCheckboxes[2]);
-    fireEvent.click(allCheckboxes[3]);
+    // Uncheck BOTH critical perms directly; module selectors are separate from actions.
+    const dialog = screen.getByRole('dialog', { name: /Permissions: Administrator/i });
+    fireEvent.click(dialog.querySelector('[aria-describedby="perm-desc-roles-read"]'));
+    fireEvent.click(dialog.querySelector('[aria-describedby="perm-desc-roles-manage"]'));
     fireEvent.click(await screen.findByRole('button', { name: /Save permissions/i }));
     // Past the critical-warning modal
     fireEvent.click(await screen.findByTestId('critical-perms-continue'));
@@ -693,10 +681,9 @@ describe('Phase 2 — CriticalPermsConfirmModal carries the restore guidance', (
     fireEvent.click(await screen.findByRole('button', { name: /View permissions for Administrator/i }));
     await screen.findByText(/Permissions: Administrator/i);
 
-    // Uncheck the Critical badge's checkbox (roles.manage, 4th in
-    // catalog order: contacts.read, contacts.write, roles.read, roles.manage, ...)
-    const allCheckboxes = await screen.findAllByRole('checkbox');
-    fireEvent.click(allCheckboxes[3]);
+    // Uncheck the Critical badge's roles.manage action.
+    const dialog = screen.getByRole('dialog', { name: /Permissions: Administrator/i });
+    fireEvent.click(dialog.querySelector('[aria-describedby="perm-desc-roles-manage"]'));
 
     fireEvent.click(await screen.findByRole('button', { name: /Save permissions/i }));
     const modal = await screen.findByTestId('critical-perms-confirm-modal');
@@ -983,6 +970,177 @@ describe('tenant page visibility in the permission matrix', () => {
     expect(within(dialog).getByText('Supplier integration credentials and access settings.')).toBeInTheDocument();
   });
 
+  it.each(['generic', 'wellness', 'travel'])(
+    'selects all non-admin permissions while preserving Admin & Platform grants for %s roles',
+    async (vertical) => {
+      const catalog = {
+        ...CATALOG,
+        vertical,
+        catalog: { ...CATALOG.catalog, leads: ['read', 'write'] },
+        modules: [...CATALOG.modules, { module: 'leads', actions: ['read', 'write'] }],
+        domains: CATALOG.domains.map((domain) => domain.domain === 'CRM Core'
+          ? {
+              ...domain,
+              modules: [...domain.modules, { module: 'leads', actions: ['read', 'write'] }],
+            }
+          : domain),
+      };
+      const managerRole = {
+        ...ADMIN_ROLE,
+        key: 'MANAGER',
+        name: 'Manager',
+        permissions: [
+          { module: 'leads', action: 'read' },
+          { module: 'roles', action: 'read' },
+        ],
+      };
+
+      renderPage([managerRole], { '/api/roles/catalog': catalog }, vertical);
+      fireEvent.click(await screen.findByRole('button', { name: /View permissions for Manager/i }));
+      const dialog = await screen.findByRole('dialog', { name: /Permissions: Manager/i });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Select all non-admin permissions' }));
+
+      expect(dialog.querySelector('[aria-describedby="perm-desc-leads-read"]')).toBeChecked();
+      expect(dialog.querySelector('[aria-describedby="perm-desc-leads-write"]')).toBeChecked();
+      expect(dialog.querySelector('[aria-describedby="perm-desc-roles-read"]')).toBeChecked();
+      expect(dialog.querySelector('[aria-describedby="perm-desc-roles-manage"]')).not.toBeChecked();
+      expect(dialog.querySelector('[aria-describedby="perm-desc-staff-read"]')).not.toBeChecked();
+      expect(dialog.querySelector('[aria-describedby="perm-desc-developer-manage"]')).not.toBeChecked();
+    },
+  );
+
+  it('keeps the global bulk action non-admin-only for the Admin role too', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /View permissions for Administrator/i }));
+    const dialog = await screen.findByRole('dialog', { name: /Permissions: Administrator/i });
+    const bulkToggle = within(dialog).getByRole('button', { name: 'Select all non-admin permissions' });
+
+    fireEvent.click(bulkToggle);
+
+    expect(dialog.querySelector('[aria-describedby="perm-desc-contacts-write"]')).toBeChecked();
+    expect(dialog.querySelector('[aria-describedby="perm-desc-roles-read"]')).toBeChecked();
+    expect(dialog.querySelector('[aria-describedby="perm-desc-roles-manage"]')).toBeChecked();
+    expect(dialog.querySelector('[aria-describedby="perm-desc-staff-manage"]')).toBeChecked();
+    expect(dialog.querySelector('[aria-describedby="perm-desc-staff-read"]')).not.toBeChecked();
+    expect(dialog.querySelector('[aria-describedby="perm-desc-developer-manage"]')).not.toBeChecked();
+  });
+
+  it('selects every module permission in a domain together', async () => {
+    const crmModules = [
+      { module: 'contacts', actions: ['read', 'write'] },
+      { module: 'leads', actions: ['read', 'write'] },
+      { module: 'tasks', actions: ['read', 'write'] },
+      { module: 'quotes', actions: ['read', 'write'] },
+    ];
+    const catalog = {
+      ...CATALOG,
+      catalog: {
+        ...CATALOG.catalog,
+        leads: ['read', 'write'],
+        tasks: ['read', 'write'],
+        quotes: ['read', 'write'],
+      },
+      modules: [...CATALOG.modules, ...crmModules.slice(1)],
+      domains: CATALOG.domains.map((domain) => domain.domain === 'CRM Core'
+        ? { ...domain, modules: crmModules }
+        : domain),
+    };
+    const role = { ...ADMIN_ROLE, permissions: [] };
+    renderPage([role], { '/api/roles/catalog': catalog });
+    fireEvent.click(await screen.findByRole('button', { name: /View permissions for Administrator/i }));
+    const dialog = await screen.findByRole('dialog', { name: /Permissions: Administrator/i });
+    const domainToggle = within(dialog).getByRole('checkbox', {
+      name: 'Select all module permissions for CRM Core',
+    });
+
+    expect(domainToggle).not.toBeChecked();
+    fireEvent.click(domainToggle);
+    crmModules.forEach(({ module, actions }) => {
+      actions.forEach((action) => {
+        expect(dialog.querySelector(`[aria-describedby="perm-desc-${module}-${action}"]`)).toBeChecked();
+      });
+    });
+    expect(domainToggle).toBeChecked();
+
+    fireEvent.click(domainToggle);
+    crmModules.forEach(({ module, actions }) => {
+      actions.forEach((action) => {
+        expect(dialog.querySelector(`[aria-describedby="perm-desc-${module}-${action}"]`)).not.toBeChecked();
+      });
+    });
+    expect(domainToggle).not.toBeChecked();
+  });
+
+  it.each(['generic', 'wellness', 'travel'])(
+    'shows the prior module-level Select all control in %s CRM',
+    async (vertical) => {
+      const catalog = { ...CATALOG, vertical };
+      const role = {
+        ...ADMIN_ROLE,
+        permissions: [{ module: 'roles', action: 'read' }],
+      };
+      renderPage([role], {
+        '/api/roles/catalog': catalog,
+      }, vertical);
+      fireEvent.click(await screen.findByRole('button', { name: /View permissions for Administrator/i }));
+      const dialog = await screen.findByRole('dialog', { name: /Permissions: Administrator/i });
+      const rolesRead = dialog.querySelector('[aria-describedby="perm-desc-roles-read"]');
+      const rolesManage = dialog.querySelector('[aria-describedby="perm-desc-roles-manage"]');
+      const moduleToggle = within(dialog).getByRole('button', { name: /Select all permissions for roles/i });
+
+      fireEvent.click(moduleToggle);
+      expect(rolesRead).toBeChecked();
+      expect(rolesManage).toBeChecked();
+
+      fireEvent.click(within(dialog).getByRole('button', { name: /Clear permissions for roles/i }));
+      expect(rolesRead).not.toBeChecked();
+      expect(rolesManage).not.toBeChecked();
+    },
+  );
+
+  it('lets Travel admins grant the dedicated Teacher OnBoarding page permission', async () => {
+    const catalog = {
+      ...CATALOG,
+      catalog: { ...CATALOG.catalog, teacher_onboarding: ['read'] },
+      modules: [...CATALOG.modules, { module: 'teacher_onboarding', actions: ['read'] }],
+      domains: [...CATALOG.domains, {
+        domain: 'Travel Administration',
+        modules: [{ module: 'teacher_onboarding', actions: ['read'] }],
+      }],
+    };
+    const pages = {
+      catalog: [{
+        path: '/travel/tmc/teachers',
+        label: 'Teacher OnBoarding',
+        description: 'TMC teacher registration, profiles, trips, and parent registrations.',
+        requiredPermissions: [{ module: 'teacher_onboarding', action: 'read' }],
+      }],
+    };
+
+    renderPage([ADMIN_ROLE], {
+      '/api/roles/catalog': catalog,
+      '/api/pages/catalog': pages,
+    }, 'travel');
+    fireEvent.click(await screen.findByRole('button', { name: /View permissions for Administrator/i }));
+    const dialog = await screen.findByRole('dialog', { name: /Permissions: Administrator/i });
+
+    expect(within(dialog).getByText('Teacher OnBoarding')).toBeInTheDocument();
+    expect(within(dialog).getByText('TMC teacher registration, profiles, trips, and parent registrations.')).toBeInTheDocument();
+    const readCheckbox = dialog.querySelector('[aria-describedby="perm-desc-teacher_onboarding-read"]');
+    expect(readCheckbox).not.toBeChecked();
+    fireEvent.click(readCheckbox);
+    fireEvent.click(within(dialog).getByRole('button', { name: /Save permissions/i }));
+
+    await waitFor(() => {
+      const saveCall = fetchApiMock.mock.calls.find(
+        ([url, opts]) => url === `/api/roles/${ADMIN_ROLE.id}/permissions` && opts?.method === 'PUT',
+      );
+      expect(saveCall).toBeTruthy();
+      expect(JSON.parse(saveCall[1].body).permissions)
+        .toContainEqual({ module: 'teacher_onboarding', action: 'read' });
+    });
+  });
+
   it('hides requested Generic-only modules from the permission matrix without dropping stored grants', async () => {
     const extraHiddenModules = [
       'ab_tests', 'chatbots', 'social', 'playbooks', 'sla', 'contracts',
@@ -1124,8 +1282,8 @@ describe('tenant page visibility in the permission matrix', () => {
   });
 });
 
-describe('RolesAdmin teacher onboarding separation', () => {
-  it('keeps teacher onboarding out of Roles & permissions', async () => {
+describe('RolesAdmin teacher onboarding isolation', () => {
+  it('does not load teacher records while managing roles and permissions', async () => {
     renderPage([], {
       '/api/portal/tmc/staff/teachers': {
         teachers: [{ id: 7, name: 'Asha Rao', email: 'asha@example.com' }],

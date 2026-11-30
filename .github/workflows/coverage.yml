@@ -272,6 +272,7 @@ jobs:
             tests/calendar-availability-api.spec.js \
             tests/email-scheduling-api.spec.js \
             tests/attendance-api.spec.js \
+            tests/attendance-regularization-api.spec.js \
             tests/leave-api.spec.js \
             tests/pos-api.spec.js \
             tests/v1-invoices-api.spec.js \

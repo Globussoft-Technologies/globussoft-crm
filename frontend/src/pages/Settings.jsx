@@ -2457,13 +2457,16 @@ export default function Settings() {
           {hasPermission("settings", "manage") && isGenericVertical && <SettingsSection section="ai"><LandingSitesSettingsCard /></SettingsSection>}
 
           {/* WhatsApp / Meta Configuration — per-tenant Meta Cloud API
-              credentials. Every organization connects its OWN WhatsApp
-              Business account; there is no shared platform number. Credentials
-              are validated against Meta before the integration activates, and
-              the backend route is ADMIN-gated independently of this render
-              guard. Vertical-agnostic: the travel (Wati) and WhatsApp-Web (QR)
-              transports have their own separate surfaces. */}
+              credentials. Generic and Wellness organizations connect their
+              OWN WhatsApp Business account; there is no shared platform
+              number. Credentials are validated against Meta before the
+              integration activates, and the backend route is ADMIN-gated
+              independently of this render guard. Travel (Wati) and
+              WhatsApp-Web (QR) transports have separate surfaces. */}
           {hasPermission("settings", "manage") && isGenericVertical && (
+            <SettingsSection section="integrations" integration="whatsapp" className="gs-wa"><WhatsAppMetaConfigCard compactHints onConnectionStatusChange={reportWhatsAppConnection} /></SettingsSection>
+          )}
+          {hasPermission("settings", "manage") && ctxTenant?.vertical === "wellness" && (
             <SettingsSection section="integrations" integration="whatsapp" className="gs-wa"><WhatsAppMetaConfigCard compactHints onConnectionStatusChange={reportWhatsAppConnection} /></SettingsSection>
           )}
 

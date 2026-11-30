@@ -13,6 +13,9 @@ const TRAVEL_SIDEBAR_PERMISSION_SPECS = [
   ['/travel/itineraries', 'itineraries', 'itineraries'],
   ['/travel/trips', 'trips', 'trips'],
   ['/travel/tmc/catalogue', 'tmc_catalogue', 'tmc_catalogue'],
+  // Teacher onboarding access is intentionally independently assigned. Do
+  // not migrate the broad legacy roles.read grant to this TMC surface.
+  ['/travel/tmc/teachers', 'teacher_onboarding', null],
   ['/travel/web-checkins', 'web_checkins', 'web_checkins'],
   ['/travel/passport-verification', 'passport', 'passport'],
   ['/travel/cost-master', 'cost_master', 'cost_master'],
@@ -92,8 +95,10 @@ const TRAVEL_SIDEBAR_PERMISSION_BY_PATH = Object.fromEntries(
 const TRAVEL_SIDEBAR_LEGACY_PERMISSION_BY_PATH = Object.fromEntries(
   TRAVEL_SIDEBAR_PERMISSION_SPECS.map(([path, , legacyModule]) => [
     path,
-    { module: legacyModule, action: LEGACY_ACTION_OVERRIDES[path] || 'read' },
-  ]),
+    legacyModule
+      ? { module: legacyModule, action: LEGACY_ACTION_OVERRIDES[path] || 'read' }
+      : null,
+  ]).filter(([, permission]) => permission),
 );
 
 const TRAVEL_SIDEBAR_DESCRIPTION_BY_PATH = {
@@ -105,6 +110,7 @@ const TRAVEL_SIDEBAR_DESCRIPTION_BY_PATH = {
   '/travel/itineraries': 'Customer itineraries and day-by-day trip plans.',
   '/travel/trips': 'TMC school-trip instances and participant operations.',
   '/travel/tmc/catalogue': 'TMC school-trip catalogue and package templates.',
+  '/travel/tmc/teachers': 'TMC teacher registration, profiles, trips, and parent registrations.',
   '/travel/web-checkins': 'Airline web check-in tracking and status.',
   '/travel/passport-verification': 'Passport OCR verification and approval queue.',
   '/travel/cost-master': 'Supplier cost catalogue for travel services.',

@@ -13,6 +13,15 @@ describe("<CountBadge />", () => {
     expect(within(badge).getByText("Total Trips")).toBeInTheDocument();
   });
 
+  it("can show the count label without the Total prefix", () => {
+    render(<CountBadge count={3} title="3 trips" showTotal={false} />);
+
+    const badge = screen.getByTitle("3 Trips");
+    expect(badge).toBeInTheDocument();
+    expect(within(badge).getByText("Trips")).toBeInTheDocument();
+    expect(within(badge).queryByText("Total Trips")).not.toBeInTheDocument();
+  });
+
   it("stays compact and numeric when no label is provided", () => {
     render(<CountBadge count={4} />);
 

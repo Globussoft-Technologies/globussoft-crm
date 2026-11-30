@@ -28,8 +28,11 @@ vi.hoisted(() => {
   };
 
   const permissions = hoistedRequire('../../middleware/requirePermission');
-  permissions.requireAnyPermission = () => (req, res, next) => {
-    if (req.headers['x-test-permission'] !== 'trips.update') {
+  permissions.requireAnyPermission = (requiredPermissions) => (req, res, next) => {
+    const granted = req.headers['x-test-permission'];
+    const required = Array.isArray(requiredPermissions) ? requiredPermissions : [requiredPermissions];
+    const allowed = required.some(({ module, action }) => `${module}.${action}` === granted);
+    if (!allowed) {
       return res.status(403).json({ error: 'Forbidden', code: 'PERMISSION_DENIED' });
     }
     next();
@@ -800,6 +803,16 @@ describe('TMC staff permission enforcement', () => {
     expect(prisma.contact.findMany).not.toHaveBeenCalled();
   });
 
+  test('legacy roles.read does not grant access to the teacher directory', async () => {
+    const res = await request(makeApp())
+      .get('/api/portal/tmc/staff/teachers')
+      .set('x-test-staff-auth', 'yes')
+      .set('x-test-permission', 'roles.read');
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('PERMISSION_DENIED');
+    expect(prisma.contact.findMany).not.toHaveBeenCalled();
+  });
+
   test('authorized staff query remains tenant scoped', async () => {
     prisma.contact.findMany.mockResolvedValueOnce([{
       id: 101,
@@ -813,7 +826,7 @@ describe('TMC staff permission enforcement', () => {
     const res = await request(makeApp())
       .get('/api/portal/tmc/staff/teachers')
       .set('x-test-staff-auth', 'yes')
-      .set('x-test-permission', 'trips.update');
+      .set('x-test-permission', 'teacher_onboarding.read');
     expect(res.status).toBe(200);
     expect(res.body.teachers).toEqual([{
       id: 101,
@@ -834,6 +847,15 @@ describe('TMC staff permission enforcement', () => {
     }));
   });
 
+  test('trip update access can still load the teacher list for trip assignment', async () => {
+    const res = await request(makeApp())
+      .get('/api/portal/tmc/staff/teachers')
+      .set('x-test-staff-auth', 'yes')
+      .set('x-test-permission', 'trips.update');
+    expect(res.status).toBe(200);
+    expect(prisma.contact.findMany).toHaveBeenCalled();
+  });
+
   test('teacher overview returns registration timestamp and school name for the detail page', async () => {
     prisma.contact.findFirst.mockResolvedValueOnce({
       id: 101,
@@ -847,7 +869,7 @@ describe('TMC staff permission enforcement', () => {
     const res = await request(makeApp())
       .get('/api/portal/tmc/staff/teachers/101/overview')
       .set('x-test-staff-auth', 'yes')
-      .set('x-test-permission', 'trips.update');
+      .set('x-test-permission', 'teacher_onboarding.read');
 
     expect(res.status).toBe(200);
     expect(res.body.teacher).toEqual({
@@ -873,5 +895,25 @@ describe('TMC staff permission enforcement', () => {
         status: { not: 'cancelled' },
       },
     }));
+  });
+
+  test('trip update access alone cannot read a teacher profile overview', async () => {
+    const res = await request(makeApp())
+      .get('/api/portal/tmc/staff/teachers/101/overview')
+      .set('x-test-staff-auth', 'yes')
+      .set('x-test-permission', 'trips.update');
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('PERMISSION_DENIED');
+    expect(prisma.contact.findFirst).not.toHaveBeenCalled();
+  });
+
+  test('roles.read alone cannot read a teacher profile overview', async () => {
+    const res = await request(makeApp())
+      .get('/api/portal/tmc/staff/teachers/101/overview')
+      .set('x-test-staff-auth', 'yes')
+      .set('x-test-permission', 'roles.read');
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('PERMISSION_DENIED');
+    expect(prisma.contact.findFirst).not.toHaveBeenCalled();
   });
 });

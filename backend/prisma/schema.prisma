@@ -507,6 +507,7 @@ model Tenant {
 
   // Wave 2 Agent JJ — Staff Attendance + Biometric stub + Leave Management.
   attendances      Attendance[]
+  attendanceRegularizationRequests AttendanceRegularizationRequest[]
   biometricDevices BiometricDevice[]
   leavePolicies    LeavePolicy[]
   leaveBalances    LeaveBalance[]
@@ -751,6 +752,8 @@ model User {
 
   // Wave 2 Agent JJ — Attendance + Leave back-relations.
   attendances    Attendance[]
+  attendanceRegularizationRequests AttendanceRegularizationRequest[] @relation("AttendanceRegularizationRequester")
+  reviewedAttendanceRegularizationRequests AttendanceRegularizationRequest[] @relation("AttendanceRegularizationReviewer")
   leaveRequests  LeaveRequest[] @relation("LeaveRequester")
   leaveApprovals LeaveRequest[] @relation("LeaveApprover")
   leaveBalances  LeaveBalance[]
@@ -3947,7 +3950,7 @@ model PlotCommission {
 // disabled for tenants that do not opt in.
 model PayoutPartner {
   id                    Int      @id @default(autoincrement())
-  tenantId              Int
+  tenantId              Int      @default(1)
   partnerType           String // OWNER, CHANNEL_PARTNER, BROKER
   name                  String
   mobile                String?
@@ -6908,6 +6911,29 @@ model Attendance {
   @@unique([tenantId, userId, date])
   @@index([tenantId, date])
   @@index([tenantId, userId, date])
+}
+
+model AttendanceRegularizationRequest {
+  id                    Int      @id @default(autoincrement())
+  tenantId              Int      @default(1)
+  tenant                Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId                Int
+  user                  User     @relation("AttendanceRegularizationRequester", fields: [userId], references: [id], onDelete: Cascade)
+  date                  DateTime
+  requestedCheckInAt    DateTime
+  requestedCheckOutAt   DateTime
+  reason                String   @db.Text
+  status                String   @default("PENDING") // PENDING | APPROVED | REJECTED
+  reviewerId            Int?
+  reviewer              User?    @relation("AttendanceRegularizationReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  reviewedAt            DateTime?
+  reviewNote            String?  @db.Text
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([tenantId, userId, date])
+  @@index([tenantId, status, createdAt])
+  @@index([reviewerId])
 }
 
 model BiometricDevice {

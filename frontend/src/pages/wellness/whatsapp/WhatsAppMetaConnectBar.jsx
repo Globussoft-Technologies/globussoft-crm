@@ -163,7 +163,7 @@ export default function WhatsAppMetaConnectBar({ isAdmin }) {
               <div>
                 <h2 id="whatsapp-inbox-config-title" style={{ margin: 0, fontSize: "1.3rem" }}>Configure WhatsApp</h2>
                 <p style={{ margin: "0.35rem 0 0", color: "var(--text-secondary)", fontSize: "0.85rem" }}>
-                  Connect the WhatsApp Business account used by your Generic CRM sequences.
+                  Connect the WhatsApp Business account used by your Wellness CRM messages and automations.
                 </p>
               </div>
               <button

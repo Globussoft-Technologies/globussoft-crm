@@ -564,15 +564,16 @@ describe('Vertical isolation — getCatalogForVertical', () => {
     });
   });
 
-  it('includes TMC Teacher OnBoarding in the travel catalog behind roles.read', () => {
+  it('includes TMC Teacher OnBoarding in the travel catalog behind its dedicated permission', () => {
     const page = getCatalogForVertical('travel').find((entry) => entry.path === '/travel/tmc/teachers');
     expect(page).toMatchObject({
       path: '/travel/tmc/teachers',
       label: 'Teacher OnBoarding',
       category: 'Travel Administration',
-      requiredPermissions: [{ module: 'roles', action: 'read' }],
+      requiredPermissions: [{ module: 'teacher_onboarding', action: 'read' }],
     });
     expect(getCatalogForVertical('wellness').some((entry) => entry.path === '/travel/tmc/teachers')).toBe(false);
+    expect(getCatalogForVertical('generic').some((entry) => entry.path === '/travel/tmc/teachers')).toBe(false);
   });
 
   it('travel catalog includes Email Automation with Travel marketing access', () => {

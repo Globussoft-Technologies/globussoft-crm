@@ -120,8 +120,8 @@ describe('tenant page visibility normalization', () => {
   it('uses only the exact Travel sidebar order, section, label and route presentation', () => {
     const catalog = visibility.getTenantPageVisibilityCatalog('travel');
     expect(catalog).toHaveLength(visibility.TRAVEL_SIDEBAR_PRESENTATION.length);
-    expect(catalog).toHaveLength(51);
-    expect(new Set(catalog.map((page) => page.path)).size).toBe(51);
+    expect(catalog).toHaveLength(52);
+    expect(new Set(catalog.map((page) => page.path)).size).toBe(52);
     expect(catalog.every((page) => Boolean(page.description))).toBe(true);
     expect(catalog.map(({ path, label, category }) => ({ path, label, category })))
       .toEqual(visibility.TRAVEL_SIDEBAR_PRESENTATION);
@@ -140,6 +140,12 @@ describe('tenant page visibility normalization', () => {
       label: 'Email Automation',
       category: 'Marketing',
       requiredPermissions: [{ module: 'email_automation', action: 'read' }],
+    });
+    expect(catalog.find((page) => page.path === '/travel/tmc/teachers')).toMatchObject({
+      label: 'Teacher OnBoarding',
+      category: 'Administration',
+      description: 'TMC teacher registration, profiles, trips, and parent registrations.',
+      requiredPermissions: [{ module: 'teacher_onboarding', action: 'read' }],
     });
     for (const path of ['/home', '/dashboard', '/pipeline', '/forecasting', '/quotas']) {
       expect(catalog.some((page) => page.path === path)).toBe(false);
@@ -323,8 +329,8 @@ describe('tenant page visibility resolution', () => {
       [],
     );
 
-    expect(TRAVEL_SIDEBAR_PERMISSION_SPECS).toHaveLength(51);
-    expect(new Set(targetModules).size).toBe(51);
+    expect(TRAVEL_SIDEBAR_PERMISSION_SPECS).toHaveLength(52);
+    expect(new Set(targetModules).size).toBe(52);
     expect(new Set(Object.keys(filtered))).toEqual(new Set(targetModules));
   });
 

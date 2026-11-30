@@ -400,6 +400,11 @@ describe('TMC teacher onboarding navigation', () => {
       expect(screen.queryByText('Teacher OnBoarding')).not.toBeInTheDocument();
     },
   );
+
+  it('hides the page when the role lacks teacher_onboarding.read', () => {
+    renderSidebar({ vertical: 'travel', role: 'ADMIN', activeSubBrand: 'tmc', permissions: [] });
+    expect(screen.queryByText('Teacher OnBoarding')).not.toBeInTheDocument();
+  });
 });
 
 afterEach(() => {

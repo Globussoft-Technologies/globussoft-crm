@@ -159,12 +159,6 @@ export default function PackageBuilder({ services, onSaved }) {
   const [copied, setCopied] = useState(false);
   const copyResetTimerRef = useRef(null);
 
-  // Seed with the first service so the summary is never empty on open, the
-  // way the single-select version behaved.
-  useEffect(() => {
-    if (!selectedIds.length && eligible.length) setSelectedIds([eligible[0].id]);
-  }, [eligible, selectedIds.length]);
-
   // Drop selections whose service disappeared (category filter, deletion)
   // rather than silently pricing a service that is no longer on the list.
   useEffect(() => {
@@ -558,7 +552,9 @@ export default function PackageBuilder({ services, onSaved }) {
                     borderRadius: 6,
                     cursor: 'pointer',
                     border: `1px solid ${sessionMode === opt.value ? 'var(--accent-color)' : 'var(--border-color)'}`,
-                    background: sessionMode === opt.value ? 'var(--accent-bg)' : 'var(--subtle-bg-2)',
+                    background: sessionMode === opt.value
+                      ? 'var(--wellness-sidebar-active-bg, var(--subtle-bg-3))'
+                      : 'var(--subtle-bg-2)',
                   }}
                 >
                   <input
@@ -644,7 +640,28 @@ export default function PackageBuilder({ services, onSaved }) {
         <h2 style={{ fontSize: '1rem', fontWeight: 600, marginBottom: '0.25rem' }}>Package summary</h2>
 
         {selected.length === 0 ? (
-          <div style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Pick one or more services to see pricing.</div>
+          <>
+            <div style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Pick one or more services to see pricing.</div>
+            <button
+              onClick={savePackage}
+              disabled={saving}
+              data-testid="package-save"
+              className="btn-secondary"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '0.4rem',
+                padding: '0.6rem 1rem',
+                fontWeight: 600,
+              }}
+            >
+              {saving ? <><Loader size={15} style={{ animation: 'spin 1s linear infinite' }} /> Saving…</> : <><Save size={15} /> Save package</>}
+            </button>
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
+              Saved packages start as drafts — publish them from Active Packages to list them for customers.
+            </div>
+          </>
         ) : (
           <>
             {/* Itemise only when bundling — a single service reads better as

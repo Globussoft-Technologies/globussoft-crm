@@ -364,7 +364,7 @@ describe('GET /api/travel/trips', () => {
     });
   });
 
-  test('?search filters tripCode or destination across the tenant scope', async () => {
+  test('?search filters tripCode, destination, or school across the tenant scope', async () => {
     prisma.tmcTrip.findMany.mockResolvedValue([]);
     prisma.tmcTrip.count.mockResolvedValue(0);
     await request(makeApp())
@@ -378,6 +378,26 @@ describe('GET /api/travel/trips', () => {
         { destination: { contains: 'goa' } },
       ],
     });
+  });
+
+  test('?search matches school names using contacts scoped to the tenant', async () => {
+    prisma.contact.findMany.mockResolvedValueOnce([{ id: 42 }]);
+    prisma.tmcTrip.findMany.mockResolvedValue([]);
+    prisma.tmcTrip.count.mockResolvedValue(0);
+
+    await request(makeApp())
+      .get('/api/travel/trips?search=Public%20School')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+
+    expect(prisma.contact.findMany).toHaveBeenCalledWith({
+      where: {
+        tenantId: 1,
+        name: { contains: 'Public School' },
+      },
+      select: { id: true },
+    });
+    const calledWhere = prisma.tmcTrip.findMany.mock.calls[0][0].where;
+    expect(calledWhere.OR).toContainEqual({ schoolContactId: { in: [42] } });
   });
 
   test('multiple family, trip type, status, and departure date selections combine in the query', async () => {
@@ -405,6 +425,60 @@ describe('GET /api/travel/trips', () => {
       },
       { familyParentId: { not: null } },
     ]);
+  });
+
+  test('school name and participant and per-student ranges filter before pagination', async () => {
+    prisma.contact.findMany
+      .mockResolvedValueOnce([{ id: 10 }, { id: 11 }])
+      .mockResolvedValueOnce([{ id: 10, name: 'DPS North' }]);
+    prisma.tmcTrip.findMany
+      .mockResolvedValueOnce([
+        { id: 1, _count: { participants: 12 }, paymentPlan: { instalmentsJson: '[{"amount":5000}]' } },
+        { id: 2, _count: { participants: 40 }, paymentPlan: { instalmentsJson: '[{"amount":5000}]' } },
+        { id: 3, _count: { participants: 12 }, paymentPlan: { instalmentsJson: '[{"amount":500}]' } },
+      ])
+      .mockResolvedValueOnce([
+        { id: 1, schoolContactId: 10, _count: { participants: 12, documentRequirements: 0, familyVariants: 0, rooming: 0 } },
+      ]);
+    prisma.tmcTrip.count.mockResolvedValue(1);
+
+    const res = await request(makeApp())
+      .get('/api/travel/trips?schoolName=DPS&minParticipants=10&maxParticipants=30&minPerStudent=1000&maxPerStudent=10000&limit=1&offset=0')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(1);
+    const candidateQuery = prisma.tmcTrip.findMany.mock.calls[0][0];
+    expect(candidateQuery.where).toMatchObject({
+      tenantId: 1,
+      AND: [{ schoolContactId: { in: [10, 11] } }],
+    });
+    expect(candidateQuery.select).toMatchObject({
+      id: true,
+      _count: { select: { participants: true } },
+      paymentPlan: { select: { instalmentsJson: true } },
+    });
+    expect(prisma.tmcTrip.findMany.mock.calls[1][0]).toMatchObject({
+      where: {
+        tenantId: 1,
+        id: { in: [1] },
+      },
+      take: 1,
+      skip: 0,
+    });
+    expect(prisma.tmcTrip.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: { in: [1] } }),
+    });
+  });
+
+  test('invalid numeric trip ranges return 400 without querying trips', async () => {
+    const res = await request(makeApp())
+      .get('/api/travel/trips?minParticipants=20&maxParticipants=10')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'INVALID_TRIP_RANGE' });
+    expect(prisma.tmcTrip.findMany).not.toHaveBeenCalled();
   });
 
   test('invalid departure date filter returns 400 without querying trips', async () => {

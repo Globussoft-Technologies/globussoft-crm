@@ -31,7 +31,12 @@ const {
 } = require("../utils/deduplication");
 const { notify } = require("../lib/notificationService");
 const { notifyAdminsOfNewLead } = require("../lib/leadNotifications");
-const { getSetting, setSetting, KEYS, getGenericCrmTimezone } = require("../lib/tenantSettings");
+const {
+  getSetting,
+  setSetting,
+  KEYS,
+  normalizeWorkspaceTimezone,
+} = require("../lib/tenantSettings");
 const { parseDateTimeLocalInTZ, formatInTenantTZ } = require('../lib/datetime');
 const {
   evaluateAutoCampaignRules,
@@ -897,6 +902,18 @@ function dayRange(value, timezone = "UTC") {
     gte: parseDateTimeLocalInTZ(`${startDay}T00:00`, timezone),
     lt: parseDateTimeLocalInTZ(`${endDay}T00:00`, timezone),
   };
+}
+
+// Contact date filters predate the Generic workspace-timezone default and
+// historically interpret date-only values as UTC unless a tenant has saved an
+// explicit timezone. Keep that compatibility contract while still honoring
+// Organization Settings when present.
+async function getContactTimestampTimezone(tenantId) {
+  const value = await getSetting(tenantId, KEYS.CALLIFIED_RETRY_TIMEZONE, {
+    coerce: String,
+    fallback: "UTC",
+  });
+  return normalizeWorkspaceTimezone(value) || "UTC";
 }
 
 // An end date is inclusive of its entire local calendar day.
@@ -1825,7 +1842,7 @@ router.get("/", async (req, res) => {
     // here means stale client cache, not attacker input.
     let timezonePromise;
     const timestampZone = () => timezonePromise ??= isGenericCrmRequest(req)
-      ? getGenericCrmTimezone(req.user.tenantId)
+      ? getContactTimestampTimezone(req.user.tenantId)
       : Promise.resolve("UTC");
     if (req.query.filters) {
       let parsed;
@@ -2699,7 +2716,7 @@ router.get("/filter-values/:field", async (req, res) => {
     // how a human reads a date column in a table, not exact timestamps.
     if (fieldDef.kind === "date") {
       const zone = isGenericCrmRequest(req) && ["createdAt", "updatedAt"].includes(fieldDef.column)
-        ? await getGenericCrmTimezone(tenantId)
+        ? await getContactTimestampTimezone(tenantId)
         : "UTC";
       const days = [
         ...new Set(

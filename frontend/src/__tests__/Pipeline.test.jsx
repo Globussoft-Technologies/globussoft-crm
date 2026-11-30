@@ -320,7 +320,7 @@ describe('Deals and Pipelines page', () => {
     renderPipeline();
 
     await waitFor(() => expect(screen.getByRole('combobox', { name: /pipeline/i })).toHaveValue('41'));
-    expect(fetchApi).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/deals\?.*pipelineId=41/));
+    await waitFor(() => expect(fetchApi).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/deals\?.*pipelineId=41/)));
     expect(screen.queryByRole('button', { name: 'All pipelines' })).not.toBeInTheDocument();
   });
 

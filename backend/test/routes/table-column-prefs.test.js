@@ -123,6 +123,24 @@ describe('GET /api/table-column-prefs/:tableKey — leads catalog', () => {
     expect(res.body.availableColumns.find((c) => c.key === 'overallPickupStatus')).not.toHaveProperty('lockedVisible');
   });
 
+  test('generic Leads exposes canonical creator/updater columns and hides legacy custom aliases', async () => {
+    prisma.leadCustomFieldDefinition.findMany.mockResolvedValueOnce([
+      { id: 91, fieldKey: 'created_by', label: 'created by', fieldType: 'text' },
+      { id: 92, fieldKey: 'updated_by', label: 'updated by', fieldType: 'text' },
+    ]);
+
+    const res = await request(makeApp()).get('/api/table-column-prefs/leads');
+
+    expect(res.status).toBe(200);
+    expect(res.body.availableColumns).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'createdBy', label: 'Created By', webhookField: 'createdBy' }),
+      expect.objectContaining({ key: 'updatedBy', label: 'Updated By', webhookField: 'updatedBy' }),
+    ]));
+    expect(res.body.availableColumns.map((column) => column.key)).not.toEqual(expect.arrayContaining([
+      'cf_created_by', 'cf_updated_by',
+    ]));
+  });
+
   test('an existing preference can intentionally keep Tags hidden', async () => {
     prisma.tableColumnPreference.findUnique.mockResolvedValueOnce({
       visibleJson: JSON.stringify(['name', 'email', 'actions']),

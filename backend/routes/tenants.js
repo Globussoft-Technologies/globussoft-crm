@@ -52,7 +52,7 @@ router.put("/current", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
         const key = KEYS.CALLIFIED_RETRY_TIMEZONE;
         const where = { tenantId_key: { tenantId, key } };
         const previous = await tx.tenantSetting.findUnique({ where, select: { value: true } });
-        if ((normalizeWorkspaceTimezone(previous?.value) || "UTC") !== zone) {
+        if ((normalizeWorkspaceTimezone(previous?.value) || "Asia/Kolkata") !== zone) {
           await tx.tenantSetting.upsert({
             where,
             create: { tenantId, key, value: zone, category: "feature-flag" },

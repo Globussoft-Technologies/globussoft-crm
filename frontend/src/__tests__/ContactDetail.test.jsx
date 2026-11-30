@@ -1259,6 +1259,31 @@ describe('ContactDetail — current profile contract', () => {
 });
 
 describe('Generic CRM contact details', () => {
+  it('formats Created and Last Updated in the Generic workspace timezone', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === '/api/lead-custom-fields') return Promise.resolve([]);
+      if (url === '/api/contacts/tags') return Promise.resolve({ tags: [] });
+      return Promise.resolve({});
+    });
+
+    render(
+      <AuthContext.Provider value={{ tenant: { vertical: 'generic', timezone: 'Asia/Kolkata' } }}>
+        <ContactDetailsDrawer
+          inline
+          genericTagsEnabled
+          contact={{
+            ...BASE_CONTACT,
+            createdAt: '2026-02-25T05:30:00.000Z',
+            updatedAt: '2026-02-25T06:45:00.000Z',
+          }}
+        />
+      </AuthContext.Provider>,
+    );
+
+    expect(await screen.findByText('25 Feb 2026, 11:00 AM')).toBeInTheDocument();
+    expect(screen.getByText('25 Feb 2026, 12:15 PM')).toBeInTheDocument();
+  });
+
   it('hides empty fields by default and lets the user show them', async () => {
     fetchApiMock.mockImplementation((url) => {
       if (url === '/api/lead-custom-fields') return Promise.resolve([]);

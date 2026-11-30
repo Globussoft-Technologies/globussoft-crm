@@ -2083,6 +2083,50 @@ describe('Leads Freshsales-style list UI affordances', () => {
     });
   });
 
+  it('shows Created and Last Updated in one workspace-timezone text format for Generic CRM', async () => {
+    window.localStorage.setItem('tenant', JSON.stringify({
+      id: 1,
+      vertical: 'generic',
+      timezone: 'Asia/Kolkata',
+      locale: 'en-US',
+    }));
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (typeof url === 'string' && url === '/api/table-column-prefs/leads' && !opts) {
+        return Promise.resolve({
+          visible: ['name', 'createdAt', 'lastUpdated'],
+          availableColumns: [
+            { key: 'name', label: 'Name', lockedVisible: true },
+            { key: 'createdAt', label: 'Created' },
+            { key: 'lastUpdated', label: 'Last Updated' },
+          ],
+        });
+      }
+      if (typeof url === 'string' && url.startsWith('/api/contacts?status=Lead') && !opts) {
+        return Promise.resolve({
+          data: [{
+            ...SAMPLE_LEADS[0],
+            createdAt: '2026-02-25T05:30:00.000Z',
+            updatedAt: '2026-02-25T06:45:00.000Z',
+          }],
+          total: 1,
+          page: 1,
+          limit: 10,
+          totalPages: 1,
+        });
+      }
+      return leadsFetchMock(url, opts);
+    });
+
+    renderLeads({
+      ...authValue,
+      tenant: { ...authValue.tenant, timezone: 'Asia/Kolkata' },
+    });
+
+    await screen.findByText('Alice Smith');
+    expect(screen.getByText('25 Feb 2026, 11:00 AM')).toBeInTheDocument();
+    expect(screen.getByText('25 Feb 2026, 12:15 PM')).toBeInTheDocument();
+  });
+
   it('uses one saved order for the table even when columns cross feature groups', async () => {
     fetchApiMock.mockImplementation((url, opts) => {
       if (typeof url === 'string' && url === '/api/table-column-prefs/leads' && !opts) {

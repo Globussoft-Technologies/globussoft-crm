@@ -97,6 +97,8 @@ const SYSTEM_FIELD_GROUPS = [
       { id: "source", label: "Source", fieldType: "dropdown", options: ["Organic", "Website", "Referral", "Campaign"] },
       { id: "medium", label: "Medium", fieldType: "text" },
       { id: "status", label: "Status", fieldType: "dropdown", options: ["Lead", "Prospect", "Customer", "Churned"] },
+      { id: "createdBy", label: "Created By", fieldType: "text", readOnly: true },
+      { id: "updatedBy", label: "Updated By", fieldType: "text", readOnly: true },
       { id: "website", label: "Website URL", fieldType: "url" },
       { id: "industry", label: "Industry", fieldType: "text" },
       { id: "companySize", label: "Company size", fieldType: "number" },
@@ -152,7 +154,7 @@ const WEB_ATTRIBUTION_FIELD_KEYS = new Set([
 const CALLIFIED_FIELD_KEYS = new Set(["campaign", "callStatus", "callifiedAi", "callifiedScore"]);
 const LEAD_DETAIL_FIELD_KEYS = new Set([
   "aiScore", "source", "status", "medium", "location", "pickupLocation",
-  "plotAssign", "overallPickupStatus", "tags", "assignedTo", "createdAt", "lastUpdated",
+  "plotAssign", "overallPickupStatus", "tags", "assignedTo", "createdAt", "lastUpdated", "createdBy", "updatedBy",
 ]);
 const TABLE_CONTROL_FIELD_KEYS = new Set(["actions"]);
 const TELEPHONE_FIELD_KEYS = new Set(["phone", "whatsappPhone"]);
@@ -166,7 +168,7 @@ const AUTOMATIC_FIELD_KEYS = new Set([
   ...WEB_ATTRIBUTION_FIELD_KEYS,
   ...CALLIFIED_FIELD_KEYS,
   "id", "aiScore", "createdAt", "lastUpdated", "location", "pickupLocation", "plotAssign",
-  "overallPickupStatus", "actions",
+  "overallPickupStatus", "createdBy", "updatedBy", "actions",
 ]);
 
 function systemFieldGroupForKey(key) {

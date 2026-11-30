@@ -134,7 +134,7 @@ async function getDialQueueSnapshot(user, now = new Date(), { toolbar = false } 
     }
   }
   return {
-    serverTime: now.toISOString(), timezone: read(KEYS.CALLIFIED_RETRY_TIMEZONE) || 'UTC',
+    serverTime: now.toISOString(), timezone: read(KEYS.CALLIFIED_RETRY_TIMEZONE) || 'Asia/Kolkata',
     workerEnabled: process.env.DISABLE_CALLIFIED_AUTOMATION !== '1',
     paused: enabled(pauseKey), stoppedAt,
     pending, dnp, activeCalls: calls.length, calls,
@@ -178,7 +178,7 @@ async function createJob(user, body) {
   const audience = parseAudience(body);
   const { scheduledAt, ...selection } = audience;
   selection.runType = body.scheduledAt ? 'scheduled' : selection.contactIds.length === 1 ? 'single' : 'run';
-  if (body.scheduledAt) selection.timezone = await getSetting(user.tenantId, KEYS.CALLIFIED_RETRY_TIMEZONE, { fallback: 'UTC' }) || 'UTC';
+  if (body.scheduledAt) selection.timezone = await getSetting(user.tenantId, KEYS.CALLIFIED_RETRY_TIMEZONE, { fallback: 'Asia/Kolkata' }) || 'Asia/Kolkata';
   const scope = await visibility(user);
   if (selection.runType === 'single') {
     const lead = await prisma.contact.findFirst({where:{tenantId:user.tenantId,id:selection.contactIds[0],...scope},select:{name:true}});

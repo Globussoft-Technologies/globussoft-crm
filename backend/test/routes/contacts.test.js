@@ -1174,6 +1174,8 @@ describe('POST /api/contacts — create', () => {
         name: 'Rohan Kapoor',
         email: 'rohan@example.com',
         phone: '+919811000123',
+        createdById: 999,
+        updatedBy: { connect: { id: 999 } },
       });
 
     expect(res.status).toBe(201);
@@ -1187,6 +1189,9 @@ describe('POST /api/contacts — create', () => {
     expect(data.email).toBe('rohan@example.com');
     // Default assignedToId = req.user.userId (#588).
     expect(data.assignedToId).toBe(USER_ID);
+    expect(data.createdById).toBe(USER_ID);
+    expect(data.updatedById).toBe(USER_ID);
+    expect(data).not.toHaveProperty('createdBy');
 
     // Audit + event side-effects.
     expect(writeAuditMock).toHaveBeenCalledOnce();
@@ -1732,12 +1737,13 @@ describe('PUT /api/contacts/:id — update', () => {
 
     const res = await request(makeApp())
       .put('/api/contacts/9001')
-      .send({ name: 'Amita Rao (Updated)' });
+      .send({ name: 'Amita Rao (Updated)', updatedById: 999 });
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ id: 9001, name: 'Amita Rao (Updated)' });
     expect(prisma.contact.update).toHaveBeenCalledOnce();
     expect(prisma.contact.update.mock.calls[0][0].where).toEqual({ id: 9001 });
+    expect(prisma.contact.update.mock.calls[0][0].data.updatedById).toBe(USER_ID);
     // writeAudit fires because diffFields returned a non-empty changeset.
     expect(writeAuditMock).toHaveBeenCalledOnce();
     expect(writeAuditMock.mock.calls[0][1]).toBe('UPDATE');
@@ -2188,7 +2194,7 @@ describe('PUT /api/contacts/bulk-assign', () => {
     expect(response.body.updated).toBe(100);
     expect(prisma.contact.updateMany).toHaveBeenCalledExactlyOnceWith({
       where: { id: { in: contactIds }, tenantId: TENANT_ID },
-      data: { assignedToId: 42 },
+      data: { assignedToId: 42, updatedById: USER_ID },
     });
     expect(notifyMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       userId: 42, title: '100 leads assigned', link: '/leads',

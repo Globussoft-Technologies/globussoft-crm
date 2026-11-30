@@ -233,7 +233,9 @@ const DEFAULTS = {
   [KEYS.CALLIFIED_PENDING_RETRY_MODE]: "delay",
   [KEYS.CALLIFIED_PENDING_RETRY_DAY_INTERVAL]: 1,
   [KEYS.CALLIFIED_PENDING_RETRY_TIME_LOCAL]: "10:00",
-  [KEYS.CALLIFIED_RETRY_TIMEZONE]: "UTC",
+  // Generic CRM workspace default. Tenants can still explicitly select any
+  // valid IANA zone (including UTC) from Organization Settings.
+  [KEYS.CALLIFIED_RETRY_TIMEZONE]: "Asia/Kolkata",
   // Generic fallback; tenant settings resolve this to Asia/Kolkata for India.
   [KEYS.ATTENDANCE_TIMEZONE]: "UTC",
   // Generic CRM Leads page — auto-campaign assignment rules default.
@@ -377,8 +379,8 @@ function normalizeWorkspaceTimezone(value) {
 }
 
 async function getGenericCrmTimezone(tenantId) {
-  const value = await getSetting(tenantId, KEYS.CALLIFIED_RETRY_TIMEZONE, { coerce: String, fallback: 'UTC' });
-  return normalizeWorkspaceTimezone(value) || 'UTC';
+  const value = await getSetting(tenantId, KEYS.CALLIFIED_RETRY_TIMEZONE, { coerce: String, fallback: 'Asia/Kolkata' });
+  return normalizeWorkspaceTimezone(value) || 'Asia/Kolkata';
 }
 
 module.exports = {

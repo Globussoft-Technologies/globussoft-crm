@@ -128,6 +128,8 @@ prisma.genericImportHistory = {
   findMany: vi.fn(),
   create: vi.fn(),
 };
+prisma.user = prisma.user || {};
+prisma.user.findFirst = vi.fn();
 prisma.tenantSetting = {
   findUnique: vi.fn(),
 };
@@ -192,6 +194,7 @@ beforeEach(() => {
   prisma.leadCustomFieldValue.upsert.mockReset();
   prisma.genericImportHistory.findMany.mockReset().mockResolvedValue([]);
   prisma.genericImportHistory.create.mockReset().mockResolvedValue({ id: 1 });
+  prisma.user.findFirst.mockReset();
   prisma.tenantSetting.findUnique.mockReset().mockResolvedValue(null);
   prisma.auditLog.findFirst.mockReset().mockResolvedValue(null);
   prisma.auditLog.create.mockReset().mockResolvedValue({ id: 1 });
@@ -869,6 +872,36 @@ describe('POST /api/csv/contacts/import.csv with XLSX', () => {
         createdAt: sourceCreatedAt,
         updatedAt: sourceCreatedAt,
       }),
+    }));
+  });
+
+  test('maps Created By and Updated By to same-tenant CRM users', async () => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 111 });
+    prisma.user.findFirst
+      .mockResolvedValueOnce({ id: 21 })
+      .mockResolvedValueOnce({ id: 22 });
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({
+        'Created By': 'createdById',
+        'Updated By': 'updatedById',
+      }))
+      .attach(
+        'file',
+        Buffer.from('name,email,Created By,Updated By\nHistorical Owner,owner-history@example.com,creator@example.com,Updater User\n'),
+        { filename: 'audit-owners.csv', contentType: 'text/csv' },
+      );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
+    expect(prisma.user.findFirst).toHaveBeenNthCalledWith(1, {
+      where: { tenantId: 1, OR: [{ email: 'creator@example.com' }, { name: 'creator@example.com' }] },
+      select: { id: true },
+    });
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ createdById: 21, updatedById: 22 }),
     }));
   });
 

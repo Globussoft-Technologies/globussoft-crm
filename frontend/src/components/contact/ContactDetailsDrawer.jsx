@@ -26,6 +26,7 @@ import TagPickerPopover from '../../pages/wellness/patients/TagPickerPopover';
 import { fetchApi } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
 import { AuthContext } from '../../appContexts';
+import { formatGenericCrmDateTime, tenantTimezone } from '../../utils/date';
 import {
   GENERIC_LEAD_STATUS_EDIT_OPTIONS,
   genericLeadStatusLabel,
@@ -156,6 +157,7 @@ export default function ContactDetailsDrawer({ contact, latestNote, onClose, onA
   const isWellness = tenant?.vertical === 'wellness';
   const isTravel = tenant?.vertical === 'travel';
   const isGeneric = !isWellness && !isTravel;
+  const genericWorkspaceTimezone = tenantTimezone(tenant) || 'UTC';
   const isGenericTagManager = genericTagsEnabled && isGeneric;
   const isWellnessLeadTagManager = wellnessLeadView && isWellness;
   const [openGroups, setOpenGroups] = useState(() => (
@@ -310,7 +312,7 @@ export default function ContactDetailsDrawer({ contact, latestNote, onClose, onA
     { label: 'Plot Assign', key: 'plotAssign', value: assignedPlots.map((plot) => plot?.plotNumber || plot?.name).filter(Boolean).join(', ') || contact?.plotAssign || customFields.plotAssign, readOnly: true },
     { label: 'Overall Status', key: 'overallPickupStatus', value: overallPickupStatus || customFields.overallPickupStatus, readOnly: true },
     { label: 'Sales owner', key: 'assignedToId', value: contact?.assignedTo?.name || contact?.assignedTo?.email || customFields.assignedTo, owner: true },
-    { label: 'Created', key: 'createdAt', value: contact?.createdAt, readOnly: true },
+    { label: 'Created', key: 'createdAt', value: contact?.createdAt ? formatGenericCrmDateTime(contact.createdAt, genericWorkspaceTimezone) : contact?.createdAt, readOnly: true },
     { label: 'Callified Campaign', key: 'campaign', value: contact?.callifiedCampaignName || contact?.callifiedCampaign?.name || contact?.callifiedCampaignId || customFields.campaign, readOnly: true },
     { label: 'Call Status', key: 'callStatus', value: contact?.callifiedLeadStatus || customFields.callStatus, readOnly: true },
     { label: 'Callified Score', key: 'callifiedScore', value: contact?.callifiedScore ?? customFields.callifiedScore, readOnly: true },
@@ -332,7 +334,7 @@ export default function ContactDetailsDrawer({ contact, latestNote, onClose, onA
     { label: 'Sub-brand', key: 'subBrand', value: contact?.subBrand },
     { label: 'Note', key: 'note', value: latestNote ?? contact?.note },
     { label: 'State', key: 'stateCode', value: contact?.stateCode },
-    { label: 'Last Updated', key: 'lastUpdated', value: contact?.updatedAt, readOnly: true },
+    { label: 'Last Updated', key: 'lastUpdated', value: contact?.updatedAt ? formatGenericCrmDateTime(contact.updatedAt, genericWorkspaceTimezone) : contact?.updatedAt, readOnly: true },
     { label: 'First Touch Source', key: 'firstTouchSource', value: contact?.firstTouchSource },
     { label: 'Last Touch Source', key: 'lastTouchSource', value: contact?.lastTouchSource },
     { label: 'Treatment Of Interest', key: 'treatmentOfInterest', value: contact?.treatmentOfInterest },

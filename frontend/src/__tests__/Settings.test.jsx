@@ -1088,8 +1088,8 @@ describe("<Settings /> — page shell + representative card pin", () => {
     await user.clear(nameInput);
     await user.type(nameInput, "Acme Wellness Ltd");
     const timezone = screen.getByLabelText("Workspace timezone");
-    expect(timezone).toHaveValue("UTC");
-    await user.selectOptions(timezone, "Asia/Kolkata");
+    expect(timezone).toHaveValue("Asia/Kolkata");
+    await user.selectOptions(timezone, "UTC");
 
     const saveBtn = screen.getByRole("button", {
       name: /Save Organization Details/i,
@@ -1107,7 +1107,7 @@ describe("<Settings /> — page shell + representative card pin", () => {
       expect(body).toEqual({
         name: "Acme Wellness Ltd",
         ownerEmail: "admin@acme.com",
-        timezone: "Asia/Kolkata",
+        timezone: "UTC",
       });
       expect("slug" in body).toBe(false);
     });

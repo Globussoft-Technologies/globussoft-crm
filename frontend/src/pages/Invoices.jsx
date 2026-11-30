@@ -31,6 +31,7 @@ import { getImportedInvoicePaymentBreakdown } from "../utils/wellnessImportDetai
 import { SUB_BRAND_IDS, subBrandShortLabel } from "../utils/travelSubBrand";
 import TopScrollSync from "../components/TopScrollSync";
 import SearchableSingleSelect from "./wellness/services/SearchableSingleSelect";
+import SearchableDropdownSelect from "./wellness/services/SearchableDropdownSelect";
 const STATUS_CONFIG = {
   PAID: { color: "#10b981", bg: "rgba(16,185,129,0.15)", label: "Paid" },
   UNPAID: { color: "#f59e0b", bg: "rgba(245,158,11,0.15)", label: "Unpaid" },
@@ -411,6 +412,15 @@ const WELLNESS_PAYMENT_MODES = [
   { value: "other", label: "Other" },
 ];
 
+const INVOICE_ITEM_TYPE_LABELS = {
+  service: { singular: "service", plural: "services" },
+  product: { singular: "product", plural: "products" },
+  package: { singular: "package", plural: "packages" },
+  membership: { singular: "membership", plural: "memberships" },
+  giftcard: { singular: "gift card", plural: "gift cards" },
+  coupon: { singular: "coupon", plural: "coupons" },
+};
+
 const createEmptyLineItem = () => ({
   type: "service",
   itemId: "",
@@ -680,6 +690,7 @@ export default function Invoices() {
   const patientLookupRequestRef = useRef(0);
   const productLookupRequestRef = useRef(0);
   const invoiceCatalogRequestRef = useRef(0);
+  const patientInvoiceAssetsRequestRef = useRef(0);
   const selectedPatientIdRef = useRef("");
   const selectedProductIdsRef = useRef(new Set());
   const [linkModal, setLinkModal] = useState(null); // { inv, url } | null
@@ -1241,7 +1252,7 @@ export default function Invoices() {
     });
   };
 
-  const loadInvoiceCatalogs = async (patientId) => {
+  const loadInvoiceCatalogs = useCallback(async () => {
     const requestId = ++invoiceCatalogRequestRef.current;
     setIsLoadingInvoiceCatalogs(true);
     const endpoints = [
@@ -1249,9 +1260,6 @@ export default function Invoices() {
       ["membership plans", "/api/wellness/membership-plans"],
       ["gift cards", "/api/wellness/giftcards/storefront"],
       ["coupons", "/api/wellness/coupons?isActive=true&limit=200"],
-      ["patient memberships", `/api/wellness/patients/${encodeURIComponent(patientId)}/memberships`],
-      ["patient packages", `/api/wellness/treatment-plans?patientId=${encodeURIComponent(patientId)}`],
-      ["patient gift cards", `/api/wellness/giftcards?issuedTo=${encodeURIComponent(patientId)}&limit=500`],
     ];
     const results = await Promise.allSettled(endpoints.map(([, url]) => fetchApi(url)));
     if (requestId !== invoiceCatalogRequestRef.current) return;
@@ -1266,17 +1274,55 @@ export default function Invoices() {
     setMembershipPlans(unpack(results[1], "plans"));
     setGiftCards(unpack(results[2], "giftCards"));
     setCoupons(unpack(results[3], "coupons"));
-    setPatientInvoiceAssets({
-      memberships: unpack(results[4], "memberships"),
-      packages: unpack(results[5], "treatmentPlans"),
-      giftCards: unpack(results[6], "giftCards"),
-    });
     const failed = results.flatMap((result, index) =>
       result.status === "rejected" ? [endpoints[index][0]] : [],
     );
     if (failed.length) notify.error(`Could not load invoice options: ${failed.join(", ")}`);
     setIsLoadingInvoiceCatalogs(false);
-  };
+  }, [notify]);
+
+  const loadPatientInvoiceAssets = useCallback(async (patientId) => {
+    const requestId = ++patientInvoiceAssetsRequestRef.current;
+    const endpoints = [
+      ["patient memberships", `/api/wellness/patients/${encodeURIComponent(patientId)}/memberships`],
+      ["patient packages", `/api/wellness/treatment-plans?patientId=${encodeURIComponent(patientId)}`],
+      ["patient gift cards", `/api/wellness/giftcards?issuedTo=${encodeURIComponent(patientId)}&limit=500`],
+    ];
+    const results = await Promise.allSettled(endpoints.map(([, url]) => fetchApi(url)));
+    if (requestId !== patientInvoiceAssetsRequestRef.current) return;
+
+    const unpack = (result, key) => {
+      if (result.status !== "fulfilled") return [];
+      const value = result.value;
+      if (Array.isArray(value)) return value;
+      return Array.isArray(value?.[key]) ? value[key] : [];
+    };
+    setPatientInvoiceAssets({
+      memberships: unpack(results[0], "memberships"),
+      packages: unpack(results[1], "treatmentPlans"),
+      giftCards: unpack(results[2], "giftCards"),
+    });
+    const failed = results.flatMap((result, index) =>
+      result.status === "rejected" ? [endpoints[index][0]] : [],
+    );
+    if (failed.length) notify.error(`Could not load invoice options: ${failed.join(", ")}`);
+  }, [notify]);
+
+  useEffect(() => {
+    if (!isWellness) {
+      invoiceCatalogRequestRef.current += 1;
+      setServicePackages([]);
+      setMembershipPlans([]);
+      setGiftCards([]);
+      setCoupons([]);
+      setIsLoadingInvoiceCatalogs(false);
+      return undefined;
+    }
+    loadInvoiceCatalogs();
+    return () => {
+      invoiceCatalogRequestRef.current += 1;
+    };
+  }, [isWellness, loadInvoiceCatalogs]);
 
   const catalogForType = (type) => {
     switch (type) {
@@ -1340,15 +1386,10 @@ export default function Invoices() {
     const requestId = ++visitRequestRef.current;
     if (value) {
       setPatientInvoiceAssets({ memberships: [], packages: [], giftCards: [] });
-      loadInvoiceCatalogs(value);
+      loadPatientInvoiceAssets(value);
     } else {
-      invoiceCatalogRequestRef.current += 1;
-      setServicePackages([]);
-      setMembershipPlans([]);
-      setGiftCards([]);
-      setCoupons([]);
+      patientInvoiceAssetsRequestRef.current += 1;
       setPatientInvoiceAssets({ memberships: [], packages: [], giftCards: [] });
-      setIsLoadingInvoiceCatalogs(false);
     }
     setVisits([]);
     setIsLoadingVisits(Boolean(value));
@@ -2668,6 +2709,13 @@ export default function Invoices() {
                   <div className="invoice-line-items-list" style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
                     {newInvoice.lineItems.map((item, index) => {
                       const options = catalogForType(item.type);
+                      const itemTypeLabel = INVOICE_ITEM_TYPE_LABELS[item.type] || { singular: item.type, plural: `${item.type}s` };
+                      const searchableOptions = options.map((option) => ({
+                        value: String(option.id),
+                        label: invoiceCatalogOptionLabel(item.type, option),
+                      }));
+                      const catalogIsLoading = ["package", "membership", "giftcard", "coupon"].includes(item.type)
+                        && isLoadingInvoiceCatalogs;
                       const selectedCoupon = item.type === "coupon"
                         ? coupons.find((coupon) => String(coupon.id) === String(item.itemId))
                         : null;
@@ -2705,40 +2753,20 @@ export default function Invoices() {
                             <label style={{ display: "block", fontSize: "0.72rem", marginBottom: "0.3rem", color: "var(--text-secondary)" }}>
                               {item.type === "coupon" ? "Coupon" : "Item"}
                             </label>
-                            {item.type === "product" ? (
-                              <SearchableSingleSelect
-                                value={item.itemId}
-                                onChange={(value) => handleLineItemChange(index, "itemId", value)}
-                                options={options.map((option) => ({
-                                  value: String(option.id),
-                                  label: option.name,
-                                }))}
-                                placeholder="Search product..."
-                                noneLabel="Select product"
-                                onSearchChange={setProductSearch}
-                                loading={isLoadingProducts}
-                                aria-label={`Line item ${index + 1} product or service`}
-                              />
-                            ) : (
-                              <select
-                                className="input-field"
-                                required
-                                value={item.itemId}
-                                onChange={(e) => handleLineItemChange(index, "itemId", e.target.value)}
-                                disabled={isLoadingInvoiceCatalogs}
-                                aria-label={`Line item ${index + 1} product or service`}
-                                style={{ background: "var(--input-bg)", padding: "0.55rem 0.45rem" }}
-                              >
-                                <option value="">
-                                  {isLoadingInvoiceCatalogs ? "Loading invoice options..." : `Select ${item.type}`}
-                                </option>
-                                {options.map((option) => (
-                                  <option key={option.id} value={option.id}>
-                                    {invoiceCatalogOptionLabel(item.type, option)}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
+                            <SearchableDropdownSelect
+                              value={item.itemId}
+                              onChange={(value) => handleLineItemChange(index, "itemId", value)}
+                              options={searchableOptions}
+                              placeholder={`Select ${itemTypeLabel.singular}`}
+                              searchPlaceholder={`Search ${itemTypeLabel.plural}...`}
+                              noneLabel={`Select ${itemTypeLabel.singular}`}
+                              emptyMessage={`No ${itemTypeLabel.plural} available`}
+                              loading={item.type === "product"
+                                ? isLoadingProducts
+                                : catalogIsLoading}
+                              onSearchChange={item.type === "product" ? setProductSearch : undefined}
+                              aria-label={`Line item ${index + 1} product or service`}
+                            />
                           </div>
                           <div>
                             <label style={{ display: "block", fontSize: "0.72rem", marginBottom: "0.3rem", color: "var(--text-secondary)" }}>

@@ -191,6 +191,30 @@ function parseTripListDate(value) {
   return { value: date, valid: true };
 }
 
+function parseTripListRange(minimumValue, maximumValue, integer = false) {
+  const parseBound = (value) => {
+    if (value === undefined || value === "") return { value: null, valid: true };
+    if (typeof value !== "string" || !value.trim()) return { value: null, valid: false };
+    const number = Number(value);
+    return {
+      value: number,
+      valid: Number.isFinite(number)
+        && number >= 0
+        && (!integer || Number.isSafeInteger(number)),
+    };
+  };
+  const minimum = parseBound(minimumValue);
+  const maximum = parseBound(maximumValue);
+  return {
+    minimum: minimum.value,
+    maximum: maximum.value,
+    valid: minimum.valid
+      && maximum.valid
+      && !(minimum.value !== null && maximum.value !== null && minimum.value > maximum.value),
+    active: minimum.value !== null || maximum.value !== null,
+  };
+}
+
 function getTripPerStudentAmount(paymentPlan) {
   try {
     const installments = JSON.parse(paymentPlan?.instalmentsJson || "[]");
@@ -305,12 +329,43 @@ router.get(
       const orFilters = [];
       const departFrom = parseTripListDate(req.query.departFrom);
       const departTo = parseTripListDate(req.query.departTo);
+      const participantRange = parseTripListRange(
+        req.query.minParticipants,
+        req.query.maxParticipants,
+        true,
+      );
+      const perStudentRange = parseTripListRange(
+        req.query.minPerStudent,
+        req.query.maxPerStudent,
+      );
+      const schoolName = req.query.schoolName === undefined
+        ? ""
+        : getTripListQueryText(req.query.schoolName);
 
       if (!departFrom.valid || !departTo.valid) {
         return res.status(400).json({ error: "date filters must use YYYY-MM-DD", code: "INVALID_DATE_FILTER" });
       }
       if (departFrom.value && departTo.value && departFrom.value > departTo.value) {
         return res.status(400).json({ error: "start date cannot be after end date", code: "INVERTED_DATE_FILTER" });
+      }
+      if (!participantRange.valid || !perStudentRange.valid) {
+        return res.status(400).json({ error: "numeric filters must use valid non-negative ranges", code: "INVALID_TRIP_RANGE" });
+      }
+      if ((req.query.schoolName !== undefined && typeof req.query.schoolName !== "string") || schoolName.length > 200) {
+        return res.status(400).json({ error: "school name filter must be 200 characters or fewer", code: "INVALID_SCHOOL_NAME_FILTER" });
+      }
+      const andFilters = [];
+      if (schoolName) {
+        const matchingSchools = await prisma.contact.findMany({
+          where: {
+            tenantId: req.travelTenant.id,
+            name: { contains: schoolName },
+          },
+          select: { id: true },
+        });
+        andFilters.push({
+          schoolContactId: { in: (matchingSchools || []).map((contact) => contact.id) },
+        });
       }
 
       const statuses = getTripListQueryValues(req.query.status);
@@ -381,19 +436,59 @@ router.get(
         }
       }
       if (search) {
-        orFilters.push([
+        const matchingSchools = await prisma.contact.findMany({
+          where: {
+            tenantId: req.travelTenant.id,
+            name: { contains: search },
+          },
+          select: { id: true },
+        });
+        const searchFilters = [
           { tripCode: { contains: search } },
           { destination: { contains: search } },
-        ]);
+        ];
+        if (matchingSchools?.length) {
+          searchFilters.push({
+            schoolContactId: { in: matchingSchools.map((contact) => contact.id) },
+          });
+        }
+        orFilters.push(searchFilters);
       }
       if (orFilters.length === 1) {
         where.OR = orFilters[0];
       } else if (orFilters.length > 1) {
-        where.AND = [...(where.AND || []), ...orFilters.map((OR) => ({ OR }))];
+        andFilters.push(...orFilters.map((OR) => ({ OR })));
       }
+      if (andFilters.length) where.AND = [...(where.AND || []), ...andFilters];
 
       const take = Math.min(parseInt(req.query.limit, 10) || 50, 200);
       const skip = parseInt(req.query.offset, 10) || 0;
+
+      if (participantRange.active || perStudentRange.active) {
+        const matchingTrips = await prisma.tmcTrip.findMany({
+          where,
+          select: {
+            id: true,
+            ...(participantRange.active
+              ? { _count: { select: { participants: true } } }
+              : {}),
+            ...(perStudentRange.active
+              ? { paymentPlan: { select: { instalmentsJson: true } } }
+              : {}),
+          },
+        });
+        const matchingIds = (matchingTrips || []).filter((trip) => {
+          const participantCount = Number(trip._count?.participants ?? 0);
+          const perStudentAmount = getTripPerStudentAmount(trip.paymentPlan);
+          return (!participantRange.active
+              || ((participantRange.minimum === null || participantCount >= participantRange.minimum)
+                && (participantRange.maximum === null || participantCount <= participantRange.maximum)))
+            && (!perStudentRange.active
+              || ((perStudentRange.minimum === null || perStudentAmount >= perStudentRange.minimum)
+                && (perStudentRange.maximum === null || perStudentAmount <= perStudentRange.maximum)));
+        }).map((trip) => trip.id);
+        where.id = { in: matchingIds };
+      }
 
       const isSummary = req.query.fields === "summary";
       const findManyArgs = {

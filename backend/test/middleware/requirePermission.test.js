@@ -141,6 +141,7 @@ describe('loadUserPermissions — matrix is authoritative', () => {
           permissions: [
             { module: 'patients', action: 'read' },
             { module: 'itineraries', action: 'read' },
+            { module: 'teacher_onboarding', action: 'read' },
           ],
         },
       },
@@ -152,6 +153,21 @@ describe('loadUserPermissions — matrix is authoritative', () => {
 
     expect(perms.has('patients.read')).toBe(true);
     expect(perms.has('itineraries.read')).toBe(false);
+    expect(perms.has('teacher_onboarding.read')).toBe(false);
+  });
+
+  test('Travel effective permissions retain the explicitly assigned teacher onboarding grant', async () => {
+    prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'travel' });
+    prisma.userRole.findMany = vi.fn().mockResolvedValue([{
+      role: {
+        key: 'TEACHER_COORDINATOR',
+        permissions: [{ module: 'teacher_onboarding', action: 'read' }],
+      },
+    }]);
+
+    const perms = await getUserPermissions(1, 100);
+
+    expect(perms.has('teacher_onboarding.read')).toBe(true);
   });
 
   test('wellness effective permissions exclude legacy travel grants', async () => {

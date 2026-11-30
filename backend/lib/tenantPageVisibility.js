@@ -224,6 +224,7 @@ const TRAVEL_SIDEBAR_PRESENTATION = [
 
   { path: '/staff', label: 'Staff', category: 'Administration' },
   { path: '/settings/roles', label: 'Roles', category: 'Administration' },
+  { path: '/travel/tmc/teachers', label: 'Teacher OnBoarding', category: 'Administration' },
   { path: '/audit-log', label: 'Audit Log', category: 'Administration' },
   { path: '/travel/reports', label: 'Reports', category: 'Administration' },
 

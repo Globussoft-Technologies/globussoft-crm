@@ -58,8 +58,8 @@ export default function TmcTeacherManagement() {
     );
   }
   if (permissionsLoading) return <div role="status">Loading permissions…</div>;
-  if (!hasPermission('roles', 'read')) {
-    return <AccessDenied permission={{ module: 'roles', action: 'read' }} />;
+  if (!hasPermission('teacher_onboarding', 'read')) {
+    return <AccessDenied permission={{ module: 'teacher_onboarding', action: 'read' }} />;
   }
 
   return teacherId

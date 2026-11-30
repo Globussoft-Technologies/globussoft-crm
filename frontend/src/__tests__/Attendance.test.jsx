@@ -17,7 +17,8 @@
  *   4. Punch Out action: clicking Punch Out fires POST /api/attendance/clock-out.
  *      Status + total-minutes label render after the second /me reload.
  *   5. 30-day history table: page renders one <tr> per /me row, with
- *      Date / Clock-in / Clock-out / Total / Status / Source columns.
+ *      Date / Clock-in / Clock-out / Total / Status / Source columns, with
+ *      a wellness-only correction action that opens the request form.
  *   6. Manager Staff section: for role=ADMIN or role=MANAGER, the
  *      "All Staff — Selected Period" section renders, hits GET
  *      /api/attendance/summary for the default selected period, and renders a
@@ -356,7 +357,7 @@ describe('<Attendance /> — 30-day history table', () => {
     renderAttendance();
 
     await waitFor(() => expect(screen.getByText(/My attendance/i)).toBeInTheDocument());
-    // 6 column headers (Date, Clock-in, Clock-out, Total, Status, Source).
+    // The history table includes its core columns; wellness adds a correction action.
     expect(screen.getByRole('columnheader', { name: /^Date$/ })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /^Clock-in$/ })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /^Clock-out$/ })).toBeInTheDocument();
@@ -684,5 +685,152 @@ describe('<Attendance /> — error states', () => {
     await waitFor(() => {
       expect(notify.error).toHaveBeenCalledWith('Clock-in failed. Please try again.');
     });
+  });
+});
+
+describe('<Attendance /> — wellness regularisation', () => {
+  beforeEach(() => {
+    fetchApiMock.mockReset();
+    notify.success.mockReset();
+    notify.error.mockReset();
+    mockLocationPermission('granted');
+  });
+
+  it('opens the correction form on demand for wellness attendance only', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url.startsWith('/api/attendance/me')) return Promise.resolve([]);
+      if (url === '/api/attendance/regularization-requests/me') return Promise.resolve([]);
+      return Promise.resolve(null);
+    });
+
+    const { rerender } = renderAttendance();
+    expect(screen.queryByRole('heading', { name: /Request Attendance Regularization/i })).not.toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole('button', { name: /Request correction/i }));
+    expect(await screen.findByRole('heading', { name: /Request Attendance Regularization/i })).toBeInTheDocument();
+    expect(screen.getByLabelText('Regularization date')).toBeInTheDocument();
+    expect(screen.getByLabelText('Requested Check In')).toBeInTheDocument();
+    expect(screen.getByLabelText('Requested Check Out')).toBeInTheDocument();
+
+    rerender(
+      <AuthContext.Provider value={{ user: regularUser, tenant: travelTenant }}>
+        <MemoryRouter><Attendance /></MemoryRouter>
+      </AuthContext.Provider>
+    );
+    await waitFor(() => expect(screen.queryByRole('heading', { name: /Request Attendance Regularization/i })).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /Request correction/i })).not.toBeInTheDocument();
+  });
+
+  it('opens a selected attendance row with its date and punch times prefilled', async () => {
+    const date = '2026-04-01';
+    const checkInAt = new Date(`${date}T09:00:00`).toISOString();
+    const checkOutAt = new Date(`${date}T17:00:00`).toISOString();
+    fetchApiMock.mockImplementation((url) => {
+      if (url.startsWith('/api/attendance/me')) return Promise.resolve([
+        makeMyRow({ id: 55, date: `${date}T00:00:00.000Z`, clockInAt: checkInAt, clockOutAt: checkOutAt }),
+      ]);
+      if (url === '/api/attendance/regularization-requests/me') return Promise.resolve([]);
+      return Promise.resolve(null);
+    });
+
+    const user = userEvent.setup();
+    renderAttendance();
+    await user.click(await screen.findByRole('button', { name: /Request correction for/ }));
+
+    expect(screen.getByLabelText('Regularization date')).toHaveValue(date);
+    expect(screen.getByLabelText('Requested Check In')).toHaveValue(`${date}T09:00`);
+    expect(screen.getByLabelText('Requested Check Out')).toHaveValue(`${date}T17:00`);
+  });
+
+  it('submits the selected day, requested times and reason, then shows the pending request', async () => {
+    let created = null;
+    fetchApiMock.mockImplementation((url, options) => {
+      if (url.startsWith('/api/attendance/me')) return Promise.resolve([]);
+      if (url === '/api/attendance/regularization-requests/me') return Promise.resolve([]);
+      if (url === '/api/attendance/regularization-requests' && options?.method === 'POST') {
+        created = {
+          id: 701,
+          date: `${JSON.parse(options.body).date}T00:00:00.000Z`,
+          requestedCheckInAt: `${JSON.parse(options.body).date}T03:30:00.000Z`,
+          requestedCheckOutAt: `${JSON.parse(options.body).date}T11:30:00.000Z`,
+          reason: 'Forgot to check out',
+          status: 'PENDING',
+        };
+        return Promise.resolve(created);
+      }
+      return Promise.resolve(null);
+    });
+
+    const user = userEvent.setup();
+    renderAttendance();
+    await user.click(await screen.findByRole('button', { name: /Request correction/i }));
+    const date = screen.getByLabelText('Regularization date').value;
+    fireEvent.change(screen.getByLabelText('Requested Check In'), { target: { value: `${date}T09:00` } });
+    fireEvent.change(screen.getByLabelText('Requested Check Out'), { target: { value: `${date}T17:00` } });
+    await user.type(screen.getByLabelText('Regularization reason'), 'Forgot to check out');
+    await user.click(screen.getByRole('button', { name: /Submit Request/i }));
+
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Attendance regularisation request submitted'));
+    const postCall = fetchApiMock.mock.calls.find(([url, options]) => url === '/api/attendance/regularization-requests' && options?.method === 'POST');
+    expect(JSON.parse(postCall[1].body)).toEqual({
+      date,
+      requestedCheckInAt: `${date}T09:00`,
+      requestedCheckOutAt: `${date}T17:00`,
+      reason: 'Forgot to check out',
+    });
+    expect(await screen.findByText('PENDING')).toBeInTheDocument();
+    expect(screen.getByText('Forgot to check out')).toBeInTheDocument();
+    expect(created).toBeTruthy();
+  });
+
+  it('lets admins approve a staff request with a decision reason from the All Staff view', async () => {
+    const pending = {
+      id: 77,
+      userId: 9,
+      user: { id: 9, name: 'Clinic Staff', email: 'staff@wellness.demo' },
+      date: '2026-11-25T00:00:00.000Z',
+      requestedCheckInAt: '2026-11-25T03:30:00.000Z',
+      requestedCheckOutAt: '2026-11-25T11:30:00.000Z',
+      reason: 'Forgot to punch in',
+      status: 'PENDING',
+    };
+    fetchApiMock.mockImplementation((url, options) => {
+      if (url.startsWith('/api/attendance/me')) return Promise.resolve([]);
+      if (url.startsWith('/api/attendance/summary')) return Promise.resolve({ byUser: {} });
+      if (url === '/api/attendance/regularization-requests/me') return Promise.resolve([]);
+      if (url === '/api/attendance/regularization-requests?status=PENDING') return Promise.resolve([pending]);
+      if (url === '/api/attendance/regularization-requests/77' && options?.method === 'PATCH') {
+        return Promise.resolve({ request: { ...pending, status: 'APPROVED' }, attendance: { id: 501 } });
+      }
+      return Promise.resolve(null);
+    });
+
+    const user = userEvent.setup();
+    renderAttendance({ user: adminUser });
+    await user.click(screen.getByRole('tab', { name: /All Staff/i }));
+    expect(await screen.findByText('Clinic Staff')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Approve/i })).toBeDisabled();
+    await user.type(screen.getByRole('textbox', { name: /Decision reason for Clinic Staff/i }), 'Verified against the clinic register');
+    expect(screen.getByRole('button', { name: /Approve/i })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: /Approve/i }));
+
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Attendance request approved'));
+    const patchCall = fetchApiMock.mock.calls.find(([url, options]) => url.endsWith('/regularization-requests/77') && options?.method === 'PATCH');
+    expect(JSON.parse(patchCall[1].body)).toMatchObject({ decision: 'APPROVE', reviewNote: 'Verified against the clinic register' });
+  });
+
+  it('does not show the request approval inbox to managers', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url.startsWith('/api/attendance/me')) return Promise.resolve([]);
+      if (url.startsWith('/api/attendance/summary')) return Promise.resolve({ byUser: {} });
+      if (url === '/api/attendance/regularization-requests/me') return Promise.resolve([]);
+      return Promise.resolve(null);
+    });
+
+    const user = userEvent.setup();
+    renderAttendance({ user: { ...adminUser, role: 'MANAGER' } });
+    await user.click(screen.getByRole('tab', { name: /All Staff/i }));
+    expect(await screen.findByText(/All Staff — Selected Period/i)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Attendance Regularization Requests/i })).not.toBeInTheDocument();
+    expect(fetchApiMock.mock.calls.some(([url]) => url === '/api/attendance/regularization-requests?status=PENDING')).toBe(false);
   });
 });

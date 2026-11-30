@@ -172,6 +172,7 @@ describe('getCatalogForVertical (vertical-aware filtering)', () => {
     expect(cat.itineraries).toBeDefined();
     expect(cat.suppliers).toBeDefined();
     expect(cat.tmc_catalogue).toBeDefined();
+    expect(cat.teacher_onboarding).toEqual(['read']);
     expect(cat.passport).toBeDefined();
     expect(cat.visa).toBeDefined();
     // Wellness is OUT
@@ -179,6 +180,18 @@ describe('getCatalogForVertical (vertical-aware filtering)', () => {
     expect(cat.appointments).toBeUndefined();
     expect(cat.prescriptions).toBeUndefined();
     expect(cat.gift_cards).toBeUndefined();
+  });
+
+  it('keeps TMC teacher onboarding permissions exclusive to the Travel catalog', () => {
+    expect(getCatalogForVertical('travel').teacher_onboarding).toEqual(['read']);
+    const travelModules = getGroupedCatalogForVertical('travel')
+      .flatMap((domain) => domain.modules.map((entry) => entry.module));
+    expect(travelModules).toContain('teacher_onboarding');
+    expect(getCatalogForVertical('generic').teacher_onboarding).toBeUndefined();
+    expect(getCatalogForVertical('wellness').teacher_onboarding).toBeUndefined();
+    expect(validatePermissionForVertical('teacher_onboarding', 'read', 'travel')).toEqual({ ok: true });
+    expect(validatePermissionForVertical('teacher_onboarding', 'read', 'generic').code).toBe('INVALID_MODULE');
+    expect(validatePermissionForVertical('teacher_onboarding', 'read', 'wellness').code).toBe('INVALID_MODULE');
   });
 
   it('keeps appointment calling permissions wellness-only', () => {

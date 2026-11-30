@@ -1467,7 +1467,9 @@ describe('<Invoices /> — wellness customer invoice form', () => {
 
     fireEvent.change(screen.getByLabelText(/Line item 1 type/i), { target: { value: 'product' } });
     const productPicker = screen.getByRole('combobox', { name: /Line item 1 product or service/i });
-    fireEvent.change(productPicker, { target: { value: 'Rare' } });
+    fireEvent.click(productPicker);
+    const productSearch = screen.getByRole('searchbox', { name: /Search products/i });
+    fireEvent.change(productSearch, { target: { value: 'Rare' } });
 
     await waitFor(() => {
       expect(fetchApiMock).toHaveBeenCalledWith(
@@ -1509,8 +1511,8 @@ describe('<Invoices /> — wellness customer invoice form', () => {
     await waitFor(() => expect(screen.getByRole('option', { name: /Skin consultation/ })).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText(/Patient visit/i), { target: { value: '501' } });
     await waitFor(() => {
-      expect(screen.getByLabelText(/Line item 1 product or service/i).value).toBe('21');
-      expect(screen.getByLabelText(/Line item 2 product or service/i).value).toBe('Aftercare kit');
+      expect(screen.getByLabelText(/Line item 1 product or service/i)).toHaveTextContent('Skin consultation');
+      expect(screen.getByLabelText(/Line item 2 product or service/i)).toHaveTextContent('Aftercare kit');
     });
     expect(screen.getByText('₹2500.00', { selector: 'strong' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Billing address/i), { target: { value: '12 Clinic Road, Ranchi' } });

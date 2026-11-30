@@ -1799,6 +1799,12 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
       : domainList,
     [domainList, vertical],
   );
+  const adminModules = useMemo(() => {
+    const adminDomain = displayDomainList.find(({ domain }) => domain === 'Admin & Platform');
+    return new Set((adminDomain?.modules || [])
+      .map((entry) => typeof entry === 'string' ? entry : entry?.module)
+      .filter(Boolean));
+  }, [displayDomainList]);
   // Build the set of currently-catalogued "module.action" strings so we
   // can filter the role's stored grants through it. A grant whose module
   // is no longer in the catalog (e.g. `billing.delete` after the v3.8.x
@@ -2000,6 +2006,14 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
     displayMatrix.flatMap(({ module, actions }) =>
       (actions || []).map((action) => `${module}.${action}`)),
   );
+  const nonAdminPermissionKeys = useMemo(
+    () => displayMatrix
+      .filter(({ module }) => !adminModules.has(module))
+      .flatMap(({ module, actions }) => (actions || []).map((action) => `${module}.${action}`)),
+    [adminModules, displayMatrix],
+  );
+  const allNonAdminPermissionsSelected = nonAdminPermissionKeys.length > 0
+    && nonAdminPermissionKeys.every((key) => selected.has(key));
   const visibleSelectedCount = [...selected]
     .filter((key) => displayKeys.has(key)).length;
   const changedCount = [...new Set([...initial, ...selected])]
@@ -2016,15 +2030,47 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
     setSelected(next);
   };
 
-  const toggleModule = (module, actions, allSelected) => {
-    if (readOnly) return;
-    const next = new Set(selected);
-    actions.forEach((a) => {
-      const key = `${module}.${a}`;
-      if (allSelected) next.delete(key);
-      else next.add(key);
+  const toggleModule = (module, actions) => {
+    if (readOnly || isLoading || actions.length === 0) return;
+    setSelected((current) => {
+      const allSelected = actions.every((action) => current.has(`${module}.${action}`));
+      const next = new Set(current);
+      actions.forEach((action) => {
+        const key = `${module}.${action}`;
+        if (allSelected) next.delete(key);
+        else next.add(key);
+      });
+      return next;
     });
-    setSelected(next);
+  };
+
+  const toggleAllNonAdminPermissions = () => {
+    if (readOnly || nonAdminPermissionKeys.length === 0) return;
+    setSelected((current) => {
+      const clear = nonAdminPermissionKeys.every((key) => current.has(key));
+      const next = new Set(current);
+      nonAdminPermissionKeys.forEach((key) => {
+        if (clear) next.delete(key);
+        else next.add(key);
+      });
+      return next;
+    });
+  };
+
+  const toggleDomainModules = (modulesInDomain) => {
+    if (readOnly || isLoading || modulesInDomain.length === 0) return;
+    const permissionKeys = modulesInDomain.flatMap(({ module, actions }) =>
+      (actions || []).map((action) => `${module}.${action}`));
+    if (permissionKeys.length === 0) return;
+    setSelected((current) => {
+      const clear = permissionKeys.every((key) => current.has(key));
+      const next = new Set(current);
+      permissionKeys.forEach((key) => {
+        if (clear) next.delete(key);
+        else next.add(key);
+      });
+      return next;
+    });
   };
 
   // The actual persist step. Split out from `requestSave` so the
@@ -2224,6 +2270,24 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
               {label}
             </button>
           ))}
+          {!readOnly && (
+            <button
+              type="button"
+              className="btn-secondary"
+              aria-pressed={allNonAdminPermissionsSelected}
+              aria-label={allNonAdminPermissionsSelected
+                ? 'Clear all non-admin permissions'
+                : 'Select all non-admin permissions'}
+              title="Changes permissions outside Admin & Platform; admin permissions stay unchanged."
+              onClick={toggleAllNonAdminPermissions}
+              disabled={nonAdminPermissionKeys.length === 0 || isLoading}
+              style={{ padding: '0.25rem 0.65rem', fontSize: '0.75rem' }}
+            >
+              {allNonAdminPermissionsSelected
+                ? 'Clear non-admin permissions'
+                : 'Select all non-admin permissions'}
+            </button>
+          )}
           <button
             type="button"
             className="btn-secondary"
@@ -2301,7 +2365,13 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
             );
           }
 
-          return sections.map(({ domain, items }) => (
+          return sections.map(({ domain, items }) => {
+            const domainPermissionKeys = items.flatMap(({ module, actions }) =>
+              (actions || []).map((action) => `${module}.${action}`));
+            const domainAllSelected = domainPermissionKeys.length > 0
+              && domainPermissionKeys.every((key) => selected.has(key));
+            const domainAnySelected = domainPermissionKeys.some((key) => selected.has(key));
+            return (
             <div key={domain} style={{ marginBottom: '1.25rem' }}>
               <button
                 type="button"
@@ -2332,6 +2402,43 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
                 <span>{domain} · {items.length} modules</span>
                 <span>{collapsedDomains.has(domain) && !normalizedQuery ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</span>
               </button>
+              {!readOnly && items.length > 0 && (!collapsedDomains.has(domain) || normalizedQuery) && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '-0.35rem', marginBottom: '0.5rem' }}>
+                  <label
+                    title={`Select or clear all module permissions in ${domain}`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      padding: '0.25rem 0.45rem',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: 6,
+                      background: 'var(--bg-color)',
+                      cursor: isLoading ? 'not-allowed' : 'pointer',
+                      fontSize: '0.7rem',
+                      fontWeight: 600,
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={`Select all module permissions for ${domain}`}
+                      checked={domainAllSelected}
+                      disabled={isLoading}
+                      ref={(element) => {
+                        if (element) element.indeterminate = domainAnySelected && !domainAllSelected;
+                      }}
+                      onChange={() => toggleDomainModules(items)}
+                      style={{
+                        margin: 0,
+                        accentColor: 'var(--primary-color, var(--accent-color))',
+                        cursor: isLoading ? 'not-allowed' : 'pointer',
+                      }}
+                    />
+                    Select all modules
+                  </label>
+                </div>
+              )}
               {(!collapsedDomains.has(domain) || normalizedQuery) && <div
                 style={{
                   display: 'grid',
@@ -2341,7 +2448,7 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
                 }}
               >
                 {items.map(({ module, actions }) => {
-                  const allSelected = actions.every((a) =>
+                  const allSelected = actions.length > 0 && actions.every((a) =>
                     selected.has(`${module}.${a}`),
                   );
                   const anySelected = actions.some((a) =>
@@ -2378,22 +2485,23 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
                         >
                           {moduleLabelFor(module)}
                         </span>
-                        {!readOnly && (
+                        {!readOnly && actions.length > 0 && (
                           <button
                             type="button"
-                            onClick={() =>
-                              toggleModule(module, actions, allSelected)
-                            }
+                            aria-label={`${allSelected ? 'Clear' : 'Select all'} permissions for ${moduleLabelFor(module)}`}
+                            title={`${allSelected ? 'Clear' : 'Select all'} permissions in ${moduleLabelFor(module)}`}
+                            disabled={isLoading}
+                            onClick={() => toggleModule(module, actions)}
                             style={{
                               background: 'transparent',
                               border: 'none',
-                              cursor: 'pointer',
+                              cursor: isLoading ? 'not-allowed' : 'pointer',
                               fontSize: '0.7rem',
                               color: 'var(--primary-color, var(--accent-color))',
                               padding: '0.1rem 0.3rem',
                             }}
                           >
-                            {allSelected ? 'Clear' : 'All'}
+                            {allSelected ? 'Clear' : 'Select all'}
                           </button>
                         )}
                       </div>
@@ -2530,7 +2638,8 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
                 })}
               </div>}
             </div>
-          ));
+            );
+          });
         })()}
       </div>
 

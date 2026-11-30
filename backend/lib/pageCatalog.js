@@ -964,7 +964,7 @@ const PAGE_CATALOG = [
     label: 'Teacher OnBoarding',
     description: 'Register and manage TMC teachers, assigned trips, and parent registrations',
     category: 'Travel Administration',
-    requiredPermissions: [{ module: 'roles', action: 'read' }],
+    requiredPermissions: [{ module: 'teacher_onboarding', action: 'read' }],
   },
   {
     path: '/travel/web-checkins',

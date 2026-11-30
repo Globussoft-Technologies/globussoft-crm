@@ -9,7 +9,7 @@
 // and generic verticals); the route is mounted at /wellness/attendance for
 // the wellness sidebar but the page itself doesn't gate on tenant.vertical.
 import { useEffect, useState, useContext } from 'react';
-import { Clock, LogIn, LogOut, Calendar, Users, Upload } from 'lucide-react';
+import { Clock, LogIn, LogOut, Calendar, Users, Upload, ClipboardCheck, Check, X, Pencil } from 'lucide-react';
 import { fetchApi } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
 import { AuthContext } from '../../App';
@@ -41,12 +41,23 @@ function getCurrentCoords() {
 
 function fmtDate(s) {
   if (!s) return '—';
-  return new Date(s).toLocaleDateString();
+  // Attendance.date is stored as a UTC-anchored calendar day; render that
+  // calendar day without shifting it for the browser's timezone.
+  return new Date(`${String(s).slice(0, 10)}T00:00:00`).toLocaleDateString();
 }
 
-function fmtTime(s) {
+function fmtTime(s, timezone) {
   if (!s) return '—';
-  return new Date(s).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const date = new Date(s);
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      ...(timezone ? { timeZone: timezone } : {}),
+    }).format(date);
+  } catch {
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
 }
 
 function fmtMinutes(m) {
@@ -54,6 +65,27 @@ function fmtMinutes(m) {
   const h = Math.floor(m / 60);
   const mm = m % 60;
   return `${h}h ${mm}m`;
+}
+
+function localDateKey(date = new Date()) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
+function toAttendanceDateTimeLocal(value, timezone) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  try {
+    const parts = new Intl.DateTimeFormat('en', {
+      ...(timezone ? { timeZone: timezone } : {}),
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(date);
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    return `${values.year}-${values.month}-${values.day}T${values.hour}:${values.minute}`;
+  } catch {
+    return date.toISOString().slice(0, 16);
+  }
 }
 
 function formatDateRangeLabel(from, to) {
@@ -107,6 +139,18 @@ export default function Attendance() {
   const [attendanceView, setAttendanceView] = useState('mine');
 
   const [history, setHistory] = useState([]);
+  const [regularizationRequests, setRegularizationRequests] = useState([]);
+  const [regularizationLoading, setRegularizationLoading] = useState(false);
+  const [regularizationBusy, setRegularizationBusy] = useState(false);
+  const [regularizationOpen, setRegularizationOpen] = useState(false);
+  const [regularizationForm, setRegularizationForm] = useState({
+    date: localDateKey(),
+    reason: '',
+    requestedCheckInAt: '',
+    requestedCheckOutAt: '',
+  });
+  const [attendanceTimezone, setAttendanceTimezone] = useState('');
+  const [attendanceToday, setAttendanceToday] = useState(localDateKey());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [geofenceLoading, setGeofenceLoading] = useState(isWellnessTenant);
@@ -119,7 +163,7 @@ export default function Attendance() {
   const [from, to] = resolveDateRangeYmd(dateFilter);
 
   // Today's row (clockInAt/clockOutAt) — derived from history's first row.
-  const todayKey = new Date().toISOString().slice(0, 10);
+  const todayKey = attendanceToday;
   const todayRow = history.find((r) => (r.date || '').slice(0, 10) === todayKey) || null;
   const isClockedIn = todayRow && todayRow.clockInAt && !todayRow.clockOutAt;
   const isClockedOut = todayRow && todayRow.clockOutAt;
@@ -144,6 +188,23 @@ export default function Attendance() {
   useEffect(load, [from, to]);
 
   useEffect(() => {
+    if (!isWellnessTenant) return undefined;
+    let active = true;
+    setRegularizationLoading(true);
+    fetchApi('/api/attendance/regularization-requests/me')
+      .then((rows) => {
+        if (active) setRegularizationRequests(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (active) setRegularizationRequests([]);
+      })
+      .finally(() => {
+        if (active) setRegularizationLoading(false);
+      });
+    return () => { active = false; };
+  }, [isWellnessTenant]);
+
+  useEffect(() => {
     if (!isWellnessTenant) {
       setGeofenceEnabled(false);
       setGeofenceLoading(false);
@@ -156,6 +217,11 @@ export default function Attendance() {
       .then((data) => {
         if (!active) return;
         setGeofenceEnabled(Boolean(data?.geofence?.enabled));
+        if (data?.attendanceTimezone) setAttendanceTimezone(data.attendanceTimezone);
+        if (data?.attendanceDate) {
+          setAttendanceToday(data.attendanceDate);
+          setRegularizationForm((current) => ({ ...current, date: data.attendanceDate }));
+        }
       })
       .catch(() => {
         if (active) setGeofenceEnabled(false);
@@ -252,6 +318,36 @@ export default function Attendance() {
     }
   };
 
+  const openRegularization = (row = null) => {
+    const date = row?.date ? String(row.date).slice(0, 10) : todayKey;
+    setRegularizationForm({
+      date,
+      reason: '',
+      requestedCheckInAt: toAttendanceDateTimeLocal(row?.clockInAt, attendanceTimezone),
+      requestedCheckOutAt: toAttendanceDateTimeLocal(row?.clockOutAt, attendanceTimezone),
+    });
+    setRegularizationOpen(true);
+  };
+
+  const onSubmitRegularization = async (event) => {
+    event.preventDefault();
+    setRegularizationBusy(true);
+    try {
+      const created = await fetchApi('/api/attendance/regularization-requests', {
+        method: 'POST',
+        body: JSON.stringify(regularizationForm),
+        silent: true,
+      });
+      setRegularizationRequests((current) => [created, ...current].slice(0, 50));
+      setRegularizationOpen(false);
+      notify.success('Attendance regularisation request submitted');
+    } catch (e) {
+      notify.error(e?.serverMessage || 'Could not submit the regularisation request. Please try again.');
+    } finally {
+      setRegularizationBusy(false);
+    }
+  };
+
   return (
     <div className="wellness-attendance-page">
       <header className="attendance-page-header">
@@ -261,7 +357,7 @@ export default function Attendance() {
         </div>
         <div className="attendance-page-date">
           <Calendar size={16} aria-hidden="true" />
-          Today, {now.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} ({now.toLocaleDateString(undefined, { weekday: 'short' })})
+          Today, {now.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', ...(attendanceTimezone ? { timeZone: attendanceTimezone } : {}) })} ({now.toLocaleDateString(undefined, { weekday: 'short', ...(attendanceTimezone ? { timeZone: attendanceTimezone } : {}) })})
         </div>
       </header>
 
@@ -270,7 +366,7 @@ export default function Attendance() {
       <section className="attendance-today-card" aria-labelledby="attendance-today-title">
         <div className="attendance-today-heading">
           <div>
-            <h2 id="attendance-today-title">Today, {now.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</h2>
+            <h2 id="attendance-today-title">Today, {now.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', ...(attendanceTimezone ? { timeZone: attendanceTimezone } : {}) })}</h2>
           </div>
           <span className={`attendance-shift-status${isClockedIn ? ' is-active' : isClockedOut ? ' is-complete' : ''}`}>
             {isClockedIn ? 'Clocked in' : isClockedOut ? 'Clocked out' : 'Not clocked in'}
@@ -280,11 +376,11 @@ export default function Attendance() {
         <div className="attendance-today-metrics">
           <div className="attendance-today-metric">
             <span>Clock-in</span>
-            <strong>{fmtTime(todayRow?.clockInAt)}</strong>
+            <strong>{fmtTime(todayRow?.clockInAt, attendanceTimezone)}</strong>
           </div>
           <div className="attendance-today-metric">
             <span>Clock-out</span>
-            <strong>{fmtTime(todayRow?.clockOutAt)}</strong>
+            <strong>{fmtTime(todayRow?.clockOutAt, attendanceTimezone)}</strong>
           </div>
           <div className="attendance-today-metric">
             <span>Total hours</span>
@@ -375,12 +471,17 @@ export default function Attendance() {
           </div>
         </section>
 
-        <section className="attendance-panel attendance-history-panel">
+        <section className={`attendance-panel attendance-history-panel${isWellnessTenant ? ' has-regularization' : ''}`}>
           <div className="attendance-panel-header">
             <div>
               <h2><Calendar size={19} aria-hidden="true" /> Attendance History</h2>
               <p>{dateFilter.preset === 'last30' ? 'My Last 30 Days' : 'Selected attendance period'}</p>
             </div>
+            {isWellnessTenant && (
+              <button type="button" className="attendance-secondary-button" aria-expanded={regularizationOpen} onClick={() => openRegularization()}>
+                <Pencil size={15} aria-hidden="true" /> Request correction
+              </button>
+            )}
           </div>
         {loading ? (
           <div className="attendance-empty-state" role="status">Loading&hellip;</div>
@@ -397,6 +498,7 @@ export default function Attendance() {
                 <th>Total</th>
                 <th>Status</th>
                 <th>Source</th>
+                {isWellnessTenant && <th>Action</th>}
               </tr>
             </thead>
             <tbody>
@@ -405,8 +507,8 @@ export default function Attendance() {
                 return (
                   <tr key={r.id}>
                     <td>{fmtDate(r.date)}</td>
-                    <td>{fmtTime(r.clockInAt)}</td>
-                    <td>{fmtTime(r.clockOutAt)}</td>
+                    <td>{fmtTime(r.clockInAt, attendanceTimezone)}</td>
+                    <td>{fmtTime(r.clockOutAt, attendanceTimezone)}</td>
                     <td>{fmtMinutes(r.totalMinutes)}</td>
                     <td>
                       <span className="attendance-status-badge" style={{ background: sc.bg, color: sc.color }}>
@@ -414,6 +516,18 @@ export default function Attendance() {
                       </span>
                     </td>
                     <td>{r.source}</td>
+                    {isWellnessTenant && (
+                      <td>
+                        <button
+                          type="button"
+                          className="attendance-row-correction-button"
+                          aria-label={`Request correction for ${fmtDate(r.date)}`}
+                          onClick={() => openRegularization(r)}
+                        >
+                          <Pencil size={14} aria-hidden="true" /> Edit
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -422,6 +536,99 @@ export default function Attendance() {
           </TopScrollSync>
         )}
         </section>
+
+        {isWellnessTenant && regularizationOpen && (
+          <section className="attendance-panel attendance-regularization-panel" aria-labelledby="attendance-regularization-title">
+            <div className="attendance-panel-header">
+              <div>
+                <h2 id="attendance-regularization-title"><ClipboardCheck size={19} aria-hidden="true" /> Request Attendance Regularization</h2>
+                <p>Enter times in your clinic attendance timezone. Request a correction for a missed or incorrect punch; for an overnight shift, choose the next day for check-out.</p>
+              </div>
+              <button type="button" className="attendance-regularization-close" aria-label="Close correction form" onClick={() => setRegularizationOpen(false)}>
+                <X size={17} aria-hidden="true" />
+              </button>
+            </div>
+            <form className="attendance-regularization-form" onSubmit={onSubmitRegularization}>
+              <label>
+                <span>Date <b>*</b></span>
+                <input
+                  aria-label="Regularization date"
+                  type="date"
+                  max={todayKey}
+                  required
+                  value={regularizationForm.date}
+                  onChange={(event) => setRegularizationForm((current) => ({ ...current, date: event.target.value }))}
+                />
+              </label>
+              <label>
+                <span>Reason <b>*</b></span>
+                <input
+                  aria-label="Regularization reason"
+                  type="text"
+                  maxLength={500}
+                  placeholder="e.g. Forgot to check out"
+                  required
+                  value={regularizationForm.reason}
+                  onChange={(event) => setRegularizationForm((current) => ({ ...current, reason: event.target.value }))}
+                />
+              </label>
+              <label>
+                <span>Requested Check In <b>*</b></span>
+                <input
+                  aria-label="Requested Check In"
+                  type="datetime-local"
+                  required
+                  value={regularizationForm.requestedCheckInAt}
+                  onChange={(event) => setRegularizationForm((current) => ({ ...current, requestedCheckInAt: event.target.value }))}
+                />
+              </label>
+              <label>
+                <span>Requested Check Out <b>*</b></span>
+                <input
+                  aria-label="Requested Check Out"
+                  type="datetime-local"
+                  required
+                  value={regularizationForm.requestedCheckOutAt}
+                  onChange={(event) => setRegularizationForm((current) => ({ ...current, requestedCheckOutAt: event.target.value }))}
+                />
+              </label>
+              <button type="submit" className="attendance-regularization-submit" disabled={regularizationBusy}>
+                <ClipboardCheck size={16} aria-hidden="true" />
+                {regularizationBusy ? 'Submitting…' : 'Submit Request'}
+              </button>
+            </form>
+          </section>
+        )}
+        {isWellnessTenant && regularizationRequests.length > 0 && (
+          <section className="attendance-panel attendance-regularization-history" aria-labelledby="attendance-regularization-history-title" aria-live="polite">
+            <div className="attendance-panel-header">
+              <div>
+                <h2 id="attendance-regularization-history-title">Your regularization requests</h2>
+                <p>Track the review status of your attendance corrections.</p>
+              </div>
+            </div>
+            {regularizationLoading ? (
+              <div className="attendance-empty-state" role="status">Loading requests…</div>
+            ) : (
+              <div className="attendance-regularization-list">
+                {regularizationRequests.map((request) => (
+                  <article className="attendance-regularization-item" key={request.id}>
+                    <div className="attendance-regularization-item-heading">
+                      <strong>{fmtDate(request.date)}</strong>
+                      <span className={`attendance-request-status is-${String(request.status || 'PENDING').toLowerCase()}`}>{request.status || 'PENDING'}</span>
+                    </div>
+                    <div className="attendance-regularization-times">
+                      <span>Check in: {fmtTime(request.requestedCheckInAt, attendanceTimezone)}</span>
+                      <span>Check out: {fmtTime(request.requestedCheckOutAt, attendanceTimezone)}</span>
+                    </div>
+                    <p>{request.reason}</p>
+                    {request.reviewNote && <small>Reviewer note: {request.reviewNote}</small>}
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </section>
 
       {/* Manager-only: today's staff snapshot */}
@@ -432,14 +639,14 @@ export default function Attendance() {
           aria-labelledby="attendance-tab-team"
           hidden={attendanceView !== 'team'}
         >
-          <ManagerStaffSnapshot />
+          <ManagerStaffSnapshot showRegularization={isWellnessTenant && user?.role === 'ADMIN'} attendanceTimezone={attendanceTimezone} />
         </div>
       )}
     </div>
   );
 }
 
-function ManagerStaffSnapshot() {
+function ManagerStaffSnapshot({ showRegularization = false, attendanceTimezone = '' }) {
   const notify = useNotify();
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -510,6 +717,7 @@ function ManagerStaffSnapshot() {
   const totalMinutes = summary?.totalMinutes || 0;
 
   return (
+    <div className="attendance-manager-panels">
     <section className="attendance-panel attendance-team-panel">
       <div className="attendance-panel-header attendance-team-header">
         <div>
@@ -599,6 +807,109 @@ function ManagerStaffSnapshot() {
                 : 'No attendance rows for the selected period.'}
             </div>
           )}
+        </div>
+      )}
+    </section>
+    {showRegularization && <RegularizationInbox attendanceTimezone={attendanceTimezone} />}
+    </div>
+  );
+}
+
+function RegularizationInbox({ attendanceTimezone = '' }) {
+  const notify = useNotify();
+  const [requests, setRequests] = useState([]);
+  const [statusFilter, setStatusFilter] = useState('PENDING');
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState(null);
+  const [reviewNotes, setReviewNotes] = useState({});
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    fetchApi(`/api/attendance/regularization-requests?status=${statusFilter}`)
+      .then((rows) => { if (active) setRequests(Array.isArray(rows) ? rows : []); })
+      .catch(() => { if (active) setRequests([]); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [statusFilter]);
+
+  const onReview = async (requestId, decision) => {
+    setBusyId(requestId);
+    try {
+      const result = await fetchApi(`/api/attendance/regularization-requests/${requestId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision, reviewNote: reviewNotes[requestId] || '' }),
+        silent: true,
+      });
+      setRequests((current) => statusFilter === 'PENDING'
+        ? current.filter((item) => item.id !== requestId)
+        : current.map((item) => item.id === requestId ? { ...item, ...result.request } : item));
+      notify.success(decision === 'APPROVE' ? 'Attendance request approved' : 'Attendance request rejected');
+    } catch (e) {
+      notify.error(e?.serverMessage || `Could not ${decision.toLowerCase()} the request`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <section className="attendance-panel attendance-regularization-inbox" aria-labelledby="attendance-regularization-inbox-title">
+      <div className="attendance-panel-header attendance-regularization-inbox-header">
+        <div>
+          <h2 id="attendance-regularization-inbox-title"><ClipboardCheck size={19} aria-hidden="true" /> Attendance Regularization Requests</h2>
+          <p>Admins approve or reject staff corrections with a reason. Approved times update the attendance record.</p>
+        </div>
+        <label className="attendance-request-filter">
+          <span>Show</span>
+          <select aria-label="Regularization request status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+            <option value="PENDING">Pending</option>
+            <option value="ALL">All requests</option>
+          </select>
+        </label>
+      </div>
+      {loading ? (
+        <div className="attendance-empty-state" role="status">Loading requests…</div>
+      ) : requests.length === 0 ? (
+        <div className="attendance-empty-state">{statusFilter === 'PENDING' ? 'No attendance requests are waiting for review.' : 'No attendance requests found.'}</div>
+      ) : (
+        <div className="attendance-regularization-list">
+          {requests.map((request) => (
+            <article className="attendance-regularization-item" key={request.id}>
+              <div className="attendance-regularization-item-heading">
+                <strong>{request.user?.name || request.user?.email || `Staff member #${request.userId}`}</strong>
+                <span className={`attendance-request-status is-${String(request.status || 'PENDING').toLowerCase()}`}>{request.status || 'PENDING'}</span>
+              </div>
+              <div className="attendance-regularization-meta">
+                <span>{fmtDate(request.date)}</span>
+                <span>Check in: {fmtTime(request.requestedCheckInAt, attendanceTimezone)}</span>
+                <span>Check out: {fmtTime(request.requestedCheckOutAt, attendanceTimezone)}</span>
+              </div>
+              <p>{request.reason}</p>
+              {request.reviewNote && <small>Reviewer note: {request.reviewNote}</small>}
+              {request.status === 'PENDING' && (
+                <div className="attendance-regularization-review-actions">
+                  <label>
+                    <span className="attendance-sr-only">Required decision reason for {request.user?.name || `staff member ${request.userId}`}</span>
+                    <input
+                      type="text"
+                      maxLength={500}
+                      aria-label={`Decision reason for ${request.user?.name || `staff member ${request.userId}`}`}
+                      placeholder="Required reason for this decision"
+                      aria-required="true"
+                      value={reviewNotes[request.id] || ''}
+                      onChange={(event) => setReviewNotes((current) => ({ ...current, [request.id]: event.target.value }))}
+                    />
+                  </label>
+                  <button type="button" className="attendance-request-approve" disabled={busyId === request.id || !String(reviewNotes[request.id] || '').trim()} onClick={() => onReview(request.id, 'APPROVE')}>
+                    <Check size={15} aria-hidden="true" /> Approve
+                  </button>
+                  <button type="button" className="attendance-request-reject" disabled={busyId === request.id || !String(reviewNotes[request.id] || '').trim()} onClick={() => onReview(request.id, 'REJECT')}>
+                    <X size={15} aria-hidden="true" /> Reject
+                  </button>
+                </div>
+              )}
+            </article>
+          ))}
         </div>
       )}
     </section>

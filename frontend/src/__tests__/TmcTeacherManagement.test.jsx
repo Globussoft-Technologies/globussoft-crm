@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-route
 const { fetchApiMock, notifyObj, permissionState, subBrandState } = vi.hoisted(() => ({
   fetchApiMock: vi.fn(),
   notifyObj: { error: vi.fn(), info: vi.fn(), success: vi.fn() },
-  permissionState: { canReadRoles: true, isLoading: false },
+  permissionState: { permissions: ['teacher_onboarding.read'], isLoading: false },
   subBrandState: { activeSubBrand: 'tmc' },
 }));
 
@@ -19,7 +19,8 @@ vi.mock('../utils/notify', () => ({
 
 vi.mock('../hooks/usePermissions', () => ({
   usePermissions: () => ({
-    hasPermission: (module, action) => module === 'roles' && action === 'read' && permissionState.canReadRoles,
+    hasPermission: (module, action) =>
+      permissionState.permissions.includes(`${module}.${action}`),
     isLoading: permissionState.isLoading,
   }),
 }));
@@ -119,7 +120,7 @@ beforeEach(() => {
   notifyObj.error.mockReset();
   notifyObj.success.mockReset();
   notifyObj.info.mockReset();
-  permissionState.canReadRoles = true;
+  permissionState.permissions = ['teacher_onboarding.read'];
   permissionState.isLoading = false;
   subBrandState.activeSubBrand = 'tmc';
   Object.defineProperty(navigator, 'clipboard', {
@@ -327,13 +328,13 @@ describe('TMC teacher onboarding pages', () => {
     expect(within(directory).queryByText('Teacher 11')).toBeNull();
   });
 
-  it('keeps TMC and roles.read access guards on both directory and detail routes', async () => {
+  it('requires the dedicated teacher_onboarding.read grant on both directory and detail routes', async () => {
     renderPage({ activeSubBrand: 'rfu' });
     expect(screen.getByTestId('access-denied')).toBeInTheDocument();
     expect(fetchApiMock).not.toHaveBeenCalled();
 
     cleanup();
-    permissionState.canReadRoles = false;
+    permissionState.permissions = ['roles.read'];
     renderPage({ activeSubBrand: 'tmc', path: '/travel/tmc/teachers/7' });
     expect(screen.getByTestId('access-denied')).toBeInTheDocument();
     expect(fetchApiMock).not.toHaveBeenCalled();

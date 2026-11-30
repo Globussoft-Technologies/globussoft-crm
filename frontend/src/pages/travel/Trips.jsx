@@ -8,8 +8,9 @@
 // No creation flow here — trips spawn from the linked Deal in the sales
 // pipeline (Day 7+ Deal-extension lands later).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { createPortal } from "react-dom";
 import {
   Luggage,
   Filter,
@@ -23,10 +24,15 @@ import {
   ChevronUp,
   ChevronRight,
   ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
   Copy,
   GitBranch,
+  GripVertical,
   Link2,
+  Settings2,
 } from "lucide-react";
+import { AuthContext } from "../../App";
 import { fetchApi } from "../../utils/api";
 import { useNotify } from "../../utils/notify";
 import TopScrollSync from "../../components/TopScrollSync";
@@ -60,12 +66,25 @@ const EMPTY_TRIP_FILTERS = {
   status: [],
   departFrom: "",
   departTo: "",
+  schoolName: "",
+  minParticipants: "",
+  maxParticipants: "",
+  minPerStudent: "",
+  maxPerStudent: "",
 };
 const TRIP_FILTER_KEYS = Object.keys(EMPTY_TRIP_FILTERS);
 const TRIP_MULTI_FILTER_KEYS = ["family", "tripType", "status"];
 const REMOVED_TRIP_FILTER_KEYS = [
-  "tripCode", "destination", "brand", "subBrand", "school", "minParticipants",
-  "maxParticipants", "minPerStudent", "maxPerStudent",
+  "tripCode", "destination", "brand", "subBrand",
+];
+const TRIP_FILTER_FIELDS = [
+  { key: "family", label: "Trip family", queryKeys: ["family"] },
+  { key: "tripType", label: "Trip type", queryKeys: ["tripType"] },
+  { key: "status", label: "Status", queryKeys: ["status"] },
+  { key: "departureDates", label: "Departure dates", queryKeys: ["departFrom", "departTo"] },
+  { key: "schoolName", label: "School Name", queryKeys: ["schoolName"] },
+  { key: "participants", label: "Participant number", queryKeys: ["minParticipants", "maxParticipants"] },
+  { key: "perStudent", label: "Per-Participant amount", queryKeys: ["minPerStudent", "maxPerStudent"] },
 ];
 
 function readTripFilters(params) {
@@ -92,10 +111,27 @@ function tripFiltersEqual(left, right) {
 }
 
 function countSelectedTripFilters(filters) {
-  return Object.values(filters).reduce(
-    (count, value) => count + (Array.isArray(value) ? value.length : (value ? 1 : 0)),
-    0,
-  );
+  return getActiveTripFilterFieldKeys(filters).length;
+}
+
+function getActiveTripFilterFieldKeys(filters) {
+  return TRIP_FILTER_FIELDS
+    .filter(({ queryKeys }) => queryKeys.some((key) => {
+      const value = filters[key];
+      return Array.isArray(value) ? value.length > 0 : Boolean(String(value ?? "").trim());
+    }))
+    .map(({ key }) => key);
+}
+
+function isNumericRangeInvalid(minimum, maximum, integer = false) {
+  const values = [minimum, maximum].filter((value) => String(value ?? "").trim() !== "");
+  if (values.some((value) => {
+    const number = Number(value);
+    return !Number.isFinite(number) || number < 0 || (integer && !Number.isInteger(number));
+  })) return true;
+  return String(minimum ?? "").trim() !== ""
+    && String(maximum ?? "").trim() !== ""
+    && Number(minimum) > Number(maximum);
 }
 
 function openNativeDatePicker(event) {
@@ -168,11 +204,50 @@ const TRIPS_TABLE_COLUMNS = [
   { key: "status", label: "Status", defaultWidth: 120, minWidth: 90 },
   { key: "actions", label: "Actions", defaultWidth: 140, minWidth: 110 },
 ];
+const TRIPS_MIDDLE_COLUMN_KEYS = TRIPS_TABLE_COLUMNS.slice(1, -1).map(({ key }) => key);
+const TRIPS_COLUMN_PREFERENCES_KEY = "travel.trips.columns.v1";
 const TRIPS_LAST_LIST_URL_KEY = "travel.trips.lastListUrl";
 const TRIP_SORT_KEYS = new Set([
   "tripCode", "destination", "dates", "school",
   "participants", "perStudent", "status",
 ]);
+
+function defaultTripColumnPreferences() {
+  return {
+    order: [...TRIPS_MIDDLE_COLUMN_KEYS],
+    visibleKeys: [...TRIPS_MIDDLE_COLUMN_KEYS],
+  };
+}
+
+function normalizeTripColumnPreferences(value) {
+  const suppliedOrder = Array.isArray(value?.order) ? value.order : [];
+  const seen = new Set();
+  const order = suppliedOrder.filter((key) => {
+    if (!TRIPS_MIDDLE_COLUMN_KEYS.includes(key) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  TRIPS_MIDDLE_COLUMN_KEYS.forEach((key) => {
+    if (!seen.has(key)) order.push(key);
+  });
+
+  const suppliedVisible = Array.isArray(value?.visibleKeys)
+    ? new Set(value.visibleKeys)
+    : new Set(TRIPS_MIDDLE_COLUMN_KEYS);
+  return {
+    order,
+    visibleKeys: order.filter((key) => suppliedVisible.has(key)),
+  };
+}
+
+function readTripColumnPreferences(storageKey) {
+  try {
+    const saved = window.localStorage.getItem(storageKey);
+    return saved ? normalizeTripColumnPreferences(JSON.parse(saved)) : defaultTripColumnPreferences();
+  } catch {
+    return defaultTripColumnPreferences();
+  }
+}
 
 function readPageParam(params) {
   return Math.max(1, parseInt(params.get("page") || "1", 10) || 1);
@@ -208,7 +283,25 @@ function tripSortValue(trip, key) {
 }
 
 function MultiSelectFilter({ label, options, value, emptyLabel, onChange }) {
+  const dropdownRef = useRef(null);
   const selectedValues = Array.isArray(value) ? value : [];
+  useEffect(() => {
+    const closeWhenOutside = (event) => {
+      if (dropdownRef.current?.contains(event.target)) return;
+      if (dropdownRef.current) dropdownRef.current.open = false;
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape" && dropdownRef.current) {
+        dropdownRef.current.open = false;
+      }
+    };
+    document.addEventListener("pointerdown", closeWhenOutside);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeWhenOutside);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, []);
   const toggleOption = (optionValue) => {
     onChange(selectedValues.includes(optionValue)
       ? selectedValues.filter((selected) => selected !== optionValue)
@@ -218,7 +311,7 @@ function MultiSelectFilter({ label, options, value, emptyLabel, onChange }) {
   return (
     <div style={fieldLabel}>
       <span>{label}</span>
-      <details style={{ position: "relative", minWidth: 0 }}>
+      <details ref={dropdownRef} style={{ position: "relative", minWidth: 0 }}>
         <summary
           aria-label={`Filter by ${label.toLowerCase()}`}
           style={{
@@ -287,9 +380,207 @@ function MultiSelectFilter({ label, options, value, emptyLabel, onChange }) {
   );
 }
 
+function SchoolNameFilter({ value, onChange }) {
+  const [suggestions, setSuggestions] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const wrapperRef = useRef(null);
+  const requestSequenceRef = useRef(0);
+  const skipNextLookupRef = useRef(false);
+  const query = String(value || "").trim();
+  const listboxId = "trip-school-filter-suggestions";
+
+  useEffect(() => {
+    const sequence = ++requestSequenceRef.current;
+    if (skipNextLookupRef.current) {
+      skipNextLookupRef.current = false;
+      setSuggestions([]);
+      setLoading(false);
+      setHasSearched(false);
+      return undefined;
+    }
+    if (query.length < 2) {
+      setSuggestions([]);
+      setLoading(false);
+      setHasSearched(false);
+      setActiveIndex(-1);
+      return undefined;
+    }
+
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      try {
+        const response = await fetchApi(
+          `/api/travel/trips?schoolName=${encodeURIComponent(query)}&limit=200`,
+          { silent: true },
+        );
+        if (sequence !== requestSequenceRef.current) return;
+        const seen = new Set();
+        const schoolNames = (Array.isArray(response?.trips) ? response.trips : [])
+          .map((trip) => String(trip.schoolName || "").trim())
+          .filter((name) => {
+            const key = name.toLowerCase();
+            if (!key || seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+        setSuggestions(schoolNames);
+        setHasSearched(true);
+        setActiveIndex(-1);
+      } catch {
+        if (sequence !== requestSequenceRef.current) return;
+        setSuggestions([]);
+        setHasSearched(false);
+      } finally {
+        if (sequence === requestSequenceRef.current) setLoading(false);
+      }
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      requestSequenceRef.current += 1;
+    };
+  }, [query, value]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const closeWhenOutside = (event) => {
+      if (!wrapperRef.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", closeWhenOutside);
+    return () => document.removeEventListener("pointerdown", closeWhenOutside);
+  }, [open]);
+
+  const selectSuggestion = (schoolName) => {
+    skipNextLookupRef.current = true;
+    onChange(schoolName);
+    setSuggestions([]);
+    setHasSearched(false);
+    setOpen(false);
+    setActiveIndex(-1);
+  };
+
+  const handleKeyDown = (event) => {
+    if (event.key === "Escape") {
+      setOpen(false);
+      setActiveIndex(-1);
+      return;
+    }
+    if (!open || suggestions.length === 0) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveIndex((current) => (current + 1) % suggestions.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex((current) => (current <= 0 ? suggestions.length - 1 : current - 1));
+    } else if (event.key === "Enter" && activeIndex >= 0) {
+      event.preventDefault();
+      selectSuggestion(suggestions[activeIndex]);
+    }
+  };
+
+  const showSuggestions = open && query.length >= 2 && (loading || hasSearched);
+
+  return (
+    <label style={fieldLabel}>
+      School Name
+      <div ref={wrapperRef} style={{ position: "relative", width: "100%", minWidth: 0 }}>
+        <input
+          type="text"
+          role="combobox"
+          aria-label="School Name"
+          aria-autocomplete="list"
+          aria-expanded={showSuggestions}
+          aria-controls={listboxId}
+          autoComplete="off"
+          value={value}
+          maxLength={200}
+          onChange={(event) => {
+            skipNextLookupRef.current = false;
+            onChange(event.target.value);
+            setSuggestions([]);
+            setHasSearched(false);
+            setActiveIndex(-1);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={handleKeyDown}
+          placeholder="Search school name"
+          style={{ ...inputStyle, width: "100%", minWidth: 0, boxSizing: "border-box" }}
+        />
+        {showSuggestions && (
+          <div
+            id={listboxId}
+            role="listbox"
+            aria-label="School name suggestions"
+            style={{
+              position: "absolute",
+              top: "calc(100% + 4px)",
+              left: 0,
+              right: 0,
+              zIndex: 30,
+              maxHeight: 190,
+              overflowY: "auto",
+              padding: 4,
+              boxSizing: "border-box",
+              border: "1px solid var(--border-color)",
+              borderRadius: 8,
+              background: "var(--popover-bg, var(--modal-bg, #fff))",
+              boxShadow: "0 8px 20px rgba(15, 23, 42, 0.16)",
+            }}
+          >
+            {loading && suggestions.length === 0 && (
+              <div style={{ padding: "8px 10px", color: "var(--text-secondary)", fontSize: 12 }}>
+                Searching schools…
+              </div>
+            )}
+            {!loading && suggestions.map((schoolName, index) => (
+              <button
+                key={schoolName}
+                type="button"
+                role="option"
+                aria-selected={index === activeIndex}
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  selectSuggestion(schoolName);
+                }}
+                onMouseEnter={() => setActiveIndex(index)}
+                style={{
+                  display: "block",
+                  width: "100%",
+                  padding: "8px 10px",
+                  border: 0,
+                  borderRadius: 5,
+                  background: index === activeIndex ? "var(--hover-bg, rgba(0,0,0,0.06))" : "transparent",
+                  color: "var(--text-primary)",
+                  textAlign: "left",
+                  font: "inherit",
+                  fontSize: 13,
+                  cursor: "pointer",
+                }}
+              >
+                {schoolName}
+              </button>
+            ))}
+            {!loading && hasSearched && suggestions.length === 0 && (
+              <div style={{ padding: "8px 10px", color: "var(--text-secondary)", fontSize: 12 }}>
+                No matching schools.
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </label>
+  );
+}
+
 export default function Trips() {
   const notify = useNotify();
   const location = useLocation();
+  const { user, tenant } = useContext(AuthContext) || {};
+  const columnPreferencesStorageKey = `${TRIPS_COLUMN_PREFERENCES_KEY}:${tenant?.id ?? "tenant"}:${user?.userId ?? user?.id ?? "user"}`;
   const [trips, setTrips] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -297,7 +588,12 @@ export default function Trips() {
   const [search, setSearch] = useState(searchParams.get("search") || "");
   const [filters, setFilters] = useState(() => readTripFilters(searchParams));
   const [draftFilters, setDraftFilters] = useState(() => readTripFilters(searchParams));
+  const [draftFilterFields, setDraftFilterFields] = useState(
+    () => getActiveTripFilterFieldKeys(readTripFilters(searchParams)),
+  );
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [addFilterOpen, setAddFilterOpen] = useState(false);
+  const [filterFieldSearch, setFilterFieldSearch] = useState("");
   const [total, setTotal] = useState(0);
   const [pageSize, setPageSize] = useState(() => readPageSizeParam(searchParams));
   const [isCustomPageSize, setIsCustomPageSize] = useState(false);
@@ -320,18 +616,113 @@ export default function Trips() {
   const [columnWidths, setColumnWidths] = useState(() => Object.fromEntries(
     TRIPS_TABLE_COLUMNS.map(({ key, defaultWidth }) => [key, defaultWidth]),
   ));
+  const [columnPreferences, setColumnPreferences] = useState(
+    () => readTripColumnPreferences(columnPreferencesStorageKey),
+  );
+  const [loadedColumnPreferencesKey, setLoadedColumnPreferencesKey] = useState(columnPreferencesStorageKey);
+  const [draggedColumnKey, setDraggedColumnKey] = useState(null);
+  const [dropTargetColumnKey, setDropTargetColumnKey] = useState(null);
   const reqIdRef = useRef(0);
   const columnResizeRef = useRef(null);
   const tripsTableRef = useRef(null);
   const filtersPanelRef = useRef(null);
   const filtersButtonRef = useRef(null);
+  const addFilterRef = useRef(null);
+  const addFilterPopoverRef = useRef(null);
+  const columnSettingsRef = useRef(null);
   const fromReports = searchParams.get("from") === "reports";
   const tripsListPath = `${location.pathname}${location.search}`;
   const today = localDateKey();
+  const orderedTripColumns = useMemo(() => {
+    const visibleKeys = new Set(["tripCode", ...columnPreferences.visibleKeys, "actions"]);
+    const columnsByKey = new Map(TRIPS_TABLE_COLUMNS.map((column) => [column.key, column]));
+    return [
+      columnsByKey.get("tripCode"),
+      ...columnPreferences.order
+        .filter((key) => visibleKeys.has(key))
+        .map((key) => columnsByKey.get(key)),
+      columnsByKey.get("actions"),
+    ];
+  }, [columnPreferences]);
   const tripsTableWidth = useMemo(
-    () => TRIPS_TABLE_COLUMNS.reduce((width, column) => width + columnWidths[column.key], 0),
-    [columnWidths],
+    () => orderedTripColumns.reduce((width, column) => width + columnWidths[column.key], 0),
+    [columnWidths, orderedTripColumns],
   );
+
+  useEffect(() => {
+    if (loadedColumnPreferencesKey === columnPreferencesStorageKey) return;
+    setColumnPreferences(readTripColumnPreferences(columnPreferencesStorageKey));
+    setLoadedColumnPreferencesKey(columnPreferencesStorageKey);
+  }, [columnPreferencesStorageKey, loadedColumnPreferencesKey]);
+
+  useEffect(() => {
+    if (loadedColumnPreferencesKey !== columnPreferencesStorageKey) return;
+    try {
+      window.localStorage.setItem(columnPreferencesStorageKey, JSON.stringify(columnPreferences));
+    } catch {
+      // Preferences still work for the current page if browser storage is unavailable.
+    }
+  }, [columnPreferences, columnPreferencesStorageKey, loadedColumnPreferencesKey]);
+
+  useEffect(() => {
+    const closeColumnSettingsOnOutsideClick = (event) => {
+      const settings = columnSettingsRef.current;
+      if (settings?.open && !settings.contains(event.target)) settings.open = false;
+    };
+    document.addEventListener("pointerdown", closeColumnSettingsOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeColumnSettingsOnOutsideClick);
+  }, []);
+
+  const moveTripColumn = (key, direction) => {
+    setColumnPreferences((current) => {
+      const index = current.order.indexOf(key);
+      const nextIndex = index + direction;
+      if (index < 0 || nextIndex < 0 || nextIndex >= current.order.length) return current;
+      const order = [...current.order];
+      [order[index], order[nextIndex]] = [order[nextIndex], order[index]];
+      return { ...current, order };
+    });
+  };
+
+  const toggleTripColumn = (key) => {
+    setColumnPreferences((current) => {
+      const visibleKeys = new Set(current.visibleKeys);
+      if (visibleKeys.has(key)) visibleKeys.delete(key);
+      else visibleKeys.add(key);
+      return {
+        ...current,
+        visibleKeys: current.order.filter((columnKey) => visibleKeys.has(columnKey)),
+      };
+    });
+  };
+
+  const handleTripColumnDragStart = (event, key) => {
+    setDraggedColumnKey(key);
+    setDropTargetColumnKey(null);
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", key);
+    }
+  };
+
+  const handleTripColumnDrop = (event, targetKey) => {
+    event.preventDefault();
+    const sourceKey = draggedColumnKey || event.dataTransfer?.getData("text/plain");
+    setDraggedColumnKey(null);
+    setDropTargetColumnKey(null);
+    if (!sourceKey || sourceKey === targetKey) return;
+
+    setColumnPreferences((current) => {
+      const sourceIndex = current.order.indexOf(sourceKey);
+      const targetIndex = current.order.indexOf(targetKey);
+      if (sourceIndex < 0 || targetIndex < 0) return current;
+
+      const order = [...current.order];
+      order.splice(sourceIndex, 1);
+      order.splice(targetIndex, 0, sourceKey);
+      return { ...current, order };
+    });
+  };
 
   useEffect(() => {
     const handlePointerMove = (event) => {
@@ -486,18 +877,27 @@ export default function Trips() {
 
   useEffect(() => {
     setDraftFilters(filters);
+    setDraftFilterFields(getActiveTripFilterFieldKeys(filters));
   }, [filters]);
 
   useEffect(() => {
     if (!filtersOpen) return undefined;
     const closeWhenOutside = (event) => {
-      if (filtersPanelRef.current?.contains(event.target)) return;
+      if (filtersPanelRef.current?.contains(event.target)) {
+        if (
+          !addFilterRef.current?.contains(event.target)
+          && !addFilterPopoverRef.current?.contains(event.target)
+        ) setAddFilterOpen(false);
+        return;
+      }
       if (filtersButtonRef.current?.contains(event.target)) return;
       setFiltersOpen(false);
+      setAddFilterOpen(false);
     };
     const closeOnEscape = (event) => {
       if (event.key === "Escape") {
         setFiltersOpen(false);
+        setAddFilterOpen(false);
         filtersButtonRef.current?.focus();
       }
     };
@@ -512,11 +912,27 @@ export default function Trips() {
   const pageCount = Math.max(1, Math.ceil((total || 0) / pageSize));
   const safePage = Math.min(page, pageCount);
   const activeFilterCount = countSelectedTripFilters(filters);
+  const filterPickerSearch = filterFieldSearch.trim().toLowerCase();
+  const availableTripFilters = TRIP_FILTER_FIELDS.filter(({ key }) => !draftFilterFields.includes(key));
+  const matchingTripFilters = availableTripFilters.filter(({ key, label }) =>
+    `${label} ${key}`.toLowerCase().includes(filterPickerSearch),
+  );
+  const popularTripFilterKeys = new Set(["family", "tripType", "status"]);
+  const popularTripFilters = matchingTripFilters.filter(({ key }) => popularTripFilterKeys.has(key));
+  const otherTripFilters = matchingTripFilters.filter(({ key }) => !popularTripFilterKeys.has(key));
   const isDepartDateRangeInvalid = Boolean(
-    draftFilters.departFrom
+    draftFilterFields.includes("departureDates")
+      && draftFilters.departFrom
       && draftFilters.departTo
       && draftFilters.departFrom > draftFilters.departTo,
   );
+  const isParticipantRangeInvalid = draftFilterFields.includes("participants")
+    && isNumericRangeInvalid(draftFilters.minParticipants, draftFilters.maxParticipants, true);
+  const isPerStudentRangeInvalid = draftFilterFields.includes("perStudent")
+    && isNumericRangeInvalid(draftFilters.minPerStudent, draftFilters.maxPerStudent);
+  const isTripFilterFormInvalid = isDepartDateRangeInvalid
+    || isParticipantRangeInvalid
+    || isPerStudentRangeInvalid;
   const hasActiveFilters = Boolean(activeFilterCount || search.trim());
   const sortedTrips = useMemo(() => {
     if (!sortKey || !sortDirection) return trips;
@@ -713,36 +1129,68 @@ export default function Trips() {
     setDraftFilters((current) => ({ ...current, [key]: value }));
   };
 
+  const addTripFilterField = (key) => {
+    setDraftFilterFields((current) => current.includes(key) ? current : [...current, key]);
+    setAddFilterOpen(false);
+    setFilterFieldSearch("");
+  };
+
+  const removeTripFilterField = (key) => {
+    const field = TRIP_FILTER_FIELDS.find((item) => item.key === key);
+    if (!field) return;
+    setDraftFilterFields((current) => current.filter((item) => item !== key));
+    setDraftFilters((current) => ({
+      ...current,
+      ...Object.fromEntries(field.queryKeys.map((queryKey) => [
+        queryKey,
+        TRIP_MULTI_FILTER_KEYS.includes(queryKey) ? [] : "",
+      ])),
+    }));
+  };
+
+  const resetFiltersImmediately = () => {
+    const resetFilters = {
+      ...EMPTY_TRIP_FILTERS,
+      family: [],
+      tripType: [],
+      status: [],
+    };
+    setFilters(resetFilters);
+    setDraftFilters(resetFilters);
+    setDraftFilterFields([]);
+    setAddFilterOpen(false);
+    setFilterFieldSearch("");
+    updateParams({
+      ...Object.fromEntries(REMOVED_TRIP_FILTER_KEYS.map((key) => [key, null])),
+      ...resetFilters,
+      page: 1,
+    }, { replace: true });
+  };
+
   const applyFilters = () => {
-    if (isDepartDateRangeInvalid) return;
-    const nextFilters = Object.fromEntries(
-      TRIP_FILTER_KEYS.map((key) => [
-        key,
-        Array.isArray(draftFilters[key])
-          ? draftFilters[key].map((value) => value.trim()).filter(Boolean)
-          : draftFilters[key].trim(),
-      ]),
+    if (isTripFilterFormInvalid) return;
+    const selectedQueryKeys = new Set(
+      TRIP_FILTER_FIELDS
+        .filter(({ key }) => draftFilterFields.includes(key))
+        .flatMap(({ queryKeys }) => queryKeys),
     );
+    const nextFilters = Object.fromEntries(TRIP_FILTER_KEYS.map((key) => {
+      if (!selectedQueryKeys.has(key)) return [key, EMPTY_TRIP_FILTERS[key]];
+      const value = draftFilters[key];
+      return [key, Array.isArray(value)
+        ? value.map((item) => item.trim()).filter(Boolean)
+        : String(value ?? "").trim()];
+    }));
     setFilters(nextFilters);
     setDraftFilters(nextFilters);
+    setDraftFilterFields(getActiveTripFilterFieldKeys(nextFilters));
     updateParams({
       ...Object.fromEntries(REMOVED_TRIP_FILTER_KEYS.map((key) => [key, null])),
       ...nextFilters,
       page: 1,
     }, { replace: true });
     setFiltersOpen(false);
-  };
-
-  const clearAllFilters = () => {
-    setFilters(EMPTY_TRIP_FILTERS);
-    setDraftFilters(EMPTY_TRIP_FILTERS);
-    setSearch("");
-    updateParams({
-      ...Object.fromEntries(TRIP_FILTER_KEYS.map((key) => [key, null])),
-      ...Object.fromEntries(REMOVED_TRIP_FILTER_KEYS.map((key) => [key, null])),
-      search: null,
-      page: 1,
-    }, { replace: true });
+    setAddFilterOpen(false);
   };
 
   const setPage = useCallback(
@@ -901,7 +1349,11 @@ export default function Trips() {
             }}
           >
             <Luggage size={28} aria-hidden /> TMC Trips
-            <CountBadge count={total} title={`${total.toLocaleString()} trips`} />
+            <CountBadge
+              count={total}
+              title={`${total.toLocaleString()} ${total === 1 ? "trip" : "trips"}`}
+              showTotal={!hasActiveFilters}
+            />
           </h1>
           <p style={{ color: "var(--text-secondary)", marginTop: 0 }}>
             School educational trips. Operational view per trip — participants,
@@ -965,7 +1417,7 @@ export default function Trips() {
             className="travel-trips-search-input"
             value={search}
             onChange={(e) => handleSearchChange(e.target.value)}
-            placeholder="Search trip code or destination…"
+            placeholder="Search trip code, destination, or school…"
             aria-label="Search trips"
             style={{ ...selectStyle, padding: "6px 0", minWidth: 0, width: "100%", flex: "1 1 auto", border: 0, outline: 0, background: "transparent", boxShadow: "none" }}
           />
@@ -974,8 +1426,15 @@ export default function Trips() {
           ref={filtersButtonRef}
           type="button"
           onClick={() => {
-            if (!filtersOpen) setDraftFilters(filters);
-            setFiltersOpen((current) => !current);
+            if (filtersOpen) {
+              setFiltersOpen(false);
+              setAddFilterOpen(false);
+            } else {
+              setDraftFilters(filters);
+              setDraftFilterFields(getActiveTripFilterFieldKeys(filters));
+              setFilterFieldSearch("");
+              setFiltersOpen(true);
+            }
           }}
           style={{ ...refreshBtn, display: "inline-flex", alignItems: "center", gap: 7 }}
           aria-label="Filter trips"
@@ -1009,129 +1468,429 @@ export default function Trips() {
         >
           Refresh
         </button>
-      </div>
-
-      {filtersOpen && (
-        <section
-          ref={filtersPanelRef}
-          id="trip-filters-panel"
-          className="travel-trips-page__filter-panel"
-          role="region"
-          aria-label="Trip filters"
-          style={{
-            position: "relative",
-            zIndex: 30,
-            width: "100%",
-            flex: "0 0 auto",
-            boxSizing: "border-box",
-            marginTop: -4,
-            marginBottom: 16,
-            padding: "16px 20px 14px",
-            border: "1px solid var(--border-color)",
-            borderRadius: 12,
-            background: "var(--surface-color)",
-            color: "var(--text-primary)",
-            boxShadow: "0 5px 18px rgba(15, 23, 42, 0.07)",
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 14, paddingBottom: 12, borderBottom: "1px solid var(--border-color)" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-              <span style={{ width: 34, height: 34, borderRadius: 9, display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "0 0 auto", color: "var(--primary-color, #4f46e5)", background: "rgba(79,70,229,0.1)" }}>
-                <Filter size={17} aria-hidden />
-              </span>
-              <div>
-                <h2 style={{ margin: 0, fontSize: 16, lineHeight: 1.25 }}>Filters</h2>
-                <p style={{ margin: "3px 0 0", color: "var(--text-secondary)", fontSize: 12 }}>
-                  Choose multiple values in a filter; different filters work together.
-                </p>
+        <details ref={columnSettingsRef} style={{ position: "relative", zIndex: 40, marginLeft: "auto" }}>
+          <summary
+            role="button"
+            aria-label="Column settings"
+            aria-controls="travel-trips-column-settings"
+            style={{
+              ...refreshBtn,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 7,
+              listStyle: "none",
+              cursor: "pointer",
+            }}
+          >
+            <Settings2 size={15} aria-hidden /> Columns
+          </summary>
+          <div
+            id="travel-trips-column-settings"
+            role="group"
+            aria-label="Trip table column settings"
+            style={{
+              position: "absolute",
+              top: "calc(100% + 8px)",
+              right: 0,
+              width: 340,
+              maxWidth: "min(90vw, 340px)",
+              maxHeight: 440,
+              overflowY: "auto",
+              padding: 14,
+              boxSizing: "border-box",
+              border: "1px solid var(--border-color)",
+              borderRadius: 10,
+              background: "var(--modal-bg, var(--surface-color))",
+              color: "var(--text-primary)",
+              boxShadow: "0 10px 28px rgba(15, 23, 42, 0.18)",
+            }}
+          >
+            <strong style={{ display: "block", fontSize: 14 }}>Trip table columns</strong>
+            <p style={{ margin: "5px 0 12px", color: "var(--text-secondary)", fontSize: 12, lineHeight: 1.45 }}>
+              Drag columns or use the arrows to reorder. Trip Code and Actions are fixed.
+            </p>
+            <div style={{ display: "grid", gap: 7 }}>
+              <div style={tripColumnSettingFixedRow}>
+                <span>Trip code</span><span style={tripColumnFixedLabel}>Fixed</span>
+              </div>
+              {columnPreferences.order.map((key, index) => {
+                const column = TRIPS_TABLE_COLUMNS.find((item) => item.key === key);
+                const visible = columnPreferences.visibleKeys.includes(key);
+                return (
+                  <div
+                    key={key}
+                    data-column-key={key}
+                    style={{
+                      ...tripColumnSettingRow,
+                      background: dropTargetColumnKey === key || draggedColumnKey === key
+                        ? "var(--subtle-bg)"
+                        : undefined,
+                    }}
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      setDropTargetColumnKey(key);
+                    }}
+                    onDrop={(event) => handleTripColumnDrop(event, key)}
+                  >
+                    <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {column.label}
+                    </span>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <button
+                        type="button"
+                        draggable
+                        aria-label={`Drag to reorder ${column.label} column`}
+                        title={`Drag to reorder ${column.label}`}
+                        onDragStart={(event) => handleTripColumnDragStart(event, key)}
+                        onDragEnd={() => {
+                          setDraggedColumnKey(null);
+                          setDropTargetColumnKey(null);
+                        }}
+                        style={tripColumnDragHandle}
+                      >
+                        <GripVertical size={15} aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Move ${column.label} column up`}
+                        title={`Move ${column.label} up`}
+                        disabled={index === 0}
+                        onClick={() => moveTripColumn(key, -1)}
+                        style={tripColumnMoveButton}
+                      >
+                        <ArrowUp size={15} aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Move ${column.label} column down`}
+                        title={`Move ${column.label} down`}
+                        disabled={index === columnPreferences.order.length - 1}
+                        onClick={() => moveTripColumn(key, 1)}
+                        style={tripColumnMoveButton}
+                      >
+                        <ArrowDown size={15} aria-hidden />
+                      </button>
+                      <label style={tripColumnVisibilityLabel}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Show ${column.label} column`}
+                          checked={visible}
+                          onChange={() => toggleTripColumn(key)}
+                          style={{ margin: 0 }}
+                        />
+                        <span>{visible ? "Shown" : "Hidden"}</span>
+                      </label>
+                    </div>
+                  </div>
+                );
+              })}
+              <div style={tripColumnSettingFixedRow}>
+                <span>Actions</span><span style={tripColumnFixedLabel}>Fixed</span>
               </div>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, flex: "0 0 auto" }}>
+            <button
+              type="button"
+              onClick={() => setColumnPreferences(defaultTripColumnPreferences())}
+              style={{
+                marginTop: 12,
+                padding: "6px 0",
+                border: 0,
+                background: "transparent",
+                color: "var(--primary-color, var(--accent-color))",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Reset columns
+            </button>
+          </div>
+        </details>
+      </div>
+
+      {filtersOpen && createPortal(
+        <>
+          <div
+            aria-hidden="true"
+            onMouseDown={() => {
+              setFiltersOpen(false);
+              setAddFilterOpen(false);
+            }}
+            style={{ position: "fixed", inset: 0, zIndex: 1099, background: "transparent" }}
+          />
+          <section
+            ref={filtersPanelRef}
+            id="trip-filters-panel"
+            className="travel-trips-filter-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="trip-filters-title"
+            style={{
+              position: "fixed",
+              top: 16,
+              right: 12,
+              bottom: 16,
+              zIndex: 1100,
+              width: 360,
+              maxWidth: "calc(100vw - 24px)",
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
+              border: "1px solid var(--border-color)",
+              borderRadius: 12,
+              background: "var(--popover-bg, var(--surface-color))",
+              color: "var(--text-primary)",
+              boxShadow: "var(--shadow-lg, -12px 0 32px rgba(0,0,0,0.22))",
+            }}
+          >
+            <header style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 14px", borderBottom: "1px solid var(--border-color)", flex: "0 0 auto" }}>
+              <h2 id="trip-filters-title" style={{ margin: 0, flex: 1, fontSize: 16 }}>Filters</h2>
+              <div ref={addFilterRef} style={{ position: "relative" }}>
+                <button
+                  type="button"
+                  onClick={() => setAddFilterOpen((current) => !current)}
+                  aria-expanded={addFilterOpen}
+                  style={{ ...filterDrawerTextButton, color: "var(--primary-color, var(--accent-color))" }}
+                >
+                  <Plus size={14} aria-hidden /> Add filter
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={() => setDraftFilters(EMPTY_TRIP_FILTERS)}
-                style={{ background: "transparent", border: 0, padding: "6px 4px", color: "var(--primary-color, #4f46e5)", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+                onClick={() => {
+                  setFiltersOpen(false);
+                  setAddFilterOpen(false);
+                  filtersButtonRef.current?.focus();
+                }}
+                aria-label="Close trip filters"
+                style={filterDrawerCloseButton}
               >
-                Clear all
+                <X size={18} aria-hidden />
               </button>
-              <button type="button" onClick={() => setFiltersOpen(false)} style={iconBtn} aria-label="Collapse filters">
-                <ChevronUp size={18} aria-hidden />
-              </button>
+            </header>
+
+            {addFilterOpen && (
+              <div
+                ref={addFilterPopoverRef}
+                role="group"
+                aria-label="Available trip filters"
+                style={{
+                  position: "absolute",
+                  top: 49,
+                  left: 14,
+                  right: 14,
+                  zIndex: 5,
+                  background: "var(--popover-bg, #fff)",
+                  border: "1px solid var(--border-color)",
+                  boxShadow: "0 12px 28px rgba(15, 23, 42, 0.18)",
+                }}
+              >
+                <div style={{ position: "relative", padding: 9, background: "var(--popover-bg, #fff)" }}>
+                  <Search
+                    size={14}
+                    aria-hidden
+                    style={{ position: "absolute", left: 19, top: "calc(50% - 7px)", color: "var(--text-secondary)" }}
+                  />
+                  <input
+                    autoFocus
+                    type="search"
+                    value={filterFieldSearch}
+                    onChange={(event) => setFilterFieldSearch(event.target.value)}
+                    placeholder="Add a field to filter"
+                    aria-label="Search trip filters"
+                    style={{
+                      width: "100%",
+                      height: 36,
+                      padding: "7px 10px 7px 32px",
+                      boxSizing: "border-box",
+                      border: "2px solid var(--primary-color, var(--accent-color))",
+                      borderRadius: 5,
+                      background: "var(--surface-color, #fff)",
+                      color: "var(--text-primary)",
+                      fontSize: 13,
+                      outline: "none",
+                    }}
+                  />
+                </div>
+                <div style={{ maxHeight: 245, overflowY: "auto", padding: "4px 0 8px", borderTop: "1px solid var(--border-color)" }}>
+                  {filterPickerSearch ? (
+                    matchingTripFilters.length > 0
+                      ? matchingTripFilters.map(({ key, label }) => (
+                        <button key={key} type="button" onClick={() => addTripFilterField(key)} style={filterDrawerOptionButton}>
+                          {label}
+                        </button>
+                      ))
+                      : <p style={{ margin: "8px 14px", color: "var(--text-secondary)", fontSize: 13 }}>No matching filters.</p>
+                  ) : (
+                    <>
+                      {popularTripFilters.length > 0 && (
+                        <div>
+                          <strong style={filterPickerGroupTitle}>Popular filters</strong>
+                          {popularTripFilters.map(({ key, label }) => (
+                            <button key={key} type="button" onClick={() => addTripFilterField(key)} style={filterDrawerOptionButton}>
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {otherTripFilters.length > 0 && (
+                        <div>
+                          <strong style={filterPickerGroupTitle}>Other filters</strong>
+                          {otherTripFilters.map(({ key, label }) => (
+                            <button key={key} type="button" onClick={() => addTripFilterField(key)} style={filterDrawerOptionButton}>
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {availableTripFilters.length === 0 && (
+                        <p style={{ margin: "8px 14px", color: "var(--text-secondary)", fontSize: 13 }}>
+                          All available filters have been added.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: "4px 14px 14px" }}>
+              {draftFilterFields.length === 0 ? (
+                <div style={{ display: "grid", placeItems: "center", minHeight: 240, padding: "24px 12px", color: "var(--text-secondary)", textAlign: "center", fontSize: 13, lineHeight: 1.5 }}>
+                  Add filters to narrow down the trips you want to see.
+                </div>
+              ) : draftFilterFields.map((key) => {
+                const field = TRIP_FILTER_FIELDS.find((item) => item.key === key);
+                return (
+                  <section key={key} aria-label={`${field.label} filter`} style={filterDrawerSection}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
+                      <strong style={{ flex: 1, fontSize: 13 }}>{field.label}</strong>
+                      <button
+                        type="button"
+                        onClick={() => removeTripFilterField(key)}
+                        aria-label={`Remove ${field.label} filter`}
+                        title={`Remove ${field.label} filter`}
+                        style={filterDrawerRemoveButton}
+                      >
+                        <X size={14} aria-hidden />
+                      </button>
+                    </div>
+                    {key === "family" && (
+                      <MultiSelectFilter
+                        label="Trip family"
+                        emptyLabel="All trip families"
+                        options={[
+                          { value: "primary", label: "Primary" },
+                          { value: "variant", label: "Variant" },
+                          { value: "standalone", label: "Standalone" },
+                        ]}
+                        value={draftFilters.family}
+                        onChange={(value) => updateDraftFilter("family", value)}
+                      />
+                    )}
+                    {key === "tripType" && (
+                      <MultiSelectFilter
+                        label="Trip type"
+                        emptyLabel="All trip types"
+                        options={TRIP_TYPES}
+                        value={draftFilters.tripType}
+                        onChange={(value) => updateDraftFilter("tripType", value)}
+                      />
+                    )}
+                    {key === "status" && (
+                      <MultiSelectFilter
+                        label="Status"
+                        emptyLabel="All statuses"
+                        options={STATUSES.filter((item) => item.value)}
+                        value={draftFilters.status}
+                        onChange={(value) => updateDraftFilter("status", value)}
+                      />
+                    )}
+                    {key === "departureDates" && (
+                      <div style={{ display: "grid", gap: 10 }}>
+                        <label style={fieldLabel}>
+                          Depart from
+                          <input
+                            type="date"
+                            value={draftFilters.departFrom}
+                            max={draftFilters.departTo || undefined}
+                            aria-invalid={isDepartDateRangeInvalid}
+                            onChange={(event) => updateDraftFilter("departFrom", event.target.value)}
+                            style={{ ...inputStyle, width: "100%", minWidth: 0, boxSizing: "border-box", borderColor: isDepartDateRangeInvalid ? "#dc2626" : undefined }}
+                          />
+                        </label>
+                        <label style={fieldLabel}>
+                          Depart to
+                          <input
+                            type="date"
+                            value={draftFilters.departTo}
+                            min={draftFilters.departFrom || undefined}
+                            aria-invalid={isDepartDateRangeInvalid}
+                            onChange={(event) => updateDraftFilter("departTo", event.target.value)}
+                            style={{ ...inputStyle, width: "100%", minWidth: 0, boxSizing: "border-box", borderColor: isDepartDateRangeInvalid ? "#dc2626" : undefined }}
+                          />
+                        </label>
+                      </div>
+                    )}
+                    {key === "schoolName" && (
+                      <SchoolNameFilter
+                        value={draftFilters.schoolName}
+                        onChange={(value) => updateDraftFilter("schoolName", value)}
+                      />
+                    )}
+                    {key === "participants" && (
+                      <div style={tripFilterRangeGrid}>
+                        <label style={fieldLabel}>
+                          Minimum participants
+                          <input type="number" min="0" step="1" value={draftFilters.minParticipants} onChange={(event) => updateDraftFilter("minParticipants", event.target.value)} style={{ ...inputStyle, width: "100%", minWidth: 0, boxSizing: "border-box" }} />
+                        </label>
+                        <label style={fieldLabel}>
+                          Maximum participants
+                          <input type="number" min="0" step="1" value={draftFilters.maxParticipants} onChange={(event) => updateDraftFilter("maxParticipants", event.target.value)} style={{ ...inputStyle, width: "100%", minWidth: 0, boxSizing: "border-box" }} />
+                        </label>
+                      </div>
+                    )}
+                    {key === "perStudent" && (
+                      <div style={tripFilterRangeGrid}>
+                        <label style={fieldLabel}>
+                          Minimum amount per participant
+                          <input type="number" min="0" step="0.01" value={draftFilters.minPerStudent} onChange={(event) => updateDraftFilter("minPerStudent", event.target.value)} style={{ ...inputStyle, width: "100%", minWidth: 0, boxSizing: "border-box" }} />
+                        </label>
+                        <label style={fieldLabel}>
+                          Maximum amount per participant
+                          <input type="number" min="0" step="0.01" value={draftFilters.maxPerStudent} onChange={(event) => updateDraftFilter("maxPerStudent", event.target.value)} style={{ ...inputStyle, width: "100%", minWidth: 0, boxSizing: "border-box" }} />
+                        </label>
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
+              {isTripFilterFormInvalid && (
+                <p role="alert" style={{ margin: "0 0 12px", color: "#dc2626", fontSize: 12, lineHeight: 1.4 }}>
+                  {isDepartDateRangeInvalid
+                    ? "Depart from must be on or before Depart to."
+                    : "Enter valid non-negative range values with the minimum no greater than the maximum."}
+                </p>
+              )}
             </div>
-          </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 190px), 1fr))", gap: 16, padding: "16px 0" }}>
-            <MultiSelectFilter
-              label="Trip family"
-              emptyLabel="All trip families"
-              options={[
-                { value: "primary", label: "Primary" },
-                { value: "variant", label: "Variant" },
-                { value: "standalone", label: "Standalone" },
-              ]}
-              value={draftFilters.family}
-              onChange={(value) => updateDraftFilter("family", value)}
-            />
-            <MultiSelectFilter
-              label="Trip type"
-              emptyLabel="All trip types"
-              options={TRIP_TYPES}
-              value={draftFilters.tripType}
-              onChange={(value) => updateDraftFilter("tripType", value)}
-            />
-            <MultiSelectFilter
-              label="Status"
-              emptyLabel="All statuses"
-              options={STATUSES.filter((item) => item.value)}
-              value={draftFilters.status}
-              onChange={(value) => updateDraftFilter("status", value)}
-            />
-            <label style={fieldLabel}>
-              Depart from
-              <input
-                type="date"
-                value={draftFilters.departFrom}
-                max={draftFilters.departTo || undefined}
-                aria-invalid={isDepartDateRangeInvalid}
-                onChange={(event) => updateDraftFilter("departFrom", event.target.value)}
-                style={{ ...inputStyle, width: "100%", minWidth: 0, boxSizing: "border-box", borderColor: isDepartDateRangeInvalid ? "#dc2626" : undefined }}
-              />
-            </label>
-            <label style={fieldLabel}>
-              Depart to
-              <input
-                type="date"
-                value={draftFilters.departTo}
-                min={draftFilters.departFrom || undefined}
-                aria-invalid={isDepartDateRangeInvalid}
-                onChange={(event) => updateDraftFilter("departTo", event.target.value)}
-                style={{ ...inputStyle, width: "100%", minWidth: 0, boxSizing: "border-box", borderColor: isDepartDateRangeInvalid ? "#dc2626" : undefined }}
-              />
-            </label>
-          </div>
-          {isDepartDateRangeInvalid && (
-            <p role="alert" style={{ margin: "-6px 0 12px", color: "#dc2626", fontSize: 12 }}>
-              Depart from must be on or before Depart to.
-            </p>
-          )}
-
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", paddingTop: 12, borderTop: "1px solid var(--border-color)" }}>
-            <span style={{ color: "var(--text-secondary)", fontSize: 13 }}>
-              {activeFilterCount} active filter{activeFilterCount === 1 ? "" : "s"}
-            </span>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
-              <button type="button" onClick={clearAllFilters} style={refreshBtn}>Reset</button>
+            <footer style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 14px", borderTop: "1px solid var(--border-color)", flex: "0 0 auto" }}>
+              <span style={{ flex: 1, color: "var(--text-secondary)", fontSize: 12 }}>
+                {countSelectedTripFilters(draftFilters)} active filter{countSelectedTripFilters(draftFilters) === 1 ? "" : "s"}
+              </span>
+              <button type="button" onClick={resetFiltersImmediately} style={refreshBtn}>Reset</button>
               <button
                 type="button"
                 onClick={applyFilters}
-                disabled={isDepartDateRangeInvalid}
-                style={{ ...primaryBtn, opacity: isDepartDateRangeInvalid ? 0.55 : 1, cursor: isDepartDateRangeInvalid ? "not-allowed" : "pointer" }}
+                disabled={isTripFilterFormInvalid}
+                style={{ ...primaryBtn, opacity: isTripFilterFormInvalid ? 0.55 : 1, cursor: isTripFilterFormInvalid ? "not-allowed" : "pointer" }}
               >
                 Apply filters
               </button>
-            </div>
-          </div>
-        </section>
+            </footer>
+          </section>
+        </>,
+        document.body,
       )}
 
       <div
@@ -1178,33 +1937,32 @@ export default function Trips() {
                 }}
               >
                 <colgroup>
-                  {TRIPS_TABLE_COLUMNS.map(({ key }) => (
+                  {orderedTripColumns.map(({ key }) => (
                     <col key={key} style={{ width: `${columnWidths[key]}px` }} />
                   ))}
                 </colgroup>
                 <thead>
                   <tr>
-                    <th className="travel-trips-table__trip-code-header" style={th}>
-                      {sortButton("tripCode", "Trip code")}
-                      {renderColumnResizeHandle("tripCode")}
-                    </th>
-                    <th style={th}>Trip family{renderColumnResizeHandle("family")}</th>
-                    <th style={th}>{sortButton("destination", "Destination")}{renderColumnResizeHandle("destination")}</th>
-                    <th style={th}>Brand{renderColumnResizeHandle("brand")}</th>
-                    <th style={th}>Sub-brand{renderColumnResizeHandle("subBrand")}</th>
-                    <th style={th}>{sortButton("dates", "Dates")}{renderColumnResizeHandle("dates")}</th>
-                    <th style={th}>{sortButton("school", "School")}{renderColumnResizeHandle("school")}</th>
-                    <th style={th}>{sortButton("participants", "Participants")}{renderColumnResizeHandle("participants")}</th>
-                    <th style={th}>{sortButton("perStudent", "Per-student")}{renderColumnResizeHandle("perStudent")}</th>
-                    <th style={th}>Trip type{renderColumnResizeHandle("tripType")}</th>
-                    <th style={th}>{sortButton("status", "Status")}{renderColumnResizeHandle("status")}</th>
-                    <th
-                      style={{ ...th, width: columnWidths.actions, textAlign: "left" }}
-                      aria-label="Actions"
-                    >
-                      Actions
-                      {renderColumnResizeHandle("actions")}
-                    </th>
+                    {orderedTripColumns.map((column) => {
+                      const { key, label } = column;
+                      let content = label;
+                      if (key === "tripCode") content = sortButton(key, label);
+                      else if (key === "destination" || key === "dates" || key === "school"
+                        || key === "participants" || key === "perStudent" || key === "status") {
+                        content = sortButton(key, label);
+                      }
+                      return (
+                        <th
+                          key={key}
+                          className={key === "tripCode" ? "travel-trips-table__trip-code-header" : undefined}
+                          style={key === "actions" ? { ...th, width: columnWidths.actions, textAlign: "left" } : th}
+                          aria-label={key === "actions" ? "Actions" : undefined}
+                        >
+                          {content}
+                          {renderColumnResizeHandle(key)}
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody>
@@ -1215,28 +1973,20 @@ export default function Trips() {
                       || 0;
                     const canExpandFamily = !t.familyParent && familyVariantCount > 0;
                     const familyIsExpanded = expandedFamilyIds.has(Number(t.id));
-                    return (
-                      <tr
-                        className={isFamilyChild
-                          ? "travel-trips-row travel-trips-row--family-child"
-                          : canExpandFamily
-                            ? "travel-trips-row travel-trips-row--family-parent"
-                            : "travel-trips-row"}
-                        key={`${isFamilyChild ? "family-child" : "trip"}-${t.id}`}
-                        style={{
-                          background: isFamilyChild
-                            ? "rgba(79,70,229,0.045)"
-                            : canExpandFamily
-                              ? "rgba(79,70,229,0.025)"
-                              : "transparent",
-                          boxShadow: isFamilyChild
-                            ? "inset 3px 0 0 rgba(79,70,229,0.32)"
-                            : canExpandFamily
-                              ? "inset 3px 0 0 rgba(47,122,77,0.72)"
-                              : "none",
-                        }}
-                      >
-                        <td className="travel-trips-table__trip-code-cell" style={{ ...td, whiteSpace: "nowrap", paddingLeft: isFamilyChild ? 28 : 12 }}>
+                    const listedVariantCount = Number(t._count?.familyVariants || 0);
+                    const familyTitle = t.familyParent
+                      ? `Variant of primary trip ${t.familyParent.tripCode}`
+                      : listedVariantCount > 0
+                        ? `Primary trip with ${listedVariantCount} school variant${listedVariantCount === 1 ? "" : "s"}`
+                        : "Standalone trip";
+                    const schoolLabel = t.schoolName || (t.schoolContactId ? `School #${t.schoolContactId}` : "?");
+                    const participantCount = t._count?.participants ?? 0;
+                    const dateRangeLabel = `${fmt(t.departDate)} – ${fmt(t.returnDate)}`;
+                    const tripTypeLabel = String(tripType).replaceAll("_", " ");
+                    const statusLabel = t.status || "Unknown";
+                    const cells = {
+                      tripCode: (
+                        <td key="tripCode" className="travel-trips-table__trip-code-cell" style={{ ...td, whiteSpace: "nowrap", paddingLeft: isFamilyChild ? 28 : 12 }}>
                           <div style={familyCodeCell}>
                             {canExpandFamily && (
                               <button
@@ -1288,7 +2038,13 @@ export default function Trips() {
                             </Link>
                           </div>
                         </td>
-                        <td style={{ ...td, minWidth: 0 }}>
+                      ),
+                      family: (
+                        <td
+                          key="family"
+                          title={familyTitle}
+                          style={{ ...td, minWidth: 0 }}
+                        >
                           {t.familyParent ? (
                             <div style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
                               <span style={{ ...familyBadge, background: "rgba(79,70,229,0.12)", color: "var(--primary-color, #4f46e5)" }}>
@@ -1317,87 +2073,110 @@ export default function Trips() {
                             </span>
                           )}
                         </td>
-                        <td style={{ ...td, minWidth: 0 }}>
+                      ),
+                      destination: (
+                        <td
+                          key="destination"
+                          title={t.destination || ""}
+                          style={{ ...td, minWidth: 0 }}
+                        >
                           <SearchHighlight text={t.destination} query={search} />
                         </td>
-                        <td style={{ ...td, whiteSpace: "nowrap" }}>
+                      ),
+                      brand: (
+                        <td
+                          key="brand"
+                          title={BRAND_LABEL}
+                          style={{ ...td, whiteSpace: "nowrap" }}
+                        >
                           <span style={brandBadge}>{BRAND_LABEL}</span>
                         </td>
-                        <td style={{ ...td, whiteSpace: "nowrap" }}>
+                      ),
+                      subBrand: (
+                        <td
+                          key="subBrand"
+                          title={SUB_BRAND_LABEL}
+                          style={{ ...td, whiteSpace: "nowrap" }}
+                        >
                           <SearchHighlight text={SUB_BRAND_LABEL} query={search} />
                         </td>
-                        <td style={{ ...td, whiteSpace: "nowrap" }}>
-                          <span
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 4,
-                            }}
-                          >
+                      ),
+                      dates: (
+                        <td
+                          key="dates"
+                          title={dateRangeLabel}
+                          style={{ ...td, whiteSpace: "nowrap" }}
+                        >
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                             <CalendarIcon size={12} aria-hidden />
-                            {fmt(t.departDate)} – {fmt(t.returnDate)}
+                            {dateRangeLabel}
                           </span>
                         </td>
-                        <td style={{ ...td, whiteSpace: "nowrap" }}>
-                          <SearchHighlight
-                            text={
-                              t.schoolName ||
-                              (t.schoolContactId
-                                ? `School #${t.schoolContactId}`
-                                : "?")
-                            }
-                            query={search}
-                          />
+                      ),
+                      school: (
+                        <td
+                          key="school"
+                          title={schoolLabel}
+                          style={{ ...td, whiteSpace: "nowrap" }}
+                        >
+                          <SearchHighlight text={schoolLabel} query={search} />
                         </td>
-                        <td style={{ ...td, whiteSpace: "nowrap" }}>
-                          <span
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: 4,
-                            }}
-                          >
+                      ),
+                      participants: (
+                        <td
+                          key="participants"
+                          title={`${participantCount} participant${participantCount === 1 ? "" : "s"}`}
+                          style={{ ...td, whiteSpace: "nowrap" }}
+                        >
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                             <Users size={12} aria-hidden />
-                            {t._count?.participants ?? 0}
+                            {participantCount}
                           </span>
                         </td>
-                        <td style={{ ...td, whiteSpace: "nowrap" }}>
+                      ),
+                      perStudent: (
+                        <td
+                          key="perStudent"
+                          title={fmtMoney(t.perStudentAmount)}
+                          style={{ ...td, whiteSpace: "nowrap" }}
+                        >
                           {fmtMoney(t.perStudentAmount)}
                         </td>
-                        <td style={{ ...td, whiteSpace: "nowrap" }}>
-                          <span className="tmc-trip-badge" data-type={tripType}>
-                            {String(tripType).replaceAll("_", " ")}
-                          </span>
-                        </td>
-                        <td style={{ ...td, whiteSpace: "nowrap" }}>
-                          <span className="tmc-trip-badge" data-status={t.status}>
-                            {t.status || "Unknown"}
-                          </span>
-                        </td>
+                      ),
+                      tripType: (
                         <td
-                          style={{
-                            ...td,
-                            textAlign: "left",
-                            whiteSpace: "nowrap",
-                            overflow: "visible",
-                          }}
+                          key="tripType"
+                          title={`Trip type: ${tripTypeLabel}`}
+                          style={{ ...td, whiteSpace: "nowrap" }}
+                        >
+                          <span className="tmc-trip-badge" data-type={tripType}>
+                            {tripTypeLabel}
+                          </span>
+                        </td>
+                      ),
+                      status: (
+                        <td
+                          key="status"
+                          title={`Status: ${statusLabel}`}
+                          style={{ ...td, whiteSpace: "nowrap" }}
+                        >
+                          <span className="tmc-trip-badge" data-status={t.status}>
+                            {statusLabel}
+                          </span>
+                        </td>
+                      ),
+                      actions: (
+                        <td
+                          key="actions"
+                          style={{ ...td, textAlign: "left", whiteSpace: "nowrap", overflow: "visible" }}
                         >
                           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                             <button
                               type="button"
                               onClick={() => openVariantCreate(t)}
-                              aria-label={`Create school variant for ${t.tripCode}`}
-                              title="Create school variant"
-                              style={{
-                                background: "transparent",
-                                border: "1px solid var(--border-color)",
-                                borderRadius: 6,
-                                padding: "4px 6px",
-                                color: "var(--primary-color, var(--accent-color))",
-                                cursor: "pointer",
-                                display: "inline-flex",
-                                alignItems: "center",
-                              }}
+                              aria-label={`Clone trip ${t.tripCode}`}
+                              title="Clone trip"
+                              style={{ background: "transparent", border: "1px solid var(--border-color)", borderRadius: 6, padding: "4px 6px", color: "var(--primary-color, var(--accent-color))", cursor: "pointer", display: "inline-flex", alignItems: "center" }}
                             >
                               <Copy size={14} aria-hidden />
                             </button>
@@ -1407,22 +2186,36 @@ export default function Trips() {
                               disabled={deletingId === t.id}
                               aria-label={`Delete trip ${t.tripCode}`}
                               title="Delete trip"
-                              style={{
-                                background: "transparent",
-                                border: "1px solid var(--border-color)",
-                                borderRadius: 6,
-                                padding: "4px 6px",
-                                color: "#A8323F",
-                                cursor: deletingId === t.id ? "wait" : "pointer",
-                                opacity: deletingId === t.id ? 0.5 : 1,
-                                display: "inline-flex",
-                                alignItems: "center",
-                              }}
+                              style={{ background: "transparent", border: "1px solid var(--border-color)", borderRadius: 6, padding: "4px 6px", color: "#A8323F", cursor: deletingId === t.id ? "wait" : "pointer", opacity: deletingId === t.id ? 0.5 : 1, display: "inline-flex", alignItems: "center" }}
                             >
                               <Trash2 size={14} aria-hidden />
                             </button>
                           </span>
                         </td>
+                      ),
+                    };
+                    return (
+                      <tr
+                        className={isFamilyChild
+                          ? "travel-trips-row travel-trips-row--family-child"
+                          : canExpandFamily
+                            ? "travel-trips-row travel-trips-row--family-parent"
+                            : "travel-trips-row"}
+                        key={`${isFamilyChild ? "family-child" : "trip"}-${t.id}`}
+                        style={{
+                          background: isFamilyChild
+                            ? "rgba(79,70,229,0.045)"
+                            : canExpandFamily
+                              ? "rgba(79,70,229,0.025)"
+                              : "transparent",
+                          boxShadow: isFamilyChild
+                            ? "inset 3px 0 0 rgba(79,70,229,0.32)"
+                            : canExpandFamily
+                              ? "inset 3px 0 0 rgba(47,122,77,0.72)"
+                              : "none",
+                        }}
+                      >
+                        {orderedTripColumns.map(({ key }) => cells[key])}
                       </tr>
                     );
                   })}
@@ -1522,7 +2315,7 @@ export default function Trips() {
                   lineHeight: 1.45,
                 }}
               >
-                Itinerary copied from <strong>{variantSource.tripCode}</strong>.
+                Cloning from <strong>{variantSource.tripCode}</strong>.
                 This creates a separate school trip, so its school, teacher,
                 landing page, parent link, participants, and payments stay independent.
               </div>
@@ -1750,6 +2543,74 @@ const inputStyle = {
   color: "var(--text-primary)",
   fontSize: 14,
 };
+const filterDrawerTextButton = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 5,
+  padding: "6px 8px",
+  border: 0,
+  borderRadius: 6,
+  background: "transparent",
+  fontSize: 12,
+  fontWeight: 600,
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+};
+const filterDrawerOptionButton = {
+  display: "block",
+  width: "calc(100% - 14px)",
+  margin: "0 7px",
+  padding: "8px 12px",
+  border: 0,
+  borderRadius: 4,
+  background: "transparent",
+  color: "var(--text-primary)",
+  textAlign: "left",
+  fontSize: 14,
+  cursor: "pointer",
+};
+const filterPickerGroupTitle = {
+  display: "block",
+  padding: "9px 14px 5px",
+  color: "var(--text-primary)",
+  fontSize: 13,
+};
+const filterDrawerCloseButton = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: 30,
+  height: 30,
+  padding: 0,
+  border: 0,
+  borderRadius: 6,
+  background: "transparent",
+  color: "var(--text-secondary)",
+  cursor: "pointer",
+};
+const filterDrawerSection = {
+  marginTop: 10,
+  padding: 12,
+  borderBottom: "1px solid var(--border-color)",
+};
+const filterDrawerRemoveButton = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: 25,
+  height: 25,
+  padding: 0,
+  border: 0,
+  borderRadius: 6,
+  background: "transparent",
+  color: "var(--text-secondary)",
+  cursor: "pointer",
+};
+const tripFilterRangeGrid = {
+  display: "grid",
+  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+  gap: 10,
+};
 const empty = {
   padding: 32,
   textAlign: "center",
@@ -1806,6 +2667,57 @@ const familyCodeCell = {
   gap: 8,
   minWidth: 0,
   width: "100%",
+};
+const tripColumnSettingRow = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: 8,
+  minHeight: 36,
+  padding: "7px 9px",
+  border: "1px solid var(--border-color)",
+  borderRadius: 7,
+  fontSize: 12,
+};
+const tripColumnSettingFixedRow = {
+  ...tripColumnSettingRow,
+  background: "var(--subtle-bg)",
+  fontWeight: 600,
+};
+const tripColumnFixedLabel = {
+  color: "var(--text-secondary)",
+  fontSize: 10,
+  fontWeight: 500,
+  whiteSpace: "nowrap",
+};
+const tripColumnMoveButton = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: 26,
+  height: 26,
+  padding: 0,
+  border: "1px solid var(--border-color)",
+  borderRadius: 5,
+  background: "var(--surface-color)",
+  color: "var(--text-primary)",
+  cursor: "pointer",
+};
+const tripColumnDragHandle = {
+  ...tripColumnMoveButton,
+  cursor: "grab",
+};
+const tripColumnVisibilityLabel = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 4,
+  minWidth: 64,
+  marginLeft: 6,
+  paddingLeft: 10,
+  borderLeft: "1px solid var(--border-color)",
+  color: "var(--text-secondary)",
+  fontSize: 10,
+  cursor: "pointer",
 };
 const th = {
   textAlign: "left",

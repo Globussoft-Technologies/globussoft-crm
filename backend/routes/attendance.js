@@ -54,7 +54,7 @@ const { parseXlsxBuffer, toXlsxBuffer } = require("../lib/csvIO");
 // the three history endpoints (/me /staff/:id /summary) silently returned empty
 // rows when the operator passed to < from.
 const { validateDateRange } = require("../lib/validateDateRange");
-const { parseDateTimeLocalInTZ } = require("../lib/datetime");
+const { parseDateTimeLocalInTZ, formatInTenantTZ } = require("../lib/datetime");
 const { KEYS, getSetting } = require("../lib/tenantSettings");
 // Geo-tagged attendance (wellness only) — see lib/attendanceGeofence.js for
 // the full design rationale (multi-location, unenforced-when-unassigned,
@@ -501,6 +501,238 @@ router.post("/clock-out", verifyToken, async (req, res) => {
   }
 });
 
+// ============================================================== 
+// Wellness attendance regularisation: employee request + manager review
+// ============================================================== 
+
+async function requireWellnessAttendance(req, res) {
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: req.user.tenantId },
+    select: { vertical: true },
+  });
+  if (tenant?.vertical === "wellness") return true;
+  res.status(404).json({
+    error: "Attendance regularisation is only available for wellness tenants",
+    code: "ATTENDANCE_REGULARIZATION_NOT_AVAILABLE",
+  });
+  return false;
+}
+
+function parseRegularizationBody(body, timezone) {
+  const date = typeof body?.date === "string" ? body.date.trim() : "";
+  const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+  const requestedCheckInAt = typeof body?.requestedCheckInAt === "string"
+    ? body.requestedCheckInAt.trim()
+    : "";
+  const requestedCheckOutAt = typeof body?.requestedCheckOutAt === "string"
+    ? body.requestedCheckOutAt.trim()
+    : "";
+  const dateMatch = /^\d{4}-\d{2}-\d{2}$/.test(date);
+  const dateValue = dateMatch ? new Date(`${date}T00:00:00.000Z`) : new Date(NaN);
+  const checkInFormat = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(requestedCheckInAt);
+  const checkOutFormat = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(requestedCheckOutAt);
+  const checkInAt = checkInFormat ? parseDateTimeLocalInTZ(requestedCheckInAt, timezone) : new Date(NaN);
+  const checkOutAt = checkOutFormat ? parseDateTimeLocalInTZ(requestedCheckOutAt, timezone) : new Date(NaN);
+  const localToday = formatInTenantTZ(new Date(), timezone, "yyyy-MM-dd");
+  const dateIsValid = dateMatch && !Number.isNaN(dateValue.getTime()) && dateValue.toISOString().slice(0, 10) === date;
+  const checkInIsValid = checkInFormat
+    && !Number.isNaN(checkInAt.getTime())
+    && formatInTenantTZ(checkInAt, timezone, "yyyy-MM-dd HH:mm") === requestedCheckInAt.replace("T", " ");
+  const checkOutIsValid = checkOutFormat
+    && !Number.isNaN(checkOutAt.getTime())
+    && formatInTenantTZ(checkOutAt, timezone, "yyyy-MM-dd HH:mm") === requestedCheckOutAt.replace("T", " ");
+
+  if (!dateIsValid || date > localToday) {
+    return { error: "Choose a valid attendance date that is today or earlier" };
+  }
+  if (!reason || reason.length > 500) {
+    return { error: "Enter a reason of up to 500 characters" };
+  }
+  if (!checkInIsValid || !checkOutIsValid) {
+    return { error: "Enter valid requested check-in and check-out date and times" };
+  }
+  if (formatInTenantTZ(checkInAt, timezone, "yyyy-MM-dd") !== date) {
+    return { error: "Requested check-in must fall on the selected attendance date" };
+  }
+  if (checkOutAt.getTime() <= checkInAt.getTime()) {
+    return { error: "Requested check-out must be later than requested check-in" };
+  }
+
+  return {
+    value: {
+      date: anchorDay(dateValue),
+      requestedCheckInAt: checkInAt,
+      requestedCheckOutAt: checkOutAt,
+      reason,
+    },
+  };
+}
+
+router.get("/regularization-requests/me", verifyToken, async (req, res) => {
+  try {
+    if (!(await requireWellnessAttendance(req, res))) return;
+    const requests = await prisma.attendanceRegularizationRequest.findMany({
+      where: tenantWhere(req, { userId: req.user.userId }),
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    });
+    res.json(requests);
+  } catch (e) {
+    console.error("[attendance] regularization history error:", e.message);
+    res.status(500).json({ error: "Failed to load attendance regularisation requests", code: "ATTENDANCE_REGULARIZATION_LIST_FAILED" });
+  }
+});
+
+router.post("/regularization-requests", verifyToken, async (req, res) => {
+  try {
+    if (!(await requireWellnessAttendance(req, res))) return;
+    const timezone = await resolveAttendanceTimezone(req.user.tenantId);
+    const parsed = parseRegularizationBody(req.body, timezone);
+    if (parsed.error) {
+      return res.status(400).json({ error: parsed.error, code: "INVALID_ATTENDANCE_REGULARIZATION" });
+    }
+
+    const existing = await prisma.attendanceRegularizationRequest.findFirst({
+      where: tenantWhere(req, {
+        userId: req.user.userId,
+        date: parsed.value.date,
+        status: "PENDING",
+      }),
+      select: { id: true },
+    });
+    if (existing) {
+      return res.status(409).json({
+        error: "A regularisation request is already pending for this date",
+        code: "ATTENDANCE_REGULARIZATION_ALREADY_PENDING",
+      });
+    }
+
+    const created = await prisma.attendanceRegularizationRequest.create({
+      data: {
+        ...parsed.value,
+        tenantId: req.user.tenantId,
+        userId: req.user.userId,
+        status: "PENDING",
+      },
+    });
+    await writeAudit("AttendanceRegularizationRequest", "SUBMITTED", created.id, req.user.userId, req.user.tenantId, {
+      date: parsed.value.date.toISOString().slice(0, 10),
+      requestedCheckInAt: parsed.value.requestedCheckInAt.toISOString(),
+      requestedCheckOutAt: parsed.value.requestedCheckOutAt.toISOString(),
+    });
+    res.status(201).json(created);
+  } catch (e) {
+    console.error("[attendance] regularization submit error:", e.message);
+    res.status(500).json({ error: "Failed to submit attendance regularisation request", code: "ATTENDANCE_REGULARIZATION_SUBMIT_FAILED" });
+  }
+});
+
+router.get("/regularization-requests", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+  try {
+    if (!(await requireWellnessAttendance(req, res))) return;
+    const status = String(req.query.status || "PENDING").toUpperCase();
+    if (!["PENDING", "APPROVED", "REJECTED", "ALL"].includes(status)) {
+      return res.status(400).json({ error: "Invalid request status filter", code: "INVALID_REGULARIZATION_STATUS" });
+    }
+    const requests = await prisma.attendanceRegularizationRequest.findMany({
+      where: tenantWhere(req, status === "ALL" ? {} : { status }),
+      include: { user: { select: { id: true, name: true, email: true } } },
+      orderBy: [{ status: "asc" }, { createdAt: "asc" }],
+      take: 100,
+    });
+    res.json(requests);
+  } catch (e) {
+    console.error("[attendance] regularization review list error:", e.message);
+    res.status(500).json({ error: "Failed to load attendance regularisation requests", code: "ATTENDANCE_REGULARIZATION_LIST_FAILED" });
+  }
+});
+
+router.patch("/regularization-requests/:requestId", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+  try {
+    if (!(await requireWellnessAttendance(req, res))) return;
+    const requestId = Number.parseInt(req.params.requestId, 10);
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      return res.status(400).json({ error: "Invalid request id", code: "INVALID_REGULARIZATION_REQUEST_ID" });
+    }
+    const decision = String(req.body?.decision || "").toUpperCase();
+    if (!["APPROVE", "REJECT"].includes(decision)) {
+      return res.status(400).json({ error: "Decision must be APPROVE or REJECT", code: "INVALID_REGULARIZATION_DECISION" });
+    }
+    const reviewNote = typeof req.body?.reviewNote === "string" ? req.body.reviewNote.trim() : "";
+    if (!reviewNote) {
+      return res.status(400).json({ error: "Enter a reason for this approval or rejection", code: "REGULARIZATION_REVIEW_REASON_REQUIRED" });
+    }
+    if (reviewNote.length > 500) {
+      return res.status(400).json({ error: "Review note must be 500 characters or fewer", code: "INVALID_REGULARIZATION_REVIEW_NOTE" });
+    }
+    const timezone = await resolveAttendanceTimezone(req.user.tenantId);
+    const reviewedAt = new Date();
+    const nextStatus = decision === "APPROVE" ? "APPROVED" : "REJECTED";
+    const result = await prisma.$transaction(async (tx) => {
+      const pending = await tx.attendanceRegularizationRequest.findFirst({
+        where: tenantWhere(req, { id: requestId }),
+      });
+      if (!pending) return { missing: true };
+      if (pending.status !== "PENDING") return { conflict: true };
+      if (decision === "APPROVE" && pending.userId === req.user.userId) return { selfApproval: true };
+
+      let attendance = null;
+      if (decision === "APPROVE") {
+        const requestedCheckInAt = new Date(pending.requestedCheckInAt);
+        const requestedCheckOutAt = new Date(pending.requestedCheckOutAt);
+        const date = anchorDayInTimezone(requestedCheckInAt, timezone);
+        const totalMinutes = Math.max(0, Math.round((requestedCheckOutAt.getTime() - requestedCheckInAt.getTime()) / 60000));
+        const attendanceData = {
+          clockInAt: requestedCheckInAt,
+          clockOutAt: requestedCheckOutAt,
+          totalMinutes,
+          status: totalMinutes < 240 ? "HALF_DAY" : "PRESENT",
+          source: "REGULARIZATION",
+        };
+        const current = await tx.attendance.findUnique({
+          where: { tenantId_userId_date: { tenantId: req.user.tenantId, userId: pending.userId, date } },
+        });
+        attendance = current
+          ? await tx.attendance.update({ where: { id: current.id }, data: attendanceData })
+          : await tx.attendance.create({ data: { tenantId: req.user.tenantId, userId: pending.userId, date, ...attendanceData } });
+      }
+
+      const claimed = await tx.attendanceRegularizationRequest.updateMany({
+        where: tenantWhere(req, { id: requestId, status: "PENDING" }),
+        data: {
+          status: nextStatus,
+          reviewerId: req.user.userId,
+          reviewedAt,
+          reviewNote: reviewNote || null,
+        },
+      });
+      if (claimed.count !== 1) throw Object.assign(new Error("Request was already reviewed"), { code: "REGULARIZATION_REVIEW_CONFLICT" });
+
+      return {
+        request: { ...pending, status: nextStatus, reviewerId: req.user.userId, reviewedAt, reviewNote: reviewNote || null },
+        attendance,
+      };
+    });
+
+    if (result.missing) return res.status(404).json({ error: "Regularisation request not found", code: "REGULARIZATION_REQUEST_NOT_FOUND" });
+    if (result.conflict) return res.status(409).json({ error: "This request has already been reviewed", code: "REGULARIZATION_REQUEST_ALREADY_REVIEWED" });
+    if (result.selfApproval) return res.status(403).json({ error: "You cannot approve your own attendance request", code: "SELF_APPROVAL_NOT_ALLOWED" });
+    await writeAudit("AttendanceRegularizationRequest", nextStatus, requestId, req.user.userId, req.user.tenantId, {
+      attendanceId: result.attendance?.id || null,
+      requestUserId: result.request.userId,
+      date: result.request.date,
+      reviewNote: reviewNote || null,
+    });
+    res.json(result);
+  } catch (e) {
+    if (e.code === "REGULARIZATION_REVIEW_CONFLICT") {
+      return res.status(409).json({ error: "This request has already been reviewed", code: "REGULARIZATION_REQUEST_ALREADY_REVIEWED" });
+    }
+    console.error("[attendance] regularization review error:", e.message);
+    res.status(500).json({ error: "Failed to review attendance regularisation request", code: "ATTENDANCE_REGULARIZATION_REVIEW_FAILED" });
+  }
+});
+
 // ==============================================================
 // History: own + staff
 // ==============================================================
@@ -536,8 +768,11 @@ router.get("/context", verifyToken, async (req, res) => {
     const tenantId = req.user.tenantId;
     const userId = req.user.userId;
     const { vertical, assignedLocations } = await resolveGeofenceContext(tenantId, userId);
+    const attendanceTimezone = await resolveAttendanceTimezone(tenantId);
     res.json({
       vertical,
+      attendanceTimezone,
+      attendanceDate: formatInTenantTZ(new Date(), attendanceTimezone, "yyyy-MM-dd"),
       geofence: summarizeGeofenceAssignment(vertical, assignedLocations),
     });
   } catch (e) {

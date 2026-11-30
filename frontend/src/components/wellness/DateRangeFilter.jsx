@@ -249,7 +249,7 @@ export function DateRangeModal({ initialStart, initialEnd, onClose, onSave }) {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.6rem' }}>
-          <button onClick={onClose} aria-label="Close" style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-primary)', padding: 0 }}>
+          <button onClick={onClose} aria-label="Close" data-icon-tip="Close" data-tip-position="below" style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-primary)', padding: 0 }}>
             <X size={18} />
           </button>
           <button

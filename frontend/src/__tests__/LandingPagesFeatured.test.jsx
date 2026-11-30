@@ -142,30 +142,12 @@ describe('<LandingPages /> — Featured badge + publish-swap UX', () => {
     });
   });
 
-  it('renders the ★ Featured badge on the currently-featured row (exactly one in the DOM)', async () => {
+  it('keeps featured public URLs but omits featured management from the cards', async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByText('Japan 2026')).toBeInTheDocument());
-    // The badge text is "Featured" — pin via getByText.
-    const badge = screen.getByText('Featured');
-    expect(badge).toBeInTheDocument();
-    // Only the Japan row should carry the badge — exactly one in the DOM.
-    expect(screen.getAllByText('Featured').length).toBe(1);
-  });
-
-  it('published travel rows expose explicit Feature / Unfeature actions', async () => {
-    renderPage();
-    await waitFor(() => expect(screen.getByText('Japan 2026')).toBeInTheDocument());
-    const japanCard = screen.getByText('Japan 2026').closest('.card');
-    const umrahCard = screen.getByText('Umrah 2026').closest('.card');
-    expect(japanCard).toBeTruthy();
-    expect(umrahCard).toBeTruthy();
-
-    expect(japanCard.querySelector('button[title="Remove this trip from /trips"]')).toBeTruthy();
-    expect(umrahCard.querySelector('button[title="Make this trip the featured /trips page"]')).toBeTruthy();
-    // Publish/Unpublish buttons still render on each row: Unpublish on the
-    // PUBLISHED rows (Japan + Umrah), Publish on the DRAFT row (Bali).
-    expect(screen.getAllByRole('button', { name: /^Unpublish$/i }).length).toBe(2);
-    expect(screen.getAllByRole('button', { name: /^Publish$/i }).length).toBe(1);
+    await screen.findByText('Japan 2026');
+    expect(screen.queryByText('Featured')).toBeNull();
+    expect(screen.queryByRole('button', { name: /feature/i })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Unpublish$/i })).toHaveLength(2);
   });
 
   it('Bali Draft Publish button stays enabled when another PUBLISHED page exists and still POSTs /publish', async () => {
@@ -177,7 +159,8 @@ describe('<LandingPages /> — Featured badge + publish-swap UX', () => {
 
     const publishBtn = screen.getByRole('button', { name: /^Publish$/i });
     expect(publishBtn).not.toBeDisabled();
-    expect(publishBtn.title).toMatch(/make it live at \/trips\/102/i);
+    expect(publishBtn).not.toHaveAttribute('title');
+    expect(publishBtn.dataset.iconTip).toMatch(/make it live at \/trips\/102/i);
 
     fetchApiMock.mockClear();
     fireEvent.click(publishBtn);
@@ -189,39 +172,19 @@ describe('<LandingPages /> — Featured badge + publish-swap UX', () => {
     });
   });
 
-  it('clicking Feature on a published travel row POSTs /feature and keeps publish separate', async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await waitFor(() => expect(screen.getByText('Japan 2026')).toBeInTheDocument());
-
-    const umrahCard = screen.getByText('Umrah 2026').closest('.card');
-    const featureBtn = umrahCard.querySelector('button[title="Make this trip the featured /trips page"]');
-    expect(featureBtn).toBeTruthy();
-
-    fetchApiMock.mockClear();
-    await user.click(featureBtn);
-
-    await waitFor(() => {
-      const postCalls = fetchApiMock.mock.calls.filter(
-        ([u, o]) => u === '/api/landing-pages/101/feature' && o?.method === 'POST',
-      );
-      expect(postCalls.length).toBe(1);
-    });
-  });
-
   it('published travel rows expose the expected share URLs and copy buttons', async () => {
     renderPage();
     await waitFor(() => expect(screen.getByText('Japan 2026')).toBeInTheDocument());
 
-    const japanCard = screen.getByText('Japan 2026').closest('.card');
-    const umrahCard = screen.getByText('Umrah 2026').closest('.card');
+    const japanCard = screen.getByText('Japan 2026').closest('article');
+    const umrahCard = screen.getByText('Umrah 2026').closest('article');
     expect(japanCard).toBeTruthy();
     expect(umrahCard).toBeTruthy();
 
     expect(japanCard.querySelector('input[readonly]')?.value).toMatch(/\/trips\/100$/);
-    expect(japanCard.querySelector('button[title="Copy public URL"]')).toBeTruthy();
+    expect(japanCard.querySelector('button[aria-label="Copy link"]')).toBeTruthy();
     expect(umrahCard.querySelector('input[readonly]')?.value).toMatch(/\/trips\/101$/);
-    expect(umrahCard.querySelector('button[title="Copy public URL"]')).toBeTruthy();
+    expect(umrahCard.querySelector('button[aria-label="Copy link"]')).toBeTruthy();
   });
 
   it('with no PUBLISHED page the Publish button is enabled and POSTs /publish on click', async () => {
@@ -268,10 +231,10 @@ describe('<LandingPages /> — Featured badge + publish-swap UX', () => {
     await waitFor(() => expect(screen.getByText('Japan 2026')).toBeInTheDocument());
 
     // There are two "Unpublish" buttons (Japan + Umrah). The Japan row owns
-    // the first one — find the button that lives in the same .card as
+    // the first one — find the button that lives in the same card as
     // Japan 2026.
-    const japanCard = screen.getByText('Japan 2026').closest('.card');
-    const unpubBtn = japanCard.querySelector('button[title*="Take this page down"]');
+    const japanCard = screen.getByText('Japan 2026').closest('article');
+    const unpubBtn = japanCard.querySelector('button[data-icon-tip="Unpublish page"]');
     expect(unpubBtn).toBeTruthy();
     await user.click(unpubBtn);
 

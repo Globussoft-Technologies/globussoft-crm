@@ -144,7 +144,7 @@ export default function ThemePaletteEditor({
         border: '1px solid var(--border-color)',
         borderRadius: 12,
         padding: '0.85rem',
-        background: 'rgba(255,255,255,0.6)',
+        background: 'var(--surface-color)',
         opacity: disabled ? 0.8 : 1,
       }}
     >

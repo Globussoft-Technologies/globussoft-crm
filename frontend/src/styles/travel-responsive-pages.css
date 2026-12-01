@@ -6,6 +6,37 @@ is that the sidebar text and icon will reduce based on viewport/* Travel pages w
   max-width: 100%;
 }
 
+.tmc-trip-badge {
+  color-scheme: light;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-transform: capitalize;
+  white-space: nowrap;
+  color: light-dark(var(--badge-ink, #475569), var(--badge-light-ink, #cbd5e1));
+  background: color-mix(in srgb, currentColor 12%, var(--surface-color, Canvas));
+}
+[data-theme="dark"] .tmc-trip-badge { color-scheme: dark; }
+.tmc-trip-badge[data-type="international"] { --badge-ink: #513899; --badge-light-ink: #cbbaff; }
+.tmc-trip-badge[data-type="domestic"] { --badge-ink: #23548b; --badge-light-ink: #a8cfff; }
+.tmc-trip-badge[data-type="day_trip"] { --badge-ink: #79416e; --badge-light-ink: #efb8de; }
+.tmc-trip-badge[data-status]::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.tmc-trip-badge[data-status="confirmed"] { --badge-ink: #256445; --badge-light-ink: #8de0b3; }
+.tmc-trip-badge[data-status="in-trip"] { --badge-ink: #79520c; --badge-light-ink: #f5cd86; }
+.tmc-trip-badge[data-status="completed"] { --badge-ink: #235c66; --badge-light-ink: #9cdee6; }
+.tmc-trip-badge[data-status="cancelled"] { --badge-ink: #923748; --badge-light-ink: #ffadbb; }
+
 .curriculum-admin__hint-popover {
   top: calc(100% + 8px) !important;
   bottom: auto !important;
@@ -204,7 +235,8 @@ is that the sidebar text and icon will reduce based on viewport/* Travel pages w
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  padding: clamp(0.75rem, 3vw, 2rem) !important;
+  padding-block: clamp(0.75rem, 3vw, 2rem) !important;
+  padding-inline: 0 !important;
   overflow-x: hidden;
 }
 
@@ -450,7 +482,8 @@ is that the sidebar text and icon will reduce based on viewport/* Travel pages w
 
 @media (max-width: 600px) {
   .travel-app-shell .travel-content-frame .leads-page-root--travel {
-    padding: 0.75rem !important;
+    padding-block: 0.75rem !important;
+    padding-inline: 0 !important;
   }
 
   .leads-page-root--travel .leads-page-header {
@@ -749,12 +782,7 @@ is that the sidebar text and icon will reduce based on viewport/* Travel pages w
     gap: 8px !important;
   }
 
-  .travel-trips-page__filters > svg {
-    display: none;
-  }
-
-  .travel-trips-page__search,
-  .travel-trips-page__filters > select {
+  .travel-trips-page__search {
     grid-column: 1 / -1;
     width: 100%;
     min-width: 0 !important;
@@ -963,8 +991,69 @@ is that the sidebar text and icon will reduce based on viewport/* Travel pages w
 
 .travel-trips-table .travel-trips-row--family-parent > td {
   font-weight: 500;
+  background-color: rgba(79, 70, 229, 0.025);
 }
 
 .travel-trips-table .travel-trips-row--family-child > td {
   color: var(--text-secondary);
+  background-color: rgba(79, 70, 229, 0.045);
+}
+
+.travel-trips-table {
+  background-color: var(--surface-color);
+}
+
+.travel-trips-table th,
+.travel-trips-table td {
+  box-sizing: border-box;
+  border-right: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--border-color);
+  background-color: var(--surface-color);
+  background-clip: padding-box;
+}
+
+.travel-trips-table th:first-child,
+.travel-trips-table td:first-child {
+  border-left: 1px solid var(--border-color);
+}
+
+/* Keep Trip Code visible while the remaining TMC trip columns scroll. */
+.travel-trips-table__trip-code-header {
+  left: 0;
+  z-index: 20 !important;
+  box-shadow: inset 0 -1px 0 var(--border-color) !important;
+}
+
+.travel-trips-table .travel-trips-row > .travel-trips-table__trip-code-cell {
+  position: sticky;
+  left: 0;
+  z-index: 12;
+  isolation: isolate;
+  background-color: var(--modal-bg, #fff);
+}
+
+.travel-trips-table .travel-trips-row--family-parent > .travel-trips-table__trip-code-cell {
+  background-color: var(--modal-bg, #fff);
+  box-shadow: inset 3px 0 rgba(47, 122, 77, 0.72);
+}
+
+.travel-trips-table .travel-trips-row--family-child > .travel-trips-table__trip-code-cell {
+  background-color: var(--modal-bg, #fff);
+  box-shadow: inset 3px 0 rgba(79, 70, 229, 0.32);
+}
+
+.travel-trips-table .travel-trips-row:hover > .travel-trips-table__trip-code-cell {
+  background-color: var(--modal-bg, #fff);
+}
+
+.travel-trips-table__resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 7;
+  width: 10px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
 }

@@ -29,7 +29,7 @@ function parseGenericDealTypes(setting) {
     : [];
 }
 
-export function normalizePipelineStages(stageData) {
+export function normalizePipelineStages(stageData, preserveConfiguredNames = false) {
   const seen = new Set();
   return (Array.isArray(stageData) ? stageData : []).flatMap((stage, index) => {
     const stageName = typeof stage === 'string'
@@ -38,7 +38,9 @@ export function normalizePipelineStages(stageData) {
     const id = slugifyStageName(stageName);
     if (!id || seen.has(id)) return [];
     seen.add(id);
-    const title = id === 'closed-won' ? 'Won' : id === 'closed-lost' ? 'Lost' : stageName;
+    const title = preserveConfiguredNames
+      ? stageName
+      : id === 'closed-won' ? 'Won' : id === 'closed-lost' ? 'Lost' : stageName;
     return [{ id, title, dbId: stage?.id, color: stage?.color || STAGE_COLORS[index % STAGE_COLORS.length], position: stage?.position ?? index }];
   });
 }
@@ -115,6 +117,10 @@ function stageIdForDeal(deal, stages, isGeneric = false) {
     contracted: ['contracted', 'contacted'],
     proposal: ['proposal-sent', 'proposal'],
     'proposal-sent': ['proposal-sent', 'proposal'],
+    // Older Generic CRM rows can contain `winner`; keep those deals visible
+    // under the configured required `Won` stage instead of creating a second
+    // ad-hoc "winner" column. Other verticals retain their existing behavior.
+    winner: isGeneric ? ['won', 'closed-won'] : ['winner'],
     won: ['closed-won', 'won'],
     lost: ['closed-lost', 'lost'],
     'closed-won': ['won', 'closed-won'],
@@ -169,7 +175,7 @@ export default function Pipeline() {
     tenantId: tenant?.id ?? user?.tenantId,
     userId: user?.userId,
   });
-  const [deals, setDeals] = useState([]); const [stages, setStages] = useState([]); const [pipelines, setPipelines] = useState([]); const [dealTypes, setDealTypes] = useState([]);
+  const [deals, setDeals] = useState([]); const [stages, setStages] = useState([]); const [pipelines, setPipelines] = useState([]); const [pipelineStageSlugs, setPipelineStageSlugs] = useState({}); const [, setDealTypes] = useState([]);
   const [staff, setStaff] = useState([]); const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [view, setView] = useState(() => { try { return localStorage.getItem(viewKey) === 'list' ? 'list' : 'kanban'; } catch { return 'kanban'; } }); const [search, setSearch] = useState(''); const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1); const [pageSize, setPageSize] = useState(50); const [total, setTotal] = useState(0); const [totalPages, setTotalPages] = useState(1);
@@ -241,7 +247,7 @@ export default function Pipeline() {
 
   useEffect(() => {
     if (searchParams.get('create') !== '1') return;
-    setCreateDealDefaults({ dealType, dealKind: dealKind || 'one-time', stage: stages[0]?.id || undefined });
+    setCreateDealDefaults({ dealKind: dealKind || 'one-time', stage: stages[0]?.id || undefined });
     setShowCreate(true);
     const next = new URLSearchParams(searchParams);
     next.delete('create');
@@ -290,11 +296,9 @@ export default function Pipeline() {
         if (!active) return;
         const available = next;
         setDealTypes(available);
-        const selected = available.find((type) => type.name === searchParams.get('dealType')) || available.find((type) => type.isDefault) || available[0];
-        if (selected && selected.name !== dealType) setDealType(selected.name);
-        if (!selected && dealType) setDealType('');
+        setDealType('');
       })
-      .catch(() => { if (active) { setDealTypes([DEFAULT_GENERIC_DEAL_TYPE]); setDealType(DEFAULT_GENERIC_DEAL_TYPE.name); } });
+      .catch(() => { if (active) { setDealTypes([DEFAULT_GENERIC_DEAL_TYPE]); setDealType(''); } });
     return () => { active = false; };
   }, [isGeneric, refreshGenericDealTypes]);
 
@@ -330,16 +334,12 @@ export default function Pipeline() {
       if (dateTo) query.set('to', `${dateTo}T23:59:59.999Z`);
       const statsQuery = new URLSearchParams(query); statsQuery.delete('limit'); statsQuery.delete('page');
       statsQuery.set('currency', tenant?.defaultCurrency || 'USD');
-      const selectedType = dealTypes.find((type) => type.name === dealType) || dealTypes.find((type) => type.isDefault) || dealTypes[0];
-      const selectedStages = selectedType?.stages?.length
-        ? selectedType.stages
-        : [];
       const [dealData, stageData, pipelineData, statsData, staffData] = await Promise.all([
         fetchApi(`/api/deals?${query.toString()}`),
         isGeneric && pipelineId
           ? fetchApi(`/api/pipeline_stages?pipelineId=${encodeURIComponent(pipelineId)}`)
           : isGeneric
-            ? Promise.resolve(selectedStages)
+            ? fetchApi('/api/pipeline_stages?assigned=true')
             : fetchApi(pipelineId ? `/api/pipeline_stages?pipelineId=${encodeURIComponent(pipelineId)}` : '/api/pipeline_stages'),
         fetchApi('/api/pipelines?fields=summary'),
         fetchApi(`/api/deals/stats?${statsQuery.toString()}`),
@@ -354,9 +354,21 @@ export default function Pipeline() {
       setTotal(displayTotal);
       setTotalPages(Array.isArray(dealData) ? 1 : Math.max(1, Number(dealData?.totalPages) || Math.ceil(displayTotal / pageSize)));
       setStats(statsData && !Array.isArray(statsData) ? statsData : null);
-      const normalizedStages = normalizePipelineStages(stageData);
+      const normalizedStages = normalizePipelineStages(stageData, isGeneric);
       setStages(normalizedStages);
       setPipelines(Array.isArray(pipelineData) ? pipelineData : []);
+      if (isGeneric) {
+        if (pipelineId) {
+          setPipelineStageSlugs({ [String(pipelineId)]: new Set(normalizedStages.map((stage) => slugifyStageName(stage.name || stage.title || stage.id))) });
+        } else {
+          const membershipEntries = await Promise.all((Array.isArray(pipelineData) ? pipelineData : []).map(async (pipeline) => {
+            const rows = await fetchApi(`/api/pipeline_stages?pipelineId=${encodeURIComponent(pipeline.id)}`).catch(() => []);
+            return [String(pipeline.id), new Set(normalizePipelineStages(rows, true).map((stage) => slugifyStageName(stage.name || stage.title || stage.id)))];
+          }));
+          if (requestId !== requestIdRef.current) return;
+          setPipelineStageSlugs(Object.fromEntries(membershipEntries));
+        }
+      }
       setStaff(Array.isArray(staffData) ? staffData : (staffData?.data || []));
       firstLoadRef.current = false;
       return true;
@@ -366,7 +378,7 @@ export default function Pipeline() {
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [dealKind, dealType, dealTypes, isGeneric, pipelineId, stageFilter, ownerFilter, debouncedSearch, dateFrom, dateTo, page, pageSize, tenant?.defaultCurrency]);
+  }, [dealKind, isGeneric, pipelineId, stageFilter, ownerFilter, debouncedSearch, dateFrom, dateTo, page, pageSize, tenant?.defaultCurrency]);
   useEffect(() => { load(); }, [load]);
 
   const refreshDeals = async () => {
@@ -448,7 +460,7 @@ export default function Pipeline() {
       expectedValue: aggregate ? aggregate.expectedValue : (debouncedSearch ? searchExpectedValue : (stats ? 0 : null)),
     };
     });
-  }, [effectiveStages, visibleDeals, stats, isGeneric, dealType, debouncedSearch]);
+  }, [effectiveStages, visibleDeals, stats, isGeneric, debouncedSearch]);
   const reportingCurrency = stats?.currency || tenant?.defaultCurrency || 'USD';
   const kanbanHeight = isGeneric ? 'calc(100vh - 390px)' : 'calc(100vh - 430px)';
   const stageMoney = (amount) => amount == null ? '—' : formatMoney(amount, { currency: reportingCurrency, maximumFractionDigits: 0 });
@@ -478,6 +490,21 @@ export default function Pipeline() {
   const openDeal = (deal) => { if (deal?.id != null) navigate(`/deals/${deal.id}`); };
   const moveDeal = async (deal, targetStage) => {
     if (!deal || !targetStage || deal.stage === targetStage) return;
+    if (isGeneric) {
+      if (!deal.pipelineId) {
+        notify.error('Assign this deal to a pipeline before moving it between stages.');
+        return;
+      }
+      if (pipelineId && String(deal.pipelineId) !== String(pipelineId)) {
+        notify.error('This deal does not belong to the selected pipeline.');
+        return;
+      }
+      const targetBelongsToPipeline = pipelineStageSlugs[String(deal.pipelineId)]?.has(slugifyStageName(targetStage));
+      if (!targetBelongsToPipeline) {
+        notify.error('The selected stage does not belong to this pipeline.');
+        return;
+      }
+    }
     const currentStageKey = slugifyStageName(deal.stage);
     const targetStageKey = slugifyStageName(targetStage);
     if (isGeneric && ((currentStageKey === 'won' && targetStageKey === 'lost') || (currentStageKey === 'lost' && targetStageKey === 'won'))) {
@@ -490,7 +517,7 @@ export default function Pipeline() {
     const lostReason = isNegativeTarget ? await notify.prompt({ title: 'Negative deal stage', message: 'Reason for moving this deal to a negative stage:', confirmText: 'Save reason' }) : '';
     if (isNegativeTarget && !lostReason) return;
     const previous = deals; setDeals((rows) => rows.map((row) => row.id === deal.id ? { ...row, stage: targetStage, probability: targetStage === 'won' ? 100 : targetStage === 'lost' ? 0 : row.probability } : row));
-    try { await fetchApi(`/api/deals/${deal.id}`, { method: 'PUT', body: JSON.stringify({ stage: targetStage, ...(lostReason ? { lostReason } : {}) }) }); notify.success('Deal stage updated'); } catch (err) { setDeals(previous); notify.error(err?.body?.error || 'Unable to move deal'); }
+    try { await fetchApi(`/api/deals/${deal.id}`, { method: 'PUT', body: JSON.stringify({ stage: targetStage, ...(isGeneric ? { pipelineId: Number(deal.pipelineId) } : {}), ...(lostReason ? { lostReason } : {}) }) }); notify.success('Deal stage updated'); } catch (err) { setDeals(previous); notify.error(err?.body?.error || 'Unable to move deal'); }
   };
   
   const deleteDeal = async (deal) => {
@@ -511,7 +538,7 @@ export default function Pipeline() {
     <section className="generic-deals-toolbar" style={toolbar}><div style={{ display: 'flex', gap: 5, background: 'var(--subtle-bg)', padding: 4, borderRadius: 9 }}><button type="button" style={view === 'kanban' ? activeToggle : toggle} onClick={() => setView('kanban')}><Briefcase size={14} /> Kanban</button><button type="button" style={view === 'list' ? activeToggle : toggle} onClick={() => setView('list')}><List size={14} /> List</button></div>{isGeneric && <label style={control}><span>Deal type</span><div ref={dealTypeMenuRef} style={{ position: 'relative' }}><select tabIndex={-1} value={dealType} onChange={changeDealType} style={hiddenPipelineSelect}><option value="">Select deal type</option>{dealTypes.map((type) => <option key={type.id || type.name} value={type.name}>{type.name}</option>)}</select><button type="button" aria-label="Deal type" aria-haspopup="listbox" aria-expanded={dealTypeMenuOpen} onClick={() => setDealTypeMenuOpen((value) => !value)} style={pipelineSelect}>{dealTypes.find((type) => type.name === dealType)?.name || 'New Business'}<ChevronDown size={14} /></button>{dealTypeMenuOpen && <div role="listbox" aria-label="Deal type options" style={pipelineMenu} onMouseDown={(event) => event.stopPropagation()}>{dealTypes.map((type) => <button type="button" role="option" aria-selected={type.name === dealType} key={type.id || type.name} onClick={() => { changeDealType({ target: { value: type.name } }); setDealTypeMenuOpen(false); }} style={pipelineOption}>{type.name}</button>)}</div>}</div></label>}{!isGeneric && <label style={control}><span>Pipeline</span><div ref={pipelineMenuRef} style={{ position: 'relative' }}><select tabIndex={-1} value={pipelineId} onChange={changePipeline} style={hiddenPipelineSelect}><option value="">All pipelines</option>{pipelines.map((pipeline) => <option key={pipeline.id} value={pipeline.id}>{pipeline.name}</option>)}</select><button type="button" aria-label="Pipeline" aria-haspopup="listbox" aria-expanded={pipelineMenuOpen} onClick={() => setPipelineMenuOpen((value) => !value)} style={pipelineSelect}>{pipelines.find((pipeline) => String(pipeline.id) === String(pipelineId))?.name || 'All pipelines'}<ChevronDown size={14} /></button>{pipelineMenuOpen && <div role="listbox" aria-label="Pipeline options" style={pipelineMenu} onMouseDown={(event) => event.stopPropagation()}><button type="button" role="option" aria-selected={!pipelineId} style={pipelineOption} onClick={() => { changePipeline({ target: { value: '' } }); setPipelineMenuOpen(false); }}>All pipelines</button>{pipelines.map((pipeline) => <button type="button" role="option" aria-selected={String(pipeline.id) === String(pipelineId)} key={pipeline.id} onClick={() => { changePipeline({ target: { value: String(pipeline.id) } }); setPipelineMenuOpen(false); }} style={pipelineOption}>{pipeline.name}</button>)}</div>}</div></label>}<button type="button" style={moreFiltersButton} onClick={() => setShowFilters((value) => !value)}><SlidersHorizontal size={14} /> More filters</button><label style={control}><span>Date range</span><select aria-label="Date range" value={datePreset} onChange={(event) => { const nextPreset = event.target.value; setDatePreset(nextPreset); if (nextPreset !== 'custom') setSearchParams(setDateRangeParams(searchParams, pipelineDatePresetRange(nextPreset)), { replace: true }); }} style={{ ...input, width: 150, height: 44, cursor: 'pointer' }}><option value="last7">Last 7 days</option><option value="last30">Last 30 days</option><option value="thisQuarter">This quarter</option><option value="lastQuarter">Last quarter</option><option value="q1">Q1 (this year)</option><option value="q2">Q2 (this year)</option><option value="q3">Q3 (this year)</option><option value="q4">Q4 (this year)</option><option value="custom">Custom range</option></select></label><div className="deals-pipeline-search-wrap" style={{ marginLeft: 'auto', position: 'relative' }}><Search size={15} style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text-secondary)' }} /><input className="deals-pipeline-search" aria-label="Search deals" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search deals..." style={{ ...input, paddingLeft: 32, width: 210 }} /></div><div style={{ position: 'relative' }}>{!isGeneric && <button type="button" title="Deal settings" aria-label="Deal settings" style={iconButton} onClick={() => setSettingsOpen((value) => !value)}><Settings size={16} /></button>}{settingsOpen && <div role="menu" style={{ position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 50, width: 220, padding: 6, border: '1px solid var(--border-color)', borderRadius: 8, background: 'var(--surface-color)', boxShadow: '0 12px 30px rgba(15,23,42,.15)' }}><button type="button" role="menuitem" style={settingsItem} onClick={() => { setSettingsOpen(false); setShowCardCustomizer(true); }}>Customize deal cards</button></div>}</div></section>
     {datePreset === 'custom' && <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', margin: '-8px 0 14px', color: 'var(--text-secondary)', fontSize: 12 }}><label style={control}><span>From</span><input type="date" aria-label="Created from" value={dateFrom} max={dateTo || undefined} onChange={(event) => setSearchParams(setDateRangeParams(searchParams, { from: event.target.value, to: dateTo }), { replace: true })} style={{ ...input, width: 150 }} /></label><label style={control}><span>To</span><input type="date" aria-label="Created to" value={dateTo} min={dateFrom || undefined} onChange={(event) => setSearchParams(setDateRangeParams(searchParams, { from: dateFrom, to: event.target.value }), { replace: true })} style={{ ...input, width: 150 }} /></label></div>}
 */}
-     <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap', marginBottom: 22 }}><div><div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>{isGeneric && <button type="button" aria-label="Go back" title="Back" style={backButton} onClick={() => navigate(-1)}><ArrowLeft size={16} /></button>}<Briefcase size={21} color="var(--accent-color)" /><h1 style={isGeneric ? genericReportHeading : heading}>Deals and Pipelines</h1></div><p style={isGeneric ? genericReportSubtitle : subtitle}>Track and manage your deals across different stages</p></div><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button type="button" style={secondaryButton} onClick={refreshDeals}><RefreshCw size={14} /> Refresh</button><button type="button" style={primaryButton} onClick={() => { setCreateDealDefaults({ ...(isGeneric ? { pipelineId: pipelineId || undefined, dealType, dealKind: dealKind || 'one-time' } : { pipelineId: pipelineId || undefined }), stage: stages[0]?.id || undefined }); setShowCreate(true); }}><Plus size={15} /> Add deal</button></div></header>
+     <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap', marginBottom: 22 }}><div><div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>{isGeneric && <button type="button" aria-label="Go back" title="Back" style={backButton} onClick={() => navigate(-1)}><ArrowLeft size={16} /></button>}<Briefcase size={21} color="var(--accent-color)" /><h1 style={isGeneric ? genericReportHeading : heading}>Deals and Pipelines</h1></div><p style={isGeneric ? genericReportSubtitle : subtitle}>Track and manage your deals across different stages</p></div><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button type="button" style={secondaryButton} onClick={refreshDeals}><RefreshCw size={14} /> Refresh</button><button type="button" style={primaryButton} onClick={() => { setCreateDealDefaults({ ...(isGeneric ? { pipelineId: pipelineId || undefined, dealKind: dealKind || 'one-time' } : { pipelineId: pipelineId || undefined }), stage: stages[0]?.id || undefined }); setShowCreate(true); }}><Plus size={15} /> Add deal</button></div></header>
      <section className="generic-deals-toolbar" style={toolbar}><div style={{ display: 'flex', gap: 5, background: 'var(--subtle-bg)', padding: 4, borderRadius: 9 }}><button type="button" style={view === 'kanban' ? activeToggle : toggle} onClick={() => setView('kanban')}><Briefcase size={14} /> Kanban</button><button type="button" style={view === 'list' ? activeToggle : toggle} onClick={() => setView('list')}><List size={14} /> List</button></div><label style={control}><span>Pipeline</span><div ref={pipelineMenuRef} style={{ position: 'relative' }}><select tabIndex={-1} value={pipelineId} onChange={changePipeline} style={hiddenPipelineSelect}><option value="">All pipelines</option>{pipelines.map((pipeline) => <option key={pipeline.id} value={pipeline.id}>{pipeline.name}</option>)}</select><button type="button" aria-label="Pipeline" aria-haspopup="listbox" aria-expanded={pipelineMenuOpen} onClick={() => setPipelineMenuOpen((value) => !value)} style={pipelineSelect}>{pipelines.find((pipeline) => String(pipeline.id) === String(pipelineId))?.name || 'All pipelines'}<ChevronDown size={14} /></button>{pipelineMenuOpen && <div role="listbox" aria-label="Pipeline options" style={pipelineMenu} onMouseDown={(event) => event.stopPropagation()}><button type="button" role="option" aria-selected={!pipelineId} style={pipelineOption} onClick={() => { changePipeline({ target: { value: '' } }); setPipelineMenuOpen(false); }}>All pipelines</button>{pipelines.map((pipeline) => <button type="button" role="option" aria-selected={String(pipeline.id) === String(pipelineId)} key={pipeline.id} onClick={() => { changePipeline({ target: { value: String(pipeline.id) } }); setPipelineMenuOpen(false); }} style={pipelineOption}>{pipeline.name}</button>)}</div>}</div></label><button type="button" style={moreFiltersButton} onClick={() => setShowFilters((value) => !value)}><SlidersHorizontal size={14} /> More filters</button><label style={control}><span>Date range</span><select aria-label="Date range" value={datePreset} onChange={(event) => { const nextPreset = event.target.value; setDatePreset(nextPreset); if (nextPreset === 'all') setSearchParams(setDateRangeParams(searchParams, { from: '', to: '' }), { replace: true }); else if (nextPreset !== 'custom') setSearchParams(setDateRangeParams(searchParams, pipelineDatePresetRange(nextPreset)), { replace: true }); }} style={{ ...input, width: 150, height: 44, cursor: 'pointer' }}><option value="all">All time</option><option value="last7">Last 7 days</option><option value="last30">Last 30 days</option><option value="thisQuarter">This quarter</option><option value="lastQuarter">Last quarter</option><option value="q1">Q1 (this year)</option><option value="q2">Q2 (this year)</option><option value="q3">Q3 (this year)</option><option value="q4">Q4 (this year)</option><option value="custom">Custom range</option></select></label><div className="deals-pipeline-search-wrap" style={{ marginLeft: 'auto', position: 'relative' }}><Search size={15} style={{ position: 'absolute', left: 10, top: 10, color: 'var(--text-secondary)' }} /><input className="deals-pipeline-search" aria-label="Search deals" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search deals..." style={{ ...input, paddingLeft: 32, width: 210 }} /></div><div style={{ position: 'relative' }}>{!isGeneric && <button type="button" title="Deal settings" aria-label="Deal settings" style={iconButton} onClick={() => setSettingsOpen((value) => !value)}><Settings size={16} /></button>}{settingsOpen && <div role="menu" style={{ position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 50, width: 220, padding: 6, border: '1px solid var(--border-color)', borderRadius: 8, background: 'var(--surface-color)', boxShadow: '0 12px 30px rgba(15,23,42,.15)' }}><button type="button" role="menuitem" style={settingsItem} onClick={() => { setSettingsOpen(false); setShowCardCustomizer(true); }}>Customize deal cards</button></div>}</div></section>
     {datePreset === 'custom' && <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', margin: '-8px 0 14px', color: 'var(--text-secondary)', fontSize: 12 }}><label style={control}><span>From</span><input type="date" aria-label="Created from" value={dateFrom} max={dateTo || undefined} onChange={(event) => { setDatePreset('custom'); setSearchParams(setDateRangeParams(searchParams, { from: event.target.value, to: dateTo }), { replace: true }); }} style={{ ...input, width: 150 }} /></label><label style={control}><span>To</span><input type="date" aria-label="Created to" value={dateTo} min={dateFrom || undefined} onChange={(event) => { setDatePreset('custom'); setSearchParams(setDateRangeParams(searchParams, { from: dateFrom, to: event.target.value }), { replace: true }); }} style={{ ...input, width: 150 }} /></label></div>}
     {(dateFrom || dateTo) && (

@@ -129,13 +129,13 @@ describe('<TenantSettings /> — admin per-tenant cap override UI', () => {
   it('renders heading + 4 cap cards on mount; fires GET /api/tenant-settings once', async () => {
     fetchApiMock.mockResolvedValue(makeListResponse());
     render(<TenantSettings />);
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: /Tenant Settings/i })).toBeInTheDocument();
-    });
+    expect(screen.getByRole('heading', { name: /Tenant Settings/i })).toBeInTheDocument();
     // Each known cap renders one card. Use data-testid to disambiguate.
-    for (const key of ALL_KEYS) {
-      expect(screen.getByTestId(`tenant-setting-card-${key}`)).toBeInTheDocument();
-    }
+    await waitFor(() => {
+      for (const key of ALL_KEYS) {
+        expect(screen.getByTestId(`tenant-setting-card-${key}`)).toBeInTheDocument();
+      }
+    });
     // GET fired exactly once with the canonical path (no method override =
     // default GET).
     expect(fetchApiMock).toHaveBeenCalledWith('/api/tenant-settings');

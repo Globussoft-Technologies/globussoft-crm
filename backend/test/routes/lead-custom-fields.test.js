@@ -90,7 +90,7 @@ describe('GET /api/lead-custom-fields', () => {
     expect(res.body[1].options).toBeNull();
     expect(res.body[1].tooltip).toBe('Extra details');
     expect(prisma.leadCustomFieldDefinition.findMany).toHaveBeenCalledWith({
-      where: { tenantId: TENANT_ID },
+      where: { tenantId: TENANT_ID, fieldKey: { notIn: ['created_by', 'createdby', 'updated_by', 'updatedby'] } },
       orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
     });
   });
@@ -110,12 +110,14 @@ describe('GET /api/lead-custom-fields', () => {
     expect(res.body.offset).toBe(1);
     expect(res.body.limit).toBe(1);
     expect(prisma.leadCustomFieldDefinition.findMany).toHaveBeenCalledWith({
-      where: { tenantId: TENANT_ID },
+      where: { tenantId: TENANT_ID, fieldKey: { notIn: ['created_by', 'createdby', 'updated_by', 'updatedby'] } },
       orderBy: [{ displayOrder: 'asc' }, { id: 'asc' }],
       skip: 1,
       take: 1,
     });
-    expect(prisma.leadCustomFieldDefinition.count).toHaveBeenCalledWith({ where: { tenantId: TENANT_ID } });
+    expect(prisma.leadCustomFieldDefinition.count).toHaveBeenCalledWith({
+      where: { tenantId: TENANT_ID, fieldKey: { notIn: ['created_by', 'createdby', 'updated_by', 'updatedby'] } },
+    });
   });
 
   test('allows travel tenants without creating default fields', async () => {
@@ -247,6 +249,8 @@ describe('POST /api/lead-custom-fields', () => {
     ['Full name', 'full_name'],
     ['Job Title', 'job_title'],
     ['UTM Source', 'utm_source'],
+    ['Created By', 'created_by'],
+    ['updated by', 'updated_by'],
   ])('rejects generic custom field %s because it collides with a built-in field', async (label) => {
     const res = await request(makeApp()).post('/api/lead-custom-fields').send({
       label,

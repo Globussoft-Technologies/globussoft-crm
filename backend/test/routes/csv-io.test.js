@@ -38,14 +38,14 @@
  * and backend/test/routes/travel-csv-io.test.js (bufferParser for binary
  * CSV bodies, BOM byte assertion). Prisma singleton is patched BEFORE the
  * router is required so findFirst/create/update probes land on the stubs.
- * Audit-log create is mocked pass-through; the audit chain's own contract
- * is owned by audit-chain.test.js.
+ * Audit-log create is mocked pass-through; the audit helper contract
+ * is covered by backend/test/lib/audit.test.js.
  *
  * Not covered here (intentional, out of scope for ≥10 cases):
  *   - Multipart/form-data upload path (multer's req.file branch). The
  *     text/csv body path is tested; the multipart path is the same
  *     readUploadedCsv() helper with a different upstream.
- *   - The audit-log writeAudit details payload — owned by audit-chain.test.js.
+ *   - The audit-log writeAudit details payload — covered by backend/test/lib/audit.test.js.
  *   - Booking export (read-only, structurally identical to services export
  *     which IS tested; not enough delta to justify a sibling test).
  */
@@ -128,6 +128,8 @@ prisma.genericImportHistory = {
   findMany: vi.fn(),
   create: vi.fn(),
 };
+prisma.user = prisma.user || {};
+prisma.user.findFirst = vi.fn();
 prisma.tenantSetting = {
   findUnique: vi.fn(),
 };
@@ -192,6 +194,7 @@ beforeEach(() => {
   prisma.leadCustomFieldValue.upsert.mockReset();
   prisma.genericImportHistory.findMany.mockReset().mockResolvedValue([]);
   prisma.genericImportHistory.create.mockReset().mockResolvedValue({ id: 1 });
+  prisma.user.findFirst.mockReset();
   prisma.tenantSetting.findUnique.mockReset().mockResolvedValue(null);
   prisma.auditLog.findFirst.mockReset().mockResolvedValue(null);
   prisma.auditLog.create.mockReset().mockResolvedValue({ id: 1 });
@@ -869,6 +872,36 @@ describe('POST /api/csv/contacts/import.csv with XLSX', () => {
         createdAt: sourceCreatedAt,
         updatedAt: sourceCreatedAt,
       }),
+    }));
+  });
+
+  test('maps Created By and Updated By to same-tenant CRM users', async () => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 111 });
+    prisma.user.findFirst
+      .mockResolvedValueOnce({ id: 21 })
+      .mockResolvedValueOnce({ id: 22 });
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({
+        'Created By': 'createdById',
+        'Updated By': 'updatedById',
+      }))
+      .attach(
+        'file',
+        Buffer.from('name,email,Created By,Updated By\nHistorical Owner,owner-history@example.com,creator@example.com,Updater User\n'),
+        { filename: 'audit-owners.csv', contentType: 'text/csv' },
+      );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
+    expect(prisma.user.findFirst).toHaveBeenNthCalledWith(1, {
+      where: { tenantId: 1, OR: [{ email: 'creator@example.com' }, { name: 'creator@example.com' }] },
+      select: { id: true },
+    });
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ createdById: 21, updatedById: 22 }),
     }));
   });
 

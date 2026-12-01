@@ -166,7 +166,7 @@ async function notifyStaffOfQuoteDecision({ tenantId, subBrand, quoteId, action,
     const link = action === 'countered'
       ? `/travel/quotes/${quoteId}/counter-review`
       : `/travel/quotes/builder/${quoteId}`;
-    await notifyMany({ userIds, tenantId, title, message, type, link });
+    await notifyMany({ userIds, tenantId, title, message, type, category: 'travel_quote', link });
   } catch (e) {
     console.warn('[travel-quotes-public] staff decision notification failed (non-fatal):', e.message);
   }
@@ -608,7 +608,7 @@ async function applyCustomerTransition({ quote, statusAfter, changedBy, changeRe
     },
   });
 
-  // Audit chain — actor is the customer; writeAudit's userId is null and
+  // Audit log — actor is the customer; writeAudit's userId is null and
   // actorType='system' falls through to 'customer' via the actorType opt.
   try {
     await writeAudit(

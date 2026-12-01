@@ -642,7 +642,7 @@ export default function ColumnPicker({
           {(onManageFields || showGenericLeadClearSelection) && (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", padding: "0 0.75rem", borderTop: "1px solid var(--border-color)" }}>
               {onManageFields
-                ? <button type="button" onClick={() => { setOpen(false); onManageFields(); }} style={{ textAlign: 'left', padding: '12px 4px', border: 0, background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer', fontSize: '.78rem' }}>Manage lead fields</button>
+                ? <button type="button" onClick={() => { setOpen(false); onManageFields(); }} style={{ textAlign: 'left', padding: '12px 4px', border: 0, background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer', fontSize: '.78rem' }}>Add lead field</button>
                 : <span />}
               {showGenericLeadClearSelection && hasSelectedDeleteFields && (
                 <button
@@ -658,9 +658,11 @@ export default function ColumnPicker({
             </div>
           )}
           <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", padding: "0.6rem 0.75rem", borderTop: "1px solid var(--border-color)" }}>
-            <button type="button" onClick={handleReset} disabled={saving} className="btn-secondary" style={{ fontSize: "0.8rem", padding: "0.4rem 0.8rem" }}>
-              Reset
-            </button>
+            <div style={{ display: "flex", gap: "0.4rem" }}>
+              <button type="button" onClick={handleReset} disabled={saving} className="btn-secondary" style={{ fontSize: "0.8rem", padding: "0.4rem 0.8rem" }}>
+                Reset
+              </button>
+            </div>
             <div style={{ display: "flex", gap: "0.5rem" }}>
               {selectedDeleteKeys.length > 0 && (
                 <button

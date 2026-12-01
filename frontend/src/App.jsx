@@ -118,6 +118,7 @@ const LeadCapture = lazy(() => import("./pages/settings/LeadCapture"));
 const LeadFields = lazy(() => import("./pages/settings/LeadFields"));
 const FieldConfig = lazy(() => import("./pages/settings/FieldConfig"));
 const UserSettings = lazy(() => import("./pages/UserSettings"));
+const NotificationsCenter = lazy(() => import("./pages/NotificationsCenter"));
 const Developer = lazy(() => import("./pages/Developer"));
 const Portal = lazy(() => import("./pages/Portal"));
 // Super Admin Portal  fully separate auth system (env-based credentials,
@@ -348,6 +349,7 @@ const Zapier = lazy(() => import("./pages/Zapier"));
 // permission checks (usePermissions) rather than RoleGuard wrap so non-ADMIN
 // users granted `roles.read` through RBAC can also reach the page.
 const RolesAdmin = lazy(() => import("./pages/RolesAdmin"));
+const TmcTeacherManagement = lazy(() => import("./pages/travel/TmcTeacherManagement"));
 const MyPermissions = lazy(() => import("./pages/MyPermissions"));
 // Per-target user permission view at /staff/:userId/permissions. Reuses the
 // MyPermissions visual layout but is driven by a URL param and the
@@ -1799,6 +1801,10 @@ export default function App() {
                       path="/p/tmc/report/:slug"
                       element={<TmcReadinessReport />}
                     />
+                    <Route
+                      path="/tmc/report/:slug"
+                      element={<TmcReadinessReport />}
+                    />
                     {/* Public branded diagnostic form + report (Travel CRM v3.9.4). */}
                     <Route
                       path="/diagnostic-form/:tenantSlug/:subBrand"
@@ -2986,6 +2992,14 @@ export default function App() {
                         roles.read so non-ADMIN admins with the RBAC grant can
                         still reach it. */}
                       <Route path="settings/roles" element={<RolesAdmin />} />
+                      <Route
+                        path="travel/tmc/teachers"
+                        element={<TravelOnly><TmcTeacherManagement /></TravelOnly>}
+                      />
+                      <Route
+                        path="travel/tmc/teachers/:teacherId"
+                        element={<TravelOnly><TmcTeacherManagement /></TravelOnly>}
+                      />
                       {/* G009  Multi-channel Lead Capture admin (FR-3.7). */}
                       <Route
                         path="settings/lead-capture"
@@ -3027,6 +3041,10 @@ export default function App() {
                       <Route
                         path="notification-settings"
                         element={<UserSettings />}
+                      />
+                      <Route
+                        path="notifications"
+                        element={<TravelOnly><NotificationsCenter /></TravelOnly>}
                       />
                       {/* #589: Audit Log is ADMIN-only (mirrors Sidebar's
                         adminOnly visibility + the "System Admin Required"

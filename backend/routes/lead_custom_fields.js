@@ -81,6 +81,7 @@ const GENERIC_RESERVED_FIELD_KEYS = new Set([
   "operatingSystem", "operating system", "deviceType", "device type", "treatmentOfInterest",
   "treatment of interest", "birthDate", "birth date", "anniversary", "gst", "gstin", "billingStateCode",
   "billing state code", "actions",
+  "createdBy", "created by", "createdById", "updatedBy", "updated by", "updatedById",
 ].map(slugifyLabel));
 
 // GET /api/lead-custom-fields — list this tenant's field definitions.
@@ -95,11 +96,16 @@ router.get("/", async (req, res) => {
     const page = Number.isFinite(parsedPage) ? Math.max(parsedPage, 1) : 1;
     const parsedOffset = Number.parseInt(req.query.offset, 10);
     const offset = Number.isFinite(parsedOffset) ? Math.max(parsedOffset, 0) : (page - 1) * limit;
-    const where = { tenantId: req.user.tenantId };
+    const where = {
+      tenantId: req.user.tenantId,
+      ...(res.locals.tenantVertical === "generic" ? {
+        fieldKey: { notIn: ["created_by", "createdby", "updated_by", "updatedby"] },
+      } : {}),
+    };
     const [rows, total] = await Promise.all([
       prisma.leadCustomFieldDefinition.findMany({
-      where: { tenantId: req.user.tenantId },
-      orderBy: [{ displayOrder: "asc" }, { id: "asc" }],
+        where,
+        orderBy: [{ displayOrder: "asc" }, { id: "asc" }],
         ...(paginationRequested ? { skip: offset, take: limit } : {}),
       }),
       paginationRequested ? prisma.leadCustomFieldDefinition.count({ where }) : Promise.resolve(null),

@@ -32,6 +32,8 @@
  *  11. Documents tab: admin-defined names and accepted file types render in
  *      the participant upload-status matrix.
  *  12. Documents tab: add/edit/remove requests use the trip requirement API.
+ *  13. Documents tab: the full trip consent document loads for editing and
+ *      updated clauses are sent to the requirement API.
  *  13. Load error: GET rejection surfaces notify.error with the body.error.
  *
  * Backend contract pinned (per backend/routes/travel_trips.js):
@@ -101,6 +103,7 @@ import { AuthContext } from '../App';
 const fetchApiMock = vi.fn();
 const rawFetchMock = vi.fn();
 const originalFetch = globalThis.fetch;
+const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
 vi.mock('../utils/api', () => ({
   fetchApi: (...args) => fetchApiMock(...args),
   getAuthToken: () => 'test-token',
@@ -120,6 +123,7 @@ const notifyObj = {
   confirm: notifyConfirm,
   prompt: notifyPrompt,
 };
+const CONSENT_TERMS_TEMPLATE = 'TERMS AND CONDITIONS FOR INTERNATIONAL EDUCATIONAL TRAVEL PROGRAMMES These Terms and Conditions govern the booking and participation. 1. DEFINITIONS Unless the context otherwise requires: A. “Participant” means the student enrolled in the programme. B. “Parent/Guardian” means the adult legally responsible for the participant. 2. ACCEPTANCE OF TERMS A. By accepting these Terms, the Parent or Guardian agrees to the programme rules.';
 vi.mock('../utils/notify', () => ({
   useNotify: () => notifyObj,
 }));
@@ -151,6 +155,7 @@ function makeTrip(overrides = {}) {
       { id: 1, docType: 'School medical clearance', acceptedFileTypes: ['pdf', 'docx'], required: true },
       { id: 2, docType: 'Emergency contact letter', acceptedFileTypes: ['pdf', 'jpg'], required: true },
     ],
+    _count: { rooming: 0 },
     paymentPlan: null,
     createdAt: '2026-05-20T10:00:00.000Z',
     ...overrides,
@@ -162,6 +167,8 @@ function makeTrip(overrides = {}) {
 function installFetchMock({
   trip = makeTrip(),
   rooming = { rooming: [] },
+  roomCreate = { id: 7002, tripId: 101, roomNumber: '101', roomType: 'twin', sharingCapacity: 2, participantIds: '[]' },
+  roomUpdate = { id: 7001, tripId: 101, roomNumber: '101', roomType: 'twin', sharingCapacity: 2, participantIds: '[]' },
   participantPost = { id: 902, fullName: 'Test Add' },
   // Phase 8 — pending registrations + landing-page mocks default to
   // empty / not-linked so existing tests stay green.
@@ -172,7 +179,9 @@ function installFetchMock({
   registrationDecide = null, // override per-test to assert approve/reject
   itinerarySuggest = null, // override to return a custom AI suggestion
   parentLink = 'https://example.com/tmc/register/parent?token=abc',
+  teachers = [],
 } = {}) {
+  let currentRooming = rooming;
   fetchApiMock.mockImplementation((url, opts) => {
     const method = opts?.method || 'GET';
     // GET /api/travel/trips/:id (single — exact match guards against the
@@ -181,13 +190,34 @@ function installFetchMock({
       if (trip instanceof Error) return Promise.reject(trip);
       return Promise.resolve(trip);
     }
+    if (method === 'GET' && /^\/api\/travel\/trips\/\d+\/documents$/.test(url)) {
+      return Promise.resolve({ documents: [], consentTermsTemplate: CONSENT_TERMS_TEMPLATE, consentTermsSaved: '' });
+    }
+    if (method === 'GET' && url === '/api/portal/tmc/staff/teachers') {
+      return Promise.resolve({ teachers });
+    }
+    if (method === 'PATCH' && /^\/api\/travel\/trips\/\d+$/.test(url)) {
+      return Promise.resolve({ ok: true });
+    }
     // Admin-only TMC parent registration link generation
     if (method === 'POST' && /^\/api\/portal\/tmc\/staff\/trips\/\d+\/parent-link$/.test(url)) {
       return Promise.resolve({ link: parentLink });
     }
     // GET /api/travel/trips/:id/rooming
     if (method === 'GET' && /^\/api\/travel\/trips\/\d+\/rooming$/.test(url)) {
-      return Promise.resolve(rooming);
+      return Promise.resolve(currentRooming);
+    }
+    if (method === 'POST' && /^\/api\/travel\/trips\/\d+\/rooming$/.test(url)) {
+      if (Array.isArray(currentRooming?.rooming)) {
+        currentRooming = { ...currentRooming, rooming: [...currentRooming.rooming, roomCreate] };
+      }
+      return Promise.resolve(roomCreate);
+    }
+    if (method === 'PATCH' && /^\/api\/travel\/trips\/\d+\/rooming\/\d+$/.test(url)) {
+      return Promise.resolve(roomUpdate);
+    }
+    if (method === 'DELETE' && /^\/api\/travel\/trips\/\d+\/rooming\/\d+$/.test(url)) {
+      return Promise.resolve({ deleted: true });
     }
     // POST /api/travel/trips/:id/participants
     if (method === 'POST' && /^\/api\/travel\/trips\/\d+\/participants$/.test(url)) {
@@ -218,6 +248,7 @@ function installFetchMock({
       }
       return Promise.resolve(landingPage);
     }
+    if (method === 'POST' && url === '/api/landing-pages/77/publish') return Promise.resolve({ status: 'PUBLISHED' });
     // GET /api/landing-pages/:id (builder surface reached from the trip page)
     if (method === 'GET' && /^\/api\/landing-pages\/\d+$/.test(url)) {
       if (builderLandingPage instanceof Error) return Promise.reject(builderLandingPage);
@@ -262,9 +293,9 @@ function installFetchMock({
 }
 
 // Render at /travel/trips/101 with the Routes + Route wrapper so useParams
-// reads { id: '101' }. The SUT does NOT consume AuthContext (no role gate),
-// so no Provider is needed.
-function renderPage(tripId = 101, entryState = null) {
+// reads { id: '101' }. The default role is ADMIN so room inventory controls
+// can be exercised; individual tests can pass a lower role to check read-only.
+function renderPage(tripId = 101, entryState = null, role = 'ADMIN') {
   let entry = `/travel/trips/${tripId}`;
   if (entryState) {
     if (typeof entryState === 'object' && (Object.prototype.hasOwnProperty.call(entryState, 'pathname') || Object.prototype.hasOwnProperty.call(entryState, 'search') || Object.prototype.hasOwnProperty.call(entryState, 'hash'))) {
@@ -279,7 +310,7 @@ function renderPage(tripId = 101, entryState = null) {
     }
   }
   const authValue = {
-    user: { role: 'ADMIN', tenant: { vertical: 'travel' } },
+    user: { role, tenant: { vertical: 'travel' } },
     tenant: { vertical: 'travel' },
     loading: false,
   };
@@ -313,6 +344,11 @@ beforeEach(() => {
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  if (originalClipboardDescriptor) {
+    Object.defineProperty(navigator, 'clipboard', originalClipboardDescriptor);
+  } else {
+    delete navigator.clipboard;
+  }
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -330,7 +366,7 @@ describe('<TripDetail /> — load lifecycle', () => {
     renderPage();
     expect(await screen.findByText('Loading…')).toBeInTheDocument();
     resolveTrip(makeTrip());
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
   });
 
   it('GETs /api/travel/trips/:id on mount with the route-param id', async () => {
@@ -341,7 +377,7 @@ describe('<TripDetail /> — load lifecycle', () => {
       );
       expect(call).toBeTruthy();
     });
-    expect(await screen.findByText('TMC-AND-2026-MUMBAI-G7')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 })).toBeInTheDocument();
   });
 
   it('renders "Trip not found." + Back-to-trips link when fetch resolves null', async () => {
@@ -381,9 +417,23 @@ describe('<TripDetail /> — header + status badge', () => {
     expect(screen.getByText('confirmed')).toBeInTheDocument();
   });
 
+  it('shows the inclusive number of trip days beside the trip name', async () => {
+    installFetchMock({
+      trip: makeTrip({
+        departDate: '2026-12-07T00:00:00.000Z',
+        returnDate: '2026-12-11T00:00:00.000Z',
+      }),
+    });
+    renderPage();
+
+    const heading = await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7' });
+    const titleRow = heading.closest('.ts-trip-title-row');
+    expect(within(titleRow).getByLabelText('Trip duration: 5 days')).toHaveTextContent('5 days');
+  });
+
   it('Trips back-link in header points to /travel/trips', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     const backLink = screen.getByRole('link', { name: /Trips/i });
     expect(backLink).toHaveAttribute('href', '/travel/trips');
   });
@@ -392,20 +442,21 @@ describe('<TripDetail /> — header + status badge', () => {
 describe('<TripDetail /> — tab strip', () => {
   it('normalizes the removed microsite URL to Overview', async () => {
     renderPage(101, { search: '?tab=microsite' });
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     expect(screen.getByRole('tab', { name: /Overview/i })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('restores the active tab from the trip URL after refresh', async () => {
     renderPage(101, { search: '?tab=documents' });
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     expect(screen.getByRole('tab', { name: /Documents/i })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /Document collection/i }));
     expect(screen.getByText('Documents to collect')).toBeInTheDocument();
   });
 
   it('uses preserved report result URL when opened from Reports drill-down', async () => {
     renderPage(101, { backTo: '/travel/trips?status=confirmed&from=reports', backLabel: 'Back to reports results' });
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     expect(screen.getByRole('link', { name: /Back to reports results/i })).toHaveAttribute(
       'href',
       '/travel/trips?status=confirmed&from=reports',
@@ -414,7 +465,7 @@ describe('<TripDetail /> — tab strip', () => {
 
   it('renders all 5 tabs with role="tab" + Overview selected by default', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     const tabs = screen.getAllByRole('tab');
     expect(tabs).toHaveLength(5);
     const labels = tabs.map((t) => t.textContent.trim());
@@ -428,9 +479,81 @@ describe('<TripDetail /> — tab strip', () => {
 });
 
 describe('<TripDetail /> — Overview tab', () => {
+  it('allows multiple teachers to be assigned to the same trip', async () => {
+    installFetchMock({
+      trip: makeTrip({ teacherAssignments: [{ teacherContactId: 42 }] }),
+      teachers: [
+        { id: 42, name: 'Asha Teacher' },
+        { id: 43, name: 'Mira Teacher' },
+      ],
+    });
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Assigned teachers: Asha Teacher' }));
+    expect(await screen.findByRole('checkbox', { name: 'Asha Teacher' })).toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Mira Teacher' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save teachers' }));
+
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith(
+      '/api/travel/trips/101',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ teacherContactIds: [42, 43] }),
+      }),
+    ));
+  });
+
+  it('expands the teacher picker within the sharing layout without covering nearby actions', async () => {
+    installFetchMock({
+      trip: makeTrip({ teacherContactId: 42 }),
+      teachers: [
+        { id: 42, name: 'Asha Teacher' },
+        { id: 43, name: 'Mira Teacher' },
+      ],
+    });
+    renderPage();
+
+    const trigger = await screen.findByRole('button', { name: 'Assigned teachers: Asha Teacher' });
+    fireEvent.click(trigger);
+
+    const teacherMenu = await screen.findByRole('group', { name: 'Available TMC teachers' });
+    expect(teacherMenu.parentElement).toContainElement(trigger);
+    expect(teacherMenu.parentElement).toContainElement(teacherMenu);
+    expect(teacherMenu).toHaveStyle({ maxHeight: '240px', overflowY: 'auto' });
+    expect(teacherMenu.style.position).toBe('');
+    expect(screen.getByRole('button', { name: 'Generate parent link' })).toBeEnabled();
+    const landingPagesLink = screen.getByRole('link', { name: 'Go to Landing Pages' });
+    expect(landingPagesLink).toHaveAttribute('href', '/landing-pages');
+    expect(landingPagesLink).toHaveStyle({ opacity: '1', filter: 'none' });
+  });
+
+  it('copies the teacher portal registration link from trip sharing', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    installFetchMock();
+    renderPage();
+
+    const copyButton = await screen.findByRole('button', { name: 'Copy teacher portal link' });
+    const accessHeader = screen.getByRole('heading', { name: 'Access and sharing' }).parentElement.parentElement;
+    expect(accessHeader).toContainElement(copyButton);
+    fireEvent.click(copyButton);
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(
+      expect.stringContaining('/tmc/register/teacher?tenantSlug=travel-stall&tmcRole=TEACHER'),
+    ));
+    expect(notifySuccess).toHaveBeenCalledWith('Teacher registration link copied');
+  });
+
   it('lets an admin generate the parent link after a teacher is assigned', async () => {
     const parentLink = 'https://example.com/tmc/register/parent?token=abc';
-    installFetchMock({ trip: makeTrip({ teacherContactId: 42 }), parentLink });
+    installFetchMock({
+      trip: makeTrip({ teacherContactId: 42 }),
+      parentLink,
+      teachers: [{ id: 42, name: 'Asha Teacher' }],
+    });
     renderPage();
 
     const generateButton = await screen.findByRole('button', { name: 'Generate parent link' });
@@ -445,7 +568,7 @@ describe('<TripDetail /> — Overview tab', () => {
 
   it('renders hero band + KPI cards + summary bands wired to the ops-dashboard surface', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     // Hero band shows Destination label + the value + legal entity inline.
     expect(screen.getByText('Destination')).toBeInTheDocument();
     expect(screen.getByText('tmc_nexus')).toBeInTheDocument();
@@ -479,7 +602,7 @@ describe('<TripDetail /> — Overview tab', () => {
       }),
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
 
     expect(screen.getByText('Trip family')).toBeInTheDocument();
     expect(screen.getByText(/Teacher assignments, landing pages, parent links/i)).toBeInTheDocument();
@@ -491,7 +614,7 @@ describe('<TripDetail /> — Overview tab', () => {
 describe('<TripDetail /> — Participants tab', () => {
   it('switching to Participants shows the registered roster and no manual add CTA', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     expect(await screen.findByTestId('participants-list-count')).toHaveTextContent('1 participant');
     expect(screen.queryByTestId('participants-tab-count')).not.toBeInTheDocument();
@@ -506,7 +629,7 @@ describe('<TripDetail /> — Participants tab', () => {
   it('empty trip renders the empty roster copy and a zero participant list badge', async () => {
     installFetchMock({ trip: makeTrip({ participants: [] }) });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     // Click Participants tab — scope via getAllByRole + label filter to
     // avoid the regex ambiguity that bit the prior shape (the count caption
     // "0 participants" can flap the role-name lookup in some renders).
@@ -526,13 +649,16 @@ describe('<TripDetail /> — Participants tab', () => {
       }),
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     await screen.findByText('Anaya Sharma');
 
     fireEvent.click(screen.getByRole('tab', { name: /Documents/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Document collection/i }));
     expect(screen.getByText('Teacher emergency contact')).toBeInTheDocument();
-    expect(screen.getByText('DOCX · Required')).toBeInTheDocument();
+    const requirementCard = screen.getByTestId('trip-requirement-card');
+    expect(requirementCard).toHaveTextContent('DOCX');
+    expect(requirementCard).toHaveTextContent('Required');
     expect(screen.queryByText(/passport status|upload passport|sync passport/i)).not.toBeInTheDocument();
   });
 
@@ -563,7 +689,7 @@ describe('<TripDetail /> — Participants tab', () => {
       }),
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     expect(await screen.findByTestId('registered-participants-list')).toBeInTheDocument();
     expect(screen.queryByTestId('view-participant-901-1')).not.toBeInTheDocument();
@@ -572,7 +698,7 @@ describe('<TripDetail /> — Participants tab', () => {
 
   it('does not expose manual participant creation', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     await screen.findByTestId('registered-participants-list');
     expect(screen.queryByRole('button', { name: /Add participant/i })).not.toBeInTheDocument();
@@ -581,7 +707,7 @@ describe('<TripDetail /> — Participants tab', () => {
 
   it('requires the import flow for adding participants', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     fireEvent.click(await screen.findByRole('button', { name: /Import participants/i }));
     expect(await screen.findByTestId('participant-bulk-import-modal')).toBeInTheDocument();
@@ -595,7 +721,7 @@ describe('<TripDetail /> — Participants tab', () => {
       json: () => Promise.resolve({ inserted: 1, updated: 1, skipped: 0, errors: [], total: 2 }),
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     await screen.findByText('Anaya Sharma');
 
@@ -632,7 +758,7 @@ describe('<TripDetail /> — Participants tab', () => {
     });
 
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     await screen.findByText('Anaya Sharma');
     fireEvent.click(screen.getByRole('button', { name: /Import participants/i }));
@@ -658,9 +784,9 @@ describe('<TripDetail /> — Participants tab', () => {
 });
 
 describe('<TripDetail /> — Rooming tab', () => {
-  it('switching to Rooming fires GET /api/travel/trips/:id/rooming + renders the read-only count caption', async () => {
+  it('switching to Rooming loads inventory and exposes admin setup controls', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fetchApiMock.mockClear();
     installFetchMock();
     fireEvent.click(screen.getByRole('tab', { name: /Rooming/i }));
@@ -673,24 +799,59 @@ describe('<TripDetail /> — Rooming tab', () => {
     // Empty rooming caption: "0 rooms · 1 of 1 participant unassigned"
     // (singular form for count === 1; rooming returns []).
     expect(await screen.findByText(/0 rooms/)).toBeInTheDocument();
-    // Download-XLSX link — the auth token is appended via ?_t=.
+    // Exports stay hidden on the trip setup page.
     expect(screen.queryByRole('link', { name: /Download rooming as XLSX/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Download rooming as PDF/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Auto-allocate/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Add room/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add room/i })).toBeInTheDocument();
   });
 
-  it('filters orphaned participantIds from loaded rooms so the room-tile count + unassigned counter agree with the visible checkboxes', async () => {
+  it('admin adds a room number and sharing capacity without assigning participants', async () => {
+    installFetchMock({
+      roomCreate: { id: 7002, tripId: 101, roomNumber: '305', roomType: 'custom', sharingCapacity: 5, participantIds: '[]' },
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
+    fireEvent.click(screen.getByRole('tab', { name: /Rooming/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add room' }));
+
+    expect(screen.getByText(/Set a room number and the maximum number of participants/i)).toBeInTheDocument();
+    expect(screen.getByText(/Maximum number of participants teachers can assign to this room/i)).toBeInTheDocument();
+    const addRoomButton = screen.getByRole('button', { name: 'Add room' });
+    expect(addRoomButton).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Room number' }), { target: { value: '305' } });
+    expect(addRoomButton).toBeDisabled();
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Sharing capacity' }), { target: { value: '5' } });
+    expect(addRoomButton).toBeEnabled();
+    expect(screen.getByText('Room is ready to save.')).toBeInTheDocument();
+    expect(screen.queryByText(/Participants \(0 selected\)/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add room' }));
+
+    await waitFor(() => {
+      const call = fetchApiMock.mock.calls.find(([url, options]) => (
+        url === '/api/travel/trips/101/rooming' && options?.method === 'POST'
+      ));
+      expect(call).toBeTruthy();
+      expect(JSON.parse(call[1].body)).toEqual({ roomNumber: '305', sharingCapacity: 5 });
+    });
+    expect(notifySuccess).toHaveBeenCalledWith('Room added for teacher assignment');
+  });
+
+  it('USER role can view room inventory but cannot add or assign rooms', async () => {
+    renderPage(101, null, 'USER');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
+    fireEvent.click(screen.getByRole('tab', { name: /Rooming/i }));
+    expect(await screen.findByText(/No rooms configured yet/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add room/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Assign participants/i })).not.toBeInTheDocument();
+  });
+
+  it('filters orphaned participantIds so room occupancy and the unassigned counter agree', async () => {
     // Regression: room.participantIds JSON had [901, 999] where 999 was a
     // since-deleted participant. Pre-fix the orphan inflated both the
-    // room-tile "X / capacity" readout (showed 2/2) AND the header
-    // "unassigned" count (used Set membership so 901 looked covered, but
-    // the only rendered checkbox was Anaya, so the visible state showed
-    // 1 box checked) — header read "1 room · 0 of 1 participant unassigned"
-    // while the tile said "2 / 2 assigned" with 1 visible check. Post-fix
-    // the orphan is dropped on load: tile shows 1/2 + header shows 0 of 1
-    // unassigned (still 0 because the surviving participant IS assigned),
-    // and the visible 1 checked box now agrees with both counts.
+    // room-tile capacity readout and made the header's unassigned count
+    // disagree with the current participant roster. The orphan should be
+    // dropped on load so only the surviving participant contributes.
     const tripFixture = makeTrip({
       participants: [
         { id: 901, fullName: 'Anaya Sharma' },
@@ -709,11 +870,11 @@ describe('<TripDetail /> — Rooming tab', () => {
     };
     installFetchMock({ trip: tripFixture, rooming: roomingWithOrphan });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Rooming/i }));
     // Room tile capacity readout must reflect the SURVIVING participant
     // only — not the orphaned 999. Pre-fix this rendered "2 / 2 assigned".
-    expect(await screen.findByText(/twin \(1\/2\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/2 sharing \(1\/2\)/i)).toBeInTheDocument();
     expect(screen.queryByText(/2 \/ 2 assigned/)).toBeNull();
     // Header counter agrees with the tile: 1 valid participant who IS
     // assigned → 0 unassigned of 1 total.
@@ -733,8 +894,8 @@ describe('<TripDetail /> — Rooming tab', () => {
 //   - Participants add — POST rejection surfaces notify.error.
 //   - Participants add — Cancel closes the inline form.
 //   - Header date-format edges (null returnDate → "—" via the fmt() helper).
-//   - Rooming — Add-room form opens + capacity-by-type readout.
-//   - Rooming — empty-state "No rooming assignments yet" copy.
+//   - Rooming — admin creates room inventory with a sharing capacity.
+//   - Rooming — empty-state copy and role-specific controls.
 //   - Payment plan — loading-state then empty editor copy.
 //   - Payment plan — Add instalment + validation (missing dueDate).
 //   - Payment plan — total recomputes after adding rows.
@@ -746,7 +907,7 @@ describe('<TripDetail /> — Rooming tab', () => {
 describe('<TripDetail /> — Participants remove flow', () => {
   it('does not expose participant deletion from the simplified roster', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     await screen.findByTestId('registered-participants-list');
     expect(screen.queryByRole('button', { name: /Remove/i })).not.toBeInTheDocument();
@@ -755,7 +916,7 @@ describe('<TripDetail /> — Participants remove flow', () => {
   it('does not issue participant DELETE requests from the simplified roster', async () => {
     notifyConfirm.mockResolvedValue(false);
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     await screen.findByTestId('registered-participants-list');
     expect(fetchApiMock.mock.calls.filter(([, o]) => o?.method === 'DELETE')).toHaveLength(0);
@@ -765,7 +926,7 @@ describe('<TripDetail /> — Participants remove flow', () => {
 describe('<TripDetail /> — Participants add error + cancel', () => {
   it('does not expose the legacy participant POST flow', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     await screen.findByTestId('registered-participants-list');
     expect(screen.queryByRole('button', { name: /Add participant/i })).not.toBeInTheDocument();
@@ -774,7 +935,7 @@ describe('<TripDetail /> — Participants add error + cancel', () => {
 
   it('keeps the import modal closed until the admin requests it', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     await screen.findByTestId('registered-participants-list');
     expect(screen.queryByTestId('participant-bulk-import-modal')).not.toBeInTheDocument();
@@ -785,17 +946,18 @@ describe('<TripDetail /> — Header date edge cases', () => {
   it('renders "—" placeholder when returnDate is null', async () => {
     installFetchMock({ trip: makeTrip({ returnDate: null }) });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     // Header sub-row reads "{depart} → {return} · {destination}". When
     // returnDate is null the fmt() helper renders "—".
     // The em-dash is the only place "—" appears on the un-published trip
     // (Overview cards use English copy, not em-dashes); assert ≥ 1 instance.
     expect(screen.getAllByText((content) => content.includes('—')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByLabelText(/Trip duration:/i)).not.toBeInTheDocument();
   });
 
   it('Overview hero band renders locale-formatted price / student inline', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     // Price now renders in the hero band as "<IndianRupee icon> {value} /
     // student" — the ₹ glyph is an SVG icon, so assert the locale-formatted
     // numeric value + "/ student" suffix appears (the matcher reads the
@@ -805,19 +967,19 @@ describe('<TripDetail /> — Header date edge cases', () => {
   });
 });
 
-describe('<TripDetail /> - Rooming admin viewer', () => {
-  it('shows rooming counts but hides admin allocation controls when no rooms exist', async () => {
+describe('<TripDetail /> - Rooming admin setup', () => {
+  it('shows room counts and lets admins add room inventory when none exists', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Rooming/i }));
-    expect(await screen.findByText(/No rooming assignments yet/i)).toBeInTheDocument();
+    expect(await screen.findByText(/No rooms configured yet/i)).toBeInTheDocument();
     expect(screen.getByText(/0 rooms/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Auto-allocate/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Add room/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add room/i })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Download rooming/i })).not.toBeInTheDocument();
   });
 
-  it('renders allocated rooms and participants without edit or delete controls', async () => {
+  it('allows admins to edit room number and sharing without assigning participants', async () => {
     const trip = makeTrip({
       participants: [{ id: 901, fullName: 'Anaya Sharma' }],
     });
@@ -829,24 +991,37 @@ describe('<TripDetail /> - Rooming admin viewer', () => {
           tripId: 101,
           roomNumber: '101',
           roomType: 'twin',
+          sharingCapacity: 2,
           participantIds: JSON.stringify([901]),
         }],
       },
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Rooming/i }));
     expect(await screen.findByText('Room 101')).toBeInTheDocument();
     expect(screen.getByText('Anaya Sharma')).toBeInTheDocument();
-    expect(screen.queryByTitle('Edit room')).not.toBeInTheDocument();
-    expect(screen.queryByTitle('Delete room')).not.toBeInTheDocument();
+    expect(screen.getByTitle(/Unassign participants in the teacher portal before deleting/i)).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit room' }));
+    const roomNumber = screen.getByRole('textbox', { name: 'Room number' });
+    fireEvent.change(roomNumber, { target: { value: '102' } });
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Sharing capacity' }), { target: { value: '6' } });
+    expect(screen.queryByText(/Participants \(1 selected\)/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save room' }));
+    await waitFor(() => {
+      const call = fetchApiMock.mock.calls.find(([url, options]) => (
+        url === '/api/travel/trips/101/rooming/7001' && options?.method === 'PATCH'
+      ));
+      expect(call).toBeTruthy();
+      expect(JSON.parse(call[1].body)).toEqual({ roomNumber: '102', sharingCapacity: 6 });
+    });
   });
 });
 
 describe('<TripDetail /> — Payment plan tab', () => {
   it('switching to Payment plan shows the empty-state editor copy', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Payment plan/i }));
     // Heading reads "Create payment plan" when there's no existing plan.
     expect(
@@ -860,7 +1035,7 @@ describe('<TripDetail /> — Payment plan tab', () => {
 
   it('clicking "Add instalment" prepends a row + total starts at ₹0', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Payment plan/i }));
     await screen.findByRole('heading', { name: /Create payment plan/i });
     fireEvent.click(screen.getByRole('button', { name: /Add instalment/i }));
@@ -880,7 +1055,7 @@ describe('<TripDetail /> — Payment plan tab', () => {
 
   it('keeps an unsaved instalment when a background payment refresh arrives', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Payment plan/i }));
     await screen.findByRole('heading', { name: /Create payment plan/i });
     fireEvent.click(screen.getByRole('button', { name: /Add instalment/i }));
@@ -903,7 +1078,7 @@ describe('<TripDetail /> — Payment plan tab', () => {
 
   it('Save with no dueDate surfaces notify.error + no PUT fires', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Payment plan/i }));
     await screen.findByRole('heading', { name: /Create payment plan/i });
     fireEvent.click(screen.getByRole('button', { name: /Add instalment/i }));
@@ -924,7 +1099,7 @@ describe('<TripDetail /> — Payment plan tab', () => {
 
   it('sets each date input minimum to today and the previous instalment date', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Payment plan/i }));
     await screen.findByRole('heading', { name: /Create payment plan/i });
     fireEvent.click(screen.getByRole('button', { name: /Add instalment/i }));
@@ -941,7 +1116,7 @@ describe('<TripDetail /> — Payment plan tab', () => {
 
   it('rejects a past due date before sending the payment plan', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Payment plan/i }));
     await screen.findByRole('heading', { name: /Create payment plan/i });
     fireEvent.click(screen.getByRole('button', { name: /Add instalment/i }));
@@ -965,7 +1140,7 @@ describe('<TripDetail /> — Payment plan tab', () => {
 
   it('rejects a later instalment date before the previous date', async () => {
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Payment plan/i }));
     await screen.findByRole('heading', { name: /Create payment plan/i });
     fireEvent.click(screen.getByRole('button', { name: /Add instalment/i }));
@@ -998,7 +1173,7 @@ describe('<TripDetail /> — Payment plan tab', () => {
 // ─── EXTENSION WAVE 2 — 2026-05-26 ──────────────────────────────────────
 //
 // Second extension pass. The first extension covered participants-remove,
-// participants-add-error, header date edges, rooming Add-room form open,
+// participants-add-error, header date edges, rooming assignment and admin room setup,
 // payment-plan editor + Add-instalment + dueDate validation.
 //
 // This wave pins the remaining uncovered surface:
@@ -1008,7 +1183,7 @@ describe('<TripDetail /> — Payment plan tab', () => {
 //      notify.error + no POST fires.
 //   3. Rooming — load failure (GET reject) → empty rooms state, NO crash.
 //   4. Rooming — RoomCard capacity guard: at-capacity unchecked boxes are
-//      disabled so the operator can't over-book a twin/triple/quad.
+//      disabled using the admin-configured room capacity.
 //   5. Payment plan — load with existing plan hydrates editor (instalment
 //      count + Edit-heading text + Delete-plan button visible).
 //   6. Payment plan — empty editor (no instalments) Save surfaces "Add at
@@ -1057,7 +1232,7 @@ describe('<TripDetail /> — Payment plan with existing plan', () => {
   it('load with existing plan hydrates editor with instalments + Delete-plan button', async () => {
     installPaymentMock();
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Payment plan/i }));
     // Heading flips to "Edit payment plan" when plan exists.
     expect(
@@ -1087,7 +1262,7 @@ describe('<TripDetail /> — Payment plan with existing plan', () => {
   it('empty editor Save surfaces "Add at least one instalment" + no PUT fires', async () => {
     // No plan → editInstalments starts as []. Save without adding rows.
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Payment plan/i }));
     await screen.findByRole('heading', { name: /Create payment plan/i });
     fetchApiMock.mockClear();
@@ -1106,7 +1281,7 @@ describe('<TripDetail /> — Payment plan with existing plan', () => {
   it('removes the ambiguous plan-level payment-link column', async () => {
     installPaymentMock();
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Payment plan/i }));
     await screen.findByRole('heading', { name: /Edit payment plan/i });
 
@@ -1136,7 +1311,7 @@ describe('<TripDetail /> — Payment plan with existing plan', () => {
     ];
     installPaymentMock({ instalments: perPartFixture });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Payment plan/i }));
     await screen.findByRole('heading', { name: /Per-participant instalments/i });
     // Participant accordion header shows "Anaya Sharma" (fixture participant 901).
@@ -1156,7 +1331,7 @@ describe('<TripDetail /> — StatusBadge fallback', () => {
   it('unknown status renders the literal text using subtle fallback colours (no crash)', async () => {
     installFetchMock({ trip: makeTrip({ status: 'pending-approval' }) });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     // The badge falls back to {bg:'var(--subtle-bg)', color:'var(--text-secondary)'}
     // when status isn't in the known set; literal text still renders.
     expect(screen.getByText('pending-approval')).toBeInTheDocument();
@@ -1167,15 +1342,16 @@ describe('<TripDetail /> — dynamic document requirements', () => {
   async function openDocumentsTab(trip = makeTrip(), pendingRegs = []) {
     installFetchMock({ trip, pendingRegs });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Documents/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Document collection/i }));
     await screen.findByRole('heading', { name: 'Documents to collect' });
   }
 
   async function openParticipantsTab(trip = makeTrip()) {
     installFetchMock({ trip });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     await screen.findByRole('heading', { name: 'Participant status' });
   }
@@ -1201,12 +1377,76 @@ describe('<TripDetail /> — dynamic document requirements', () => {
 
     expect(screen.getAllByText('School medical clearance')).toHaveLength(2);
     expect(screen.getAllByText('Emergency contact letter')).toHaveLength(2);
-    expect(screen.getByText(/PDF, DOCX · Required/)).toBeInTheDocument();
-    expect(screen.getByText(/PDF, JPG \/ JPEG · Required/)).toBeInTheDocument();
+    const requirementCards = screen.getAllByTestId('trip-requirement-card');
+    expect(requirementCards[0]).toHaveTextContent('PDF, DOCX');
+    expect(requirementCards[0]).toHaveTextContent('Required');
+    expect(requirementCards[1]).toHaveTextContent('PDF, JPG / JPEG');
+    expect(requirementCards[1]).toHaveTextContent('Required');
     expect(screen.getByRole('button', { name: /View document/ })).toBeInTheDocument();
     expect(screen.getByTestId('trip-document-actions')).toHaveStyle({ justifyContent: 'flex-start', width: '100%' });
     expect(screen.getByText('Pending')).toBeInTheDocument();
     expect(screen.queryByText(/Passport|Aadhaar|Visa documents/i)).not.toBeInTheDocument();
+  });
+
+  it('paginates participant documents and lets the admin move between pages', async () => {
+    const participants = Array.from({ length: 6 }, (_, index) => ({
+      id: 900 + index,
+      fullName: `Pagination Participant ${index + 1}`,
+      parentName: `Parent ${index + 1}`,
+    }));
+    await openDocumentsTab(makeTrip({ participants, documentRequirements: [] }));
+
+    expect(screen.getByText('Pagination Participant 1')).toBeInTheDocument();
+    expect(screen.getByText('Pagination Participant 5')).toBeInTheDocument();
+    expect(screen.queryByText('Pagination Participant 6')).not.toBeInTheDocument();
+    expect(screen.getByText('Showing 1-5 of 6 participants')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next participants page' }));
+    expect(screen.queryByText('Pagination Participant 1')).not.toBeInTheDocument();
+    expect(screen.getByText('Pagination Participant 6')).toBeInTheDocument();
+    expect(screen.getByText('Showing 6-6 of 6 participants')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous participants page' }));
+    expect(screen.getByText('Pagination Participant 1')).toBeInTheDocument();
+    expect(screen.queryByText('Pagination Participant 6')).not.toBeInTheDocument();
+  });
+
+  it('shows configured requirements in a searchable compact card grid without a view toggle', async () => {
+    await openDocumentsTab();
+    const configuredRequirements = screen.getByTestId('trip-configured-requirements');
+    const cards = within(configuredRequirements).getByTestId('trip-requirement-cards');
+
+    expect(cards).toHaveAttribute('data-layout', 'grid');
+    expect(within(cards).getAllByTestId('trip-requirement-card')).toHaveLength(2);
+    const searchInput = screen.getByLabelText('Search configured requirements');
+    expect(searchInput).toHaveAttribute('placeholder', 'Search requirement...');
+    expect(searchInput).toHaveStyle({ width: '100%' });
+    expect(screen.queryByRole('button', { name: 'Grid view' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'List view' })).not.toBeInTheDocument();
+    fireEvent.change(searchInput, {
+      target: { value: 'Emergency contact' },
+    });
+    expect(within(cards).getAllByTestId('trip-requirement-card')).toHaveLength(1);
+    expect(within(cards).getByText('Emergency contact letter')).toBeInTheDocument();
+  });
+
+  it('keeps document collection collapsed by default while participant documents remain visible', async () => {
+    installFetchMock({ trip: makeTrip({ documentRequirements: [] }) });
+    renderPage();
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
+    fireEvent.click(screen.getByRole('tab', { name: /Documents/i }));
+
+    const collectionButton = await screen.findByRole('button', { name: /Document collection/i });
+    expect(collectionButton).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('heading', { name: 'Documents to collect' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Participant documents' })).toBeInTheDocument();
+
+    fireEvent.click(collectionButton);
+    expect(await screen.findByRole('heading', { name: 'Documents to collect' })).toBeInTheDocument();
+    expect(collectionButton).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('trip-configured-requirements')).toHaveTextContent('No requirements added yet');
+    fireEvent.click(collectionButton);
+    expect(screen.queryByRole('heading', { name: 'Documents to collect' })).not.toBeInTheDocument();
   });
 
   it('opens participant details from the Participants tab identity cell', async () => {
@@ -1366,10 +1606,13 @@ describe('<TripDetail /> — dynamic document requirements', () => {
 
   it('creates an admin-defined requirement with the selected file types', async () => {
     await openDocumentsTab();
-    fireEvent.change(screen.getByLabelText('Document name'), { target: { value: 'Travel insurance certificate' } });
+    const documentNameInput = screen.getByLabelText(/Document name/);
+    expect(documentNameInput).toBeRequired();
+    expect(documentNameInput.closest('label')).toHaveTextContent(/Document name\s*\*/);
+    fireEvent.change(screen.getByLabelText(/Document name/), { target: { value: 'Travel insurance certificate' } });
     fireEvent.click(screen.getByRole('checkbox', { name: 'PDF' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'DOCX' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add document' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add requirement' }));
 
     await waitFor(() => {
       const call = fetchApiMock.mock.calls.find(
@@ -1385,12 +1628,69 @@ describe('<TripDetail /> — dynamic document requirements', () => {
     expect(notifySuccess).toHaveBeenCalledWith('Document requirement added');
   });
 
-  it('creates a digital consent requirement that uses the approved trip terms', async () => {
+  it('blocks document requirement names that already exist on the trip', async () => {
+    await openDocumentsTab();
+    fireEvent.change(screen.getByLabelText(/Document name/), { target: { value: '  school MEDICAL clearance  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add requirement' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('A document requirement with this name already exists');
+    expect(fetchApiMock.mock.calls.some(
+      ([url, options]) => url === '/api/travel/trips/101/documents' && options?.method === 'POST',
+    )).toBe(false);
+  });
+
+  it('disables adding a second digital consent form while keeping its edit action available', async () => {
+    await openDocumentsTab(makeTrip({
+      documentRequirements: [{
+        id: 42,
+        docType: 'Consent form',
+        captureMode: 'digital_consent',
+        consentTerms: 'Existing clauses.',
+        required: true,
+      }],
+    }));
+
+    expect(screen.getByRole('radio', { name: 'Digital consent form' })).toBeDisabled();
+    expect(screen.getByText('A consent form is already configured. Edit or remove it below.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('radio', { name: 'Digital consent form' })).toBeEnabled();
+    expect(screen.getByLabelText('Consent form terms')).toHaveValue('Existing clauses.');
+  });
+
+  it('shows the digital consent form preview and saves its editable terms', async () => {
     await openDocumentsTab(makeTrip({ tripType: 'international' }));
-    fireEvent.change(screen.getByLabelText('Document name'), { target: { value: 'Parent consent form' } });
+    fireEvent.change(screen.getByLabelText(/Document name/), { target: { value: 'Parent consent form' } });
     fireEvent.click(screen.getByRole('radio', { name: 'Digital consent form' }));
-    expect(screen.getByText(/approved international travel terms/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Add document' }));
+    expect(screen.getByTestId('trip-consent-form-fields')).toBeInTheDocument();
+    expect(screen.getByText('Parent or guardian full name *')).toBeInTheDocument();
+    const termsEditor = await screen.findByLabelText('Consent form terms');
+    await waitFor(() => expect(termsEditor.value).toContain('TERMS AND CONDITIONS FOR INTERNATIONAL EDUCATIONAL TRAVEL PROGRAMMES\n\nThese Terms'));
+    expect(termsEditor.value).toContain('1. DEFINITIONS\nUnless the context otherwise requires:');
+    expect(termsEditor.value).toContain('\nA. “Participant” means');
+    expect(termsEditor.value).toContain('\nB. “Parent/Guardian” means');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    const previewDialog = await screen.findByRole('dialog', { name: 'Parent consent preview' });
+    expect(previewDialog.parentElement.parentElement).toBe(document.body);
+    expect(previewDialog.getAttribute('style')).toContain('var(--modal-bg, #fff)');
+    expect(within(previewDialog).getByRole('heading', { name: 'TERMS AND CONDITIONS FOR INTERNATIONAL EDUCATIONAL TRAVEL PROGRAMMES' })).toBeInTheDocument();
+    expect(within(previewDialog).getByRole('heading', { name: '1. DEFINITIONS' })).toBeInTheDocument();
+    fireEvent.click(within(previewDialog).getByRole('button', { name: 'Close preview' }));
+    const editedTerms = `${termsEditor.value}\n\nADMIN ADDED CLAUSE`;
+    fireEvent.change(termsEditor, { target: { value: editedTerms } });
+    fireEvent.change(screen.getByLabelText(/Document name/), { target: { value: '' } });
+    expect(screen.getByRole('button', { name: 'Add requirement' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      const call = fetchApiMock.mock.calls.find(
+        ([url, options]) => url === '/api/travel/trips/101' && options?.method === 'PATCH',
+      );
+      expect(call).toBeTruthy();
+      expect(JSON.parse(call[1].body)).toEqual({ consentTerms: editedTerms });
+    });
+    expect(notifySuccess).toHaveBeenCalledWith('Consent form saved');
+    fireEvent.change(screen.getByLabelText(/Document name/), { target: { value: 'Parent consent form' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add requirement' }));
 
     await waitFor(() => {
       const call = fetchApiMock.mock.calls.find(
@@ -1402,15 +1702,47 @@ describe('<TripDetail /> — dynamic document requirements', () => {
         acceptedFileTypes: ['pdf', 'jpg', 'png'],
         required: true,
         captureMode: 'digital_consent',
+        consentTerms: editedTerms,
       });
     });
+  });
+
+  it('lets an admin edit and update terms on an existing digital consent form', async () => {
+    await openDocumentsTab(makeTrip({
+      documentRequirements: [{
+        id: 8,
+        docType: 'Parent consent form',
+        acceptedFileTypes: ['pdf'],
+        captureMode: 'digital_consent',
+        consentTerms: 'Current trip consent terms.',
+        required: true,
+      }],
+    }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText('Consent form terms')).toHaveValue('Current trip consent terms.');
+    fireEvent.change(screen.getByLabelText('Consent form terms'), {
+      target: { value: 'Updated consent terms for the next parent submissions.' },
+    });
+    expect(screen.getByLabelText('Consent form terms')).toHaveValue('Updated consent terms for the next parent submissions.');
+    fireEvent.change(screen.getByLabelText(/Document name/), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      const call = fetchApiMock.mock.calls.find(
+        ([url, options]) => url === '/api/travel/trips/101' && options?.method === 'PATCH',
+      );
+      expect(call).toBeTruthy();
+      expect(JSON.parse(call[1].body)).toEqual({ consentTerms: 'Updated consent terms for the next parent submissions.' });
+    });
+    expect(notifySuccess).toHaveBeenCalledWith('Consent form saved');
   });
 
   it('edits and removes a configured requirement without a document-type restriction', async () => {
     await openDocumentsTab();
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
-    expect(screen.getByLabelText('Document name')).toHaveValue('School medical clearance');
-    fireEvent.change(screen.getByLabelText('Document name'), { target: { value: 'Updated authorization letter' } });
+    expect(screen.getByLabelText(/Document name/)).toHaveValue('School medical clearance');
+    fireEvent.change(screen.getByLabelText(/Document name/), { target: { value: 'Updated authorization letter' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => {
@@ -1460,7 +1792,7 @@ describe('<TripDetail /> — Phase 8 unified Participants list', () => {
   it('Participants tab shows the registered roster without fetching pending registrations', async () => {
     installFetchMock({ pendingRegs: [makePendingReg()] });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     expect(await screen.findByTestId('registered-participants-list')).toBeInTheDocument();
     expect(screen.getByText('Anaya Sharma')).toBeInTheDocument();
@@ -1477,7 +1809,7 @@ describe('<TripDetail /> — Phase 8 unified Participants list', () => {
       ],
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     await screen.findByTestId('registered-participants-list');
     expect(screen.queryByTestId('pending-regs-count')).not.toBeInTheDocument();
@@ -1508,7 +1840,7 @@ describe('<TripDetail /> — Phase 8 unified Participants list', () => {
       }),
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     expect(await screen.findByText('Complete Participant')).toBeInTheDocument();
     expect(screen.getByText('Pending Participant')).toBeInTheDocument();
@@ -1521,7 +1853,7 @@ describe('<TripDetail /> — Phase 8 unified Participants list', () => {
       pendingRegs: [makePendingReg({ id: 9003, status: 'DRAFT', studentName: 'Sara' })],
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     await screen.findByTestId('registered-participants-list');
     expect(screen.queryByText('Sara')).not.toBeInTheDocument();
@@ -1536,7 +1868,7 @@ describe('<TripDetail /> — Phase 8 unified Participants list', () => {
       ],
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     expect(screen.getByText('AlreadyConverted')).toBeInTheDocument();
     expect(screen.queryByTestId('pending-reg-row-9002')).not.toBeInTheDocument();
@@ -1556,7 +1888,7 @@ describe('<TripDetail /> — Phase 8 unified Participants list', () => {
       ],
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     await screen.findByText('Ritu');
     expect(screen.queryByTestId('pending-reg-row-14')).not.toBeInTheDocument();
@@ -1573,7 +1905,7 @@ describe('<TripDetail /> — Phase 8 unified Participants list', () => {
       ],
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     await screen.findByText('Jas');
     expect(screen.getAllByText('Jas')).toHaveLength(1);
@@ -1587,7 +1919,7 @@ describe('<TripDetail /> — Phase 8 unified Participants list', () => {
       registrationDecide: { approved: true, participant: { id: 555 }, registration: { id: 9001, status: 'CONVERTED' } },
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     const approveBtn = await screen.findByTestId('approve-registration-9001');
     fireEvent.click(approveBtn);
@@ -1612,7 +1944,7 @@ describe('<TripDetail /> — Phase 8 unified Participants list', () => {
       registrationDecide: { rejected: true, registration: { id: 9001, status: 'REJECTED' } },
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     const rejectBtn = await screen.findByTestId('reject-registration-9001');
     fireEvent.click(rejectBtn);
@@ -1644,7 +1976,7 @@ describe('<TripDetail /> — Phase 8 unified Participants list', () => {
 
     installFetchMock({ pendingRegs: [makePendingReg()] });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     const rejectBtn = await screen.findByTestId('reject-registration-9001');
     fireEvent.click(rejectBtn);
@@ -1658,7 +1990,7 @@ describe('<TripDetail /> — Phase 8 unified Participants list', () => {
     notifyPrompt.mockResolvedValueOnce('   ');
     installFetchMock({ pendingRegs: [makePendingReg()] });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     fireEvent.click(await screen.findByTestId('reject-registration-9001'));
     await waitFor(() => {
@@ -1670,7 +2002,7 @@ describe('<TripDetail /> — Phase 8 unified Participants list', () => {
   it('shows the registered list without a pending registrations section', async () => {
     installFetchMock({ pendingRegs: [] });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(screen.getByRole('tab', { name: /Participants/i }));
     await screen.findByText('Anaya Sharma'); // existing participant still shows
     expect(screen.getByTestId('registered-participants-list')).toBeInTheDocument();
@@ -1683,7 +2015,7 @@ describe('<TripDetail /> — Phase 8 Public Experience: LandingPageCard', () => 
   it('renders "No landing page linked yet" empty state with a link to the Landing Pages module', async () => {
     installFetchMock({ landingPage: { status: 404, body: { code: 'NOT_LINKED' } } });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     expect(await screen.findByTestId('landing-page-card')).toBeInTheDocument();
     expect(screen.getByText(/No landing page created yet/i)).toBeInTheDocument();
     expect(screen.getByText(/participant registration/i)).toBeInTheDocument();
@@ -1702,9 +2034,10 @@ describe('<TripDetail /> — Phase 8 Public Experience: LandingPageCard', () => 
       },
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     expect(await screen.findByText('Bali Trip — bali2026')).toBeInTheDocument();
     const manageLink = screen.getByTestId('manage-landing-page-link');
+    expect(screen.getByText('PUBLISHED')).toHaveStyle({ color: '#2F7A4D' });
     expect(manageLink.getAttribute('href')).toBe('/landing-pages/builder/77');
     // No duplicate Edit/Open/Copy buttons embedded in the trip detail.
     expect(screen.queryByTestId('open-landing-page-link')).not.toBeInTheDocument();
@@ -1723,6 +2056,7 @@ describe('<TripDetail /> — Phase 8 Public Experience: LandingPageCard', () => 
       },
       builderLandingPage: {
         id: 77,
+        tripId: 101,
         slug: 'trip-bali2026',
         status: 'DRAFT',
         title: 'Bali Trip — bali2026',
@@ -1730,9 +2064,12 @@ describe('<TripDetail /> — Phase 8 Public Experience: LandingPageCard', () => 
       },
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     fireEvent.click(await screen.findByTestId('manage-landing-page-link'));
 
+    expect(await screen.findByRole('button', { name: 'Step 4: Landing page, pending' })).toHaveAttribute('aria-current', 'step');
+    fireEvent.click(screen.getByRole('button', { name: 'Publish', exact: true }));
+    expect(await screen.findByRole('button', { name: 'Step 4: Landing page, complete' })).toBeVisible();
     expect(await screen.findByTitle('Back to TMC Trips')).toHaveAttribute('href', '/travel/trips/101?tab=overview');
     expect(screen.getByRole('link', { name: 'TMC Trips' })).toHaveAttribute('href', '/travel/trips/101?tab=overview');
     expect(screen.getByText('Overview')).toBeInTheDocument();
@@ -1747,10 +2084,57 @@ describe('<TripDetail /> — Phase 8 Public Experience: LandingPageCard', () => 
       },
     });
     renderPage();
-    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
     // Landing page card present
     expect(await screen.findByTestId('landing-page-card')).toBeInTheDocument();
     expect(screen.queryByText(/Create a public registration page/i)).not.toBeInTheDocument();
   });
 });
 
+
+it('shows saved steps independently and opens the selected tab from either navigator', async () => {
+  installFetchMock({ trip: makeTrip({ teacherContactId: 45 }), landingPage: { id: 90, slug: 'school-trip', status: 'PUBLISHED' } });
+  renderPage();
+  expect(await screen.findByText('4 of 7 complete')).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: 'Step 5: Assign teacher, complete' })).toHaveLength(2);
+  const docs = screen.getAllByRole('button', { name: 'Step 3: Documents, complete' });
+  fireEvent.click(docs[1]);
+  expect(screen.getByRole('tab', { name: 'Documents' })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.click(screen.getAllByRole('button', { name: 'Step 2: Payment plan, pending' })[0]);
+  expect(screen.getByRole('tab', { name: 'Payment plan' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByText('4 of 7 complete')).toBeInTheDocument();
+});
+
+it('marks Rooming complete in both progress bars after the admin adds a room', async () => {
+  installFetchMock();
+  renderPage();
+  await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
+  const roomingSteps = await screen.findAllByRole('button', { name: 'Step 7: Rooming, pending' });
+  expect(roomingSteps).toHaveLength(2);
+
+  fireEvent.click(roomingSteps[0]);
+  expect(screen.getByRole('tab', { name: /Rooming/i })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.click(await screen.findByRole('button', { name: 'Add room' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'Room number' }), { target: { value: '701' } });
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Sharing capacity' }), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add room' }));
+
+  expect(await screen.findAllByRole('button', { name: 'Step 7: Rooming, complete' })).toHaveLength(2);
+  expect(screen.getByText('3 of 7 complete')).toBeInTheDocument();
+});
+it('restarts the landing highlight and moves it to the teacher row from the floating navigator', async () => {
+  installFetchMock();
+  renderPage();
+  const landing = await screen.findAllByRole('button', {name: /Step 4: Landing page/});
+  fireEvent.click(landing[0]);
+  const firstChip = await screen.findByText('Step 4 · Landing page');
+  expect(screen.getByTestId('landing-page-card')).toContainElement(firstChip);
+  fireEvent.click(landing[1]);
+  expect(await screen.findByText('Step 4 · Landing page')).not.toBe(firstChip);
+  fireEvent.click(screen.getAllByRole('button', {name: /Step 5: Assign teacher/})[1]);
+  expect(screen.queryByText('Step 4 · Landing page')).toBeNull();
+  expect(screen.getByText('Teacher portal access').closest('.ts-highlight-target'))
+    .toContainElement(await screen.findByText('Step 5 · Assign teacher'));
+  fireEvent.click(screen.getAllByRole('button', {name: /Step 6: Parent link/})[0]);
+  expect(screen.queryByText('Step 6 · Parent link')).toBeNull();
+});

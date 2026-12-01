@@ -425,7 +425,21 @@ describe('POST /api/landing-pages/generate-from-destination', () => {
     expect(prisma.landingPage.create).not.toHaveBeenCalled();
   });
 
+  test('reopening a linked trip reuses its draft before generating content', async () => {
+    prisma.user.findUnique = vi.fn().mockResolvedValue({ role: 'ADMIN' });
+    prisma.tmcTrip.findFirst.mockResolvedValue({ id: 42, landingPage: { id: 77 } });
+    const res = await request(makeApp()).post('/api/landing-pages/generate-from-destination')
+      .set('Authorization', `Bearer ${tokenFor()}`)
+      .send({ tripId: 42, subBrand: 'tmc', destination: 'Goa', durationDays: 5, autoCreate: true });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ existing: true, page: { id: 77 } });
+    expect(prisma.tmcTrip.findFirst.mock.calls[0][0].where).toEqual({ id: 42, tenantId: 1 });
+    expect(prisma.landingPage.create).not.toHaveBeenCalled();
+  });
+
   test('autoCreate persists the chosen palette inside the Wanderlux config', async () => {
+    prisma.user.findUnique = vi.fn().mockResolvedValue({ role: 'ADMIN' });
+    prisma.tmcTrip.findFirst.mockResolvedValue({ id: 42, landingPage: null });
     landingPageGeneratorLLM.generateLandingPageContent.mockResolvedValue({
       suggestedSlug: 'andaman-7d',
       suggestedTitle: 'Andaman Escape',
@@ -450,6 +464,7 @@ describe('POST /api/landing-pages/generate-from-destination', () => {
       .post('/api/landing-pages/generate-from-destination')
       .set('Authorization', `Bearer ${tokenFor()}`)
       .send({
+        tripId: 42,
         destination: 'Andaman',
         durationDays: 7,
         audience: 'School students',
@@ -485,6 +500,7 @@ describe('POST /api/landing-pages/generate-from-destination', () => {
     );
     const createArgs = prisma.landingPage.create.mock.calls[0][0];
     const persistedContent = JSON.parse(createArgs.data.content);
+    expect(createArgs.data.tripId).toBe(42);
     expect(createArgs.data.templateType).toBe('wanderlux-v1');
     expect(persistedContent.theme.id).toBe('coastal-sand');
     expect(persistedContent.theme.brandColor).toBe('#1D4ED8');
@@ -739,6 +755,18 @@ describe('PUT /api/landing-pages/:id (update)', () => {
       select: { id: true, tripCode: true, paymentPlan: true },
     });
     expect(prisma.landingPage.update.mock.calls[0][0].data).toMatchObject({ tripId: 42 });
+  });
+
+  test('automatic linking cannot take a draft claimed by a different trip', async () => {
+    prisma.landingPage.findFirst.mockResolvedValue({ id: 50, tenantId: 1, status: 'DRAFT' });
+    prisma.tmcTrip.findFirst.mockResolvedValue({ id: 42 });
+    prisma.landingPage.update.mockRejectedValueOnce(Object.assign(new Error(), { code: 'P2025' }));
+    const res = await request(makeApp()).put('/api/landing-pages/50')
+      .set('Authorization', `Bearer ${tokenFor()}`).send({ tripId: 42, linkIfUnassigned: true });
+    expect(prisma.landingPage.update.mock.calls[0][0].where).toEqual({
+      id: 50, status: 'DRAFT', OR: [{ tripId: null }, { tripId: 42 }],
+    });
+    expect(res.status).toBe(409);
   });
 
   test('Phase 11 — tripId=null explicitly unlinks (no trip lookup required)', async () => {
@@ -2382,7 +2410,10 @@ describe('POST /p/:slug/registration-draft', () => {
     prisma.landingPage.findFirst.mockResolvedValue(wanderluxPaymentPage({ subBrand: 'tmc' }));
     prisma.tripParticipant.findFirst.mockResolvedValue({ id: 77, parentEmail: 'deepak@replyloop.com' });
     prisma.contact.findFirst.mockResolvedValue({ portalRole: 'CUSTOMER', subBrand: 'tmc', portalPasswordHash: null });
-    prisma.tmcTrip.findFirst.mockResolvedValue({ teacherContactId: 101 });
+    prisma.tmcTrip.findFirst.mockResolvedValue({
+      teacherContactId: null,
+      teacherAssignments: [{ teacherContactId: 101 }],
+    });
 
     const res = await request(makeApp()).post('/p/australia-2026/registration-draft')
       .send({ fields: { student_name: 'Deepu', email: 'deepak@replyloop.com' } });

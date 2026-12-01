@@ -604,6 +604,21 @@ describe('GET /api/contacts — list', () => {
     expect(res.body).toMatchObject({ total: 6, page: 2, totalPages: 2 });
   });
 
+  test('Wellness Leads include converted customer contacts when CRM statuses are requested', async () => {
+    const customer = { ...SAMPLE_CONTACT, id: 9002, status: 'Customer' };
+    prisma.contact.findMany.mockResolvedValueOnce([customer]);
+
+    const res = await request(makeApp({ vertical: 'wellness' })).get(
+      '/api/contacts?status=Lead&includeCrmStatuses=true&page=1&limit=10',
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([expect.objectContaining({ id: 9002, status: 'Customer' })]);
+    const expectedWhere = { tenantId: TENANT_ID, deletedAt: null };
+    expect(prisma.contact.findMany.mock.calls[0][0].where).toEqual(expectedWhere);
+    expect(prisma.contact.count).toHaveBeenCalledWith({ where: expectedWhere });
+  });
+
   test('Generic New Call Status includes null, blank, and legacy raw values', async () => {
     const res = await request(makeApp()).get(
       '/api/contacts?status=Lead&includeCrmStatuses=true&page=1&limit=100&callifiedLeadStatus=yet_to_call',
@@ -1159,6 +1174,8 @@ describe('POST /api/contacts — create', () => {
         name: 'Rohan Kapoor',
         email: 'rohan@example.com',
         phone: '+919811000123',
+        createdById: 999,
+        updatedBy: { connect: { id: 999 } },
       });
 
     expect(res.status).toBe(201);
@@ -1172,6 +1189,9 @@ describe('POST /api/contacts — create', () => {
     expect(data.email).toBe('rohan@example.com');
     // Default assignedToId = req.user.userId (#588).
     expect(data.assignedToId).toBe(USER_ID);
+    expect(data.createdById).toBe(USER_ID);
+    expect(data.updatedById).toBe(USER_ID);
+    expect(data).not.toHaveProperty('createdBy');
 
     // Audit + event side-effects.
     expect(writeAuditMock).toHaveBeenCalledOnce();
@@ -1611,6 +1631,49 @@ describe('POST /api/contacts — create', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────
+describe('POST /api/contacts/:id/activities — Generic rich notes', () => {
+  test('decodes a sanitized uploaded-image note for Generic CRM', async () => {
+    prisma.contact.findFirst.mockResolvedValueOnce(SAMPLE_CONTACT);
+    prisma.activity.create.mockResolvedValueOnce({ id: 99, type: 'Note' });
+    const richHtml = '<div style="text-align:right">Hello</div><img src="/api/uploads/images/note.png" alt="note.png">';
+
+    const res = await request(makeApp())
+      .post('/api/contacts/9001/activities')
+      .send({
+        type: 'Note',
+        description: 'Hello',
+        richDescriptionBase64: Buffer.from(richHtml, 'utf8').toString('base64'),
+      });
+
+    expect(res.status).toBe(201);
+    expect(prisma.activity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        type: 'Note',
+        description: expect.stringContaining('src="/api/uploads/images/note.png"'),
+        contactId: SAMPLE_CONTACT.id,
+        tenantId: TENANT_ID,
+      }),
+    });
+  });
+
+  test('does not decode the Generic-only transport for another vertical', async () => {
+    prisma.contact.findFirst.mockResolvedValueOnce(SAMPLE_CONTACT);
+
+    const res = await request(makeApp({ vertical: 'travel' }))
+      .post('/api/contacts/9001/activities')
+      .send({
+        type: 'Note',
+        description: 'Travel note',
+        richDescriptionBase64: Buffer.from('<img src="/api/uploads/images/note.png">').toString('base64'),
+      });
+
+    expect(res.status).toBe(201);
+    expect(prisma.activity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ description: 'Travel note' }),
+    });
+  });
+});
+
 describe('POST /api/contacts/import-csv — bulk import', () => {
   test('accepts phone_number aliases and normalizes scientific-notation phone values', async () => {
     prisma.contact.findFirst.mockResolvedValueOnce(null);
@@ -1674,12 +1737,13 @@ describe('PUT /api/contacts/:id — update', () => {
 
     const res = await request(makeApp())
       .put('/api/contacts/9001')
-      .send({ name: 'Amita Rao (Updated)' });
+      .send({ name: 'Amita Rao (Updated)', updatedById: 999 });
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ id: 9001, name: 'Amita Rao (Updated)' });
     expect(prisma.contact.update).toHaveBeenCalledOnce();
     expect(prisma.contact.update.mock.calls[0][0].where).toEqual({ id: 9001 });
+    expect(prisma.contact.update.mock.calls[0][0].data.updatedById).toBe(USER_ID);
     // writeAudit fires because diffFields returned a non-empty changeset.
     expect(writeAuditMock).toHaveBeenCalledOnce();
     expect(writeAuditMock.mock.calls[0][1]).toBe('UPDATE');
@@ -2130,7 +2194,7 @@ describe('PUT /api/contacts/bulk-assign', () => {
     expect(response.body.updated).toBe(100);
     expect(prisma.contact.updateMany).toHaveBeenCalledExactlyOnceWith({
       where: { id: { in: contactIds }, tenantId: TENANT_ID },
-      data: { assignedToId: 42 },
+      data: { assignedToId: 42, updatedById: USER_ID },
     });
     expect(notifyMock).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       userId: 42, title: '100 leads assigned', link: '/leads',
@@ -2238,7 +2302,7 @@ describe('Auth gate — verifyToken (CLAUDE.md standing rule)', () => {
 });
 
 describe('DELETE /api/contacts/tags', () => {
-  test('removes a saved tag across tenant Lead contacts and keeps unrelated tags intact', async () => {
+  test('removes a saved tag across every Generic Leads-page status and keeps unrelated tags intact', async () => {
     prisma.contact.findMany.mockResolvedValueOnce([
       { id: 101, tagsJson: JSON.stringify(['Warm', 'Strategic']) },
       { id: 102, tagsJson: JSON.stringify(['strategic']) },
@@ -2266,7 +2330,6 @@ describe('DELETE /api/contacts/tags', () => {
       where: {
         tenantId: TENANT_ID,
         deletedAt: null,
-        status: 'Lead',
         tagsJson: { not: null },
       },
       select: { id: true, tagsJson: true },

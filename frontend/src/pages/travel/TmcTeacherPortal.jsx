@@ -889,9 +889,9 @@ function TeacherDashboard({ contact, trips, diagnosticReports, teacherReviews, l
       <section data-tmc-hover-card="true" style={{ ...styles.card, ...styles.dashboardCard }} aria-labelledby="teacher-dashboard-reports">
         <div style={styles.dashboardSectionHeader}>
           <div><h2 id="teacher-dashboard-reports" style={styles.sectionTitle}>Diagnostic reports</h2><p style={styles.muted}>Your school-readiness results.</p></div>
-          <button type="button" onClick={onOpenDiagnostic} style={styles.textButton}>Open <ArrowRight size={15} /></button>
+          {latestReports[0]?.reportSlug ? <a href={`/p/tmc/report/${encodeURIComponent(latestReports[0].reportSlug)}`} target="_blank" rel="noreferrer" style={styles.textButton}>Open readiness profile <ArrowRight size={15} /></a> : <button type="button" onClick={onOpenDiagnostic} style={styles.textButton}>Open <ArrowRight size={15} /></button>}
         </div>
-        {latestReports.length === 0 ? <div style={styles.empty}>Complete the diagnostic to create your first report.</div> : <div style={styles.dashboardList}>{latestReports.map((report) => <div key={report.id} style={styles.reportSummary}><div><strong>Readiness report #{report.id}</strong><div style={styles.muted}>{formatDate(report.createdAt)}</div></div><button type="button" onClick={onOpenDiagnostic} style={styles.reportLink}>Open diagnostic</button></div>)}</div>}
+        {latestReports.length === 0 ? <div style={styles.empty}>Complete the diagnostic to create your first report.</div> : <div style={styles.dashboardList}>{latestReports.map((report) => <div key={report.id} style={styles.reportSummary}><div><strong>Readiness report #{report.id}</strong><div style={styles.muted}>{formatDate(report.createdAt)}</div></div>{report.reportSlug ? <a href={`/p/tmc/report/${encodeURIComponent(report.reportSlug)}`} target="_blank" rel="noreferrer" style={styles.reportLink}>Open readiness profile</a> : <button type="button" onClick={onOpenDiagnostic} style={styles.reportLink}>Open diagnostic</button>}</div>)}</div>}
       </section>
     </div>
   </div>;
@@ -1151,7 +1151,14 @@ function TripsView({ trips, loading, selectedTrip, tripTab, participants, landin
               </div>
             ) : tripTab === "rooming" ? (
               <div style={{ ...sharedVariables, minWidth: 0 }}>
-                <RoomingTab trip={{ ...selectedTrip, participants }} notify={notify} request={request} showExports={false} />
+                <RoomingTab
+                  trip={{ ...selectedTrip, participants }}
+                  notify={notify}
+                  request={request}
+                  showExports={false}
+                  canManageRooms={false}
+                  assignmentOnly
+                />
               </div>
             ) : <>
               <h4 style={styles.subheading}>Participants</h4>
@@ -1242,8 +1249,8 @@ const styles = {
   contentScroll: { width: "100%", minHeight: 0, height: "100%", boxSizing: "border-box", padding: 32, overflowY: "auto", overflowX: "hidden", overscrollBehavior: "contain" },
   cataloguesContentScroll: { display: "flex", flexDirection: "column", overflow: "hidden" },
   dashboard: { display: "grid", gap: 18 },
-  reviewPage: { display: "grid", gap: 18, width: "min(100%, 1180px)", maxWidth: 1180, margin: "0 auto", paddingBottom: 24, boxSizing: "border-box" },
-  reviewSelectCard: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(280px, .9fr)", alignItems: "center", gap: "16px 24px", padding: 22, border: "1px solid var(--tmc-info-border)", borderRadius: 14, background: "linear-gradient(135deg, var(--tmc-info-bg) 0%, var(--tmc-surface) 72%)", boxShadow: "var(--tmc-question-shadow)" },
+  reviewPage: { display: "grid", gap: 18, width: "100%", minWidth: 0, paddingBottom: 24, boxSizing: "border-box" },
+  reviewSelectCard: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(280px, .9fr)", alignItems: "center", gap: "16px 24px", padding: 20, border: "1px solid var(--tmc-border)", borderRadius: 14, background: "var(--tmc-surface)" },
   reviewSelectHint: { margin: "6px 0 0", color: "var(--tmc-muted)", fontSize: 13, lineHeight: 1.5 },
   reviewSelectControls: { display: "grid", gap: 10, minWidth: 0 },
   reviewSelectField: { display: "grid", gap: 7, minWidth: 0 },

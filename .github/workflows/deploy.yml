@@ -385,6 +385,7 @@ jobs:
             tests/communications-api.spec.js \
             tests/notifications-api.spec.js \
             tests/currency-catalog-api.spec.js \
+            tests/generic-email-provider-api.spec.js \
             tests/travel-email-provider-api.spec.js \
             tests/travel-email-automation-api.spec.js \
             tests/travel-meeting-forms-api.spec.js \
@@ -472,6 +473,7 @@ jobs:
             tests/calendar-availability-api.spec.js \
             tests/email-scheduling-api.spec.js \
             tests/attendance-api.spec.js \
+            tests/attendance-regularization-api.spec.js \
             tests/leave-api.spec.js \
             tests/pos-api.spec.js \
             tests/v1-invoices-api.spec.js \

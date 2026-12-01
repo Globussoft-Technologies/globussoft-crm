@@ -592,6 +592,12 @@ const io = new Server(server, {
     credentials: true,
   },
 });
+// Socket.IO connections do not pass through Express' verifyToken middleware.
+// The notification client supplies a token; validate it before joining the
+// private user room. Other existing unauthenticated sockets (presence/chat)
+// must remain compatible with their current protocol.
+const jwt = require("jsonwebtoken");
+const { JWT_SECRET } = require("./config/secrets");
 const presenceColors = [
   "#ef4444",
   "#3b82f6",
@@ -626,6 +632,18 @@ try {
 
 io.on("connection", (socket) => {
   console.log(`[Socket] Client connected: ${socket.id}`);
+  const token = socket.handshake.auth?.token;
+  if (token) {
+    try {
+      const payload = jwt.verify(token, JWT_SECRET);
+      if (payload.userId && !payload.patientId) {
+        socket.join(`user:${payload.userId}`);
+      }
+    } catch (_err) {
+      // Non-notification sockets may connect without auth; invalid tokens do
+      // not receive private notification-room membership.
+    }
+  }
 
   socket.on("join_presence", (data) => {
     socket.userData = {
@@ -690,6 +708,7 @@ const reportsRoutes = require("./routes/reports");
 const developerRoutes = require("./routes/developer");
 const settingsRoutes = require("./routes/settings");
 const googleMapsSettingsRoutes = require("./routes/google_maps_settings");
+const genericEmailProviderRoutes = require("./routes/generic_email_provider");
 // G009 (PRD_TRAVEL_MULTICHANNEL_LEADS FR-3.7) — admin surface for per-channel
 // toggles + cooldowns + Meta form-ID → sub-brand routing mappings. Distinct
 // from the generic settings route above (which owns webhook signing creds).
@@ -1346,6 +1365,7 @@ app.use("/api/landing-sites", landingSitesRoutes);
 app.use("/api/tenants", tenantsRoutes);
 app.use("/api/travel/promotional-website", travelPromotionalWebsiteRoutes);
 app.use("/api/travel/email-provider", travelEmailProviderRoutes);
+app.use("/api/generic/email-provider", genericEmailProviderRoutes);
 app.use("/api/travel/email-automation", travelEmailAutomationRoutes);
 // /api/tenant-settings — operator-writable cap-override surface backing the
 // per-tenant cap pattern (helper at backend/lib/tenantSettings.js). Mounted
@@ -2747,10 +2767,6 @@ if (process.env.DISABLE_CRONS === "1") {
   // + emits 'lead.sla_breached' for the PRD §6.4 lead first-response SLA)
   const { initLeadSlaCron } = require("./cron/leadSlaEngine");
   initLeadSlaCron();
-
-  // #558 — AuditLog hash-chain integrity sweep (daily 04:00, after retention).
-  const { initAuditIntegrityCron } = require("./cron/auditIntegrityEngine");
-  initAuditIntegrityCron();
 
   // Wave 8b — POS receipt dispatcher subscribes to sale.completed events
   // and queues SMS (always) + WhatsApp (if Contact opted-in) receipt rows.

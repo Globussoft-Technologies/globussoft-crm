@@ -28,8 +28,11 @@ vi.hoisted(() => {
   };
 
   const permissions = hoistedRequire('../../middleware/requirePermission');
-  permissions.requireAnyPermission = () => (req, res, next) => {
-    if (req.headers['x-test-permission'] !== 'trips.update') {
+  permissions.requireAnyPermission = (requiredPermissions) => (req, res, next) => {
+    const granted = req.headers['x-test-permission'];
+    const required = Array.isArray(requiredPermissions) ? requiredPermissions : [requiredPermissions];
+    const allowed = required.some(({ module, action }) => `${module}.${action}` === granted);
+    if (!allowed) {
       return res.status(403).json({ error: 'Forbidden', code: 'PERMISSION_DENIED' });
     }
     next();
@@ -50,6 +53,7 @@ prisma.visaLetterDocument = { ...(prisma.visaLetterDocument || {}), findFirst: v
 prisma.visaLetterGeneration = { ...(prisma.visaLetterGeneration || {}), update: vi.fn() };
 prisma.user = { ...(prisma.user || {}), findMany: vi.fn() };
 prisma.tenantSetting = { ...(prisma.tenantSetting || {}), findUnique: vi.fn() };
+prisma.brandKit = { findFirst: vi.fn() };
 prisma.travelKnowledgeBaseFile = { ...(prisma.travelKnowledgeBaseFile || {}), findMany: vi.fn() };
 prisma.itinerary = { ...(prisma.itinerary || {}), findMany: vi.fn() };
 prisma.tmcTeacherCatalogueResponse = {
@@ -114,6 +118,7 @@ function contact(persona, overrides = {}) {
 beforeEach(() => {
   eventBus.emitEvent.mockClear();
   prisma.tenant.findUnique.mockReset().mockResolvedValue({ id: 7, vertical: 'travel', slug: 'tmc' });
+  prisma.brandKit.findFirst.mockReset().mockResolvedValue(null);
   prisma.contact.findFirst.mockReset();
   prisma.contact.findMany.mockReset().mockResolvedValue([]);
   prisma.tmcTrip.findMany.mockReset().mockResolvedValue([]);
@@ -182,7 +187,13 @@ describe('TMC portal authentication and tenant isolation', () => {
 
     expect(res.status).toBe(200);
     expect(prisma.tmcTrip.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { tenantId: 7, teacherContactId: 41 },
+      where: {
+        tenantId: 7,
+        OR: [
+          { teacherContactId: 41 },
+          { teacherAssignments: { some: { tenantId: 7, teacherContactId: 41 } } },
+        ],
+      },
     }));
   });
 });
@@ -249,6 +260,14 @@ describe('TMC teacher catalogue selection', () => {
     expect(prisma.tmcTeacherCatalogueResponse.findUnique).toHaveBeenCalledWith(expect.objectContaining({
       where: { tenantId_teacherContactId: { tenantId: 7, teacherContactId: 41 } },
     }));
+
+    const driveScanCallCount = travelKnowledgeBaseSync.listFolderChildren.mock.calls.length;
+    const cachedRes = await request(makeApp())
+      .get('/api/portal/tmc/teacher/catalogues')
+      .set(bearer());
+    expect(cachedRes.status).toBe(200);
+    expect(cachedRes.body.catalogues).toEqual(res.body.catalogues);
+    expect(travelKnowledgeBaseSync.listFolderChildren).toHaveBeenCalledTimes(driveScanCallCount);
   });
 
   test('keeps the brochure library available when the response table is not synced yet', async () => {
@@ -268,6 +287,40 @@ describe('TMC teacher catalogue selection', () => {
       catalogues: [expect.objectContaining({ driveFileId: 'tmc-pdf-1' })],
       response: null,
     });
+  });
+
+  test('lists sibling Drive folders concurrently on a cold catalogue load', async () => {
+    let activeFolderReads = 0;
+    let maxConcurrentFolderReads = 0;
+    travelKnowledgeBaseSync.listFolderChildren = vi.fn(async (_drive, folderId) => {
+      if (folderId === 'root-folder') {
+        return [{ id: 'tmc-folder', name: 'TMC', mimeType: 'application/vnd.google-apps.folder' }];
+      }
+      if (folderId === 'tmc-folder') {
+        return Array.from({ length: 6 }, (_, index) => ({
+          id: `folder-${index + 1}`,
+          name: `Folder ${index + 1}`,
+          mimeType: 'application/vnd.google-apps.folder',
+        }));
+      }
+      activeFolderReads += 1;
+      maxConcurrentFolderReads = Math.max(maxConcurrentFolderReads, activeFolderReads);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      activeFolderReads -= 1;
+      return [{
+        id: `pdf-${folderId}`,
+        name: `${folderId}.pdf`,
+        mimeType: 'application/pdf',
+      }];
+    });
+
+    const res = await request(makeApp())
+      .get('/api/portal/tmc/teacher/catalogues')
+      .set(bearer(portalToken({ tenantId: 72 })));
+
+    expect(res.status).toBe(200);
+    expect(res.body.catalogues).toHaveLength(6);
+    expect(maxConcurrentFolderReads).toBeGreaterThan(1);
   });
 
   test('rejects an empty catalogue selection without writing a response', async () => {
@@ -329,12 +382,21 @@ describe('TMC teacher catalogue selection', () => {
       tenantId: 7,
       title: 'TMC catalogue selection received',
       message: expect.stringContaining('TEACHER Contact submitted a selection of 1 catalogue for review'),
+      emailHtml: expect.stringContaining('Open TMC Catalogue Responses'),
+      category: 'tmc_catalogue',
       type: 'info',
       priority: 'high',
       link: '/travel/diagnostics?tab=catalogues&teacherId=41',
       channels: ['db', 'socket'],
-      ignorePreferences: true,
     }));
+    const notification = notificationService.notifyMany.mock.calls[0][0];
+    const { emailHtml } = notification;
+    expect(notification.message).not.toContain('<table');
+    expect(notification.message).not.toContain('Open TMC Catalogue Responses');
+    expect(emailHtml).toContain('teacher@example.test');
+    expect(emailHtml).toContain('Nepal School Trip.pdf');
+    expect(emailHtml).toContain('Teacher contact ID');
+    expect(emailHtml).toContain('Submitted (UTC)');
   });
 
   test('keeps a successful catalogue submission when admin notification delivery fails', async () => {
@@ -393,9 +455,29 @@ describe('TMC teacher trip management', () => {
       departDate: new Date('2026-12-01T00:00:00Z'),
       returnDate: new Date('2026-12-08T00:00:00Z'),
       status: 'confirmed',
-      teacherContactId: 41,
+      teacherContactId: 99,
       _count: { participants: 2, pendingRegistrations: 0 },
     });
+  });
+
+  test('co-teachers share every parent registration recorded for their trip', async () => {
+    prisma.pendingTripRegistration.findMany.mockResolvedValue([]);
+    prisma.tmcParentTrip.findMany.mockResolvedValue([{
+      id: 8,
+      tripId: 100,
+      createdAt: new Date('2026-10-01T00:00:00Z'),
+      parent: { id: 201, name: 'Riya Sharma', email: 'riya@example.test', phone: null },
+    }]);
+
+    const res = await request(makeApp())
+      .get('/api/portal/tmc/teacher/trips/100/registrations')
+      .set(bearer());
+
+    expect(res.status).toBe(200);
+    expect(res.body.parentLinks).toMatchObject([{ id: 8, tripId: 100, parent: { name: 'Riya Sharma' } }]);
+    expect(prisma.tmcParentTrip.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: 7, tripId: 100 },
+    }));
   });
 
   test('teacher can read the assigned trip payment and rooming ledgers', async () => {
@@ -409,7 +491,7 @@ describe('TMC teacher trip management', () => {
       { id: 9, tripId: 100, participantId: 501, instalmentIndex: 0, amount: 100000, paidAmount: 100000, status: 'paid' },
     ]);
     prisma.roomingAssignment.findMany.mockResolvedValue([
-      { id: 12, tripId: 100, roomNumber: '101', roomType: 'twin', participantIds: '[501,502]' },
+      { id: 12, tripId: 100, roomNumber: '101', roomType: 'twin', sharingCapacity: 2, participantIds: '[501,502]' },
     ]);
 
     const [paymentPlan, instalments, rooming] = await Promise.all([
@@ -424,31 +506,132 @@ describe('TMC teacher trip management', () => {
     expect(instalments.body.instalments).toHaveLength(1);
     expect(rooming.status).toBe(200);
     expect(rooming.body.rooming[0].roomNumber).toBe('101');
+    expect(rooming.body.rooming[0].sharingCapacity).toBe(2);
+    expect(prisma.tmcTrip.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        id: 100,
+        tenantId: 7,
+        OR: [
+          { teacherContactId: 41 },
+          { teacherAssignments: { some: { tenantId: 7, teacherContactId: 41 } } },
+        ],
+      },
+    }));
   });
 
-  test('teacher can create rooming only for participants on the assigned trip', async () => {
-    prisma.tripParticipant.count.mockResolvedValue(2);
-    prisma.roomingAssignment.findMany.mockResolvedValue([]);
-    prisma.roomingAssignment.create.mockResolvedValue({
+  test('teacher assigns participants to an admin-configured room', async () => {
+    prisma.roomingAssignment.findFirst.mockResolvedValue({
       id: 22,
       tripId: 100,
       roomNumber: '201',
       roomType: 'twin',
-      participantIds: '[501,502]',
+      participantIds: '[]',
+    });
+    prisma.tripParticipant.count.mockResolvedValue(1);
+    prisma.roomingAssignment.findMany.mockResolvedValue([]);
+    prisma.roomingAssignment.update.mockResolvedValue({
+      id: 22,
+      tripId: 100,
+      roomNumber: '201',
+      roomType: 'twin',
+      participantIds: '[501]',
     });
 
     const res = await request(makeApp())
+      .patch('/api/portal/tmc/teacher/trips/100/rooming/22')
+      .set(bearer())
+      .send({ participantIds: [501] });
+
+    expect(res.status).toBe(200);
+    expect(prisma.tripParticipant.count).toHaveBeenCalledWith({
+      where: { id: { in: [501] }, tripId: 100 },
+    });
+    expect(prisma.roomingAssignment.update).toHaveBeenCalledWith({
+      where: { id: 22 },
+      data: { participantIds: '[501]' },
+    });
+  });
+
+  test('teacher cannot create, edit room configuration, delete, or auto-create rooms', async () => {
+    const create = await request(makeApp())
       .post('/api/portal/tmc/teacher/trips/100/rooming')
       .set(bearer())
-      .send({ roomNumber: '201', roomType: 'twin', participantIds: [501, 502] });
+      .send({ roomNumber: '201', roomType: 'twin' });
+    expect(create.status).toBe(403);
+    expect(create.body.code).toBe('ROOM_CONFIGURATION_ADMIN_ONLY');
 
-    expect(res.status).toBe(201);
+    prisma.roomingAssignment.findFirst.mockResolvedValue({
+      id: 22, tripId: 100, roomNumber: '201', roomType: 'twin', participantIds: '[]',
+    });
+    const editConfiguration = await request(makeApp())
+      .patch('/api/portal/tmc/teacher/trips/100/rooming/22')
+      .set(bearer())
+      .send({ roomNumber: '202', roomType: 'quad' });
+    expect(editConfiguration.status).toBe(403);
+    expect(editConfiguration.body.code).toBe('ROOM_CONFIGURATION_ADMIN_ONLY');
+
+    const remove = await request(makeApp())
+      .delete('/api/portal/tmc/teacher/trips/100/rooming/22')
+      .set(bearer());
+    expect(remove.status).toBe(403);
+    expect(remove.body.code).toBe('ROOM_CONFIGURATION_ADMIN_ONLY');
+
+    const auto = await request(makeApp())
+      .post('/api/portal/tmc/teacher/trips/100/rooming/auto')
+      .set(bearer());
+    expect(auto.status).toBe(403);
+    expect(prisma.roomingAssignment.create).not.toHaveBeenCalled();
+    expect(prisma.roomingAssignment.delete).not.toHaveBeenCalled();
+    expect(prisma.roomingAssignment.update).not.toHaveBeenCalled();
+  });
+
+  test('teacher assignments respect a custom sharing capacity configured by the admin', async () => {
+    prisma.roomingAssignment.findFirst.mockResolvedValue({
+      id: 22, tripId: 100, roomNumber: '201', roomType: 'custom', sharingCapacity: 5, participantIds: '[]',
+    });
+    const res = await request(makeApp())
+      .patch('/api/portal/tmc/teacher/trips/100/rooming/22')
+      .set(bearer())
+      .send({ participantIds: [501, 502, 503, 504, 505, 506] });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('ROOM_CAPACITY_EXCEEDED');
+    expect(prisma.tripParticipant.count).not.toHaveBeenCalled();
+    expect(prisma.roomingAssignment.update).not.toHaveBeenCalled();
+  });
+
+  test('teacher cannot assign a participant outside the assigned trip', async () => {
+    prisma.roomingAssignment.findFirst.mockResolvedValue({
+      id: 22, tripId: 100, roomNumber: '201', roomType: 'twin', participantIds: '[]',
+    });
+    prisma.tripParticipant.count.mockResolvedValue(0);
+    const res = await request(makeApp())
+      .patch('/api/portal/tmc/teacher/trips/100/rooming/22')
+      .set(bearer())
+      .send({ participantIds: [999] });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('PARTICIPANTS_OFF_TRIP');
     expect(prisma.tripParticipant.count).toHaveBeenCalledWith({
-      where: { id: { in: [501, 502] }, tripId: 100 },
+      where: { id: { in: [999] }, tripId: 100 },
     });
-    expect(prisma.roomingAssignment.create).toHaveBeenCalledWith({
-      data: { tripId: 100, roomNumber: '201', roomType: 'twin', participantIds: '[501,502]' },
+    expect(prisma.roomingAssignment.update).not.toHaveBeenCalled();
+  });
+
+  test('teacher cannot assign the same participant to two rooms', async () => {
+    prisma.roomingAssignment.findFirst.mockResolvedValue({
+      id: 22, tripId: 100, roomNumber: '201', roomType: 'twin', participantIds: '[]',
     });
+    prisma.tripParticipant.count.mockResolvedValue(1);
+    prisma.roomingAssignment.findMany.mockResolvedValue([{ participantIds: '[501]' }]);
+    const res = await request(makeApp())
+      .patch('/api/portal/tmc/teacher/trips/100/rooming/22')
+      .set(bearer())
+      .send({ participantIds: [501] });
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('DUPLICATE_ASSIGNMENT');
+    expect(prisma.roomingAssignment.update).not.toHaveBeenCalled();
   });
 });
 
@@ -488,7 +671,10 @@ describe('TMC parent trip isolation', () => {
     expect(prisma.tmcTrip.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
         tenantId: 7,
-        teacherContactId: { in: [70] },
+        OR: [
+          { teacherContactId: { in: [70] } },
+          { teacherAssignments: { some: { tenantId: 7, teacherContactId: { in: [70] } } } },
+        ],
         status: { not: 'cancelled' },
       },
     }));
@@ -617,14 +803,117 @@ describe('TMC staff permission enforcement', () => {
     expect(prisma.contact.findMany).not.toHaveBeenCalled();
   });
 
+  test('legacy roles.read does not grant access to the teacher directory', async () => {
+    const res = await request(makeApp())
+      .get('/api/portal/tmc/staff/teachers')
+      .set('x-test-staff-auth', 'yes')
+      .set('x-test-permission', 'roles.read');
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('PERMISSION_DENIED');
+    expect(prisma.contact.findMany).not.toHaveBeenCalled();
+  });
+
   test('authorized staff query remains tenant scoped', async () => {
+    prisma.contact.findMany.mockResolvedValueOnce([{
+      id: 101,
+      name: 'Asha Teacher',
+      email: 'asha@example.test',
+      phone: null,
+      company: 'Riverside School',
+      createdAt: new Date('2026-06-01T04:30:00.000Z'),
+      _count: { tmcTripTeacherAssignments: 3 },
+    }]);
+    const res = await request(makeApp())
+      .get('/api/portal/tmc/staff/teachers')
+      .set('x-test-staff-auth', 'yes')
+      .set('x-test-permission', 'teacher_onboarding.read');
+    expect(res.status).toBe(200);
+    expect(res.body.teachers).toEqual([{
+      id: 101,
+      name: 'Asha Teacher',
+      email: 'asha@example.test',
+      phone: null,
+      company: 'Riverside School',
+      createdAt: '2026-06-01T04:30:00.000Z',
+      assignedTripCount: 3,
+    }]);
+    expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: 7, subBrand: 'tmc', portalRole: 'TEACHER', deletedAt: null },
+      select: expect.objectContaining({
+        _count: {
+          select: { tmcTripTeacherAssignments: { where: { tenantId: 7 } } },
+        },
+      }),
+    }));
+  });
+
+  test('trip update access can still load the teacher list for trip assignment', async () => {
     const res = await request(makeApp())
       .get('/api/portal/tmc/staff/teachers')
       .set('x-test-staff-auth', 'yes')
       .set('x-test-permission', 'trips.update');
     expect(res.status).toBe(200);
-    expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { tenantId: 7, subBrand: 'tmc', portalRole: 'TEACHER', deletedAt: null },
+    expect(prisma.contact.findMany).toHaveBeenCalled();
+  });
+
+  test('teacher overview returns registration timestamp and school name for the detail page', async () => {
+    prisma.contact.findFirst.mockResolvedValueOnce({
+      id: 101,
+      name: 'Asha Teacher',
+      email: 'asha@example.test',
+      phone: '+91 90000 00000',
+      company: 'Riverside School',
+      createdAt: new Date('2026-06-01T04:30:00.000Z'),
+    });
+
+    const res = await request(makeApp())
+      .get('/api/portal/tmc/staff/teachers/101/overview')
+      .set('x-test-staff-auth', 'yes')
+      .set('x-test-permission', 'teacher_onboarding.read');
+
+    expect(res.status).toBe(200);
+    expect(res.body.teacher).toEqual({
+      id: 101,
+      name: 'Asha Teacher',
+      email: 'asha@example.test',
+      phone: '+91 90000 00000',
+      company: 'Riverside School',
+      createdAt: '2026-06-01T04:30:00.000Z',
+    });
+    expect(res.body.trips).toEqual([]);
+    expect(prisma.contact.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 101, tenantId: 7, subBrand: 'tmc', portalRole: 'TEACHER', deletedAt: null },
+      select: expect.objectContaining({ company: true, createdAt: true }),
     }));
+    expect(prisma.tmcTrip.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        tenantId: 7,
+        OR: [
+          { teacherContactId: 101 },
+          { teacherAssignments: { some: { tenantId: 7, teacherContactId: 101 } } },
+        ],
+        status: { not: 'cancelled' },
+      },
+    }));
+  });
+
+  test('trip update access alone cannot read a teacher profile overview', async () => {
+    const res = await request(makeApp())
+      .get('/api/portal/tmc/staff/teachers/101/overview')
+      .set('x-test-staff-auth', 'yes')
+      .set('x-test-permission', 'trips.update');
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('PERMISSION_DENIED');
+    expect(prisma.contact.findFirst).not.toHaveBeenCalled();
+  });
+
+  test('roles.read alone cannot read a teacher profile overview', async () => {
+    const res = await request(makeApp())
+      .get('/api/portal/tmc/staff/teachers/101/overview')
+      .set('x-test-staff-auth', 'yes')
+      .set('x-test-permission', 'roles.read');
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('PERMISSION_DENIED');
+    expect(prisma.contact.findFirst).not.toHaveBeenCalled();
   });
 });

@@ -14,12 +14,14 @@ const { sanitizeText, sanitizeJsonForStringColumn } = require("../lib/sanitizeJs
 const { validateIdentitySubmission } = require("../lib/diagnosticIdentityFields");
 const { getFrontendUrlFromRequest } = require("../lib/requestOrigin");
 const { notifyMany } = require("../lib/notificationService");
+const { renderTravelEmailHtml } = require("../lib/travelEmailAutomation");
 const { writeAudit } = require("../lib/audit");
 const tmcEngine = require("../lib/tmcDiagnosticEngine");
 const tmcLeadQuality = require("../lib/tmcLeadQuality");
 const { parseBank, scoreDiagnostic } = require("../lib/travelDiagnosticScoring");
 const travelRag = require("../lib/travelRag");
 const diagnosticChosenInterests = require("../lib/diagnosticChosenInterests");
+const { resolveSharingCapacity, serializeRoomCapacity } = require("../lib/roomingCapacity");
 const diagnosticNotifications = require("../lib/diagnosticNotifications");
 const visaDocStore = require("../lib/visaDocStore");
 const visaLetterStore = require("../lib/visaLetterStore");
@@ -58,6 +60,10 @@ const driveOAuth = require("../lib/googleDriveOAuth");
 
 const TMC_KNOWLEDGE_ROOT_KEY = "travel.knowledgeBase.rootFolderId";
 const GOOGLE_DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder";
+const TMC_CATALOGUE_CACHE_TTL_MS = 60_000;
+const TMC_CATALOGUE_DRIVE_CONCURRENCY = 6;
+const tmcCatalogueCache = new Map();
+const tmcCatalogueLoads = new Map();
 
 const TMC_CONSENT_TEMPLATE_ASSETS = Object.freeze({
   day_trip: { filename: "day-tour-terms.pdf", sourceFile: "day-tour-terms.pdf" },
@@ -65,6 +71,16 @@ const TMC_CONSENT_TEMPLATE_ASSETS = Object.freeze({
   international: { filename: "international-terms.pdf", sourceFile: "international-terms.pdf" },
 });
 const TMC_CONSENT_TEMPLATE_ASSET_DIR = path.resolve(__dirname, "../assets/tmc-consent-templates");
+
+function escapeEmailHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, character => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    "\"": "&quot;",
+    "'": "&#39;",
+  }[character]));
+}
 
 function verifyPortalToken(req, res, next) {
   const header = req.headers.authorization || "";
@@ -158,7 +174,21 @@ function requireParent(req, res, next) {
   return requirePortalPersona("PARENT", req, res, next);
 }
 
-async function loadTmcCatalogueFiles(tenantId) {
+async function mapWithConcurrency(items, concurrency, mapper) {
+  const results = new Array(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, items.length);
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await mapper(items[index], index);
+    }
+  }));
+  return results;
+}
+
+async function loadTmcCatalogueFilesFresh(tenantId) {
   const [rootSetting, indexedRows, generatedItineraries] = await Promise.all([
     prisma.tenantSetting.findUnique({
       where: { tenantId_key: { tenantId, key: TMC_KNOWLEDGE_ROOT_KEY } },
@@ -187,28 +217,39 @@ async function loadTmcCatalogueFiles(tenantId) {
     ));
     if (tmcFolder) {
       const visitedFolders = new Set();
-      const walk = async (folderId, folderPath) => {
-        if (visitedFolders.has(String(folderId))) return;
-        visitedFolders.add(String(folderId));
-        const items = await travelKnowledgeBaseSync.listFolderChildren(drive, folderId);
-        for (const item of items) {
-          const itemPath = folderPath ? `${folderPath}/${item.name}` : item.name;
-          if (item.mimeType === GOOGLE_DRIVE_FOLDER_MIME) {
-            await walk(item.id, itemPath);
-          } else if (item.mimeType === "application/pdf" || String(item.name || "").toLowerCase().endsWith(".pdf")) {
-            const indexed = indexedById.get(String(item.id));
-            filesById.set(String(item.id), {
-              driveFileId: String(item.id),
-              fileName: item.name || indexed?.fileName || "TMC brochure.pdf",
-              folderPath: folderPath ? `${folderPath}` : "TMC",
-              indexed: Boolean(indexed),
-              driveViewLink: item.webViewLink || indexed?.driveViewLink || `https://drive.google.com/file/d/${encodeURIComponent(item.id)}/view`,
-              thumbnailLink: item.thumbnailLink || null,
-            });
+      let folders = [{ id: tmcFolder.id, path: tmcFolder.name || "TMC" }];
+      while (folders.length > 0) {
+        const currentFolders = folders.filter((folder) => {
+          const id = String(folder.id);
+          if (visitedFolders.has(id)) return false;
+          visitedFolders.add(id);
+          return true;
+        });
+        folders = [];
+        const folderItems = await mapWithConcurrency(
+          currentFolders,
+          TMC_CATALOGUE_DRIVE_CONCURRENCY,
+          (folder) => travelKnowledgeBaseSync.listFolderChildren(drive, folder.id),
+        );
+        for (let index = 0; index < currentFolders.length; index += 1) {
+          const folder = currentFolders[index];
+          for (const item of folderItems[index]) {
+            if (item.mimeType === GOOGLE_DRIVE_FOLDER_MIME) {
+              folders.push({ id: item.id, path: `${folder.path}/${item.name}` });
+            } else if (item.mimeType === "application/pdf" || String(item.name || "").toLowerCase().endsWith(".pdf")) {
+              const indexed = indexedById.get(String(item.id));
+              filesById.set(String(item.id), {
+                driveFileId: String(item.id),
+                fileName: item.name || indexed?.fileName || "TMC brochure.pdf",
+                folderPath: folder.path || "TMC",
+                indexed: Boolean(indexed),
+                driveViewLink: item.webViewLink || indexed?.driveViewLink || `https://drive.google.com/file/d/${encodeURIComponent(item.id)}/view`,
+                thumbnailLink: item.thumbnailLink || null,
+              });
+            }
           }
         }
-      };
-      await walk(tmcFolder.id, tmcFolder.name || "TMC");
+      }
     }
   }
 
@@ -230,6 +271,30 @@ async function loadTmcCatalogueFiles(tenantId) {
     connected: Boolean(rootFolderId),
     catalogues: [...filesById.values()],
   };
+}
+
+function startTmcCatalogueLoad(tenantId) {
+  const cacheKey = String(tenantId);
+  const inFlight = tmcCatalogueLoads.get(cacheKey);
+  if (inFlight) return inFlight;
+
+  const load = loadTmcCatalogueFilesFresh(tenantId)
+    .then((result) => {
+      tmcCatalogueCache.set(cacheKey, { value: result, expiresAt: Date.now() + TMC_CATALOGUE_CACHE_TTL_MS });
+      return result;
+    })
+    .finally(() => {
+      if (tmcCatalogueLoads.get(cacheKey) === load) tmcCatalogueLoads.delete(cacheKey);
+    });
+  tmcCatalogueLoads.set(cacheKey, load);
+  return load;
+}
+
+async function loadTmcCatalogueFiles(tenantId) {
+  const cacheKey = String(tenantId);
+  const cached = tmcCatalogueCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  return startTmcCatalogueLoad(tenantId);
 }
 
 function parseSelectedCatalogueFiles(value) {
@@ -421,10 +486,19 @@ function projectTmcParentConsentDocument(document) {
   };
 }
 
-function projectTmcParentRequirement(requirement, consentTerms = "") {
+function parentConsentTerms(requirement, fallbackTerms = "", tripConsentTerms = "") {
+  const tripConfigured = String(tripConsentTerms || "").trim();
+  if (tripConfigured && tripConfigured !== DEFAULT_TMC_CONSENT_TERMS) return tripConfigured;
+  const configured = String(requirement?.consentTerms || "").trim();
+  if (configured && configured !== DEFAULT_TMC_CONSENT_TERMS) return configured;
+  return tripConfigured || String(fallbackTerms || "").trim();
+}
+
+function projectTmcParentRequirement(requirement, consentTerms = "", tripConsentTerms = "") {
   const projected = projectTripDocumentRequirement(requirement);
-  if (normalizeCaptureMode(projected.captureMode) === "digital_consent" && consentTerms) {
-    projected.consentTerms = consentTerms;
+  const terms = parentConsentTerms(requirement, consentTerms, tripConsentTerms);
+  if (normalizeCaptureMode(projected.captureMode) === "digital_consent" && terms) {
+    projected.consentTerms = terms;
   }
   return projectDigitalConsentRequirement(projected);
 }
@@ -1413,8 +1487,8 @@ router.get(
   verifyToken,
   requireTravelTenant,
   requireAnyPermission([
+    { module: "teacher_onboarding", action: "read" },
     { module: "trips", action: "update" },
-    { module: "roles", action: "read" },
   ]),
   async (req, res) => {
     try {
@@ -1426,9 +1500,26 @@ router.get(
           deletedAt: null,
         },
         orderBy: [{ name: "asc" }, { id: "asc" }],
-        select: { id: true, name: true, email: true, phone: true },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          phone: true,
+          company: true,
+          createdAt: true,
+          _count: {
+            select: {
+              tmcTripTeacherAssignments: { where: { tenantId: req.travelTenant.id } },
+            },
+          },
+        },
       });
-      res.json({ teachers });
+      res.json({
+        teachers: teachers.map(({ _count, ...teacher }) => ({
+          ...teacher,
+          assignedTripCount: Number(_count?.tmcTripTeacherAssignments || 0),
+        })),
+      });
     } catch (err) {
       console.error("[tmc-portal][staff/teachers]", err);
       res.status(500).json({ error: "Failed to load TMC teachers" });
@@ -1463,6 +1554,10 @@ router.post(
           tripCode: true,
           destination: true,
           teacherContactId: true,
+          teacherAssignments: {
+            orderBy: { id: "asc" },
+            select: { teacherContactId: true },
+          },
         },
       });
       if (!trip) {
@@ -1470,7 +1565,9 @@ router.post(
           .status(404)
           .json({ error: "Trip not found", code: "TRIP_NOT_FOUND" });
       }
-      if (!trip.teacherContactId) {
+      const teacherContactId = trip.teacherContactId
+        || trip.teacherAssignments?.[0]?.teacherContactId;
+      if (!teacherContactId) {
         return res.status(409).json({
           error:
             "Assign a teacher before generating a parent registration link",
@@ -1483,7 +1580,7 @@ router.post(
         link: buildTmcParentRegistrationUrl({
           baseUrl,
           tenantId: req.travelTenant.id,
-          teacherContactId: trip.teacherContactId,
+          teacherContactId,
           tripId: trip.id,
         }),
         linkType: "trip-specific",
@@ -1511,10 +1608,7 @@ router.get(
   "/staff/teachers/:teacherId/overview",
   verifyToken,
   requireTravelTenant,
-  requireAnyPermission([
-    { module: "trips", action: "update" },
-    { module: "roles", action: "read" },
-  ]),
+  requireAnyPermission([{ module: "teacher_onboarding", action: "read" }]),
   async (req, res) => {
     try {
       const teacherId = Number(req.params.teacherId);
@@ -1533,7 +1627,14 @@ router.get(
           portalRole: "TEACHER",
           deletedAt: null,
         },
-        select: { id: true, name: true, email: true, phone: true },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          phone: true,
+          company: true,
+          createdAt: true,
+        },
       });
       if (!teacher) {
         return res
@@ -1544,7 +1645,10 @@ router.get(
       const trips = await prisma.tmcTrip.findMany({
         where: {
           tenantId: req.travelTenant.id,
-          teacherContactId: teacher.id,
+          OR: [
+            { teacherContactId: teacher.id },
+            { teacherAssignments: { some: { tenantId: req.travelTenant.id, teacherContactId: teacher.id } } },
+          ],
           status: { not: "cancelled" },
         },
         orderBy: [{ departDate: "asc" }, { id: "asc" }],
@@ -1605,7 +1709,6 @@ router.get(
         prisma.tmcParentTrip.findMany({
           where: {
             tenantId: req.travelTenant.id,
-            teacherContactId: teacher.id,
             tripId: { in: tripIds },
           },
           orderBy: { createdAt: "desc" },
@@ -1698,7 +1801,10 @@ async function loadTeacherTrip(req, res) {
     where: {
       id: tripId,
       tenantId: Number(req.portal.tenantId),
-      teacherContactId: Number(req.tmcContact.id),
+      OR: [
+        { teacherContactId: Number(req.tmcContact.id) },
+        { teacherAssignments: { some: { tenantId: Number(req.portal.tenantId), teacherContactId: Number(req.tmcContact.id) } } },
+      ],
     },
     select: {
       id: true,
@@ -1798,7 +1904,10 @@ router.get("/registration-context", async (req, res) => {
       where: {
         id: context.tripId,
         tenantId: context.tenantId,
-        teacherContactId: context.teacherContactId,
+        OR: [
+          { teacherContactId: context.teacherContactId },
+          { teacherAssignments: { some: { tenantId: context.tenantId, teacherContactId: context.teacherContactId } } },
+        ],
       },
       select: { id: true },
     });
@@ -1973,17 +2082,51 @@ router.post(
         if (adminUserIds.length > 0) {
           const teacherName = req.tmcContact.name || req.tmcContact.email || "A TMC teacher";
           const catalogueLabel = selectedCatalogues.length === 1 ? "catalogue" : "catalogues";
+          const catalogueNames = selectedCatalogues
+            .map((file) => file.fileName || file.name || "Unnamed catalogue")
+            .join(", ");
+          const catalogueLink = `/travel/diagnostics?tab=catalogues&teacherId=${encodeURIComponent(String(req.tmcContact.id))}`;
+          const catalogueUrl = `${String(process.env.FRONTEND_URL || "https://crm.globusdemos.com").replace(/\/$/, "")}${catalogueLink}`;
+          const catalogueList = selectedCatalogues
+            .map((file) => `<li>${escapeEmailHtml(file.fileName || file.name || "Unnamed catalogue")}</li>`)
+            .join("");
+          const emailBody = [
+            `<h1 style="margin:0 0 12px;font-size:24px;line-height:1.3;color:#172b3a;">TMC catalogue selection received</h1>`,
+            `<p style="margin:0 0 22px;">${escapeEmailHtml(teacherName)} submitted ${selectedCatalogues.length} ${catalogueLabel} for review. Here are the submission details:</p>`,
+            `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px;">`,
+            `<tr><th align="left" style="padding:10px;border-bottom:1px solid #e5e9ec;">Teacher</th><td style="padding:10px;border-bottom:1px solid #e5e9ec;">${escapeEmailHtml(teacherName)}</td></tr>`,
+            `<tr><th align="left" style="padding:10px;border-bottom:1px solid #e5e9ec;">Email</th><td style="padding:10px;border-bottom:1px solid #e5e9ec;">${escapeEmailHtml(req.tmcContact.email || "Not provided")}</td></tr>`,
+            `<tr><th align="left" style="padding:10px;border-bottom:1px solid #e5e9ec;">Teacher contact ID</th><td style="padding:10px;border-bottom:1px solid #e5e9ec;">${escapeEmailHtml(req.tmcContact.id)}</td></tr>`,
+            `<tr><th align="left" style="padding:10px;border-bottom:1px solid #e5e9ec;">Catalogues (${selectedCatalogues.length})</th><td style="padding:10px;border-bottom:1px solid #e5e9ec;"><ul style="margin:0;padding-left:20px;">${catalogueList}</ul></td></tr>`,
+            `<tr><th align="left" style="padding:10px;">Submitted (UTC)</th><td style="padding:10px;">${escapeEmailHtml(submittedAt.toISOString())}</td></tr>`,
+            `</table>`,
+            `<p style="margin:24px 0 0;text-align:center;"><a href="${escapeEmailHtml(catalogueUrl)}" style="display:inline-block;padding:12px 20px;border-radius:6px;background:#0f766e;color:#ffffff;text-decoration:none;font-weight:700;">Open TMC Catalogue Responses</a></p>`,
+          ].join("");
+          const emailHtml = await renderTravelEmailHtml({
+            tenantId,
+            subBrand: "tmc",
+            body: emailBody,
+            tenantName: "TMC Travel Team",
+          });
           await notifyMany({
             userIds: adminUserIds,
             tenantId,
             title: "TMC catalogue selection received",
-            message: `${teacherName} submitted a selection of ${selectedCatalogues.length} ${catalogueLabel} for review.`,
+            message: [
+              `${teacherName} submitted a selection of ${selectedCatalogues.length} ${catalogueLabel} for review.`,
+              `Email: ${req.tmcContact.email || "Not provided"}`,
+              `Teacher contact ID: ${req.tmcContact.id}`,
+              `Selected catalogues: ${catalogueNames}`,
+              `Submitted: ${submittedAt.toISOString()}`,
+              `Open submission: ${catalogueUrl}`,
+            ].join("\n"),
             type: "info",
+            category: "tmc_catalogue",
             priority: "high",
-            link: `/travel/diagnostics?tab=catalogues&teacherId=${encodeURIComponent(String(req.tmcContact.id))}`,
+            link: catalogueLink,
             channels: ["db", "socket"],
+            emailHtml,
             io: req.io || null,
-            ignorePreferences: true,
           });
         }
       } catch (notifyErr) {
@@ -2511,11 +2654,16 @@ router.get(
       });
       const history = await Promise.all(diagnostics.map(async (diagnostic) => {
         const chosenInterests = chosenByDiagnostic.get(diagnostic.id) || null;
+        const reportPdfUrl = await ensureTeacherReportPdfUrl(diagnostic);
+        const reportSlug = reportPdfUrl
+          ? reportPdfUrl.match(/readiness-report\/(\d+-[0-9a-f]{16})\.pdf$/i)?.[1] || null
+          : null;
         return {
           id: diagnostic.id,
           engineState: diagnostic.engineState,
           createdAt: diagnostic.createdAt,
-          reportPdfUrl: await ensureTeacherReportPdfUrl(diagnostic),
+          reportPdfUrl,
+          reportSlug,
           reportReady: Boolean(chosenInterests),
           hasCurriculumRecommendations: Boolean(diagnostic.curriculumFitJson),
         };
@@ -2714,7 +2862,10 @@ router.get(
       const trips = await prisma.tmcTrip.findMany({
         where: {
           tenantId: Number(req.portal.tenantId),
-          teacherContactId: Number(req.tmcContact.id),
+          OR: [
+            { teacherContactId: Number(req.tmcContact.id) },
+            { teacherAssignments: { some: { tenantId: Number(req.portal.tenantId), teacherContactId: Number(req.tmcContact.id) } } },
+          ],
         },
         orderBy: [{ departDate: "asc" }, { id: "asc" }],
         select: {
@@ -2765,7 +2916,10 @@ router.get(
       const trips = await prisma.tmcTrip.findMany({
         where: {
           tenantId,
-          teacherContactId,
+          OR: [
+            { teacherContactId },
+            { teacherAssignments: { some: { tenantId, teacherContactId } } },
+          ],
           status: "completed",
         },
         orderBy: [{ returnDate: "desc" }, { id: "desc" }],
@@ -2931,7 +3085,6 @@ router.get(
           where: {
             tenantId: Number(req.portal.tenantId),
             tripId: trip.id,
-            teacherContactId: Number(req.tmcContact.id),
           },
           orderBy: { createdAt: "desc" },
           select: {
@@ -3012,8 +3165,6 @@ router.get(
 // Trip-management data is deliberately exposed through the portal-token
 // surface instead of reusing the staff JWT routes. loadTeacherTrip scopes every
 // operation to both the tenant and the logged-in teacher's assignment.
-const TEACHER_ROOM_CAPACITY = { single: 1, twin: 2, triple: 3, quad: 4 };
-
 function parseTeacherParticipantIds(value) {
   if (!Array.isArray(value)) return null;
   const ids = value.map((item) => Number(item));
@@ -3110,7 +3261,7 @@ router.get(
         where: { tripId: trip.id },
         orderBy: { roomNumber: "asc" },
       });
-      return res.json({ rooming });
+      return res.json({ rooming: rooming.map(serializeRoomCapacity) });
     } catch (err) {
       console.error("[tmc-portal][teacher/rooming]", err);
       return res.status(500).json({ error: "Failed to load rooming" });
@@ -3127,22 +3278,10 @@ router.post(
     try {
       const trip = await loadTeacherTrip(req, res);
       if (!trip) return;
-      const roomNumber = String(req.body?.roomNumber || "").trim();
-      const roomType = String(req.body?.roomType || "").trim().toLowerCase();
-      const participantIds = parseTeacherParticipantIds(req.body?.participantIds);
-      if (!roomNumber || !roomType || !participantIds) {
-        return res.status(400).json({ error: "roomNumber, roomType, participantIds[] required", code: "MISSING_FIELDS" });
-      }
-      const capacity = TEACHER_ROOM_CAPACITY[roomType];
-      if (!capacity) return res.status(400).json({ error: "invalid roomType", code: "INVALID_ROOM_TYPE" });
-      if (participantIds.length > capacity) return res.status(400).json({ error: `roomType "${roomType}" allows at most ${capacity} participants`, code: "ROOM_CAPACITY_EXCEEDED" });
-      if (!(await validateTeacherRoomParticipants(trip.id, participantIds))) return res.status(400).json({ error: "one or more participants are not on this trip", code: "PARTICIPANTS_OFF_TRIP" });
-      const duplicateRoom = await prisma.roomingAssignment.findFirst({ where: { tripId: trip.id, roomNumber }, select: { id: true } });
-      if (duplicateRoom) return res.status(409).json({ error: `Room number ${roomNumber} already exists on this trip`, code: "DUPLICATE_ROOM_NUMBER" });
-      const conflict = await teacherRoomParticipantConflict(trip.id, participantIds);
-      if (conflict != null) return res.status(409).json({ error: `Participant #${conflict} is already assigned to another room`, code: "DUPLICATE_ASSIGNMENT" });
-      const room = await prisma.roomingAssignment.create({ data: { tripId: trip.id, roomNumber, roomType, participantIds: JSON.stringify(participantIds) } });
-      return res.status(201).json(room);
+      return res.status(403).json({
+        error: "Room inventory can only be created by trip admins",
+        code: "ROOM_CONFIGURATION_ADMIN_ONLY",
+      });
     } catch (err) {
       console.error("[tmc-portal][teacher/rooming-create]", err);
       return res.status(500).json({ error: "Failed to create room" });
@@ -3163,28 +3302,31 @@ router.patch(
       if (!Number.isInteger(roomId)) return res.status(400).json({ error: "roomId must be a number", code: "INVALID_ROOM_ID" });
       const existing = await prisma.roomingAssignment.findFirst({ where: { id: roomId, tripId: trip.id } });
       if (!existing) return res.status(404).json({ error: "Room not found", code: "ROOM_NOT_FOUND" });
-      const data = {};
-      if (req.body?.roomNumber !== undefined) {
-        const roomNumber = String(req.body.roomNumber || "").trim();
-        if (!roomNumber) return res.status(400).json({ error: "roomNumber is required", code: "INVALID_ROOM_NUMBER" });
-        const duplicateRoom = await prisma.roomingAssignment.findFirst({ where: { tripId: trip.id, roomNumber, NOT: { id: roomId } }, select: { id: true } });
-        if (duplicateRoom) return res.status(409).json({ error: `Room number ${roomNumber} already exists on this trip`, code: "DUPLICATE_ROOM_NUMBER" });
-        data.roomNumber = roomNumber;
+      const body = req.body || {};
+      const unsupportedField = Object.keys(body).find((key) => key !== "participantIds");
+      if (unsupportedField) {
+        return res.status(403).json({
+          error: "Teachers can assign participants but cannot change room inventory",
+          code: "ROOM_CONFIGURATION_ADMIN_ONLY",
+        });
       }
-      const nextType = String(req.body?.roomType ?? existing.roomType).trim().toLowerCase();
-      if (!TEACHER_ROOM_CAPACITY[nextType]) return res.status(400).json({ error: "invalid roomType", code: "INVALID_ROOM_TYPE" });
-      data.roomType = nextType;
-      if (req.body?.participantIds !== undefined) {
-        const participantIds = parseTeacherParticipantIds(req.body.participantIds);
-        if (!participantIds) return res.status(400).json({ error: "participantIds must be an array of positive integers", code: "INVALID_PARTICIPANTS" });
-        if (participantIds.length > TEACHER_ROOM_CAPACITY[nextType]) return res.status(400).json({ error: `roomType "${nextType}" allows at most ${TEACHER_ROOM_CAPACITY[nextType]} participants`, code: "ROOM_CAPACITY_EXCEEDED" });
-        if (!(await validateTeacherRoomParticipants(trip.id, participantIds))) return res.status(400).json({ error: "one or more participants are not on this trip", code: "PARTICIPANTS_OFF_TRIP" });
-        const conflict = await teacherRoomParticipantConflict(trip.id, participantIds, roomId);
-        if (conflict != null) return res.status(409).json({ error: `Participant #${conflict} is already assigned to another room`, code: "DUPLICATE_ASSIGNMENT" });
-        data.participantIds = JSON.stringify(participantIds);
+      if (!Object.prototype.hasOwnProperty.call(body, "participantIds")) {
+        return res.status(400).json({ error: "participantIds is required", code: "MISSING_FIELDS" });
       }
-      const room = await prisma.roomingAssignment.update({ where: { id: roomId }, data });
-      return res.json(room);
+      const participantIds = parseTeacherParticipantIds(body.participantIds);
+      if (!participantIds) return res.status(400).json({ error: "participantIds must be an array of positive integers", code: "INVALID_PARTICIPANTS" });
+      const sharingCapacity = resolveSharingCapacity(existing);
+      if (!sharingCapacity) {
+        return res.status(409).json({ error: "Room sharing capacity is not configured", code: "ROOM_CAPACITY_NOT_CONFIGURED" });
+      }
+      if (participantIds.length > sharingCapacity) {
+        return res.status(400).json({ error: `This room allows at most ${sharingCapacity} participants`, code: "ROOM_CAPACITY_EXCEEDED" });
+      }
+      if (!(await validateTeacherRoomParticipants(trip.id, participantIds))) return res.status(400).json({ error: "one or more participants are not on this trip", code: "PARTICIPANTS_OFF_TRIP" });
+      const conflict = await teacherRoomParticipantConflict(trip.id, participantIds, roomId);
+      if (conflict != null) return res.status(409).json({ error: `Participant #${conflict} is already assigned to another room`, code: "DUPLICATE_ASSIGNMENT" });
+      const room = await prisma.roomingAssignment.update({ where: { id: roomId }, data: { participantIds: JSON.stringify(participantIds) } });
+      return res.json(serializeRoomCapacity(room));
     } catch (err) {
       console.error("[tmc-portal][teacher/rooming-update]", err);
       return res.status(500).json({ error: "Failed to update room" });
@@ -3201,12 +3343,10 @@ router.delete(
     try {
       const trip = await loadTeacherTrip(req, res);
       if (!trip) return;
-      const roomId = Number.parseInt(req.params.roomId, 10);
-      if (!Number.isInteger(roomId)) return res.status(400).json({ error: "roomId must be a number", code: "INVALID_ROOM_ID" });
-      const existing = await prisma.roomingAssignment.findFirst({ where: { id: roomId, tripId: trip.id }, select: { id: true } });
-      if (!existing) return res.status(404).json({ error: "Room not found", code: "ROOM_NOT_FOUND" });
-      await prisma.roomingAssignment.delete({ where: { id: roomId } });
-      return res.json({ deleted: true, id: roomId });
+      return res.status(403).json({
+        error: "Room inventory can only be changed by trip admins",
+        code: "ROOM_CONFIGURATION_ADMIN_ONLY",
+      });
     } catch (err) {
       console.error("[tmc-portal][teacher/rooming-delete]", err);
       return res.status(500).json({ error: "Failed to delete room" });
@@ -3223,50 +3363,10 @@ router.post(
     try {
       const trip = await loadTeacherTrip(req, res);
       if (!trip) return;
-      const requestedTypes = Array.isArray(req.body?.roomTypes) ? req.body.roomTypes : ["twin", "quad"];
-      const roomTypes = requestedTypes.map((value) => String(value).toLowerCase()).filter((value) => TEACHER_ROOM_CAPACITY[value]);
-      const types = roomTypes.length ? roomTypes : ["twin", "quad"];
-      const startRoom = Number(req.body?.startingRoomNumber) || 101;
-      const [participants, rooms] = await Promise.all([
-        // TripParticipant has no tenantId; loadTeacherTrip scopes the parent.
-        prisma.tripParticipant.findMany({
-          // eslint-disable-next-line gbscrm/tenant-scope-finder-heuristic
-          where: { tripId: trip.id },
-          select: { id: true },
-          orderBy: { id: "asc" },
-        }),
-        // RoomingAssignment has no tenantId; loadTeacherTrip scopes the parent.
-        prisma.roomingAssignment.findMany({
-          // eslint-disable-next-line gbscrm/tenant-scope-finder-heuristic
-          where: { tripId: trip.id },
-          select: { participantIds: true },
-        }),
-      ]);
-      const assigned = new Set();
-      for (const room of rooms) {
-        try { const ids = JSON.parse(room.participantIds || "[]"); if (Array.isArray(ids)) ids.forEach((id) => assigned.add(Number(id))); } catch (_err) { /* ignore malformed legacy data */ }
-      }
-      const unassigned = participants.filter((participant) => !assigned.has(participant.id));
-      if (unassigned.length === 0) return res.status(201).json({ created: 0, skipped: 0, warnings: ["All participants already assigned"] });
-      const toCreate = [];
-      let roomNumber = startRoom;
-      let typeIndex = 0;
-      let current = [];
-      for (const participant of unassigned) {
-        const roomType = types[typeIndex % types.length];
-        current.push(participant.id);
-        if (current.length === TEACHER_ROOM_CAPACITY[roomType]) {
-          toCreate.push({ tripId: trip.id, roomNumber: String(roomNumber++), roomType, participantIds: JSON.stringify(current) });
-          current = [];
-          typeIndex += 1;
-        }
-      }
-      if (current.length) {
-        const roomType = types[typeIndex % types.length];
-        toCreate.push({ tripId: trip.id, roomNumber: String(roomNumber), roomType, participantIds: JSON.stringify(current) });
-      }
-      const result = await prisma.roomingAssignment.createMany({ data: toCreate });
-      return res.status(201).json({ created: result.count, skipped: 0, warnings: [] });
+      return res.status(403).json({
+        error: "Room inventory is configured by a trip admin before assignments are made",
+        code: "ROOM_CONFIGURATION_ADMIN_ONLY",
+      });
     } catch (err) {
       console.error("[tmc-portal][teacher/rooming-auto]", err);
       return res.status(500).json({ error: "Failed to auto-allocate rooming" });
@@ -3443,7 +3543,10 @@ router.get(
         ? await prisma.tmcTrip.findMany({
             where: {
               tenantId: Number(req.portal.tenantId),
-              teacherContactId: { in: teacherIds },
+              OR: [
+                { teacherContactId: { in: teacherIds } },
+                { teacherAssignments: { some: { tenantId: Number(req.portal.tenantId), teacherContactId: { in: teacherIds } } } },
+              ],
               status: { not: "cancelled" },
             },
             orderBy: [{ departDate: "asc" }, { id: "asc" }],
@@ -3672,6 +3775,7 @@ router.post(
             title: "Signed visa letter uploaded",
             message: `${req.tmcContact.name || "A parent"} uploaded ${document.documentType} for application #${document.visaApplicationId}.`,
             type: "info",
+            category: "travel_visa",
             link: `/travel/visa/applications/${document.visaApplicationId}`,
             io: req.io || null,
           });
@@ -3792,6 +3896,7 @@ router.post(
           id: true,
           destination: true,
           tripType: true,
+          consentTerms: true,
           documentRequirements: {
             where: { required: true },
             orderBy: { id: "asc" },
@@ -3867,8 +3972,9 @@ router.post(
       }
 
       const now = new Date();
-      const approvedTerms = await loadBundledTmcConsentTerms(trip.tripType);
-      const termsSnapshot = sanitizeText(approvedTerms || String(requirement.consentTerms || "").trim()) || DEFAULT_TMC_CONSENT_TERMS;
+      const approvedTerms = String(trip.consentTerms || "").trim()
+        || await loadBundledTmcConsentTerms(trip.tripType);
+      const termsSnapshot = sanitizeText(parentConsentTerms(requirement, approvedTerms, trip.consentTerms)) || DEFAULT_TMC_CONSENT_TERMS;
       const document = await prisma.tmcParentDocument.create({
         data: {
           tenantId: Number(req.portal.tenantId),
@@ -3990,6 +4096,7 @@ router.get(
                 tripCode: true,
                 destination: true,
                 tripType: true,
+                consentTerms: true,
                 departDate: true,
                 returnDate: true,
                 documentRequirements: {
@@ -4006,10 +4113,10 @@ router.get(
           (requirement) => normalizeCaptureMode(requirement.captureMode) === "digital_consent",
         );
         const consentTerms = hasDigitalConsent
-          ? await loadBundledTmcConsentTerms(trip.tripType)
+          ? String(trip.consentTerms || "").trim() || await loadBundledTmcConsentTerms(trip.tripType)
           : "";
         return (trip.documentRequirements || []).map((requirement) => ({
-          ...projectTmcParentRequirement(requirement, consentTerms),
+          ...projectTmcParentRequirement(requirement, consentTerms, trip.consentTerms),
           tripId: trip.id,
         }));
       }))).flat();

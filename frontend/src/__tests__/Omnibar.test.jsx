@@ -42,6 +42,7 @@ import { MemoryRouter } from 'react-router-dom';
 import Omnibar from '../components/Omnibar';
 import { AuthContext } from '../App';
 import { SearchQueryProvider } from '../components/search/SearchQueryContext';
+import { ActiveSubBrandProvider } from '../utils/subBrand';
 
 const navigateMock = vi.fn();
 vi.mock('react-router-dom', async () => {
@@ -105,6 +106,7 @@ describe('Omnibar (inline top-bar)', () => {
   beforeEach(() => {
     navigateMock.mockClear();
     fetchApi.mockClear();
+    window.sessionStorage.removeItem('travel.activeSubBrand');
     fetchApi.mockImplementation((url) => {
       if (url === '/api/pages/me') {
         return Promise.resolve({
@@ -292,7 +294,7 @@ describe('Omnibar (inline top-bar)', () => {
     fireEvent.change(input, { target: { value: 'commission' } });
 
     expect(await screen.findByText(/^Pages$/i, {}, { timeout: 2000 })).toBeInTheDocument();
-    const row = await screen.findByRole('option', { name: /Commissions/i }, { timeout: 2000 });
+    const row = await screen.findByRole('option', { name: /^Commissions\b/i }, { timeout: 2000 });
     expect(row).toBeInTheDocument();
     fireEvent.click(row);
     expect(navigateMock).toHaveBeenCalledWith('/commissions');
@@ -348,7 +350,7 @@ describe('Omnibar (inline top-bar)', () => {
     expect(screen.queryByRole('option', { name: /Shared Inbox/i })).not.toBeInTheDocument();
   });
 
-  it('shows Marketing Sequences but suppresses the separate hidden sequence builder in Generic CRM', async () => {
+  it('shows Marketing Sequences and campaign records while hiding the standalone Sequences surface in Generic CRM', async () => {
     fetchApi.mockImplementation((url) => {
       if (url.startsWith('/api/pages/me')) {
         return Promise.resolve({
@@ -380,6 +382,7 @@ describe('Omnibar (inline top-bar)', () => {
 
     expect(await screen.findByRole('option', { name: /Holiday nurture sequence/i }, { timeout: 2000 })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: /Marketing Sequences/i })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /^Sequences/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Hidden visual sequence/i })).not.toBeInTheDocument();
   });
 
@@ -479,6 +482,32 @@ describe('Omnibar (inline top-bar)', () => {
     expect(navigateMock).toHaveBeenCalledWith('/travel/trip-knowledge');
   });
 
+  it('matches the Notifications page for Travel users', async () => {
+    fetchApi.mockImplementation((url) => {
+      if (url === '/api/pages/me') {
+        return Promise.resolve({
+          pages: [{ path: '/notifications', label: 'Notifications', description: 'View all notifications', category: 'User' }],
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    await renderOmnibarWithAuth({
+      user: { userId: 1 },
+      token: 'tk',
+      tenant: { vertical: 'travel' },
+      loading: false,
+    });
+
+    const input = screen.getByPlaceholderText(PLACEHOLDER);
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'notification' } });
+
+    const row = await screen.findByRole('option', { name: /Notifications/i }, { timeout: 2000 });
+    fireEvent.click(row);
+    expect(navigateMock).toHaveBeenCalledWith('/notifications');
+  });
+
   it('uses the optimized travel search API response and opens travel record routes', async () => {
     fetchApi.mockImplementation((url) => {
       if (url === '/api/pages/me') return Promise.resolve({ pages: [] });
@@ -525,7 +554,7 @@ describe('Omnibar (inline top-bar)', () => {
     input.focus();
     fireEvent.change(input, { target: { value: 'directory' } });
     await screen.findByText(/^Pages$/i, {}, { timeout: 2000 });
-    expect(screen.getByText('Contacts')).toBeInTheDocument();
+    expect(screen.queryByText('Contacts')).not.toBeInTheDocument();
     expect(screen.getByText('Patients')).toBeInTheDocument();
   });
 
@@ -559,6 +588,55 @@ describe('Omnibar (inline top-bar)', () => {
     expect(meetingRow.querySelector('svg.lucide-calendar-clock')).toBeInTheDocument();
     fireEvent.click(row);
     expect(navigateMock).toHaveBeenCalledWith('/travel/forms');
+  });
+
+  it('finds and opens TMC Teacher OnBoarding from global search', async () => {
+    window.sessionStorage.setItem('travel.activeSubBrand', 'tmc');
+    fetchApi.mockImplementation((url) => {
+      if (url === '/api/pages/me') {
+        return Promise.resolve({
+          pages: [
+            {
+              path: '/travel/tmc/teachers',
+              label: 'Teacher OnBoarding',
+              description: 'Register and manage TMC teachers',
+              category: 'Travel Administration',
+            },
+          ],
+        });
+      }
+      if (url.startsWith('/api/search?q=teacher')) {
+        return Promise.resolve({ contacts: [{ id: 9, name: 'Mr. Teacher', email: 'teacher@example.com' }] });
+      }
+      return Promise.resolve({});
+    });
+
+    render(
+      <SearchQueryProvider>
+        <MemoryRouter>
+          <AuthContext.Provider value={{
+            user: { userId: 1, role: 'ADMIN' },
+            token: 'tk',
+            tenant: { vertical: 'travel' },
+            loading: false,
+          }}>
+            <ActiveSubBrandProvider>
+              <Omnibar />
+            </ActiveSubBrandProvider>
+          </AuthContext.Provider>
+        </MemoryRouter>
+      </SearchQueryProvider>,
+    );
+
+    await waitFor(() => expect(fetchApi).toHaveBeenCalledWith('/api/pages/me', { silent: true }));
+    const input = screen.getByPlaceholderText(PLACEHOLDER);
+    input.focus();
+    fireEvent.change(input, { target: { value: 'teacher' } });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+    expect(fetchApi).toHaveBeenCalledWith('/api/search?q=teacher&subBrand=tmc', { silent: true });
+    const row = screen.getByRole('option', { name: /Teacher OnBoarding/i });
+    fireEvent.click(row);
+    expect(navigateMock).toHaveBeenCalledWith('/travel/tmc/teachers');
   });
 
   it('finds Travel CRM features by task aliases instead of requiring exact menu labels', async () => {
@@ -808,7 +886,7 @@ describe('Omnibar (inline top-bar)', () => {
     expect(screen.getByText('Webhooks')).toBeInTheDocument();
   });
 
-  it('groups matching Generic CRM data beneath its visible sidebar pages', async () => {
+  it('groups matching Generic CRM data beneath visible sidebar pages and suppresses hidden-page records', async () => {
     fetchApi.mockImplementation((url) => {
       if (url.startsWith('/api/pages/me')) return Promise.resolve({ pages: [] });
       return Promise.resolve({
@@ -832,12 +910,12 @@ describe('Omnibar (inline top-bar)', () => {
 
     expect(await screen.findByRole('option', { name: /Titan Lead/i }, { timeout: 2000 })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: /Retail Pipeline/i })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /Qualification Playbook/i })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Qualification Playbook/i })).not.toBeInTheDocument();
     expect(screen.getByRole('option', { name: /Initial qualification/i })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: /Initial WhatsApp reply/i })).toBeInTheDocument();
     expect(screen.getByText('Leads', { selector: 'h4' })).toBeInTheDocument();
     expect(screen.getByText('Pipelines', { selector: 'h4' })).toBeInTheDocument();
-    expect(screen.getByText('Playbooks', { selector: 'h4' })).toBeInTheDocument();
+    expect(screen.queryByText('Playbooks', { selector: 'h4' })).not.toBeInTheDocument();
     expect(screen.getByText('Tasks', { selector: 'h4' })).toBeInTheDocument();
     expect(screen.getByText('WhatsApp', { selector: 'h4' })).toBeInTheDocument();
     const sectionLabels = screen.getAllByRole('heading', { level: 4 })
@@ -845,6 +923,28 @@ describe('Omnibar (inline top-bar)', () => {
     expect(sectionLabels.indexOf('Leads')).toBeLessThan(sectionLabels.indexOf('Pipelines'));
     expect(sectionLabels.indexOf('Leads')).toBeLessThan(sectionLabels.indexOf('Tasks'));
     expect(sectionLabels.indexOf('Leads')).toBeLessThan(sectionLabels.indexOf('WhatsApp'));
+  });
+
+  it('opens a Generic CRM lead search result on the Leads detail route', async () => {
+    fetchApi.mockImplementation((url) => {
+      if (url.startsWith('/api/pages/me')) return Promise.resolve({ pages: [] });
+      return Promise.resolve({
+        leads: [{ id: 501, name: 'Titan Lead', email: 'titan@example.test', status: 'Lead' }],
+      });
+    });
+
+    await renderOmnibarWithAuth({
+      user: { userId: 1, role: 'ADMIN' },
+      token: 'tk',
+      tenant: { vertical: 'generic' },
+      loading: false,
+    });
+    const input = screen.getByPlaceholderText(PLACEHOLDER);
+    input.focus();
+    fireEvent.change(input, { target: { value: 'titan' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Titan Lead/i }, { timeout: 2000 }));
+
+    expect(navigateMock).toHaveBeenCalledWith('/leads/501');
   });
 
   it('renders the requested Generic CRM report, settings, goal, and work-page data without role records', async () => {
@@ -903,6 +1003,31 @@ describe('Omnibar (inline top-bar)', () => {
     const row = await screen.findByRole('option', { name: /Alice Chen/i }, { timeout: 2000 });
     fireEvent.click(row);
     expect(navigateMock).toHaveBeenCalledWith('/contacts/7');
+  });
+
+  it('clicking a Travel contact result row navigates to the travel lead detail page', async () => {
+    fetchApi.mockImplementation((url) => {
+      if (url === '/api/pages/me') return Promise.resolve({ pages: [] });
+      return Promise.resolve({
+        contacts: [
+          { id: 66, name: 'Mr. Teacher', email: 'teacher@getairmail.com' },
+        ],
+        deals: [],
+        invoices: [],
+      });
+    });
+    await renderOmnibarWithAuth({
+      user: { userId: 1 },
+      token: 'tk',
+      tenant: { vertical: 'travel' },
+      loading: false,
+    });
+    const input = screen.getByPlaceholderText(PLACEHOLDER);
+    input.focus();
+    fireEvent.change(input, { target: { value: 'teacher' } });
+    const row = await screen.findByRole('option', { name: /Mr\. Teacher/i }, { timeout: 2000 });
+    fireEvent.click(row);
+    expect(navigateMock).toHaveBeenCalledWith('/travel/leads/66');
   });
 
   it('clears the dropdown when the query drops below 2 characters', async () => {

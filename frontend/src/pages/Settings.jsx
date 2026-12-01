@@ -9,9 +9,6 @@ import {
   Sun,
   Moon,
   Plus,
-  ArrowUp,
-  ArrowDown,
-  Layers,
   Building2,
   Image as ImageIcon,
   Palette,
@@ -19,6 +16,8 @@ import {
   Mail,
   FileSignature,
   Bell,
+  Zap,
+  Settings2,
   Eye,
   EyeOff,
   Check,
@@ -54,6 +53,7 @@ import { buildGenericTrackingCookieSetupCode, normalizeTrackingCookieDomain } fr
 import SettingsWorkspace, { SettingsSection } from "../components/settings/SettingsWorkspace";
 import SettingsHelp from "../components/settings/SettingsHelp";
 import TravelIntegrationTiles from "../components/settings/TravelIntegrationTiles";
+import NotificationEmailCcSettings from "../components/NotificationEmailCcSettings";
 
 // #391: single source of truth for the default brand color so the color
 // picker swatch, the placeholder hint, and the color actually applied
@@ -121,11 +121,10 @@ export default function Settings() {
   // mounted. This also prevents generic-only controls (including Callified)
   // from disappearing during the initial render.
   const isGenericVertical = !ctxTenant || !ctxTenant.vertical || ctxTenant.vertical === "generic";
+  const supportsTenantSendGrid = isGenericVertical || ctxTenant?.vertical === "travel";
+  const emailProviderEndpoint = isGenericVertical ? "/api/generic/email-provider" : "/api/travel/email-provider";
+  const emailProviderCrmLabel = isGenericVertical ? "Generic CRM" : "Travel CRM";
   const hasSettingsWorkspace = ["generic", "travel", "wellness"].includes(ctxTenant?.vertical);
-  // Settings tests and legacy callers can render before tenant context is
-  // available. Restore the generic CRM pipeline-stage settings surface while
-  // keeping wellness/travel behavior unchanged.
-  const showLegacyPipelineStageEditor = !ctxTenant || isGenericVertical;
   // Only `reload` is consumed here (busts the shared cache Sidebar also
   // reads from after a save/delete) — the card displays the brand's OWN
   // values via `branding` state, not the fallback-resolved `effective`.
@@ -195,9 +194,6 @@ export default function Settings() {
     password: "",
     role: "USER",
   });
-  const [pipelineStages, setPipelineStages] = useState([]);
-  const [newStage, setNewStage] = useState({ name: "", color: "#3b82f6" });
-  const [stagesLoading, setStagesLoading] = useState(true);
   const [tenant, setTenantState] = useState(ctxTenant || null);
   const [tenantSaving, setTenantSaving] = useState(false);
   const [externalReviewUrl, setExternalReviewUrl] = useState("");
@@ -223,6 +219,9 @@ export default function Settings() {
   const [travelEmailSaving, setTravelEmailSaving] = useState(false);
   const [travelEmailRemoving, setTravelEmailRemoving] = useState(false);
   const [showTravelEmailKey, setShowTravelEmailKey] = useState(false);
+  const hasEmailProviderChanges = Boolean(travelEmail.apiKey.trim())
+    || travelEmail.fromEmail.trim() !== String(travelEmailStatus?.fromEmail || "").trim()
+    || travelEmail.fromName.trim() !== String(travelEmailStatus?.fromName || "").trim();
   // #611: email-message retention toggle. Industry-default ON for any CRM
   // that claims to track customer comms. Pre-fix the default was OFF, sent
   // emails vanished, Sent folder stayed empty, threading broke.
@@ -374,9 +373,9 @@ export default function Settings() {
   }, [ctxTenant?.vertical, ctxUser?.role, canManageSettings]);
 
   useEffect(() => {
-    if (ctxTenant?.vertical !== "travel" || ctxUser?.role !== "ADMIN" || !canManageSettings) return undefined;
+    if (!supportsTenantSendGrid || ctxUser?.role !== "ADMIN" || !canManageSettings) return undefined;
     setTravelEmailLoading(true);
-    fetchApi("/api/travel/email-provider")
+    fetchApi(emailProviderEndpoint)
       .then((status) => {
         setTravelEmailStatus(status || null);
         setTravelEmail((current) => ({
@@ -388,7 +387,7 @@ export default function Settings() {
       })
       .catch(() => setTravelEmailStatus(null))
       .finally(() => setTravelEmailLoading(false));
-  }, [ctxTenant?.vertical, ctxUser?.role, canManageSettings]);
+  }, [supportsTenantSendGrid, emailProviderEndpoint, ctxUser?.role, canManageSettings]);
 
   // Multi-brand (BrandKit) list — travel vertical only (sub-brands are a
   // travel-only concept; generic/wellness tenants only ever have the
@@ -731,7 +730,7 @@ export default function Settings() {
         body: JSON.stringify({
           name: tenant.name,
           ownerEmail: tenant.ownerEmail,
-          ...(isGenericVertical ? { timezone: tenant.timezone || "UTC" } : {}),
+          ...(isGenericVertical ? { timezone: tenant.timezone || "Asia/Kolkata" } : {}),
         }),
       });
       // Shared date formatters read the cached tenant during render.
@@ -842,9 +841,10 @@ export default function Settings() {
 
   const handleSaveTravelEmail = async (e) => {
     e.preventDefault();
+    if (isGenericVertical && travelEmailStatus?.configured && !hasEmailProviderChanges) return;
     setTravelEmailSaving(true);
     try {
-      const saved = await fetchApi("/api/travel/email-provider", {
+      const saved = await fetchApi(emailProviderEndpoint, {
         method: "PUT",
         body: JSON.stringify({
           ...(travelEmail.apiKey ? { apiKey: travelEmail.apiKey } : {}),
@@ -855,9 +855,9 @@ export default function Settings() {
       setTravelEmailStatus(saved);
       setTravelEmail((current) => ({ ...current, apiKey: "", fromEmail: saved.fromEmail || "", fromName: saved.fromName || "" }));
       setShowTravelEmailKey(false);
-      notify.success("Travel SendGrid settings saved. Travel emails will now use this account.");
+      notify.success(`${emailProviderCrmLabel} SendGrid settings saved. Emails will now use this account.`);
     } catch (err) {
-      notify.error(err?.body?.error || err?.message || "Failed to save Travel SendGrid settings.");
+      notify.error(err?.body?.error || err?.message || `Failed to save ${emailProviderCrmLabel} SendGrid settings.`);
     } finally {
       setTravelEmailSaving(false);
     }
@@ -866,12 +866,12 @@ export default function Settings() {
   const handleRemoveTravelEmail = async () => {
     setTravelEmailRemoving(true);
     try {
-      const status = await fetchApi("/api/travel/email-provider", { method: "DELETE" });
+      const status = await fetchApi(emailProviderEndpoint, { method: "DELETE" });
       setTravelEmailStatus(status);
       setTravelEmail({ apiKey: "", fromEmail: "", fromName: "" });
-      notify.success("Travel SendGrid removed. Travel emails will use the backend default account.");
+      notify.success(`${emailProviderCrmLabel} SendGrid removed. Emails will use the backend default account.`);
     } catch (err) {
-      notify.error(err?.body?.error || err?.message || "Failed to remove Travel SendGrid settings.");
+      notify.error(err?.body?.error || err?.message || `Failed to remove ${emailProviderCrmLabel} SendGrid settings.`);
     } finally {
       setTravelEmailRemoving(false);
     }
@@ -1037,82 +1037,6 @@ export default function Settings() {
       notify.error(msg);
     } finally {
       setCallifiedSaving(false);
-    }
-  };
-
-  const fetchStages = () => {
-    fetchApi("/api/pipeline_stages")
-      .then((res) => {
-        setPipelineStages(Array.isArray(res) ? res : []);
-        setStagesLoading(false);
-      })
-      .catch(() => setStagesLoading(false));
-  };
-
-  useEffect(() => {
-    fetchStages();
-    return undefined;
-  }, [isGenericVertical, ctxTenant]);
-
-  const handleAddStage = async (e) => {
-    e.preventDefault();
-    if (!newStage.name.trim()) return;
-    try {
-      await fetchApi("/api/pipeline_stages", {
-        method: "POST",
-        body: JSON.stringify({
-          name: newStage.name,
-          color: newStage.color,
-          position: pipelineStages.length,
-        }),
-      });
-      setNewStage({ name: "", color: "#3b82f6" });
-      fetchStages();
-    } catch (err) {
-      notify.error("Failed to add stage");
-    }
-  };
-
-  const handleDeleteStage = async (id) => {
-    if (await notify.confirm("Delete this pipeline stage?")) {
-      await fetchApi(`/api/pipeline_stages/${id}`, { method: "DELETE" });
-      fetchStages();
-    }
-  };
-
-  // #390: persist reorder to the backend. Optimistic UI update first, then
-  // PUT /api/pipeline_stages/reorder with the new {id, position} pairs. The
-  // server returns the canonical sorted list which we adopt as ground truth
-  // (so any server-side dedup / clamp wins). On failure we reload to undo
-  // the optimistic swap and notify the user — silent failures previously
-  // looked like "snap back on refresh" because the PUT errored without
-  // surfacing.
-  const handleMoveStage = async (index, direction) => {
-    const newStages = [...pipelineStages];
-    const swapIndex = index + direction;
-    if (swapIndex < 0 || swapIndex >= newStages.length) return;
-    [newStages[index], newStages[swapIndex]] = [
-      newStages[swapIndex],
-      newStages[index],
-    ];
-    const reordered = newStages.map((s, i) => ({ id: s.id, position: i }));
-    // Reflect new positions locally so the optimistic UI matches what we
-    // POST (previously items kept their old position values).
-    const optimistic = newStages.map((s, i) => ({ ...s, position: i }));
-    setPipelineStages(optimistic);
-    try {
-      const updated = await fetchApi("/api/pipeline_stages/reorder", {
-        method: "PUT",
-        body: JSON.stringify({ stages: reordered }),
-      });
-      if (Array.isArray(updated)) {
-        setPipelineStages(updated);
-      } else {
-        fetchStages();
-      }
-    } catch (err) {
-      notify.error("Failed to save stage order");
-      fetchStages();
     }
   };
 
@@ -1315,8 +1239,8 @@ export default function Settings() {
                 </div>
                 {isGenericVertical && <div style={{ minWidth: 0 }}>
                   <label htmlFor="workspace-timezone" style={{ display: "block", marginBottom: "0.4rem", fontSize: "0.875rem", color: "var(--text-secondary)" }}>Workspace timezone</label>
-                  <select id="workspace-timezone" className="input-field" value={tenant.timezone || "UTC"} onChange={(event) => setTenantState({ ...tenant, timezone: event.target.value })}>
-                    {[...new Set([...WORKSPACE_TIMEZONES, tenant.timezone || "UTC"])].map((zone) => (
+                  <select id="workspace-timezone" className="input-field" value={tenant.timezone || "Asia/Kolkata"} onChange={(event) => setTenantState({ ...tenant, timezone: event.target.value })}>
+                    {[...new Set([...WORKSPACE_TIMEZONES, tenant.timezone || "Asia/Kolkata"])].map((zone) => (
                       <option key={zone} value={zone}>{zone === "Asia/Kolkata" ? "India (IST)" : zone}</option>
                     ))}
                   </select>
@@ -1475,15 +1399,15 @@ export default function Settings() {
             )}
           </div></SettingsSection>
 
-          {ctxTenant?.vertical === "travel" && ctxUser?.role === "ADMIN" && hasPermission("settings", "manage") && (
-            <SettingsSection section="integrations" integration="sendgrid"><div className="card" data-testid="travel-email-provider-card" style={{ padding: "clamp(1.25rem, 3vw, 2rem)" }}>
+          {supportsTenantSendGrid && ctxUser?.role === "ADMIN" && hasPermission("settings", "manage") && (
+            <SettingsSection section="integrations" integration="sendgrid"><div className="card" data-testid={isGenericVertical ? "generic-email-provider-card" : "travel-email-provider-card"} style={{ padding: "clamp(1.25rem, 3vw, 2rem)" }}>
               <h3 style={{ fontSize: "1.25rem", fontWeight: "600", marginBottom: "0.5rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                <Mail size={20} color="var(--accent-color)" /> Travel Email Delivery (SendGrid BYOK)
+                <Mail size={20} color="var(--accent-color)" /> {emailProviderCrmLabel} Email Delivery (SendGrid)
               </h3>
               <p style={{ color: "var(--text-secondary)", margin: "0 0 1.25rem", lineHeight: 1.5 }}>
-                Use your own SendGrid account for Travel CRM emails and choose the sender recipients see. The API key is encrypted and never returned to the browser. If no tenant account is configured, the CRM uses its existing backend SendGrid account.
+                Use your own SendGrid account for {emailProviderCrmLabel} emails and choose the sender recipients see. The API key is encrypted and never returned to the browser. If no tenant account is configured, the CRM uses its existing backend SendGrid account.
               </p>
-              {travelEmailLoading ? <p style={{ color: "var(--text-secondary)" }}>Loading Travel email settings…</p> : (
+              {travelEmailLoading ? <p style={{ color: "var(--text-secondary)" }}>Loading email settings…</p> : (
                 <form onSubmit={handleSaveTravelEmail} autoComplete="off">
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: "1rem" }}>
                     <div style={{ gridColumn: "1 / -1", minWidth: 0 }}>
@@ -1495,26 +1419,22 @@ export default function Settings() {
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <label className="form-label" htmlFor="travel-sendgrid-from-email">Verified sender email</label>
-                      <input id="travel-sendgrid-from-email" type="email" required className="input-field" value={travelEmail.fromEmail} onChange={(e) => setTravelEmail((current) => ({ ...current, fromEmail: e.target.value }))} placeholder="meetings@yourdomain.com" />
+                      <input id="travel-sendgrid-from-email" type="email" required className="input-field" value={travelEmail.fromEmail} onChange={(e) => setTravelEmail((current) => ({ ...current, fromEmail: e.target.value }))} placeholder={isGenericVertical ? "sales@yourdomain.com" : "meetings@yourdomain.com"} />
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <label className="form-label" htmlFor="travel-sendgrid-from-name">Sender name</label>
-                      <input id="travel-sendgrid-from-name" type="text" required maxLength="100" className="input-field" value={travelEmail.fromName} onChange={(e) => setTravelEmail((current) => ({ ...current, fromName: e.target.value }))} placeholder="Your Travel Company" />
+                      <input id="travel-sendgrid-from-name" type="text" required maxLength="100" className="input-field" value={travelEmail.fromName} onChange={(e) => setTravelEmail((current) => ({ ...current, fromName: e.target.value }))} placeholder={isGenericVertical ? "Your Company" : "Your Travel Company"} />
                     </div>
                   </div>
                   <p style={{ margin: "0.8rem 0 0", color: "var(--text-secondary)", fontSize: "0.8rem", lineHeight: 1.5 }}>
                     The sender email or its domain must be authenticated in this SendGrid account. Saving an unverified address may cause SendGrid to reject messages.
                   </p>
                   <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center", marginTop: "1.25rem" }}>
-                    <button type="submit" className="btn-primary" disabled={travelEmailSaving || travelEmailRemoving || (!travelEmailStatus?.configured && !travelEmail.apiKey)}>{travelEmailSaving ? "Saving…" : travelEmailStatus?.configured ? "Update SendGrid" : "Save SendGrid"}</button>
-                    {travelEmailStatus?.configured && <button type="button" className="btn-secondary" onClick={handleRemoveTravelEmail} disabled={travelEmailSaving || travelEmailRemoving}>{travelEmailRemoving ? "Removing…" : "Use Backend Default"}</button>}
-                    <span style={{ color: travelEmailStatus?.configured ? "var(--success-color, #16a34a)" : "var(--text-secondary)", fontSize: "0.875rem" }}>
-                      {travelEmailStatus?.configured
-                        ? `Tenant SendGrid active: ${travelEmailStatus.fromName} <${travelEmailStatus.fromEmail}>`
-                        : travelEmailStatus?.fallback?.configured
-                          ? `Using backend default: ${travelEmailStatus.fallback.fromEmail}`
-                          : "No SendGrid account is currently configured."}
-                    </span>
+                    <button type="submit" className="btn-primary" disabled={travelEmailSaving || travelEmailRemoving || (!travelEmailStatus?.configured && !travelEmail.apiKey) || (isGenericVertical && travelEmailStatus?.configured && !hasEmailProviderChanges)}>{travelEmailSaving ? "Saving…" : travelEmailStatus?.configured ? "Update SendGrid" : "Save SendGrid"}</button>
+                    {travelEmailStatus?.configured && !isGenericVertical && <button type="button" className="btn-secondary" onClick={handleRemoveTravelEmail} disabled={travelEmailSaving || travelEmailRemoving}>{travelEmailRemoving ? "Removing…" : "Use Backend Default"}</button>}
+                    {travelEmailStatus?.configured && <span style={{ color: "var(--success-color, #16a34a)", fontSize: "0.875rem" }}>
+                      {`Tenant SendGrid active: ${travelEmailStatus.fromName} <${travelEmailStatus.fromEmail}>`}
+                    </span>}
                   </div>
                 </form>
               )}
@@ -1868,204 +1788,6 @@ export default function Settings() {
           {tenant && tenant.vertical === "wellness" && (
             <SettingsSection section="clinicroles"><WellnessRoleTypesCard notify={notify} /></SettingsSection>
           )}
-
-          {/* Generic CRM pipeline stages are managed here as before. */}
-          {showLegacyPipelineStageEditor && <SettingsSection section="general"><div
-            className="card settings-pipeline-stages-card"
-            style={{ padding: "clamp(1.25rem, 3vw, 2rem)" }}
-          >
-            <h3
-              style={{
-                fontSize: "1.25rem",
-                fontWeight: "600",
-                marginBottom: "1.5rem",
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-              }}
-            >
-              <Layers size={20} color="var(--accent-color)" /> Pipeline Stages
-            </h3>
-
-            {stagesLoading ? (
-              <p>Loading stages...</p>
-            ) : (
-              <div
-                className="settings-pipeline-stage-list"
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "0.75rem",
-                  marginBottom: "1.5rem",
-                }}
-              >
-                {pipelineStages.length === 0 && (
-                  <p
-                    style={{
-                      color: "var(--text-secondary)",
-                      fontSize: "0.875rem",
-                    }}
-                  >
-                    No custom stages configured. The pipeline uses default
-                    stages.
-                  </p>
-                )}
-                {pipelineStages.map((stage, index) => (
-                  <div
-                    key={stage.id}
-                    className="settings-pipeline-stage-row"
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      background: "var(--surface-color)",
-                      border: "1px solid var(--border-color)",
-                      padding: "1rem 1.25rem",
-                      borderRadius: "8px",
-                    }}
-                  >
-                    <div
-                      className="settings-pipeline-stage-details"
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "0.75rem",
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: "20px",
-                          height: "20px",
-                          borderRadius: "6px",
-                          backgroundColor: stage.color,
-                          flexShrink: 0,
-                        }}
-                      />
-                      <span style={{ fontWeight: "500" }}>{stage.name}</span>
-                      <span
-                        className="settings-pipeline-stage-position"
-                        style={{
-                          fontSize: "0.75rem",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
-                        Position {index + 1}
-                      </span>
-                    </div>
-                    <div
-                      className="settings-pipeline-stage-actions"
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "0.5rem",
-                      }}
-                    >
-                      <button
-                        onClick={() => handleMoveStage(index, -1)}
-                        disabled={index === 0}
-                        style={{
-                          background: "none",
-                          border: "none",
-                          color:
-                            index === 0
-                              ? "var(--border-color)"
-                              : "var(--text-secondary)",
-                          cursor: index === 0 ? "default" : "pointer",
-                          padding: "0.25rem",
-                        }}
-                      >
-                        <ArrowUp size={16} />
-                      </button>
-                      <button
-                        onClick={() => handleMoveStage(index, 1)}
-                        disabled={index === pipelineStages.length - 1}
-                        style={{
-                          background: "none",
-                          border: "none",
-                          color:
-                            index === pipelineStages.length - 1
-                              ? "var(--border-color)"
-                              : "var(--text-secondary)",
-                          cursor:
-                            index === pipelineStages.length - 1
-                              ? "default"
-                              : "pointer",
-                          padding: "0.25rem",
-                        }}
-                      >
-                        <ArrowDown size={16} />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteStage(stage.id)}
-                        style={{
-                          background: "none",
-                          border: "none",
-                          color: "var(--danger-color)",
-                          cursor: "pointer",
-                          padding: "0.25rem",
-                        }}
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* #479: flexWrap so the color picker + Add button drop below the
-              stage-name input on narrow viewports rather than truncating it. */}
-            <form
-              className="settings-pipeline-stage-form"
-              onSubmit={handleAddStage}
-              style={{
-                display: "flex",
-                gap: "0.75rem",
-                alignItems: "center",
-                flexWrap: "wrap",
-              }}
-            >
-              <input
-                type="text"
-                placeholder="Stage name"
-                required
-                className="input-field"
-                style={{ flex: "1 1 180px", minWidth: 0 }}
-                value={newStage.name}
-                onChange={(e) =>
-                  setNewStage({ ...newStage, name: e.target.value })
-                }
-              />
-              <input
-                type="color"
-                value={newStage.color}
-                onChange={(e) =>
-                  setNewStage({ ...newStage, color: e.target.value })
-                }
-                style={{
-                  width: "40px",
-                  height: "40px",
-                  border: "1px solid var(--border-color)",
-                  borderRadius: "8px",
-                  cursor: "pointer",
-                  padding: "2px",
-                  background: "var(--input-bg)",
-                }}
-              />
-              <button
-                type="submit"
-                className="btn-primary"
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "0.5rem",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                <Plus size={16} /> Add Stage
-              </button>
-            </form>
-          </div></SettingsSection>}
 
           {/* Invite User Card */}
           <SettingsSection section="members"><div
@@ -2735,13 +2457,16 @@ export default function Settings() {
           {hasPermission("settings", "manage") && isGenericVertical && <SettingsSection section="ai"><LandingSitesSettingsCard /></SettingsSection>}
 
           {/* WhatsApp / Meta Configuration — per-tenant Meta Cloud API
-              credentials. Every organization connects its OWN WhatsApp
-              Business account; there is no shared platform number. Credentials
-              are validated against Meta before the integration activates, and
-              the backend route is ADMIN-gated independently of this render
-              guard. Vertical-agnostic: the travel (Wati) and WhatsApp-Web (QR)
-              transports have their own separate surfaces. */}
+              credentials. Generic and Wellness organizations connect their
+              OWN WhatsApp Business account; there is no shared platform
+              number. Credentials are validated against Meta before the
+              integration activates, and the backend route is ADMIN-gated
+              independently of this render guard. Travel (Wati) and
+              WhatsApp-Web (QR) transports have separate surfaces. */}
           {hasPermission("settings", "manage") && isGenericVertical && (
+            <SettingsSection section="integrations" integration="whatsapp" className="gs-wa"><WhatsAppMetaConfigCard compactHints onConnectionStatusChange={reportWhatsAppConnection} /></SettingsSection>
+          )}
+          {hasPermission("settings", "manage") && ctxTenant?.vertical === "wellness" && (
             <SettingsSection section="integrations" integration="whatsapp" className="gs-wa"><WhatsAppMetaConfigCard compactHints onConnectionStatusChange={reportWhatsAppConnection} /></SettingsSection>
           )}
 
@@ -2772,7 +2497,7 @@ export default function Settings() {
           )}
 
           {/* Notification Preferences Card */}
-          <SettingsSection section="notifications"><NotificationPreferencesCard notify={notify} /></SettingsSection>
+          <SettingsSection section="notifications"><NotificationPreferencesCard notify={notify} isTravel={ctxTenant?.vertical === "travel"} isAdmin={ctxUser?.role === "ADMIN"} /></SettingsSection>
 
           {/* Branding Card */}
           <SettingsSection section="branding"><div
@@ -4920,28 +4645,55 @@ function AiProviderConfigCard({ notify }) {
 }
 
 // Notification Preferences — per-user opt-in/out of categories, channels, and quiet hours
-function NotificationPreferencesCard({ notify }) {
+function NotificationPreferencesCard({ notify, isTravel = false, isAdmin = false }) {
   const [prefs, setPrefs] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [channelSaving, setChannelSaving] = useState(null);
+  const [emailSettingsOpen, setEmailSettingsOpen] = useState(false);
+  const savedPrefsRef = useRef(null);
 
   // Category and channel options
-  const categoryOptions = [
-    { key: "deal", label: "Deals & Opportunities" },
-    { key: "task", label: "Tasks" },
-    { key: "ticket", label: "Support Tickets" },
-    { key: "lead", label: "Leads" },
-    { key: "approval", label: "Approvals" },
-    { key: "leave", label: "Leave Requests" },
-    { key: "expense", label: "Expense Reports" },
-  ];
+  const categoryOptions = isTravel
+    ? [
+      { key: "lead", label: "Travel Leads" },
+      { key: "travel_quote", label: "Travel Quotes" },
+      { key: "travel_visa", label: "Visa & Passport Updates" },
+      { key: "tmc_catalogue", label: "Diagnostic & Catalogue Requests" },
+      { key: "task", label: "Tasks" },
+      { key: "ticket", label: "Support Tickets" },
+      { key: "approval", label: "Approvals" },
+      { key: "expense", label: "Expense Reports" },
+    ]
+    : [
+      { key: "deal", label: "Deals & Opportunities" },
+      { key: "task", label: "Tasks" },
+      { key: "ticket", label: "Support Tickets" },
+      { key: "lead", label: "Leads" },
+      { key: "approval", label: "Approvals" },
+      { key: "leave", label: "Leave Requests" },
+      { key: "expense", label: "Expense Reports" },
+    ];
 
   const channelOptions = [
-    { key: "db", label: "In-App Bell" },
-    { key: "socket", label: "Real-Time Updates" },
-    { key: "push", label: "Browser Push" },
-    { key: "email", label: "Email" },
+    { key: "db", label: "In-App Bell", shortLabel: "Bell", description: "CRM notification center", icon: Bell },
+    { key: "socket", label: "Real-Time Updates", shortLabel: "Live", description: "Instant CRM updates", icon: Zap },
+    { key: "push", label: "Browser Push", shortLabel: "Push", description: "Desktop notifications", icon: Monitor },
+    { key: "email", label: "Email", shortLabel: "Mail", description: "Email notifications", icon: Mail },
   ];
+
+  const withCategoryChannels = (data) => {
+    const legacyChannels = data?.channels || {};
+    const { byCategory: savedByCategory, ...globalChannels } = legacyChannels;
+    const byCategory = Object.fromEntries(categoryOptions.map((category) => [
+      category.key,
+      {
+        ...Object.fromEntries(channelOptions.map((channel) => [channel.key, globalChannels[channel.key] !== false])),
+        ...(savedByCategory?.[category.key] || {}),
+      },
+    ]));
+    return { ...data, channels: { ...legacyChannels, byCategory } };
+  };
 
   // Timezone list
   const timezones = [
@@ -4964,7 +4716,9 @@ function NotificationPreferencesCard({ notify }) {
   const load = async () => {
     try {
       const data = await fetchApi("/api/notifications/preferences");
-      setPrefs(data);
+      const normalized = withCategoryChannels(data);
+      savedPrefsRef.current = normalized;
+      setPrefs(normalized);
     } catch (err) {
       console.error("Failed to load preferences:", err);
       notify.error("Failed to load notification preferences");
@@ -4987,12 +4741,52 @@ function NotificationPreferencesCard({ notify }) {
     });
   };
 
-  const handleChannelToggle = (channel) => {
+  const handleChannelToggle = async (channel) => {
+    if (channelSaving) return;
+
+    const previousValue = prefs.channels[channel] !== false;
+    const nextValue = !previousValue;
+    setPrefs((current) => ({
+      ...current,
+      channels: { ...current.channels, [channel]: nextValue },
+    }));
+    setChannelSaving(channel);
+
+    // Keep category and quiet-hour edits as drafts until Save Preferences.
+    const persisted = savedPrefsRef.current || prefs;
+    const nextPersisted = {
+      ...persisted,
+      channels: { ...persisted.channels, [channel]: nextValue },
+    };
+    try {
+      await fetchApi("/api/notifications/preferences", {
+        method: "PUT",
+        body: JSON.stringify(nextPersisted),
+      });
+      savedPrefsRef.current = nextPersisted;
+    } catch {
+      setPrefs((current) => ({
+        ...current,
+        channels: { ...current.channels, [channel]: previousValue },
+      }));
+      notify.error("Failed to update delivery channel");
+    } finally {
+      setChannelSaving(null);
+    }
+  };
+
+  const handleCategoryChannelToggle = (category, channel) => {
     setPrefs({
       ...prefs,
       channels: {
         ...prefs.channels,
-        [channel]: !prefs.channels[channel],
+        byCategory: {
+          ...prefs.channels.byCategory,
+          [category]: {
+            ...prefs.channels.byCategory[category],
+            [channel]: !prefs.channels.byCategory[category][channel],
+          },
+        },
       },
     });
   };
@@ -5004,6 +4798,7 @@ function NotificationPreferencesCard({ notify }) {
         method: "PUT",
         body: JSON.stringify(prefs),
       });
+      savedPrefsRef.current = prefs;
       notify.success("Notification preferences saved");
     } catch (err) {
       notify.error("Failed to save notification preferences");
@@ -5068,60 +4863,6 @@ function NotificationPreferencesCard({ notify }) {
             color: "var(--text-primary)",
           }}
         >
-          Notification Categories
-        </h4>
-        <p
-          style={{
-            color: "var(--text-secondary)",
-            fontSize: "0.85rem",
-            marginBottom: "1rem",
-          }}
-        >
-          Choose which types of notifications you want to receive.
-        </p>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns:
-              "repeat(auto-fit, minmax(min(100%, 200px), 1fr))",
-            gap: "0.75rem",
-          }}
-        >
-          {categoryOptions.map((cat) => (
-            <label
-              key={cat.key}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-                cursor: "pointer",
-                padding: "0.5rem",
-                borderRadius: 6,
-                background: "var(--surface-color)",
-                border: "1px solid var(--border-color)",
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={prefs.categoryToggles[cat.key] !== false}
-                onChange={() => handleCategoryToggle(cat.key)}
-                style={{ cursor: "pointer" }}
-              />
-              <span style={{ fontSize: "0.9rem" }}>{cat.label}</span>
-            </label>
-          ))}
-        </div>
-      </div>
-
-      <div style={{ marginBottom: "2rem" }}>
-        <h4
-          style={{
-            fontSize: "0.95rem",
-            fontWeight: "600",
-            marginBottom: "1rem",
-            color: "var(--text-primary)",
-          }}
-        >
           Delivery Channels
         </h4>
         <p
@@ -5131,39 +4872,60 @@ function NotificationPreferencesCard({ notify }) {
             marginBottom: "1rem",
           }}
         >
-          Select how you want to receive notifications.
+          Enable or disable how notifications arrive. Changes save automatically.
         </p>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns:
-              "repeat(auto-fit, minmax(min(100%, 200px), 1fr))",
-            gap: "0.75rem",
-          }}
-        >
-          {channelOptions.map((ch) => (
-            <label
-              key={ch.key}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-                cursor: "pointer",
-                padding: "0.5rem",
-                borderRadius: 6,
-                background: "var(--surface-color)",
-                border: "1px solid var(--border-color)",
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={prefs.channels[ch.key] !== false}
-                onChange={() => handleChannelToggle(ch.key)}
-                style={{ cursor: "pointer" }}
-              />
-              <span style={{ fontSize: "0.9rem" }}>{ch.label}</span>
-            </label>
-          ))}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 245px), 1fr))", gap: "0.65rem", marginBottom: "1.25rem" }}>
+          {channelOptions.map((channel) => {
+            const Icon = channel.icon;
+            const enabled = prefs.channels[channel.key] !== false;
+            return (
+              <div key={channel.key} style={{ display: "flex", alignItems: "center", gap: "0.5rem", minWidth: 0, padding: "0.7rem 0.65rem", border: "1px solid var(--border-color)", borderRadius: 8, background: "var(--surface-color)", opacity: channelSaving && channelSaving !== channel.key ? 0.7 : 1 }}>
+                <label htmlFor={`settings-notification-channel-${channel.key}`} style={{ display: "flex", alignItems: "center", gap: "0.7rem", flex: 1, minWidth: 0, cursor: channelSaving ? "wait" : "pointer" }}>
+                  <Icon size={18} strokeWidth={1.8} color="var(--text-secondary)" aria-hidden="true" />
+                  <span style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1 }}>
+                    <span style={{ fontSize: "0.85rem", fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{channel.label}</span>
+                    <span style={{ fontSize: "0.72rem", color: "var(--text-secondary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{channel.description}</span>
+                  </span>
+                  <span style={{ position: "relative", width: 34, height: 20, flexShrink: 0 }}>
+                    <input id={`settings-notification-channel-${channel.key}`} aria-label={channel.label} type="checkbox" checked={enabled} disabled={Boolean(channelSaving)} onChange={() => handleChannelToggle(channel.key)} style={{ opacity: 0, position: "absolute", inset: 0, margin: 0, cursor: channelSaving ? "wait" : "pointer", zIndex: 1 }} />
+                    <span aria-hidden="true" style={{ display: "block", width: 34, height: 20, borderRadius: 999, background: enabled ? "var(--accent-color)" : "var(--border-color)", transition: "background 0.15s ease" }}>
+                      <span style={{ display: "block", width: 14, height: 14, borderRadius: "50%", background: "#fff", transform: enabled ? "translate(17px, 3px)" : "translate(3px, 3px)", transition: "transform 0.15s ease", boxShadow: "0 1px 2px rgba(0,0,0,0.18)" }} />
+                    </span>
+                  </span>
+                </label>
+                {channel.key === "email" && isAdmin && (
+                  <button
+                    type="button"
+                    aria-label={emailSettingsOpen ? "Close email notification settings" : "Open email notification settings"}
+                    aria-expanded={emailSettingsOpen}
+                    title="Email notification settings"
+                    onClick={() => setEmailSettingsOpen((open) => !open)}
+                    style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 32, height: 32, flexShrink: 0, padding: 0, border: "1px solid var(--border-color)", borderRadius: 8, background: "transparent", color: "var(--text-secondary)", cursor: "pointer", lineHeight: 0, alignSelf: "center" }}
+                  >
+                    <Settings2 size={16} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <span aria-live="polite" style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap", border: 0 }}>{channelSaving ? "Saving delivery channel" : ""}</span>
+        {emailSettingsOpen && isAdmin && (
+          <NotificationEmailCcSettings isAdmin onClose={() => setEmailSettingsOpen(false)} />
+        )}
+        <div style={{ marginTop: "0.5rem" }}>
+          <h4 style={{ fontSize: "0.95rem", fontWeight: 600, margin: "0 0 0.2rem", color: "var(--text-primary)" }}>Channel Preferences</h4>
+          <p style={{ color: "var(--text-secondary)", fontSize: "0.78rem", margin: "0 0 0.7rem" }}>Customize notification methods for each type.</p>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(180px, 1.8fr) repeat(4, minmax(58px, 1fr))", border: "1px solid var(--border-color)", borderRadius: 8, overflow: "hidden" }}>
+            <div style={{ padding: "0.55rem 0.7rem", fontSize: "0.68rem", fontWeight: 600, color: "var(--text-secondary)", background: "var(--surface-color)" }}>Notification type</div>
+            {channelOptions.map((channel) => { const Icon = channel.icon; return <div key={channel.key} style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, padding: "0.35rem 0.15rem", fontSize: "0.64rem", color: "var(--text-secondary)", background: "var(--surface-color)" }}><Icon size={14} aria-hidden="true" /><span>{channel.shortLabel}</span></div>; })}
+            {categoryOptions.map((category) => (
+              <React.Fragment key={category.key}>
+                <label style={{ display: "flex", alignItems: "center", gap: "0.45rem", minWidth: 0, padding: "0.48rem 0.7rem", borderTop: "1px solid var(--border-color)", fontSize: "0.78rem", color: "var(--text-primary)", cursor: "pointer" }}><input aria-label={`${category.label} enabled`} type="checkbox" checked={prefs.categoryToggles[category.key] !== false} onChange={() => handleCategoryToggle(category.key)} /><span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{category.label}</span></label>
+                {channelOptions.map((channel) => { const globallyEnabled = prefs.channels[channel.key] !== false; const categoryEnabled = prefs.categoryToggles[category.key] !== false; return <label key={`${category.key}-${channel.key}`} style={{ display: "flex", alignItems: "center", justifyContent: "center", borderTop: "1px solid var(--border-color)", background: globallyEnabled && categoryEnabled ? "transparent" : "var(--surface-color)" }}><input aria-label={`${category.label} ${channel.label}`} type="checkbox" disabled={!globallyEnabled || !categoryEnabled} checked={prefs.channels.byCategory?.[category.key]?.[channel.key] !== false} onChange={() => handleCategoryChannelToggle(category.key, channel.key)} /></label>; })}
+              </React.Fragment>
+            ))}
+          </div>
         </div>
       </div>
 

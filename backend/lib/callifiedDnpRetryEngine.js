@@ -47,7 +47,7 @@ async function getDnpRetrySettings(tenantId) {
     getSetting(tenantId, KEYS.CALLIFIED_DNP_RETRY_MODE, { coerce: String, fallback: "delay" }),
     getSetting(tenantId, KEYS.CALLIFIED_DNP_RETRY_DAY_INTERVAL, { coerce: Number, fallback: 1 }),
     getSetting(tenantId, KEYS.CALLIFIED_DNP_RETRY_TIME_LOCAL, { coerce: String, fallback: "10:00" }),
-    getSetting(tenantId, KEYS.CALLIFIED_RETRY_TIMEZONE, { coerce: String, fallback: "UTC" }),
+    getSetting(tenantId, KEYS.CALLIFIED_RETRY_TIMEZONE, { coerce: String, fallback: "Asia/Kolkata" }),
   ]);
 
   const enabled = Boolean(enabledRaw);
@@ -62,7 +62,7 @@ async function getDnpRetrySettings(tenantId) {
     mode: String(mode) === "scheduled" ? "scheduled" : "delay",
     dayInterval,
     timeLocal: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(timeLocal)) ? String(timeLocal) : "10:00",
-    timezone: String(timezone || "UTC"),
+    timezone: String(timezone || "Asia/Kolkata"),
   };
 }
 
@@ -77,7 +77,7 @@ async function getPendingRetrySettings(tenantId) {
     getSetting(tenantId, KEYS.CALLIFIED_PENDING_RETRY_MODE, { coerce: String, fallback: "delay" }),
     getSetting(tenantId, KEYS.CALLIFIED_PENDING_RETRY_DAY_INTERVAL, { coerce: Number, fallback: 1 }),
     getSetting(tenantId, KEYS.CALLIFIED_PENDING_RETRY_TIME_LOCAL, { coerce: String, fallback: "10:00" }),
-    getSetting(tenantId, KEYS.CALLIFIED_RETRY_TIMEZONE, { coerce: String, fallback: "UTC" }),
+    getSetting(tenantId, KEYS.CALLIFIED_RETRY_TIMEZONE, { coerce: String, fallback: "Asia/Kolkata" }),
   ]);
   return {
     enabled: Boolean(enabledRaw),
@@ -86,7 +86,7 @@ async function getPendingRetrySettings(tenantId) {
     mode: String(mode) === "scheduled" ? "scheduled" : "delay",
     dayInterval: Math.max(1, Math.min(Number.isFinite(dayIntervalRaw) ? dayIntervalRaw : 1, 30)),
     timeLocal: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(timeLocal)) ? String(timeLocal) : "10:00",
-    timezone: String(timezone || "UTC"),
+    timezone: String(timezone || "Asia/Kolkata"),
   };
 }
 

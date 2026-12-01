@@ -237,7 +237,7 @@ describe('<LandingPages /> — index page surface', () => {
     // Tile labels.
     expect(screen.getAllByText(/Visits/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/Leads/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/Conv\./i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Conversion/i).length).toBeGreaterThanOrEqual(1);
     // Per-page numeric tiles render — page 11 has 100 visits + 7 leads.
     expect(screen.getByText('100')).toBeInTheDocument();
     // Both pages have a 0-submissions tile (page 12) + page 11's 7
@@ -254,29 +254,14 @@ describe('<LandingPages /> — index page surface', () => {
     expect(screen.getByText('0.0%')).toBeInTheDocument();
   });
 
-  it('uses theme-aware card and filter surfaces in both light and dark mode', async () => {
-    const lightRender = renderPage('light');
-    await waitFor(() => expect(screen.getByText('Spring Launch')).toBeInTheDocument());
-
-    const lightCardStyle = screen.getByText('Spring Launch').closest('.card')?.getAttribute('style') || '';
-    expect(lightCardStyle).toMatch(/rgba\(255, 255, 255, 0\.98\)/);
-    expect(lightCardStyle).toMatch(/rgba\(148, 163, 184, 0\.22\)/);
-
-    const filterStyle = screen.getByRole('combobox').getAttribute('style') || '';
-    expect(filterStyle).toMatch(/background:\s*var\(--surface-color\)/);
-    expect(filterStyle).toMatch(/border:\s*1px solid var\(--border-color\)/);
-    expect(screen.getByText(/Filter by created date/i).parentElement).toContainElement(
-      screen.getByRole('combobox'),
-    );
-
-    lightRender.unmount();
-
-    renderPage('dark');
-    await waitFor(() => expect(screen.getByText('Spring Launch')).toBeInTheDocument());
-
-    const darkCardStyle = screen.getByText('Spring Launch').closest('.card')?.getAttribute('style') || '';
-    expect(darkCardStyle).toMatch(/rgba\(17, 20, 27, 0\.98\)/);
-    expect(darkCardStyle).toMatch(/rgba\(255, 255, 255, 0\.08\)/);
+  it('offers quick date ranges and a calendar for a custom range', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Created All time/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Custom range' }));
+    expect(screen.getByRole('button', { name: 'Previous month' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.queryByRole('group', { name: 'Created date filter' })).not.toBeInTheDocument();
   });
 
   it('renders the search box and status filters with draft / published / total counts', async () => {
@@ -285,7 +270,7 @@ describe('<LandingPages /> — index page surface', () => {
 
     const searchInput = screen.getByRole('searchbox', { name: /Search landing pages/i });
     expect(searchInput).toBeInTheDocument();
-    expect(searchInput.parentElement).toHaveStyle({ display: 'flex' });
+    expect(searchInput.parentElement).toHaveClass('lp-search');
     expect(screen.getByRole('button', { name: /All\s*2/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Published\s*1/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Drafts\s*1/i })).toBeInTheDocument();
@@ -300,7 +285,7 @@ describe('<LandingPages /> — index page surface', () => {
     fireEvent.change(searchInput, { target: { value: 'winter-promo' } });
     expect(screen.getByText('Winter Promo Draft')).toBeInTheDocument();
     expect(screen.queryByText('Spring Launch')).not.toBeInTheDocument();
-    expect(screen.getByText(/Showing 1 of 2 landing pages/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: /All 1/})).toBeInTheDocument();
 
     fireEvent.change(searchInput, { target: { value: 'launch' } });
     expect(screen.getByText('Spring Launch')).toBeInTheDocument();
@@ -314,7 +299,7 @@ describe('<LandingPages /> — index page surface', () => {
     fireEvent.click(screen.getByRole('button', { name: /Drafts\s*1/i }));
     expect(screen.queryByText('Spring Launch')).not.toBeInTheDocument();
     expect(screen.getByText('Winter Promo Draft')).toBeInTheDocument();
-    expect(screen.getByText(/Showing 1 of 2 landing pages/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: /All 2/})).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Published\s*1/i }));
     expect(screen.getByText('Spring Launch')).toBeInTheDocument();
@@ -377,16 +362,16 @@ describe('<LandingPages /> — index page surface', () => {
     renderPage();
     await waitFor(() => expect(screen.getByText('Spring Launch')).toBeInTheDocument());
 
-    const card = screen.getByText('Spring Launch').closest('.card');
+    const card = screen.getByText('Spring Launch').closest('article');
     expect(card).toBeTruthy();
 
     const publicUrlInput = card.querySelector('input[readonly]');
     expect(publicUrlInput).toBeTruthy();
     expect(publicUrlInput.value).toMatch(/\/trips\/11$/);
-    const copyBtn = card.querySelector('button[title="Copy public URL"]');
+    const copyBtn = card.querySelector('button[aria-label="Copy link"]');
     expect(copyBtn).toBeTruthy();
-    expect(card.querySelector('a[title="Open public page in new tab"]')?.getAttribute('href')).toMatch(/\/trips\/11$/);
-    expect(card.querySelector('button[title="Make this trip the featured /trips page"]')).toBeTruthy();
+    expect(card.querySelector('a[aria-label="Open page in new tab"]')?.getAttribute('href')).toMatch(/\/trips\/11$/);
+    expect(card.querySelector('button[title="Make this trip the featured /trips page"]')).toBeNull();
 
     fetchApiMock.mockClear();
     copyBtn && fireEvent.click(copyBtn);
@@ -484,7 +469,8 @@ describe('<LandingPages /> — index page surface', () => {
 
     const publishBtn = screen.getByRole('button', { name: /^Publish$/i });
     expect(publishBtn).not.toBeDisabled();
-    expect(publishBtn.title).toMatch(/make it live at \/p\/winter-promo/i);
+    expect(publishBtn).not.toHaveAttribute('title');
+    expect(publishBtn.dataset.iconTip).toMatch(/make it live at \/p\/winter-promo/i);
 
     fetchApiMock.mockClear();
     fireEvent.click(publishBtn);
@@ -522,10 +508,10 @@ describe('<LandingPages /> — index page surface', () => {
     await waitFor(() => expect(screen.getByText('Spring Launch')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: /Create Page/i }));
     expect(await screen.findByRole('dialog', { name: /Generate Destination Landing Page/i })).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Destination/)).toHaveValue('Andaman');
-    expect(screen.getByLabelText(/Duration/i)).toHaveValue(7);
-    expect(screen.getByLabelText(/Audience/i)).toHaveValue('School students');
-    expect(screen.getByLabelText(/Sub-brand/i)).toHaveValue('tmc');
+    expect(screen.getByRole('button', { name: /^Destination: Andaman/ })).toHaveTextContent('Andaman');
+    expect(screen.getByRole('button', { name: /Duration/i })).toHaveTextContent('7 days');
+    expect(screen.getByLabelText(/Audience/i)).toHaveValue('');
+    expect(screen.getByRole('button', { name: /^Sub-brand:/i })).toHaveTextContent('TMC (school trips)');
   });
 
   it('clicking the AI-generated template link from the confirmed-trip tile opens the generator modal with trip-prefilled fields', async () => {
@@ -536,46 +522,22 @@ describe('<LandingPages /> — index page surface', () => {
     await waitFor(() => expect(screen.getByText('Spring Launch')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: /Create Page/i }));
     expect(await screen.findByRole('dialog', { name: /Generate Destination Landing Page/i })).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Destination/)).toHaveValue('Andaman');
-    expect(screen.getByLabelText(/Duration/i)).toHaveValue(7);
-    expect(screen.getByLabelText(/Audience/i)).toHaveValue('School students');
-    expect(screen.getByLabelText(/Sub-brand/i)).toHaveValue('tmc');
+    expect(screen.getByRole('button', { name: /^Destination: Andaman/ })).toHaveTextContent('Andaman');
+    expect(screen.getByRole('button', { name: /Duration/i })).toHaveTextContent('7 days');
+    expect(screen.getByLabelText(/Audience/i)).toHaveValue('');
+    expect(screen.getByRole('button', { name: /^Sub-brand:/i })).toHaveTextContent('TMC (school trips)');
   });
 
   it('delete confirm dialog (#452) embeds the page title + a stronger warning when PUBLISHED; cancel skips the DELETE', async () => {
-    // Reject the first confirm so the DELETE is never fired.
-    confirmMock.mockResolvedValueOnce(false);
+    // jsdom does not implement the native dialog API.
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
     renderPage();
-    await waitFor(() => expect(screen.getByText('Spring Launch')).toBeInTheDocument());
-    // Find the delete button for the PUBLISHED page. The Trash icon button
-    // has no accessible name, so locate it by sibling-button position
-    // within the published card. The page renders Edit (link) + Unpublish
-    // + Feature + Duplicate + Delete; the delete button is the only one
-    // styled with red color, but in the DOM the easiest unique pin is by
-    // walking from the Spring Launch <h3> up to its card ancestor and
-    // querying buttons inside.
-    const cardTitle = screen.getByText('Spring Launch');
-    const card = cardTitle.closest('.card');
-    expect(card).toBeTruthy();
-    // The published card has a "Public Link" panel with a Copy button
-    // below the action row, so `buttons[last]` is unreliable. Pin by
-    // the explicit title="Delete" attribute instead.
-    const deleteBtn = card.querySelector('button[title="Delete"]');
-    expect(deleteBtn).toBeTruthy();
-
+    const card = (await screen.findByText('Spring Launch')).closest('article');
     fetchApiMock.mockClear();
-    fireEvent.click(deleteBtn);
-
-    // The confirm dialog message embeds the title + PUBLISHED warning.
-    await waitFor(() => {
-      expect(confirmMock).toHaveBeenCalled();
-    });
-    const msg = confirmMock.mock.calls[0][0];
-    expect(msg).toMatch(/Spring Launch/);
-    expect(msg).toMatch(/PUBLISHED/i);
-    expect(msg).toMatch(/\/trips\/11/);
-
-    // Cancel path → DELETE never fires.
+    fireEvent.click(card.querySelector('[aria-label="Delete page"]'));
+    expect(await screen.findByText('Delete "Spring Launch"?')).toBeInTheDocument();
+    expect(screen.getByText(/takes its public link offline/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Cancel'));
     const deleteCall = fetchApiMock.mock.calls.find(
       ([, o]) => o?.method === 'DELETE',
     );

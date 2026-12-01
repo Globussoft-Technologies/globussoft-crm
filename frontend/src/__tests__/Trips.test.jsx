@@ -7,15 +7,15 @@
  * — the most-recent travel-fork admin pages):
  *
  *   1. Page chrome: heading "TMC Trips" + Lucide Luggage icon + filter bar
- *      (status <select> + Refresh button) + "New Trip" CTA (always visible —
- *      no RBAC gate in the SUT).
+ *      the multi-filter side drawer, Refresh button, and "New Trip" CTA
+ *      (always visible — no RBAC gate in the SUT).
  *   2. Loading state: shows "Loading…" placeholder before first GET resolves
  *      (await findByText per CLAUDE.md tick #108 cron-learning).
- *   3. GET on mount: hits /api/travel/trips?limit=200 (no status when filter
- *      is empty) and renders one row per trip (table layout, 7 columns).
+ *   3. GET on mount renders one row per trip with the full 12-column table.
  *   4. Empty state: zero trips → "No trips yet. New trips spawn from the
  *      linked Deal in the sales pipeline." copy.
- *   5. Status filter: selecting "Confirmed" re-fetches with ?status=confirmed.
+ *   5. Filter drawer: trip family, trip type, status, departure dates, school
+ *      name, participant count, and per-participant amount can be combined.
  *   6. Status badge per row: renders the trip status text (lowercase in DOM,
  *      uppercased via CSS textTransform — the row for trip 101 contains the
  *      literal text "confirmed", 102 contains "in-trip", etc.).
@@ -66,9 +66,9 @@
  *     Tests OMIT the canWrite=false assertion path.
  *   - Prompt's status enum suggested "confirmed / in-trip / completed /
  *     cancelled" — pinned exactly via SUT's STATUSES array (lines 17-23).
- *   - Prompt mentioned "trip-type filter" — no trip-type filter exists.
- *     The only filter is status. School-contact-id filter is supported
- *     by the BACKEND query but NOT exposed in the page chrome.
+ *   - Trip family, trip type, status, departure dates, school name, participant
+ *     count, and per-participant amount are selectable filters. Search remains
+ *     separate and covers trip code, destination, or school.
  *   - Prompt mentioned navigation to TripDetail — pinned via getByRole
  *     ('link') with href /travel/trips/:id (not a row-onClick handler).
  *   - SUT's "Loading…" text is rendered via the &hellip; entity (literal
@@ -242,6 +242,9 @@ function renderPage(user = ADMIN_USER, initialEntries = ['/travel/trips']) {
 }
 
 beforeEach(() => {
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith('travel.trips.columns.v1:')) localStorage.removeItem(key);
+  }
   fetchApiMock.mockReset();
   notifyError.mockReset();
   notifySuccess.mockReset();
@@ -275,7 +278,9 @@ describe('<Trips /> — page chrome', () => {
       screen.getByRole('heading', { name: /TMC Trips/i }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/Search trips/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Filter by status/i)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/trip code, destination, or school/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Filter trips/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Filter by status/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Reload list/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Create a new trip/i })).toBeInTheDocument();
     // Wait for the mount-time GET to settle.
@@ -293,6 +298,201 @@ describe('<Trips /> — page chrome', () => {
       expect(badge).toBeInTheDocument();
     });
     expect(screen.getByRole('table')).toBeInTheDocument();
+  });
+
+  it('omits the Total prefix from the trip count while search or filters are active', async () => {
+    renderPage();
+    await screen.findByRole('table');
+    const search = screen.getByRole('searchbox', { name: 'Search trips' });
+
+    fireEvent.change(search, { target: { value: 'Goa' } });
+    await waitFor(() => expect(screen.getByTitle(`${TRIPS_DEFAULT.length} Trips`)).toBeInTheDocument());
+    expect(screen.queryByText('Total Trips')).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: '' } });
+    await waitFor(() => expect(screen.getByTitle(`${TRIPS_DEFAULT.length} Total Trips`)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /Filter trips/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Trip family', exact: true }));
+    fireEvent.click(screen.getByLabelText(/Filter by trip family/i));
+    fireEvent.click(screen.getByLabelText('Primary'));
+    fireEvent.click(screen.getByRole('button', { name: /Apply filters/i }));
+
+    await waitFor(() => expect(screen.getByTitle(`${TRIPS_DEFAULT.length} Trips`)).toBeInTheDocument());
+    expect(screen.queryByText('Total Trips')).not.toBeInTheDocument();
+  });
+
+  it('closes the column settings menu when clicking outside it', async () => {
+    renderPage();
+    await screen.findByRole('table');
+    const settingsButton = screen.getByRole('button', { name: 'Column settings' });
+    const settingsDetails = settingsButton.closest('details');
+
+    fireEvent.click(settingsButton);
+    expect(settingsDetails.open).toBe(true);
+
+    fireEvent.pointerDown(screen.getByRole('heading', { name: /TMC Trips/i }));
+    expect(settingsDetails.open).toBe(false);
+  });
+});
+
+describe('<Trips /> — resizable trip table', () => {
+  it('uses default widths and keeps the Trip Code column marked as frozen', async () => {
+    renderPage();
+    const table = await screen.findByRole('table');
+
+    expect(Array.from(table.querySelectorAll('col')).map((column) => column.style.width)).toEqual([
+      '190px', '210px', '280px', '120px', '150px', '240px',
+      '250px', '150px', '145px', '160px', '120px', '140px',
+    ]);
+    expect(table.style.borderCollapse).toBe('separate');
+    expect(table.querySelector('thead th:first-child')).toHaveClass('travel-trips-table__trip-code-header');
+    expect(table.querySelector('tbody tr td:first-child')).toHaveClass('travel-trips-table__trip-code-cell');
+    expect(within(table).getByRole('columnheader', { name: 'Actions' })).toHaveTextContent('Actions');
+    expect(Array.from(table.querySelectorAll('thead th')).every((header) => header.style.textAlign === 'left')).toBe(true);
+    expect(table.querySelector('tbody tr td:last-child').style.textAlign).toBe('left');
+    expect(within(table).getAllByRole('button', { name: /^Sort / }).every((button) => button.classList.contains('travel-trips-table__sort-button'))).toBe(true);
+    expect(screen.getAllByRole('separator', { name: /^Resize .* column$/ })).toHaveLength(12);
+
+    const scrollSync = table.closest('.top-scroll-sync');
+    const horizontalScrollbar = scrollSync.querySelector('.top-scroll-sync__detached-bottom');
+    expect(horizontalScrollbar.style.marginLeft).toBe('190px');
+    expect(horizontalScrollbar.style.width).toBe('calc(100% - 190px)');
+    expect(horizontalScrollbar.firstElementChild.style.width).toBe('1965px');
+    const tableViewport = scrollSync.querySelector('.travel-trips-table-viewport');
+    expect(tableViewport).toHaveClass('top-scroll-sync__bottom--hidden-horizontal-scrollbar');
+    expect(tableViewport.style.overflowX).toBe('hidden');
+    expect(tableViewport.style.overflowY).toBe('auto');
+    expect(tableViewport.style.scrollbarWidth).toBe('auto');
+  });
+
+  it('reorders middle columns, hides and restores them, and keeps the first and last columns fixed', async () => {
+    const { unmount } = renderPage();
+    const table = await screen.findByRole('table');
+    const settingsButton = screen.getByRole('button', { name: 'Column settings' });
+    fireEvent.click(settingsButton);
+
+    expect(screen.getAllByText('Fixed')).toHaveLength(2);
+    expect(screen.queryByRole('checkbox', { name: 'Show Trip code column' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Show Actions column' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Drag to reorder Trip code column' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Drag to reorder Actions column' })).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Show Trip family column' }).parentElement)
+      .toHaveStyle({ marginLeft: '6px', paddingLeft: '10px' });
+    fireEvent.click(screen.getByRole('button', { name: 'Move Destination column up' }));
+
+    const headersAfterReorder = Array.from(table.querySelectorAll('thead th'))
+      .map((header) => header.textContent.trim().toLowerCase());
+    expect(headersAfterReorder[0]).toContain('trip code');
+    expect(headersAfterReorder[1]).toContain('destination');
+    expect(headersAfterReorder.at(-1)).toContain('actions');
+
+    const schoolVisibility = screen.getByRole('checkbox', { name: 'Show School column' });
+    fireEvent.click(schoolVisibility);
+    expect(table.querySelectorAll('thead th')).toHaveLength(11);
+    expect(Array.from(table.querySelectorAll('thead th')).some((header) => /school/i.test(header.textContent))).toBe(false);
+
+    const savedPreferences = JSON.parse(localStorage.getItem('travel.trips.columns.v1:1:1'));
+    expect(savedPreferences.order.indexOf('destination')).toBeLessThan(savedPreferences.order.indexOf('family'));
+    expect(savedPreferences.visibleKeys).not.toContain('school');
+
+    unmount();
+    renderPage();
+    const restoredTable = await screen.findByRole('table');
+    const restoredHeaders = Array.from(restoredTable.querySelectorAll('thead th'))
+      .map((header) => header.textContent.trim().toLowerCase());
+    expect(restoredHeaders[0]).toContain('trip code');
+    expect(restoredHeaders[1]).toContain('destination');
+    expect(restoredHeaders.at(-1)).toContain('actions');
+    expect(restoredHeaders.some((label) => label.includes('school'))).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Column settings' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show School column' }));
+    expect(restoredTable.querySelectorAll('thead th')).toHaveLength(12);
+    expect(Array.from(restoredTable.querySelectorAll('thead th')).some((header) => /school/i.test(header.textContent))).toBe(true);
+  });
+
+  it('supports dragging columns and retains the arrow reorder controls', async () => {
+    renderPage();
+    const table = await screen.findByRole('table');
+    fireEvent.click(screen.getByRole('button', { name: 'Column settings' }));
+
+    const dragHandle = screen.getByRole('button', { name: 'Drag to reorder Destination column' });
+    const familyRow = screen.getByRole('button', { name: 'Drag to reorder Trip family column' })
+      .closest('[data-column-key="family"]');
+    const dataTransfer = {
+      effectAllowed: 'move',
+      setData: vi.fn(),
+      getData: vi.fn(() => 'destination'),
+    };
+
+    fireEvent.dragStart(dragHandle, { dataTransfer });
+    fireEvent.dragOver(familyRow, { dataTransfer, clientY: 0 });
+    fireEvent.drop(familyRow, { dataTransfer, clientY: 0 });
+
+    let headers = Array.from(table.querySelectorAll('thead th'))
+      .map((header) => header.textContent.trim().toLowerCase());
+    expect(headers[0]).toContain('trip code');
+    expect(headers[1]).toContain('destination');
+    expect(headers.at(-1)).toContain('actions');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move Destination column down' }));
+    headers = Array.from(table.querySelectorAll('thead th'))
+      .map((header) => header.textContent.trim().toLowerCase());
+    expect(headers[1]).toContain('trip family');
+    expect(headers[2]).toContain('destination');
+  });
+
+  it('moves a column down one position when dropped on the next column row', async () => {
+    renderPage();
+    const table = await screen.findByRole('table');
+    fireEvent.click(screen.getByRole('button', { name: 'Column settings' }));
+
+    const familyHandle = screen.getByRole('button', { name: 'Drag to reorder Trip family column' });
+    const destinationRow = screen.getByRole('button', { name: 'Drag to reorder Destination column' })
+      .closest('[data-column-key="destination"]');
+    const dataTransfer = { effectAllowed: 'move', setData: vi.fn(), getData: vi.fn(() => 'family') };
+
+    fireEvent.dragStart(familyHandle, { dataTransfer });
+    fireEvent.dragOver(destinationRow, { dataTransfer, clientY: 0 });
+    fireEvent.drop(destinationRow, { dataTransfer, clientY: 0 });
+
+    const headers = Array.from(table.querySelectorAll('thead th'))
+      .map((header) => header.textContent.trim().toLowerCase());
+    expect(headers[0]).toContain('trip code');
+    expect(headers[1]).toContain('destination');
+    expect(headers[2]).toContain('trip family');
+    expect(headers.at(-1)).toContain('actions');
+  });
+
+  it('limits Trip Code resizing while other columns can grow and collapse to their minimum', async () => {
+    renderPage();
+    const table = await screen.findByRole('table');
+    const viewport = table.closest('.travel-trips-table-viewport');
+    Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: 1200 });
+    const [tripCodeColumn, familyColumn] = table.querySelectorAll('col');
+    const tripCodeHandle = screen.getByRole('separator', { name: 'Resize Trip code column' });
+    const familyHandle = screen.getByRole('separator', { name: 'Resize Trip family column' });
+
+    fireEvent.pointerDown(tripCodeHandle, { button: 0, clientX: 100 });
+    fireEvent.pointerMove(window, { clientX: 1000 });
+    fireEvent.pointerUp(window);
+    expect(tripCodeColumn.style.width).toBe('600px');
+
+    fireEvent.pointerDown(tripCodeHandle, { button: 0, clientX: 1000 });
+    fireEvent.pointerMove(window, { clientX: 0 });
+    fireEvent.pointerUp(window);
+    expect(tripCodeColumn.style.width).toBe('150px');
+
+    fireEvent.pointerDown(familyHandle, { button: 0, clientX: 100 });
+    fireEvent.pointerMove(window, { clientX: 900 });
+    fireEvent.pointerUp(window);
+    expect(familyColumn.style.width).toBe('1010px');
+
+    fireEvent.pointerDown(familyHandle, { button: 0, clientX: 900 });
+    fireEvent.pointerMove(window, { clientX: 0 });
+    fireEvent.pointerUp(window);
+    expect(familyColumn.style.width).toBe('120px');
   });
 });
 
@@ -329,6 +529,8 @@ describe('<Trips /> — load + render lifecycle', () => {
     });
     expect(await screen.findByText('TMC-AND-2026-MUMBAI-G7')).toBeInTheDocument();
     expect(screen.getByText('TMC-GOA-2026-DPS-G8')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'TMC-GOA-2026-DPS-G8' }))
+      .toHaveAttribute('title', 'TMC-GOA-2026-DPS-G8');
     expect(screen.getByText('TMC-SHIM-2025-BPS-G10')).toBeInTheDocument();
   });
 
@@ -338,16 +540,22 @@ describe('<Trips /> — load + render lifecycle', () => {
 
     const table = screen.getByRole('table');
     const topScroll = document.querySelector('.top-scroll-sync__top');
-    const bottomScroll = document.querySelector('.top-scroll-sync__bottom');
+    const detachedBottomScroll = document.querySelector('.top-scroll-sync__detached-bottom');
+    const viewport = document.querySelector('.top-scroll-sync__bottom');
 
-    expect(table.style.width).toBe('100%');
-    expect(table.style.minWidth).toBe('1900px');
+    const tableWidth = Number.parseFloat(table.style.width);
+    const columnWidthTotal = [...table.querySelectorAll('col')]
+      .reduce((total, column) => total + Number.parseFloat(column.style.width), 0);
+    expect(tableWidth).toBeGreaterThanOrEqual(1900);
+    expect(tableWidth).toBe(columnWidthTotal);
+    expect(table.style.minWidth).toBe(table.style.width);
     expect(table.style.tableLayout).toBe('fixed');
-    expect(topScroll).toBeTruthy();
-    expect(bottomScroll).toBeTruthy();
-    expect(topScroll.style.overflowX).toBe('scroll');
-    expect(topScroll.style.overflowY).toBe('hidden');
-    expect(bottomScroll.style.overflowX).toBe('scroll');
+    expect(topScroll).toBeNull();
+    expect(detachedBottomScroll).toBeTruthy();
+    expect(detachedBottomScroll.style.overflowX).toBe('scroll');
+    expect(detachedBottomScroll.style.overflowY).toBe('hidden');
+    expect(viewport.style.overflowX).toBe('hidden');
+    expect(viewport.style.overflowY).toBe('auto');
     expect(table.querySelectorAll('col').length).toBe(12);
   });
 
@@ -368,14 +576,78 @@ describe('<Trips /> — load + render lifecycle', () => {
   });
 });
 describe('<Trips /> — filter behavior', () => {
+  const addFilter = (label) => {
+    fireEvent.click(screen.getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(screen.getByRole('button', { name: label, exact: true }));
+  };
+
+  it('closes filter dropdowns when clicking elsewhere in the drawer', async () => {
+    renderPage();
+    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    fireEvent.click(screen.getByRole('button', { name: /Filter trips/i }));
+    const drawerHeading = screen.getByRole('heading', { name: 'Filters' });
+
+    fireEvent.click(screen.getByRole('button', { name: /Add filter/i }));
+    const fieldPicker = screen.getByRole('group', { name: 'Available trip filters' });
+    expect(fieldPicker).toBeInTheDocument();
+    expect(fieldPicker).toHaveStyle({ top: '49px', left: '14px', right: '14px' });
+    expect(screen.getByPlaceholderText('Add a field to filter')).toBeInTheDocument();
+    expect(screen.getByText('Popular filters')).toBeInTheDocument();
+    expect(screen.getByText('Other filters')).toBeInTheDocument();
+    fireEvent.pointerDown(drawerHeading);
+    expect(screen.queryByRole('group', { name: 'Available trip filters' })).not.toBeInTheDocument();
+
+    for (const [field, dropdownLabel] of [
+      ['Trip family', /Filter by trip family/i],
+      ['Trip type', /Filter by trip type/i],
+      ['Status', /Filter by status/i],
+    ]) {
+      addFilter(field);
+      const summary = screen.getByLabelText(dropdownLabel);
+      fireEvent.click(summary);
+      const details = summary.closest('details');
+      expect(details.open).toBe(true);
+      fireEvent.pointerDown(drawerHeading);
+      expect(details.open).toBe(false);
+    }
+  });
+
+  it('Reset immediately clears applied filters without requiring Apply', async () => {
+    renderPage(ADMIN_USER, [
+      '/travel/trips?family=primary&schoolName=DPS&minParticipants=0&maxParticipants=5',
+    ]);
+    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    fetchApiMock.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: /Filter trips/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset', exact: true }));
+
+    expect(screen.getByRole('dialog', { name: 'Filters' })).toBeInTheDocument();
+    expect(screen.getByText('0 active filters')).toBeInTheDocument();
+    await waitFor(() => {
+      const resetCall = fetchApiMock.mock.calls.find(([url, options]) => {
+        if (typeof url !== 'string' || !url.startsWith('/api/travel/trips') || (options?.method && options.method !== 'GET')) return false;
+        const params = new URL(`http://local${url}`).searchParams;
+        return !params.has('family')
+          && !params.has('schoolName')
+          && !params.has('minParticipants')
+          && !params.has('maxParticipants')
+          && params.get('offset') === '0';
+      });
+      expect(resetCall).toBeTruthy();
+    });
+  });
+
   it('selecting status "Confirmed" re-fetches with ?status=confirmed', async () => {
     renderPage();
     await screen.findByText('TMC-AND-2026-MUMBAI-G7');
     fetchApiMock.mockClear();
     installFetchMock({ list: { trips: [TRIPS_DEFAULT[0]], total: 1, limit: 20, offset: 0 } });
-    fireEvent.change(screen.getByLabelText(/Filter by status/i), {
-      target: { value: 'confirmed' },
-    });
+    fireEvent.click(screen.getByRole('button', { name: /Filter trips/i }));
+    addFilter('Status');
+    fireEvent.click(screen.getByLabelText(/Filter by status/i));
+    fireEvent.click(screen.getByLabelText('Confirmed'));
+    fireEvent.click(screen.getByRole('button', { name: /Apply filters/i }));
     await waitFor(() => {
       const call = fetchApiMock.mock.calls.find(([u, o]) =>
         typeof u === 'string'
@@ -384,6 +656,135 @@ describe('<Trips /> — filter behavior', () => {
       );
       expect(call).toBeTruthy();
     });
+  });
+
+  it('applies trip family, type, status, and departure dates together', async () => {
+    renderPage();
+    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    fetchApiMock.mockClear();
+    installFetchMock({ list: { trips: [TRIPS_DEFAULT[0]], total: 1, limit: 20, offset: 0 } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Filter trips/i }));
+    const filterPanel = screen.getByRole('dialog', { name: /Filters/i });
+    expect(filterPanel).toHaveStyle({ position: 'fixed' });
+    addFilter('Trip family');
+    fireEvent.click(screen.getByLabelText(/Filter by trip family/i));
+    fireEvent.click(screen.getByLabelText('Primary'));
+    fireEvent.click(screen.getByLabelText('Variant'));
+    addFilter('Trip type');
+    fireEvent.click(screen.getByLabelText(/Filter by trip type/i));
+    fireEvent.click(screen.getByLabelText('International'));
+    fireEvent.click(screen.getByLabelText('Domestic'));
+    addFilter('Status');
+    fireEvent.click(screen.getByLabelText(/Filter by status/i));
+    fireEvent.click(screen.getByLabelText('Confirmed'));
+    fireEvent.click(screen.getByLabelText('Completed'));
+    addFilter('Departure dates');
+    expect(filterPanel.querySelectorAll('input[type="date"]')).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText(/Depart from/i), {
+      target: { value: '2027-02-01' },
+    });
+    fireEvent.change(screen.getByLabelText(/Depart to/i), {
+      target: { value: '2027-02-28' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Apply filters/i }));
+
+    await waitFor(() => {
+      const call = fetchApiMock.mock.calls.find(([url, options]) => {
+        if (typeof url !== 'string' || !url.startsWith('/api/travel/trips') || (options?.method && options.method !== 'GET')) return false;
+        const params = new URL(`http://local${url}`).searchParams;
+        return params.getAll('family').join(',') === 'primary,variant'
+          && params.getAll('tripType').join(',') === 'international,domestic'
+          && params.getAll('status').join(',') === 'confirmed,completed'
+          && params.get('departFrom') === '2027-02-01'
+          && params.get('departTo') === '2027-02-28';
+      });
+      expect(call).toBeTruthy();
+    });
+    expect(screen.getByTitle('1 Trip')).toBeInTheDocument();
+  });
+
+  it('applies school name and participant and per-participant amount ranges together', async () => {
+    renderPage();
+    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    fetchApiMock.mockClear();
+    installFetchMock({ list: { trips: [TRIPS_DEFAULT[0]], total: 1, limit: 20, offset: 0 } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Filter trips/i }));
+    addFilter('School Name');
+    fireEvent.change(screen.getByLabelText('School Name'), { target: { value: 'DPS North' } });
+    addFilter('Participant number');
+    fireEvent.change(screen.getByLabelText('Minimum participants'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('Maximum participants'), { target: { value: '30' } });
+    addFilter('Per-Participant amount');
+    fireEvent.change(screen.getByLabelText('Minimum amount per participant'), { target: { value: '1000' } });
+    fireEvent.change(screen.getByLabelText('Maximum amount per participant'), { target: { value: '25000' } });
+    fireEvent.click(screen.getByRole('button', { name: /Apply filters/i }));
+
+    await waitFor(() => {
+      const call = fetchApiMock.mock.calls.find(([url, options]) => {
+        if (typeof url !== 'string' || !url.startsWith('/api/travel/trips') || (options?.method && options.method !== 'GET')) return false;
+        const params = new URL(`http://local${url}`).searchParams;
+        return params.get('schoolName') === 'DPS North'
+          && params.get('minParticipants') === '10'
+          && params.get('maxParticipants') === '30'
+          && params.get('minPerStudent') === '1000'
+          && params.get('maxPerStudent') === '25000';
+      });
+      expect(call).toBeTruthy();
+    });
+  });
+
+  it('suggests matching school names while typing in the school filter', async () => {
+    renderPage();
+    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    fetchApiMock.mockImplementation((url, options) => {
+      if (typeof url === 'string' && url.startsWith('/api/travel/trips') && (!options?.method || options.method === 'GET')) {
+        const params = new URL(`http://local${url}`).searchParams;
+        if (params.get('schoolName') === 'DPS') {
+          return Promise.resolve({
+            trips: [
+              { schoolName: 'DPS North' },
+              { schoolName: 'DPS South' },
+              { schoolName: 'DPS North' },
+            ],
+          });
+        }
+        return Promise.resolve({ trips: TRIPS_DEFAULT, total: TRIPS_DEFAULT.length, limit: 20, offset: 0 });
+      }
+      return Promise.resolve(null);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Filter trips/i }));
+    addFilter('School Name');
+    const schoolInput = screen.getByRole('combobox', { name: 'School Name' });
+    fireEvent.change(schoolInput, { target: { value: 'DPS' } });
+
+    const northSuggestion = await screen.findByRole('option', { name: 'DPS North' });
+    expect(screen.getByRole('option', { name: 'DPS South' })).toBeInTheDocument();
+    expect(screen.getAllByRole('option', { name: 'DPS North' })).toHaveLength(1);
+    fireEvent.keyDown(schoolInput, { key: 'ArrowDown' });
+    fireEvent.keyDown(schoolInput, { key: 'Enter' });
+
+    expect(northSuggestion).not.toBeInTheDocument();
+    expect(schoolInput).toHaveValue('DPS North');
+  });
+
+  it('rejects a departure range where Depart from is after Depart to', async () => {
+    renderPage();
+    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    fireEvent.click(screen.getByRole('button', { name: /Filter trips/i }));
+    addFilter('Departure dates');
+
+    const departFrom = screen.getByLabelText(/Depart from/i);
+    const departTo = screen.getByLabelText(/Depart to/i);
+    fireEvent.change(departFrom, { target: { value: '2027-02-28' } });
+    fireEvent.change(departTo, { target: { value: '2027-02-01' } });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/Depart from must be on or before Depart to/i);
+    expect(departFrom).toHaveAttribute('max', '2027-02-01');
+    expect(departTo).toHaveAttribute('min', '2027-02-28');
+    expect(screen.getByRole('button', { name: /Apply filters/i })).toBeDisabled();
   });
 
   it('Refresh button re-fires the GET', async () => {
@@ -407,7 +808,8 @@ describe('<Trips /> — row rendering: status / link / dates / participants / pr
   it('renders the status text per row (confirmed / in-trip / completed)', async () => {
     renderPage();
     const row1 = (await screen.findByText('TMC-AND-2026-MUMBAI-G7')).closest('tr');
-    expect(within(row1).getByText('confirmed')).toBeInTheDocument();
+    expect(within(row1).getByText('confirmed')).toHaveAttribute('data-status', 'confirmed');
+    expect(within(row1).getByText('international')).toHaveAttribute('data-type', 'international');
     const row2 = screen.getByText('TMC-GOA-2026-DPS-G8').closest('tr');
     expect(within(row2).getByText('in-trip')).toBeInTheDocument();
     const row3 = screen.getByText('TMC-SHIM-2025-BPS-G10').closest('tr');
@@ -652,11 +1054,9 @@ describe('<Trips /> — new-trip drawer + create POST', () => {
     await screen.findByRole('heading', { name: /^New Trip$/i });
     // Fill the form. School is now a free-text input — type the school name;
     // the backend find-or-creates a Contact under the hood.
-    const inputs = screen.getAllByRole('textbox');
-    // Order matches the drawer markup: trip code → destination → school.
-    fireEvent.change(inputs[0], { target: { value: 'TMC-KAS-2026-XYZ-G9' } });
-    fireEvent.change(inputs[1], { target: { value: 'Kashmir' } });
-    fireEvent.change(inputs[2], { target: { value: 'DPS North' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Trip code' }), { target: { value: 'TMC-KAS-2026-XYZ-G9' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Destination' }), { target: { value: 'Kashmir' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'School' }), { target: { value: 'DPS North' } });
     // Depart date + return date inputs — find by type="date".
     const dateInputs = document.querySelectorAll('input[type="date"]');
     fireEvent.change(dateInputs[0], { target: { value: '2026-12-01' } });
@@ -692,16 +1092,15 @@ describe('<Trips /> — new-trip drawer + create POST', () => {
   it('creates a school variant with the source trip as its family parent', async () => {
     renderPage();
     await screen.findByText('TMC-AND-2026-MUMBAI-G7');
-    fireEvent.click(screen.getByRole('button', {
-      name: /Create school variant for TMC-AND-2026-MUMBAI-G7/i,
-    }));
+    const cloneButton = screen.getByRole('button', { name: /Clone trip TMC-AND-2026-MUMBAI-G7/i });
+    expect(cloneButton).toHaveAttribute('title', 'Clone trip');
+    fireEvent.click(cloneButton);
     const heading = await screen.findByRole('heading', { name: /Create school variant/i });
     const form = heading.closest('form');
-    expect(within(form).getByText(/Itinerary copied from/i)).toBeInTheDocument();
+    expect(within(form).getByText(/Cloning from/i)).toBeInTheDocument();
 
-    const inputs = within(form).getAllByRole('textbox');
-    fireEvent.change(inputs[0], { target: { value: 'TMC-AND-2026-DPS-G7' } });
-    fireEvent.change(inputs[2], { target: { value: 'DPS North' } });
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Trip code' }), { target: { value: 'TMC-AND-2026-DPS-G7' } });
+    fireEvent.change(within(form).getByRole('textbox', { name: 'School' }), { target: { value: 'DPS North' } });
     const dateInputs = form.querySelectorAll('input[type="date"]');
     fireEvent.change(dateInputs[0], { target: { value: '2026-12-01' } });
     fireEvent.change(dateInputs[1], { target: { value: '2026-12-08' } });
@@ -957,9 +1356,12 @@ describe('<Trips /> — search + pagination behavior', () => {
     await screen.findByText('TMC-PAGE-01');
     fetchApiMock.mockClear();
 
-    fireEvent.change(screen.getByLabelText(/Filter by status/i), {
-      target: { value: 'confirmed' },
-    });
+    fireEvent.click(screen.getByRole('button', { name: /Filter trips/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Status', exact: true }));
+    fireEvent.click(screen.getByLabelText(/Filter by status/i));
+    fireEvent.click(screen.getByLabelText('Confirmed'));
+    fireEvent.click(screen.getByRole('button', { name: /Apply filters/i }));
 
     await waitFor(() => {
       const call = fetchApiMock.mock.calls.find(([u, o]) =>

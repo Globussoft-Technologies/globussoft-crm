@@ -40,6 +40,10 @@ import { MemoryRouter } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
 import { AuthContext } from '../App';
 import { ActiveSubBrandProvider } from '../utils/subBrand';
+import {
+  GENERIC_SIDEBAR_PERMISSION_BY_PATH,
+  TRAVEL_SIDEBAR_PERMISSION_BY_PATH,
+} from '../utils/sidebarSearch';
 
 // Stable mock object references (2026-05-23 RTL rule: hook-returned objects
 // used in useCallback deps must be referentially stable across renders or
@@ -144,17 +148,42 @@ const GENERIC_ADMIN_WORKSPACE_PERMS = [
   'transport_workspace.read', 'broker_workspace.read', 'billing_workspace.read',
 ];
 const GENERIC_USER_PERMS = [
+  'home.read', 'notification_settings.read', 'inbox.read',
+  'lead_reports.read', 'agent_reports.read', 'revenue_goals.read',
   'contacts.read', 'deals.read', 'leads.read', 'tasks.read', 'projects.read',
   'pipeline.read', 'reports.read', 'reports.write', 'communications.read', 'tickets.read',
   'surveys.read', 'documents.read', 'contracts.read', 'estimates.read',
 ];
+const GENERIC_ALL_SIDEBAR_PERMS = Object.values(GENERIC_SIDEBAR_PERMISSION_BY_PATH)
+  .map(({ module, action }) => `${module}.${action}`);
+const TRAVEL_ALL_SIDEBAR_PERMS = Object.values(TRAVEL_SIDEBAR_PERMISSION_BY_PATH)
+  .map(({ module, action }) => `${module}.${action}`);
+const TRAVEL_MANAGER_PAGE_PERMS = [
+  'travel_dashboard.read', 'leads.read', 'contacts.read', 'diagnostics.read',
+  'itineraries.read', 'trips.read', 'tmc_catalogue.read', 'web_checkins.read',
+  'cost_master.read', 'sightseeing.read', 'itinerary_templates.read',
+  'reports.read', 'travel_reviews.read', 'suppliers.read',
+  'commission_profiles.read', 'quotes.read', 'flight_quotes.read',
+  'quote_builder.write', 'quote_templates.read', 'cancellation_policies.read',
+  'religious_packets.read', 'curriculum.read', 'school_terms.read',
+  'email_automation.read', 'brochure_engine.read', 'travel_web_forms.read',
+  'meeting_forms.read', 'landing_pages.read', 'travel_inbox.read', 'tasks.read',
+  'travel_calendar.read', 'gmail.read', 'invoices.read', 'payables.read',
+  'payments.read', 'expenses.read', 'staff.read', 'settings.read',
+];
+const GENERIC_MANAGER_PAGE_PERMS = [
+  'home.read', 'notification_settings.read', 'adsgpt.read', 'callified.read',
+  'lead_reports.read', 'inbox.read', 'landing_sites.read', 'web_visitors.read',
+  'commissions.read', 'agent_reports.read', 'revenue_goals.read',
+  'commission_data.read', 'zapier.read',
+];
 function permsForRole(role, vertical) {
   if (vertical === 'generic' && role === 'USER') return new Set(GENERIC_USER_PERMS);
   if (role === 'ADMIN') {
-    return new Set([...GENERIC_BASE_PERMS, ...GENERIC_ADMIN_WORKSPACE_PERMS, ...TRAVEL_MANAGER_PERMS, ...TRAVEL_ADMIN_EXTRAS]);
+    return new Set([...GENERIC_BASE_PERMS, ...GENERIC_ALL_SIDEBAR_PERMS, ...GENERIC_ADMIN_WORKSPACE_PERMS, ...TRAVEL_MANAGER_PERMS, ...TRAVEL_ADMIN_EXTRAS, ...TRAVEL_ALL_SIDEBAR_PERMS, 'wellness_adsgpt.read', 'wellness_callified.read']);
   }
   if (role === 'MANAGER') {
-    return new Set([...GENERIC_BASE_PERMS.filter((k) => !k.startsWith('roles.') && !k.startsWith('staff.manage') && !k.startsWith('settings.manage') && !k.startsWith('audit.') && !k.startsWith('developer.')), ...TRAVEL_MANAGER_PERMS]);
+    return new Set([...GENERIC_BASE_PERMS.filter((k) => !k.startsWith('roles.') && !k.startsWith('staff.manage') && !k.startsWith('settings.manage') && !k.startsWith('audit.') && !k.startsWith('developer.')), ...GENERIC_MANAGER_PAGE_PERMS, ...TRAVEL_MANAGER_PERMS, ...TRAVEL_MANAGER_PAGE_PERMS, 'wellness_adsgpt.read', 'wellness_callified.read']);
   }
   // USER role — no travel sidebar entries are visible because unused
   // pages (e.g. Inbound Leads) are hidden.
@@ -332,6 +361,52 @@ beforeEach(() => {
   });
 });
 
+describe('tenant page visibility refresh', () => {
+  it('refetches accessible pages after same-window, cross-tab, and focus visibility updates', async () => {
+    renderSidebar({ vertical: 'generic', role: 'ADMIN' });
+
+    const pageFetchCount = () => fetchApiMock.mock.calls
+      .filter(([url]) => url === '/api/pages/me').length;
+    await waitFor(() => expect(pageFetchCount()).toBe(1));
+
+    fireEvent(window, new CustomEvent('tenant:page-visibility-changed'));
+    await waitFor(() => expect(pageFetchCount()).toBe(2));
+
+    fireEvent(window, new StorageEvent('storage', {
+      key: 'globuscrm:tenant-page-visibility-updated',
+      newValue: JSON.stringify({ tenantId: 1, at: Date.now() }),
+    }));
+    await waitFor(() => expect(pageFetchCount()).toBe(3));
+
+    fireEvent.focus(window);
+    await waitFor(() => expect(pageFetchCount()).toBe(4));
+  });
+});
+
+describe('TMC teacher onboarding navigation', () => {
+  it('shows the teacher page under Administration when TMC is selected', () => {
+    renderSidebar({ vertical: 'travel', role: 'ADMIN', activeSubBrand: 'tmc' });
+
+    const link = screen.getByText('Teacher OnBoarding').closest('a');
+    expect(link).toBeTruthy();
+    expect(link).toHaveAttribute('href', '/travel/tmc/teachers');
+  });
+
+  it.each([null, 'rfu', 'travelstall', 'visasure'])(
+    'hides the teacher page when the active sub-brand is %s',
+    (activeSubBrand) => {
+      renderSidebar({ vertical: 'travel', role: 'ADMIN', activeSubBrand });
+
+      expect(screen.queryByText('Teacher OnBoarding')).not.toBeInTheDocument();
+    },
+  );
+
+  it('hides the page when the role lacks teacher_onboarding.read', () => {
+    renderSidebar({ vertical: 'travel', role: 'ADMIN', activeSubBrand: 'tmc', permissions: [] });
+    expect(screen.queryByText('Teacher OnBoarding')).not.toBeInTheDocument();
+  });
+});
+
 afterEach(() => {
   window.sessionStorage.removeItem('travel.itineraries.lastListUrl');
   window.sessionStorage.removeItem('travel.diagnostics.lastListUrl');
@@ -341,11 +416,13 @@ afterEach(() => {
 
 describe('Sidebar — load-bearing render surface', () => {
   describe('Generic vertical', () => {
-    it('renders core generic nav items (Dashboard / Contacts / Pipeline / Leads / Tickets)', () => {
+    it('renders core generic nav items while hiding Contacts, Workflows, and Web Visitors', () => {
       renderSidebar({ vertical: 'generic', role: 'ADMIN' });
       // Core links visible to all roles — pin a representative few.
       expect(screen.getByText('Dashboard')).toBeTruthy();
-      expect(screen.getByText('Contacts')).toBeTruthy();
+      expect(screen.queryByText('Contacts')).toBeNull();
+      expect(screen.queryByText('Workflows')).toBeNull();
+      expect(screen.queryByText('Web Visitors')).toBeNull();
       expect(screen.getByText('Deals')).toBeTruthy();
       // "Leads" label appears as both the nav label and possibly badge text;
       // accept either by checking we have at least one match.
@@ -449,7 +526,7 @@ describe('Sidebar — load-bearing render surface', () => {
     });
 
     it('shows site-visit work from permission, regardless of the role name', () => {
-      renderSidebar({ vertical: 'generic', role: 'USER', roleKeys: ['CUSTOM_TEAM'], permissions: ['broker_workspace.read'], expandGenericGroups: false });
+      renderSidebar({ vertical: 'generic', role: 'USER', roleKeys: ['CUSTOM_TEAM'], permissions: ['site_visits.read'], expandGenericGroups: false });
       fireEvent.click(screen.getByRole('button', { name: 'Pickup & Plot' }));
       expect(screen.getByText('Site Visits').closest('a')).toHaveAttribute('href', '/sales-workspace');
       expect(screen.queryByText('Transport Work')).toBeNull();
@@ -491,7 +568,6 @@ describe('Sidebar — load-bearing render surface', () => {
         'Sales',
         'Work Management',
         'Customer Support',
-        'Documents & Delivery',
         'Finance',
         'Analytics & Reports',
         'Team & Access',
@@ -561,6 +637,36 @@ describe('Sidebar — load-bearing render surface', () => {
       expect(screen.getByText('Attendance')).toBeTruthy();
       expect(screen.getByText('Unified Inbox')).toBeTruthy();
       expect(screen.getByText('Point of Sale')).toBeTruthy();
+    });
+
+    it('gates Wellness launchers independently and respects page visibility', () => {
+      renderSidebar({
+        vertical: 'wellness',
+        role: 'USER',
+        permissions: ['wellness_adsgpt.read'],
+        hiddenPagePaths: ['/integrations/callified'],
+      });
+
+      expect(screen.getByRole('button', { name: 'Open AdsGPT' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Open Callified dashboard' })).toBeNull();
+    });
+
+    it('hides duplicate internal integration links but keeps the Wellness launchers', async () => {
+      renderSidebar({
+        vertical: 'wellness',
+        role: 'ADMIN',
+        accessiblePages: [
+          { category: 'Manager', path: '/integrations/adsgpt', label: 'AdsGPT' },
+          { category: 'Manager', path: '/integrations/callified', label: 'Callified' },
+        ],
+      });
+
+      await waitFor(() => {
+        expect(document.querySelector('a[href="/integrations/adsgpt"]')).toBeNull();
+        expect(document.querySelector('a[href="/integrations/callified"]')).toBeNull();
+      });
+      expect(screen.getByRole('button', { name: 'Open AdsGPT' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Open Callified dashboard' })).toBeInTheDocument();
     });
 
     it('renders Landing Sites in the Marketing section for wellness tenants', async () => {
@@ -743,14 +849,14 @@ describe('Sidebar — load-bearing render surface', () => {
     });
 
     it('renders Landing Pages only for travel tenants', () => {
-      renderSidebar({ vertical: 'travel', role: 'MANAGER', permissions: ['marketing.read'] });
+      renderSidebar({ vertical: 'travel', role: 'MANAGER', permissions: ['landing_pages.read'] });
       const link = screen.getByText('Landing Pages').closest('a');
       expect(link).toBeTruthy();
       expect(link.getAttribute('href')).toBe('/landing-pages');
     });
 
     it('renders Web Forms at the travel-scoped route used by global search', () => {
-      renderSidebar({ vertical: 'travel', role: 'MANAGER', permissions: ['marketing.read'] });
+      renderSidebar({ vertical: 'travel', role: 'MANAGER', permissions: ['travel_web_forms.read'] });
       const link = screen.getByText('Web Forms').closest('a');
       expect(link).toBeTruthy();
       expect(link.getAttribute('href')).toBe('/travel/forms');
@@ -788,6 +894,16 @@ describe('Sidebar — load-bearing render surface', () => {
       const reportsLink = document.querySelector('#travel-nav-administration a[href="/travel/reports"]');
       expect(reportsLink).toBeTruthy();
       expect(reportsLink).toHaveTextContent('Reports');
+    });
+
+    it('shows Notifications inside Administration and opens the view-all route', () => {
+      renderSidebar({ vertical: 'travel', role: 'ADMIN', path: '/notifications' });
+      const administration = screen.getByRole('button', { name: 'Administration' });
+      expect(administration).toHaveAttribute('aria-expanded', 'true');
+      const notificationsLink = document.querySelector('#travel-nav-administration a[href="/notifications"]');
+      expect(notificationsLink).toBeTruthy();
+      expect(notificationsLink).toHaveTextContent('Notifications');
+      expect(notificationsLink).toHaveClass('active');
     });
 
     it('supports collapsing the travel sidebar chrome', () => {
@@ -856,7 +972,7 @@ describe('Sidebar — load-bearing render surface', () => {
         vertical: 'travel',
         role: 'ADMIN',
         path: '/travel/trip-knowledge',
-        permissions: ['reports.read', 'diagnostics.write'],
+        permissions: ['travel_dashboard.read', 'travel_knowledge.write'],
       });
       const dashboard = document.querySelector('a[href="/travel"]');
       const knowledge = document.querySelector('a[href="/travel/trip-knowledge"]');
@@ -974,12 +1090,12 @@ describe('Sidebar — load-bearing render surface', () => {
       expect(screen.getByText('Privacy')).toBeTruthy();
       // Settings is admin-only here.
       expect(screen.getByText('Settings')).toBeTruthy();
-      expect(screen.getByText('Workflows')).toBeTruthy();
+      expect(screen.queryByText('Workflows')).toBeNull();
     });
 
-    it('shows Workflows when the Generic CRM role has workflows.read', () => {
+    it('keeps Workflows hidden when the Generic CRM role has workflows.read', () => {
       renderSidebar({ vertical: 'generic', role: 'USER', permissions: [...GENERIC_USER_PERMS, 'workflows.read'] });
-      expect(screen.getByText('Workflows')).toBeTruthy();
+      expect(screen.queryByText('Workflows')).toBeNull();
     });
 
     it('hides standalone Workflows when the Generic CRM role lacks workflows.read', () => {
@@ -1008,9 +1124,13 @@ describe('Sidebar — load-bearing render surface', () => {
 
     it('keeps requested product pages out of the Generic CRM sidebar but shows Landing Sites', () => {
       const hiddenLabels = [
-        'Clients', 'Booking Pages', 'Forecasting', 'Quotas', 'Converted Leads',
+        'Contacts', 'Workflows', 'Clients', 'Booking Pages', 'Forecasting', 'Quotas', 'Converted Leads',
         'Lead Scoring', 'Approvals', 'Knowledge Base',
-        'Sequences', 'Surveys', 'Dashboards', 'Custom Reports', 'Field Permissions',
+        'Surveys', 'Dashboards', 'Custom Reports', 'Field Permissions',
+        'A/B Tests', 'Chatbots', 'Social Media', 'Playbooks', 'SLA Policies', 'Contracts',
+        'CSP Violations', 'Status', 'Commission Profiles', 'Commission Data', 'Channels',
+        'Industry Templates',
+        'E-Signatures', 'Doc Templates', 'Projects',
       ];
 
       for (const role of ['ADMIN', 'MANAGER']) {
@@ -1019,7 +1139,7 @@ describe('Sidebar — load-bearing render surface', () => {
           expect(screen.queryByText(label), `${label} should be hidden for ${role}`).toBeNull();
         }
         expect(screen.getByText('Landing Sites')).toBeTruthy();
-        expect(screen.getByText('Workflows')).toBeTruthy();
+        expect(screen.queryByText('Workflows')).toBeNull();
         unmount();
       }
     });
@@ -1058,14 +1178,9 @@ describe('Sidebar — load-bearing render surface', () => {
     // shipped the page + route mount at /admin/csp-violations; this slice
     // adds the Sidebar nav entry. The two cases below assert the entry is
     // gated to ADMIN role exactly like Audit Log + Field Permissions.
-    it('reveals CSP Violations admin entry for ADMIN role under generic', () => {
+    it('hides CSP Violations admin entry for ADMIN role under generic', () => {
       renderSidebar({ vertical: 'generic', role: 'ADMIN' });
-      const link = screen.getByText('CSP Violations');
-      expect(link).toBeTruthy();
-      // The anchor href should point at /admin/csp-violations.
-      const anchor = link.closest('a');
-      expect(anchor).toBeTruthy();
-      expect(anchor.getAttribute('href')).toBe('/admin/csp-violations');
+      expect(screen.queryByText('CSP Violations')).toBeNull();
     });
 
     it('hides CSP Violations admin entry for USER and MANAGER roles', () => {
@@ -1556,6 +1671,18 @@ describe('Sidebar — load-bearing render surface', () => {
       expect(screen.queryByText('Travel Stall')).toBeNull();
     });
 
+    it('gates each Travel sidebar page with its separate permission module', () => {
+      renderSidebar({
+        vertical: 'travel',
+        role: 'USER',
+        permissions: ['quote_builder.write'],
+      });
+
+      expect(screen.getByText('Quote Builder')).toBeTruthy();
+      expect(screen.queryByText('Quotes')).toBeNull();
+      expect(screen.queryByText('Quote Templates')).toBeNull();
+    });
+
     it('hides manager-only travel items for USER role', () => {
       renderSidebar({ vertical: 'travel', role: 'USER' });
       expect(screen.queryByText('Quote Builder')).toBeNull();
@@ -1610,9 +1737,8 @@ describe('Sidebar — load-bearing render surface', () => {
       // has no requiredPermission and always renders) survives.
       renderSidebar({ vertical: 'travel', role: 'USER' });
       expect(screen.queryByText('Sales')).toBeNull();
-      // Gmail is a personal integration and keeps Communication visible.
-      expect(screen.getByText('Communication')).toBeTruthy();
-      expect(screen.getByText('Gmail')).toBeTruthy();
+      expect(screen.queryByText('Communication')).toBeNull();
+      expect(screen.queryByText('Gmail')).toBeNull();
       expect(screen.queryByText('Finance')).toBeNull();
       // "Reports" must not appear AT ALL — neither as the section
       // header (gated by reports.read) nor as the nav-link inside.
@@ -1631,7 +1757,7 @@ describe('Sidebar — load-bearing render surface', () => {
         permissions: ['leads.read'],
       });
       expect(screen.getByText('Sales')).toBeTruthy();
-      expect(screen.getByText('Communication')).toBeTruthy();
+      expect(screen.queryByText('Communication')).toBeNull();
       expect(screen.queryByText('Finance')).toBeNull();
       expect(screen.queryByText('Reports')).toBeNull();
     });
@@ -1762,8 +1888,8 @@ describe('Sidebar — load-bearing render surface', () => {
     });
   });
 
-  describe('Generic Sequences + Marketing manager cluster', () => {
-    it('renders Marketing for MANAGER while Sequences and Lead Routing stay hidden under generic', () => {
+  describe('Generic Marketing manager cluster', () => {
+    it('keeps legacy Sequences and Lead Routing hidden while Marketing remains available', () => {
       renderSidebar({ vertical: 'generic', role: 'MANAGER' });
       expect(screen.queryByText('Sequences')).toBeNull();
       const marketingCampaignLink = screen.getByText('Marketing Campaign').closest('a');

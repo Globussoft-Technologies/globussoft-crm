@@ -200,6 +200,13 @@ describe("Workflows page", () => {
     await user.click(editWebhookButton);
 
     expect(screen.getByRole("dialog", { name: "Webhook settings" })).toBeInTheDocument();
+    const requiredMarks = screen
+      .getByRole("dialog", { name: "Webhook settings" })
+      .querySelectorAll(".required-mark");
+    expect(requiredMarks).toHaveLength(1);
+    expect(requiredMarks[0].parentElement).toHaveTextContent("Callback URL");
+    expect(screen.getByRole("textbox", { name: "Webhook callback URL" }))
+      .toHaveAccessibleName("Webhook callback URL");
     const defaultWebhookFields = [
       "name", "email", "phone", "source", "utm_source", "utm_medium", "utm_campaign", "utm_id", "utm_term", "utm_content",
     ];
@@ -366,6 +373,11 @@ describe("Workflows page", () => {
     await user.click(screen.getByRole("button", { name: /create workflow/i }));
     await user.selectOptions(screen.getByRole("combobox", { name: "Action 1" }), "send_webhook");
     await user.click(screen.getByRole("button", { name: /edit webhook settings/i }));
+    expect(
+      screen
+        .getByRole("dialog", { name: "Webhook settings" })
+        .querySelector(".required-mark"),
+    ).not.toBeInTheDocument();
     await user.type(screen.getByRole("textbox", { name: "Webhook callback URL" }), "https://hooks.example.com/test");
     fetchApiMock.mockImplementation((path) => mockApi(path, {
       "/api/workflows/test-webhook": { success: true, result: { status: 204 } },
@@ -634,6 +646,38 @@ describe("Workflows page", () => {
     expect(screen.getByText("Successful")).toBeInTheDocument();
   });
 
+  it("scopes the opaque single-line history toolbar to Generic CRM", async () => {
+    const user = userEvent.setup();
+    fetchApiMock.mockImplementation((path) => {
+      if (String(path).startsWith("/api/workflows/history")) {
+        return Promise.resolve({ total: 0, logs: [] });
+      }
+      return mockApi(path);
+    });
+
+    const { unmount } = render(
+      <AuthContext.Provider value={{ tenant: { vertical: "generic" } }}>
+        <Workflows />
+      </AuthContext.Provider>,
+    );
+    await user.click(await screen.findByRole("button", { name: /view history/i }));
+    expect(screen.getByRole("button", { name: /close history/i }).closest(".workflow-history-overlay"))
+      .toHaveClass("workflow-history-overlay--generic");
+    expect(screen.getByRole("combobox", { name: "Filter by leads" })).toHaveDisplayValue("All leads");
+    expect(screen.queryByRole("combobox", { name: "Filter by contact" })).not.toBeInTheDocument();
+
+    unmount();
+    render(
+      <AuthContext.Provider value={{ tenant: { vertical: "wellness" } }}>
+        <Workflows />
+      </AuthContext.Provider>,
+    );
+    await user.click(await screen.findByRole("button", { name: /view history/i }));
+    expect(screen.getByRole("button", { name: /close history/i }).closest(".workflow-history-overlay"))
+      .not.toHaveClass("workflow-history-overlay--generic");
+    expect(screen.getByRole("combobox", { name: "Filter by contact" })).toHaveDisplayValue("All contacts");
+  });
+
   it("previews 'apply to existing records' before firing anything", async () => {
     // Nobody should discover the blast radius by emailing 4,000 contacts.
     const user = userEvent.setup();
@@ -716,7 +760,7 @@ describe("Workflows page", () => {
     expect(screen.queryByRole("checkbox", { name: "Custom field 198" })).not.toBeInTheDocument();
   });
 
-  it("offers Lead ID in Generic CRM workflow conditions and webhook fields", async () => {
+  it("offers Lead ID and audit actors in Generic CRM workflow webhook fields", async () => {
     const user = userEvent.setup();
     fetchApiMock.mockImplementation((path) => {
       if (path === "/api/table-column-prefs/leads") {
@@ -724,6 +768,8 @@ describe("Workflows page", () => {
           availableColumns: [
             { key: "id", label: "Lead ID", webhookField: "contactId", filterField: "id", filterKind: "number" },
             { key: "name", label: "Name" },
+            { key: "createdBy", label: "Created By", webhookField: "createdBy" },
+            { key: "updatedBy", label: "Updated By", webhookField: "updatedBy" },
           ],
           visible: ["name"],
         });
@@ -741,5 +787,7 @@ describe("Workflows page", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "Action 1" }), "send_webhook");
     await user.click(screen.getByRole("button", { name: /edit webhook settings/i }));
     expect(screen.getByRole("checkbox", { name: "Lead ID" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Created By" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Updated By" })).toBeInTheDocument();
   });
 });

@@ -12,9 +12,11 @@ const {
 const {
   getTenantPageVisibility,
   getTenantPageVisibilityCatalog,
+  getAccessibleTenantSidebarPages,
   isPathHidden,
 } = require("../lib/tenantPageVisibility");
 const { getCatalogForVertical, getAccessiblePages } = require("../lib/pageCatalog");
+const { getSetting, KEYS } = require("../lib/tenantSettings");
 
 const router = express.Router();
 
@@ -144,16 +146,16 @@ function isSearchEntityAvailable(entityKey, visibility, accessiblePaths = null) 
 // from changing role editors, landing-page choices, or another vertical.
 const GENERIC_SEARCH_ONLY_PATH_PERMISSIONS = {
   "/signatures": "signatures.read",
-  "/commission-profiles": "staff.manage",
-  "/sales-teams": "staff.manage",
-  "/pickup-inventory": "settings.manage",
-  "/pickup-plot-inventory": "settings.manage",
-  "/transport-persons": "settings.manage",
-  "/plot-brokers": "settings.manage",
-  "/billing-persons": "settings.manage",
+  "/commission-profiles": "commission_profiles.read",
+  "/sales-teams": "sales_teams.read",
+  "/pickup-inventory": "pickup_inventory.read",
+  "/pickup-plot-inventory": "pickup_plot_inventory.read",
+  "/transport-persons": "transport_persons.read",
+  "/plot-brokers": "sales_executives.read",
+  "/billing-persons": "billing_persons.read",
   "/reports": "reports.read",
-  "/revenue-goals": "reports.write",
-  "/pickup-work-assignments": "staff.manage",
+  "/revenue-goals": "revenue_goals.read",
+  "/pickup-work-assignments": "work_assignments.read",
 };
 
 async function getGenericAccessibleSearchPaths(req, visibility) {
@@ -180,6 +182,22 @@ async function getGenericAccessibleSearchPaths(req, visibility) {
     }
   }
   return accessiblePaths;
+}
+
+async function getWellnessAccessibleSearchPaths(req, visibility) {
+  const permissions = req.user.isOwner
+    ? null
+    : await getUserPermissions(req.user.tenantId, req.user.userId);
+  const pages = getAccessibleTenantSidebarPages(
+    "wellness",
+    permissions,
+    { isOwner: Boolean(req.user.isOwner) },
+  );
+  return new Set(
+    pages
+      .filter((page) => !isPathHidden(page.path, visibility?.hiddenPaths))
+      .map((page) => page.path),
+  );
 }
 
 function normalizeSearchText(value) {
@@ -457,11 +475,25 @@ router.get("/", verifyToken, async (req, res) => {
 
     const canAccessConditional = await canAccessConditionalEntities(req);
     const visibility = await getTenantPageVisibility(tenantId, { vertical });
-    const genericAccessiblePaths = vertical === "generic"
+    const accessibleSearchPaths = vertical === "generic"
       ? await getGenericAccessibleSearchPaths(req, visibility)
-      : null;
+      : vertical === "wellness"
+        ? await getWellnessAccessibleSearchPaths(req, visibility)
+        : null;
     const searchFilter = searchContains(query);
     const normalizedQuery = normalizeSearchText(query);
+    let genericLeadOwnerId = null;
+    if (vertical === "generic" && !["ADMIN", "MANAGER"].includes(req.user.role)) {
+      const leadVisibility = await getSetting(
+        tenantId,
+        KEYS.GENERIC_LEAD_VISIBILITY,
+        {
+          coerce: (value) => String(value || "closed").trim().toLowerCase(),
+          fallback: "closed",
+        },
+      ).catch(() => "closed");
+      if (leadVisibility !== "open") genericLeadOwnerId = req.user.userId;
+    }
 
     // Always use all searchable entities and filter visibility per vertical + access level
     const queryPromises = {};
@@ -497,7 +529,7 @@ router.get("/", verifyToken, async (req, res) => {
         continue;
       }
 
-      if (!isSearchEntityAvailable(entity.key, visibility, genericAccessiblePaths)) {
+      if (!isSearchEntityAvailable(entity.key, visibility, accessibleSearchPaths)) {
         queryPromises[entity.key] = Promise.resolve([]);
         continue;
       }
@@ -530,6 +562,13 @@ router.get("/", verifyToken, async (req, res) => {
         Object.assign(where, entity.genericFixedWhere);
       }
       if (entity.fixedWhere) Object.assign(where, entity.fixedWhere);
+      // Keep Omnibar lead results aligned with GET /api/contacts/:id. In a
+      // closed Generic lead bucket, staff can open only their own assigned
+      // leads; returning another user's lead here creates a valid /leads/:id
+      // link that immediately resolves to "Contact not found".
+      if (entity.key === "leads" && genericLeadOwnerId != null) {
+        where.assignedToId = genericLeadOwnerId;
+      }
       if (entity.scopeToUser) where.userId = req.user.userId;
       if (entity.assignmentScope) {
         const customerIds = await getAssignedCustomerIds(entity.assignmentScope);
@@ -547,7 +586,7 @@ router.get("/", verifyToken, async (req, res) => {
           ],
         }];
       }
-      if (entity.model === 'patient') {
+      if (entity.model === 'contact' || entity.model === 'patient') {
         where.deletedAt = null;
       }
 

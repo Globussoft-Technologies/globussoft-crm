@@ -55,6 +55,16 @@
  * page  /home.
  */
 
+const {
+  GENERIC_SIDEBAR_PERMISSION_BY_PATH,
+} = require('./genericSidebarPermissions');
+const {
+  TRAVEL_SIDEBAR_PERMISSION_BY_PATH,
+} = require('./travelSidebarPermissions');
+const {
+  WELLNESS_SIDEBAR_PERMISSION_BY_PATH,
+} = require('./wellnessSidebarPermissions');
+
 const PAGE_CATALOG = [
   //  Always-available landing pages 
   {
@@ -950,6 +960,13 @@ const PAGE_CATALOG = [
     requiredPermissions: [{ module: 'tmc_catalogue', action: 'read' }],
   },
   {
+    path: '/travel/tmc/teachers',
+    label: 'Teacher OnBoarding',
+    description: 'Register and manage TMC teachers, assigned trips, and parent registrations',
+    category: 'Travel Administration',
+    requiredPermissions: [{ module: 'teacher_onboarding', action: 'read' }],
+  },
+  {
     path: '/travel/web-checkins',
     label: 'Web Check-ins',
     description: 'Airline web check-in tracking',
@@ -1125,6 +1142,14 @@ const PAGE_CATALOG = [
     vertical: 'travel',
     requiredPermissions: [{ module: 'marketing', action: 'read' }],
   },
+  {
+    path: '/travel/email-automation',
+    label: 'Email Automation',
+    description: 'Travel email templates, event triggers, and delivery history',
+    category: 'Travel Marketing',
+    vertical: 'travel',
+    requiredPermissions: [{ module: 'marketing', action: 'read' }],
+  },
 
   //  Sales & Pipeline (missing generic CRM routes) 
   {
@@ -1276,16 +1301,14 @@ const PAGE_CATALOG = [
   },
 
   //  Automation 
-  // Generic CRM: standalone Workflows page intentionally hidden from page
-  // discovery. The route, API, and embedded webhook workflows remain intact.
-  // {
-  //   path: '/workflows',
-  //   label: 'Workflows',
-  //   description: 'Workflow automation builder',
-  //   category: 'Automation',
-  //   vertical: 'generic',
-  //   requiredPermissions: [{ module: 'workflows', action: 'read' }],
-  // },
+  {
+    path: '/workflows',
+    label: 'Workflows',
+    description: 'Workflow automation builder',
+    category: 'Automation',
+    vertical: 'generic',
+    requiredPermissions: [{ module: 'workflows', action: 'read' }],
+  },
 
   //  Admin & Developer (missing routes) 
   {
@@ -1534,6 +1557,13 @@ const PAGE_CATALOG = [
     category: 'User',
     requiredPermissions: [],
   },
+  {
+    path: '/notifications',
+    label: 'Notifications',
+    description: 'View all notifications',
+    category: 'User',
+    requiredPermissions: [],
+  },
 ];
 
 const PAGES_BY_PATH = new Map(PAGE_CATALOG.map((p) => [p.path, p]));
@@ -1542,6 +1572,13 @@ const PAGES_BY_PATH = new Map(PAGE_CATALOG.map((p) => [p.path, p]));
 // differ per tenant vertical are adjusted here after the base catalog is
 // filtered, so search + wellness catalog-driven sidebars show the right name.
 const VERTICAL_LABEL_OVERRIDES = {
+  generic: {
+    '/dashboard': 'Dashboard',
+    '/pipeline': 'Deals',
+    '/inbox': 'Inbox',
+    '/tasks': 'Task Queue',
+    '/marketing': 'Marketing Campaign',
+  },
   travel: {
     '/leads': 'Travel Leads',
     '/travel/leads': 'All Leads',
@@ -1553,9 +1590,24 @@ const VERTICAL_LABEL_OVERRIDES = {
 // vertical sidebar. Keep /api/pages/me aligned with the actual Travel sidebar
 // so a visible destination can never disappear from search.
 const VERTICAL_PERMISSION_OVERRIDES = {
-  travel: {
-    '/calendar-sync': [{ module: 'integrations', action: 'read' }],
-  },
+  wellness: Object.fromEntries(
+    Object.entries(WELLNESS_SIDEBAR_PERMISSION_BY_PATH).map(([path, permission]) => [
+      path,
+      [permission],
+    ]),
+  ),
+  generic: Object.fromEntries(
+    Object.entries(GENERIC_SIDEBAR_PERMISSION_BY_PATH).map(([path, permission]) => [
+      path,
+      [permission],
+    ]),
+  ),
+  travel: Object.fromEntries(
+    Object.entries(TRAVEL_SIDEBAR_PERMISSION_BY_PATH).map(([path, permission]) => [
+      path,
+      [permission],
+    ]),
+  ),
 };
 
 function applyVerticalLabel(page, vertical) {
@@ -1637,8 +1689,8 @@ function matchesVertical(pageVertical, vertical) {
 /**
  * Return the subset of catalog entries whose requiredPermissions are all
  * satisfied by the given Set of "module.action" permission strings. A
- * page with empty requiredPermissions always passes (so /home always
- * appears as a final-fallback target).
+ * page with empty requiredPermissions always passes. Vertical-specific
+ * permission overrides may still gate a shared page such as Generic /home.
  *
  * Multi-permission pages: an entry with multiple {module, action} items
  * requires the user to have ALL of them (AND semantics via .every()).

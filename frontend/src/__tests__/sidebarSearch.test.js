@@ -74,7 +74,29 @@ describe('filterSidebarPages', () => {
 
     expect(getGenericAccessByPath('/clients')).toMatchObject({ sidebarHidden: true });
     expect(pages.some((page) => page.path === '/clients')).toBe(false);
-    expect(pages.some((page) => page.path === '/contacts')).toBe(true);
+    expect(getGenericAccessByPath('/contacts')).toMatchObject({
+      sidebarHidden: true,
+      requiredPermission: { module: 'contacts', action: 'read' },
+    });
+    expect(pages.some((page) => page.path === '/contacts')).toBe(false);
+    expect(getGenericAccessByPath('/sequences')).toMatchObject({ sidebarHidden: true });
+    expect(pages.some((page) => page.path === '/sequences')).toBe(false);
+    expect(getGenericAccessByPath('/web-visitors')).toMatchObject({ sidebarHidden: true });
+    expect(pages.some((page) => page.path === '/web-visitors')).toBe(false);
+    const newlyHiddenPaths = [
+      '/ab-tests', '/chatbots', '/social', '/playbooks', '/sla', '/contracts',
+      '/admin/csp-violations', '/admin/status', '/commission-profiles',
+      '/commission-data', '/channels', '/industry-templates',
+      '/signatures', '/document-templates', '/projects',
+    ];
+    for (const path of newlyHiddenPaths) {
+      expect(getGenericAccessByPath(path)).toMatchObject({ sidebarHidden: true });
+      expect(pages.some((page) => page.path === path)).toBe(false);
+    }
+    expect(filterSidebarPages(
+      newlyHiddenPaths.map((path) => ({ path, label: path })),
+      { vertical: 'generic' },
+    )).toEqual([]);
     expect(getGenericAccessByPath('/landing-sites')).not.toMatchObject({ sidebarHidden: true });
     expect(pages.some((page) => page.path === '/landing-sites')).toBe(true);
   });
@@ -83,9 +105,11 @@ describe('filterSidebarPages', () => {
     expect(getGenericAccessByPath('/settings')).toMatchObject({ requiredPermission: { module: 'settings', action: 'read' } });
     expect(genericRoleGuardProps('/settings')).toEqual({ requiredPermission: { module: 'settings', action: 'read' } });
     expect(genericRoleGuardProps('/data-import-export')).toEqual({
-      requiredPermission: { module: 'settings', action: 'manage' },
+      requiredPermission: { module: 'data_import_export', action: 'read' },
     });
-    expect(genericRoleGuardProps('/revenue-goals')).toEqual({});
+    expect(genericRoleGuardProps('/revenue-goals')).toEqual({
+      requiredPermission: { module: 'revenue_goals', action: 'read' },
+    });
     expect(getGenericAccessForLocation('/settings/lead-capture')?.path).toBe('/settings');
     expect(getGenericAccessForLocation('/settings/roles')?.path).toBe('/settings/roles');
 
@@ -112,6 +136,17 @@ describe('filterSidebarPages', () => {
     })).toBe(true);
   });
 
+  it('uses separate matching permissions for Deals and Pipelines', () => {
+    expect(getGenericAccessByPath('/pipeline')).toMatchObject({
+      label: 'Deals',
+      requiredPermission: { module: 'deals', action: 'read' },
+    });
+    expect(getGenericAccessByPath('/pipelines')).toMatchObject({
+      label: 'Pipelines',
+      requiredPermission: { module: 'pipeline', action: 'write' },
+    });
+  });
+
   it('uses canonical permissions for forms, calendar, and document templates', () => {
     expect(genericRoleGuardProps('/forms')).toEqual({
       requiredPermission: { module: 'web_forms', action: 'read' },
@@ -126,7 +161,7 @@ describe('filterSidebarPages', () => {
       requiredPermission: { module: 'transport_workspace', action: 'read' },
     });
     expect(genericRoleGuardProps('/sales-workspace')).toEqual({
-      requiredPermission: { module: 'broker_workspace', action: 'read' },
+      requiredPermission: { module: 'site_visits', action: 'read' },
     });
   });
 
@@ -141,12 +176,16 @@ describe('filterSidebarPages', () => {
       expect.objectContaining({ id: 'callified', actionTarget: '[data-tour-feature="callified"]' }),
     ]));
     expect(manager.some((page) => page.path === '/commissions')).toBe(true);
-    expect(getGenericSidebarPages({ isAdmin: false, isManager: false, permissionsReady: true, hasPermission: () => true }).some((page) => page.path === '/commissions')).toBe(false);
-    expect(manager).not.toContainEqual(expect.objectContaining({ path: '/workflows' }));
-    expect(genericRoleGuardProps('/workflows')).toEqual({});
+    expect(getGenericSidebarPages({ isAdmin: false, isManager: false, permissionsReady: true, hasPermission: () => true }).some((page) => page.path === '/commissions')).toBe(true);
+    expect(manager.some((page) => page.path === '/contacts')).toBe(false);
+    expect(manager.some((page) => page.path === '/workflows')).toBe(false);
+    expect(manager.some((page) => page.path === '/sequences')).toBe(false);
+    expect(genericRoleGuardProps('/workflows')).toEqual({
+      requiredPermission: { module: 'workflows', action: 'read' },
+    });
   });
 
-  it('keeps Field Config in Generic admin search only and respects tenant page visibility', () => {
+  it('uses the Field Config permission and respects tenant page visibility', () => {
     const hasPermission = () => true;
     const adminPages = getGenericSidebarPages({ isAdmin: true, isManager: true, permissionsReady: true, hasPermission });
     const userPages = getGenericSidebarPages({ isAdmin: false, isManager: false, permissionsReady: true, hasPermission });
@@ -158,7 +197,7 @@ describe('filterSidebarPages', () => {
       hiddenPagePaths: ['/field-config'],
     });
     expect(adminPages.some((page) => page.path === '/field-config')).toBe(true);
-    expect(userPages.some((page) => page.path === '/field-config')).toBe(false);
+    expect(userPages.some((page) => page.path === '/field-config')).toBe(true);
     expect(hiddenPages.some((page) => page.path === '/field-config')).toBe(false);
   });
 
@@ -278,6 +317,15 @@ describe('filterSidebarPages', () => {
     expect(filtered.map((page) => page.path)).toEqual(['/travel/forms', '/developer']);
   });
 
+  it('shows Teacher OnBoarding only while the TMC sub-brand is active', () => {
+    const page = { path: '/travel/tmc/teachers', label: 'Teacher OnBoarding', brand: 'tmc' };
+
+    expect(filterSidebarPages([page], { vertical: 'travel', activeSubBrand: 'tmc' }))
+      .toMatchObject([{ path: '/travel/tmc/teachers', label: 'Teacher OnBoarding' }]);
+    expect(filterSidebarPages([page], { vertical: 'travel', activeSubBrand: 'rfu' })).toEqual([]);
+    expect(filterSidebarPages([page], { vertical: 'travel' })).toEqual([]);
+  });
+
   it('mirrors granted sub-brand access while All is selected', () => {
     const pages = [
       { path: '/travel/trips', label: 'TMC Trips' },
@@ -305,6 +353,7 @@ describe('filterSidebarPages', () => {
       '/travel/itineraries',
       '/travel/trips',
       '/travel/tmc/catalogue',
+      '/travel/tmc/teachers',
       '/travel/web-checkins',
       '/travel/passport-verification',
       '/travel/cost-master',
@@ -324,9 +373,11 @@ describe('filterSidebarPages', () => {
       '/travel/religious-packets',
       '/travel/curriculum-mappings',
       '/travel/school-terms',
+      '/travel/email-automation',
       '/travel/brochures',
       '/travel/forms',
       '/travel/meeting-forms',
+      '/travel/email-automation',
       '/landing-pages',
       '/inbox',
       '/tasks',
@@ -342,6 +393,7 @@ describe('filterSidebarPages', () => {
       '/settings',
       '/settings/roles',
       '/audit-log',
+      '/notifications',
       '/developer',
       '/privacy',
       '/admin/brand-kits',

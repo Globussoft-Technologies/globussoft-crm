@@ -1,8 +1,8 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useScrollLock } from '../hooks/useScrollLock';
 import { createPortal } from 'react-dom';
 import { AuthContext } from '../App';
-import { ChevronDown, ChevronRight, ChevronUp, Copy, ExternalLink, GripVertical, LayoutGrid, Link2, Mail, Pencil, Phone, Plus, RefreshCw, Settings, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, GripVertical, LayoutGrid, Pencil, Plus, Settings, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { usePermissions, invalidatePermissionCache } from '../hooks/usePermissions';
@@ -23,11 +23,37 @@ import RoleHistoryDialog from '../components/RoleHistoryDialog';
 import SearchableSelect from '../components/ui/SearchableSelect';
 import { SUB_BRAND_LABEL, subBrandShortLabel } from '../utils/travelSubBrand';
 import { useActiveSubBrand } from '../utils/subBrand';
+import {
+  GENERIC_SIDEBAR_PAGE_SPECS,
+  TRAVEL_SIDEBAR_PAGE_SPECS,
+  TRAVEL_SIDEBAR_PERMISSION_BY_PATH,
+  TRAVEL_SIDEBAR_DESCRIPTION_BY_PATH,
+} from '../utils/sidebarSearch';
 
 const DATA_SCOPE_OPTIONS = ['OWN', 'TEAM', 'ALL'];
 const SUB_BRAND_OPTIONS = Object.entries(SUB_BRAND_LABEL);
 
 const ROLES_PAGE_SIZE = 12;
+const GENERIC_UI_HIDDEN_MODULES = new Set([
+  'contacts', 'workflows', 'sequences', 'web_visitors',
+  'ab_tests', 'chatbots', 'social', 'playbooks', 'sla', 'contracts',
+  'csp_violations', 'admin_status', 'commission_profiles', 'commission_data',
+  'channels', 'industry_templates',
+  'signatures', 'document_templates', 'projects',
+]);
+const GENERIC_UI_HIDDEN_PAGE_PATHS = new Set([
+  '/contacts', '/workflows', '/sequences', '/web-visitors',
+  '/ab-tests', '/chatbots', '/social', '/playbooks', '/sla', '/contracts',
+  '/admin/csp-violations', '/admin/status', '/commission-profiles',
+  '/commission-data', '/channels', '/industry-templates',
+  '/signatures', '/document-templates', '/projects',
+]);
+
+function filterGenericUiPages(pages, vertical) {
+  if (!Array.isArray(pages)) return [];
+  if (vertical !== 'generic') return pages;
+  return pages.filter((page) => !GENERIC_UI_HIDDEN_PAGE_PATHS.has(page?.path));
+}
 
 // Admin UI for the RBAC role + permission system. Mirrors the endpoints
 // under /api/roles (see backend/routes/roles.js). Tenant scoping is enforced
@@ -169,7 +195,7 @@ const MODULE_DESCRIPTIONS = {
   staff:          'User accounts, profiles, role assignments, and onboarding.',
   roles:          'RBAC roles and the per-role permission grants on this screen.',
   settings:       'Tenant-wide settings and configuration.',
-  audit:          'Audit log read access and tamper-evidence verification.',
+  audit:          'Read tenant audit log entries.',
   integrations:   'Third-party integration setup (calendars, SSO, SCIM, webhooks).',
   developer:      'Developer tools, API keys, and platform diagnostics.',
   // Travel — Sales
@@ -238,11 +264,21 @@ const MODULE_DESCRIPTIONS = {
 // go here ONLY when the description's phrasing actually changes
 // based on the tenant's audience.
 const MODULE_DESCRIPTION_OVERRIDES = {
+  generic: Object.fromEntries(
+    GENERIC_SIDEBAR_PAGE_SPECS
+      .filter((page) => !page.sidebarHidden && page.requiredPermission?.module)
+      .map((page) => [page.requiredPermission.module, page.description]),
+  ),
   wellness: {
     invoices: 'Patient + customer invoice records and the Invoices page.',
   },
   travel: {
-    invoices: 'Customer + traveler invoice records and the Invoices page.',
+    ...Object.fromEntries(
+      Object.entries(TRAVEL_SIDEBAR_PERMISSION_BY_PATH).map(([path, permission]) => [
+        permission.module,
+        TRAVEL_SIDEBAR_DESCRIPTION_BY_PATH[path],
+      ]),
+    ),
   },
 };
 
@@ -260,6 +296,100 @@ function getModuleDescription(module, vertical) {
   return MODULE_DESCRIPTIONS[module] || '';
 }
 
+// Generic CRM permission cards use the same product names as the Generic
+// sidebar. Permission keys stay unchanged for API/backward compatibility;
+// this is presentation only and does not affect Wellness or Travel.
+const GENERIC_MODULE_LABELS = {
+  home: 'Home',
+  adsgpt: 'AdsGPT',
+  callified: 'Callified',
+  notification_settings: 'Notification Settings',
+  contacts: 'Contacts',
+  deals: 'Deals',
+  leads: 'All Leads',
+  lead_reports: 'Lead Reports',
+  field_config: 'Field Config',
+  tasks: 'Task Queue',
+  projects: 'Projects',
+  pipeline: 'Pipelines',
+  quotes: 'Quotes',
+  inbox: 'Inbox',
+  whatsapp: 'WhatsApp',
+  marketing: 'Marketing Campaign',
+  landing_sites: 'Landing Sites',
+  sequences: 'Sequences',
+  tickets: 'Tickets',
+  knowledge_base: 'Knowledge Base',
+  surveys: 'Surveys',
+  chatbots: 'Chatbots',
+  invoices: 'Invoices',
+  payments: 'Payments',
+  expenses: 'Expenses',
+  commissions: 'Commissions',
+  reports: 'Reports',
+  agent_reports: 'Agent Reports',
+  revenue_goals: 'Revenue Goals',
+  dashboards: 'Dashboard',
+  web_visitors: 'Web Visitors',
+  workflows: 'Workflows',
+  contracts: 'Contracts',
+  signatures: 'E-Signatures',
+  staff: 'Staff',
+  sales_teams: 'Teams',
+  roles: 'Roles',
+  settings: 'Settings',
+  audit: 'Audit Log',
+  channels: 'Channels',
+  zapier: 'Zapier',
+  developer: 'Developers',
+  transport_workspace: 'Transport Work',
+  site_visits: 'Site Visits',
+  customer_workflows: 'Customer Workflows',
+  pickup_plot_inventory: 'Plot Inventory',
+  pickup_inventory: 'Pickup Inventory',
+  transport_persons: 'Transport Persons',
+  sales_executives: 'Sales Executives',
+  billing_persons: 'Billing Persons',
+  work_assignments: 'Assign Staff Work',
+  playbooks: 'Playbooks',
+  territories: 'Territories',
+  live_chat: 'Live Chat',
+  sla: 'SLA Policies',
+  social: 'Social Media',
+  sandbox: 'Sandbox',
+  document_templates: 'Doc Templates',
+  custom_objects: 'App Builder',
+  deal_insights: 'Deal Insights',
+  calendar: 'Calendar Sync',
+  ab_tests: 'A/B Tests',
+  web_forms: 'Web Forms',
+  privacy: 'Privacy',
+  csp_violations: 'CSP Violations',
+  embed_allowlist: 'Embed Allowlist',
+  admin_status: 'Status',
+  commission_profiles: 'Commission Profiles',
+  commission_data: 'Commission Data',
+  industry_templates: 'Industry Templates',
+  currencies: 'Currencies',
+  data_import_export: 'Import / Export',
+};
+
+const TRAVEL_MODULE_LABELS = Object.fromEntries(
+  TRAVEL_SIDEBAR_PAGE_SPECS
+    .map((page) => [TRAVEL_SIDEBAR_PERMISSION_BY_PATH[page.path]?.module, page.label])
+    .filter(([module]) => Boolean(module)),
+);
+
+function getModuleLabel(module, vertical) {
+  if (vertical === 'generic' && GENERIC_MODULE_LABELS[module]) {
+    return GENERIC_MODULE_LABELS[module];
+  }
+  if (vertical === 'travel' && TRAVEL_MODULE_LABELS[module]) {
+    return TRAVEL_MODULE_LABELS[module];
+  }
+  return module.replaceAll('_', ' ');
+}
+
 // RBAC Hardening Phase 3 — client mirror of backend/lib/rbacLockoutGuard.js
 // CRITICAL_RBAC_PERMISSIONS. The frontend uses this set to surface a
 // "Critical permission removal" warning when the admin's save would
@@ -267,6 +397,39 @@ function getModuleDescription(module, vertical) {
 // the load-bearing security gate; this modal is a UX courtesy that
 // gives the admin a chance to reconsider before the 409 fires.
 const CRITICAL_RBAC_KEYS = new Set(['roles.read', 'roles.manage']);
+const WELLNESS_PERMISSION_LEGACY_MODULES = {
+  wellness_roles: 'roles',
+  wellness_staff: 'staff',
+  wellness_commission_profiles: 'staff',
+  wellness_approvals: 'staff',
+  wellness_resources: 'settings',
+  wellness_holidays: 'settings',
+  wellness_working_hours: 'settings',
+  wellness_currencies: 'settings',
+  wellness_locations: 'settings',
+  wellness_privacy: 'settings',
+  wellness_settings: 'settings',
+  wellness_data_import_export: 'settings',
+  wellness_adsgpt: 'integrations',
+  wellness_callified: 'integrations',
+  wellness_callified_data: 'integrations',
+  wellness_invoices: 'invoices',
+  wellness_giftcards: 'gift_cards',
+  wellness_wallet: 'patient_wallets',
+  wellness_patients: 'patients',
+  wellness_prescriptions: 'prescriptions',
+  wellness_drugs: 'prescriptions',
+  wellness_signatures: 'consents',
+};
+
+function canonicalSecurityPermissionKey(key) {
+  const separator = key.lastIndexOf('.');
+  if (separator < 1) return key;
+  const module = key.slice(0, separator);
+  const action = key.slice(separator + 1);
+  const legacyModule = WELLNESS_PERMISSION_LEGACY_MODULES[module];
+  return legacyModule ? `${legacyModule}.${action}` : key;
+}
 // Human-readable affected areas — drives the bullet list inside the
 // warning modal so the admin sees the consequence in product terms,
 // not catalog identifiers.
@@ -361,8 +524,9 @@ const SENSITIVE_PERMISSION_REASONS = {
 // constants — no new UI-only allow-list. Adding a new sensitive perm
 // upstream automatically lights up its caution badge here.
 function getPermissionSeverity(key) {
-  if (CRITICAL_RBAC_KEYS.has(key)) return 'critical';
-  if (SENSITIVE_PERMISSIONS_CLIENT.has(key)) return 'caution';
+  const securityKey = canonicalSecurityPermissionKey(key);
+  if (CRITICAL_RBAC_KEYS.has(securityKey)) return 'critical';
+  if (SENSITIVE_PERMISSIONS_CLIENT.has(securityKey)) return 'caution';
   return null;
 }
 
@@ -468,8 +632,8 @@ const ACTION_DESCRIPTIONS = {
   manage: 'Full administrative control — settings, bulk ops, and destructive admin actions.',
 };
 
-function getPermissionTooltip(module, action, vertical, pages = []) {
-  const scope = getModuleDescription(module, vertical);
+function getPermissionTooltip(module, action, vertical, pages = [], descriptionOverride = '') {
+  const scope = descriptionOverride || getModuleDescription(module, vertical);
   const effect = ACTION_DESCRIPTIONS[action] || `Perform ${action} actions in this module.`;
   const pageImpact = pages.length ? ` Required for: ${pages.map((page) => page.label).join(', ')}.` : '';
   return `${module}.${action}: ${effect}${scope ? ` ${scope}` : ''}${pageImpact}`;
@@ -500,7 +664,6 @@ export default function RolesAdmin() {
   const isTravel = tenantVertical === 'travel';
   const { activeSubBrand } = useActiveSubBrand();
   const activeSubBrandLabel = activeSubBrand ? subBrandShortLabel(activeSubBrand) : null;
-  const showTmcShareableLink = isTravel && (!activeSubBrand || activeSubBrand === 'tmc');
 
   const [roles, setRoles] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -518,13 +681,10 @@ export default function RolesAdmin() {
   const [usersRole, setUsersRole] = useState(null);
   const [editRole, setEditRole] = useState(null);
   const [widgetsRole, setWidgetsRole] = useState(null);
-  const [activeTab, setActiveTab] = useState('roles');
   const [leadVisibility, setLeadVisibility] = useState('closed');
   const [leadVisibilityOpen, setLeadVisibilityOpen] = useState(false);
 
-  useEffect(() => {
-    if (!showTmcShareableLink) setActiveTab('roles');
-  }, [showTmcShareableLink]);
+
 
   const visibleRoles = useMemo(() => {
     if (!isTravel || !activeSubBrand) return roles;
@@ -710,7 +870,18 @@ export default function RolesAdmin() {
         }}
       >
         <div>
-          <h1 style={{ marginBottom: '0.25rem' }}>Roles &amp; permissions</h1>
+          <h1
+            style={{
+              fontSize: '2rem',
+              fontWeight: 'bold',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.75rem',
+              marginBottom: '0.25rem',
+            }}
+          >
+            <Shield size={26} color="var(--accent-color)" /> Roles &amp; permissions
+          </h1>
           <p
             style={{
               color: 'var(--text-secondary)',
@@ -751,36 +922,8 @@ export default function RolesAdmin() {
         </div>
       </div>
 
-      {showTmcShareableLink && (
-        <div
-          role="tablist"
-          aria-label="Roles settings"
-          style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', borderBottom: '1px solid var(--border-color)' }}
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'roles'}
-            onClick={() => setActiveTab('roles')}
-            className="btn-secondary"
-            style={{ borderRadius: '8px 8px 0 0', borderBottom: activeTab === 'roles' ? '2px solid var(--primary-color, var(--accent-color))' : undefined }}
-          >
-            Roles &amp; permissions
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'shareable'}
-            onClick={() => setActiveTab('shareable')}
-            className="btn-secondary"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', borderRadius: '8px 8px 0 0', borderBottom: activeTab === 'shareable' ? '2px solid var(--primary-color, var(--accent-color))' : undefined }}
-          >
-            <UserPlus size={15} /> Teacher onboarding
-          </button>
-        </div>
-      )}
 
-      {activeTab === 'roles' ? <>
+
         {error && !isLoading && (
         <div
           role="alert"
@@ -1000,9 +1143,7 @@ export default function RolesAdmin() {
           </tbody>
         </table>
         </div>
-      </> : (
-        <TmcTeacherShareableLinkPanel />
-      )}
+      
 
       {createOpen && (
         <CreateRoleModal
@@ -1055,6 +1196,7 @@ export default function RolesAdmin() {
         <EditRoleModal
           role={editRole}
           isTravel={isTravel}
+          vertical={tenantVertical}
           activeSubBrand={activeSubBrand}
           onClose={() => setEditRole(null)}
           onSuccess={async () => {
@@ -1073,334 +1215,6 @@ export default function RolesAdmin() {
     </div>
   );
 }
-
-function TmcTeacherShareableLinkPanel() {
-  const notify = useNotify();
-  const [teachers, setTeachers] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [selectedTeacherId, setSelectedTeacherId] = useState(null);
-  const [teacherDetails, setTeacherDetails] = useState(null);
-  const [detailsLoading, setDetailsLoading] = useState(false);
-  const [detailsError, setDetailsError] = useState(null);
-  const [selectedTripId, setSelectedTripId] = useState(null);
-  const [copiedRegistrationLink, setCopiedRegistrationLink] = useState(false);
-  const [copiedParentLinkId, setCopiedParentLinkId] = useState(null);
-  const link = typeof window === 'undefined'
-    ? '/tmc/register/teacher?tenantSlug=travel-stall&tmcRole=TEACHER&next=%2Ftmc%2Fteacher-portal'
-    : `${window.location.origin}/tmc/register/teacher?tenantSlug=travel-stall&tmcRole=TEACHER&next=%2Ftmc%2Fteacher-portal`;
-
-  const loadTeachers = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const response = await fetchApi('/api/portal/tmc/staff/teachers', { silent: true });
-      const nextTeachers = Array.isArray(response?.teachers) ? response.teachers : [];
-      setTeachers(nextTeachers);
-      if (selectedTeacherId && !nextTeachers.some((teacher) => String(teacher.id) === String(selectedTeacherId))) {
-        setSelectedTeacherId(null);
-        setTeacherDetails(null);
-        setSelectedTripId(null);
-      }
-    } catch (err) {
-      setError(err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [selectedTeacherId]);
-
-  const loadTeacherDetails = useCallback(async (teacherId) => {
-    setDetailsLoading(true);
-    setDetailsError(null);
-    try {
-      const response = await fetchApi(`/api/portal/tmc/staff/teachers/${teacherId}/overview`, { silent: true });
-      setTeacherDetails(response || null);
-      setSelectedTripId(null);
-    } catch (err) {
-      setTeacherDetails(null);
-      setDetailsError(err);
-    } finally {
-      setDetailsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadTeachers();
-  }, [loadTeachers]);
-
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopiedRegistrationLink(true);
-      window.setTimeout(() => setCopiedRegistrationLink(false), 1800);
-      notify.success?.('Teacher registration link copied');
-    } catch {
-      notify.error?.('Copy was not available. Select and copy the link manually.');
-    }
-  };
-
-  const selectTeacher = (teacher) => {
-    setSelectedTeacherId(teacher.id);
-    loadTeacherDetails(teacher.id);
-  };
-
-  const copyParentLink = async (trip) => {
-    if (!trip.parentPortalLink) return;
-    try {
-      await navigator.clipboard.writeText(trip.parentPortalLink);
-      setCopiedParentLinkId(trip.id);
-      window.setTimeout(() => setCopiedParentLinkId(null), 1800);
-      notify.success?.('Parent portal link copied');
-    } catch {
-      notify.error?.('Copy was not available. Select and copy the link manually.');
-    }
-  };
-
-  const selectedTeacher = teacherDetails?.teacher || teachers.find((teacher) => String(teacher.id) === String(selectedTeacherId));
-  const assignedTrips = Array.isArray(teacherDetails?.trips) ? teacherDetails.trips : [];
-  const selectedTrip = assignedTrips.find((trip) => String(trip.id) === String(selectedTripId)) || assignedTrips[0] || null;
-  const participantCount = assignedTrips.reduce((total, trip) => total + Number(trip.participantCount || 0), 0);
-  const parentCount = assignedTrips.reduce((total, trip) => total + Number(trip.parentCount || 0), 0);
-
-  return (
-    <div style={{ display: 'grid', gap: '1rem', alignItems: 'start' }}>
-      <section style={{ minWidth: 0, border: '1px solid var(--border-color)', borderRadius: 12, background: 'var(--bg-color)', padding: '1.25rem' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
-          <Copy size={20} style={{ marginTop: 3, color: 'var(--primary-color, var(--accent-color))' }} />
-          <div>
-            <h2 style={{ margin: 0, fontSize: '1.1rem' }}>TMC teacher registration link</h2>
-            <p style={{ margin: '0.45rem 0 0', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              This permanent link is shared by all TMC teachers. They can create their profile and then sign in to the Teacher Portal.
-            </p>
-          </div>
-        </div>
-        <div style={{ marginTop: '1rem', display: 'grid', gap: '0.6rem' }}>
-          <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }} htmlFor="tmc-teacher-registration-link">Share this link</label>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <div style={{ flex: '1 1 320px', minWidth: 0 }}>
-              <input id="tmc-teacher-registration-link" value={link} readOnly onFocus={(event) => event.target.select()} style={{ display: 'block', width: '100%', maxWidth: 'none', minWidth: 0, boxSizing: 'border-box', padding: '0.7rem', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--input-bg)', color: 'var(--text-primary)' }} />
-            </div>
-            <button type="button" className="btn-secondary" onClick={copyLink} style={{ display: 'inline-flex', flex: '0 0 auto', alignItems: 'center', gap: '0.4rem' }}><Copy size={15} /> {copiedRegistrationLink ? 'Copied' : 'Copy link'}</button>
-          </div>
-        </div>
-      </section>
-
-      <section data-testid="tmc-teacher-list" style={{ minWidth: 0, border: '1px solid var(--border-color)', borderRadius: 12, background: 'var(--bg-color)', padding: '1.25rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', marginBottom: '1rem' }}>
-          <div>
-            <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Registered TMC teachers</h2>
-            <p style={{ margin: '0.45rem 0 0', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              Teachers who have completed their profile registration.
-            </p>
-          </div>
-          <span style={{ flex: '0 0 auto', padding: '0.25rem 0.55rem', borderRadius: 999, background: 'var(--subtle-bg-3)', color: 'var(--text-secondary)', fontSize: '0.75rem', fontWeight: 700 }}>
-            {teachers.length}
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.75rem' }}>
-          <button type="button" className="btn-secondary" onClick={loadTeachers} disabled={isLoading} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-            <RefreshCw size={14} /> {isLoading ? 'Refreshing…' : 'Refresh'}
-          </button>
-        </div>
-
-        {isLoading ? (
-          <div style={{ padding: '1.5rem 0', color: 'var(--text-secondary)', textAlign: 'center' }}>Loading teacher profiles…</div>
-        ) : error ? (
-          <div role="alert" style={{ padding: '0.85rem', borderRadius: 8, background: 'rgba(239,68,68,0.08)', color: 'var(--text-primary)', fontSize: '0.85rem' }}>
-            Could not load teacher profiles. Please try again.
-          </div>
-        ) : teachers.length === 0 ? (
-          <div style={{ padding: '1.5rem 0', color: 'var(--text-secondary)', textAlign: 'center' }}>No teachers have created a profile yet.</div>
-        ) : (
-          <div role="list" style={{ display: 'grid', borderTop: '1px solid var(--border-color)' }}>
-            {teachers.map((teacher) => (
-              <div key={teacher.id} role="listitem" style={{ borderBottom: '1px solid var(--border-color)' }}>
-                <button
-                  type="button"
-                  className="tmc-teacher-list-row"
-                  onClick={() => selectTeacher(teacher)}
-                  aria-pressed={String(selectedTeacherId) === String(teacher.id)}
-                  style={{ width: '100%', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '1rem', alignItems: 'center', padding: '0.85rem 0.25rem', border: 0, background: String(selectedTeacherId) === String(teacher.id) ? 'rgba(79,70,229,0.06)' : 'transparent', color: 'var(--text-primary)', textAlign: 'left', cursor: 'pointer', borderRadius: 8 }}
-                >
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.7rem', minWidth: 0 }}>
-                    <span style={{ display: 'inline-grid', placeItems: 'center', width: 34, height: 34, flex: '0 0 auto', borderRadius: '50%', background: 'var(--subtle-bg-3)', color: 'var(--primary-color, var(--accent-color))', fontWeight: 800, fontSize: '0.75rem' }}>{tmcInitials(teacher.name)}</span>
-                    <span style={{ minWidth: 0 }}>
-                      <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{teacher.name || 'Unnamed teacher'}</strong>
-                      <span style={{ display: 'block', marginTop: '0.2rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>{teacher.email || 'No email provided'}</span>
-                      {teacher.phone && <span style={{ display: 'block', marginTop: '0.12rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-secondary)', fontSize: '0.75rem' }}>· {teacher.phone}</span>}
-                    </span>
-                  </span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: 'var(--primary-color, var(--accent-color))', fontSize: '0.8rem', fontWeight: 700, whiteSpace: 'nowrap' }}>{String(selectedTeacherId) === String(teacher.id) ? 'Selected' : 'View details'} <ChevronRight size={15} /></span>
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {selectedTeacherId && (
-        <TmcTeacherWorkspace
-          loading={detailsLoading}
-          error={detailsError}
-          teacher={selectedTeacher}
-          trips={assignedTrips}
-          selectedTrip={selectedTrip}
-          onSelectTrip={setSelectedTripId}
-          onRefresh={() => loadTeacherDetails(selectedTeacherId)}
-          onCopyParentLink={copyParentLink}
-          copiedParentLinkId={copiedParentLinkId}
-          participantCount={participantCount}
-          parentCount={parentCount}
-        />
-      )}
-    </div>
-  );
-}
-
-function TmcTeacherWorkspace({ loading, error, teacher, trips, selectedTrip, onSelectTrip, onRefresh, onCopyParentLink, copiedParentLinkId, participantCount, parentCount }) {
-  if (loading) return <section data-testid="tmc-teacher-details" style={tmcWorkspaceCard}><div style={tmcEmptyState}>Loading teacher workspace...</div></section>;
-  if (error) return <section data-testid="tmc-teacher-details" style={tmcWorkspaceCard}><div role="alert" style={{ ...tmcEmptyState, color: '#b91c1c' }}>Could not load this teacher&apos;s assignments. Please try again.</div></section>;
-
-  return (
-    <section data-testid="tmc-teacher-details" style={tmcWorkspaceCard}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{teacher?.name || 'Teacher details'}</h2>
-            <span style={tmcPill}>Registered teacher</span>
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.7rem', marginTop: '0.45rem', color: 'var(--text-secondary)', fontSize: '0.82rem' }}>
-            {teacher?.email && <span style={tmcInlineMeta}><Mail size={14} /> {teacher.email}</span>}
-            {teacher?.phone && <span style={tmcInlineMeta}><Phone size={14} /> {teacher.phone}</span>}
-          </div>
-        </div>
-        <button type="button" className="btn-secondary" onClick={onRefresh} disabled={loading} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}><RefreshCw size={14} /> Refresh details</button>
-      </div>
-
-        <div style={tmcStatsGrid}>
-        <div style={tmcStatCard}><span>Assigned trips</span><strong>{trips.length}</strong></div>
-        <div style={tmcStatCard}><span>Participants</span><strong>{participantCount}</strong></div>
-        <div style={tmcStatCard}><span>Portal registrations</span><strong>{parentCount}</strong></div>
-      </div>
-
-      <section style={{ marginTop: '1.25rem' }}>
-        <div style={tmcSectionHeading}>
-          <div><h3 style={tmcHeading}>Assigned trips</h3><p style={tmcHint}>Select a trip to review the parents registering for it.</p></div>
-          <span style={tmcCountPill}>{trips.length}</span>
-        </div>
-        {trips.length === 0 ? (
-          <div style={tmcEmptyState}>No trips have been assigned to this teacher yet.</div>
-        ) : (
-          <div role="list" style={{ display: 'grid', gap: '0.7rem' }}>
-            {trips.map((trip) => {
-              const isSelected = String(selectedTrip?.id) === String(trip.id);
-              return (
-                <div key={trip.id} role="listitem" style={{ border: `1px solid ${isSelected ? 'var(--primary-color, var(--accent-color))' : 'var(--border-color)'}`, borderRadius: 10, padding: '0.9rem', background: isSelected ? 'rgba(79,70,229,0.045)' : 'var(--bg-color)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.8rem', flexWrap: 'wrap' }}>
-                    <button type="button" onClick={() => onSelectTrip(trip.id)} aria-label={`View participants for ${trip.destination || trip.tripCode || 'trip'}`} style={{ display: 'grid', gap: '0.25rem', minWidth: 0, flex: '1 1 260px', padding: 0, border: 0, background: 'transparent', color: 'var(--text-primary)', textAlign: 'left', cursor: 'pointer' }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontWeight: 800 }}>{trip.destination || 'Unnamed trip'} <ChevronRight size={15} color="var(--primary-color, var(--accent-color))" /></span>
-                      <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>{trip.tripCode || 'Trip code unavailable'} · {tmcFormatDateRange(trip.departDate, trip.returnDate)}</span>
-                    </button>
-                    <span style={tmcTripStatus}>{tmcFormatStatus(trip.status)}</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.8rem' }}>
-                    <Link2 size={14} color="var(--text-secondary)" />
-                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.76rem', fontWeight: 700 }}>Parent portal link</span>
-                    <input aria-label={`Parent portal link for ${trip.destination || trip.tripCode}`} readOnly value={trip.parentPortalLink || 'Link unavailable'} onFocus={(event) => event.target.select()} style={{ flex: '1 1 260px', minWidth: 0, width: 'auto', boxSizing: 'border-box', padding: '0.5rem 0.6rem', border: '1px solid var(--border-color)', borderRadius: 7, background: 'var(--input-bg)', color: 'var(--text-secondary)', fontSize: '0.75rem' }} />
-                    {trip.parentPortalLink && <button type="button" className="btn-secondary" onClick={() => onCopyParentLink(trip)} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.5rem 0.65rem' }}><Copy size={14} /> {copiedParentLinkId === trip.id ? 'Copied' : 'Copy'}</button>}
-                    {trip.parentPortalLink && <a href={trip.parentPortalLink} target="_blank" rel="noreferrer" className="btn-secondary" aria-label={`Open parent portal link for ${trip.destination || trip.tripCode}`} style={{ display: 'inline-flex', alignItems: 'center', padding: '0.5rem 0.65rem' }}><ExternalLink size={14} /></a>}
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.7rem', marginTop: '0.7rem', color: 'var(--text-secondary)', fontSize: '0.76rem' }}>
-                    <span style={tmcInlineMeta}><Users size={14} /> {trip.participantCount || 0} participant{trip.participantCount === 1 ? '' : 's'}</span>
-                    <span style={tmcInlineMeta}><Users size={14} /> {trip.parentCount || 0} portal registration{trip.parentCount === 1 ? '' : 's'}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {selectedTrip && <TmcParentRegistrationSection trip={selectedTrip} />}
-    </section>
-  );
-}
-
-function TmcParentRegistrationSection({ trip }) {
-  const participants = Array.isArray(trip.participants) ? trip.participants : [];
-  const parentRegistrations = Array.isArray(trip.parentRegistrations) ? trip.parentRegistrations : [];
-  return (
-    <section data-testid="tmc-parent-registrations" style={{ marginTop: '1.35rem', paddingTop: '1.25rem', borderTop: '1px solid var(--border-color)' }}>
-      <div style={tmcSectionHeading}>
-        <div><h3 style={tmcHeading}>Participants for {trip.destination || 'this trip'}</h3><p style={tmcHint}>Everyone who completed registration is shown once as a participant, with their parent contact details.</p></div>
-        <span style={tmcCountPill}>{participants.length}</span>
-      </div>
-      {participants.length === 0 && parentRegistrations.length === 0 ? (
-        <div style={tmcEmptyState}>No participants have registered for this trip yet.</div>
-      ) : (
-        <div style={{ display: 'grid', gap: '1rem' }}>
-          {parentRegistrations.length > 0 && <div><div style={tmcSubheading}><Users size={15} /> Portal registrations <span style={tmcSmallCount}>{parentRegistrations.length}</span></div><div style={{ display: 'grid', gap: '0.55rem' }}>{parentRegistrations.map((row) => <div key={row.id} style={tmcParentRow}><div style={tmcParentIdentity}><span style={tmcAvatar}>{tmcInitials(row.name)}</span><span style={{ minWidth: 0 }}><strong style={tmcEllipsis}>{row.name || 'Unnamed parent'}</strong><span style={tmcSecondaryEllipsis}>{row.email || 'No email provided'}</span></span></div><span style={tmcSecondaryText}>{row.phone || 'Phone not provided'}</span><span style={tmcRegisteredLabel}>Registered {tmcFormatDate(row.createdAt)}</span></div>)}</div></div>}
-          {participants.length > 0 && <div><div style={tmcSubheading}><Users size={15} /> Participants <span style={tmcSmallCount}>{participants.length}</span></div><div style={{ overflowX: 'auto', border: '1px solid var(--border-color)', borderRadius: 9 }}><table style={{ width: '100%', minWidth: 650, borderCollapse: 'collapse', fontSize: '0.8rem' }}><thead><tr>{['Student', 'Parent', 'Contact', 'Status', 'Added'].map((label) => <th key={label} style={tmcTableHeader}>{label}</th>)}</tr></thead><tbody>{participants.map((row) => <tr key={`participant-${row.id}`}><td style={tmcTableCell}><strong>{row.fullName || 'Student name pending'}</strong>{tmcStudentMeta(row) && <span style={tmcSecondaryEllipsis}>{tmcStudentMeta(row)}</span>}</td><td style={tmcTableCell}><span style={{ display: 'block' }}>{row.parentName || 'Parent name pending'}</span>{tmcParentRelation(row) && <span style={tmcSecondaryText}>{tmcParentRelation(row)}</span>}</td><td style={tmcTableCell}><span style={{ display: 'block' }}>{row.parentEmail || 'No email'}</span><span style={tmcSecondaryText}>{row.parentPhone || 'No phone'}</span></td><td style={tmcTableCell}><span style={tmcSuccessPill}>{tmcFormatStatus(row.applicationStatus || 'registered')}</span></td><td style={tmcTableCell}>{tmcFormatDate(row.createdAt)}</td></tr>)}</tbody></table></div></div>}
-        </div>
-      )}
-    </section>
-  );
-}
-
-const tmcWorkspaceCard = { minWidth: 0, border: '1px solid var(--border-color)', borderRadius: 12, background: 'var(--bg-color)', padding: '1.25rem' };
-const tmcEmptyState = { padding: '1.35rem', borderRadius: 9, background: 'var(--subtle-bg-3)', color: 'var(--text-secondary)', textAlign: 'center', fontSize: '0.85rem' };
-const tmcPill = { display: 'inline-flex', alignItems: 'center', padding: '0.25rem 0.55rem', borderRadius: 999, background: 'rgba(16,185,129,0.1)', color: '#047857', fontSize: '0.7rem', fontWeight: 800 };
-const tmcCountPill = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 28, padding: '0.25rem 0.5rem', borderRadius: 999, background: 'var(--subtle-bg-3)', color: 'var(--text-secondary)', fontSize: '0.75rem', fontWeight: 800 };
-const tmcStatsGrid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 170px), 1fr))', gap: '0.7rem' };
-const tmcStatCard = { display: 'grid', gap: '0.25rem', padding: '0.8rem', border: '1px solid var(--border-color)', borderRadius: 9, background: 'var(--subtle-bg-3)' };
-const tmcSectionHeading = { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.8rem' };
-const tmcHeading = { margin: 0, fontSize: '1rem' };
-const tmcHint = { margin: '0.35rem 0 0', color: 'var(--text-secondary)', fontSize: '0.8rem', lineHeight: 1.45 };
-const tmcInlineMeta = { display: 'inline-flex', alignItems: 'center', gap: '0.3rem' };
-const tmcTripStatus = { display: 'inline-flex', alignItems: 'center', padding: '0.25rem 0.55rem', borderRadius: 999, background: 'var(--subtle-bg-3)', color: 'var(--text-secondary)', fontSize: '0.7rem', fontWeight: 800, textTransform: 'capitalize' };
-const tmcSubheading = { display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.55rem', color: 'var(--text-primary)', fontSize: '0.82rem', fontWeight: 800 };
-const tmcSmallCount = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 22, padding: '0.15rem 0.4rem', borderRadius: 999, background: 'var(--subtle-bg-3)', color: 'var(--text-secondary)', fontSize: '0.68rem' };
-const tmcParentRow = { display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(120px, 0.8fr) auto', gap: '0.8rem', alignItems: 'center', padding: '0.7rem 0.75rem', border: '1px solid var(--border-color)', borderRadius: 9 };
-const tmcParentIdentity = { display: 'flex', alignItems: 'center', gap: '0.55rem', minWidth: 0 };
-const tmcAvatar = { display: 'inline-grid', placeItems: 'center', width: 30, height: 30, flex: '0 0 auto', borderRadius: '50%', background: 'var(--subtle-bg-3)', color: 'var(--primary-color, var(--accent-color))', fontSize: '0.68rem', fontWeight: 800 };
-const tmcEllipsis = { display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
-const tmcSecondaryEllipsis = { display: 'block', marginTop: '0.18rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-secondary)', fontSize: '0.75rem' };
-const tmcSecondaryText = { color: 'var(--text-secondary)', fontSize: '0.75rem' };
-const tmcRegisteredLabel = { color: 'var(--text-secondary)', fontSize: '0.72rem', whiteSpace: 'nowrap' };
-const tmcTableHeader = { padding: '0.65rem 0.75rem', borderBottom: '1px solid var(--border-color)', color: 'var(--text-secondary)', fontSize: '0.7rem', fontWeight: 800, textAlign: 'left', textTransform: 'uppercase', letterSpacing: '0.03em' };
-const tmcTableCell = { padding: '0.7rem 0.75rem', borderBottom: '1px solid var(--border-color)', color: 'var(--text-primary)', verticalAlign: 'top' };
-const tmcSuccessPill = { display: 'inline-flex', padding: '0.25rem 0.5rem', borderRadius: 999, background: 'rgba(16,185,129,0.12)', color: '#047857', fontSize: '0.68rem', fontWeight: 800, textTransform: 'capitalize' };
-
-function tmcInitials(name) {
-  return String(name || 'T').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'T';
-}
-
-function tmcFormatDate(value) {
-  if (!value) return 'Date unavailable';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Date unavailable' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-}
-
-function tmcFormatDateRange(start, end) {
-  if (!start && !end) return 'Dates to be confirmed';
-  return `${tmcFormatDate(start)} – ${tmcFormatDate(end)}`;
-}
-
-function tmcFormatStatus(value) {
-  return String(value || 'Pending').replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-function tmcStudentMeta(row) {
-  const source = row?.pendingRegistration || row || {};
-  return [source.studentClass, source.studentSchool].filter(Boolean).join(' · ');
-}
-
-function tmcParentRelation(row) {
-  return row?.parentRelation || row?.pendingRegistration?.parentRelation || '';
-}
-
-// ───────────────────────── Create role modal ─────────────────────────
 
 function CreateRoleModal({ isTravel, isGeneric, vertical, activeSubBrand, modules, domains, onClose, onSuccess }) {
   const [form, setForm] = useState({
@@ -1427,7 +1241,7 @@ function CreateRoleModal({ isTravel, isGeneric, vertical, activeSubBrand, module
     fetchApi('/api/pages/catalog')
       .then((res) => {
         if (cancelled) return;
-        setPageCatalog(Array.isArray(res?.catalog) ? res.catalog : []);
+        setPageCatalog(filterGenericUiPages(res?.catalog, vertical));
       })
       .catch(() => {
         if (!cancelled) setPageCatalog([]);
@@ -1435,7 +1249,7 @@ function CreateRoleModal({ isTravel, isGeneric, vertical, activeSubBrand, module
     return () => {
       cancelled = true;
     };
-  }, [isGeneric]);
+  }, [isGeneric, vertical]);
   const landingPages = useMemo(() => {
     const selected = new Set(
       form.permissions.map(({ module, action }) => `${module}.${action}`),
@@ -1641,6 +1455,7 @@ function CreateRoleModal({ isTravel, isGeneric, vertical, activeSubBrand, module
           disabled={isLoading}
           error={errors.landingPath}
           pagesOverride={isGeneric ? landingPages : undefined}
+          vertical={vertical}
         />
         {error && (
           <div role="alert" style={errBoxStyle}>{error}</div>
@@ -1682,7 +1497,7 @@ function CreateRoleModal({ isTravel, isGeneric, vertical, activeSubBrand, module
 
 // ───────────────────────── Edit role modal ───────────────────────────
 
-function EditRoleModal({ role, isTravel, onClose, onSuccess }) {
+function EditRoleModal({ role, isTravel, vertical, onClose, onSuccess }) {
   const [form, setForm] = useState({
     name: role.name || '',
     key: role.key || '',
@@ -1824,6 +1639,7 @@ function EditRoleModal({ role, isTravel, onClose, onSuccess }) {
           disabled={isLoading}
           error={errors.landingPath}
           roleId={role.id}
+          vertical={vertical}
         />
         {error && (
           <div role="alert" style={errBoxStyle}>{error}</div>
@@ -1843,7 +1659,7 @@ function EditRoleModal({ role, isTravel, onClose, onSuccess }) {
 
 // ───────────────────── Landing path field (shared) ───────────────────
 
-function LandingPathField({ value, onChange, disabled, error, roleId, pagesOverride }) {
+function LandingPathField({ value, onChange, disabled, error, roleId, pagesOverride, vertical }) {
   // The dropdown is dynamically populated from /api/roles/:id/accessible-
   // pages — only pages this role has the required permissions for show
   // up. When roleId is undefined (Create flow, before the role exists),
@@ -1872,7 +1688,7 @@ function LandingPathField({ value, onChange, disabled, error, roleId, pagesOverr
           : Array.isArray(res?.catalog)
             ? res.catalog
             : [];
-        setPages(list);
+        setPages(filterGenericUiPages(list, vertical));
         setLoadingPages(false);
       })
       .catch(() => {
@@ -1883,7 +1699,7 @@ function LandingPathField({ value, onChange, disabled, error, roleId, pagesOverr
     return () => {
       cancelled = true;
     };
-  }, [roleId, pagesOverride]);
+  }, [roleId, pagesOverride, vertical]);
 
   // If the currently-saved path isn't in the dropdown list (e.g. perms
   // were revoked since it was set), surface that to the admin instead of
@@ -1966,23 +1782,29 @@ function validateLandingPathClient(value) {
 function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMode = false, onClose, onSaved, onApply }) {
   const matrix = useMemo(() => (Array.isArray(modules) ? modules : []), [modules]);
   const domainList = useMemo(() => (Array.isArray(domains) ? domains : []), [domains]);
-  // The Generic CRM standalone Workflows page is hidden, but the underlying
-  // permission must stay in `matrix` and `selected`: Marketing Sequences uses
-  // it for its embedded webhook workflows. Filter only the rendered cards so
-  // saving any other permission cannot silently remove an existing grant.
   const displayMatrix = useMemo(
-    () => matrix.filter(({ module }) => !(vertical === 'generic' && module === 'workflows')),
+    () => vertical === 'generic'
+      ? matrix.filter(({ module }) => !GENERIC_UI_HIDDEN_MODULES.has(module))
+      : matrix,
     [matrix, vertical],
   );
   const displayDomainList = useMemo(
-    () => domainList
-      .map((domain) => ({
-        ...domain,
-        modules: (domain.modules || []).filter((module) => !(vertical === 'generic' && module === 'workflows')),
-      }))
-      .filter((domain) => domain.modules.length > 0),
+    () => vertical === 'generic'
+      ? domainList.map((domain) => ({
+          ...domain,
+          modules: (domain.modules || []).filter((module) => !GENERIC_UI_HIDDEN_MODULES.has(
+            typeof module === 'string' ? module : module?.module,
+          )),
+        }))
+      : domainList,
     [domainList, vertical],
   );
+  const adminModules = useMemo(() => {
+    const adminDomain = displayDomainList.find(({ domain }) => domain === 'Admin & Platform');
+    return new Set((adminDomain?.modules || [])
+      .map((entry) => typeof entry === 'string' ? entry : entry?.module)
+      .filter(Boolean));
+  }, [displayDomainList]);
   // Build the set of currently-catalogued "module.action" strings so we
   // can filter the role's stored grants through it. A grant whose module
   // is no longer in the catalog (e.g. `billing.delete` after the v3.8.x
@@ -2025,6 +1847,32 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
   }, [role, catalogKeys]);
 
   const [selected, setSelected] = useState(initial);
+  const previousInitialRef = useRef(initial);
+  useEffect(() => {
+    const previousInitial = previousInitialRef.current;
+    previousInitialRef.current = initial;
+    setSelected((current) => {
+      const next = new Set(current);
+      const keys = new Set([...previousInitial, ...initial]);
+      let changed = false;
+
+      // A visibility/catalog refresh can make a previously stored grant
+      // renderable while this modal is already open. Adopt server changes
+      // only for keys the admin has not edited locally; this keeps an
+      // in-progress draft intact while restoring newly available grants.
+      for (const key of keys) {
+        const wasInitiallySelected = previousInitial.has(key);
+        const isInitiallySelected = initial.has(key);
+        const isCurrentlySelected = current.has(key);
+        if (isCurrentlySelected !== wasInitiallySelected || isInitiallySelected === wasInitiallySelected) continue;
+        if (isInitiallySelected) next.add(key);
+        else next.delete(key);
+        changed = true;
+      }
+
+      return changed ? next : current;
+    });
+  }, [initial]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   // Search query filters the matrix on module name, description,
@@ -2062,7 +1910,7 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
       .then((res) => {
         if (cancelled) return;
         const list = Array.isArray(res?.catalog) ? res.catalog : [];
-        setPageCatalog(list);
+        setPageCatalog(filterGenericUiPages(list, vertical));
       })
       .catch(() => {
         // Non-fatal — the hint is supplementary, the picker still works.
@@ -2070,7 +1918,38 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [vertical]);
+
+  const wellnessPresentationByModule = useMemo(() => {
+    if (vertical !== 'wellness') return {};
+    const result = {
+      wellness_adsgpt: {
+        label: 'AdsGPT',
+        description: 'Open the connected AdsGPT marketing workspace.',
+      },
+      wellness_callified: {
+        label: 'Callified',
+        description: 'Open the connected Callified calling workspace.',
+      },
+    };
+    for (const page of pageCatalog) {
+      const permission = Array.isArray(page?.requiredPermissions)
+        ? page.requiredPermissions[0]
+        : null;
+      if (!permission?.module) continue;
+      result[permission.module] = {
+        label: page.label,
+        description: page.description,
+      };
+    }
+    return result;
+  }, [pageCatalog, vertical]);
+  const moduleLabelFor = useCallback((module) =>
+    wellnessPresentationByModule[module]?.label || getModuleLabel(module, vertical),
+  [vertical, wellnessPresentationByModule]);
+  const moduleDescriptionFor = useCallback((module) =>
+    wellnessPresentationByModule[module]?.description || getModuleDescription(module, vertical),
+  [vertical, wellnessPresentationByModule]);
 
   // A page depends on exact module.action grants. Keep the whole requirement
   // list so the editor can distinguish access already granted from partial access.
@@ -2097,9 +1976,10 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
     for (const { module, actions } of displayMatrix) {
       const parts = [
         module,
+        moduleLabelFor(module),
         // Vertical-aware description — same source the tooltip + body
         // text below read from, so search hits stay consistent.
-        getModuleDescription(module, vertical),
+        moduleDescriptionFor(module),
         (actions || []).flatMap((action) =>
           (pagesByPermission.get(`${module}.${action}`) || []).map((page) => `${page.label} ${page.path}`)
         ).join(' '),
@@ -2108,7 +1988,7 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
       map.set(module, parts.join(' ').toLowerCase());
     }
     return map;
-  }, [displayMatrix, pagesByPermission, vertical]);
+  }, [displayMatrix, moduleDescriptionFor, moduleLabelFor, pagesByPermission]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const matchesQuery = (module) => {
@@ -2122,8 +2002,22 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
     if (reviewFilter === 'changed') return keys.some((key) => selected.has(key) !== initial.has(key));
     return true;
   };
+  const displayKeys = new Set(
+    displayMatrix.flatMap(({ module, actions }) =>
+      (actions || []).map((action) => `${module}.${action}`)),
+  );
+  const nonAdminPermissionKeys = useMemo(
+    () => displayMatrix
+      .filter(({ module }) => !adminModules.has(module))
+      .flatMap(({ module, actions }) => (actions || []).map((action) => `${module}.${action}`)),
+    [adminModules, displayMatrix],
+  );
+  const allNonAdminPermissionsSelected = nonAdminPermissionKeys.length > 0
+    && nonAdminPermissionKeys.every((key) => selected.has(key));
+  const visibleSelectedCount = [...selected]
+    .filter((key) => displayKeys.has(key)).length;
   const changedCount = [...new Set([...initial, ...selected])]
-    .filter((key) => selected.has(key) !== initial.has(key)).length;
+    .filter((key) => displayKeys.has(key) && selected.has(key) !== initial.has(key)).length;
 
   const notify = useNotify();
 
@@ -2136,15 +2030,47 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
     setSelected(next);
   };
 
-  const toggleModule = (module, actions, allSelected) => {
-    if (readOnly) return;
-    const next = new Set(selected);
-    actions.forEach((a) => {
-      const key = `${module}.${a}`;
-      if (allSelected) next.delete(key);
-      else next.add(key);
+  const toggleModule = (module, actions) => {
+    if (readOnly || isLoading || actions.length === 0) return;
+    setSelected((current) => {
+      const allSelected = actions.every((action) => current.has(`${module}.${action}`));
+      const next = new Set(current);
+      actions.forEach((action) => {
+        const key = `${module}.${action}`;
+        if (allSelected) next.delete(key);
+        else next.add(key);
+      });
+      return next;
     });
-    setSelected(next);
+  };
+
+  const toggleAllNonAdminPermissions = () => {
+    if (readOnly || nonAdminPermissionKeys.length === 0) return;
+    setSelected((current) => {
+      const clear = nonAdminPermissionKeys.every((key) => current.has(key));
+      const next = new Set(current);
+      nonAdminPermissionKeys.forEach((key) => {
+        if (clear) next.delete(key);
+        else next.add(key);
+      });
+      return next;
+    });
+  };
+
+  const toggleDomainModules = (modulesInDomain) => {
+    if (readOnly || isLoading || modulesInDomain.length === 0) return;
+    const permissionKeys = modulesInDomain.flatMap(({ module, actions }) =>
+      (actions || []).map((action) => `${module}.${action}`));
+    if (permissionKeys.length === 0) return;
+    setSelected((current) => {
+      const clear = permissionKeys.every((key) => current.has(key));
+      const next = new Set(current);
+      permissionKeys.forEach((key) => {
+        if (clear) next.delete(key);
+        else next.add(key);
+      });
+      return next;
+    });
   };
 
   // The actual persist step. Split out from `requestSave` so the
@@ -2203,7 +2129,7 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
     const newlySensitive = [];
     for (const key of selected) {
       if (initial.has(key)) continue;
-      if (SENSITIVE_PERMISSIONS_CLIENT.has(key)) newlySensitive.push(key);
+      if (SENSITIVE_PERMISSIONS_CLIENT.has(canonicalSecurityPermissionKey(key))) newlySensitive.push(key);
     }
     if (newlySensitive.length > 0) {
       setPendingSensitiveGrants(newlySensitive);
@@ -2221,7 +2147,7 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
     const removingCritical = [];
     for (const key of initial) {
       if (selected.has(key)) continue; // still granted, no removal
-      if (CRITICAL_RBAC_KEYS.has(key)) removingCritical.push(key);
+      if (CRITICAL_RBAC_KEYS.has(canonicalSecurityPermissionKey(key))) removingCritical.push(key);
     }
     if (removingCritical.length > 0) {
       setPendingCriticalRemovals(removingCritical);
@@ -2330,7 +2256,7 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
         <div role="group" aria-label="Review permissions" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.65rem' }}>
           {[
             ['all', 'All'],
-            ['selected', `Selected (${selected.size})`],
+            ['selected', `Selected (${visibleSelectedCount})`],
             ['changed', `Changed (${changedCount})`],
           ].map(([value, label]) => (
             <button
@@ -2344,6 +2270,24 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
               {label}
             </button>
           ))}
+          {!readOnly && (
+            <button
+              type="button"
+              className="btn-secondary"
+              aria-pressed={allNonAdminPermissionsSelected}
+              aria-label={allNonAdminPermissionsSelected
+                ? 'Clear all non-admin permissions'
+                : 'Select all non-admin permissions'}
+              title="Changes permissions outside Admin & Platform; admin permissions stay unchanged."
+              onClick={toggleAllNonAdminPermissions}
+              disabled={nonAdminPermissionKeys.length === 0 || isLoading}
+              style={{ padding: '0.25rem 0.65rem', fontSize: '0.75rem' }}
+            >
+              {allNonAdminPermissionsSelected
+                ? 'Clear non-admin permissions'
+                : 'Select all non-admin permissions'}
+            </button>
+          )}
           <button
             type="button"
             className="btn-secondary"
@@ -2421,7 +2365,13 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
             );
           }
 
-          return sections.map(({ domain, items }) => (
+          return sections.map(({ domain, items }) => {
+            const domainPermissionKeys = items.flatMap(({ module, actions }) =>
+              (actions || []).map((action) => `${module}.${action}`));
+            const domainAllSelected = domainPermissionKeys.length > 0
+              && domainPermissionKeys.every((key) => selected.has(key));
+            const domainAnySelected = domainPermissionKeys.some((key) => selected.has(key));
+            return (
             <div key={domain} style={{ marginBottom: '1.25rem' }}>
               <button
                 type="button"
@@ -2452,6 +2402,43 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
                 <span>{domain} · {items.length} modules</span>
                 <span>{collapsedDomains.has(domain) && !normalizedQuery ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</span>
               </button>
+              {!readOnly && items.length > 0 && (!collapsedDomains.has(domain) || normalizedQuery) && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '-0.35rem', marginBottom: '0.5rem' }}>
+                  <label
+                    title={`Select or clear all module permissions in ${domain}`}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem',
+                      padding: '0.25rem 0.45rem',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: 6,
+                      background: 'var(--bg-color)',
+                      cursor: isLoading ? 'not-allowed' : 'pointer',
+                      fontSize: '0.7rem',
+                      fontWeight: 600,
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={`Select all module permissions for ${domain}`}
+                      checked={domainAllSelected}
+                      disabled={isLoading}
+                      ref={(element) => {
+                        if (element) element.indeterminate = domainAnySelected && !domainAllSelected;
+                      }}
+                      onChange={() => toggleDomainModules(items)}
+                      style={{
+                        margin: 0,
+                        accentColor: 'var(--primary-color, var(--accent-color))',
+                        cursor: isLoading ? 'not-allowed' : 'pointer',
+                      }}
+                    />
+                    Select all modules
+                  </label>
+                </div>
+              )}
               {(!collapsedDomains.has(domain) || normalizedQuery) && <div
                 style={{
                   display: 'grid',
@@ -2461,7 +2448,7 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
                 }}
               >
                 {items.map(({ module, actions }) => {
-                  const allSelected = actions.every((a) =>
+                  const allSelected = actions.length > 0 && actions.every((a) =>
                     selected.has(`${module}.${a}`),
                   );
                   const anySelected = actions.some((a) =>
@@ -2488,7 +2475,7 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
                         }}
                       >
                         <span
-                          title={getModuleDescription(module, vertical) || module}
+                          title={moduleDescriptionFor(module) || module}
                           style={{
                             fontSize: '0.75rem',
                             fontWeight: 700,
@@ -2496,29 +2483,30 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
                             letterSpacing: '0.04em',
                           }}
                         >
-                          {module}
+                          {moduleLabelFor(module)}
                         </span>
-                        {!readOnly && (
+                        {!readOnly && actions.length > 0 && (
                           <button
                             type="button"
-                            onClick={() =>
-                              toggleModule(module, actions, allSelected)
-                            }
+                            aria-label={`${allSelected ? 'Clear' : 'Select all'} permissions for ${moduleLabelFor(module)}`}
+                            title={`${allSelected ? 'Clear' : 'Select all'} permissions in ${moduleLabelFor(module)}`}
+                            disabled={isLoading}
+                            onClick={() => toggleModule(module, actions)}
                             style={{
                               background: 'transparent',
                               border: 'none',
-                              cursor: 'pointer',
+                              cursor: isLoading ? 'not-allowed' : 'pointer',
                               fontSize: '0.7rem',
                               color: 'var(--primary-color, var(--accent-color))',
                               padding: '0.1rem 0.3rem',
                             }}
                           >
-                            {allSelected ? 'Clear' : 'All'}
+                            {allSelected ? 'Clear' : 'Select all'}
                           </button>
                         )}
                       </div>
                       <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginBottom: '0.5rem', lineHeight: 1.35 }}>
-                        {getModuleDescription(module, vertical) || `Controls ${module.replaceAll('_', ' ')} records and actions.`}
+                        {moduleDescriptionFor(module) || `Controls ${module.replaceAll('_', ' ')} records and actions.`}
                       </div>
                       <div
                         style={{
@@ -2541,7 +2529,13 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
                                  .filter((requiredKey) => !selected.has(requiredKey)),
                              }))
                              .filter(({ missing }) => missing.length > 0);
-                            const tooltip = getPermissionTooltip(module, a, vertical, pages);
+                            const tooltip = getPermissionTooltip(
+                              module,
+                              a,
+                              vertical,
+                              pages,
+                              moduleDescriptionFor(module),
+                            );
                            const severity = getPermissionSeverity(key);
                           // RBAC Hardening Phase 2 — severity badge.
                           // Derived from CRITICAL_RBAC_KEYS +
@@ -2644,7 +2638,8 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
                 })}
               </div>}
             </div>
-          ));
+            );
+          });
         })()}
       </div>
 
@@ -2703,7 +2698,7 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
 
       <ModalActions>
         <span style={{ flex: 1, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-          {selected.size} permission{selected.size === 1 ? '' : 's'} selected
+          {visibleSelectedCount} permission{visibleSelectedCount === 1 ? '' : 's'} selected
           {normalizedQuery && (
             <span style={{ marginLeft: '0.5rem', opacity: 0.8 }}>
               · filtered by “{searchQuery.trim()}”
@@ -2826,7 +2821,7 @@ function CriticalPermsConfirmModal({ roleName, removedKeys, isLoading, onCancel,
         <strong>Users assigned to this role may lose access to:</strong>
         <ul style={{ margin: '0.45rem 0 0 1.1rem', padding: 0, color: 'var(--text-primary)' }}>
           {removedKeys.map((key) => {
-            const area = CRITICAL_PERMISSION_AREAS[key] || { name: key, impact: 'Powerful administration permission' };
+            const area = CRITICAL_PERMISSION_AREAS[canonicalSecurityPermissionKey(key)] || { name: key, impact: 'Powerful administration permission' };
             return (
               <li key={key} style={{ marginBottom: '0.35rem', fontSize: '0.85rem' }}>
                 <strong>{area.name}</strong>
@@ -3099,7 +3094,7 @@ function SensitiveGrantsConfirmModal({ roleName, grants, isLoading, onCancel, on
               {key}
             </div>
             <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '0.15rem' }}>
-              {SENSITIVE_PERMISSION_REASONS[key] || 'Powerful permission — review carefully.'}
+              {SENSITIVE_PERMISSION_REASONS[canonicalSecurityPermissionKey(key)] || 'Powerful permission — review carefully.'}
             </div>
           </li>
         ))}

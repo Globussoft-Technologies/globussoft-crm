@@ -719,6 +719,24 @@ describe('Bug 2 — PUT /api/roles/:id key/userType on a system role', () => {
 });
 
 describe('vertical-scoped permission catalog responses', () => {
+  test('generic roles catalog hides the permission module for a disabled page', async () => {
+    const { clearTenantPageVisibilityCache } = requireCJS('../../lib/tenantPageVisibility');
+    clearTenantPageVisibilityCache(11);
+    prisma.tenant.findUnique.mockResolvedValue({ id: 11, vertical: 'generic' });
+    prisma.tenantSetting.findUnique.mockResolvedValue({
+      value: JSON.stringify({ hiddenPaths: ['/billing-persons'] }),
+    });
+
+    const res = await request(makeApp({ vertical: 'generic' })).get('/api/roles/catalog');
+
+    expect(res.status).toBe(200);
+    expect(res.body.catalog).not.toHaveProperty('billing_persons');
+    expect(res.body.catalog).not.toHaveProperty('teacher_onboarding');
+    expect(res.body.catalog).toHaveProperty('work_assignments');
+    expect(res.body.hiddenModules).toContain('billing_persons');
+    expect(res.body.modules.map((module) => module.module)).not.toContain('billing_persons');
+  });
+
   test('wellness roles catalog excludes travel modules and domains', async () => {
     prisma.tenant.findUnique.mockResolvedValue({ id: 11, vertical: 'wellness' });
 
@@ -726,9 +744,28 @@ describe('vertical-scoped permission catalog responses', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.vertical).toBe('wellness');
-    expect(res.body.catalog).toHaveProperty('patients');
+    expect(Object.keys(res.body.catalog)).toHaveLength(77);
+    expect(res.body.catalog).toHaveProperty('wellness_patients');
+    expect(res.body.catalog).not.toHaveProperty('patients');
     expect(res.body.catalog).not.toHaveProperty('itineraries');
+    expect(res.body.catalog).not.toHaveProperty('teacher_onboarding');
+    expect(res.body.domains.flatMap((domain) => domain.modules)).toHaveLength(77);
+    expect(res.body.domains.map((domain) => domain.domain)).toContain('Clinical');
+    expect(res.body.domains.map((domain) => domain.domain)).toContain('Catalog');
     expect(res.body.domains.map((domain) => domain.domain)).not.toContain('Travel Sales');
+  });
+
+  test('travel roles catalog exposes the dedicated teacher onboarding permission', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ id: 11, vertical: 'travel' });
+    prisma.tenantSetting.findUnique.mockResolvedValue(null);
+
+    const res = await request(makeApp({ vertical: 'travel' })).get('/api/roles/catalog');
+
+    expect(res.status).toBe(200);
+    expect(res.body.vertical).toBe('travel');
+    expect(res.body.catalog.teacher_onboarding).toEqual(['read']);
+    expect(res.body.modules.map((module) => module.module)).toContain('teacher_onboarding');
+    expect(res.body.domains.map((domain) => domain.domain)).toContain('Travel Administration');
   });
 
   test('vertical lookup failure returns no catalog instead of the union catalog', async () => {
@@ -1126,7 +1163,7 @@ describe('GET /api/roles/:id/accessible-pages — vertical filter', () => {
       isActive: true,
     });
     prisma.rolePermission.findMany.mockResolvedValue([
-      { module: 'consents', action: 'read' },
+      { module: 'wellness_signatures', action: 'read' },
     ]);
     prisma.tenant.findUnique.mockResolvedValue({ id: 2, vertical: 'wellness' });
 

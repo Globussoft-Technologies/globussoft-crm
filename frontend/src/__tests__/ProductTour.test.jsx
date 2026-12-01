@@ -108,7 +108,7 @@ describe("generic product tours", () => {
   });
 
   it("registers every generic sidebar destination, including hard-coded omissions", () => {
-    expect(GENERIC_FEATURE_TOURS).toHaveLength(96);
+    expect(GENERIC_FEATURE_TOURS).toHaveLength(98);
     const tourIds = GENERIC_FEATURE_TOURS.map((tour) => tour.id);
     expect(tourIds).toEqual(
       expect.arrayContaining([
@@ -116,16 +116,15 @@ describe("generic product tours", () => {
         "pickup-plot-inventory", "transport-persons", "plot-brokers",
         "billing-persons", "pickup-customers",
         "transport-workspace", "sales-workspace", "pickup-work-assignments",
-        "commissions",
+        "commissions", "workflows",
       ]),
     );
     expect(tourIds).not.toContain("lead-routing");
     expect(tourIds).not.toContain("estimates");
-    expect(tourIds).not.toContain("workflows");
   });
 
   it("has a detailed capability profile for every module beyond the four hand-authored tours", () => {
-    expect(GENERIC_TOUR_PROFILE_IDS).toHaveLength(82);
+    expect(GENERIC_TOUR_PROFILE_IDS).toHaveLength(83);
     expect(GENERIC_TOUR_PROFILE_IDS).toContain("field-config");
     expect(GENERIC_TOUR_PROFILE_IDS).toContain("commissions");
     const detailedTours = GENERIC_FEATURE_TOURS.filter(

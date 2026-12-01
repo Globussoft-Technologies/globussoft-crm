@@ -6,6 +6,7 @@ import {
   FileSignature, Globe2, Stethoscope,
 } from "lucide-react";
 import "./SettingsWorkspace.css";
+import "../../styles/settings-typography.css";
 
 const WorkspaceContext = createContext(null);
 
@@ -31,7 +32,7 @@ const INTEGRATIONS = {
   whatsapp: { label: "WhatsApp / Meta", icon: Mail, description: "Connect your organization’s WhatsApp Business account.", category: "Messaging", color: "green" },
   twilio: { label: "Twilio", icon: PhoneCall, description: "Manage your calling and SMS provider configuration.", category: "Communication", color: "rose" },
   maps: { label: "Google Maps", icon: MapPin, description: "Configure maps and location services for your workspace.", category: "Location", color: "amber" },
-  sendgrid: { label: "SendGrid", icon: Mail, description: "Configure your own email account and sender for Travel CRM.", category: "Email delivery", color: "green" },
+  sendgrid: { label: "SendGrid", icon: Mail, description: "Configure your own email delivery account and verified sender.", category: "Email delivery", color: "green" },
 };
 
 const VERTICAL_COPY = {
@@ -47,7 +48,7 @@ const VERTICAL_COPY = {
     appearance: { label: "Appearance", description: "Choose your display preferences for Wellness CRM.", keywords: "light dark system theme display" },
     ai: { description: "Manage your Wellness CRM AI provider, models, and access.", keywords: "provider model key gemini openai anthropic ai" },
     leadcapture: { label: "Lead sources", description: "Manage the partner origins allowed to capture leads for your practice.", keywords: "domains origins allowlist partner lead capture" },
-    integrations: { description: "Manage your existing marketing and calling connections.", keywords: "adsgpt callified calling" },
+    integrations: { description: "Manage your marketing, calling, and WhatsApp connections.", keywords: "adsgpt callified calling whatsapp meta messaging templates webhooks" },
   },
 };
 

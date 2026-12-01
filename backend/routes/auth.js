@@ -2001,7 +2001,7 @@ router.post("/login", async (req, res) => {
             country: user.tenant.country || "US",
             defaultCurrency: user.tenant.defaultCurrency || "USD",
             locale: user.tenant.locale || "en-US",
-            timezone: user.tenant.vertical === "generic" ? await getGenericCrmTimezone(user.tenant.id).catch(() => "UTC") : undefined,
+            timezone: user.tenant.vertical === "generic" ? await getGenericCrmTimezone(user.tenant.id).catch(() => "Asia/Kolkata") : undefined,
             logoUrl: user.tenant.logoUrl,
             brandColor: user.tenant.brandColor,
             themeColor: user.tenant.themeColor,
@@ -2425,7 +2425,7 @@ router.get("/me", verifyToken, async (req, res) => {
       tenant: user.tenant ? {
         ...user.tenant,
         themeColor,
-        timezone: user.tenant.vertical === "generic" ? await getGenericCrmTimezone(user.tenant.id).catch(() => "UTC") : undefined,
+        timezone: user.tenant.vertical === "generic" ? await getGenericCrmTimezone(user.tenant.id).catch(() => "Asia/Kolkata") : undefined,
       } : null,
     });
   } catch (_error) {

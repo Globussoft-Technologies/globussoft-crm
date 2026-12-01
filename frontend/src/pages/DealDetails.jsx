@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, BriefcaseBusiness, ChevronLeft, ChevronRight, FileText, Pencil, Settings2, NotebookPen, Search, Users, X, Phone } from 'lucide-react';
+import { AlignRight, ArrowLeft, BriefcaseBusiness, ChevronLeft, ChevronRight, FileText, Image as ImageIcon, Pencil, Settings2, NotebookPen, Search, Users, X, Phone } from 'lucide-react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { fetchApi } from '../utils/api';
 import { formatMoney } from '../utils/money';
@@ -12,7 +12,7 @@ import { AuthContext } from '../appContexts';
 import { EmailModal, MeetingModal } from '../components/contact/ActionModals';
 import { patchContact } from '../components/contact/contactActions';
 import { dedupeTags, fallbackTagColor, GENERIC_TAG_COLORS, normalizeTagRecords, tagKey, tagTextColor } from '../components/contact/ContactDetailsDrawer';
-import { RichText, sanitizeRichTextHtml, truncateRichTextHtml } from '../utils/richText';
+import { encodeRichTextHtml, RichText, sanitizeRichTextHtml, truncateRichTextHtml } from '../utils/richText';
 import RichTextNotePreview from '../components/contact/RichTextNotePreview';
 import '../components/contact/ContactProfile.css';
 import '../components/contact/ContactDetailsDrawer.css';
@@ -20,11 +20,6 @@ import CallifiedLeadCallDialog from '../components/CallifiedLeadCallDialog';
 
 const EMPTY = '—';
 const tabs = ['Overview', 'Deal details', 'Activities', 'Deal team', 'Contacts', 'Conversations', 'Products', 'Quotes', 'Files'];
-const GENERIC_LEGACY_STAGE_ROWS = [
-  { id: 'proposal-sent', name: 'Proposal Sent', color: '#64748b' },
-  { id: 'proposal', name: 'Proposal', color: '#64748b' },
-];
-
 export const dealFieldSections = [
   { key: 'basicInformation', label: 'Basic information', fields: [
     ['relatedContact', 'Related contact', 'relation'], ['relatedAccount', 'Related account', 'text'], ['dealType', 'Deal type', 'text'],
@@ -45,6 +40,7 @@ export const dealFieldSections = [
 ];
 
 function personName(person) { return person?.name || [person?.firstName, person?.lastName].filter(Boolean).join(' ') || person?.email || ''; }
+function dealKindLabel(value) { return value === 'recurring' ? 'Recurring Deal' : value === 'one-time' ? 'One-Time Deal' : value; }
 function parseTags(value) { if (Array.isArray(value)) return value; if (!value) return undefined; try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed : undefined; } catch { return undefined; } }
 function slug(value) { return String(value || '').toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''); }
 function parseGenericDealTypes(value) {
@@ -123,7 +119,7 @@ const dealTagStyles = `.deal-tag-line{position:relative;display:flex;align-items
 function InfoCard({ title, children, className = '', headingProps = {} }) { return <section className={`deal-info-card ${className}`}><style>{referenceStyles + editStyles + inlineEditStyles + '.deal-reference-actions{display:none}.deal-reference-cards{min-height:0;align-items:stretch}.deal-reference-cards>.deal-info-card,.deal-reference-cards>.deal-side-cards{min-height:0}.deal-reference-notes{align-self:stretch;min-height:0;overflow:hidden;contain:size}.deal-reference-notes .deal-card-heading{flex:0 0 auto}.deal-reference-notes .deal-notes-list{flex:1 1 auto;width:100%;min-height:0;height:auto;overflow-y:auto;overflow-x:hidden}' + stageChevronStyles}</style><div className="deal-card-heading"><h2 {...headingProps}>{title}</h2></div>{children}</section>; }
 const editablePairFields = { 'Deal name': 'title', 'Deal value': 'amount', 'Deal amount': 'amount', Currency: 'currency', 'Expected close date': 'expectedClose', 'Related contact': 'contactId', 'Assigned sales owner': 'assignedToId', 'Deal type': 'dealType', Pipeline: 'pipelineId', 'Probability (%)': 'probability', 'Lost reason': 'lostReason', 'Deal stage': 'stage', Stage: 'stage' };
 function openDealFieldEditor(field, event) { const fieldBox = event.currentTarget.parentElement?.getBoundingClientRect() || event.currentTarget.getBoundingClientRect(); window.dispatchEvent(new CustomEvent('deal-details-edit', { detail: { field, anchor: fieldBox } })); }
-function Pair({ label, value, type = 'text', deal }) { const field = editablePairFields[label]; return <div className="deal-pair"><span>{label}</span><strong>{display(value, type, deal)}</strong>{field && <button type="button" className="deal-pair-edit" aria-label={`Edit ${label}`} onClick={(event) => openDealFieldEditor(field, event)}><Pencil size={12} /></button>}</div>; }
+function Pair({ label, value, type = 'text', deal, fieldOverride }) { const field = fieldOverride || editablePairFields[label]; return <div className="deal-pair"><span>{label}</span><strong>{display(value, type, deal)}</strong>{field && <button type="button" className="deal-pair-edit" aria-label={`Edit ${label}`} onClick={(event) => openDealFieldEditor(field, event)}><Pencil size={12} /></button>}</div>; }
 function Section({ section, deal, pipeline, latestNote, showEmpty }) {
   const fields = section.fields.filter(([key]) => showEmpty || fieldValue(deal, key, pipeline, latestNote) !== undefined);
   return <section className="deal-field-section"><div className="deal-section-heading"><strong>{section.label}</strong></div><div className="deal-field-grid">{fields.map(([key, label, type]) => { const value = fieldValue(deal, key, pipeline, latestNote); if (!showEmpty && (value == null || value === '' || (Array.isArray(value) && !value.length))) return null; const field = editablePairFields[label]; return <div className="deal-field" key={key}><span>{label}</span><strong>{display(value, type, deal)}</strong>{field && <button type="button" className="deal-pair-edit" aria-label={`Edit ${label}`} onClick={(event) => openDealFieldEditor(field, event)}><Pencil size={12} /></button>}</div>; })}</div></section>;
@@ -168,7 +164,7 @@ function InlineDealEditor({ deal, stages, pipelines, genericDealTypes, isGeneric
   useEffect(() => {
     const show = (event) => {
       const next = event.detail?.field || 'title';
-      const values = { title: deal.title || '', amount: deal.amount ?? '', currency: deal.currency || 'USD', stage: slug(deal.stage), probability: deal.probability ?? 0, contactId: deal.contactId ? String(deal.contactId) : '', assignedToId: deal.contact?.assignedToId ? String(deal.contact.assignedToId) : '', dealType: deal.dealType || '', pipelineId: deal.pipelineId ? String(deal.pipelineId) : '', expectedClose: deal.expectedClose ? String(deal.expectedClose).slice(0, 10) : '', lostReason: deal.lostReason || '' };
+      const values = { title: deal.title || '', amount: deal.amount ?? '', currency: deal.currency || 'USD', stage: slug(deal.stage), probability: deal.probability ?? 0, contactId: deal.contactId ? String(deal.contactId) : '', assignedToId: deal.contact?.assignedToId ? String(deal.contact.assignedToId) : '', dealType: deal.dealType || '', dealKind: deal.dealKind || 'one-time', pipelineId: deal.pipelineId ? String(deal.pipelineId) : '', expectedClose: deal.expectedClose ? String(deal.expectedClose).slice(0, 10) : '', lostReason: deal.lostReason || '' };
       setField(next); setValue(values[next] ?? ''); setCurrencyValue(values.currency || 'USD'); setAnchor(event.detail?.anchor || null); setError(''); setContactQuery('');
     };
     const hide = () => { setField(''); setAnchor(null); };
@@ -237,12 +233,12 @@ function InlineDealEditor({ deal, stages, pipelines, genericDealTypes, isGeneric
     } catch (err) { setError(err?.serverMessage || err?.body?.error || err?.message || 'Unable to save this field.'); } finally { setSaving(false); }
   };
   if (!field || !anchor) return null;
-  const options = field === 'stage' ? stages : field === 'contactId' ? contactOptions : field === 'assignedToId' ? staffOptions : field === 'dealType' ? genericDealTypes.map((item) => ({ id: item.name, name: item.name })) : field === 'pipelineId' ? pipelines : [];
+  const options = field === 'stage' ? stages : field === 'contactId' ? contactOptions : field === 'assignedToId' ? staffOptions : field === 'dealType' ? genericDealTypes.map((item) => ({ id: item.name, name: item.name })) : field === 'dealKind' ? [{ id: 'one-time', name: 'One-Time Deal' }, { id: 'recurring', name: 'Recurring Deal' }] : field === 'pipelineId' ? pipelines : [];
   const currencyChoices = [...(currencyOptions.length ? currencyOptions : ['USD', 'INR', 'EUR', 'GBP'].map((code) => ({ code }))), ...(deal.currency && !currencyOptions.some((item) => item.code === deal.currency) ? [{ code: deal.currency }] : [])].filter((item, index, list) => list.findIndex((row) => row.code === item.code) === index);
-  const label = { title: 'Deal name', amount: 'Amount', currency: 'Currency', stage: 'Stage', probability: 'Probability', contactId: 'Related contact', assignedToId: 'Assigned sales owner', dealType: 'Deal type', pipelineId: 'Pipeline', expectedClose: 'Expected close date', lostReason: 'Lost reason' }[field];
+  const label = { title: 'Deal name', amount: 'Amount', currency: 'Currency', stage: 'Stage', probability: 'Probability', contactId: 'Related contact', assignedToId: 'Assigned sales owner', dealType: 'Deal type', dealKind: 'Deal type', pipelineId: 'Pipeline', expectedClose: 'Expected close date', lostReason: 'Lost reason' }[field];
   const top = Math.min(anchor.bottom + 4, window.innerHeight - 150);
   const left = Math.min(anchor.left, window.innerWidth - 285);
-  return <form className="deal-inline-editor" role="dialog" aria-label={`Edit ${label}`} style={{ top, left }} onSubmit={submit} onMouseDown={(event) => event.stopPropagation()}><label>{label}{field === 'contactId' && <input aria-label="Search contacts" placeholder="Search contacts..." value={contactQuery} onChange={(event) => setContactQuery(event.target.value)} />}{['stage', 'currency', 'contactId', 'assignedToId', 'dealType', 'pipelineId'].includes(field) ? <select value={value} onChange={(event) => setValue(event.target.value)}>{field !== 'stage' && <option value="">{field === 'contactId' ? 'No contact' : field === 'assignedToId' ? 'Unassigned' : field === 'dealType' ? 'Select deal type' : field === 'pipelineId' ? 'No pipeline' : 'Select currency'}</option>}{field === 'currency' ? ['USD', 'INR', 'EUR', 'GBP'].map((item) => <option key={item}>{item}</option>) : options.map((item) => <option key={item.id} value={field === 'stage' ? slug(item.name) : item.id}>{item.name || item.email || `${field === 'contactId' ? 'Contact' : 'Staff'} #${item.id}`}</option>)}</select> : field === 'amount' ? <div className="deal-amount-editor"><input type="number" min="0" step="0.01" value={value} onChange={(event) => setValue(event.target.value)} required />{isGeneric && <select aria-label="Currency for deal amount" value={currencyValue} onChange={(event) => setCurrencyValue(event.target.value)}>{currencyChoices.map((item) => <option key={item.code} value={item.code}>{item.code}</option>)}</select>}</div> : field === 'lostReason' ? <textarea value={value} onChange={(event) => setValue(event.target.value)} /> : <input type={field === 'probability' ? 'number' : field === 'expectedClose' ? 'date' : 'text'} min={field === 'probability' ? '0' : undefined} max={field === 'probability' ? '100' : undefined} value={value} onChange={(event) => setValue(event.target.value)} required={field === 'title'} />}</label>{error && <p className="deal-edit-error" role="alert">{error}</p>}<div className="deal-inline-editor-actions"><button type="button" className="deal-secondary" onClick={onClose} disabled={saving}>Cancel</button><button type="submit" className="deal-primary" disabled={saving}>{saving ? 'Saving...' : 'Save'}</button></div></form>;
+  return <form className="deal-inline-editor" role="dialog" aria-label={`Edit ${label}`} style={{ top, left }} onSubmit={submit} onMouseDown={(event) => event.stopPropagation()}><label>{label}{field === 'contactId' && <input aria-label="Search contacts" placeholder="Search contacts..." value={contactQuery} onChange={(event) => setContactQuery(event.target.value)} />}{['stage', 'currency', 'contactId', 'assignedToId', 'dealType', 'dealKind', 'pipelineId'].includes(field) ? <select value={value} onChange={(event) => setValue(event.target.value)}>{field !== 'stage' && field !== 'dealKind' && <option value="">{field === 'contactId' ? 'No contact' : field === 'assignedToId' ? 'Unassigned' : field === 'dealType' ? 'Select deal type' : field === 'pipelineId' ? 'No pipeline' : 'Select currency'}</option>}{field === 'currency' ? ['USD', 'INR', 'EUR', 'GBP'].map((item) => <option key={item}>{item}</option>) : options.map((item) => <option key={item.id} value={field === 'stage' ? slug(item.name) : item.id}>{item.name || item.email || `${field === 'contactId' ? 'Contact' : 'Staff'} #${item.id}`}</option>)}</select> : field === 'amount' ? <div className="deal-amount-editor"><input type="number" min="0" step="0.01" value={value} onChange={(event) => setValue(event.target.value)} required />{isGeneric && <select aria-label="Currency for deal amount" value={currencyValue} onChange={(event) => setCurrencyValue(event.target.value)}>{currencyChoices.map((item) => <option key={item.code} value={item.code}>{item.code}</option>)}</select>}</div> : field === 'lostReason' ? <textarea value={value} onChange={(event) => setValue(event.target.value)} /> : <input type={field === 'probability' ? 'number' : field === 'expectedClose' ? 'date' : 'text'} min={field === 'probability' ? '0' : undefined} max={field === 'probability' ? '100' : undefined} value={value} onChange={(event) => setValue(event.target.value)} required={field === 'title'} />}</label>{error && <p className="deal-edit-error" role="alert">{error}</p>}<div className="deal-inline-editor-actions"><button type="button" className="deal-secondary" onClick={onClose} disabled={saving}>Cancel</button><button type="submit" className="deal-primary" disabled={saving}>{saving ? 'Saving...' : 'Save'}</button></div></form>;
 }
 
 function DealContactWorkspace() {
@@ -351,13 +347,106 @@ function DealTagEditor({ deal, onSaved, onCatalogChange, open, setOpen }) {
   </div>, target);
 }
 
-function DealNoteModal({ contact, onSaved }) {
-  const [open, setOpen] = useState(false); const [saving, setSaving] = useState(false); const editorRef = useRef(null);
+function DealNoteModal({ contact, isGeneric, onSaved }) {
+  const notify = useNotify();
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [imageUploading, setImageUploading] = useState(false);
+  const [formatting, setFormatting] = useState({});
+  const editorRef = useRef(null);
+  const imageInputRef = useRef(null);
+  const selectionRef = useRef(null);
   useEffect(() => { const show = () => setOpen(true); window.addEventListener('deal-note-open', show); return () => window.removeEventListener('deal-note-open', show); }, []);
-  const formatNote = (command, value) => { editorRef.current?.focus(); document.execCommand(command, false, value); };
-  const save = async () => { const description = editorRef.current?.innerHTML?.trim() || ''; if (!description || !contact?.id) return; setSaving(true); try { const activity = await fetchApi(`/api/contacts/${contact.id}/activities`, { method: 'POST', body: JSON.stringify({ type: 'Note', description }) }); onSaved?.(activity); setOpen(false); if (editorRef.current) editorRef.current.innerHTML = ''; } finally { setSaving(false); } };
+  useEffect(() => {
+    if (!open || !isGeneric) return undefined;
+    const updateFormatting = () => {
+      if (!editorRef.current?.contains(document.activeElement)) return;
+      const commands = ['bold', 'italic', 'underline', 'justifyLeft', 'justifyCenter'];
+      const queryCommandState = (command) => (
+        typeof document.queryCommandState === 'function' ? document.queryCommandState(command) : false
+      );
+      setFormatting(Object.fromEntries(commands.map((command) => [command, queryCommandState(command)])));
+    };
+    document.addEventListener('selectionchange', updateFormatting);
+    return () => document.removeEventListener('selectionchange', updateFormatting);
+  }, [isGeneric, open]);
+  const formatNote = (command, value = null) => {
+    editorRef.current?.focus();
+    if (typeof document.execCommand === 'function') document.execCommand(command, false, value);
+    const isActive = typeof document.queryCommandState === 'function'
+      ? document.queryCommandState(command)
+      : false;
+    setFormatting((current) => ({ ...current, [command]: isActive }));
+  };
+  const insertImage = (event) => {
+    event.preventDefault();
+    const selection = window.getSelection?.();
+    if (selection?.rangeCount && editorRef.current) {
+      const range = selection.getRangeAt(0);
+      const container = range.commonAncestorContainer.nodeType === Node.TEXT_NODE
+        ? range.commonAncestorContainer.parentNode
+        : range.commonAncestorContainer;
+      if (container && editorRef.current.contains(container)) selectionRef.current = range.cloneRange();
+    }
+    imageInputRef.current?.click();
+  };
+  const handleImageFile = async (event) => {
+    const image = event.target.files?.[0];
+    event.target.value = '';
+    if (!image || !image.type.startsWith('image/')) return;
+    setImageUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('image', image, image.name);
+      formData.append('purpose', 'generic-crm-note');
+      const uploaded = await fetchApi('/api/uploads/image', { method: 'POST', body: formData });
+      if (!uploaded?.url) throw new Error('Image upload returned no URL');
+      const editor = editorRef.current;
+      if (!editor) return;
+      editor.focus();
+      const selection = window.getSelection?.();
+      if (selection && selectionRef.current) {
+        selection.removeAllRanges();
+        selection.addRange(selectionRef.current);
+      }
+      const imageCount = editor.querySelectorAll('img').length;
+      if (typeof document.execCommand === 'function') document.execCommand('insertImage', false, uploaded.url);
+      if (editor.querySelectorAll('img').length === imageCount) {
+        const element = document.createElement('img');
+        element.src = uploaded.url;
+        element.alt = image.name || 'Selected image';
+        editor.appendChild(element);
+      }
+      selectionRef.current = null;
+    } catch (error) {
+      notify.error(error?.body?.error || error?.message || 'Failed to upload image');
+    } finally {
+      setImageUploading(false);
+    }
+  };
+  const save = async () => {
+    const rawDescription = editorRef.current?.innerHTML?.trim() || '';
+    const description = isGeneric ? sanitizeRichTextHtml(rawDescription) : rawDescription;
+    const plainTextDescription = editorRef.current?.innerText?.trim() || editorRef.current?.textContent?.trim() || '';
+    const isEmpty = isGeneric
+      ? !plainTextDescription && !description.includes('<img')
+      : !description;
+    if (isEmpty || !contact?.id) return;
+    setSaving(true);
+    try {
+      const payload = isGeneric
+        ? { type: 'Note', description, richDescriptionBase64: encodeRichTextHtml(description) }
+        : { type: 'Note', description };
+      const activity = await fetchApi(`/api/contacts/${contact.id}/activities`, { method: 'POST', body: JSON.stringify(payload) });
+      onSaved?.(activity);
+      setOpen(false);
+      if (editorRef.current) editorRef.current.innerHTML = '';
+    } finally {
+      setSaving(false);
+    }
+  };
   if (!open || !contact) return null;
-  return <div className="cp-overlay cp-note-overlay" onClick={() => setOpen(false)} role="dialog" aria-modal="true" aria-label="Add note"><div className="cp-note-composer" onClick={(event) => event.stopPropagation()}><div className="cp-modal-head"><h3>Add note</h3><button type="button" className="cp-icon-btn" onClick={() => setOpen(false)} aria-label="Close"><X size={16} /></button></div><div className="cp-note-related">Contact: <strong>{contact.name}</strong></div><div ref={editorRef} className="cp-note-editor" contentEditable suppressContentEditableWarning data-placeholder="Start typing your note..." role="textbox" aria-label="Note content" /><div className="cp-note-toolbar" aria-label="Note formatting"><select aria-label="Font size" defaultValue="3" onChange={(event) => formatNote('fontSize', event.target.value)}><option value="2">12</option><option value="3">14</option><option value="4">16</option><option value="5">18</option></select><button type="button" onClick={() => formatNote('bold')} aria-label="Bold"><strong>B</strong></button><button type="button" onClick={() => formatNote('italic')} aria-label="Italic"><em>I</em></button><button type="button" onClick={() => formatNote('underline')} aria-label="Underline"><u>U</u></button><button type="button" onClick={() => formatNote('insertUnorderedList')} aria-label="Bulleted list">•≡</button><button type="button" onClick={() => formatNote('insertOrderedList')} aria-label="Numbered list">1≡</button><button type="button" onClick={() => formatNote('justifyLeft')} aria-label="Align left">≡</button><button type="button" onClick={() => formatNote('justifyCenter')} aria-label="Align center">☰</button></div><div className="cp-btn-row"><button type="button" className="cp-action-btn" onClick={() => setOpen(false)}>Cancel</button><button type="button" className="cp-action-btn cp-action-primary" onClick={save} disabled={saving}>{saving ? 'Saving...' : 'Done'}</button></div></div></div>;
+  return <div className="cp-overlay cp-note-overlay" onClick={() => setOpen(false)} role="dialog" aria-modal="true" aria-label="Add note"><div className="cp-note-composer" onClick={(event) => event.stopPropagation()}><div className="cp-modal-head"><h3>Add note</h3><button type="button" className="cp-icon-btn" onClick={() => setOpen(false)} aria-label="Close"><X size={16} /></button></div><div className="cp-note-related">{isGeneric ? 'Lead' : 'Contact'}: <strong>{contact.name}</strong></div>{isGeneric && <input ref={imageInputRef} type="file" accept="image/*" onChange={handleImageFile} hidden aria-hidden="true" />}<div ref={editorRef} className={`cp-note-editor${isGeneric ? ' cp-note-editor--generic' : ''}`} contentEditable suppressContentEditableWarning data-placeholder="Start typing your note..." role="textbox" aria-label="Note content" /><div className="cp-note-toolbar" aria-label="Note formatting"><select aria-label="Font size" defaultValue="3" onChange={(event) => formatNote('fontSize', event.target.value)}><option value="2">12</option><option value="3">14</option><option value="4">16</option><option value="5">18</option></select><button type="button" className={formatting.bold ? 'active' : ''} onClick={() => formatNote('bold')} aria-label="Bold" aria-pressed={Boolean(formatting.bold)}><strong>B</strong></button><button type="button" className={formatting.italic ? 'active' : ''} onClick={() => formatNote('italic')} aria-label="Italic" aria-pressed={Boolean(formatting.italic)}><em>I</em></button><button type="button" className={formatting.underline ? 'active' : ''} onClick={() => formatNote('underline')} aria-label="Underline" aria-pressed={Boolean(formatting.underline)}><u>U</u></button>{!isGeneric && <button type="button" onClick={() => formatNote('insertUnorderedList')} aria-label="Bulleted list">•≡</button>}{!isGeneric && <button type="button" onClick={() => formatNote('insertOrderedList')} aria-label="Numbered list">1≡</button>}<button type="button" className={formatting.justifyLeft ? 'active' : ''} onClick={() => formatNote('justifyLeft')} aria-label="Align left" aria-pressed={Boolean(formatting.justifyLeft)}>≡</button><button type="button" className={formatting.justifyCenter ? 'active' : ''} onClick={() => formatNote('justifyCenter')} aria-label="Align center" aria-pressed={Boolean(formatting.justifyCenter)}>☰</button>{isGeneric && <button type="button" onClick={() => formatNote('justifyRight')} aria-label="Align right"><AlignRight size={14} /></button>}{isGeneric && <button type="button" onMouseDown={insertImage} aria-label="Insert image" title={imageUploading ? 'Uploading image...' : 'Insert image'} disabled={imageUploading}><ImageIcon size={14} /></button>}</div><div className="cp-btn-row"><button type="button" className="cp-action-btn" onClick={() => setOpen(false)}>Cancel</button><button type="button" className="cp-action-btn cp-action-primary" onClick={save} disabled={saving || imageUploading}>{imageUploading ? 'Uploading...' : saving ? 'Saving...' : 'Done'}</button></div></div></div>;
 }
 
 function DealActivityOverviewModal({ deal }) {
@@ -937,11 +1026,11 @@ function ScreenshotLayout({ deal, pipeline, stageRows, activeIndex, latestNote, 
     </header>
     <div className="deal-reference-cards">
       <InfoCard title="Lead details"><Pair label="Lead name" value={deal.contact?.name} deal={deal} /><Pair label="Company name" value={deal.contact?.company} deal={deal} /><Pair label="Email" value={deal.contact?.email} deal={deal} /><Pair label="Assigned sales owner" value={personName(deal.contact?.assignedTo || deal.owner)} deal={deal} /><Pair label="Lead source" value={deal.contact?.source} deal={deal} /><Pair label="Last activity date" value={deal.activities?.[0]?.createdAt || deal.updatedAt} type="dateTime" deal={deal} /></InfoCard>
-      <InfoCard title="Deal details" headingProps={{ 'aria-hidden': 'true' }}><Pair label="Deal title" value={isGeneric ? generatedDealName(deal) : deal.title} deal={deal} /><Pair label="Deal type" value={deal.dealType} deal={deal} /><div className="deal-amount-row"><Pair label="Deal amount" value={deal.amount} type="currency" deal={deal} />{isGeneric && <DealCurrencyControl compact deal={deal} onSaved={onDealUpdated} />}</div><Pair label="Created date" value={deal.createdAt} type="date" deal={deal} /><Pair label="Expected close date" value={deal.expectedClose} type="date" deal={deal} /><Pair label="Close date" value={deal.closedAt} type="date" deal={deal} /><Pair label="Payment status" value={deal.paymentStatus} deal={deal} /></InfoCard>
+      <InfoCard title="Deal details" headingProps={{ 'aria-hidden': 'true' }}><Pair label="Deal title" value={isGeneric ? generatedDealName(deal) : deal.title} deal={deal} />{!isGeneric && <Pair label="Deal type" value={deal.dealType} deal={deal} />}{isGeneric && <Pair label="Deal type" value={dealKindLabel(deal.dealKind)} fieldOverride="dealKind" deal={deal} />}<div className="deal-amount-row"><Pair label="Deal amount" value={deal.amount} type="currency" deal={deal} />{isGeneric && <DealCurrencyControl compact deal={deal} onSaved={onDealUpdated} />}</div><Pair label="Created date" value={deal.createdAt} type="date" deal={deal} /><Pair label="Expected close date" value={deal.expectedClose} type="date" deal={deal} /><Pair label="Close date" value={deal.closedAt} type="date" deal={deal} /><Pair label="Payment status" value={deal.paymentStatus} deal={deal} /></InfoCard>
       {!isGeneric && <div className="deal-side-cards"><InfoCard title="Contacts by sales owner"><div className="deal-related"><Users size={16} /><span>{personName(deal.contact?.assignedTo || deal.owner) || 'Unassigned'} ({deal.contact ? 1 : 0})</span></div></InfoCard><InfoCard title={`Products (${products.length})`}>{products.length ? products.map((product, index) => <div className="deal-product" key={`${product.name}-${index}`}><span>{product.name}</span><strong>{product.quantity}</strong></div>) : <span className="deal-empty">No products linked</span>}</InfoCard><InfoCard title="Upcoming meeting"><div className="deal-meeting-summary">{recentMeeting ? <><strong>{recentMeeting.title}</strong><span>{recentMeeting.scheduled ? formatDateTime(recentMeeting.scheduled) : 'Date and time not set'}</span><span>{recentMeeting.attendees ? `Members: ${recentMeeting.attendees}` : 'No members added'}</span></> : <span className="deal-empty">No upcoming meeting</span>}</div><button type="button" className="deal-link deal-schedule-meeting" onClick={(event) => { event.stopPropagation(); window.dispatchEvent(new Event('deal-meeting-open')); }}>Schedule meeting</button></InfoCard></div>}
       <InfoCard title="Notes" className="deal-reference-notes"><textarea aria-label="Deal note" placeholder="Type your note here..." readOnly onFocus={() => window.dispatchEvent(new Event('deal-note-open'))} />{isGeneric && deal.paymentInfo && <div className="deal-note"><div><strong>Payment</strong><span>{deal.paymentInfo}</span></div></div>}{isGeneric && deal.notes && <div className="deal-note"><NotebookPen size={16} /><div><strong>{deal.notes}</strong><small>Deal note</small></div></div>}<div className="deal-note"><NotebookPen size={16} /><div><strong>{latestNote?.description || 'No notes available'}</strong>{latestNote && <small>Posted by {personName(latestNote.user) || 'CRM user'}, {relative(latestNote.createdAt)}</small>}</div></div></InfoCard>
     </div>
-    <section className="deal-reference-tracker"><div className="deal-progress-heading"><h2>{isGeneric ? 'STATUS' : 'Deal progress'}</h2><span>{pipeline?.name || 'Pipeline'}</span></div><div className="deal-age"><span>Created {relative(deal.createdAt)}</span><span>Expected close date: {deal.expectedClose ? formatDateMedium(deal.expectedClose) : EMPTY}</span></div>{stageError ? <div className="deal-empty">{stageError}</div> : stageRows.length ? <StageScroller stageRows={stageRows} activeIndex={activeIndex} onStageSelect={onStageSelect} /> : <div className="deal-empty">No stages configured for this pipeline.</div>}</section>
+    <section className="deal-reference-tracker"><div className="deal-progress-heading"><h2>{isGeneric ? 'STAGES' : 'Deal progress'}</h2><span>{pipeline?.name || 'Pipeline'}</span></div><div className="deal-age"><span>Created {relative(deal.createdAt)}</span><span>Expected close date: {deal.expectedClose ? formatDateMedium(deal.expectedClose) : EMPTY}</span></div>{stageError ? <div className="deal-empty">{stageError}</div> : stageRows.length ? <StageScroller stageRows={stageRows} activeIndex={activeIndex} onStageSelect={onStageSelect} /> : <div className="deal-empty">No stages configured for this pipeline.</div>}</section>
     {!isGeneric && <div className="deal-reference-workspace"><nav className="deal-reference-nav"><h2>Overview</h2>{navItems.map((item) => <button type="button" key={item} className={tab === item ? 'active' : ''} onClick={() => selectTab(item)}>{item}</button>)}</nav><main className="deal-reference-main"><div className="deal-details-content"><div className="deal-details-toolbar"><div><h2>{tab === 'Deal details' ? 'Deal details' : tab}</h2><button type="button" className="deal-link"><Settings2 size={14} /> Manage fields</button></div><label><Search size={15} /><input aria-label="Search fields" placeholder="Search fields" value={query} onChange={(event) => setQuery(event.target.value)} /></label><label className="deal-switch"><input type="checkbox" checked={showEmpty} onChange={(event) => setShowEmpty(event.target.checked)} /> Show empty fields</label></div>{tab === 'Activities' && <div className="deal-activity-list">{(deal.activities || []).slice(0, 10).map((item) => <div key={`${item.type}-${item.id}`}><FileText size={15} /><span><strong>{item.type || 'Activity'}</strong>{['Email', 'Note'].includes(item.type) ? <RichTextNotePreview value={item.description} /> : plainText(item.description)}<small>{formatDate(item.createdAt)}</small></span></div>)}</div>}{tab === 'Deal details' && visibleSections.map((section) => <Section key={section.key} section={section} deal={deal} pipeline={pipeline} latestNote={latestNote} showEmpty={showEmpty} />)}{!['Deal details', 'Activities'].includes(tab) && <div className="deal-placeholder"><FileText size={25} /><h2>{tab}</h2><p>This workspace is ready for {tab.toLowerCase()} data when that module is enabled.</p></div>}</div></main></div>}
   </div>;
 }
@@ -1011,28 +1100,15 @@ export default function DealDetails() {
     if (deal.pipelineId) return pipelines.find((p) => String(p.id) === String(deal.pipelineId)) || null;
     return isGeneric ? pipelines.find((p) => p.isDefault) || null : null;
   }, [pipelines, deal, isGeneric]);
-  const dealTypeStages = useMemo(() => {
-    if (!isGeneric) return [];
-    const selectedType = genericDealTypes.find((type) => String(type?.name || '') === String(deal?.dealType))
-      || (!deal?.dealType ? genericDealTypes.find((type) => type?.isDefault) || genericDealTypes[0] : null);
-    const configured = Array.isArray(selectedType?.stages)
-      ? selectedType.stages.filter((stage) => stage?.name)
-      : [];
-    const known = new Set(configured.map((stage) => slug(stage.name)));
-    const currentStage = slug(deal?.stage);
-    const legacyCurrentStage = GENERIC_LEGACY_STAGE_ROWS.find((stage) => stage.id === currentStage);
-    return legacyCurrentStage && !known.has(legacyCurrentStage.id)
-      ? [...configured, legacyCurrentStage]
-      : configured;
-  }, [deal?.dealType, deal?.stage, genericDealTypes, isGeneric]);
   const stageRows = useMemo(() => {
-    if (isGeneric && deal?.dealType) return dealTypeStages;
+    // Deal stages come only from the selected pipeline. Deal types do not
+    // define or override the pipeline's stage list.
     if (stages.length) return stages;
     // Generic CRM must display the selected pipeline's assignments only. Do
     // not replace a missing assignment list with the deal's current stage.
     if (isGeneric) return [];
     return [{ name: deal?.stage || 'Current stage', color: 'var(--accent-color)' }];
-  }, [dealTypeStages, stages, deal, isGeneric]);
+  }, [stages, deal, isGeneric]);
   const latestNote = useMemo(() => { const note = (deal?.activities || []).find((a) => String(a.type || '').toLowerCase() === 'note') || (deal?.activities || [])[0]; return note ? { ...note, description: plainText(note.description) } : note; }, [deal]);
   const visibleSections = dealFieldSections.map((section) => ({ ...section, fields: section.fields.filter(([, label]) => !isGeneric || !['Pipeline', 'Deal name'].includes(label)).filter(([, label]) => !query || label.toLowerCase().includes(query.toLowerCase())) })).filter((section) => section.fields.length);
   const products = (deal?.quotes || []).flatMap((quote) => quote.lineItems || []).map((item) => ({ name: item.productName || item.name || 'Product', quantity: item.quantity || 1, setupFee: item.setupFee, unitPrice: item.unitPrice, discount: item.discount, currency: item.currency || deal?.currency }));
@@ -1086,7 +1162,7 @@ export default function DealDetails() {
   if (loading) return <div className="deal-details-page"><div className="deal-loading"><div className="deal-skeleton" /><div className="deal-skeleton short" /><p>Loading deal details...</p></div></div>;
   if (error || !deal) return <div className="deal-details-page"><div className="deal-error"><h1>Deal not found</h1><p>{error || 'This deal is no longer available.'}</p><button type="button" className="deal-primary" onClick={() => navigate('/pipeline')}><ArrowLeft size={15} /> Back to Deals and Pipelines</button><button type="button" className="deal-link" onClick={load}>Try again</button></div></div>;
   const current = slug(deal.stage); const stageAliases = { lead: ['lead', 'new-lead'], contacted: ['contacted', 'contracted'], contracted: ['contracted', 'contacted'], proposal: ['proposal', 'proposal-sent'], 'proposal-sent': ['proposal-sent', 'proposal'], won: ['won', 'closed-won'], lost: ['lost', 'closed-lost'] }; const currentVariants = stageAliases[current] || [current]; const activeIndex = stageRows.findIndex((stage) => (deal.stageId != null && String(stage.id) === String(deal.stageId)) || currentVariants.includes(slug(stage.name)) || currentVariants.includes(String(stage.id || '').toLowerCase())); const notes = deal.activities || [];
-  return <><ScreenshotLayout deal={deal} pipeline={pipeline} stageRows={stageRows} activeIndex={activeIndex} latestNote={latestNote} products={products} onStageSelect={updateStage} stageError={stageError} dealTagCatalog={dealTagCatalog} onCall={openDealCall} isGeneric={isGeneric} onOpenTags={() => setTagEditorOpen(true)} onDealUpdated={applyUpdatedDeal} /><InlineDealEditor deal={deal} contacts={contacts} stages={stages} pipelines={pipelines} genericDealTypes={genericDealTypes} isGeneric={isGeneric} onClose={() => window.dispatchEvent(new Event('deal-details-edit-close'))} onSaved={applyUpdatedDeal} /><DealContactWorkspace /><DealProductsWorkspace products={products} /><DealTeamWorkspace /><DealConversationsWorkspace dealId={deal.id} contact={deal.contact} /><DealMeetingModal contact={deal.contact} onDone={load} /><DealTagEditor deal={deal} open={tagEditorOpen} setOpen={setTagEditorOpen} onCatalogChange={handleDealTagCatalogChange} onSaved={(updated) => setDeal((current) => ({ ...current, contact: { ...current.contact, ...updated } }))} /><DealNoteModal contact={deal.contact} onSaved={(activity) => setDeal((current) => ({ ...current, activities: activity ? [activity, ...(current.activities || [])] : current.activities }))} /><DealActivityOverviewModal deal={deal} />{isGeneric && genericCallLead && <CallifiedLeadCallDialog lead={genericCallLead} onClose={() => setGenericCallLead(null)} onCalled={() => notify.success('Call initiated successfully.')} />}</>;
+  return <><ScreenshotLayout deal={deal} pipeline={pipeline} stageRows={stageRows} activeIndex={activeIndex} latestNote={latestNote} products={products} onStageSelect={updateStage} stageError={stageError} dealTagCatalog={dealTagCatalog} onCall={openDealCall} isGeneric={isGeneric} onOpenTags={() => setTagEditorOpen(true)} onDealUpdated={applyUpdatedDeal} /><InlineDealEditor deal={deal} contacts={contacts} stages={stages} pipelines={pipelines} genericDealTypes={genericDealTypes} isGeneric={isGeneric} onClose={() => window.dispatchEvent(new Event('deal-details-edit-close'))} onSaved={applyUpdatedDeal} /><DealContactWorkspace /><DealProductsWorkspace products={products} /><DealTeamWorkspace /><DealConversationsWorkspace dealId={deal.id} contact={deal.contact} /><DealMeetingModal contact={deal.contact} onDone={load} /><DealTagEditor deal={deal} open={tagEditorOpen} setOpen={setTagEditorOpen} onCatalogChange={handleDealTagCatalogChange} onSaved={(updated) => setDeal((current) => ({ ...current, contact: { ...current.contact, ...updated } }))} /><DealNoteModal contact={deal.contact} isGeneric={isGeneric} onSaved={(activity) => setDeal((current) => ({ ...current, activities: activity ? [activity, ...(current.activities || [])] : current.activities }))} /><DealActivityOverviewModal deal={deal} />{isGeneric && genericCallLead && <CallifiedLeadCallDialog lead={genericCallLead} onClose={() => setGenericCallLead(null)} onCalled={() => notify.success('Call initiated successfully.')} />}</>;
   // return <div className="deal-details-page"><style>{styles}</style><div className="deal-breadcrumb"><button type="button" className="deal-link" onClick={() => navigate('/pipeline')}><ArrowLeft size={15} /> Deals and Pipelines</button><span>/</span><span>{deal.title || 'Untitled deal'}</span></div><header className="deal-header"><div><div className="deal-title-row"><BriefcaseBusiness size={22} color="var(--accent-color)" /><h1>{deal.title || 'Untitled deal'}</h1></div><div className="deal-meta"><strong>{formatMoney(deal.amount || 0, { currency: deal.currency })}</strong><span>{deal.forecastCategory || deal.paymentStatus || EMPTY}</span><span>{Array.isArray(deal.tags) && deal.tags.length ? deal.tags.join(', ') : 'Click to add tags'}</span></div></div><button type="button" className="deal-secondary" onClick={() => navigate('/pipeline')}><ArrowLeft size={14} /> Back</button></header><div className="deal-top-grid"><InfoCard title="Overview"><Pair label="Related account" value={deal.contact?.company} deal={deal} /><Pair label="Sales owner" value={personName(deal.owner)} deal={deal} /><Pair label="Expected close date" value={deal.expectedClose} type="date" deal={deal} /><Pair label="Deal value" value={deal.amount} type="currency" deal={deal} /><Pair label="Forecast category" value={deal.forecastCategory} deal={deal} /><Pair label="Pipeline" value={pipeline?.name} deal={deal} /></InfoCard><InfoCard title="Status and assignment"><Pair label="Related contact" value={personName(deal.contact)} deal={deal} /><Pair label="Deal type" value={deal.dealType} deal={deal} /><Pair label="Lost reason" value={deal.lostReason} deal={deal} /><Pair label="Closed date" value={deal.closedAt} type="date" deal={deal} /><Pair label="Payment status" value={deal.paymentStatus} deal={deal} /></InfoCard><div className="deal-side-cards"><InfoCard title="Contacts by sales owner"><div className="deal-related"><Users size={16} /><span>{personName(deal.owner) || 'Unassigned'} ({deal.contact ? 1 : 0})</span></div></InfoCard><InfoCard title={`Products (${products.length})`}>{products.length ? products.map((p, i) => <div className="deal-product" key={`${p.name}-${i}`}><span>{p.name}</span><strong>{p.quantity}</strong></div>) : <span className="deal-empty">No products linked</span>}</InfoCard><InfoCard title="Upcoming meeting"><span className="deal-empty">{deal.upcomingMeeting?.title || 'No upcoming meeting'}</span>{deal.upcomingMeeting && <small>{formatDateTime(deal.upcomingMeeting.startAt)}</small>}</InfoCard></div></div><InfoCard title="Notes"><textarea aria-label="Deal note" placeholder="Type your note here..." readOnly /><div className="deal-note"><NotebookPen size={16} /><div><strong>{latestNote?.description || 'No notes available'}</strong>{latestNote && <small>Posted by {personName(latestNote.user) || 'CRM user'}, {relative(latestNote.createdAt)}</small>}</div></div><button type="button" className="deal-link">View all notes</button></InfoCard><section className="deal-tracker"><div className="deal-section-heading"><strong>Pipeline progress</strong><span>{pipeline?.name || 'Pipeline'}</span></div><div className="deal-stages">{stageRows.map((stage, index) => <div className={`deal-stage ${index <= activeIndex ? 'done' : ''} ${index === activeIndex ? 'current' : ''}`} key={stage.id || stage.name}><span style={{ background: stage.color || 'var(--accent-color)' }} />{stage.name}</div>)}</div><div className="deal-age">Created {relative(deal.createdAt)} · Expected close {deal.expectedClose ? formatDateMedium(deal.expectedClose) : EMPTY}</div></section><nav className="deal-tabs" aria-label="Deal workspace tabs">{tabs.map((item) => <button type="button" key={item} className={tab === item ? 'active' : ''} onClick={() => setTab(item)}>{item}</button>)}</nav>{tab === 'Overview' && <div className="deal-overview-grid"><InfoCard title="Deal summary"><Pair label="Stage" value={deal.stage} deal={deal} /><Pair label="Probability" value={deal.probability} type="percent" deal={deal} /><Pair label="Created" value={deal.createdAt} type="date" deal={deal} /></InfoCard><InfoCard title="Latest activity">{notes.length ? <div className="deal-activity-list">{notes.slice(0, 5).map((item) => <div key={`${item.type}-${item.id}`}><FileText size={15} /><span><strong>{item.type || 'Activity'}</strong>{item.description}<small>{formatDate(item.createdAt)}</small></span></div>)}</div> : <span className="deal-empty">No activities available</span>}</InfoCard></div>}{tab === 'Deal details' && <div className="deal-details-content"><div className="deal-details-toolbar"><div><h2>Deal details</h2><button type="button" className="deal-link"><Settings2 size={14} /> Manage fields</button></div><label><Search size={15} /><input aria-label="Search fields" placeholder="Search fields" value={query} onChange={(e) => setQuery(e.target.value)} /></label><label className="deal-switch"><input type="checkbox" checked={showEmpty} onChange={(e) => setShowEmpty(e.target.checked)} /> Show empty fields</label></div>{visibleSections.map((section) => <Section key={section.key} section={section} deal={deal} pipeline={pipeline} latestNote={latestNote} showEmpty={showEmpty} />)}</div>}{!['Overview', 'Deal details'].includes(tab) && <div className="deal-placeholder"><FileText size={25} /><h2>{tab}</h2><p>This workspace is ready for {tab.toLowerCase()} data when that module is enabled.</p></div>}</div>;
 }
 

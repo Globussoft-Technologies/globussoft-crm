@@ -32,7 +32,9 @@ import { fetchApi } from "../../utils/api";
 import { useNotify } from "../../utils/notify";
 import { EmptyState, FormField } from "../../components/ui";
 import TopScrollSync from "../../components/TopScrollSync";
+import { GENERIC_LEAD_QUICK_ADD_FIELD_KEYS } from "../../utils/genericLeadQuickAddFields";
 import "./FieldConfig.css";
+import "../../styles/settings-typography.css";
 
 const FIELD_TYPE_OPTIONS = [
   { value: "text", label: "Text field" },
@@ -49,15 +51,6 @@ const FIELD_TYPE_OPTIONS = [
 const FIELD_TYPES_WITH_OPTIONS = new Set(["dropdown", "radio", "multiselect"]);
 const LEAD_FIELDS_PAGE_SIZE = 10;
 const FIELD_CONFIG_SETTING_KEY = "generic.fieldConfig";
-const QUICK_ADD_SYSTEM_FIELD_IDS = new Set([
-  "name",
-  "email",
-  "company",
-  "title",
-  "phone",
-  "website",
-  "source",
-]);
 const LOCKED_QUICK_ADD_FIELD_IDS = new Set(["name", "email"]);
 const COLLAPSED_GROUPS_STORAGE_PREFIX = "generic-field-config.collapsed-groups.v1";
 const DEFAULT_FIELD_CONFIG = {
@@ -104,6 +97,8 @@ const SYSTEM_FIELD_GROUPS = [
       { id: "source", label: "Source", fieldType: "dropdown", options: ["Organic", "Website", "Referral", "Campaign"] },
       { id: "medium", label: "Medium", fieldType: "text" },
       { id: "status", label: "Status", fieldType: "dropdown", options: ["Lead", "Prospect", "Customer", "Churned"] },
+      { id: "createdBy", label: "Created By", fieldType: "text", readOnly: true },
+      { id: "updatedBy", label: "Updated By", fieldType: "text", readOnly: true },
       { id: "website", label: "Website URL", fieldType: "url" },
       { id: "industry", label: "Industry", fieldType: "text" },
       { id: "companySize", label: "Company size", fieldType: "number" },
@@ -159,7 +154,7 @@ const WEB_ATTRIBUTION_FIELD_KEYS = new Set([
 const CALLIFIED_FIELD_KEYS = new Set(["campaign", "callStatus", "callifiedAi", "callifiedScore"]);
 const LEAD_DETAIL_FIELD_KEYS = new Set([
   "aiScore", "source", "status", "medium", "location", "pickupLocation",
-  "plotAssign", "overallPickupStatus", "tags", "assignedTo", "createdAt", "lastUpdated",
+  "plotAssign", "overallPickupStatus", "tags", "assignedTo", "createdAt", "lastUpdated", "createdBy", "updatedBy",
 ]);
 const TABLE_CONTROL_FIELD_KEYS = new Set(["actions"]);
 const TELEPHONE_FIELD_KEYS = new Set(["phone", "whatsappPhone"]);
@@ -173,7 +168,7 @@ const AUTOMATIC_FIELD_KEYS = new Set([
   ...WEB_ATTRIBUTION_FIELD_KEYS,
   ...CALLIFIED_FIELD_KEYS,
   "id", "aiScore", "createdAt", "lastUpdated", "location", "pickupLocation", "plotAssign",
-  "overallPickupStatus", "actions",
+  "overallPickupStatus", "createdBy", "updatedBy", "actions",
 ]);
 
 function systemFieldGroupForKey(key) {
@@ -1145,7 +1140,7 @@ export default function LeadFields({
       const rowId = custom ? `custom-${field.id}` : `system-${field.id}`;
       const overrideId = custom ? `custom:${field.id}` : field.id;
       const configuredField = { ...field, ...(fieldConfig.fieldOverrides?.[overrideId] || {}) };
-      const quickAddEligible = !configuredField.readOnly && (custom || QUICK_ADD_SYSTEM_FIELD_IDS.has(field.id));
+      const quickAddEligible = !configuredField.readOnly && (custom || GENERIC_LEAD_QUICK_ADD_FIELD_KEYS.has(field.id));
       const quickAddLocked = quickAddEligible && !custom && LOCKED_QUICK_ADD_FIELD_IDS.has(field.id);
       const isExpanded = expandedConfigRow === rowId;
       const options = Array.isArray(configuredField.options) ? configuredField.options : [];
@@ -1492,7 +1487,7 @@ export default function LeadFields({
 
   return (
     <div
-      className={tenant?.vertical === "travel" ? "lead-fields-page" : undefined}
+      className={`settings-nested-page${tenant?.vertical === "travel" ? " lead-fields-page" : ""}`}
       style={{ padding: "2rem", paddingBottom: "3rem", maxWidth: showSystemFields ? "1180px" : "860px", margin: "0 auto", animation: "fadeIn 0.3s ease" }}
     >
       {tenant?.vertical === "travel" && (

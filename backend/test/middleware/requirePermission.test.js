@@ -21,6 +21,7 @@ const {
   getUserPermissions,
   clearAllCache,
   requirePermission,
+  hasPermissionForRoute,
 } = require('../../middleware/requirePermission');
 
 const originalUserRoleFindMany = prisma.userRole.findMany;
@@ -51,6 +52,51 @@ afterEach(() => {
 });
 
 describe('loadUserPermissions — matrix is authoritative', () => {
+  test('generic page grants authorize legacy APIs without exposing sibling page grants', () => {
+    const permissions = new Set(['lead_reports.read']);
+
+    expect(hasPermissionForRoute(permissions, 'reports', 'read', 'generic')).toBe(true);
+    expect(permissions.has('reports.read')).toBe(false);
+    expect(hasPermissionForRoute(permissions, 'reports', 'read', 'travel')).toBe(false);
+  });
+
+  test('travel page grants authorize their legacy APIs only for Travel CRM', () => {
+    const permissions = new Set(['quote_builder.read']);
+
+    expect(hasPermissionForRoute(permissions, 'quotes', 'read', 'travel')).toBe(true);
+    expect(permissions.has('quotes.read')).toBe(false);
+    expect(hasPermissionForRoute(permissions, 'quotes', 'read', 'generic')).toBe(false);
+    expect(hasPermissionForRoute(permissions, 'quotes', 'read', 'wellness')).toBe(false);
+  });
+
+  test('wellness page grants authorize their legacy APIs only for Wellness CRM', () => {
+    const permissions = new Set(['wellness_service_categories.read']);
+
+    expect(hasPermissionForRoute(permissions, 'services', 'read', 'wellness')).toBe(true);
+    expect(permissions.has('services.read')).toBe(false);
+    expect(hasPermissionForRoute(permissions, 'services', 'read', 'generic')).toBe(false);
+    expect(hasPermissionForRoute(permissions, 'services', 'read', 'travel')).toBe(false);
+  });
+
+  test('wellness effective permissions include runtime legacy aliases for page controls', async () => {
+    prisma.userRole.findMany = vi.fn().mockResolvedValue([{
+      role: {
+        key: 'CUSTOM',
+        permissions: [
+          { module: 'wellness_service_categories', action: 'read' },
+          { module: 'wellness_service_categories', action: 'write' },
+        ],
+      },
+    }]);
+
+    const permissions = await loadUserPermissions(1, 100, 'wellness');
+
+    expect(permissions.has('wellness_service_categories.read')).toBe(true);
+    expect(permissions.has('wellness_service_categories.write')).toBe(true);
+    expect(permissions.has('services.read')).toBe(true);
+    expect(permissions.has('services.write')).toBe(true);
+  });
+
   test('generic operational profiles do not bypass permissions removed from the assigned role', async () => {
     prisma.userRole.findMany = vi.fn().mockResolvedValue([{
       role: { key: 'USER', permissions: [{ module: 'contacts', action: 'read' }] },
@@ -95,6 +141,7 @@ describe('loadUserPermissions — matrix is authoritative', () => {
           permissions: [
             { module: 'patients', action: 'read' },
             { module: 'itineraries', action: 'read' },
+            { module: 'teacher_onboarding', action: 'read' },
           ],
         },
       },
@@ -106,6 +153,21 @@ describe('loadUserPermissions — matrix is authoritative', () => {
 
     expect(perms.has('patients.read')).toBe(true);
     expect(perms.has('itineraries.read')).toBe(false);
+    expect(perms.has('teacher_onboarding.read')).toBe(false);
+  });
+
+  test('Travel effective permissions retain the explicitly assigned teacher onboarding grant', async () => {
+    prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'travel' });
+    prisma.userRole.findMany = vi.fn().mockResolvedValue([{
+      role: {
+        key: 'TEACHER_COORDINATOR',
+        permissions: [{ module: 'teacher_onboarding', action: 'read' }],
+      },
+    }]);
+
+    const perms = await getUserPermissions(1, 100);
+
+    expect(perms.has('teacher_onboarding.read')).toBe(true);
   });
 
   test('wellness effective permissions exclude legacy travel grants', async () => {

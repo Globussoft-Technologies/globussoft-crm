@@ -62,6 +62,7 @@ const {
   projectTripDocumentRequirement,
 } = require("../lib/travelDocumentPolicy");
 const { parseConsentAnswers } = require("../lib/tmcDigitalConsent");
+const { loadBundledTmcConsentTerms } = require("../lib/tmcConsentTerms");
 const { sanitizeText } = require("../lib/sanitizeJson");
 const passportOcrClient = require("../services/passportOcrClient");
 const listProjection = require("../lib/listProjection");
@@ -164,6 +165,67 @@ function sendApprovalPaymentPortalEmail({ tenantId, trip, participant }) {
   });
 }
 const VALID_TRIP_STATUSES = ["confirmed", "in-trip", "completed", "cancelled"];
+const VALID_TRIP_TYPES = ["international", "domestic", "day_trip"];
+const VALID_TRIP_FAMILIES = ["primary", "variant", "standalone"];
+
+function getTripListQueryText(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function getTripListQueryValues(value) {
+  const values = Array.isArray(value) ? value : [value];
+  return values
+    .filter((item) => typeof item === "string")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function parseTripListDate(value) {
+  const text = getTripListQueryText(value);
+  if (!text) return { value: null, valid: true };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return { value: null, valid: false };
+  const date = new Date(`${text}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== text) {
+    return { value: null, valid: false };
+  }
+  return { value: date, valid: true };
+}
+
+function parseTripListRange(minimumValue, maximumValue, integer = false) {
+  const parseBound = (value) => {
+    if (value === undefined || value === "") return { value: null, valid: true };
+    if (typeof value !== "string" || !value.trim()) return { value: null, valid: false };
+    const number = Number(value);
+    return {
+      value: number,
+      valid: Number.isFinite(number)
+        && number >= 0
+        && (!integer || Number.isSafeInteger(number)),
+    };
+  };
+  const minimum = parseBound(minimumValue);
+  const maximum = parseBound(maximumValue);
+  return {
+    minimum: minimum.value,
+    maximum: maximum.value,
+    valid: minimum.valid
+      && maximum.valid
+      && !(minimum.value !== null && maximum.value !== null && minimum.value > maximum.value),
+    active: minimum.value !== null || maximum.value !== null,
+  };
+}
+
+function getTripPerStudentAmount(paymentPlan) {
+  try {
+    const installments = JSON.parse(paymentPlan?.instalmentsJson || "[]");
+    return Array.isArray(installments)
+      ? installments.reduce((sum, installment) => sum + (Number(installment.amount) || 0), 0)
+      : 0;
+  } catch (_err) {
+    return 0;
+  }
+}
+
 const tripImportUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -264,14 +326,86 @@ router.get(
       };
       const searchRaw = req.query.search ?? req.query.q;
       const search = typeof searchRaw === "string" ? searchRaw.trim() : "";
-      if (req.query.status) {
-        if (!VALID_TRIP_STATUSES.includes(String(req.query.status))) {
-          return res
-            .status(400)
-            .json({ error: "invalid status", code: "INVALID_STATUS" });
-        }
-        where.status = String(req.query.status);
+      const orFilters = [];
+      const departFrom = parseTripListDate(req.query.departFrom);
+      const departTo = parseTripListDate(req.query.departTo);
+      const participantRange = parseTripListRange(
+        req.query.minParticipants,
+        req.query.maxParticipants,
+        true,
+      );
+      const perStudentRange = parseTripListRange(
+        req.query.minPerStudent,
+        req.query.maxPerStudent,
+      );
+      const schoolName = req.query.schoolName === undefined
+        ? ""
+        : getTripListQueryText(req.query.schoolName);
+
+      if (!departFrom.valid || !departTo.valid) {
+        return res.status(400).json({ error: "date filters must use YYYY-MM-DD", code: "INVALID_DATE_FILTER" });
       }
+      if (departFrom.value && departTo.value && departFrom.value > departTo.value) {
+        return res.status(400).json({ error: "start date cannot be after end date", code: "INVERTED_DATE_FILTER" });
+      }
+      if (!participantRange.valid || !perStudentRange.valid) {
+        return res.status(400).json({ error: "numeric filters must use valid non-negative ranges", code: "INVALID_TRIP_RANGE" });
+      }
+      if ((req.query.schoolName !== undefined && typeof req.query.schoolName !== "string") || schoolName.length > 200) {
+        return res.status(400).json({ error: "school name filter must be 200 characters or fewer", code: "INVALID_SCHOOL_NAME_FILTER" });
+      }
+      const andFilters = [];
+      if (schoolName) {
+        const matchingSchools = await prisma.contact.findMany({
+          where: {
+            tenantId: req.travelTenant.id,
+            name: { contains: schoolName },
+          },
+          select: { id: true },
+        });
+        andFilters.push({
+          schoolContactId: { in: (matchingSchools || []).map((contact) => contact.id) },
+        });
+      }
+
+      const statuses = getTripListQueryValues(req.query.status);
+      if (statuses.length) {
+        if (statuses.some((status) => !VALID_TRIP_STATUSES.includes(status))) {
+          return res.status(400).json({ error: "invalid status", code: "INVALID_STATUS" });
+        }
+        where.status = statuses.length === 1 ? statuses[0] : { in: statuses };
+      }
+      const tripTypes = getTripListQueryValues(req.query.tripType);
+      if (tripTypes.length) {
+        if (tripTypes.some((tripType) => !VALID_TRIP_TYPES.includes(tripType))) {
+          return res.status(400).json({ error: "invalid trip type", code: "INVALID_TRIP_TYPE" });
+        }
+        where.tripType = tripTypes.length === 1 ? tripTypes[0] : { in: tripTypes };
+      }
+      const families = getTripListQueryValues(req.query.family);
+      if (families.length) {
+        if (families.some((family) => !VALID_TRIP_FAMILIES.includes(family))) {
+          return res.status(400).json({ error: "invalid trip family", code: "INVALID_TRIP_FAMILY" });
+        }
+        const familyFilters = families.map((family) => {
+          if (family === "variant") return { familyParentId: { not: null } };
+          return {
+            familyParentId: null,
+            familyVariants: family === "primary"
+              ? { some: { tenantId: req.travelTenant.id } }
+              : { none: { tenantId: req.travelTenant.id } },
+          };
+        });
+        if (familyFilters.length === 1) Object.assign(where, familyFilters[0]);
+        else orFilters.push(familyFilters);
+      }
+      const departDate = {};
+      if (departFrom.value) departDate.gte = departFrom.value;
+      if (departTo.value) {
+        departDate.lte = new Date(departTo.value.getTime() + 24 * 60 * 60 * 1000 - 1);
+      }
+      if (Object.keys(departDate).length) where.departDate = departDate;
+
       if (req.query.schoolContactId) {
         const sid = parseInt(req.query.schoolContactId, 10);
         if (Number.isFinite(sid)) where.schoolContactId = sid;
@@ -289,26 +423,72 @@ router.get(
           // Registration contacts are parents, not the school contact. They
           // are linked through TmcParentTrip.parentContactId; retain the
           // legacy schoolContactId path for school/operator contacts.
-          where.OR = [
+          orFilters.push([
             { schoolContactId: cid },
             { teacherContactId: cid },
+            { teacherAssignments: { some: { tenantId: req.travelTenant.id, teacherContactId: cid } } },
             { parentPortalLinks: { some: { parentContactId: cid } } },
             ...(email ? [
               { participants: { some: { parentEmail: email } } },
               { pendingRegistrations: { some: { parentEmail: email } } },
             ] : []),
-          ];
+          ]);
         }
       }
       if (search) {
-        where.OR = [
+        const matchingSchools = await prisma.contact.findMany({
+          where: {
+            tenantId: req.travelTenant.id,
+            name: { contains: search },
+          },
+          select: { id: true },
+        });
+        const searchFilters = [
           { tripCode: { contains: search } },
           { destination: { contains: search } },
         ];
+        if (matchingSchools?.length) {
+          searchFilters.push({
+            schoolContactId: { in: matchingSchools.map((contact) => contact.id) },
+          });
+        }
+        orFilters.push(searchFilters);
       }
+      if (orFilters.length === 1) {
+        where.OR = orFilters[0];
+      } else if (orFilters.length > 1) {
+        andFilters.push(...orFilters.map((OR) => ({ OR })));
+      }
+      if (andFilters.length) where.AND = [...(where.AND || []), ...andFilters];
 
       const take = Math.min(parseInt(req.query.limit, 10) || 50, 200);
       const skip = parseInt(req.query.offset, 10) || 0;
+
+      if (participantRange.active || perStudentRange.active) {
+        const matchingTrips = await prisma.tmcTrip.findMany({
+          where,
+          select: {
+            id: true,
+            ...(participantRange.active
+              ? { _count: { select: { participants: true } } }
+              : {}),
+            ...(perStudentRange.active
+              ? { paymentPlan: { select: { instalmentsJson: true } } }
+              : {}),
+          },
+        });
+        const matchingIds = (matchingTrips || []).filter((trip) => {
+          const participantCount = Number(trip._count?.participants ?? 0);
+          const perStudentAmount = getTripPerStudentAmount(trip.paymentPlan);
+          return (!participantRange.active
+              || ((participantRange.minimum === null || participantCount >= participantRange.minimum)
+                && (participantRange.maximum === null || participantCount <= participantRange.maximum)))
+            && (!perStudentRange.active
+              || ((perStudentRange.minimum === null || perStudentAmount >= perStudentRange.minimum)
+                && (perStudentRange.maximum === null || perStudentAmount <= perStudentRange.maximum)));
+        }).map((trip) => trip.id);
+        where.id = { in: matchingIds };
+      }
 
       const isSummary = req.query.fields === "summary";
       const findManyArgs = {
@@ -327,8 +507,12 @@ router.get(
         findManyArgs.select = listProjection("TmcTrip", false);
       } else {
         findManyArgs.include = {
+          teacherAssignments: {
+            orderBy: { id: "asc" },
+            select: { teacherContactId: true },
+          },
           _count: {
-            select: { participants: true, documentRequirements: true, familyVariants: true },
+            select: { participants: true, documentRequirements: true, familyVariants: true, rooming: true },
           },
           paymentPlan: { select: { instalmentsJson: true } },
           familyParent: {
@@ -369,20 +553,7 @@ router.get(
       }
 
       const decoratedTrips = trips.map((trip) => {
-        let perStudentAmount = 0;
-        try {
-          const installments = JSON.parse(
-            trip.paymentPlan?.instalmentsJson || "[]",
-          );
-          if (Array.isArray(installments)) {
-            perStudentAmount = installments.reduce(
-              (sum, installment) => sum + (Number(installment.amount) || 0),
-              0,
-            );
-          }
-        } catch (_err) {
-          perStudentAmount = 0;
-        }
+        const perStudentAmount = getTripPerStudentAmount(trip.paymentPlan);
         return {
           ...trip,
           perStudentAmount,
@@ -1357,6 +1528,11 @@ router.get(
       const trip = await prisma.tmcTrip.findFirst({
         where: { id, tenantId: req.travelTenant.id },
         include: {
+          _count: { select: { rooming: true } },
+          teacherAssignments: {
+            orderBy: { id: "asc" },
+            select: { teacherContactId: true },
+          },
           // PII payload reduction (same rationale as the #920 FR-3.5
           // ?fields=summary projection on GET /:id/participants): a bare
           // include ships passportNumber / passportExtractionJson (MRZ,
@@ -1809,6 +1985,7 @@ router.patch(
           id: true,
           status: true,
           teacherContactId: true,
+          teacherAssignments: { select: { teacherContactId: true } },
           driveFolderId: true,
           tripCode: true,
           destination: true,
@@ -1828,14 +2005,23 @@ router.patch(
         returnDate,
         legalEntity,
         pricePerStudent,
+        consentTerms,
         status,
         driveFolderId,
         tripType,
         teacherContactId,
+        teacherContactIds,
         familyParentId,
       } = req.body || {};
 
       if (destination !== undefined) data.destination = String(destination);
+      if (consentTerms !== undefined) {
+        const normalizedConsentTerms = sanitizeText(String(consentTerms || "").trim()).slice(0, 30000);
+        if (!normalizedConsentTerms) {
+          return res.status(400).json({ error: "consentTerms required", code: "CONSENT_TERMS_REQUIRED" });
+        }
+        data.consentTerms = normalizedConsentTerms;
+      }
       if (departDate !== undefined) {
         const d = new Date(departDate);
         if (!Number.isFinite(d.getTime()))
@@ -1889,22 +2075,41 @@ router.patch(
           currentTripId: id,
         });
       }
-      if (teacherContactId !== undefined) {
+      let teacherIdsToSave;
+      if (teacherContactIds !== undefined) {
+        if (!Array.isArray(teacherContactIds)) {
+          return res.status(400).json({
+            error: "teacherContactIds must be an array of positive integers",
+            code: "INVALID_TEACHER_IDS",
+          });
+        }
+        const parsedIds = teacherContactIds.map(Number);
+        if (parsedIds.some((teacherId) => !Number.isInteger(teacherId) || teacherId <= 0)) {
+          return res.status(400).json({
+            error: "teacherContactIds must contain only positive integers",
+            code: "INVALID_TEACHER_IDS",
+          });
+        }
+        teacherIdsToSave = [...new Set(parsedIds)];
+      } else if (teacherContactId !== undefined) {
         if (teacherContactId === null || teacherContactId === "") {
-          data.teacherContactId = null;
+          teacherIdsToSave = [];
         } else {
           const teacherId = Number(teacherContactId);
           if (!Number.isInteger(teacherId) || teacherId <= 0) {
-            return res
-              .status(400)
-              .json({
-                error: "teacherContactId must be a positive integer",
-                code: "INVALID_TEACHER_ID",
-              });
+            return res.status(400).json({
+              error: "teacherContactId must be a positive integer",
+              code: "INVALID_TEACHER_ID",
+            });
           }
-          const teacher = await prisma.contact.findFirst({
+          teacherIdsToSave = [teacherId];
+        }
+      }
+      if (teacherIdsToSave !== undefined) {
+        if (teacherIdsToSave.length) {
+          const teachers = await prisma.contact.findMany({
             where: {
-              id: teacherId,
+              id: { in: teacherIdsToSave },
               tenantId: req.travelTenant.id,
               subBrand: "tmc",
               portalRole: "TEACHER",
@@ -1912,16 +2117,16 @@ router.patch(
             },
             select: { id: true },
           });
-          if (!teacher) {
-            return res
-              .status(400)
-              .json({
-                error: "teacherContactId must belong to an active TMC teacher",
-                code: "INVALID_TMC_TEACHER",
-              });
+          if (teachers.length !== teacherIdsToSave.length) {
+            return res.status(400).json({
+              error: "All assigned contacts must be active TMC teachers in this organization",
+              code: "INVALID_TMC_TEACHER",
+            });
           }
-          data.teacherContactId = teacher.id;
         }
+        // Keep a lead teacher for older callers and parent-link attribution.
+        // The join rows below grant portal access to every selected teacher.
+        data.teacherContactId = teacherIdsToSave[0] ?? null;
       }
 
       if (Object.keys(data).length === 0) {
@@ -2020,28 +2225,49 @@ router.patch(
         }
       }
 
-      const updated = await prisma.tmcTrip.update({ where: { id }, data });
-
-      // Notify only when ownership changes to a teacher. Re-saving the same
-      // assignment must not create repeated notifications for that teacher.
-      if (
-        data.teacherContactId &&
-        data.teacherContactId !== existing.teacherContactId
-      ) {
-        travelPortalNotifications
-          .safeNotifyTravelCustomer({
-            contactId: data.teacherContactId,
-            tenantId: req.travelTenant.id,
-            title: "New trip assigned to you",
-            message: `${existing.destination || existing.tripCode} has been assigned to you. Open Trips to view the details and landing page.`,
-            type: "system",
-            link: "trips",
-          })
-          .catch((notificationError) => {
-            console.warn(
-              `[travel-trips] teacher assignment notification failed for tripCode=${existing.tripCode}: ${notificationError.message}`,
-            );
+      const updateTrip = (tx) => tx.tmcTrip.update({ where: { id }, data });
+      const updated = teacherIdsToSave === undefined
+        ? await updateTrip(prisma)
+        : await prisma.$transaction(async (tx) => {
+            const saved = await updateTrip(tx);
+            await tx.tmcTripTeacherAssignment.deleteMany({
+              where: { tenantId: req.travelTenant.id, tripId: id },
+            });
+            if (teacherIdsToSave.length) {
+              await tx.tmcTripTeacherAssignment.createMany({
+                data: teacherIdsToSave.map((teacherId) => ({
+                  tenantId: req.travelTenant.id,
+                  tripId: id,
+                  teacherContactId: teacherId,
+                })),
+              });
+            }
+            return saved;
           });
+
+      // Notify newly assigned teachers. Re-saving the same set does not
+      // generate duplicate notifications.
+      if (teacherIdsToSave !== undefined) {
+        const previousTeacherIds = new Set([
+          ...(existing.teacherAssignments || []).map((assignment) => Number(assignment.teacherContactId)),
+          ...(existing.teacherContactId ? [Number(existing.teacherContactId)] : []),
+        ]);
+        for (const contactId of teacherIdsToSave.filter((id) => !previousTeacherIds.has(id))) {
+          travelPortalNotifications
+            .safeNotifyTravelCustomer({
+              contactId,
+              tenantId: req.travelTenant.id,
+              title: "New trip assigned to you",
+              message: `${existing.destination || existing.tripCode} has been assigned to you. Open Trips to view the details and landing page.`,
+              type: "system",
+              link: "trips",
+            })
+            .catch((notificationError) => {
+              console.warn(
+                `[travel-trips] teacher assignment notification failed for tripCode=${existing.tripCode}: ${notificationError.message}`,
+              );
+            });
+        }
       }
 
       // PRD_TRAVEL_SUPPLIER_MASTER FR-3.2.a (G037) — auto-create draft PO on
@@ -2400,7 +2626,7 @@ async function loadTrip(req) {
   }
   const trip = await prisma.tmcTrip.findFirst({
     where: { id, tenantId: req.travelTenant.id },
-    select: { id: true, tripType: true },
+    select: { id: true, tripType: true, consentTerms: true },
   });
   if (!trip) {
     const err = new Error("Trip not found");
@@ -4035,6 +4261,19 @@ router.post(
 
 // ─── Document requirements ────────────────────────────────────────────
 
+function normalizeDocumentRequirementName(value) {
+  return String(value || "").trim().toLowerCase();
+}
+
+async function getTripDocumentRequirementIndex(tripId) {
+  return prisma.tripDocumentRequirement.findMany({
+    // The trip was resolved by loadTrip() with the tenant scope before this lookup.
+    // eslint-disable-next-line gbscrm/tenant-scope-finder-heuristic
+    where: { tripId },
+    select: { id: true, docType: true, captureMode: true },
+  });
+}
+
 router.get(
   "/trips/:id/documents",
   verifyToken,
@@ -4043,11 +4282,20 @@ router.get(
   async (req, res) => {
     try {
       const trip = await loadTrip(req);
+      // Document requirements are trip-scoped and this parent trip was loaded with tenant scope.
       const rows = await prisma.tripDocumentRequirement.findMany({
+        // eslint-disable-next-line gbscrm/tenant-scope-finder-heuristic
         where: { tripId: trip.id },
         orderBy: { id: "asc" },
       });
-      res.json({ documents: rows.map(projectTripDocumentRequirement) });
+      const bundledTerms = await loadBundledTmcConsentTerms(trip.tripType);
+      const consentTermsSaved = String(trip.consentTerms || "").trim();
+      const consentTermsTemplate = consentTermsSaved || bundledTerms;
+      res.json({
+        documents: rows.map(projectTripDocumentRequirement),
+        consentTermsTemplate,
+        consentTermsSaved,
+      });
     } catch (e) {
       if (e.status)
         return res.status(e.status).json({ error: e.message, code: e.code });
@@ -4072,6 +4320,21 @@ router.post(
           .status(400)
           .json({ error: "docType required", code: "MISSING_FIELDS" });
       }
+      const existingRequirements = await getTripDocumentRequirementIndex(trip.id);
+      const normalizedName = normalizeDocumentRequirementName(normalizedDocType);
+      if (existingRequirements.some((requirement) => normalizeDocumentRequirementName(requirement.docType) === normalizedName)) {
+        return res.status(409).json({
+          error: "A document requirement with this name already exists",
+          code: "DUPLICATE_DOCUMENT_NAME",
+        });
+      }
+      if (normalizeCaptureMode(captureMode) === "digital_consent"
+        && existingRequirements.some((requirement) => normalizeCaptureMode(requirement.captureMode) === "digital_consent")) {
+        return res.status(409).json({
+          error: "A digital consent form is already configured for this trip",
+          code: "CONSENT_FORM_ALREADY_EXISTS",
+        });
+      }
       const created = await prisma.tripDocumentRequirement.create({
         data: {
           tripId: trip.id,
@@ -4080,7 +4343,7 @@ router.post(
           required: required !== false,
           captureMode: normalizeCaptureMode(captureMode),
           consentTerms: normalizeCaptureMode(captureMode) === "digital_consent"
-            ? sanitizeText(String(consentTerms || "").trim()).slice(0, 10000) || null
+            ? sanitizeText(String(consentTerms || "").trim()).slice(0, 30000) || null
             : null,
         },
       });
@@ -4119,6 +4382,30 @@ router.patch(
         if (!docType) return res.status(400).json({ error: "docType required", code: "MISSING_FIELDS" });
         data.docType = docType;
       }
+      const nextDocType = data.docType ?? existing.docType;
+      const nextCaptureMode = normalizeCaptureMode(body.captureMode ?? existing.captureMode);
+      if (Object.prototype.hasOwnProperty.call(body, "docType") || nextCaptureMode === "digital_consent") {
+        const existingRequirements = await getTripDocumentRequirementIndex(trip.id);
+        const normalizedName = normalizeDocumentRequirementName(nextDocType);
+        if (existingRequirements.some((requirement) => (
+          requirement.id !== existing.id
+          && normalizeDocumentRequirementName(requirement.docType) === normalizedName
+        ))) {
+          return res.status(409).json({
+            error: "A document requirement with this name already exists",
+            code: "DUPLICATE_DOCUMENT_NAME",
+          });
+        }
+        if (nextCaptureMode === "digital_consent" && existingRequirements.some((requirement) => (
+          requirement.id !== existing.id
+          && normalizeCaptureMode(requirement.captureMode) === "digital_consent"
+        ))) {
+          return res.status(409).json({
+            error: "A digital consent form is already configured for this trip",
+            code: "CONSENT_FORM_ALREADY_EXISTS",
+          });
+        }
+      }
       if (Object.prototype.hasOwnProperty.call(body, "acceptedFileTypes")) {
         data.acceptedFileTypes = JSON.stringify(normalizeAcceptedFileTypes(body.acceptedFileTypes));
       }
@@ -4128,7 +4415,7 @@ router.patch(
       }
       if (Object.prototype.hasOwnProperty.call(body, "consentTerms")) {
         data.consentTerms = normalizeCaptureMode(body.captureMode ?? existing.captureMode) === "digital_consent"
-          ? sanitizeText(String(body.consentTerms || "").trim()).slice(0, 10000) || null
+          ? sanitizeText(String(body.consentTerms || "").trim()).slice(0, 30000) || null
           : null;
       }
       if (!Object.keys(data).length) return res.status(400).json({ error: "No changes supplied", code: "MISSING_FIELDS" });

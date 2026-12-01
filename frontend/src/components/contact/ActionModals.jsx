@@ -15,15 +15,15 @@ import { ACTIVITY_TYPES, DEAL_STAGES } from './contactProfileConfig';
 import { FormRow, Modal } from './ProfileWidgets';
 import { AuthContext } from '../../appContexts';
 import { scopedStorageKey } from '../../utils/scopedStorage';
+import PipelineStagesManager from '../PipelineStagesManager';
 
-function inputInstant(value) {
-  const timezone = tenantTimezone();
+function inputInstant(value, timezone = tenantTimezone()) {
   return timezone ? parseWorkspaceDateTime(value, timezone) : new Date(value);
 }
 
-function taskDueDate(value) {
-  if (!tenantTimezone()) return value;
-  const date = inputInstant(value);
+function taskDueDate(value, timezone = tenantTimezone()) {
+  if (!timezone) return value;
+  const date = inputInstant(value, timezone);
   if (Number.isNaN(date.getTime())) throw new Error('Choose a valid time in the workspace timezone.');
   return date.toISOString();
 }
@@ -59,10 +59,12 @@ export function EmailModal({ contact, onClose, onDone }) {
   const [ccText, setCcText] = useState('');
   const [bccList, setBccList] = useState([]);
   const [bccText, setBccText] = useState('');
-  const [showCc, setShowCc] = useState(false);
-  const [showBcc, setShowBcc] = useState(false);
+  const [showCc, setShowCc] = useState(() => tenantVertical === 'generic');
+  const [showBcc, setShowBcc] = useState(() => tenantVertical === 'generic');
   const [subject, setSubject] = useState('');
   const [emailTemplates, setEmailTemplates] = useState([]);
+  const [senderEmail, setSenderEmail] = useState('');
+  const [useEmailTemplate, setUseEmailTemplate] = useState(false);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [templateLoading, setTemplateLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -87,8 +89,15 @@ export function EmailModal({ contact, onClose, onDone }) {
     if (tenantVertical !== 'generic') return undefined;
     let active = true;
     fetchApi('/api/email-templates?fields=summary', { silent: true })
-      .then((rows) => { if (active) setEmailTemplates(Array.isArray(rows) ? rows : []); })
+      .then((rows) => { if (active) setEmailTemplates(Array.isArray(rows) ? rows : (rows?.items || [])); })
       .catch(() => { if (active) setEmailTemplates([]); });
+    fetchApi('/api/generic/email-provider', { silent: true })
+      .then((status) => {
+        if (!active) return;
+        const fromEmail = status?.fromEmail || status?.fallback?.fromEmail || '';
+        setSenderEmail(fromEmail);
+      })
+      .catch(() => { if (active) setSenderEmail(''); });
     return () => { active = false; };
   }, [tenantVertical]);
 
@@ -295,32 +304,58 @@ export function EmailModal({ contact, onClose, onDone }) {
       <aside className="cp-meeting-drawer" style={{ width: '72vw', maxWidth: 1100 }} onClick={(e) => e.stopPropagation()}>
         <header className="cp-task-head"><h3>New mail</h3><button type="button" className="cp-icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button></header>
         <div className={`cp-meeting-body${tenantVertical === 'generic' ? ' cp-generic-mail-body' : ''}`} style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', minHeight: 0, flexShrink: 1, padding: '0.75rem 1.25rem', overflowY: tenantVertical === 'generic' ? 'hidden' : 'auto' }}>
-          {tenantVertical === 'generic' && <div>
-            <label htmlFor="generic-email-template" style={{ display: 'block', marginBottom: '0.25rem', fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Email template</label>
-            <select id="generic-email-template" className="cp-input" value={selectedTemplateId} onChange={(event) => applyEmailTemplate(event.target.value)} disabled={templateLoading} aria-label="Select email template">
-              <option value="">Write custom email</option>
+          {tenantVertical === 'generic' && (
+            <label style={{ display: 'inline-flex', alignItems: 'center', alignSelf: 'flex-end', gap: '0.4rem', fontSize: '0.78rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={useEmailTemplate}
+                onChange={(event) => {
+                  setUseEmailTemplate(event.target.checked);
+                  if (!event.target.checked) setSelectedTemplateId('');
+                }}
+                disabled={templateLoading || sending}
+              />
+              Use email template
+            </label>
+          )}
+          {tenantVertical === 'generic' && useEmailTemplate && <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+            <label htmlFor="generic-email-template" style={{ flex: '0 0 auto', margin: 0, padding: 0, fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Template</label>
+            <select id="generic-email-template" className="cp-input" value={selectedTemplateId} onChange={(event) => applyEmailTemplate(event.target.value)} disabled={templateLoading || sending} aria-label="Select email template" style={{ flex: 1, minWidth: 0 }}>
+              <option value="">{emailTemplates.length > 0 ? 'Select a template' : 'No email templates available'}</option>
               {emailTemplates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
             </select>
           </div>}
           <div className={tenantVertical === 'generic' ? 'cp-generic-mail-recipients' : undefined} style={{ display: 'flex', gap: '0.6rem', alignItems: 'flex-start', flex: tenantVertical === 'generic' ? '0 0 auto' : undefined }}>
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}><span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', width: 24 }}>To</span><div style={{ flex: 1 }}>{mailRow(toList, setToList, toText, setToText, contact?.name || 'Recipients')}</div></div>
-              {showCc && <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}><span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', width: 24 }}>Cc</span><div style={{ flex: 1 }}>{mailRow(ccList, setCcList, ccText, setCcText, 'Cc')}</div></div>}
-              {showBcc && <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}><span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', width: 24 }}>Bcc</span><div style={{ flex: 1 }}>{mailRow(bccList, setBccList, bccText, setBccText, 'Bcc')}</div></div>}
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}><span style={{ flex: '0 0 auto', fontSize: '0.8rem', color: 'var(--text-secondary)', width: tenantVertical === 'generic' ? 48 : 24 }}>To{tenantVertical === 'generic' && <span aria-hidden="true" style={{ color: 'var(--danger-color, #dc2626)' }}> *</span>}</span><div style={{ flex: 1 }}>{mailRow(toList, setToList, toText, setToText, contact?.name || 'Recipients')}</div></div>
+              {tenantVertical === 'generic' && <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}><label htmlFor="generic-email-from" style={{ flex: '0 0 48px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>From<span aria-hidden="true" style={{ color: 'var(--danger-color, #dc2626)' }}> *</span></label><input id="generic-email-from" className="cp-input" value={senderEmail} readOnly placeholder="Loading sender email…" aria-label="From" aria-required="true" style={{ flex: 1, minWidth: 0 }} /></div>}
+              {showCc && <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}><span style={{ flex: '0 0 auto', fontSize: '0.8rem', color: 'var(--text-secondary)', width: tenantVertical === 'generic' ? 48 : 24 }}>Cc</span><div style={{ flex: 1 }}>{mailRow(ccList, setCcList, ccText, setCcText, 'Cc')}</div></div>}
+              {showBcc && <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}><span style={{ flex: '0 0 auto', fontSize: '0.8rem', color: 'var(--text-secondary)', width: tenantVertical === 'generic' ? 48 : 24 }}>Bcc</span><div style={{ flex: 1 }}>{mailRow(bccList, setBccList, bccText, setBccText, 'Bcc')}</div></div>}
             </div>
-            <div style={{ display: 'flex', gap: '0.5rem', fontSize: '0.78rem', paddingTop: '0.5rem' }}>
+            {tenantVertical !== 'generic' && <div style={{ display: 'flex', gap: '0.5rem', fontSize: '0.78rem', paddingTop: '0.5rem' }}>
               <span style={{ color: 'var(--text-secondary)' }}>From</span>
               {!showCc && <button type="button" onClick={() => setShowCc(true)} style={{ border: 'none', background: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '0.78rem' }}>Cc</button>}
               {!showBcc && <button type="button" onClick={() => setShowBcc(true)} style={{ border: 'none', background: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '0.78rem' }}>Bcc</button>}
-            </div>
+            </div>}
           </div>
-          <input className={`cp-input${tenantVertical === 'generic' ? ' cp-generic-mail-subject' : ''}`} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Write a subject line" aria-label="Subject" style={{ border: 'none', borderBottom: '1px solid var(--border-color)', borderRadius: 0, paddingLeft: 0, flex: tenantVertical === 'generic' ? '0 0 auto' : undefined }} />
           {tenantVertical === 'generic' ? (
-            <div className="cp-generic-mail-editor-shell">
-              <div className="cp-generic-mail-editor" ref={editorRef} contentEditable role="textbox" aria-label="Email body" data-placeholder="Start typing your email..." onDrop={(e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); e.stopPropagation(); addFiles(e.dataTransfer.files); } }} style={{ flex: '1 1 auto', minHeight: 0, height: '100%', width: '100%', minWidth: 0, boxSizing: 'border-box', padding: '0.5rem 0', outline: 'none', fontSize: '0.9rem', lineHeight: 1.55, overflowY: 'auto', overflowX: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word' }} />
-            </div>
+            <>
+              <div className="cp-generic-mail-subject" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flex: '0 0 auto' }}>
+                <label htmlFor="generic-email-subject" style={{ flex: '0 0 48px', whiteSpace: 'nowrap', fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Subject<span aria-hidden="true" style={{ color: 'var(--danger-color, #dc2626)' }}> *</span></label>
+                <input id="generic-email-subject" className="cp-input" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Write a subject line" aria-label="Subject" aria-required="true" style={{ minWidth: 0, flex: 1, border: 'none', borderBottom: '1px solid var(--border-color)', borderRadius: 0, paddingLeft: 0 }} />
+              </div>
+              <div style={{ display: 'flex', alignItems: 'stretch', gap: '0.5rem', flex: '1 1 0', minHeight: 0 }}>
+                <div style={{ flex: '0 0 48px', paddingTop: '0.5rem', fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 600 }}>Body<span aria-hidden="true" style={{ color: 'var(--danger-color, #dc2626)' }}> *</span></div>
+                <div className="cp-generic-mail-editor-shell" style={{ flex: '1 1 0', minWidth: 0 }}>
+                  <div className="cp-generic-mail-editor" ref={editorRef} contentEditable role="textbox" aria-label="Email body" aria-required="true" data-placeholder="Start typing your email..." onDrop={(e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); e.stopPropagation(); addFiles(e.dataTransfer.files); } }} style={{ flex: '1 1 auto', minHeight: 0, height: '100%', width: '100%', minWidth: 0, boxSizing: 'border-box', padding: '0.5rem 0', outline: 'none', fontSize: '0.9rem', lineHeight: 1.55, overflowY: 'auto', overflowX: 'hidden', overflowWrap: 'anywhere', wordBreak: 'break-word' }} />
+                </div>
+              </div>
+            </>
           ) : (
-            <div ref={editorRef} contentEditable role="textbox" aria-label="Email body" data-placeholder="Start typing your email..." onDrop={(e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); e.stopPropagation(); addFiles(e.dataTransfer.files); } }} style={{ flex: 1, minHeight: '12vh', maxHeight: '30vh', outline: 'none', fontSize: '0.9rem', lineHeight: 1.55, overflowY: 'auto' }} />
+            <>
+              <input className="cp-input" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Write a subject line" aria-label="Subject" style={{ border: 'none', borderBottom: '1px solid var(--border-color)', borderRadius: 0, paddingLeft: 0 }} />
+              <div ref={editorRef} contentEditable role="textbox" aria-label="Email body" data-placeholder="Start typing your email..." onDrop={(e) => { if (e.dataTransfer?.files?.length) { e.preventDefault(); e.stopPropagation(); addFiles(e.dataTransfer.files); } }} style={{ flex: 1, minHeight: '12vh', maxHeight: '30vh', outline: 'none', fontSize: '0.9rem', lineHeight: 1.55, overflowY: 'auto' }} />
+            </>
           )}
           {files.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>{files.map((f, i) => <span key={`${f.name}-${i}`} className="cp-task-chip">📎 {f.name} · {mailSize(f.size)} <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles((p) => p.filter((_, x) => x !== i))}><X size={12} /></button></span>)}</div>}
         </div>
@@ -382,18 +417,74 @@ export function EmailModal({ contact, onClose, onDone }) {
 
 export function SmsModal({ contact, onClose, onDone }) {
   const notify = useNotify();
+  const auth = useContext(AuthContext) || {};
+  const tenantVertical = auth.tenant?.vertical || auth.user?.tenant?.vertical || 'generic';
+  const isGeneric = tenantVertical === 'generic';
   const [body, setBody] = useState('');
+  const [templates, setTemplates] = useState([]);
+  const [useTemplate, setUseTemplate] = useState(false);
+  const [templateId, setTemplateId] = useState('');
+  const [renderedTemplateBody, setRenderedTemplateBody] = useState('');
+  const [templateLoading, setTemplateLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  const templateRequest = useRef(0);
+
+  useEffect(() => {
+    if (!isGeneric) return undefined;
+    let active = true;
+    fetchApi('/api/email-templates?channel=SMS', { silent: true })
+      .then((result) => {
+        if (active) setTemplates(Array.isArray(result) ? result : (result?.items || []));
+      })
+      .catch(() => { if (active) setTemplates([]); });
+    return () => { active = false; };
+  }, [isGeneric]);
+
+  const applySmsTemplate = async (nextTemplateId) => {
+    const requestId = ++templateRequest.current;
+    setTemplateId(nextTemplateId);
+    setRenderedTemplateBody('');
+    if (!nextTemplateId) return;
+    setTemplateLoading(true);
+    try {
+      const listedTemplate = templates.find((template) => String(template.id) === String(nextTemplateId));
+      const template = listedTemplate?.body !== undefined
+        ? listedTemplate
+        : await fetchApi(`/api/email-templates/${nextTemplateId}`, { silent: true });
+      const rendered = await fetchApi('/api/email-templates/preview', {
+        method: 'POST',
+        silent: true,
+        body: JSON.stringify({ subject: '', body: template?.body || '', contactId: contact?.id || null }),
+      });
+      if (requestId === templateRequest.current) setRenderedTemplateBody(rendered?.body || template?.body || '');
+    } catch (error) {
+      if (requestId === templateRequest.current) notify.error(error?.message || 'Failed to load SMS template.');
+    } finally {
+      if (requestId === templateRequest.current) setTemplateLoading(false);
+    }
+  };
+
   const submit = async (e) => {
     e.preventDefault();
+    if (isGeneric && useTemplate && (!templateId || !renderedTemplateBody.trim())) {
+      notify.error(templateLoading ? 'Wait for the SMS template to finish loading.' : 'Select an SMS template.');
+      return;
+    }
     setSending(true);
     try {
-      await sendSms({ to: contact.phone, body, contactId: contact.id });
+      await sendSms({
+        to: contact.phone,
+        body: isGeneric && useTemplate ? renderedTemplateBody : body,
+        contactId: contact.id,
+        ...(isGeneric ? { sendContext: 'generic-contact-profile' } : {}),
+      }, isGeneric ? { silent: true } : undefined);
       notify.success('SMS sent.');
       onDone();
       onClose();
-    } catch {
-      notify.error('Failed to send SMS.');
+    } catch (error) {
+      notify.error(isGeneric
+        ? (error?.serverMessage || error?.message || 'Failed to send SMS.')
+        : 'Failed to send SMS.');
     } finally {
       setSending(false);
     }
@@ -402,10 +493,52 @@ export function SmsModal({ contact, onClose, onDone }) {
     <Modal title={`SMS ${contact.name || ''}`} onClose={onClose}>
       <form onSubmit={submit} className="cp-form">
         <FormRow label="To"><input className="cp-input" value={contact.phone || ''} disabled /></FormRow>
-        <FormRow label="Message"><textarea className="cp-textarea" required rows={4} maxLength={1000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Type your SMS…" /></FormRow>
+        {isGeneric && templates.length > 0 && (
+          <label className="cp-task-check">
+            <input
+              type="checkbox"
+              checked={useTemplate}
+              onChange={(e) => {
+                setUseTemplate(e.target.checked);
+                if (!e.target.checked) {
+                  templateRequest.current += 1;
+                  setTemplateId('');
+                  setRenderedTemplateBody('');
+                  setTemplateLoading(false);
+                }
+              }}
+              disabled={sending}
+            />
+            Use SMS template
+          </label>
+        )}
+        {isGeneric && useTemplate ? (
+          <>
+            <FormRow label="SMS template">
+              <select
+                aria-label="SMS template"
+                className="cp-input"
+                required
+                value={templateId}
+                onChange={(e) => applySmsTemplate(e.target.value)}
+                disabled={sending || templateLoading}
+              >
+                <option value="">Select a template</option>
+                {templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+              </select>
+            </FormRow>
+            {templateLoading ? (
+              <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>Loading personalized message…</div>
+            ) : renderedTemplateBody ? (
+              <div style={{ whiteSpace: 'pre-wrap', color: 'var(--text-secondary)', fontSize: '0.82rem' }}>{renderedTemplateBody}</div>
+            ) : null}
+          </>
+        ) : (
+          <FormRow label="Message"><textarea className="cp-textarea" required rows={4} maxLength={1000} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Type your SMS…" /></FormRow>
+        )}
         <div className="cp-btn-row">
           <button type="button" className="cp-action-btn" onClick={onClose}>Cancel</button>
-          <button type="submit" className="cp-action-btn cp-action-primary" disabled={sending}>{sending ? 'Sending…' : 'Send SMS'}</button>
+          <button type="submit" className="cp-action-btn cp-action-primary" disabled={sending || templateLoading || (isGeneric && useTemplate ? !templateId || !renderedTemplateBody.trim() : !body.trim())}>{sending ? 'Sending…' : 'Send SMS'}</button>
         </div>
       </form>
     </Modal>
@@ -572,13 +705,35 @@ export function TaskModal({ contact, staff = [], onClose, onDone }) {
   const [time, setTime] = useState('');
   const [outcome, setOutcome] = useState('');
   const [saving, setSaving] = useState(false);
+  const genericTimezone = tenant?.timezone || tenantTimezone() || 'UTC';
+  const genericNowParts = isGeneric ? wallTimeParts(new Date(), genericTimezone) : null;
+  const genericToday = genericNowParts
+    ? `${genericNowParts.year}-${String(genericNowParts.month).padStart(2, '0')}-${String(genericNowParts.day).padStart(2, '0')}`
+    : undefined;
+  const genericNowTime = genericNowParts
+    ? `${String(genericNowParts.hour).padStart(2, '0')}:${String(genericNowParts.minute).padStart(2, '0')}`
+    : undefined;
+  const reportGenericDueValidity = (event) => {
+    if (isGeneric) event.currentTarget.reportValidity();
+  };
   const submit = async (e) => {
     e.preventDefault();
-    if (!title.trim() || !dueDate || saving) return;
+    if (!title.trim() || !dueDate || (isGeneric && !taskType) || (isGeneric && !time) || (isGeneric && (canAssignGenericTask || canCreateGenericTaskForSelf) && !assigneeId) || saving) return;
+    if (isGeneric) {
+      const dueAt = inputInstant(`${dueDate}T${time}`, genericTimezone);
+      if (Number.isNaN(dueAt.getTime())) {
+        notify.error('Choose a valid due date and time.');
+        return;
+      }
+      if (dueAt.getTime() < Date.now()) {
+        notify.error('Due date and time cannot be in the past.');
+        return;
+      }
+    }
     setSaving(true);
     try {
       const type = isGeneric
-        ? (taskType === 'General task' ? 'Task' : (taskType || undefined))
+        ? (taskType || undefined)
         : (taskType === 'Follow up' ? 'Follow Up' : taskType === 'Call reminder' ? 'Call' : undefined);
       const outcomeValue = {
         Interested: 'interested',
@@ -590,7 +745,7 @@ export function TaskModal({ contact, staff = [], onClose, onDone }) {
       await createTask({
         title: title.trim(),
         notes: description.trim() || undefined,
-        dueDate: taskDueDate(`${dueDate}T${time || '00:00'}`),
+        dueDate: taskDueDate(`${dueDate}T${time || '00:00'}`, isGeneric ? genericTimezone : undefined),
         status: !isGeneric && completed ? 'Completed' : 'Pending',
         ...(isGeneric ? { priority } : {}),
         ...(isGeneric && canAssignGenericTask && assigneeId ? { targetUserId: assigneeId } : {}),
@@ -618,16 +773,16 @@ export function TaskModal({ contact, staff = [], onClose, onDone }) {
             <div className="cp-task-main">
               <label className="cp-task-field"><span>Title <b>*</b></span><input className="cp-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Enter title of task" /></label>
               <label className="cp-task-field"><span>Description</span><textarea className="cp-textarea cp-task-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Start typing the details about the task..." /></label>
-              <label className="cp-task-field"><span>Task type</span><select className="cp-input" value={taskType} onChange={(e) => setTaskType(e.target.value)}><option value="">Select a type</option>{isGeneric ? <><option value="General task">General task</option><option value="Task">Task</option><option value="Call">Call</option><option value="Meeting">Meeting</option><option value="Site Visit">Site Visit</option><option value="Follow Up">Follow Up</option></> : <><option>Follow up</option><option>Call reminder</option></>}</select></label>
-              {isGeneric && <label className="cp-task-field"><span>Priority</span><select className="cp-input" value={priority} onChange={(e) => setPriority(e.target.value)}><option>Low</option><option>Medium</option><option>High</option><option>Critical</option></select></label>}
+              <label className="cp-task-field"><span>Task type {isGeneric && <b>*</b>}</span><select className="cp-input" value={taskType} onChange={(e) => setTaskType(e.target.value)}><option value="">Select a type</option>{isGeneric ? <><option value="Task">Task</option><option value="Call">Call</option><option value="Follow Up">Follow Up</option><option value="Meeting">Meeting</option><option value="Site Visit">Site Visit</option></> : <><option>Follow up</option><option>Call reminder</option></>}</select></label>
+              {isGeneric && <label className="cp-task-field"><span>Priority <b>*</b></span><select className="cp-input" value={priority} onChange={(e) => setPriority(e.target.value)}><option>Low</option><option>Medium</option><option>High</option><option>Critical</option></select></label>}
               <div className="cp-task-date-row">
-                <label className="cp-task-field"><span>Due date <b>*</b></span><input className="cp-input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></label>
-                <label className="cp-task-field"><span>Time</span><input className="cp-input" type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
+                <label className="cp-task-field"><span>Due date <b>*</b></span><input className="cp-input" type="date" min={isGeneric ? genericToday : undefined} value={dueDate} onChange={(e) => setDueDate(e.target.value)} onBlur={reportGenericDueValidity} /></label>
+                <label className="cp-task-field"><span>{isGeneric ? <>Due time <b>*</b></> : 'Time'}</span><input className="cp-input" type="time" min={isGeneric && dueDate === genericToday ? genericNowTime : undefined} value={time} onChange={(e) => setTime(e.target.value)} onBlur={reportGenericDueValidity} /></label>
               </div>
               {!isGeneric && <label className="cp-task-field"><span>Outcome</span><select className="cp-input" value={outcome} onChange={(e) => setOutcome(e.target.value)}><option value="">Select an outcome</option><option>Interested</option><option>Left message</option><option>No response</option><option>Not interested</option><option>Not able to reach</option></select></label>}
             </div>
             <div className="cp-task-side">
-              {isGeneric && (canAssignGenericTask || canCreateGenericTaskForSelf) ? <label className="cp-task-field"><span>Assignee</span><select className="cp-input" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}><option value="">Select assignee</option>{genericAssignableStaff.map((member) => <option key={member.id} value={member.id}>{member.name || member.email}</option>)}</select></label> : !isGeneric ? <>
+              {isGeneric && (canAssignGenericTask || canCreateGenericTaskForSelf) ? <label className="cp-task-field"><span>Assignee <b>*</b></span><select className="cp-input" required value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}><option value="">Select assignee</option>{genericAssignableStaff.map((member) => <option key={member.id} value={member.id}>{member.name || member.email}</option>)}</select></label> : !isGeneric ? <>
                 <label className="cp-task-field"><span>Owner</span><select className="cp-input" defaultValue=""><option value="">Select owner</option>{contact?.assignedTo?.name && <option value={contact.assignedTo.name}>{contact.assignedTo.name}</option>}</select></label>
                 <label className="cp-task-field"><span>Related to (1)</span><select className="cp-input" defaultValue="contact"><option value="contact">Click to select records</option></select><span className="cp-task-chip">{contact?.name} <X size={12} /></span></label>
                 <label className="cp-task-field"><span>Collaborators (0)</span><select className="cp-input" defaultValue=""><option value="">Select collaborators</option></select></label>
@@ -635,9 +790,9 @@ export function TaskModal({ contact, staff = [], onClose, onDone }) {
             </div>
           </div>
         </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', padding: '0 1.5rem 1.25rem' }}>
+        <div className={`cp-task-actions${isGeneric ? ' cp-task-actions--generic' : ''}`}>
           <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={saving || !title.trim() || !dueDate}>{saving ? 'Saving…' : 'Add Task'}</button>
+          <button type="submit" className="btn-primary" disabled={saving || !title.trim() || !dueDate || (isGeneric && !taskType) || (isGeneric && !time) || (isGeneric && (canAssignGenericTask || canCreateGenericTaskForSelf) && !assigneeId)}>{saving ? 'Saving…' : 'Add Task'}</button>
         </div>
         </form>
       </aside>
@@ -1182,24 +1337,7 @@ function GenericDealTypeManager({ types, onChange, onClose, startNew = false, ed
   return <div className="cp-overlay" onClick={onClose} role="dialog" aria-modal="true" aria-label="Deal type configuration"><div className="cp-modal" onClick={(event) => event.stopPropagation()} style={{ maxWidth: 620, width: 'calc(100% - 32px)' }}><header className="cp-modal-head"><div><strong>Deal types</strong><p>Add and configure deal types and their stages.</p></div><button type="button" className="cp-icon-btn" onClick={onClose} aria-label="Close deal type configuration"><X size={16} /></button></header>{draft ? <div className="cp-modal-body"><label className="cp-deal-field"><span>Deal type name <b>*</b></span><input className="cp-input" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label><label className="cp-deal-field"><span>Description</span><textarea className="cp-textarea" value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></label><label className="cp-deal-field"><span><input type="checkbox" checked={draft.isDefault} onChange={(event) => setDraft({ ...draft, isDefault: event.target.checked })} /> Set as default deal type</span></label><div className="cp-deal-field"><span>Stages <b>*</b></span>{draft.stages.map((stage, index) => <div key={stage.id} style={{ display: 'flex', gap: 8, marginBottom: 8 }}><input className="cp-input" value={stage.name} placeholder="Stage name" onChange={(event) => setDraft({ ...draft, stages: draft.stages.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item) })} /><button type="button" className="cp-action-btn" onClick={() => setDraft({ ...draft, stages: draft.stages.filter((_, itemIndex) => itemIndex !== index) })}>Remove</button></div>)}<button type="button" className="cp-action-btn" onClick={() => setDraft({ ...draft, stages: [...draft.stages, { id: `stage-${Date.now()}-${draft.stages.length}`, name: '', color: '#3b82f6' }] })}>+ Add stage</button></div><footer className="cp-btn-row"><button type="button" className="cp-action-btn" onClick={() => { setDraft(null); setEditing(null); }}>Cancel</button><button type="button" className="cp-action-btn cp-action-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save deal type'}</button></footer></div> : <div className="cp-modal-body"><button type="button" className="cp-action-btn cp-action-primary" onClick={() => { setEditing(null); openEditor(); }}>+ New deal type</button>{types.map((type) => <div key={type.id} style={{ border: '1px solid var(--border-color)', borderRadius: 8, padding: 12, marginTop: 10 }}><strong>{type.name}</strong>{type.isDefault && <span style={{ marginLeft: 8, color: '#10b981' }}>Default</span>}<p style={{ color: 'var(--text-secondary)', margin: '6px 0' }}>{type.description || 'No description'}</p><span>{type.stages.length} {type.stages.length === 1 ? 'stage' : 'stages'}</span><div className="cp-btn-row"><button type="button" className="cp-action-btn" onClick={() => { setEditing(type); openEditor(type); }}>Edit</button>{!type.isDefault && <button type="button" className="cp-action-btn" onClick={() => setDefault(type)}>Set Default</button>}{!type.isDefault && <button type="button" className="cp-action-btn" onClick={() => remove(type)}>Delete</button>}</div></div>)}</div>}</div></div>;
 }
 
-const GENERIC_LIFECYCLE_SETTING_KEY = 'generic.contactLifecycleStages';
-
-const genericLifecycleStageOptions = (raw) => {
-  try {
-    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.flatMap((segment) => (Array.isArray(segment?.options) ? segment.options : []))
-      .map((option) => ({
-        id: option?.id,
-        name: String(option?.label || '').trim(),
-      }))
-      .filter((option) => option.id && option.name);
-  } catch (_error) {
-    return [];
-  }
-};
-
-function CreatePipelineModal({ onClose, onCreated }) {
+function CreatePipelineModal({ onClose, onCreated, isGeneric = false }) {
   const notify = useNotify();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -1224,6 +1362,7 @@ function CreatePipelineModal({ onClose, onCreated }) {
 
   const save = async () => {
     if (!name.trim()) { notify.error('Pipeline name is required.'); return; }
+    if (isGeneric && stages.length === 0) { notify.error('Add at least one stage before creating a pipeline.'); return; }
     if (stages.some((stage) => !stage.name.trim())) { notify.error('Stage name is required.'); return; }
     setSaving(true);
     try {
@@ -1268,11 +1407,12 @@ function CreatePipelineModal({ onClose, onCreated }) {
   );
 }
 
-export function DealModal({ contact, deal, onClose, onDone }) {
+export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false }) {
   const notify = useNotify();
   const { tenant } = useContext(AuthContext);
   const isGeneric = !tenant?.vertical || tenant.vertical === 'generic';
   const editing = Boolean(deal?.id);
+  const requiresPipeline = isGeneric && !editing;
   const initialContact = deal?.contact || contact;
   const [contactId, setContactId] = useState(deal?.contactId ?? initialContact?.id ?? null);
   const [contactName, setContactName] = useState(initialContact?.name || '');
@@ -1308,33 +1448,51 @@ export function DealModal({ contact, deal, onClose, onDone }) {
   const [listsLoading, setListsLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [createPipelineOpen, setCreatePipelineOpen] = useState(false);
+  const [pipelineStagesOpen, setPipelineStagesOpen] = useState(false);
+  const shouldApplyWonDefault = useRef(defaultToWon && isGeneric && !editing && !deal?.pipelineId && !deal?.stage);
+
+  const closePipelineStages = useCallback(() => {
+    setPipelineStagesOpen(false);
+    const stageUrl = pipelineId ? `/api/pipeline_stages?pipelineId=${encodeURIComponent(pipelineId)}` : '/api/pipeline_stages';
+    fetchApi(stageUrl, { silent: true })
+      .then((data) => setStages(asList(data)))
+      .catch(() => {});
+  }, [pipelineId]);
+
+  useEffect(() => {
+    if (!pipelineStagesOpen) return undefined;
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') closePipelineStages();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [closePipelineStages, pipelineStagesOpen]);
 
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
-        const [c, s, p, u, dt] = await Promise.all([
+        const [c, s, p, u] = await Promise.all([
           isGeneric
             ? Promise.all([
-              fetchApi('/api/contacts?status=Lead&limit=200', { silent: true }).catch(() => []),
+              fetchApi('/api/contacts?status=Lead&includeCrmStatuses=true&limit=200', { silent: true }).catch(() => []),
               fetchApi('/api/contacts?status=Customer&limit=200', { silent: true }).catch(() => []),
             ]).then(([leads, customers]) => [...asList(leads), ...asList(customers)])
             : fetchApi('/api/contacts?limit=200', { silent: true }).catch(() => []),
-          isGeneric
-            ? fetchApi(`/api/tenant-settings/${encodeURIComponent(GENERIC_LIFECYCLE_SETTING_KEY)}`, { silent: true })
-              .then((setting) => genericLifecycleStageOptions(setting?.value))
-              .catch(() => [])
-            : fetchApi('/api/pipeline_stages', { silent: true }).catch(() => []),
+          fetchApi('/api/pipeline_stages', { silent: true }).catch(() => []),
           fetchApi('/api/pipelines?fields=summary', { silent: true }).catch(() => []),
           fetchApi('/api/staff?fields=summary', { silent: true }).catch(() => []),
-          isGeneric ? fetchApi(`/api/tenant-settings/${encodeURIComponent(GENERIC_DEAL_TYPES_SETTING_KEY)}`, { silent: true }).catch(() => null) : Promise.resolve(null),
         ]);
         if (!alive) return;
         setContacts(asList(c).filter((item, index, list) => list.findIndex((candidate) => String(candidate.id) === String(item.id)) === index));
         setStages(asList(s));
         setPipelines(asList(p));
         setStaff(asList(u));
-        if (isGeneric) setDealTypes(normalizeDealTypes(dt?.value));
       } finally {
         if (alive) setListsLoading(false);
       }
@@ -1343,10 +1501,14 @@ export function DealModal({ contact, deal, onClose, onDone }) {
   }, [isGeneric]);
 
   useEffect(() => {
-    if (!isGeneric || editing || pipelineId || !pipelines.length) return;
-    const defaultPipeline = pipelines.find((item) => item.isDefault) || pipelines[0];
-    if (defaultPipeline?.id != null) setPipelineId(String(defaultPipeline.id));
-  }, [editing, isGeneric, pipelineId, pipelines]);
+    if (!shouldApplyWonDefault.current || pipelineId || !pipelines.length) return;
+    const defaultPipeline = pipelines.find((item) => item.isDefault);
+    if (defaultPipeline?.id != null) {
+      setPipelineId(String(defaultPipeline.id));
+    } else {
+      shouldApplyWonDefault.current = false;
+    }
+  }, [pipelineId, pipelines]);
 
   useEffect(() => {
     if (!isGeneric || !pipelineId) return undefined;
@@ -1355,21 +1517,19 @@ export function DealModal({ contact, deal, onClose, onDone }) {
       if (!alive) return;
       const next = asList(data);
       setStages(next);
+      if (shouldApplyWonDefault.current) {
+        const wonStage = next.find((item) => ['won', 'closed-won'].includes(slugifyStage(item.name)));
+        if (wonStage) setStage(slugifyStage(wonStage.name));
+        shouldApplyWonDefault.current = false;
+        return;
+      }
       if (stage && !next.some((item) => slugifyStage(item.name) === stage)) setStage('');
     }).catch(() => { if (alive) setStages([]); });
     return () => { alive = false; };
   }, [isGeneric, pipelineId, stage]);
 
-  const selectedDealType = useMemo(() => dealTypes.find((type) => type.name === dealType || type.id === dealType) || dealTypes.find((type) => type.isDefault) || dealTypes[0], [dealTypes, dealType]);
-
-  useEffect(() => {
-    if (!isGeneric || !dealTypes.length) return;
-    if (!dealType || !dealTypes.some((type) => type.name === dealType || type.id === dealType)) {
-      setDealType(selectedDealType?.name || '');
-    }
-  }, [dealType, dealTypes, isGeneric, selectedDealType]);
-
   const stageOptions = useMemo(() => {
+    if (requiresPipeline && !pipelineId) return [];
     if (isGeneric && pipelineId) {
       const fromPipeline = stages
         .map((item) => ({ value: slugifyStage(item.name), label: item.name }))
@@ -1380,14 +1540,7 @@ export function DealModal({ contact, deal, onClose, onDone }) {
         ? [...fromPipeline, { value: currentStage, label: deal.stage }]
         : fromPipeline;
     }
-    if (isGeneric && selectedDealType?.stages?.length) {
-      const configured = selectedDealType.stages.map((item) => ({ value: slugifyStage(item.name), label: item.name }));
-      const known = new Set(configured.map((item) => item.value));
-      const currentStage = slugifyStage(deal?.stage);
-      return deal?.stage && currentStage && !known.has(currentStage)
-        ? [...configured, { value: currentStage, label: deal.stage }]
-        : configured;
-    }
+    if (isGeneric) return [];
     const fromApi = stages
       .map((s) => ({ value: slugifyStage(s.name), label: s.name }))
       .filter((o) => o.value);
@@ -1396,7 +1549,7 @@ export function DealModal({ contact, deal, onClose, onDone }) {
       return [...base, { value: deal.stage, label: deal.stage }];
     }
     return base;
-  }, [isGeneric, pipelineId, selectedDealType, stages, deal?.stage]);
+  }, [isGeneric, pipelineId, requiresPipeline, stages, deal?.stage]);
 
   useEffect(() => {
     if (stageOptions.length > 0 && (!stage || !stageOptions.some((option) => option.value === stage))) {
@@ -1417,7 +1570,7 @@ export function DealModal({ contact, deal, onClose, onDone }) {
   const contactResults = useMemo(() => {
     const q = contactQuery.trim().toLowerCase();
     return contacts
-      .filter((c) => !isGeneric || (contactType === 'customer' ? c.status === 'Customer' : c.status === 'Lead'))
+      .filter((c) => !isGeneric || (contactType === 'customer' ? c.status === 'Customer' : c.status !== 'Customer'))
       .filter((c) => String(c.id) !== String(contactId))
       .filter((c) => !q
         || String(c.name || '').toLowerCase().includes(q)
@@ -1487,11 +1640,15 @@ export function DealModal({ contact, deal, onClose, onDone }) {
     e.preventDefault();
     const name = title.trim();
     if (isGeneric && !contactId) {
-      notify.error('Select a related contact.');
+      notify.error(contactType === 'lead' ? 'Select a related lead.' : 'Select a related contact.');
       return;
     }
     if (isGeneric && !contactType) {
       notify.error('Select a contact type.');
+      return;
+    }
+    if (requiresPipeline && !pipelineId) {
+      notify.error('Select a pipeline.');
       return;
     }
     if (isGeneric && dealKind === 'recurring' && !billingPeriod) {
@@ -1510,7 +1667,7 @@ export function DealModal({ contact, deal, onClose, onDone }) {
       notify.error(isGeneric ? 'Enter a deal value greater than zero.' : 'Enter a deal value of 0 or more.');
       return;
     }
-    const activeStageConfigs = isGeneric && pipelineId ? stages : selectedDealType?.stages;
+    const activeStageConfigs = isGeneric ? stages : undefined;
     if (isGeneric && !editing && !pipelineId && !hasValidTerminalDealStages(activeStageConfigs)) {
       notify.error('This deal type must include Won and Lost terminal stages before creating a deal.');
       return;
@@ -1545,7 +1702,7 @@ export function DealModal({ contact, deal, onClose, onDone }) {
         notes: isGeneric ? notes.trim() : undefined,
       };
       if (!editing && isGeneric) payload.autoName = true;
-      if (dealType) payload.dealType = dealType;
+      if (dealType && !isGeneric) payload.dealType = dealType;
       if (contactId) payload.contactId = contactId;
       if (pipelineId) payload.pipelineId = Number(pipelineId);
       if (expectedClose) payload.expectedClose = expectedClose;
@@ -1585,12 +1742,12 @@ export function DealModal({ contact, deal, onClose, onDone }) {
               </select>
             </label>}
             <div className="cp-deal-field">
-              <span>Related contact {isGeneric && <b>*</b>}</span>
+              <span>{isGeneric && contactType === 'lead' ? 'Related lead' : 'Related contact'} {isGeneric && <b>*</b>}</span>
               {contactId ? (
                 <span className="cp-deal-chip">
                   <span className="cp-deal-avatar">{(contactName || '?').charAt(0).toUpperCase()}</span>
-                  {contactName || `Contact #${contactId}`}
-                  <button type="button" aria-label="Remove related contact" onClick={clearContact}><X size={12} /></button>
+                  {contactName || `${isGeneric && contactType === 'lead' ? 'Lead' : 'Contact'} #${contactId}`}
+                  <button type="button" aria-label={isGeneric && contactType === 'lead' ? 'Remove related lead' : 'Remove related contact'} onClick={clearContact}><X size={12} /></button>
                 </span>
               ) : (
                 <>
@@ -1600,15 +1757,15 @@ export function DealModal({ contact, deal, onClose, onDone }) {
                     onChange={(e) => { setContactQuery(e.target.value); setContactFocused(true); }}
                     onFocus={() => setContactFocused(true)}
                     onBlur={() => setTimeout(() => setContactFocused(false), 120)}
-                    placeholder={listsLoading ? 'Loading contacts…' : 'Search contact by name'}
-                    aria-label="Search related contact"
+                    placeholder={listsLoading ? 'Loading contacts…' : (isGeneric && contactType === 'lead' ? 'Search lead by name' : 'Search contact by name')}
+                    aria-label={isGeneric && contactType === 'lead' ? 'Search related lead' : 'Search related contact'}
                   />
                   {contactFocused && contactResults.length > 0 && (
                     <div className="cp-deal-results" role="listbox">
                       {contactResults.map((c) => (
                         <button key={c.id} type="button" role="option" aria-selected="false" onMouseDown={(ev) => ev.preventDefault()} onClick={() => pickContact(c)}>
                           <span className="cp-deal-avatar">{String(c.name || '?').charAt(0).toUpperCase()}</span>
-                          <span className="cp-deal-result-main">{c.name || `Contact #${c.id}`}</span>
+                          <span className="cp-deal-result-main">{c.name || `${isGeneric && contactType === 'lead' ? 'Lead' : 'Contact'} #${c.id}`}</span>
                           {c.company && <span className="cp-deal-result-sub">{c.company}</span>}
                         </button>
                       ))}
@@ -1751,7 +1908,7 @@ export function DealModal({ contact, deal, onClose, onDone }) {
               </div>}
             {(isGeneric || showAll) && (
               <label className="cp-deal-field">
-                <span>Pipeline</span>
+                <span>Pipeline {requiresPipeline && <b aria-hidden="true">*</b>}</span>
                 <select aria-label="Pipeline" className="cp-input" value={pipelineId} onChange={(e) => { if (e.target.value === '__create_pipeline__') { setCreatePipelineOpen(true); return; } setPipelineId(e.target.value); if (isGeneric) setStage(''); }}>
                   <option value="">{isGeneric ? 'Select pipeline' : 'Click to select'}</option>
                   <option value="__create_pipeline__">+ Create pipeline</option>
@@ -1761,8 +1918,10 @@ export function DealModal({ contact, deal, onClose, onDone }) {
             )}
             <label className="cp-deal-field">
               <span>Deal stage {isGeneric && <b aria-hidden="true">*</b>}</span>
-              <select aria-label="Deal stage" className="cp-input" value={stage} onChange={(e) => { if (isGeneric && e.target.value === '__new_stage__') { setDealTypeManagerEdit(dealTypes.find((type) => type.name === dealType) || null); setDealTypeManagerOpen(true); return; } setStage(e.target.value); }}>
-                {isGeneric && !pipelineId && <option value="__new_stage__">+ Add new stage</option>}
+              <select aria-label="Deal stage" className="cp-input" value={stage} disabled={requiresPipeline && !pipelineId} onChange={(e) => { if (isGeneric && e.target.value === '__new_stage__') { setPipelineStagesOpen(true); return; } setStage(e.target.value); }}>
+                {requiresPipeline && !pipelineId && <option value="">Select pipeline first</option>}
+                {isGeneric && (!requiresPipeline || pipelineId) && stageOptions.length === 0 && <option value="" disabled>No deal stages configured</option>}
+                {isGeneric && (!requiresPipeline || pipelineId) && <option value="__new_stage__">+ Add new stage</option>}
                 {!isGeneric && <option value="">Click to select</option>}
                 {stageOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
@@ -1808,8 +1967,16 @@ export function DealModal({ contact, deal, onClose, onDone }) {
           </footer>
         </form>
       </aside>
-      {createPipelineOpen && <CreatePipelineModal onClose={() => setCreatePipelineOpen(false)} onCreated={handlePipelineCreated} />}
+      {createPipelineOpen && <CreatePipelineModal isGeneric={isGeneric} onClose={() => setCreatePipelineOpen(false)} onCreated={handlePipelineCreated} />}
       {isGeneric && dealTypeManagerOpen && <GenericDealTypeManager types={dealTypes} startNew={!dealTypeManagerEdit} editType={dealTypeManagerEdit} onChange={(next) => { setDealTypes(next); const selected = dealTypeManagerEdit ? next.find((type) => type.id === dealTypeManagerEdit.id) : (next.find((type) => type.isDefault) || next[0]); setDealType(selected?.name || ''); setStage(''); setDealTypeManagerEdit(null); }} onClose={() => { setDealTypeManagerEdit(null); setDealTypeManagerOpen(false); }} />}
+      {isGeneric && pipelineStagesOpen && (
+        <div role="dialog" aria-modal="true" aria-label="Pipeline stages" onClick={(event) => { event.stopPropagation(); closePipelineStages(); }} style={{ position: 'fixed', inset: 0, zIndex: 1300, padding: 'clamp(1rem, 4vw, 3rem)', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15, 23, 42, 0.42)', backdropFilter: 'blur(5px)', WebkitBackdropFilter: 'blur(5px)' }}>
+          <div onClick={(event) => event.stopPropagation()} style={{ position: 'relative', width: '90%', maxWidth: 480, height: '72vh', maxHeight: 472, overflow: 'hidden' }}>
+            <button type="button" className="cp-icon-btn" onClick={closePipelineStages} aria-label="Close pipeline stages" title="Close" style={{ position: 'absolute', top: '1.25rem', right: '1.25rem', zIndex: 1 }}><X size={16} /></button>
+            <PipelineStagesManager embedded genericDialog pipelineId={pipelineId} protectTerminalStages={Boolean(pipelines.find((pipeline) => String(pipeline.id) === String(pipelineId))?.isDefault)} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

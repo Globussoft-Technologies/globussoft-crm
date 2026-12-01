@@ -63,6 +63,19 @@ html[data-theme="dark"] .login-logo--tmc-dark {
   --border-color: rgba(255, 255, 255, 0.08);
 
   --font-family: "Outfit", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-size-body: clamp(0.75rem, 0.7rem + 0.14vw, 0.875rem);
+  --font-size-label: clamp(0.6875rem, 0.64rem + 0.12vw, 0.8125rem);
+  --font-size-caption: clamp(0.625rem, 0.6rem + 0.1vw, 0.75rem);
+  --font-size-page-title: clamp(1.35rem, 1.15rem + 0.6vw, 1.75rem);
+  --font-size-section-title: clamp(0.95rem, 0.88rem + 0.15vw, 1.125rem);
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --line-height-body: 1.55;
+  --line-height-heading: 1.25;
+  --letter-spacing-body: 0;
+  --letter-spacing-heading: -0.035em;
 
   --glass-bg: rgba(20, 22, 28, 0.35);
   --glass-border: rgba(255, 255, 255, 0.1);
@@ -907,11 +920,83 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
   .marketing-page--generic {
     min-height: 0;
     overflow-y: auto;
+    overflow-x: hidden;
     overscroll-behavior: contain;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .marketing-page--generic::-webkit-scrollbar {
+    display: none;
   }
 
   .marketing-page--generic > .marketing-page__header {
     flex-shrink: 0;
+  }
+
+  /* Email, SMS and WhatsApp sequences are fixed-size Generic CRM workspaces.
+     Keep the page inside the app viewport and suppress both outer scrollbar
+     tracks. Long builders remain wheel/touch scrollable inside their canvas,
+     but the canvas track stays hidden so the workspace does not shift. */
+  .marketing-page--generic-sequence {
+    width: 100%;
+    max-width: 100%;
+    height: 100% !important;
+    min-height: 0;
+    box-sizing: border-box;
+    overflow: hidden !important;
+  }
+
+  .marketing-page--generic-sequence > .marketing-page__sequence-surface {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
+    overscroll-behavior: contain;
+  }
+
+  .marketing-page--generic-sequence
+    > .marketing-page__sequence-surface::-webkit-scrollbar,
+  .marketing-page--generic-sequence .generic-sequence-canvas::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  .marketing-page--generic-sequence .marketing-campaign-grid,
+  .marketing-page--generic-sequence .generic-sequence-builder {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .marketing-page--generic-sequence .generic-sequence-builder {
+    height: 100%;
+    min-height: 0;
+    margin-bottom: 0 !important;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .marketing-page--generic-sequence .generic-sequence-canvas {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    min-height: 0 !important;
+    max-width: 100%;
+    max-height: none !important;
+    height: auto !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    scrollbar-width: none;
+    scrollbar-gutter: auto !important;
   }
 
   .marketing-page--generic:has(> .workflow-page) {
@@ -958,6 +1043,13 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
 .app-main > main.generic-page-content:has(.cp-full-page) {
   padding: 0;
   overflow-y: auto !important;
+}
+
+/* The standalone Generic lead profile owns its bounded content viewport.
+   Keep the application main pane fixed so it does not create a second page
+   scrollbar around the profile shell. */
+.app-main > main.generic-page-content:has(.cp-profile-fixed--standalone) {
+  overflow: hidden !important;
 }
 
 /* Pickup & Plot module (Generic CRM): keep the workspace stable while its
@@ -1217,45 +1309,6 @@ button {
   font-family: inherit;
 }
 
-/* The destination palette cards are content-rich buttons, not compact form
-   controls. Keep them out of the shared Travel control sizing contract. */
-.landing-page-generate-modal {
-  box-sizing: border-box;
-  container-type: inline-size;
-  width: min(1020px, calc(100vw - 48px)) !important;
-  max-width: calc(100vw - 48px);
-  max-height: calc(100vh - 48px) !important;
-  overflow-x: hidden !important;
-}
-
-.landing-page-generate-palette-grid {
-  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-  align-items: stretch;
-  grid-auto-rows: auto;
-}
-
-.landing-page-generate-palette-card {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-  height: auto !important;
-  min-height: 158px !important;
-  align-items: stretch;
-  overflow: visible;
-  transform: none !important;
-}
-
-.landing-page-generate-palette-preview {
-  flex: 0 0 52px;
-  height: 52px !important;
-  min-height: 52px !important;
-}
-
-.landing-page-generate-palette-card > div {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 /* Campaign layout cards contain a label and multi-line description. Give the
    copy enough width to wrap inside each card instead of spilling into its
    neighbours when the modal is viewed at laptop or narrow desktop widths. */
@@ -1287,28 +1340,6 @@ button {
 @media (max-width: 520px) {
   .landing-site-generate-layout-grid {
     grid-template-columns: 1fr;
-  }
-}
-
-@container (max-width: 900px) {
-  .landing-page-generate-palette-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-  }
-}
-
-@container (max-width: 600px) {
-  .landing-page-generate-palette-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-  }
-}
-
-@container (max-width: 420px) {
-  .landing-page-generate-modal {
-    padding: 1rem !important;
-  }
-
-  .landing-page-generate-palette-grid {
-    grid-template-columns: 1fr !important;
   }
 }
 
@@ -3203,6 +3234,43 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
   border-color: rgba(255, 255, 255, 0.15);
 }
 
+/* Generic CRM Landing Sites uses stationary management cards. */
+.landing-sites-page--generic .card:hover {
+  transform: none;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+  border-color: var(--border-color);
+}
+
+.landing-sites-page--generic .card:hover::before {
+  left: -100%;
+  transition: none;
+}
+
+/* Generic CRM Email, SMS and WhatsApp template/sequence cards stay still on
+   hover. Drag transforms are explicitly excluded so reordering keeps working;
+   buttons, previews and all other card actions are unaffected. */
+body[data-vertical="generic"]
+  :is(.generic-template-card, .generic-sequence-card):not(
+    [data-dragging="true"]
+  ):hover {
+  transform: none;
+  border-color: var(--border-color);
+}
+
+body[data-vertical="generic"] .generic-template-card:not(:hover) {
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+}
+
+body[data-vertical="generic"] .generic-template-card:hover {
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+}
+
+body[data-vertical="generic"]
+  :is(.generic-template-card, .generic-sequence-card)::before {
+  display: none;
+  content: none;
+}
+
 .btn-primary {
   background: linear-gradient(135deg, var(--accent-color), #2563eb);
   color: white;
@@ -3827,6 +3895,7 @@ aside.glass.app-sidebar {
 
 .app-sidebar {
   --sidebar-nav-font-size: 0.85rem;
+  box-sizing: border-box;
   contain: layout paint style;
   transition: none;
   /* NOTE: `will-change: transform` is intentionally NOT here on the outer
@@ -3840,6 +3909,15 @@ aside.glass.app-sidebar {
      .app-sidebar > nav below). This isolates the scrollable region from
      the rest of the sidebar so raster/paint work during scroll doesn't
      block the main thread. */
+}
+
+.generic-sequence-canvas {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.generic-sequence-canvas::-webkit-scrollbar {
+  display: none;
 }
 
 /* Travel CRM sidebar — reference-style navigation cards and timeline. */
@@ -4542,6 +4620,44 @@ body[data-vertical="travel"]
   box-sizing: border-box;
 }
 
+/* Keep the TMC Trips controls and column labels in view while its rows scroll. */
+.app-main > main:has(.travel-trips-page) {
+  overflow-y: hidden !important;
+}
+
+.travel-content-frame:has(.travel-trips-page) {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.travel-trips-page__header,
+.travel-trips-page__filters {
+  flex: 0 0 auto;
+}
+
+.travel-trips-page__pager {
+  flex: 0 0 auto;
+}
+
+.travel-trips-page__table-card > .top-scroll-sync {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.travel-trips-page__table-card > .top-scroll-sync > .top-scroll-sync__top {
+  flex: 0 0 16px;
+}
+
+.travel-trips-table-viewport {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto !important;
+}
+
 @media (max-width: 899px) {
   .travel-content-frame > * {
     max-width: none !important;
@@ -4666,6 +4782,29 @@ table.stable-table tbody tr:hover td {
   padding: inherit;
   border-width: inherit;
   font-weight: inherit;
+}
+
+body[data-vertical="generic"] .territories-table-card table.stable-table tbody tr {
+  transition: none;
+}
+
+body[data-vertical="generic"] .territories-table-card table.stable-table tbody tr:hover {
+  background-color: transparent;
+}
+
+body[data-vertical="generic"] .territories-table-card table.stable-table th,
+body[data-vertical="generic"] .territories-table-card table.stable-table td {
+  border-right: 1px solid var(--border-color, #e5e7eb);
+  border-bottom: 1px solid var(--border-color, #e5e7eb);
+}
+
+body[data-vertical="generic"] .territories-table-card table.stable-table th:last-child,
+body[data-vertical="generic"] .territories-table-card table.stable-table td:last-child {
+  border-right: 0;
+}
+
+body[data-vertical="generic"] .territories-table-card table.stable-table tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 /* Keep the Currencies page still while the pointer moves across its cards and table. */
@@ -5460,6 +5599,8 @@ table.leads-table--scrollable td:first-child {
   color: var(--text-secondary);
   background: var(--surface-hover);
   border-color: var(--border-color);
+  cursor: pointer;
+  font-family: inherit;
 }
 
 .lead-tags-popover {
@@ -5488,6 +5629,38 @@ table.leads-table--scrollable td:first-child {
   min-width: 0;
   width: 100%;
   border-color: var(--accent-color);
+}
+
+.lead-tags-color-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 2.25rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  cursor: pointer;
+}
+
+.lead-tags-color-picker input[type="color"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.lead-tags-color-picker span {
+  width: 1.75rem;
+  height: 1.75rem;
+  box-sizing: border-box;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 3px var(--surface-color, #fff), 0 1px 2px rgba(15, 23, 42, 0.12);
+  pointer-events: none;
 }
 
 .lead-tags-add-button {
@@ -5677,6 +5850,14 @@ table.leads-table--scrollable td:first-child {
   padding: 0.45rem 0.6rem;
   text-align: left;
   width: auto;
+}
+
+.lead-tags-option-color {
+  flex: 0 0 auto;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.4rem;
+  border-radius: 50%;
 }
 
 .lead-tags-option:hover {
@@ -7458,7 +7639,7 @@ table.stable-table {
 
 .contacts-split-table table.stable-table thead th {
   position: sticky;
-  top: 16px;
+  top: 0;
   z-index: 6;
   background-color: var(--modal-bg);
   box-shadow: inset 0 -1px 0 var(--border-color);
@@ -10168,6 +10349,82 @@ body[data-vertical="generic"]
 }
 .workflow-history-overlay {
   background: rgba(0, 0, 0, 0.55);
+}
+
+/* The Marketing > Webhooks history drawer belongs only to Generic CRM. Keep
+   its working surface fully opaque (the shared surface token is deliberately
+   translucent) and keep the highlighted summary controls on one toolbar row.
+   Other verticals retain the shared history layout above. */
+body[data-vertical="generic"]
+  .workflow-history-overlay--generic
+  .workflow-history-panel {
+  width: min(88vw, 1600px);
+  background: var(--modal-bg, #fff);
+  background-image: none;
+  opacity: 1;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  isolation: isolate;
+}
+body[data-vertical="generic"]
+  .workflow-history-overlay--generic
+  .workflow-history-meta {
+  grid-template-columns: minmax(220px, 1fr) auto auto;
+  gap: 20px;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+body[data-vertical="generic"]
+  .workflow-history-overlay--generic
+  .workflow-history-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+body[data-vertical="generic"]
+  .workflow-history-overlay--generic
+  .workflow-history-name br {
+  display: none;
+}
+body[data-vertical="generic"]
+  .workflow-history-overlay--generic
+  .workflow-history-filters,
+body[data-vertical="generic"]
+  .workflow-history-overlay--generic
+  .workflow-history-filters > div,
+body[data-vertical="generic"]
+  .workflow-history-overlay--generic
+  .workflow-history-filters label,
+body[data-vertical="generic"]
+  .workflow-history-overlay--generic
+  .workflow-contact-filter {
+  display: flex;
+  align-items: center;
+  flex-flow: row nowrap;
+}
+body[data-vertical="generic"]
+  .workflow-history-overlay--generic
+  .workflow-history-filters,
+body[data-vertical="generic"]
+  .workflow-history-overlay--generic
+  .workflow-history-filters > div {
+  gap: 12px;
+}
+body[data-vertical="generic"]
+  .workflow-history-overlay--generic
+  .workflow-history-filters label {
+  gap: 4px;
+}
+body[data-vertical="generic"]
+  .workflow-history-overlay--generic
+  .workflow-contact-filter {
+  width: auto;
+  gap: 8px;
+}
+body[data-vertical="generic"]
+  .workflow-history-overlay--generic
+  .workflow-contact-filter .workflow-select {
+  width: 260px;
 }
 
 /* The header and workflow navigation are stationary; only the centre column

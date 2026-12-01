@@ -105,6 +105,10 @@ prisma.tmcTrip = {
   update: vi.fn(),
   delete: vi.fn(),
 };
+prisma.tmcTripTeacherAssignment = {
+  deleteMany: vi.fn(),
+  createMany: vi.fn(),
+};
 prisma.tripParticipant = {
   findFirst: vi.fn(),
   findMany: vi.fn(),
@@ -229,6 +233,8 @@ beforeEach(() => {
   prisma.tmcTrip.create.mockReset();
   prisma.tmcTrip.update.mockReset();
   prisma.tmcTrip.delete.mockReset();
+  prisma.tmcTripTeacherAssignment.deleteMany.mockReset();
+  prisma.tmcTripTeacherAssignment.createMany.mockReset();
   prisma.tripParticipant.findFirst.mockReset();
   prisma.tripParticipant.findMany.mockReset().mockResolvedValue([]);
   prisma.tripParticipant.create.mockReset();
@@ -316,6 +322,7 @@ describe('GET /api/travel/trips', () => {
         skip: 0,
       }),
     );
+    expect(prisma.tmcTrip.findMany.mock.calls[0][0].include._count.select.rooming).toBe(true);
   });
 
   test('?status=invalidValue returns 400 INVALID_STATUS', async () => {
@@ -341,7 +348,23 @@ describe('GET /api/travel/trips', () => {
     });
   });
 
-  test('?search filters tripCode or destination across the tenant scope', async () => {
+  test('?contactId includes trips where the contact is a co-teacher', async () => {
+    prisma.contact.findFirst.mockResolvedValue({ id: 77, email: null });
+    prisma.tmcTrip.findMany.mockResolvedValue([]);
+    prisma.tmcTrip.count.mockResolvedValue(0);
+
+    await request(makeApp())
+      .get('/api/travel/trips?contactId=77')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+
+    const { where } = prisma.tmcTrip.findMany.mock.calls[0][0];
+    expect(where.tenantId).toBe(1);
+    expect(where.OR).toContainEqual({
+      teacherAssignments: { some: { tenantId: 1, teacherContactId: 77 } },
+    });
+  });
+
+  test('?search filters tripCode, destination, or school across the tenant scope', async () => {
     prisma.tmcTrip.findMany.mockResolvedValue([]);
     prisma.tmcTrip.count.mockResolvedValue(0);
     await request(makeApp())
@@ -355,6 +378,137 @@ describe('GET /api/travel/trips', () => {
         { destination: { contains: 'goa' } },
       ],
     });
+  });
+
+  test('?search matches school names using contacts scoped to the tenant', async () => {
+    prisma.contact.findMany.mockResolvedValueOnce([{ id: 42 }]);
+    prisma.tmcTrip.findMany.mockResolvedValue([]);
+    prisma.tmcTrip.count.mockResolvedValue(0);
+
+    await request(makeApp())
+      .get('/api/travel/trips?search=Public%20School')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+
+    expect(prisma.contact.findMany).toHaveBeenCalledWith({
+      where: {
+        tenantId: 1,
+        name: { contains: 'Public School' },
+      },
+      select: { id: true },
+    });
+    const calledWhere = prisma.tmcTrip.findMany.mock.calls[0][0].where;
+    expect(calledWhere.OR).toContainEqual({ schoolContactId: { in: [42] } });
+  });
+
+  test('multiple family, trip type, status, and departure date selections combine in the query', async () => {
+    prisma.tmcTrip.findMany.mockResolvedValue([]);
+    prisma.tmcTrip.count.mockResolvedValue(0);
+
+    await request(makeApp())
+      .get('/api/travel/trips?family=primary&family=variant&tripType=international&tripType=domestic&status=confirmed&status=completed&departFrom=2027-02-01&departTo=2027-02-28')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+
+    const { where } = prisma.tmcTrip.findMany.mock.calls[0][0];
+    expect(where).toMatchObject({
+      tenantId: 1,
+      tripType: { in: ['international', 'domestic'] },
+      status: { in: ['confirmed', 'completed'] },
+      departDate: {
+        gte: new Date('2027-02-01T00:00:00.000Z'),
+        lte: new Date('2027-02-28T23:59:59.999Z'),
+      },
+    });
+    expect(where.OR).toEqual([
+      {
+        familyParentId: null,
+        familyVariants: { some: { tenantId: 1 } },
+      },
+      { familyParentId: { not: null } },
+    ]);
+  });
+
+  test('school name and participant and per-student ranges filter before pagination', async () => {
+    prisma.contact.findMany
+      .mockResolvedValueOnce([{ id: 10 }, { id: 11 }])
+      .mockResolvedValueOnce([{ id: 10, name: 'DPS North' }]);
+    prisma.tmcTrip.findMany
+      .mockResolvedValueOnce([
+        { id: 1, _count: { participants: 12 }, paymentPlan: { instalmentsJson: '[{"amount":5000}]' } },
+        { id: 2, _count: { participants: 40 }, paymentPlan: { instalmentsJson: '[{"amount":5000}]' } },
+        { id: 3, _count: { participants: 12 }, paymentPlan: { instalmentsJson: '[{"amount":500}]' } },
+      ])
+      .mockResolvedValueOnce([
+        { id: 1, schoolContactId: 10, _count: { participants: 12, documentRequirements: 0, familyVariants: 0, rooming: 0 } },
+      ]);
+    prisma.tmcTrip.count.mockResolvedValue(1);
+
+    const res = await request(makeApp())
+      .get('/api/travel/trips?schoolName=DPS&minParticipants=10&maxParticipants=30&minPerStudent=1000&maxPerStudent=10000&limit=1&offset=0')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(1);
+    const candidateQuery = prisma.tmcTrip.findMany.mock.calls[0][0];
+    expect(candidateQuery.where).toMatchObject({
+      tenantId: 1,
+      AND: [{ schoolContactId: { in: [10, 11] } }],
+    });
+    expect(candidateQuery.select).toMatchObject({
+      id: true,
+      _count: { select: { participants: true } },
+      paymentPlan: { select: { instalmentsJson: true } },
+    });
+    expect(prisma.tmcTrip.findMany.mock.calls[1][0]).toMatchObject({
+      where: {
+        tenantId: 1,
+        id: { in: [1] },
+      },
+      take: 1,
+      skip: 0,
+    });
+    expect(prisma.tmcTrip.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: { in: [1] } }),
+    });
+  });
+
+  test('invalid numeric trip ranges return 400 without querying trips', async () => {
+    const res = await request(makeApp())
+      .get('/api/travel/trips?minParticipants=20&maxParticipants=10')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'INVALID_TRIP_RANGE' });
+    expect(prisma.tmcTrip.findMany).not.toHaveBeenCalled();
+  });
+
+  test('invalid departure date filter returns 400 without querying trips', async () => {
+    const res = await request(makeApp())
+      .get('/api/travel/trips?departFrom=2027-02-30')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'INVALID_DATE_FILTER' });
+    expect(prisma.tmcTrip.findMany).not.toHaveBeenCalled();
+  });
+
+  test('departure start date after end date returns 400 without querying trips', async () => {
+    const res = await request(makeApp())
+      .get('/api/travel/trips?departFrom=2027-02-28&departTo=2027-02-01')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'INVERTED_DATE_FILTER' });
+    expect(prisma.tmcTrip.findMany).not.toHaveBeenCalled();
+  });
+
+  test('invalid trip family filter returns 400 without querying trips', async () => {
+    const res = await request(makeApp())
+      .get('/api/travel/trips?family=unrelated')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'INVALID_TRIP_FAMILY' });
+    expect(prisma.tmcTrip.findMany).not.toHaveBeenCalled();
   });
 
   test('caller without TMC sub-brand access returns 403 SUB_BRAND_DENIED', async () => {
@@ -599,17 +753,19 @@ describe('POST /api/travel/trips', () => {
 describe('GET /api/travel/trips/:id', () => {
   test('returns trip with children when found in tenant', async () => {
     prisma.tmcTrip.findFirst.mockResolvedValue({
-      id: 100, tripCode: 'bali2026', tenantId: 1, participants: [], documentRequirements: [],
+      id: 100, tripCode: 'bali2026', tenantId: 1, participants: [], documentRequirements: [], _count: { rooming: 2 },
     });
     const res = await request(makeApp())
       .get('/api/travel/trips/100')
       .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ id: 100, tripCode: 'bali2026' });
+    expect(res.body._count.rooming).toBe(2);
     // Cross-tenant scope: where MUST include tenantId.
     expect(prisma.tmcTrip.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 100, tenantId: 1 } }),
     );
+    expect(prisma.tmcTrip.findFirst.mock.calls[0][0].include._count.select.rooming).toBe(true);
   });
 
   test('decorates the trip with its tenant-scoped school name', async () => {
@@ -886,6 +1042,124 @@ describe('PATCH /api/travel/trips/:id', () => {
         data: expect.objectContaining({ destination: 'Bali Updated' }),
       }),
     );
+  });
+
+  test('saves consent terms directly on the trip without requiring a document name', async () => {
+    const consentTerms = 'Updated clauses saved independently.';
+    prisma.tmcTrip.findFirst.mockResolvedValue({ id: 100, status: 'confirmed' });
+    prisma.tmcTrip.update.mockResolvedValue({ id: 100, consentTerms });
+
+    const res = await request(makeApp())
+      .patch('/api/travel/trips/100')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`)
+      .send({ consentTerms: `<script>alert(1)</script>${consentTerms}` });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ id: 100, consentTerms });
+    expect(prisma.tmcTrip.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 100 },
+      data: { consentTerms },
+    }));
+  });
+
+  test('assigns multiple active TMC teachers atomically and keeps the first as lead', async () => {
+    prisma.tmcTrip.findFirst.mockResolvedValue({
+      id: 100,
+      status: 'confirmed',
+      driveFolderId: 'stub-folder-x',
+      tripCode: 'bali2026',
+      destination: 'Bali',
+      teacherContactId: 21,
+      teacherAssignments: [{ teacherContactId: 21 }],
+      departDate: new Date('2026-09-15'),
+    });
+    prisma.contact.findMany.mockResolvedValue([{ id: 21 }, { id: 22 }]);
+    prisma.tmcTrip.update.mockResolvedValue({ id: 100, teacherContactId: 21 });
+
+    const res = await request(makeApp())
+      .patch('/api/travel/trips/100')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`)
+      .send({ teacherContactIds: [21, 22, 22] });
+
+    expect(res.status).toBe(200);
+    expect(prisma.contact.findMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: [21, 22] },
+        tenantId: 1,
+        subBrand: 'tmc',
+        portalRole: 'TEACHER',
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    expect(prisma.tmcTrip.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 100 },
+      data: expect.objectContaining({ teacherContactId: 21 }),
+    }));
+    expect(prisma.tmcTripTeacherAssignment.deleteMany).toHaveBeenCalledWith({
+      where: { tenantId: 1, tripId: 100 },
+    });
+    expect(prisma.tmcTripTeacherAssignment.createMany).toHaveBeenCalledWith({
+      data: [
+        { tenantId: 1, tripId: 100, teacherContactId: 21 },
+        { tenantId: 1, tripId: 100, teacherContactId: 22 },
+      ],
+    });
+  });
+
+  test('legacy teacherContactId updates still create a single join assignment', async () => {
+    prisma.tmcTrip.findFirst.mockResolvedValue({ id: 100, status: 'confirmed' });
+    prisma.contact.findMany.mockResolvedValue([{ id: 22 }]);
+    prisma.tmcTrip.update.mockResolvedValue({ id: 100, teacherContactId: 22 });
+
+    const res = await request(makeApp())
+      .patch('/api/travel/trips/100')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`)
+      .send({ teacherContactId: 22 });
+
+    expect(res.status).toBe(200);
+    expect(prisma.tmcTripTeacherAssignment.createMany).toHaveBeenCalledWith({
+      data: [{ tenantId: 1, tripId: 100, teacherContactId: 22 }],
+    });
+  });
+
+  test('rejects the whole assignment when any selected contact is not an active TMC teacher', async () => {
+    prisma.tmcTrip.findFirst.mockResolvedValue({ id: 100, status: 'confirmed' });
+    prisma.contact.findMany.mockResolvedValue([{ id: 21 }]);
+
+    const res = await request(makeApp())
+      .patch('/api/travel/trips/100')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`)
+      .send({ teacherContactIds: [21, 22] });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INVALID_TMC_TEACHER');
+    expect(prisma.tmcTrip.update).not.toHaveBeenCalled();
+    expect(prisma.tmcTripTeacherAssignment.deleteMany).not.toHaveBeenCalled();
+  });
+
+  test('empty teacherContactIds clears all assignments and the legacy lead teacher', async () => {
+    prisma.tmcTrip.findFirst.mockResolvedValue({
+      id: 100,
+      status: 'confirmed',
+      teacherContactId: 21,
+      teacherAssignments: [{ teacherContactId: 21 }],
+    });
+    prisma.tmcTrip.update.mockResolvedValue({ id: 100, teacherContactId: null });
+
+    const res = await request(makeApp())
+      .patch('/api/travel/trips/100')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`)
+      .send({ teacherContactIds: [] });
+
+    expect(res.status).toBe(200);
+    expect(prisma.tmcTrip.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ teacherContactId: null }),
+    }));
+    expect(prisma.tmcTripTeacherAssignment.deleteMany).toHaveBeenCalledWith({
+      where: { tenantId: 1, tripId: 100 },
+    });
+    expect(prisma.tmcTripTeacherAssignment.createMany).not.toHaveBeenCalled();
   });
 
   test('empty body returns 400 EMPTY_BODY (no update)', async () => {
@@ -1633,10 +1907,30 @@ describe('Document requirements', () => {
         acceptedFileTypes: ['pdf', 'docx'],
         required: true,
       })],
+      consentTermsTemplate: '',
+      consentTermsSaved: '',
     });
     expect(prisma.tripDocumentRequirement.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { tripId: 100 } }),
     );
+  });
+
+  test('GET documents returns trip-level consent copy as the saved editor value', async () => {
+    prisma.tmcTrip.findFirst.mockResolvedValue({
+      id: 100,
+      tripType: 'day_trip',
+      consentTerms: 'Trip-level consent copy saved by the admin.',
+    });
+
+    const res = await request(makeApp())
+      .get('/api/travel/trips/100/documents')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      consentTermsTemplate: 'Trip-level consent copy saved by the admin.',
+      consentTermsSaved: 'Trip-level consent copy saved by the admin.',
+    });
   });
 
   test('GET documents keeps admin-defined names and POST accepts them for any trip type', async () => {
@@ -1654,6 +1948,8 @@ describe('Document requirements', () => {
       expect.objectContaining({ id: 1, docType: 'Passport copy', acceptedFileTypes: ['pdf'] }),
       expect.objectContaining({ id: 2, docType: 'Emergency contact letter', acceptedFileTypes: ['jpg', 'png'] }),
     ]);
+    expect(listRes.body.consentTermsTemplate).toContain('TERMS AND CONDITIONS');
+    expect(listRes.body.consentTermsSaved).toBe('');
 
     prisma.tripDocumentRequirement.create.mockResolvedValue({
       id: 3,
@@ -1690,6 +1986,36 @@ describe('Document requirements', () => {
       .send({ required: true });
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ code: 'MISSING_FIELDS' });
+    expect(prisma.tripDocumentRequirement.create).not.toHaveBeenCalled();
+  });
+
+  test('POST rejects a duplicate document name case-insensitively', async () => {
+    prisma.tripDocumentRequirement.findMany.mockResolvedValue([
+      { id: 1, docType: 'Passport', captureMode: 'file' },
+    ]);
+
+    const res = await request(makeApp())
+      .post('/api/travel/trips/100/documents')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`)
+      .send({ docType: '  passport  ', acceptedFileTypes: ['pdf'] });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ code: 'DUPLICATE_DOCUMENT_NAME' });
+    expect(prisma.tripDocumentRequirement.create).not.toHaveBeenCalled();
+  });
+
+  test('POST rejects a second digital consent form even when its name differs', async () => {
+    prisma.tripDocumentRequirement.findMany.mockResolvedValue([
+      { id: 1, docType: 'Parent consent form', captureMode: 'digital_consent' },
+    ]);
+
+    const res = await request(makeApp())
+      .post('/api/travel/trips/100/documents')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`)
+      .send({ docType: 'Alternate consent', captureMode: 'digital_consent', consentTerms: 'Terms' });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ code: 'CONSENT_FORM_ALREADY_EXISTS' });
     expect(prisma.tripDocumentRequirement.create).not.toHaveBeenCalled();
   });
 
@@ -1741,6 +2067,33 @@ describe('Document requirements', () => {
     }));
   });
 
+  test('POST document preserves the complete consent document above the former 10k limit', async () => {
+    const completeTerms = `TERMS AND CONDITIONS ${'Clause text. '.repeat(1100).trimEnd()}`;
+    prisma.tripDocumentRequirement.create.mockResolvedValue({
+      id: 11,
+      tripId: 100,
+      docType: 'Parent consent form',
+      acceptedFileTypes: '["pdf"]',
+      required: true,
+      captureMode: 'digital_consent',
+      consentTerms: completeTerms,
+    });
+
+    const res = await request(makeApp())
+      .post('/api/travel/trips/100/documents')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`)
+      .send({
+        docType: 'Parent consent form',
+        captureMode: 'digital_consent',
+        consentTerms: completeTerms,
+      });
+
+    expect(res.status).toBe(201);
+    expect(prisma.tripDocumentRequirement.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ consentTerms: completeTerms }),
+    }));
+  });
+
   test('PATCH updates the custom document name and accepted file types', async () => {
     prisma.tripDocumentRequirement.findFirst.mockResolvedValue({
       id: 9,
@@ -1770,6 +2123,30 @@ describe('Document requirements', () => {
       where: { id: 9 },
       data: { docType: 'Updated travel authorization', acceptedFileTypes: '["docx","pdf"]' },
     }));
+  });
+
+  test('PATCH rejects renaming a requirement to another requirement name', async () => {
+    prisma.tripDocumentRequirement.findFirst.mockResolvedValue({
+      id: 9,
+      tripId: 100,
+      docType: 'Old name',
+      captureMode: 'file',
+      acceptedFileTypes: '["pdf"]',
+      required: true,
+    });
+    prisma.tripDocumentRequirement.findMany.mockResolvedValue([
+      { id: 9, docType: 'Old name', captureMode: 'file' },
+      { id: 10, docType: 'Passport', captureMode: 'file' },
+    ]);
+
+    const res = await request(makeApp())
+      .patch('/api/travel/trips/100/documents/9')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`)
+      .send({ docType: 'passport' });
+
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ code: 'DUPLICATE_DOCUMENT_NAME' });
+    expect(prisma.tripDocumentRequirement.update).not.toHaveBeenCalled();
   });
 
   test('DELETE document cross-trip returns 404 DOC_NOT_FOUND', async () => {
@@ -2251,7 +2628,8 @@ describe('POST /api/travel/trips/:id/registrations/:rid/approve', () => {
     expect(email.text).not.toContain('http://localhost:5173/pay/');
     expect(email.text).toContain('Click here to proceed for payment:');
     expect(email.html).toContain('Click here to proceed for payment');
-    expect(email.html).toContain('href="http://localhost:5173/pay/');
+    const paymentPortalBaseUrl = process.env.FRONTEND_URL || process.env.PUBLIC_BASE_URL || 'http://localhost:5173';
+    expect(email.html).toContain(`href="${paymentPortalBaseUrl}/pay/`);
     expect(email.html).not.toContain('display:inline-block');
     expect(email.html).not.toContain('background:#4f46e5');
   });

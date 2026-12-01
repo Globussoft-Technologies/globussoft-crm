@@ -67,6 +67,7 @@ const router = express.Router();
 
 const publicRouter = express.Router();
 
+const { getSubBrandAccessSet } = require("../middleware/travelGuards");
 const prisma = require("../lib/prisma");
 const { hardDeleteContact } = require("../lib/contactHardDelete");
 
@@ -1426,15 +1427,22 @@ async function getTmcParentRegistrationUrl(page, req, { draftToken = "" } = {}) 
     where: {
       id: Number(page.tripId),
       tenantId: Number(page.tenantId || 1),
-      teacherContactId: { not: null },
     },
-    select: { teacherContactId: true },
+    select: {
+      teacherContactId: true,
+      teacherAssignments: {
+        orderBy: { id: "asc" },
+        select: { teacherContactId: true },
+      },
+    },
   });
-  if (!trip?.teacherContactId) return null;
+  const teacherContactId = trip?.teacherContactId
+    || trip?.teacherAssignments?.[0]?.teacherContactId;
+  if (!teacherContactId) return null;
   const registrationUrl = buildTmcParentRegistrationUrl({
     baseUrl: getFrontendUrlFromRequest(req),
     tenantId: page.tenantId || 1,
-    teacherContactId: trip.teacherContactId,
+    teacherContactId,
     tripId: page.tripId,
   });
   if (!draftToken) return registrationUrl;
@@ -2183,6 +2191,39 @@ const VALID_SUB_BRANDS = new Set(["tmc", "rfu", "travelstall", "visasure"]);
 const VALID_GENERATE_STYLES = new Set(["premium", "legacy"]);
 const VALID_TRIP_TYPES = new Set(["domestic", "international", "day_trip"]);
 
+function applyLinkedTripDefaults(cfg, trip) {
+  // Set register.mode to "lead" if not set
+  if (cfg && cfg.register && !cfg.register.mode) {
+    cfg.register.mode = "lead";
+  }
+
+  // Auto-fill investment installments from trip payment plan
+  if (trip.paymentPlan && cfg.investment) {
+    const tripInstallments = JSON.parse(trip.paymentPlan.instalmentsJson || "[]");
+    // Only auto-fill if investment section exists but has no installments
+    if (tripInstallments.length > 0 && (!cfg.investment.installments || cfg.investment.installments.length === 0)) {
+      cfg.investment.installments = tripInstallments.map((inst, idx) => {
+        const letterLabel = String.fromCharCode(65 + idx); // A, B, C, ...
+        const dueDate = new Date(inst.dueDate);
+        const formattedDate = dueDate.toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        });
+        const formattedAmount = `₹${inst.amount.toLocaleString('en-IN')}`;
+        return {
+          tag: `${letterLabel}. Instalment`,
+          title: '',
+          sub: '',
+          amount: formattedAmount,
+          date: formattedDate,
+          entity: '',
+        };
+      });
+    }
+  }
+}
+
 router.post("/generate-from-destination", verifyToken, async (req, res) => {
 
   try {
@@ -2244,6 +2285,24 @@ router.post("/generate-from-destination", verifyToken, async (req, res) => {
     }
 
 
+
+    let linkedTrip;
+    if (autoCreate && req.body.tripId != null) {
+      const tripId = Number(req.body.tripId);
+      if (!Number.isSafeInteger(tripId) || tripId < 1 || subBrand !== "tmc") {
+        return res.status(400).json({ error: "A valid TMC trip is required", code: "INVALID_TRIP_ID" });
+      }
+      const allowed = await getSubBrandAccessSet(req.user.userId);
+      if (allowed && !allowed.has("tmc")) {
+        return res.status(403).json({ error: "TMC sub-brand access required", code: "SUB_BRAND_DENIED" });
+      }
+      linkedTrip = await prisma.tmcTrip.findFirst({
+        where: { id: tripId, tenantId: req.user.tenantId },
+        select: { id: true, paymentPlan: true, landingPage: { select: { id: true } } },
+      });
+      if (!linkedTrip) return res.status(404).json({ error: "Trip not found", code: "TRIP_NOT_FOUND" });
+      if (linkedTrip.landingPage) return res.json({ page: linkedTrip.landingPage, existing: true });
+    }
 
     // -- Generate --
 
@@ -2703,6 +2762,7 @@ router.post("/generate-from-destination", verifyToken, async (req, res) => {
 
         persistTemplateType = "wanderlux-v1";
 
+        if (linkedTrip) applyLinkedTripDefaults(config, linkedTrip);
         persistContent = JSON.stringify(config);
 
       } else {
@@ -2714,6 +2774,7 @@ router.post("/generate-from-destination", verifyToken, async (req, res) => {
       }
 
       const baseData = {
+        ...(linkedTrip && { tripId: linkedTrip.id }),
 
         title: result.suggestedTitle,
 
@@ -2757,6 +2818,12 @@ router.post("/generate-from-destination", verifyToken, async (req, res) => {
 
           if (e.code !== "P2002") throw e;
 
+          if (linkedTrip) {
+            const existing = await prisma.landingPage.findFirst({
+              where: { tripId: linkedTrip.id, tenantId: req.user.tenantId }, select: { id: true },
+            });
+            if (existing) return res.json({ page: existing, existing: true });
+          }
           // else: try again with a fresh suffix.
 
         }
@@ -3662,68 +3729,7 @@ router.put("/:id", verifyToken, async (req, res) => {
 
 
 
-            // Set register.mode to "lead" if not set
-
-            if (cfg && cfg.register && !cfg.register.mode) {
-
-              cfg.register.mode = "lead";
-
-            }
-
-
-
-            // Auto-fill investment installments from trip payment plan
-
-            if (trip.paymentPlan && cfg.investment) {
-
-              const tripInstallments = JSON.parse(trip.paymentPlan.instalmentsJson || "[]");
-
-              // Only auto-fill if investment section exists but has no installments
-
-              if (tripInstallments.length > 0 && (!cfg.investment.installments || cfg.investment.installments.length === 0)) {
-
-                cfg.investment.installments = tripInstallments.map((inst, idx) => {
-
-                  const letterLabel = String.fromCharCode(65 + idx); // A, B, C, ...
-
-                  const dueDate = new Date(inst.dueDate);
-
-                  const formattedDate = dueDate.toLocaleDateString('en-IN', {
-
-                    day: 'numeric',
-
-                    month: 'long',
-
-                    year: 'numeric',
-
-                  });
-
-                  const formattedAmount = `₹${inst.amount.toLocaleString('en-IN')}`;
-
-                  return {
-
-                    tag: `${letterLabel}. Instalment`,
-
-                    title: '',
-
-                    sub: '',
-
-                    amount: formattedAmount,
-
-                    date: formattedDate,
-
-                    entity: '',
-
-                  };
-
-                });
-
-              }
-
-            }
-
-
-
+            applyLinkedTripDefaults(cfg, trip);
             data.content = JSON.stringify(cfg);
 
           } catch (_e) {
@@ -3826,9 +3832,17 @@ router.put("/:id", verifyToken, async (req, res) => {
 
     try {
 
-      updated = await prisma.landingPage.update({ where: { id: existing.id }, data });
+      const where = { id: existing.id };
+      if (req.body.linkIfUnassigned === true && data.tripId != null) {
+        where.status = "DRAFT";
+        where.OR = [{ tripId: null }, { tripId: data.tripId }];
+      }
+      updated = await prisma.landingPage.update({ where, data });
 
     } catch (updateErr) {
+      if (req.body.linkIfUnassigned === true && updateErr.code === "P2025") {
+        return res.status(409).json({ error: "This draft is no longer available to link to this trip.", code: "DRAFT_NOT_AVAILABLE" });
+      }
 
       // P2002 on tripId @unique — another landing page already claims
 
@@ -3903,19 +3917,18 @@ router.delete("/:id", verifyToken, async (req, res) => {
 
     if (!existing) return res.status(404).json({ error: "Page not found" });
 
+    let promotionalWebsite = null;
     try {
-      await removePromotionalLandingPage(existing);
+      const removal = await removePromotionalLandingPage(existing);
+      if (removal) promotionalWebsite = { removed: true };
     } catch (syncErr) {
-      return res.status(502).json({
-        error: "The landing page could not be removed from the promotional website. CRM deletion was not completed.",
-        code: "PROMOTIONAL_WEBSITE_DELETE_FAILED",
-        details: syncErr.message,
-      });
+      console.warn("[LandingPages] promotional website removal failed during CRM deletion:", syncErr.message);
+      promotionalWebsite = { removed: false };
     }
 
     await prisma.landingPage.delete({ where: { id: existing.id } });
 
-    res.json({ success: true });
+    res.json({ success: true, ...(promotionalWebsite ? { promotionalWebsite } : {}) });
 
   } catch (_err) { res.status(500).json({ error: "Failed to delete page" }); }
 

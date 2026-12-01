@@ -8,7 +8,7 @@ function toTitleCase(value) {
     .replace(/\b([a-z])/g, (_, char) => char.toUpperCase());
 }
 
-function deriveVisibleLabel({ countText, title, ariaLabel }) {
+function deriveVisibleLabel({ countText, title, ariaLabel, showTotal }) {
   const source = [title, ariaLabel].find(
     (value) => typeof value === "string" && value.trim(),
   );
@@ -29,14 +29,17 @@ function deriveVisibleLabel({ countText, title, ariaLabel }) {
   if (!stripped) return "";
 
   const titleCased = toTitleCase(stripped);
-  return /^total\b/i.test(titleCased) ? titleCased : `Total ${titleCased}`;
+  if (/^total\b/i.test(titleCased)) {
+    return showTotal ? titleCased : titleCased.replace(/^total\b\s*/i, "").trim();
+  }
+  return showTotal ? `Total ${titleCased}` : titleCased;
 }
 
-const CountBadge = ({ count, className, style, title, ariaLabel }) => {
+const CountBadge = ({ count, className, style, title, ariaLabel, showTotal = true }) => {
   const numericCount = Number(count);
   const safeCount = Number.isFinite(numericCount) ? numericCount : 0;
   const countText = safeCount.toLocaleString();
-  const visibleLabel = deriveVisibleLabel({ countText, title, ariaLabel });
+  const visibleLabel = deriveVisibleLabel({ countText, title, ariaLabel, showTotal });
   const label = ariaLabel || (visibleLabel ? `${countText} ${visibleLabel}` : `${countText} total`);
 
   return (

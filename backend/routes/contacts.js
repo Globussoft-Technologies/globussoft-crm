@@ -31,12 +31,18 @@ const {
 } = require("../utils/deduplication");
 const { notify } = require("../lib/notificationService");
 const { notifyAdminsOfNewLead } = require("../lib/leadNotifications");
-const { getSetting, setSetting, KEYS, getGenericCrmTimezone } = require("../lib/tenantSettings");
+const {
+  getSetting,
+  setSetting,
+  KEYS,
+  normalizeWorkspaceTimezone,
+} = require("../lib/tenantSettings");
 const { parseDateTimeLocalInTZ, formatInTenantTZ } = require('../lib/datetime');
 const {
   evaluateAutoCampaignRules,
 } = require("../lib/callifiedAutoCampaignRules");
 const callifiedClient = require("../services/callifiedClient");
+const s3Service = require("../services/s3Service");
 const {
   CALL_STATUS,
   normalizeLeadStatus,
@@ -44,6 +50,7 @@ const {
 const { sanitizeText } = require("../lib/sanitizeJson");
 const { getLeadCustomFieldValues } = require("../lib/leadCustomFieldValues");
 const { normalizePhoneValue, normalizeGenericCrmPhone } = require("../lib/phoneFormatting");
+const { decodeGenericRichText } = require("../lib/genericRichText");
 const {
   deleteContactDependents,
   hardDeleteContact,
@@ -897,6 +904,18 @@ function dayRange(value, timezone = "UTC") {
   };
 }
 
+// Contact date filters predate the Generic workspace-timezone default and
+// historically interpret date-only values as UTC unless a tenant has saved an
+// explicit timezone. Keep that compatibility contract while still honoring
+// Organization Settings when present.
+async function getContactTimestampTimezone(tenantId) {
+  const value = await getSetting(tenantId, KEYS.CALLIFIED_RETRY_TIMEZONE, {
+    coerce: String,
+    fallback: "UTC",
+  });
+  return normalizeWorkspaceTimezone(value) || "UTC";
+}
+
 // An end date is inclusive of its entire local calendar day.
 function betweenRange(fromValue, toValue, timezone) {
   const from = fromValue ? dayRange(fromValue, timezone) : null;
@@ -1617,15 +1636,16 @@ router.get("/", async (req, res) => {
   try {
     const viewAllLeads = await canViewAllLeads(req);
     const where = { tenantId: req.user.tenantId };
+    const crmStatusListVertical = req.user.vertical || "generic";
     const includeCrmStatuses =
       req.query.includeCrmStatuses === "true" &&
-      (req.user.vertical || "generic") === "generic";
+      ["generic", "wellness"].includes(crmStatusListVertical);
     if (req.query.status && !includeCrmStatuses) where.status = req.query.status;
-    // Generic CRM's Leads page is an all-contacts view. The legacy request
-    // still includes ?status=Lead for compatibility with existing callers,
-    // but includeCrmStatuses explicitly means that the status must not limit
-    // the result set. Do not replace this with a hard-coded status list:
-    // custom/new statuses would otherwise disappear from the Leads page.
+    // Generic and Wellness CRM's Leads pages are all-contacts views. The
+    // legacy request still includes ?status=Lead for compatibility with
+    // existing callers, but includeCrmStatuses explicitly means that status
+    // must not limit the result set. Do not replace this with a hard-coded
+    // status list: converted customers and custom/new statuses would vanish.
     if (req.query.assignedToId)
       where.assignedToId = parseInt(req.query.assignedToId);
     if (req.query.unassigned === "true") where.assignedToId = null;
@@ -1822,7 +1842,7 @@ router.get("/", async (req, res) => {
     // here means stale client cache, not attacker input.
     let timezonePromise;
     const timestampZone = () => timezonePromise ??= isGenericCrmRequest(req)
-      ? getGenericCrmTimezone(req.user.tenantId)
+      ? getContactTimestampTimezone(req.user.tenantId)
       : Promise.resolve("UTC");
     if (req.query.filters) {
       let parsed;
@@ -2106,6 +2126,10 @@ router.get("/", async (req, res) => {
         activities: true,
         tasks: true,
         assignedTo: { select: { id: true, name: true, email: true } },
+        ...(isGenericCrmRequest(req) ? {
+          createdBy: { select: { id: true, name: true, email: true } },
+          updatedBy: { select: { id: true, name: true, email: true } },
+        } : {}),
         webFormSubmissions: {
           select: { id: true, payloadJson: true, sourceUrl: true, submittedAt: true, webForm: { select: { id: true, name: true } } },
           orderBy: { submittedAt: "desc" },
@@ -2265,20 +2289,22 @@ router.get("/filter-values/:field", async (req, res) => {
   try {
     const viewAllLeads = await canViewAllLeads(req);
     const tenantId = req.user.tenantId;
-    // Non-generic callers may pass ?status=... to scope values. Generic
-    // Leads passes ?includeCrmStatuses=true because its list intentionally
-    // includes every CRM status; the value list must use that same scope.
-    const genericLeadsPageScope =
+    // Leads pages for Generic and Wellness pass ?includeCrmStatuses=true
+    // because those lists intentionally include every CRM status; their
+    // filter value lists must use that same scope.
+    const allCrmStatusesScope =
       req.query.includeCrmStatuses === "true" &&
-      (req.user.vertical || "generic") === "generic";
+      ["generic", "wellness"].includes(req.user.vertical || "generic");
+    const genericLeadsPageScope =
+      allCrmStatusesScope && (req.user.vertical || "generic") === "generic";
     const statusScope =
-      !genericLeadsPageScope &&
+      !allCrmStatusesScope &&
       typeof req.query.status === "string" &&
       req.query.status
         ? req.query.status
         : null;
     const assignedToScope =
-      genericLeadsPageScope && !viewAllLeads
+      allCrmStatusesScope && !viewAllLeads
         ? { assignedToId: req.user.userId }
         : {};
     const valueSearch =
@@ -2569,6 +2595,26 @@ router.get("/filter-values/:field", async (req, res) => {
         .map((status) => ({ value: status, label: status }));
       return res.json({ values });
     }
+    if (req.params.field === "status" && allCrmStatusesScope) {
+      const rows = await prisma.contact.findMany({
+        where: {
+          tenantId,
+          deletedAt: null,
+          ...scopeWhere,
+          ...(valueSearch ? { status: { contains: valueSearch } } : {}),
+        },
+        select: { status: true },
+        distinct: ["status"],
+        orderBy: { status: "asc" },
+        take: 200,
+      });
+      return res.json({
+        values: rows
+          .map(({ status }) => String(status || "").trim())
+          .filter(Boolean)
+          .map((status) => ({ value: status, label: status })),
+      });
+    }
     if (req.params.field === "territoryId") {
       const territories = await prisma.territory.findMany({
         where: { tenantId },
@@ -2670,7 +2716,7 @@ router.get("/filter-values/:field", async (req, res) => {
     // how a human reads a date column in a table, not exact timestamps.
     if (fieldDef.kind === "date") {
       const zone = isGenericCrmRequest(req) && ["createdAt", "updatedAt"].includes(fieldDef.column)
-        ? await getGenericCrmTimezone(tenantId)
+        ? await getContactTimestampTimezone(tenantId)
         : "UTC";
       const days = [
         ...new Set(
@@ -2720,12 +2766,21 @@ router.delete("/tags", async (req, res) => {
       typeof req.body?.status === "string" && req.body.status.trim()
         ? req.body.status.trim()
         : "Lead";
+    // Generic CRM's Leads page is intentionally an all-contact-status view
+    // (New/Contacted/Interested/etc.) even though its compatibility request
+    // still says status=Lead. Deleting a tag from that page must therefore
+    // remove it from every Generic lead row, not only legacy status="Lead"
+    // records; otherwise a detail-page reload brings the tag back.
+    const statusWhere =
+      isGenericCrmRequest(req) && statusScope === "Lead"
+        ? {}
+        : { status: statusScope };
     const tagKey = tag.toLowerCase();
     const rows = await prisma.contact.findMany({
       where: {
         tenantId,
         deletedAt: null,
-        status: statusScope,
+        ...statusWhere,
         tagsJson: { not: null },
       },
       select: { id: true, tagsJson: true },
@@ -2819,6 +2874,24 @@ router.patch('/tags/:tagName', async (req, res) => {
 // Generic CRM lifecycle history. AuditLog is the tenant-scoped source of
 // truth for who changed a contact and when; this projection exposes only
 // lifecycle/status transitions for the contact profile timeline.
+function parseGenericLifecycleActivity(activity) {
+  const description = String(activity?.description || "");
+  const match = /^Updated from (.+?) to (.+?)\. Reason: ([\s\S]+)$/.exec(description);
+  if (!match) return null;
+  return {
+    id: activity.id,
+    userId: activity.userId ?? null,
+    changedAt: activity.createdAt,
+    from: match[1].trim(),
+    to: match[2].trim(),
+    reason: match[3].trim(),
+  };
+}
+
+function sameLifecycleValue(left, right) {
+  return String(left || "").trim().toLowerCase() === String(right || "").trim().toLowerCase();
+}
+
 router.get('/:id/lifecycle-history', async (req, res) => {
   try {
     const contactId = Number(req.params.id);
@@ -2861,6 +2934,23 @@ router.get('/:id/lifecycle-history', async (req, res) => {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 200,
     });
+    // Generic CRM historically wrote the operator-authored negative reason
+    // to the atomic status Activity as well as the audit payload. Use that
+    // tenant-scoped Activity as a fallback for older/incomplete audit rows so
+    // Lifecycle History never drops a reason the user already supplied.
+    const activityReasons = isGenericCrmRequest(req)
+      ? (await prisma.activity.findMany({
+          where: {
+            tenantId: req.user.tenantId,
+            contactId,
+            type: 'Lead Status updated',
+          },
+          select: { id: true, userId: true, description: true, createdAt: true },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 200,
+        })).map(parseGenericLifecycleActivity).filter(Boolean)
+      : [];
+    const usedActivityReasonIds = new Set();
 
     const history = rows.flatMap((row) => {
       let details;
@@ -2875,6 +2965,33 @@ router.get('/:id/lifecycle-history', async (req, res) => {
       if (!statusChange && !stageChange) return [];
       const fromStageKey = stageChange?.from == null ? null : String(stageChange.from);
       const toStageKey = stageChange?.to == null ? null : String(stageChange.to);
+      const fromStage = details?.lifecycleTransition?.fromStage
+        || (fromStageKey ? stageLabels.get(fromStageKey) : null)
+        || statusChange?.from
+        || '(not set)';
+      const toStage = details?.lifecycleTransition?.toStage
+        || (toStageKey ? stageLabels.get(toStageKey) : null)
+        || statusChange?.to
+        || '(not set)';
+      const fromStatus = statusChange?.from ?? details?.lifecycleTransition?.fromStatus ?? null;
+      const toStatus = statusChange?.to ?? details?.lifecycleTransition?.toStatus ?? null;
+      let reason = details?.lifecycleTransition?.reason || null;
+      if (!reason && isGenericCrmRequest(req)) {
+        const auditTime = new Date(row.createdAt).getTime();
+        const fallback = activityReasons.find((activity) => {
+          if (usedActivityReasonIds.has(activity.id) || activity.userId !== (row.userId ?? null)) return false;
+          const activityTime = new Date(activity.changedAt).getTime();
+          if (!Number.isFinite(auditTime) || !Number.isFinite(activityTime) || Math.abs(auditTime - activityTime) > 60_000) return false;
+          return (
+            sameLifecycleValue(activity.from, fromStatus || fromStage)
+            && sameLifecycleValue(activity.to, toStatus || toStage)
+          );
+        });
+        if (fallback?.reason) {
+          usedActivityReasonIds.add(fallback.id);
+          reason = fallback.reason;
+        }
+      }
       return [{
         id: row.id,
         changedAt: row.createdAt,
@@ -2883,21 +3000,15 @@ router.get('/:id/lifecycle-history', async (req, res) => {
           : { id: row.userId, name: row.userId ? `User #${row.userId}` : 'System', email: null },
         from: {
           stageKey: fromStageKey,
-          stage: details?.lifecycleTransition?.fromStage
-            || (fromStageKey ? stageLabels.get(fromStageKey) : null)
-            || statusChange?.from
-            || '(not set)',
-          status: statusChange?.from ?? details?.lifecycleTransition?.fromStatus ?? null,
+          stage: fromStage,
+          status: fromStatus,
         },
         to: {
           stageKey: toStageKey,
-          stage: details?.lifecycleTransition?.toStage
-            || (toStageKey ? stageLabels.get(toStageKey) : null)
-            || statusChange?.to
-            || '(not set)',
-          status: statusChange?.to ?? details?.lifecycleTransition?.toStatus ?? null,
+          stage: toStage,
+          status: toStatus,
         },
-        reason: details?.lifecycleTransition?.reason || null,
+        reason,
       }];
     });
     return res.json({ data: history, total: history.length });
@@ -2997,6 +3108,12 @@ router.post("/", requireContactOrLeadWrite, async (req, res) => {
     );
     // PRD Gap §1.1e — strip walletBalance from writes (read-only computed surface).
     req.body = stripWalletBalanceWrite(req.body);
+    // Creator/updater are server-owned audit fields. Never accept actor ids or
+    // nested relation shapes from a form, import client, or forged request.
+    delete req.body.createdBy;
+    delete req.body.createdById;
+    delete req.body.updatedBy;
+    delete req.body.updatedById;
     // Generic-vertical-only Lead custom fields (Settings > Lead Fields) —
     // customFields is NOT a real Contact column, so it must never reach
     // prisma.contact.create's spread below. Captured here, written to
@@ -3101,6 +3218,10 @@ router.post("/", requireContactOrLeadWrite, async (req, res) => {
       (skipInitialAssignee && normalised.status === "Lead");
     if (normalised.assignedToId == null && !shouldSkipInitialAssignee) {
       normalised.assignedToId = req.user.userId;
+    }
+    if (isGenericCrmRequest(req)) {
+      normalised.createdById = req.user.userId;
+      normalised.updatedById = req.user.userId;
     }
 
     // Auto-assign new Leads to a matching Callified campaign based on the
@@ -3370,7 +3491,10 @@ router.put(
     if (assignableIds.length > 0) {
       await prisma.contact.updateMany({
         where: { id: { in: assignableIds }, tenantId: req.user.tenantId },
-        data: { assignedToId: nextAssignedToId },
+        data: {
+          assignedToId: nextAssignedToId,
+          ...((req.user?.vertical || "generic") === "generic" ? { updatedById: req.user.userId } : {}),
+        },
       });
     }
 
@@ -3660,7 +3784,21 @@ router.post("/:id/activities", async (req, res) => {
     if (!contact) return res.status(404).json({ error: "Contact not found" });
     if (!(await canAccessLead(req, contact)))
       return res.status(404).json({ error: "Contact not found" });
-    const { type, description } = req.body;
+    const { type } = req.body;
+    let { description } = req.body;
+    if (
+      isGenericCrmRequest(req) &&
+      type === "Note" &&
+      req.body.richDescriptionBase64
+    ) {
+      description = decodeGenericRichText(req.body.richDescriptionBase64);
+      if (description === null) {
+        return res.status(400).json({
+          error: "Invalid rich note content",
+          code: "INVALID_RICH_NOTE",
+        });
+      }
+    }
     const activity = await prisma.activity.create({
       data: {
         type,
@@ -3691,9 +3829,18 @@ router.patch("/:id/activities/:activityId", async (req, res) => {
     if (!Number.isFinite(contactId) || !Number.isFinite(activityId)) {
       return res.status(400).json({ error: "Invalid contact or activity ID", code: "INVALID_ID" });
     }
-    const description = typeof req.body.description === "string"
+    let description = typeof req.body.description === "string"
       ? req.body.description.trim()
       : "";
+    if (isGenericCrmRequest(req) && req.body.richDescriptionBase64) {
+      description = decodeGenericRichText(req.body.richDescriptionBase64);
+      if (description === null) {
+        return res.status(400).json({
+          error: "Invalid rich note content",
+          code: "INVALID_RICH_NOTE",
+        });
+      }
+    }
     if (!description) {
       return res.status(400).json({ error: "Description is required", code: "DESCRIPTION_REQUIRED" });
     }
@@ -3843,6 +3990,10 @@ const updateContactById = async (req, res) => {
     );
     // PRD Gap §1.1e — strip walletBalance from writes (read-only computed surface).
     req.body = stripWalletBalanceWrite(req.body);
+    delete req.body.createdBy;
+    delete req.body.createdById;
+    delete req.body.updatedBy;
+    delete req.body.updatedById;
     // Generic-vertical-only Lead custom fields — see the POST handler above
     // for why this must be stripped before the Prisma spread.
     const customFields = req.body.customFields;
@@ -3897,6 +4048,7 @@ const updateContactById = async (req, res) => {
       where: { id: req.user.tenantId },
       select: { vertical: true },
     });
+    if (tenant?.vertical === "generic") updateData.updatedById = req.user.userId;
     let lifecycleStagesConfig = null;
     if (Object.prototype.hasOwnProperty.call(updateData, "lifecycleStageKey")) {
       if (tenant?.vertical === "wellness") {
@@ -4479,7 +4631,10 @@ router.put("/:id/assign", requireContactOrLeadUpdate, async (req, res) => {
     }
     const contact = await prisma.contact.update({
       where: { id: existing.id },
-      data: { assignedToId: nextAssignedToId },
+      data: {
+        assignedToId: nextAssignedToId,
+        ...((req.user?.vertical || "generic") === "generic" ? { updatedById: req.user.userId } : {}),
+      },
       include: {
         assignedTo: { select: { id: true, name: true, email: true } },
       },
@@ -4995,6 +5150,52 @@ router.get("/:id/attachments", async (req, res) => {
 // #176: JSON-only contract — UI sends {filename, fileUrl}. Multipart isn't wired
 // (no multer in this router) and is not supported here; document the contract
 // rather than crash with a generic 500.
+// Generic CRM attachment preview proxy. Keeping the browser request same-origin
+// avoids cross-origin PDF viewer restrictions while the file remains stored in
+// OCI Object Storage and the attachment row continues to store its OCI URL.
+router.get("/:id/attachments/:attachId/preview", async (req, res) => {
+  try {
+    if (req.user?.vertical !== "generic") {
+      return res.status(404).json({ error: "Attachment not found" });
+    }
+    const contactId = Number.parseInt(req.params.id, 10);
+    const attachmentId = Number.parseInt(req.params.attachId, 10);
+    if (!Number.isFinite(contactId) || !Number.isFinite(attachmentId)) {
+      return res.status(404).json({ error: "Attachment not found" });
+    }
+
+    const contact = await prisma.contact.findFirst({
+      where: { id: contactId, tenantId: req.user.tenantId },
+    });
+    if (!contact || !(await canAccessLead(req, contact))) {
+      return res.status(404).json({ error: "Attachment not found" });
+    }
+
+    const attachment = await prisma.contactAttachment.findFirst({
+      where: { id: attachmentId, contactId, tenantId: req.user.tenantId },
+    });
+    if (!attachment) return res.status(404).json({ error: "Attachment not found" });
+
+    res.setHeader("Content-Type", attachment.mimeType || "application/octet-stream");
+    res.setHeader("Content-Disposition", "inline");
+
+    if (s3Service.isLocalUrl(attachment.fileUrl)) {
+      const localFile = await s3Service.readLocalFile(attachment.fileUrl);
+      if (!localFile) return res.status(404).json({ error: "File not found" });
+      return res.send(localFile);
+    }
+
+    const objectKey = s3Service.extractKeyFromUrl(attachment.fileUrl);
+    if (!objectKey) return res.status(404).json({ error: "File not found" });
+    const object = await s3Service.getObjectStream(objectKey);
+    if (object.contentLength !== undefined) res.setHeader("Content-Length", object.contentLength);
+    return object.stream.pipe(res);
+  } catch (error) {
+    console.error("GET /contacts/:id/attachments/:attachId/preview failed:", error);
+    return res.status(404).json({ error: "File not found" });
+  }
+});
+
 router.post("/:id/attachments", async (req, res) => {
   try {
     const contactId = parseInt(req.params.id);
@@ -5036,7 +5237,10 @@ router.post("/:id/attachments", async (req, res) => {
         field: "fileUrl",
       });
     }
-    if (!/^https?:\/\//i.test(fileUrl.trim())) {
+    const normalizedFileUrl = fileUrl.trim();
+    const isGenericLocalUpload = req.user?.vertical === "generic"
+      && /^\/api\/uploads\//i.test(normalizedFileUrl);
+    if (!/^https?:\/\//i.test(normalizedFileUrl) && !isGenericLocalUpload) {
       return res.status(400).json({
         error: "fileUrl must be an http(s) URL",
         code: "INVALID_FILEURL",
@@ -5059,7 +5263,7 @@ router.post("/:id/attachments", async (req, res) => {
     const attachment = await prisma.contactAttachment.create({
       data: {
         filename: filename.trim().slice(0, 255),
-        fileUrl: fileUrl.trim(),
+        fileUrl: normalizedFileUrl,
         fileSize: sizeNum,
         mimeType:
           mimeType && typeof mimeType === "string"

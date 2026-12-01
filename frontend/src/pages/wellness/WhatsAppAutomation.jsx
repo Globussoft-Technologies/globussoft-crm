@@ -351,7 +351,7 @@ export default function WhatsAppAutomation() {
                   <div className="wa-auto-branch">
                     <div className="wa-auto-branch-heading"><span><UsersRound size={16} /></span><div><strong>Clinic owner notification</strong><small>Send a separate notification to the owner’s mobile.</small></div></div>
                     <Toggle checked={draft.owner.enabled} onChange={(enabled) => updateBranch('owner', { enabled })} label="Send to clinic owner" />
-                    <label className="wa-auto-field"><span>Owner recipient number</span><input type="tel" inputMode="tel" autoComplete="tel" placeholder="e.g. +91 98765 43210" value={draft.owner.recipientPhone || ''} onChange={(event) => updateBranch('owner', { recipientPhone: event.target.value })} /><small>This must be different from your WhatsApp Business number.</small></label>
+                    <label className="wa-auto-field"><span>Owner recipient number</span><input type="tel" aria-label="Owner recipient number" inputMode="tel" autoComplete="tel" placeholder="e.g. +91 98765 43210" value={draft.owner.recipientPhone || ''} onChange={(event) => updateBranch('owner', { recipientPhone: event.target.value })} /><small>This must be different from your WhatsApp Business number.</small></label>
                     <TemplateSelect templates={approvedTemplates} value={draft.owner.templateId} onChange={(templateId) => updateBranch('owner', { templateId })} label="Owner message template" />
                   </div>
                   <div className="wa-auto-rule-note"><CalendarCheck2 size={17} /><span>{currentAutomation.id === 'bookingConfirmation'

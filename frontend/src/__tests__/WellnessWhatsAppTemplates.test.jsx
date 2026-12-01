@@ -65,10 +65,10 @@ describe('Wellness WhatsApp template library', () => {
 
     expect(await screen.findByRole('heading', { name: 'WhatsApp templates' })).toBeInTheDocument();
     expect(screen.getByText('service_follow_up')).toBeInTheDocument();
-    expect(screen.getByText('Service reminder')).toBeInTheDocument();
-    expect(screen.getByText('Approved')).toBeInTheDocument();
+    expect(screen.getAllByText('Service reminder')[0]).toBeInTheDocument();
+    expect(screen.getAllByText('Approved')[0]).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Create template' }));
-    fireEvent.change(screen.getByLabelText('Purpose'), { target: { value: 'CAMPAIGN' } });
+    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Purpose'), { target: { value: 'CAMPAIGN' } });
     const campaignPicker = screen.getByLabelText('WhatsApp campaign');
     expect(within(campaignPicker).getByRole('option', { name: 'Winter wellness follow-up' })).toBeInTheDocument();
     expect(within(campaignPicker).getByRole('option', { name: 'Membership renewal' })).toBeInTheDocument();
@@ -84,19 +84,19 @@ describe('Wellness WhatsApp template library', () => {
     });
     renderWellnessPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Create template' }));
-    fireEvent.change(screen.getByLabelText('Purpose'), { target: { value: 'CAMPAIGN' } });
+    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Purpose'), { target: { value: 'CAMPAIGN' } });
     expect(screen.getByText('Create a WhatsApp campaign first; it will appear here automatically.')).toBeInTheDocument();
 
     campaignRows = [{ id: 41, name: 'Spring skin-care follow-up', channel: 'WHATSAPP' }];
     window.dispatchEvent(new Event('crm:whatsapp-campaigns-updated'));
-    expect(await screen.findByRole('option', { name: 'Spring skin-care follow-up' })).toBeInTheDocument();
+    expect(await within(screen.getByRole('dialog')).findByRole('option', { name: 'Spring skin-care follow-up' })).toBeInTheDocument();
   });
 
   it('submits new templates with a dynamic campaign category and Meta fields', async () => {
     setupApi();
     renderWellnessPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Create template' }));
-    fireEvent.change(screen.getByLabelText('Purpose'), { target: { value: 'CAMPAIGN' } });
+    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Purpose'), { target: { value: 'CAMPAIGN' } });
     fireEvent.change(screen.getByLabelText('WhatsApp campaign'), { target: { value: 'campaign:31' } });
     fireEvent.change(screen.getByLabelText('Template name'), { target: { value: 'winter_follow_up' } });
     fireEvent.change(screen.getByLabelText('Message body'), { target: { value: 'Hello {{1}}, enjoy your wellness visit.' } });

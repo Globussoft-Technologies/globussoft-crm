@@ -43,7 +43,7 @@ const S = {
 };
 
 function CardFrame({ embedded, children, ...props }) {
-  const className = `wa-meta-config-card${embedded ? " wa-meta-config-card--embedded" : ""}${props.className ? ` ${props.className}` : ""}`;
+  const className = `wa-meta-config-card${embedded ? " wa-meta-config-card--embedded" : ""}${!embedded && props.className ? ` ${props.className}` : ""}`;
   return <div {...props} className={className}>{children}</div>;
 }
 

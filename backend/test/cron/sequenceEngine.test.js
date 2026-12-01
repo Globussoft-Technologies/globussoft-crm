@@ -219,6 +219,7 @@ beforeAll(() => {
 
 let originalSendgridKey;
 beforeEach(() => {
+  vi.stubEnv('FRONTEND_URL', 'http://localhost:5173');
   prisma.contact.update.mockReset().mockResolvedValue({});
   prisma.plotBooking.findFirst.mockReset().mockResolvedValue(null);
   prisma.plotSite.findFirst.mockReset().mockResolvedValue(null);
@@ -278,6 +279,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.useRealTimers();
   if (originalSendgridKey === undefined) {
     delete process.env.SENDGRID_API_KEY;

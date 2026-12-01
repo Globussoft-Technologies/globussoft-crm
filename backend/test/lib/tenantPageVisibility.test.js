@@ -352,13 +352,36 @@ describe('tenant page visibility resolution', () => {
       [],
     );
 
-    expect(WELLNESS_SIDEBAR_PERMISSION_SPECS).toHaveLength(78);
-    expect(pages).toHaveLength(78);
-    expect(new Set(pages.map((page) => page.path)).size).toBe(78);
-    expect(new Set(targetModules).size).toBe(78);
+    expect(WELLNESS_SIDEBAR_PERMISSION_SPECS).toHaveLength(79);
+    expect(pages).toHaveLength(79);
+    expect(new Set(pages.map((page) => page.path)).size).toBe(79);
+    expect(new Set(targetModules).size).toBe(79);
     expect(pages.some((page) => page.path === '/converted-leads')).toBe(false);
     expect(new Set(Object.keys(filtered))).toEqual(new Set([...targetModules, 'settings_sections']));
     expect(filtered.settings_sections).toContain('clinical_role_types');
+  });
+
+  it('shows one Wellness WhatsApp visibility option for the complete WhatsApp workspace', () => {
+    const catalog = visibility.getTenantPageVisibilityCatalog('wellness');
+    const whatsappPages = catalog.filter((page) => page.path === '/wellness/whatsapp');
+    expect(whatsappPages).toHaveLength(1);
+    expect(whatsappPages[0]).toMatchObject({
+      label: 'WhatsApp',
+      category: 'Communication',
+      description: 'Control access to the WhatsApp Chatbox, Campaigns, Templates, and Automation.',
+    });
+    expect(visibility.normalizeHiddenPaths(['/wellness/whatsapp'], 'wellness'))
+      .toEqual(['/wellness/whatsapp']);
+
+    for (const path of [
+      '/wellness/whatsapp',
+      '/wellness/whatsapp/campaigns',
+      '/wellness/whatsapp/templates',
+      '/wellness/whatsapp/automation',
+      '/wellness/whatsapp/automation/12/builder',
+    ]) {
+      expect(visibility.isPathHidden(path, ['/wellness/whatsapp'])).toBe(true);
+    }
   });
 
   it('returns only permission-accessible Wellness sidebar pages for navigation search', () => {
@@ -392,7 +415,7 @@ describe('tenant page visibility resolution', () => {
       { isOwner: true },
     );
     expect(pages).toEqual(visibility.getTenantPageVisibilityCatalog('wellness'));
-    expect(pages).toHaveLength(78);
+    expect(pages).toHaveLength(79);
   });
 
   it('removes only the matching Wellness permission module when its page is hidden', () => {

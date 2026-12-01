@@ -6,6 +6,8 @@ import { tenantLocale } from '../../utils/date';
 import { AuthContext } from '../../App';
 import { usePermissions } from '../../hooks/usePermissions';
 
+const MULTI_ASSIGNED_KEY = 'MULTIPLE_STAFF';
+
 import {
   displayStatus,
   hoursForVisits,
@@ -300,7 +302,10 @@ export default function CalendarGrid() {
   // We now force-include any staff id referenced by today's visits so
   // every visit lands in a visible column.
   const practitioners = useMemo(() => {
-    const doctorIdsToday = new Set(visits.map((v) => v.doctorId).filter(Boolean));
+    const doctorIdsToday = new Set([
+      ...visits.map((v) => v.doctorId).filter(Boolean),
+      ...visits.flatMap((v) => (v.visitStaffAssignments || []).map((assignment) => assignment.userId || assignment.user?.id)),
+    ].filter(Boolean));
     let all = allStaff.filter((u) =>
       practitionerKeys.has(effectiveWellnessRole(u)) || doctorIdsToday.has(u.id),
     );
@@ -359,14 +364,14 @@ export default function CalendarGrid() {
       }
     }
     const orphanCols = Array.from(orphans.values());
-    if (visits.some((v) => !v.doctorId)) {
-      return [
-        { id: UNASSIGNED_KEY, name: 'Unassigned', role: null, isUnassigned: true },
-        ...practitionerCols,
-        ...orphanCols,
-      ];
-    }
-    return [...practitionerCols, ...orphanCols];
+    const hasUnassignedVisit = visits.some((v) => !v.doctorId && !(v.visitStaffAssignments?.length > 0));
+    const hasMultiStaffVisit = visits.some((v) => !v.doctorId && (v.visitStaffAssignments?.length > 1));
+    return [
+      ...(hasUnassignedVisit ? [{ id: UNASSIGNED_KEY, name: 'Unassigned', role: null, isUnassigned: true }] : []),
+      ...(hasMultiStaffVisit ? [{ id: MULTI_ASSIGNED_KEY, name: 'Multiple staff', role: null, isUnassigned: true, isMultiStaff: true }] : []),
+      ...practitionerCols,
+      ...orphanCols,
+    ];
   }, [visits, practitioners]);
 
   // #615: hours dynamically expand to cover every booked visit on the loaded
@@ -382,7 +387,8 @@ export default function CalendarGrid() {
     const out = {};
     for (const c of columns) out[c.id] = {};
     for (const v of visits) {
-      const colId = v.doctorId || UNASSIGNED_KEY;
+      const colId = v.doctorId
+        || (v.visitStaffAssignments?.length > 1 ? MULTI_ASSIGNED_KEY : UNASSIGNED_KEY);
       if (!out[colId]) out[colId] = {};
       // #615: bucket by the visit's actual hour. The HOURS array now spans
       // the full data range so no clamping is needed; visits land in the

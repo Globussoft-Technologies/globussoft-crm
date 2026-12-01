@@ -95,6 +95,7 @@ let reportInvoices = [];
 let invoiceFindManyArgs = [];
 
 const prismaStub = {
+  payment: { findMany: async () => [] },
   saleLineItem: {
     findMany: async () => saleLineItems,
     // The POS-cutover lookup. This fixture has no imported snapshot, so the
@@ -567,10 +568,11 @@ describe("per-product across the POS cutover", () => {
   const get = (from, to, extra = "") =>
     request(straddleApp).get(`/api/wellness/reports/per-product?from=${from}&to=${to}${extra}`);
 
-  test("a window wholly inside the snapshot reports the snapshot", async () => {
+  test("a window wholly inside the snapshot excludes an unsplittable aggregate", async () => {
     const res = await get("2026-01-01", "2026-06-30");
-    expect(res.body.source).toBe("import");
-    expect(res.body.totals.totalSales).toBeCloseTo(IMPORT_TOTAL, 2);
+    expect(res.body.source).toBe("none");
+    expect(res.body.totals.totalSales).toBe(0);
+    expect(res.body.partialImportBatches).toHaveLength(1);
   });
 
   test("a window wholly after go-live reports POS only", async () => {
@@ -580,7 +582,7 @@ describe("per-product across the POS cutover", () => {
   });
 
   test("a STRADDLING window reports both halves, added", async () => {
-    const res = await get("2026-08-01", "2026-09-30");
+    const res = await get("2025-12-01", "2026-09-30");
     expect(res.body.source).toBe("mixed");
     expect(res.body.totals.totalSales).toBeCloseTo(IMPORT_TOTAL + 2625, 2);
     // The snapshot's units and POS's unit are both counted.
@@ -588,24 +590,24 @@ describe("per-product across the POS cutover", () => {
   });
 
   test("the response names the cutover so the page can explain itself", async () => {
-    const res = await get("2026-08-01", "2026-09-30");
+    const res = await get("2025-12-01", "2026-09-30");
     expect(new Date(res.body.posCutoverAt).toISOString()).toBe(POS_AT.toISOString());
     expect(res.body.importBatches.map((b) => b.fileName)).toEqual(["snapshot.csv"]);
   });
 
   test("?source=live and ?source=import still return one source only", async () => {
-    const live = await get("2026-08-01", "2026-09-30", "&source=live");
+    const live = await get("2025-12-01", "2026-09-30", "&source=live");
     expect(live.body.source).toBe("live");
     expect(live.body.totals.totalSales).toBeCloseTo(2625, 2);
 
-    const imported = await get("2026-08-01", "2026-09-30", "&source=import");
+    const imported = await get("2025-12-01", "2026-09-30", "&source=import");
     expect(imported.body.source).toBe("import");
     expect(imported.body.totals.totalSales).toBeCloseTo(IMPORT_TOTAL, 2);
   });
 
   test("a straddling export also carries both halves", async () => {
     const res = await request(straddleApp).get(
-      "/api/wellness/reports/per-product.csv?from=2026-08-01&to=2026-09-30",
+      "/api/wellness/reports/per-product.csv?from=2025-12-01&to=2026-09-30",
     );
     const { dataRows, totalCells } = readCsv(res.text);
     expect(dataRows).toHaveLength(1); // one product, merged from both sources

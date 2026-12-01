@@ -16,6 +16,25 @@ const bus = new EventEmitter();
 bus.setMaxListeners(100);
 let genericCampaignEventSequence = 0;
 
+// Wellness WhatsApp reminders use the tenant's Meta credentials and approved
+// templates. Keep these event sends separate from marketing sequences so the
+// seven clinic automations have explicit, auditable trigger semantics.
+for (const eventName of [
+  "patient.created",
+  "visit.scheduled",
+  "appointment.booked",
+  "visit.cancelled",
+  "visit.completed",
+  "visit.paid",
+  "booking.payment_confirmed",
+]) {
+  bus.on(eventName, ({ payload, tenantId }) => {
+    const automation = require("./wellnessWhatsAppAutomation");
+    return automation.processEvent(eventName, payload || {}, tenantId)
+      .catch((error) => console.error(`[WellnessWhatsAppAutomation] ${eventName} failed:`, error.message));
+  });
+}
+
 // Travel email automation has a separate persistence and dispatch path. The
 // listener is deliberately vertical-gated in the service as well, so a
 // shared event such as contact.created can never enroll Generic or Wellness

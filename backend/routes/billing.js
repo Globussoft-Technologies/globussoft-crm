@@ -229,12 +229,14 @@ function wellnessPaymentModeFromPayment(payment) {
 }
 
 function hasInvoiceLineItemSnapshot(invoice) {
-  return Array.isArray(parseInvoiceJson(invoice?.lineItemsJson, null));
+  const parsed = parseInvoiceJson(invoice?.lineItemsJson, null);
+  return Array.isArray(parsed) || Array.isArray(parsed?.items);
 }
 
 function importedWellnessInvoiceLineItems(invoice) {
   const imported = parseInvoiceJson(invoice?.lineItemsJson, null);
   if (!imported || Array.isArray(imported) || typeof imported !== "object") return [];
+  if (Array.isArray(imported.items)) return imported.items;
   const source = imported.source && typeof imported.source === "object" && !Array.isArray(imported.source)
     ? imported.source
     : imported;
@@ -940,6 +942,12 @@ const INVOICE_DATE_FIELDS = new Set(["issuedDate", "dueDate", "paidAt"]);
 
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+function invoiceCalendarDay(raw, parsed) {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  const datePrefix = value.match(/^(\d{4}-\d{2}-\d{2})(?:$|T)/);
+  return datePrefix ? datePrefix[1] : parsed.toISOString().slice(0, 10);
+}
+
 /**
  * Parse one end of the range.
  *
@@ -1347,6 +1355,7 @@ router.post(
       );
       const {
         amount,
+        issuedDate: rawIssuedDate,
         dueDate,
         contactId,
         dealId,
@@ -1354,7 +1363,8 @@ router.post(
       } = req.body;
       const wellness = isWellnessRequest(req);
       let resolvedInvoiceAmount = null;
-      // #158 #177: validate amount > 0 and within sane cap, dueDate >= today.
+      // #158 #177: validate amount > 0 and within sane cap. The due date must
+      // be on or after the chosen issue date; both dates may be historical.
       // Wellness amount is derived from its validated product/service rows
       // below, so callers do not need to duplicate that total in the payload.
       const amt = Number(amount);
@@ -1380,6 +1390,13 @@ router.post(
           code: "INVALID_AMOUNT_PRECISION",
         });
       }
+      const issued = rawIssuedDate ? new Date(rawIssuedDate) : new Date();
+      if (Number.isNaN(issued.getTime())) {
+        return res.status(400).json({
+          error: "issuedDate must be a valid date",
+          code: "INVALID_ISSUED_DATE",
+        });
+      }
       const due = dueDate ? new Date(dueDate) : null;
       if (!due || Number.isNaN(due.getTime())) {
         return res.status(400).json({
@@ -1387,12 +1404,15 @@ router.post(
           code: "INVALID_DUE_DATE",
         });
       }
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
-      if (due < todayStart) {
+      if (invoiceCalendarDay(dueDate, due) < invoiceCalendarDay(rawIssuedDate, issued)) {
+        const hasExplicitIssueDate = Boolean(rawIssuedDate);
         return res.status(400).json({
-          error: "dueDate cannot be in the past",
-          code: "DUE_DATE_IN_PAST",
+          error: hasExplicitIssueDate
+            ? "dueDate cannot be before issuedDate"
+            : "dueDate cannot be in the past",
+          code: hasExplicitIssueDate
+            ? "DUE_DATE_BEFORE_ISSUE_DATE"
+            : "DUE_DATE_IN_PAST",
         });
       }
       let resolvedContactId = contactId ? parseInt(contactId, 10) : null;
@@ -1968,6 +1988,7 @@ router.post(
         invoiceNum: invNum,
         amount: invoiceAmountToSave, // #198: store to-the-paise; reject was above
         currency: tenantCurrency,
+        issuedDate: issued,
         dueDate: due,
         contactId: resolvedContactId,
         dealId: dealId ? parseInt(dealId) : null,
@@ -2123,12 +2144,15 @@ router.patch(
             .status(400)
             .json({ error: "dueDate is invalid", code: "INVALID_DUE_DATE" });
         }
-        const todayStart = new Date();
-        todayStart.setHours(0, 0, 0, 0);
-        if (due < todayStart) {
+        const issued = before.issuedDate ? new Date(before.issuedDate) : null;
+        if (
+          issued &&
+          !Number.isNaN(issued.getTime()) &&
+          invoiceCalendarDay(req.body.dueDate, due) < invoiceCalendarDay(before.issuedDate, issued)
+        ) {
           return res.status(400).json({
-            error: "dueDate cannot be in the past",
-            code: "DUE_DATE_IN_PAST",
+            error: "dueDate cannot be before issuedDate",
+            code: "DUE_DATE_BEFORE_ISSUE_DATE",
           });
         }
         data.dueDate = due;

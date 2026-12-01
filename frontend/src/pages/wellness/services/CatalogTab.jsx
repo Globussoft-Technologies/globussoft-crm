@@ -106,6 +106,14 @@ export default function CatalogTab({ services, total, loading, loadingMore, hasM
               <input type="number" min="1" step="1" placeholder="e.g. 5000" value={form.basePrice} onChange={(e) => setForm({ ...form, basePrice: parseFloat(e.target.value) || 0 })} style={inputStyle} />
             </div>
             <div>
+              <label style={fieldLabel}>Tax rate (%)</label>
+              <input type="number" min="0" max="100" step="0.01" placeholder="0" value={form.tax} onChange={(e) => setForm({ ...form, tax: e.target.value })} style={inputStyle} />
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginTop: '0.45rem', color: 'var(--text-secondary)', fontSize: '0.78rem', lineHeight: 1.2, cursor: 'pointer' }}>
+                <input type="checkbox" style={{ margin: 0, flex: '0 0 auto' }} checked={!!form.isTaxIncluded} onChange={(e) => setForm({ ...form, isTaxIncluded: e.target.checked })} />
+                <span>Price includes tax</span>
+              </label>
+            </div>
+            <div>
               <label style={fieldLabel}>Duration (min)</label>
               {/* #316: NumberInput intercepts the Ctrl+A→Delete→retype concat bug.
                   We pass the raw string through to setForm so the input remains

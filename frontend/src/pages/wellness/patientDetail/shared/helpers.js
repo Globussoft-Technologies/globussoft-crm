@@ -59,9 +59,100 @@ export function sexLabel(g) {
   return g;
 }
 
+function importedRxField(record, ...aliases) {
+  if (!record || typeof record !== 'object') return '';
+  const wanted = new Set(aliases.map((key) => String(key).toLowerCase().replace(/[^a-z0-9]/g, '')));
+  for (const [key, value] of Object.entries(record)) {
+    const normalized = String(key).toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!wanted.has(normalized) || value == null) continue;
+    if (Array.isArray(value)) return value.map((part) => String(part ?? '').trim()).filter(Boolean).join(', ');
+    if (typeof value === 'object') continue;
+    const text = String(value).trim();
+      if (text && !/^(?:[-–—]+|n\/?a|null|undefined)$/i.test(text)) return text;
+  }
+  return '';
+}
+
+function importedRxArray(record, ...aliases) {
+  if (!record || typeof record !== 'object') return [];
+  const wanted = new Set(aliases.map((key) => String(key).toLowerCase().replace(/[^a-z0-9]/g, '')));
+  for (const [key, value] of Object.entries(record)) {
+    const normalized = String(key).toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!wanted.has(normalized) || value == null) continue;
+    if (Array.isArray(value)) return value;
+    if (typeof value !== 'string' || !value.trim()) continue;
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return parsed;
+    } catch { /* malformed source item list: keep the rest of the prescription readable */ }
+  }
+  return [];
+}
+
+function importedRxUnit(value, unit) {
+  const text = String(value || '').trim();
+  const suffix = String(unit || '').trim();
+  if (!text) return suffix;
+  if (!suffix || text.toLowerCase().includes(suffix.toLowerCase())) return text;
+  return `${text} ${suffix}`;
+}
+
 export function parseRxInstructions(raw) {
   const out = { zyluId: '', chiefComplaint: '', diagnosis: '', investigations: '', advice: '', status: '', notes: '' };
   if (!raw || typeof raw !== 'string') return out;
+  try {
+    const payload = JSON.parse(raw);
+    const payloadItems = payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? importedRxArray(payload, 'items', 'medicines', 'medications')
+      : [];
+    if (payload && typeof payload === 'object' && !Array.isArray(payload) &&
+        ((payload.source && typeof payload.source === 'object' && !Array.isArray(payload.source)) || payloadItems.length > 0)) {
+      const source = payload.source && typeof payload.source === 'object' && !Array.isArray(payload.source)
+        ? payload.source : payload;
+      const items = payloadItems.length ? payloadItems : importedRxArray(source, 'items', 'medicines', 'medications');
+      const importedDrugs = items.map((item) => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+        const name = importedRxField(item, 'Drug Name', 'Medicine Name', 'Medication Name', 'Name', 'Drug');
+        if (!name) return null;
+        return {
+          name,
+          strengthValue: importedRxField(item, 'Strength', 'Strength Value'),
+          strengthUnit: importedRxField(item, 'Strength Unit'),
+          dosage: importedRxUnit(importedRxField(item, 'Dosage'), importedRxField(item, 'Dosage Unit')),
+          frequency: importedRxField(item, 'Frequency', 'Dose Frequency'),
+          duration: importedRxField(item, 'Duration', 'Duration Days', 'Number of Days'),
+          qty: importedRxField(item, 'Quantity', 'Qty'),
+          preparation: importedRxUnit(
+            importedRxField(item, 'Preparation', 'Dosage Form', 'Form'),
+            importedRxField(item, 'Preparation Unit', 'Dosage Form Unit'),
+          ),
+          route: importedRxField(item, 'Route', 'Administration Route'),
+          direction: importedRxField(item, 'Direction', 'Directions'),
+          notes: importedRxField(item, 'Notes', 'Instruction', 'Instructions'),
+        };
+      }).filter(Boolean);
+      const medicationNotes = importedDrugs
+        .filter((drug) => drug.notes)
+        .map((drug) => `${drug.name}: ${drug.notes}`)
+        .join('\n');
+      const sourceNotes = importedRxField(source, 'Notes', 'Instructions');
+      return {
+        ...out,
+        isImported: true,
+        zyluId: importedRxField(source, 'Prescription ID', 'Zylu Prescription ID'),
+        prescriptionNumber: importedRxField(source, 'Prescription Number', 'Rx Number'),
+        prescriptionDate: importedRxField(source, 'Prescription Date', 'Date'),
+        chiefComplaint: importedRxField(source, 'Chief Complaint', 'Complaint'),
+        diagnosis: importedRxField(source, 'Diagnosis'),
+        investigations: importedRxField(source, 'Investigations', 'Investigation'),
+        advice: importedRxField(source, 'Advice', 'Advice/Referrals', 'Advice Referrals'),
+        status: importedRxField(source, 'Status'),
+        notes: [sourceNotes, medicationNotes].filter(Boolean).join('\n'),
+        sourceDoctorName: importedRxField(source, 'Doctor Name', 'Prescriber Name'),
+        importedDrugs,
+      };
+    }
+  } catch { /* ordinary free text */ }
   const lines = raw.split(/\r?\n/);
   const leftover = [];
   let bucket = null;

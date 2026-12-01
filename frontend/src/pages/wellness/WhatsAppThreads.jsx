@@ -21,12 +21,11 @@ import { useNotify } from '../../utils/notify';
 // -- WhatsApp transport ----------------------------------------------------
 // This inbox serves BOTH transports; the caller picks via the `transport` prop:
 //
-//   transport="web"  (default) — WhatsApp Web (QR-scan) over /api/whatsapp-web/*.
-//                    What the wellness route (/wellness/whatsapp) uses; the
-//                    travel vertical runs the same engine.
-//   transport="meta"           — Meta Cloud API over /api/whatsapp/*, connected
-//                    per tenant in Settings → WhatsApp / Meta Configuration.
-//                    Used by the generic route (/whatsapp).
+//   transport="web"            — WhatsApp Web (QR-scan) over /api/whatsapp-web/*.
+//                    The travel vertical uses this transport.
+//   transport="meta"            — Meta Cloud API over /api/whatsapp/*,
+//                    connected per tenant in Settings → WhatsApp / Meta Configuration.
+//                    Used by Wellness and Generic CRM.
 //
 // Only the SEND side differs. Threads, messages, opt-outs, assignment and
 // templates are shared storage (WhatsAppThread / WhatsAppMessage rows), read
@@ -56,11 +55,13 @@ function explainWhatsAppSendError(error, isMeta) {
 }
 
 // `showThreadList` — render the left conversation rail (list + search + status
-// filter + unread toggle + the "+ New" button). OFF by default:
-// the rail was dropped from this page in 3f3ff602 and wellness has run without
-// it since, so only the generic mount opts back in. Wellness keeps the
-// rail-less layout it has today.
-export default function WhatsAppThreads({ transport = 'web', showThreadList = false }) {
+// filter + unread toggle + the "+ New" button). Wellness and Generic CRM use
+// this two-pane layout; the Travel Web session can continue to opt out.
+export default function WhatsAppThreads({
+  transport = 'web',
+  showThreadList = false,
+  isGeneric = transport === 'meta',
+}) {
   const notify = useNotify();
   // Transport routing for the SEND side only (see the import block above).
   // Both routers expose /send and /send-media with the same request shape, so
@@ -294,11 +295,9 @@ export default function WhatsAppThreads({ transport = 'web', showThreadList = fa
   // periodic re-render the thread badge would freeze on whatever value
   // it had when the list was last fetched. A cheap 30-second tick keeps
   // the relative timestamps current without needing to refetch the list.
-  // Open the first available conversation on load so the chat pane is never an
-  // empty shell on arrival. LOAD-BEARING wherever showThreadList is false
-  // (wellness): with no rail there is nothing else to select a thread with.
-  // When the rail is shown, leave the list visible until an agent selects a
-  // conversation. This also lets the mobile Back button return to the list.
+  // Open the first available conversation on load when no thread rail is
+  // shown. With the two-pane inbox, leave the list visible until an agent
+  // selects a conversation.
   useEffect(() => {
     if (showThreadList || loadingList || selectedId) return;
     const firstThread = threads.find((t) => !t._blocked);
@@ -1325,23 +1324,16 @@ export default function WhatsAppThreads({ transport = 'web', showThreadList = fa
     submitUnblock,
     optOutContact,
     countPlaceholders,
-    // Where the sub-components' "Templates" links point. The templates PAGE is
-    // one component mounted at two paths (App.jsx): /wellness/whatsapp/templates
-    // is wrapped in <WellnessOnly>, /whatsapp/templates is not. A generic tenant
-    // sent to the wellness path gets bounced, so pick by transport — meta is the
-    // generic mount, web is the wellness one. (Travel passes its own Wati path.)
-    templatesPath: isMeta ? '/whatsapp/templates' : '/wellness/whatsapp/templates',
-    // Generic CRM manages templates from Marketing Sequences, so its inbox
-    // should not duplicate that navigation button. Other hosts keep it.
-    showTemplatesButton: !isMeta,
-    // The Meta inbox is the Generic CRM mount. Shared WhatsApp components use
-    // this flag for Generic-only presentation without affecting other verticals.
-    isGeneric: isMeta,
+    // Meta is also used by Wellness, so choose templates and presentation by
+    // vertical rather than inferring Generic CRM from the transport.
+    templatesPath: isGeneric ? '/whatsapp/templates' : '/wellness/whatsapp/templates',
+    showTemplatesButton: !isGeneric,
+    isGeneric,
   };
 
   return (
     <WhatsAppThreadsContext.Provider value={contextValue}>
-      <div className="whatsapp-threads-page" style={{
+      <div className={`whatsapp-threads-page${isMeta && !isGeneric ? ' whatsapp-threads-page--wellness' : ''}`} style={{
         display: 'flex', flexDirection: 'column',
         height: '100%', minHeight: 0,
         animation: 'fadeIn 0.4s ease-out',

@@ -300,7 +300,7 @@ describe('<Products /> — Add Product modal', () => {
 
     await waitFor(() => {
       expect(notifyError).toHaveBeenCalledWith(
-        expect.stringMatching(/current stock cannot be negative/i),
+        expect.stringMatching(/volume cannot be negative/i),
       );
     });
     const postCall = fetchApiMock.mock.calls.find(

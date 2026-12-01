@@ -17,7 +17,7 @@
  * still round-tripped on save so persisted sequence data is not wiped.
  */
 import React, { useEffect, useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, useLocation } from 'react-router-dom';
 import { Mail, MessageSquare, Clock, GitBranch, Plus, Trash2, ArrowLeft, Save } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
@@ -46,6 +46,10 @@ function parseAttachmentRefs(raw) {
 
 export default function SequenceBuilder() {
   const { id } = useParams();
+  const location = useLocation();
+  const sequenceHomePath = location.pathname.startsWith('/wellness/whatsapp/automation/')
+    ? '/wellness/whatsapp/automation'
+    : '/sequences';
   const notify = useNotify();
   const [sequence, setSequence] = useState(null);
   const [steps, setSteps] = useState([]);
@@ -144,7 +148,7 @@ export default function SequenceBuilder() {
   if (loading) return <div style={{ padding: 24 }}>Loading…</div>;
   if (!sequence) return (
     <div style={{ padding: 24 }}>
-      <Link to="/sequences"><ArrowLeft size={16} /> Back</Link>
+      <Link to={sequenceHomePath}><ArrowLeft size={16} /> Back</Link>
       <h2>Sequence not found</h2>
     </div>
   );
@@ -152,7 +156,7 @@ export default function SequenceBuilder() {
   return (
     <div style={{ padding: 24, color: 'var(--text-primary)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-        <Link to="/sequences" style={{ color: 'var(--text-secondary)' }}>
+        <Link to={sequenceHomePath} style={{ color: 'var(--text-secondary)' }}>
           <ArrowLeft size={16} />
         </Link>
         <h2 style={{ margin: 0, flex: 1 }}>{sequence.name}</h2>

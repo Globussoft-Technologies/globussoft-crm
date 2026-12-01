@@ -86,9 +86,8 @@ export default function ThreadList() {
     openBlockedThread,
     setShowNewModal,
     setNewError,
-    // Optional override so non-wellness hosts (the travel Wati chat) can
-    // route the templates link to their own surface. Wellness's
-    // WhatsAppThreads.jsx doesn't set it → default preserved.
+    // Hosts can route the templates link to their own surface. Wellness and
+    // Generic CRM provide their paths; Travel uses its Wati template page.
     templatesPath,
     showTemplatesButton = true,
     // Bulk delete. Optional — a host that doesn't provide it simply gets no
@@ -143,20 +142,20 @@ export default function ThreadList() {
       borderRight: '1px solid var(--border-color)',
       display: 'flex', flexDirection: 'column', minWidth: 0,
     }}>
-      <header style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)' }}>
-        <div style={{
+      <header className="whatsapp-thread-list-header" style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)' }}>
+        <div className="whatsapp-thread-list-heading" style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           gap: 8, marginBottom: '0.75rem',
         }}>
-          <h2 style={{
+          <h2 className="whatsapp-thread-list-title" style={{
             display: 'flex', alignItems: 'center', gap: 8,
             fontSize: '1.15rem', fontWeight: 700, margin: 0,
           }}>
             <MessageCircle size={20} color="var(--primary-color, var(--accent-color))" />
-            WhatsApp Threads
+            Chats
           </h2>
           {isAdmin && (
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div className="whatsapp-thread-list-actions" style={{ display: 'flex', gap: 6 }}>
               {showTemplatesButton && <Link
                 to={tplPath}
                 title="Manage WhatsApp Templates"
@@ -173,6 +172,7 @@ export default function ThreadList() {
                 Templates
               </Link>}
               <button
+                className="whatsapp-thread-new-button"
                 onClick={() => { setShowNewModal(true); setNewError(null); }}
                 title="New conversation"
                 style={{
@@ -187,12 +187,15 @@ export default function ThreadList() {
               </button>
               {canBulkDelete && (
                 <button
+                  type="button"
+                  className="whatsapp-thread-selection-toggle"
+                  aria-pressed={selectMode}
                   onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
                   title={selectMode ? 'Exit selection' : 'Select chats to delete'}
                   style={{
                     display: 'flex', alignItems: 'center',
                     padding: '0.4rem 0.55rem',
-                    background: selectMode ? 'var(--card-bg-hover, rgba(59,130,246,0.12))' : 'transparent',
+                    background: 'transparent',
                     color: 'var(--text-primary)',
                     border: '1px solid var(--border-color)', borderRadius: 6,
                     cursor: 'pointer',
@@ -204,7 +207,7 @@ export default function ThreadList() {
             </div>
           )}
         </div>
-        <form onSubmit={handleSearch} style={{ display: 'flex', gap: 6, marginBottom: '0.5rem' }}>
+        <form className="whatsapp-thread-search-form" onSubmit={handleSearch} style={{ display: 'flex', gap: 6, marginBottom: '0.65rem' }}>
           <div className="whatsapp-thread-search-wrap">
             <Search size={14} aria-hidden="true" />
             <input
@@ -212,32 +215,49 @@ export default function ThreadList() {
               onChange={(e) => setQ(e.target.value)}
               placeholder="Phone or contact name"
               aria-label="Search WhatsApp threads"
-              className="whatsapp-thread-search"
+              className="whatsapp-thread-search naked-input"
             />
           </div>
-          <button type="submit" className="btn-secondary" style={{ padding: '0.4rem 0.75rem' }}>Go</button>
         </form>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="input-field"
-            style={{ flex: 1, fontSize: '0.8rem', padding: '0.35rem 0.5rem' }}
+        <div className="whatsapp-thread-filters" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={`whatsapp-filter-chip${!statusFilter && !unreadOnly ? ' is-active' : ''}`}
+            aria-pressed={!statusFilter && !unreadOnly}
+            onClick={() => { setStatusFilter(''); setUnreadOnly(false); }}
           >
-            {STATUS_OPTIONS.map((opt) => (
+            All
+          </button>
+          <button
+            type="button"
+            className={`whatsapp-filter-chip${unreadOnly ? ' is-active' : ''}`}
+            aria-pressed={unreadOnly}
+            onClick={() => { setStatusFilter(''); setUnreadOnly(!unreadOnly); }}
+          >
+            Unread
+          </button>
+          <button
+            type="button"
+            className={`whatsapp-filter-chip${statusFilter === 'BLOCKED' ? ' is-active' : ''}`}
+            aria-pressed={statusFilter === 'BLOCKED'}
+            onClick={() => { setStatusFilter('BLOCKED'); setUnreadOnly(false); }}
+          >
+            Blocked
+          </button>
+          <select
+            value={statusFilter && statusFilter !== 'BLOCKED' ? statusFilter : ''}
+            onChange={(e) => { setStatusFilter(e.target.value); setUnreadOnly(false); }}
+            className="input-field"
+            aria-label="Filter chats by status"
+          >
+            <option value="">Status</option>
+            {STATUS_OPTIONS.filter((opt) => opt.value && opt.value !== 'BLOCKED').map((opt) => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
           </select>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-            <input
-              type="checkbox"
-              checked={unreadOnly}
-              onChange={(e) => setUnreadOnly(e.target.checked)}
-            />
-            Unread
-          </label>
           <button
             onClick={loadList}
+            type="button"
             className="btn-secondary"
             style={{ padding: '0.35rem', display: 'flex' }}
             title="Refresh"
@@ -297,9 +317,18 @@ export default function ThreadList() {
         {loadingList ? (
           <p style={{ padding: '1rem', color: 'var(--text-secondary)', textAlign: 'center' }}>Loading…</p>
         ) : threads.length === 0 ? (
-          <p style={{ padding: '2rem 1rem', color: 'var(--text-secondary)', textAlign: 'center', fontSize: '0.9rem' }}>
-            No threads match your filters.
-          </p>
+          <div className="whatsapp-thread-empty">
+            <span className="whatsapp-thread-empty-icon"><MessageCircle size={20} /></span>
+            <strong>{q || unreadOnly || statusFilter ? 'No chats found' : 'No conversations yet'}</strong>
+            <span>{q || unreadOnly || statusFilter
+              ? 'Try changing your search or filters.'
+              : 'New WhatsApp conversations will appear here.'}</span>
+            {!q && !unreadOnly && !statusFilter && isAdmin && (
+              <button type="button" onClick={() => { setNewError(null); setShowNewModal(true); }}>
+                <Plus size={14} /> Start a chat
+              </button>
+            )}
+          </div>
         ) : (
           threads.map((t) => {
             const isSelected = t.id === selectedId;

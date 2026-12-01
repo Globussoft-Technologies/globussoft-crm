@@ -972,21 +972,29 @@ const Sidebar = ({
   //     the sidebar to pick up the change immediately
   const [accessiblePages, setAccessiblePages] = useState([]);
   const [hiddenPagePaths, setHiddenPagePaths] = useState([]);
+  const pageFetchRequest = useRef(0);
   // Permissions from the shared usePermissions hook. Stable key avoids
   // re-fetching on every render  only when the actual permission set
   // changes (different membership, not same content).
   const permissionsKey = (permissions || []).slice().sort().join("|");
+  const visibleAccessiblePages = useMemo(() => {
+    const hiddenPaths = Array.isArray(hiddenPagePaths) ? hiddenPagePaths : [];
+    return accessiblePages.filter((page) => !hiddenPaths.some((hiddenPath) => (
+      page?.path === hiddenPath || page?.path?.startsWith(`${hiddenPath}/`)
+    )));
+  }, [accessiblePages, hiddenPagePaths]);
   useEffect(() => {
     let cancelled = false;
     const refresh = () => {
+      const requestId = ++pageFetchRequest.current;
       fetchApi("/api/pages/me", { silent: true })
         .then((res) => {
-          if (cancelled) return;
+          if (cancelled || requestId !== pageFetchRequest.current) return;
           setAccessiblePages(Array.isArray(res?.pages) ? res.pages : []);
           setHiddenPagePaths(Array.isArray(res?.hiddenPaths) ? res.hiddenPaths : []);
         })
         .catch(() => {
-          if (cancelled) return;
+          if (cancelled || requestId !== pageFetchRequest.current) return;
           setAccessiblePages([]);
           setHiddenPagePaths([]);
         });
@@ -1315,7 +1323,7 @@ const Sidebar = ({
               openWellnessGroup,
               onOpenWellnessGroup: setOpenWellnessGroup,
               counts,
-              accessiblePages,
+              accessiblePages: visibleAccessiblePages,
             })
             : isTravel
               ? renderTravelNav({
@@ -1394,6 +1402,9 @@ const PAGE_ICON_BY_PATH = {
   // Leads & Revenue
   "/inbox": InboxIcon,
   "/wellness/whatsapp": MessageSquare,
+  "/wellness/whatsapp/campaigns": Megaphone,
+  "/wellness/whatsapp/templates": FileText,
+  "/wellness/whatsapp/automation": Network,
   // Generic-vertical WhatsApp inbox. Separate row from /wellness/whatsapp
   // because PAGE_ICON_BY_PATH is keyed on the exact catalog path, and the
   // generic entry is scoped to generic tenants via `vertical: 'generic'`.
@@ -1509,6 +1520,7 @@ const WELLNESS_HEADERLESS_CATEGORIES = new Set(["Core", "Manager"]);
 const WELLNESS_CATEGORY_ICON = {
   Clinical: HeartPulse,
   Catalog: Layers,
+  WhatsApp: MessageSquare,
   Scheduling: Calendar,
   Staff: UsersRound,
   "Leads & Revenue": Target,
@@ -1984,6 +1996,32 @@ function renderWellnessNav({
     // remains reachable via deep-link.
   };
 
+  const whatsappPage = accessiblePages.find((page) => page.path === "/wellness/whatsapp");
+  // WhatsApp's campaign and automation workspaces are nested WhatsApp pages.
+  // They remain available when the tenant hides the general Marketing page.
+  const canAccessWhatsAppMarketing = permissionsReady && hasPermission("marketing", "read");
+  const whatsappChildPaths = [
+    "/wellness/whatsapp",
+    ...(canAccessWhatsAppMarketing ? ["/wellness/whatsapp/campaigns", "/wellness/whatsapp/automation"] : []),
+    "/wellness/whatsapp/templates",
+  ];
+  const whatsappGroup = whatsappPage ? (
+    <WellnessNavGroup
+      key="whatsapp"
+      label="WhatsApp"
+      paths={whatsappChildPaths}
+      moduleColor={labelStyle.color}
+      isMobileViewport={isMobileViewport}
+      activeGroup={openWellnessGroup}
+      onActivate={onOpenWellnessGroup}
+    >
+      <Link to="/wellness/whatsapp" icon={MessageSquare} label="Chatbox" requiredPermission={whatsappPage.requiredPermissions?.[0]} end />
+      {canAccessWhatsAppMarketing && <Link to="/wellness/whatsapp/campaigns" icon={Megaphone} label="Campaigns" requiredPermission={{ module: "marketing", action: "read" }} />}
+      <Link to="/wellness/whatsapp/templates" icon={FileText} label="Templates" requiredPermission={whatsappPage.requiredPermissions?.[0]} />
+      {canAccessWhatsAppMarketing && <Link to="/wellness/whatsapp/automation" icon={Network} label="Automation" requiredPermission={{ module: "marketing", action: "read" }} />}
+    </WellnessNavGroup>
+  ) : null;
+
   const adminCatalogItems = byCategory["Admin"] || [];
   const settingsPage = adminCatalogItems.find((page) => page.path === "/settings");
   const otherAdminItems = adminCatalogItems.filter((page) => page.path !== "/settings");
@@ -2027,6 +2065,14 @@ function renderWellnessNav({
         .filter((cat) => cat !== "Admin")
         .filter((cat) => !(cat === "User" && isManager))
         .map((cat) => {
+          if (cat === "Leads & Revenue") {
+            return (
+              <Fragment key={cat}>
+                {renderMergedCategory(cat, categoryExtras[cat])}
+                {whatsappGroup}
+              </Fragment>
+            );
+          }
           if (Object.prototype.hasOwnProperty.call(categoryExtras, cat)) {
             return renderMergedCategory(cat, categoryExtras[cat]);
           }

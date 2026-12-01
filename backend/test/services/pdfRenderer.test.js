@@ -360,6 +360,50 @@ describe('renderPrescriptionPdf', () => {
     expect(txt).toContain('Androgenetic alopecia');
   });
 
+  test('renders imported prescription JSON as readable clinical sections and medication rows', async () => {
+    const instructions = JSON.stringify({
+      source: {
+        'Prescription ID': '121',
+        'Prescription Number': '3',
+        'Prescription Date': '2025-11-14 11:29',
+        Status: 'Issued',
+        'Patient Name': 'Aishwarya Prabha',
+        'Doctor Name': 'DOCTOR MANSI',
+        'Chief Complaint': 'Under eye pigmentation (dark circle)',
+        Diagnosis: 'Dark circle',
+        Advice: 'Under eye filler.\nPost laser peeling',
+        Notes: 'Use the roll-on once at night.',
+      },
+      items: [{
+        'Drug Name': 'C-Vit Serum',
+        Frequency: 'Once a Day',
+        Route: 'Topical',
+        Preparation: '-',
+        'Start Date': '2025-11-14 06:07:40',
+      }],
+    });
+    const buf = await renderPrescriptionPdf(
+      { id: 121, drugs: '[]', instructions },
+      patientFixture(),
+      clinicFixture(),
+      { name: 'Fallback Doctor' },
+    );
+    const txt = extractPdfText(buf);
+    expect(txt).toContain('Under eye pigmentation');
+    expect(txt).toContain('Dark circle');
+    expect(txt).toContain('Under eye filler.');
+    expect(txt).toContain('Use the roll-on once at night.');
+    expect(txt).toContain('C-Vit Serum');
+    expect(txt).toContain('ONCE A DAY');
+    expect(txt).toContain('DOCTOR MANSI');
+    expect(txt).toContain('Prescription #3');
+    expect(txt).toContain('14 Nov 2025');
+    expect(txt).not.toContain('- · Topical');
+    expect(txt).not.toContain('Prescription ID');
+    expect(txt).not.toContain('"source"');
+    expect(txt).toContain('Page 1 of 1');
+  });
+
   test('a real column wins over a prefix that appears in the free text', async () => {
     const buf = await renderPrescriptionPdf(
       {

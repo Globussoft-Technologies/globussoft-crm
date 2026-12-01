@@ -35,6 +35,7 @@ const WELLNESS_SIDEBAR_PERMISSION_SPECS = [
   ['/wellness/attendance-dashboard', 'wellness_attendance_dashboard', 'reports', 'read'],
   ['/wellness/leave', 'wellness_leave', 'leave', 'read'],
   ['/inbox', 'wellness_inbox', 'communications', 'read'],
+  ['/wellness/whatsapp', 'whatsapp', null, 'read'],
   ['/wellness/telecaller', 'wellness_telecaller', 'leads', 'read'],
   ['/leads', 'wellness_leads', 'leads', 'read'],
   ['/callified-data', 'wellness_callified_data', 'integrations', 'read'],

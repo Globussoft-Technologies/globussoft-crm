@@ -81,8 +81,124 @@ function normalizeDrug(drug) {
   };
 }
 
+function normalizedImportKey(value) {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function importedField(record, ...aliases) {
+  if (!record || typeof record !== "object") return "";
+  const keys = new Set(aliases.map(normalizedImportKey));
+  for (const [key, value] of Object.entries(record)) {
+    if (!keys.has(normalizedImportKey(key)) || value == null) continue;
+    if (Array.isArray(value)) return value.map((part) => String(part ?? "").trim()).filter(Boolean).join(", ");
+    if (typeof value === "object") continue;
+    const text = String(value).trim();
+    if (text && !/^(?:[-–—]+|n\/?a|null|undefined)$/i.test(text)) return text;
+  }
+  return "";
+}
+
+function importedArray(record, ...aliases) {
+  if (!record || typeof record !== "object") return [];
+  const wanted = new Set(aliases.map(normalizedImportKey));
+  for (const [key, value] of Object.entries(record)) {
+    if (!wanted.has(normalizedImportKey(key)) || value == null) continue;
+    if (Array.isArray(value)) return value;
+    if (typeof value !== "string" || !value.trim()) continue;
+    try {
+      const parsed = JSON.parse(value);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      // Some exports store a display string where an array would normally be.
+    }
+  }
+  return [];
+}
+
+function withImportedUnit(value, unit) {
+  const text = String(value || "").trim();
+  const suffix = String(unit || "").trim();
+  if (!text) return suffix;
+  if (!suffix || text.toLowerCase().includes(suffix.toLowerCase())) return text;
+  return `${text} ${suffix}`;
+}
+
+/**
+ * Read the structured JSON payload written into `instructions` by the Zylu
+ * prescription importer. The parser is deliberately shape-gated so a
+ * clinician's arbitrary JSON note remains ordinary text.
+ */
+function parseImportedPrescriptionPayload(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  let payload;
+  try { payload = JSON.parse(raw); } catch { return null; }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+
+  const hasSource = payload.source && typeof payload.source === "object" && !Array.isArray(payload.source);
+  const payloadItems = importedArray(payload, "items", "medicines", "medications");
+  const hasItems = Array.isArray(payload.items) || payloadItems.length > 0;
+  if (!hasSource && !hasItems) return null;
+
+  const source = hasSource ? payload.source : payload;
+  const items = payloadItems.length
+    ? payloadItems
+    : importedArray(source, "items", "medicines", "medications");
+  const drugs = items.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const name = importedField(item, "Drug Name", "Medicine Name", "Medication Name", "Name", "Drug");
+    if (!name) return null;
+    const preparation = withImportedUnit(
+      importedField(item, "Preparation", "Dosage Form", "Form"),
+      importedField(item, "Preparation Unit", "Dosage Form Unit"),
+    );
+    const notes = importedField(item, "Notes", "Instruction", "Instructions");
+    return {
+      name,
+      strengthValue: importedField(item, "Strength", "Strength Value"),
+      strengthUnit: importedField(item, "Strength Unit"),
+      dosage: withImportedUnit(importedField(item, "Dosage"), importedField(item, "Dosage Unit")),
+      frequency: importedField(item, "Frequency", "Dose Frequency"),
+      duration: importedField(item, "Duration", "Duration Days", "Number of Days"),
+      qty: importedField(item, "Quantity", "Qty"),
+      preparation,
+      route: importedField(item, "Route", "Administration Route"),
+      direction: importedField(item, "Direction", "Directions"),
+      notes,
+    };
+  }).filter(Boolean);
+  const medicationNotes = drugs
+    .filter((drug) => drug.notes)
+    .map((drug) => `${drug.name}: ${drug.notes}`)
+    .join("\n");
+  const sourceNotes = importedField(source, "Notes", "Instructions");
+
+  return {
+    zyluId: importedField(source, "Prescription ID", "Zylu Prescription ID"),
+    prescriptionNumber: importedField(source, "Prescription Number", "Rx Number"),
+    prescriptionDate: importedField(source, "Prescription Date", "Date"),
+    status: importedField(source, "Status"),
+    patientName: importedField(source, "Patient Name", "Customer Name"),
+    doctorName: importedField(source, "Doctor Name", "Prescriber Name"),
+    doctorPhone: importedField(source, "Doctor Phone", "Prescriber Phone"),
+    chiefComplaint: importedField(source, "Chief Complaint", "Complaint"),
+    diagnosis: importedField(source, "Diagnosis"),
+    investigations: importedField(source, "Investigations", "Investigation"),
+    advice: importedField(source, "Advice", "Advice/Referrals", "Advice Referrals"),
+    notes: [sourceNotes, medicationNotes].filter(Boolean).join("\n"),
+    drugs,
+  };
+}
+
+function formatImportedInstructions(imported) {
+  return [
+    imported?.advice ? `Advice: ${imported.advice}` : "",
+    imported?.notes ? `Notes: ${imported.notes}` : "",
+  ].filter(Boolean).join("\n\n");
+}
+
 function normalizePrescriptionDrugs(rx) {
   if (!rx) return rx;
+  const imported = parseImportedPrescriptionPayload(rx.instructions);
   let drugs = rx.drugs;
   if (typeof drugs === "string") {
     try {
@@ -92,9 +208,23 @@ function normalizePrescriptionDrugs(rx) {
     }
   }
   if (Array.isArray(drugs)) {
-    drugs = drugs.map(normalizeDrug);
+    drugs = drugs.length
+      ? drugs.map(normalizeDrug)
+      : (imported?.drugs.length ? imported.drugs : drugs);
+  } else if (imported?.drugs.length) {
+    drugs = imported.drugs;
   }
-  return { ...rx, drugs };
+
+  const result = { ...rx, drugs };
+  if (!imported) return result;
+  for (const key of ["chiefComplaint", "diagnosis", "investigations", "advice", "status"]) {
+    if ((result[key] == null || !String(result[key]).trim()) && imported[key]) result[key] = imported[key];
+  }
+  if (imported.prescriptionNumber) result.sourcePrescriptionNumber = imported.prescriptionNumber;
+  if (imported.prescriptionDate) result.sourcePrescriptionDate = imported.prescriptionDate;
+  if (imported.doctorName) result.sourceDoctorName = imported.doctorName;
+  result.instructions = formatImportedInstructions(imported);
+  return result;
 }
 
 function normalizePrescriptionList(prescriptions) {
@@ -155,6 +285,7 @@ function computeValidUntil(issuedAt, validityDays) {
 module.exports = {
   normalizePrescriptionDrugs,
   normalizePrescriptionList,
+  parseImportedPrescriptionPayload,
   parseValidityDays,
   computeValidUntil,
   MAX_VALIDITY_DAYS,

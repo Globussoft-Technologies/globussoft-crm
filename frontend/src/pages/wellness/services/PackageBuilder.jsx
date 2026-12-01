@@ -137,7 +137,7 @@ export default function PackageBuilder({ services, onSaved }) {
   }, [services]);
 
   const [selectedIds, setSelectedIds] = useState([]);
-  const initialSelectionApplied = useRef(false);
+  const [serviceSearch, setServiceSearch] = useState('');
   // Sessions per service, keyed by id. A package is no longer "the bundle, N
   // times": 5 sessions can be 3 of one treatment and 2 of another, and the
   // price follows that split. The slider below still exists — it sets every
@@ -159,14 +159,6 @@ export default function PackageBuilder({ services, onSaved }) {
   const [sellByDate, setSellByDate] = useState('');
   const [copied, setCopied] = useState(false);
   const copyResetTimerRef = useRef(null);
-
-  // Keep the legacy first-service default on initial load, while allowing the
-  // operator to clear the selection later and save an empty draft if needed.
-  useEffect(() => {
-    if (initialSelectionApplied.current || eligible.length === 0) return;
-    initialSelectionApplied.current = true;
-    setSelectedIds((current) => current.length ? current : [eligible[0].id]);
-  }, [eligible]);
 
   // Drop selections whose service disappeared (category filter, deletion)
   // rather than silently pricing a service that is no longer on the list.
@@ -243,6 +235,12 @@ export default function PackageBuilder({ services, onSaved }) {
       })),
     [eligible],
   );
+  const matchingOptions = useMemo(() => {
+    const query = serviceSearch.trim().toLowerCase();
+    return query
+      ? options.filter((option) => option.name.toLowerCase().includes(query))
+      : options;
+  }, [options, serviceSearch]);
 
   const perSession = selected.reduce((sum, s) => sum + s.basePrice, 0);
   // Each service is priced on its own run, so a 3 + 2 split costs
@@ -361,11 +359,16 @@ export default function PackageBuilder({ services, onSaved }) {
         ) : (
           <div data-testid="package-service-select">
             <MultiSelectDropdown
-              categories={options}
+              categories={matchingOptions}
               categoriesLoading={false}
               selectedIds={selectedIds}
               onChange={setSelectedIds}
-              placeholder="Select services…"
+              placeholder="Select services to build a package…"
+              search={serviceSearch}
+              onSearch={setServiceSearch}
+              searchLabel="Search services"
+              searchPlaceholder="Search services"
+              emptyMessage="No services match your search"
             />
           </div>
         )}
@@ -555,13 +558,17 @@ export default function PackageBuilder({ services, onSaved }) {
                   key={opt.value}
                   style={{
                     display: 'flex',
-                    alignItems: 'flex-start',
+                    alignItems: 'center',
                     gap: '0.45rem',
                     padding: '0.4rem 0.5rem',
                     borderRadius: 6,
                     cursor: 'pointer',
                     border: `1px solid ${sessionMode === opt.value ? 'var(--accent-color)' : 'var(--border-color)'}`,
-                    background: sessionMode === opt.value ? 'var(--accent-bg)' : 'var(--subtle-bg-2)',
+                    // --accent-bg is the charcoal tenant-chip fill; tint the
+                    // actual surface so the normal text color stays readable.
+                    background: sessionMode === opt.value
+                      ? 'color-mix(in srgb, var(--accent-color) 16%, var(--surface-color))'
+                      : 'var(--subtle-bg-2)',
                   }}
                 >
                   <input
@@ -571,7 +578,7 @@ export default function PackageBuilder({ services, onSaved }) {
                     checked={sessionMode === opt.value}
                     data-testid={`package-session-mode-${opt.value}`}
                     onChange={() => setSessionMode(opt.value)}
-                    style={{ marginTop: '0.15rem' }}
+                    style={{ marginTop: 0 }}
                   />
                   <span>
                     <span style={{ fontSize: '0.78rem', color: 'var(--text-primary)' }}>{opt.title}</span>

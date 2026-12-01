@@ -249,7 +249,7 @@ describe('<wellness/Patients /> — page surface', () => {
       fetchApiMock.mockImplementation(defaultFetchMock);
 
       // Type "anita" — this changes q which schedules a 300ms debounced load.
-      const searchBox = screen.getByPlaceholderText(/Search by name, phone, or email/i);
+      const searchBox = screen.getByPlaceholderText(/Search by name, phone, secondary phone, or email/i);
       fireEvent.change(searchBox, { target: { value: 'anita' } });
 
       // Before the timer fires, no q= fetch yet.
@@ -285,7 +285,7 @@ describe('<wellness/Patients /> — page surface', () => {
     // Full name + Phone number inputs (FormField wraps each in an implicit
     // <label> with the field name as its text).
     expect(within(dialog).getByLabelText(/Full name/i)).toBeInTheDocument();
-    expect(within(dialog).getByLabelText(/Phone number/i)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/^(?!.*secondary).*phone number/i)).toBeInTheDocument();
     // Primary CTA reads "Add customer" (renamed from the legacy "Save").
     expect(within(dialog).getByRole('button', { name: /Add customer/i })).toBeInTheDocument();
   });
@@ -307,7 +307,7 @@ describe('<wellness/Patients /> — page surface', () => {
     fireEvent.change(within(dialog).getByLabelText(/First name/i), {
       target: { value: 'Test' },
     });
-    fireEvent.change(within(dialog).getByLabelText(/Phone number/i), {
+    fireEvent.change(within(dialog).getByLabelText(/^(?!.*secondary).*phone number/i), {
       target: { value: '1234567890' },
     });
 

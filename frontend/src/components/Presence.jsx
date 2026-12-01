@@ -2,17 +2,17 @@ import React, { useState, useEffect, useContext } from 'react';
 import { io } from 'socket.io-client';
 import { AuthContext } from '../App';
 
-let socket;
+const CURSOR_TTL_MS = 30_000;
 
 export default function Presence() {
-  const { user } = useContext(AuthContext);
+  const { user, token } = useContext(AuthContext);
   const [cursors, setCursors] = useState({});
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !token) return;
     
-    // Connect to global WS multiplex
-    socket = io('/', {
+    const socket = io('/', {
+      auth: { token },
       reconnection: false, // prevent spamming reconnect errors
       timeout: 5000,
     });
@@ -21,11 +21,16 @@ export default function Presence() {
     socket.on('error', () => { /* silently ignore */ });
 
     socket.on('connect', () => {
-      socket.emit('join_presence', { userId: user.id || Math.random(), name: user.name || 'Anonymous' });
+      // Drop stale pointers from a previous socket lifecycle (including the
+      // React StrictMode setup/cleanup cycle), then join authenticated tenant
+      // presence. The server ignores these display fields and supplies the
+      // trusted name from the user record after validating the socket token.
+      setCursors({});
+      socket.emit('join_presence', { userId: user.id, name: user.name || 'Anonymous' });
     });
 
     socket.on('cursor_update', (data) => {
-      setCursors(prev => ({ ...prev, [data.id]: data }));
+      setCursors(prev => ({ ...prev, [data.id]: { ...data, lastSeenAt: Date.now() } }));
     });
 
     socket.on('user_left', (id) => {
@@ -37,10 +42,19 @@ export default function Presence() {
     });
 
     let throttleTimer;
+    const staleCursorTimer = setInterval(() => {
+      const staleBefore = Date.now() - CURSOR_TTL_MS;
+      setCursors((current) => {
+        const fresh = Object.fromEntries(
+          Object.entries(current).filter(([, cursor]) => cursor.lastSeenAt >= staleBefore),
+        );
+        return Object.keys(fresh).length === Object.keys(current).length ? current : fresh;
+      });
+    }, 5_000);
     const handleMouseMove = (e) => {
       // Throttle mousemove emissions to 30ms (~30fps) for performance scaling
       if (throttleTimer) return;
-      if (!socket?.connected) return; // only emit when connected
+      if (!socket.connected) return; // only emit when connected
       
       const rx = e.clientX / window.innerWidth;
       const ry = e.clientY / window.innerHeight;
@@ -57,9 +71,10 @@ export default function Presence() {
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
       if(throttleTimer) clearTimeout(throttleTimer);
+      clearInterval(staleCursorTimer);
       socket.disconnect();
     };
-  }, [user]);
+  }, [user, token]);
 
   return (
     <div style={{ position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh', pointerEvents: 'none', zIndex: 999999 }}>

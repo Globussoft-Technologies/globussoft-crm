@@ -88,7 +88,7 @@ export default function Services() {
   const [editRequestId, setEditRequestId] = useState(null);
   // #115: basePrice starts blank (not 0) so the placeholder shows and the
   // validity gate rejects submit until the user enters ≥ ₹1.
-  const [form, setForm] = useState({ name: '', categoryIds: [], ticketTier: 'medium', basePrice: '', durationMin: 60, targetRadiusKm: 30, description: '', imageUrl: '' });
+  const [form, setForm] = useState({ name: '', categoryIds: [], ticketTier: 'medium', basePrice: '', durationMin: 60, targetRadiusKm: 30, description: '', imageUrl: '', tax: '', isTaxIncluded: false });
   // Customer checkout. A purchase becomes a treatment plan on the patient's
   // record, so the list is reloaded to reflect anything that changed.
   const { buy, buyingId } = usePackageCheckout({
@@ -272,7 +272,7 @@ export default function Services() {
       await fetchApi('/api/wellness/services', { method: 'POST', body: JSON.stringify(submitData) });
       notify.success(`Service "${form.name}" created`);
       setShowAdd(false);
-      setForm({ name: '', categoryIds: [], ticketTier: 'medium', basePrice: '', durationMin: 60, targetRadiusKm: 30, description: '', imageUrl: '' });
+      setForm({ name: '', categoryIds: [], ticketTier: 'medium', basePrice: '', durationMin: 60, targetRadiusKm: 30, description: '', imageUrl: '', tax: '', isTaxIncluded: false });
       load();
     } catch (_err) { /* fetchApi already toasted */ }
   };

@@ -178,6 +178,8 @@ prisma.user = prisma.user || {};
 prisma.user.findFirst = vi.fn();
 prisma.tenant = prisma.tenant || {};
 prisma.tenant.findUnique = vi.fn();
+prisma.campaign = prisma.campaign || {};
+prisma.campaign.findFirst = vi.fn();
 
 import express from 'express';
 import request from 'supertest';
@@ -211,6 +213,7 @@ beforeEach(() => {
   prisma.contact.findFirst.mockReset();
   prisma.user.findFirst.mockReset();
   prisma.tenant.findUnique.mockReset();
+  prisma.campaign.findFirst.mockReset();
   enqueueSend.mockReset();
   providerMod.sendTemplate.mockClear();
   providerMod.sendText.mockClear();
@@ -235,6 +238,7 @@ beforeEach(() => {
   prisma.whatsAppOptOut.findUnique.mockResolvedValue(null);
   prisma.whatsAppOptOut.findMany.mockResolvedValue([]);
   prisma.tenant.findUnique.mockResolvedValue({ vertical: 'wellness' });
+  prisma.campaign.findFirst.mockResolvedValue(null);
   enqueueSend.mockResolvedValue({ jobId: 123, status: 'PENDING' });
 });
 
@@ -533,6 +537,72 @@ describe('POST /templates — validation', () => {
     expect(prisma.whatsAppConfig.findFirst).not.toHaveBeenCalled();
     expect(providerMod.submitTemplateToMeta).not.toHaveBeenCalled();
     expect(prisma.whatsAppTemplate.create).not.toHaveBeenCalled();
+  });
+
+  test('stores an automation category separately from Meta template category', async () => {
+    prisma.whatsAppConfig.findFirst.mockResolvedValue({ businessAccountId: 'waba-1', accessToken: 'token-1' });
+    providerMod.submitTemplateToMeta.mockResolvedValue({ ok: true, data: { id: 'meta-automation-1', status: 'PENDING' } });
+    prisma.whatsAppTemplate.create.mockResolvedValue({ id: 51, purpose: 'AUTOMATION', purposeCategoryKey: 'serviceReminder' });
+
+    const res = await request(makeApp())
+      .post('/api/whatsapp/templates')
+      .send({
+        name: 'service_follow_up',
+        body: 'Hello {{1}}, it is time to book again.',
+        category: 'UTILITY',
+        purpose: 'AUTOMATION',
+        purposeCategoryKey: 'serviceReminder',
+        buttons: [{ type: 'QUICK_REPLY', text: 'Book again' }],
+      });
+
+    expect(res.status).toBe(201);
+    expect(prisma.whatsAppTemplate.create.mock.calls[0][0].data).toMatchObject({
+      category: 'UTILITY',
+      purpose: 'AUTOMATION',
+      purposeCategoryKey: 'serviceReminder',
+      purposeCategoryName: 'Service reminder',
+      buttons: JSON.stringify([{ type: 'QUICK_REPLY', text: 'Book again' }]),
+    });
+    expect(providerMod.submitTemplateToMeta.mock.calls[0][0].buttons).toEqual([
+      { type: 'QUICK_REPLY', text: 'Book again' },
+    ]);
+  });
+
+  test('resolves campaign category names from WhatsApp campaigns in the same tenant', async () => {
+    prisma.campaign.findFirst.mockResolvedValue({ id: 72, name: 'Winter wellness follow-up' });
+    prisma.whatsAppConfig.findFirst.mockResolvedValue({ businessAccountId: 'waba-1', accessToken: 'token-1' });
+    providerMod.submitTemplateToMeta.mockResolvedValue({ ok: true, data: { id: 'meta-campaign-1', status: 'PENDING' } });
+    prisma.whatsAppTemplate.create.mockResolvedValue({ id: 52 });
+
+    const res = await request(makeApp({ tenantId: 8 }))
+      .post('/api/whatsapp/templates')
+      .send({
+        name: 'winter_campaign_message',
+        body: 'Hello {{1}}, see our update.',
+        purpose: 'CAMPAIGN',
+        purposeCategoryKey: 'campaign:72',
+      });
+
+    expect(res.status).toBe(201);
+    expect(prisma.campaign.findFirst).toHaveBeenCalledWith({
+      where: { id: 72, tenantId: 8, channel: 'WHATSAPP' },
+      select: { id: true, name: true },
+    });
+    expect(prisma.whatsAppTemplate.create.mock.calls[0][0].data).toMatchObject({
+      purpose: 'CAMPAIGN',
+      purposeCategoryKey: 'campaign:72',
+      purposeCategoryName: 'Winter wellness follow-up',
+    });
+  });
+
+  test('rejects automation category keys that are not one of the seven Wellness automations', async () => {
+    const res = await request(makeApp())
+      .post('/api/whatsapp/templates')
+      .send({ name: 'invalid_automation', body: 'Hello', purpose: 'AUTOMATION', purposeCategoryKey: 'zap' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INVALID_AUTOMATION_CATEGORY');
+    expect(prisma.whatsAppConfig.findFirst).not.toHaveBeenCalled();
   });
 });
 

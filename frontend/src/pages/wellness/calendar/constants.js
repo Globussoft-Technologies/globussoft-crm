@@ -33,7 +33,9 @@ export const STATUS_BORDER = {
 // as 'pending' for clarity. Single helper used by every render path so
 // the rule can't drift between Calendar / Appointments.
 export const displayStatus = (visit) =>
-  !visit?.doctorId && visit?.status === 'booked' ? 'pending' : visit?.status;
+  !visit?.doctorId && !(visit?.visitStaffAssignments?.length > 0) && visit?.status === 'booked'
+    ? 'pending'
+    : visit?.status;
 
 // #262 / Option B: practitioner roles are now sourced from the per-tenant
 // WellnessRoleType catalog (admins maintain the list from Settings →

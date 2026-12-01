@@ -777,6 +777,9 @@ const WellnessWhatsAppThreads = lazy(
 const WellnessWhatsAppTemplates = lazy(
   () => import("./pages/wellness/WhatsAppTemplates"),
 );
+const WellnessWhatsAppAutomation = lazy(
+  () => import("./pages/wellness/WhatsAppAutomation"),
+);
 // Wave 2 Agent JJ  Staff Attendance + Leave Management. Open to all roles
 // (everyone needs to clock in/out + manage their own leave); manager+
 // surfaces appear inline based on AuthContext.role.
@@ -2331,12 +2334,23 @@ export default function App() {
                           </WellnessOnly>
                         }
                       />
-                      {/* Wave 2 Agent KK - WhatsApp 2-way threads (agent inbox). */}
+                      {/* Wellness Meta Cloud inbox, using credentials configured
+                          in Settings and the two-pane chat list. */}
                       <Route
                         path="wellness/whatsapp"
                         element={
                           <WellnessOnly>
-                            <WellnessWhatsAppThreads />
+                            <RoleGuard
+                              requiredPermission={{ module: "whatsapp", action: "read" }}
+                              feature="WhatsApp"
+                              redirectTo="/wellness"
+                            >
+                              <WellnessWhatsAppThreads
+                                transport="meta"
+                                showThreadList
+                                isGeneric={false}
+                              />
+                            </RoleGuard>
                           </WellnessOnly>
                         }
                       />
@@ -2344,7 +2358,55 @@ export default function App() {
                         path="wellness/whatsapp/templates"
                         element={
                           <WellnessOnly>
-                            <WellnessWhatsAppTemplates />
+                            <RoleGuard
+                              requiredPermission={{ module: "whatsapp", action: "read" }}
+                              feature="WhatsApp Templates"
+                              redirectTo="/wellness"
+                            >
+                              <WellnessWhatsAppTemplates />
+                            </RoleGuard>
+                          </WellnessOnly>
+                        }
+                      />
+                      <Route
+                        path="wellness/whatsapp/campaigns"
+                        element={
+                          <WellnessOnly>
+                            <RoleGuard
+                              requiredPermission={{ module: "marketing", action: "read" }}
+                              feature="WhatsApp Campaigns"
+                              redirectTo="/wellness"
+                            >
+                              <Marketing initialTab="whatsapp" />
+                            </RoleGuard>
+                          </WellnessOnly>
+                        }
+                      />
+                      <Route
+                        path="wellness/whatsapp/automation"
+                        element={
+                          <WellnessOnly>
+                            <RoleGuard
+                              requiredPermission={{ module: "marketing", action: "read" }}
+                              feature="WhatsApp Automation"
+                              redirectTo="/wellness"
+                            >
+                              <WellnessWhatsAppAutomation />
+                            </RoleGuard>
+                          </WellnessOnly>
+                        }
+                      />
+                      <Route
+                        path="wellness/whatsapp/automation/:id/builder"
+                        element={
+                          <WellnessOnly>
+                            <RoleGuard
+                              requiredPermission={{ module: "marketing", action: "read" }}
+                              feature="WhatsApp Automation"
+                              redirectTo="/wellness"
+                            >
+                              <Navigate to="/wellness/whatsapp/automation" replace />
+                            </RoleGuard>
                           </WellnessOnly>
                         }
                       />
@@ -2358,10 +2420,8 @@ export default function App() {
                         visibility comes from the `/whatsapp` catalog row
                         (vertical: 'generic') in backend/lib/pageCatalog.js.
                         Travel keeps its own Wati surface at /travel/whatsapp. */}
-                      {/* showThreadList — the conversation rail (list + search +
-                        status filter + "+ New" + Templates) is generic-only. It was
-                        dropped from the shared page in 3f3ff602; wellness has run
-                        rail-less since and stays that way, so only this mount opts in. */}
+                      {/* Generic CRM uses the Meta Cloud API and the same two-pane
+                        conversation rail as Wellness. */}
                       <Route path="whatsapp" element={<WellnessWhatsAppThreads transport="meta" showThreadList />} />
                       <Route
                         path="whatsapp/templates"

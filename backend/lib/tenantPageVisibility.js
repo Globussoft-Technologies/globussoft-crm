@@ -251,6 +251,14 @@ const WELLNESS_SIDEBAR_SYNTHETIC_PAGES = {
   },
 };
 
+const WELLNESS_PAGE_VISIBILITY_PRESENTATION = {
+  '/wellness/whatsapp': {
+    label: 'WhatsApp',
+    description: 'Control access to the WhatsApp Chatbox, Campaigns, Templates, and Automation.',
+    category: 'Communication',
+  },
+};
+
 // A small set of generic routes still uses the legacy hardcoded sidebar
 // renderer and therefore is not part of the vertical page catalog. Keep
 // those routes in the tenant-visibility catalog until their navigation is
@@ -400,6 +408,7 @@ function getTenantPageVisibilityCatalog(vertical) {
       const permission = WELLNESS_SIDEBAR_PERMISSION_BY_PATH[path];
       return [{
         ...page,
+        ...(WELLNESS_PAGE_VISIBILITY_PRESENTATION[path] || {}),
         requiredPermissions: permission ? [{ ...permission }] : [],
       }];
     });

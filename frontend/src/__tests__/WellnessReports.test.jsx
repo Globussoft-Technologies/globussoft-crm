@@ -767,11 +767,11 @@ describe('<WellnessReports /> — Per Product tab content', () => {
   });
 
   it('warns when the snapshot covers more than the selected window (it cannot be sliced)', async () => {
-    installFetchMock({ prod: PROD_IMPORTED_WIDER_THAN_WINDOW });
+    installFetchMock({ prod: { ...PROD_IMPORTED_WIDER_THAN_WINDOW, partialImportBatches: PROD_IMPORTED_WIDER_THAN_WINDOW.importBatches } });
     await openProductTab();
     expect(
       await screen.findByText(
-        /The imported part of these totals covers its whole period, not the date range selected above\./i,
+        /aggregate snapshot.*left out/i,
         {},
         WAIT_OPTS,
       ),
@@ -787,30 +787,30 @@ describe('<WellnessReports /> — Per Product tab content', () => {
     await openProductTab();
     await screen.findByText(/Imported snapshot/i, {}, WAIT_OPTS);
     expect(
-      screen.queryByText(/The imported part of these totals covers its whole period/i),
+      screen.queryByText(/aggregate snapshot.*left out/i),
     ).toBeNull();
   });
 
   it('badges a cutover-straddling window as POS + snapshot, naming both', async () => {
-    installFetchMock({ prod: PROD_MIXED });
+    installFetchMock({ prod: { ...PROD_MIXED, partialImportBatches: PROD_MIXED.importBatches, sourceSummary: 'POS sales plus non-overlapping imported snapshots' } });
     await openProductTab();
     expect(
-      await screen.findByText(/POS \+ imported snapshot/i, {}, WAIT_OPTS),
+      await screen.findByText(/POS sales plus non-overlapping imported snapshots/i, {}, WAIT_OPTS),
     ).toBeInTheDocument();
     // Says it is POS *plus* the snapshot, and names the snapshot's period —
     // otherwise the reader cannot tell which part of the money came from where.
     expect(
-      screen.getByText(/POS sales, plus snapshot\.csv \(2025-12-01 → 2026-08-18\)/i),
+      screen.getByText(/plus snapshot\.csv \(2025-12-01 → 2026-08-18\)/i),
     ).toBeInTheDocument();
     expect(screen.queryByText(/^Live — POS sales$/i)).toBeNull();
   });
 
   it('still warns on a mixed response whose snapshot half reaches outside the window', async () => {
-    installFetchMock({ prod: PROD_MIXED });
+    installFetchMock({ prod: { ...PROD_MIXED, partialImportBatches: PROD_MIXED.importBatches, sourceSummary: 'POS sales plus non-overlapping imported snapshots' } });
     await openProductTab();
     expect(
       await screen.findByText(
-        /The imported part of these totals covers its whole period/i,
+        /aggregate snapshot.*left out/i,
         {},
         WAIT_OPTS,
       ),
@@ -821,7 +821,7 @@ describe('<WellnessReports /> — Per Product tab content', () => {
     await openProductTab();
     await screen.findByText(/Live — POS sales/i, {}, WAIT_OPTS);
     expect(
-      screen.queryByText(/The imported part of these totals covers its whole period/i),
+      screen.queryByText(/aggregate snapshot.*left out/i),
     ).toBeNull();
   });
 

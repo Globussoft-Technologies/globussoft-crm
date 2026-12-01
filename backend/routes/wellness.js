@@ -373,6 +373,17 @@ const {
 
 const router = express.Router();
 
+function emitWellnessAutomationEvent(eventName, payload, tenantId, io = undefined) {
+  try {
+    const { emitEvent } = require("../lib/eventBus");
+    Promise.resolve(emitEvent(eventName, payload, tenantId, io)).catch((error) => {
+      console.error(`[wellness] ${eventName} automation dispatch failed:`, error.message);
+    });
+  } catch (_error) {
+    /* event bus is optional for clinical persistence */
+  }
+}
+
 // Visit photos: memory storage so the buffer can go to EITHER S3 (when
 // AWS creds are configured) OR the local filesystem fallback (CI / any env
 // without S3). The POST handler below branches on S3_BUCKET_NAME.
@@ -1208,6 +1219,7 @@ router.get("/patients", phiReadGate, async (req, res) => {
       where.OR = [
         { name: { contains: q } },
         { phone: { contains: q } },
+        { secondaryPhone: { contains: q } },
         { email: { contains: q } },
       ];
     }
@@ -1341,7 +1353,7 @@ router.get("/patients", phiReadGate, async (req, res) => {
         : patients;
       return res.json({ patients: outPatientsSlim, total });
     }
-    const piiFields = ["name", "firstName", "lastName", "displayName", "phone", "email", "dob"];
+    const piiFields = ["name", "firstName", "lastName", "displayName", "phone", "secondaryPhone", "email", "dob"];
     const outPatients = shouldMaskForViewer(req)
       ? maskRows(patients, piiFields)
       : patients;
@@ -2201,6 +2213,13 @@ router.get("/patients/:id/visits", phiReadGate, async (req, res) => {
         patient: { select: { id: true, name: true, phone: true } },
         service: { select: { id: true, name: true, category: true } },
         doctor: { select: { id: true, name: true } },
+        visitStaffAssignments: {
+          where: { tenantId: req.user.tenantId },
+          include: {
+            user: { select: { id: true, name: true } },
+            service: { select: { id: true, name: true } },
+          },
+        },
       },
     });
     const visitsWithInvoiceState = await attachInvoiceStateToVisits(
@@ -2654,6 +2673,7 @@ router.post("/patients", phiWriteGate, async (req, res) => {
       name,
       email,
       phone,
+      secondaryPhone,
       dob,
       gender,
       bloodGroup,
@@ -2750,6 +2770,9 @@ router.post("/patients", phiWriteGate, async (req, res) => {
     const { normalizePhone, toE164 } = require("../utils/deduplication");
     const normalizedPhone = phone ? normalizePhone(phone) : null;
     const e164Phone = phone ? toE164(phone) || phone : null;
+    const secondaryPhoneValue = typeof secondaryPhone === "string"
+      ? secondaryPhone.trim().slice(0, 50) || null
+      : null;
     const patient = await prisma.patient.create({
       data: {
         name: normalisedName,
@@ -2760,6 +2783,7 @@ router.post("/patients", phiWriteGate, async (req, res) => {
         lastName,
         email,
         phone: e164Phone,
+        secondaryPhone: secondaryPhoneValue,
         normalizedPhone,
         dob: dob ? new Date(dob) : null,
         gender,
@@ -2816,6 +2840,8 @@ router.post("/patients", phiWriteGate, async (req, res) => {
       },
     );
 
+    emitWellnessAutomationEvent("patient.created", { patientId: patient.id }, req.user.tenantId, req.io);
+
     res.status(201).json(patient);
   } catch (e) {
     console.error("[wellness] create patient error:", e.message);
@@ -2863,6 +2889,17 @@ router.put("/patients/:id", phiWriteGate, async (req, res) => {
     ];
     for (const k of allowed)
       if (req.body[k] !== undefined) data[k] = req.body[k];
+    if (req.body.secondaryPhone !== undefined) {
+      const raw = req.body.secondaryPhone;
+      if (raw !== null && typeof raw !== "string") {
+        return res.status(400).json({ error: "secondaryPhone must be a string", code: "INVALID_PHONE" });
+      }
+      const value = raw == null ? "" : raw.trim();
+      if (value.length > 50) {
+        return res.status(400).json({ error: "secondaryPhone must be 50 characters or fewer", code: "INVALID_PHONE" });
+      }
+      data.secondaryPhone = value || null;
+    }
     if (req.body.dob !== undefined)
       data.dob = req.body.dob ? new Date(req.body.dob) : null;
     // S100  structured firstName + lastName whitelist (PUT). Mirrors POST
@@ -2943,10 +2980,10 @@ router.put("/patients/:id", phiWriteGate, async (req, res) => {
     // limit exposure if audit logs leak.
     const changes = diffFields(existing, updated, Object.keys(data));
     const safeKeys = Object.keys(changes).filter(
-      (k) => !["email", "phone"].includes(k),
+      (k) => !["email", "phone", "secondaryPhone"].includes(k),
     );
     const piiTouched = Object.keys(changes).filter((k) =>
-      ["email", "phone"].includes(k),
+      ["email", "phone", "secondaryPhone"].includes(k),
     );
     if (safeKeys.length > 0 || piiTouched.length > 0) {
       const safeChanges = {};
@@ -3252,14 +3289,38 @@ router.get("/visits", phiReadGate, async (req, res) => {
       });
       where.patientId = { in: linkedPatients.map((patient) => patient.id) };
     }
-    if (doctorId) where.doctorId = parseInt(doctorId);
+    if (doctorId) {
+      const assignedUserId = parseInt(doctorId, 10);
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        {
+          OR: [
+            { doctorId: assignedUserId },
+            {
+              visitStaffAssignments: {
+                some: { tenantId: req.user.tenantId, userId: assignedUserId },
+              },
+            },
+          ],
+        },
+      ];
+    }
     if (status) where.status = status;
     if (displayStatus === "pending") {
       where.status = "booked";
       where.doctorId = null;
+      where.visitStaffAssignments = { none: { tenantId: req.user.tenantId } };
     } else if (displayStatus === "booked") {
       where.status = "booked";
-      where.doctorId = { not: null };
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        {
+          OR: [
+            { doctorId: { not: null } },
+            { visitStaffAssignments: { some: { tenantId: req.user.tenantId } } },
+          ],
+        },
+      ];
     }
     if (fromPackage === "true" || fromPackage === "1") {
       where.treatmentPlanId = { not: null };
@@ -3293,6 +3354,14 @@ router.get("/visits", phiReadGate, async (req, res) => {
             { patient: { is: { name: { contains: term } } } },
             { service: { is: { name: { contains: term } } } },
             { doctor: { is: { name: { contains: term } } } },
+            {
+              visitStaffAssignments: {
+                some: {
+                  tenantId: req.user.tenantId,
+                  user: { is: { name: { contains: term } } },
+                },
+              },
+            },
             { treatmentPlan: { is: { name: { contains: term } } } },
           ],
         },
@@ -3311,6 +3380,11 @@ router.get("/visits", phiReadGate, async (req, res) => {
     ) {
       where.OR = [
         { doctorId: req.user.userId }, // own column
+        {
+          visitStaffAssignments: {
+            some: { tenantId: req.user.tenantId, userId: req.user.userId },
+          },
+        },
         {
           service: {
             is: {
@@ -3332,7 +3406,19 @@ router.get("/visits", phiReadGate, async (req, res) => {
     // MANAGER keep org-wide oversight, and the explicit ?doctorId= query
     // path (used by the per-doctor profile view) is preserved.
     if (!isOrgRole && wRole === "doctor") {
-      where.doctorId = req.user.userId;
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : []),
+        {
+          OR: [
+            { doctorId: req.user.userId },
+            {
+              visitStaffAssignments: {
+                some: { tenantId: req.user.tenantId, userId: req.user.userId },
+              },
+            },
+          ],
+        },
+      ];
     }
 
     // #920 slice S42: opt-in slim shape via `?fields=summary`. Drops the
@@ -3358,6 +3444,13 @@ router.get("/visits", phiReadGate, async (req, res) => {
         patient: { select: { id: true, name: true, phone: true } },
         service: { select: { id: true, name: true, category: true } },
         doctor: { select: { id: true, name: true } },
+        visitStaffAssignments: {
+          where: { tenantId: req.user.tenantId },
+          include: {
+            user: { select: { id: true, name: true } },
+            service: { select: { id: true, name: true } },
+          },
+        },
         // A session out of a package a patient already paid for looks exactly
         // like a walk-in booking without this — same patient, same service,
         // no clue that it is already covered. The staff list needs to tell
@@ -3447,6 +3540,13 @@ router.get("/visits/:id", phiReadGate, async (req, res) => {
         patient: true,
         service: true,
         doctor: { select: { id: true, name: true, email: true } },
+        visitStaffAssignments: {
+          where: { tenantId: req.user.tenantId },
+          include: {
+            user: { select: { id: true, name: true, email: true } },
+            service: { select: { id: true, name: true } },
+          },
+        },
         prescriptions: true,
         consumptions: true,
       },
@@ -4166,6 +4266,14 @@ router.put("/visits/:id", phiWriteGate, async (req, res) => {
           hookErr.message,
         );
       }
+    }
+
+    if (updated.status === "completed" && updated.paymentStatus === "paid") {
+      emitWellnessAutomationEvent("visit.paid", {
+        visitId: updated.id,
+        patientId: updated.patientId,
+        paymentStatus: updated.paymentStatus,
+      }, req.user.tenantId, req.io);
     }
 
     // #179: audit visit update. Status transitions (booked  in-treatment 
@@ -6018,6 +6126,8 @@ router.post("/services", adminOrPerm("services", "write"), async (req, res) => {
       description,
       supportedBookingTypes,
       imageUrls,
+      tax,
+      isTaxIncluded,
     } = req.body;
     if (!name || !String(name).trim())
       return res.status(400).json({ error: "name required" });
@@ -6084,6 +6194,16 @@ router.post("/services", adminOrPerm("services", "write"), async (req, res) => {
           });
       }
     }
+    let taxRate = null;
+    if (tax !== undefined && tax !== null && tax !== "") {
+      taxRate = Number(tax);
+      if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) {
+        return res.status(400).json({ error: "tax must be between 0 and 100 percent", code: "INVALID_TAX_RATE" });
+      }
+    }
+    if (isTaxIncluded !== undefined && typeof isTaxIncluded !== "boolean") {
+      return res.status(400).json({ error: "isTaxIncluded must be a boolean", code: "INVALID_TAX_SETTING" });
+    }
     // Wave 2 Agent LL  validate supportedBookingTypes before write.
     const sbtResult = normalizeSupportedBookingTypesInput(
       supportedBookingTypes,
@@ -6114,6 +6234,8 @@ router.post("/services", adminOrPerm("services", "write"), async (req, res) => {
             ? parseInt(targetRadiusKm)
             : null,
         description,
+        tax: taxRate,
+        isTaxIncluded: isTaxIncluded === true,
         supportedBookingTypes: sbtResult.value,
         imageUrls: imageUrlsValue,
         tenantId: req.user.tenantId,
@@ -6169,9 +6291,28 @@ router.put(
         "targetRadiusKm",
         "description",
         "isActive",
+        "tax",
+        "isTaxIncluded",
       ];
       for (const k of allowed)
         if (req.body[k] !== undefined) data[k] = req.body[k];
+      if (req.body.tax !== undefined) {
+        if (req.body.tax === null || req.body.tax === "") {
+          data.tax = null;
+        } else {
+          const taxRate = Number(req.body.tax);
+          if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) {
+            return res.status(400).json({ error: "tax must be between 0 and 100 percent", code: "INVALID_TAX_RATE" });
+          }
+          data.tax = taxRate;
+        }
+      }
+      if (req.body.isTaxIncluded !== undefined) {
+        if (typeof req.body.isTaxIncluded !== "boolean") {
+          return res.status(400).json({ error: "isTaxIncluded must be a boolean", code: "INVALID_TAX_SETTING" });
+        }
+        data.isTaxIncluded = req.body.isTaxIncluded;
+      }
       // imageUrls accepts either an array (we stringify) or a pre-stringified
       // JSON value. Pass `null` or `[]` to clear.
       if (req.body.imageUrls !== undefined) {
@@ -9383,6 +9524,7 @@ const REPORT_INVOICE_SELECT = {
   id: true,
   invoiceNum: true,
   amount: true,
+  amountPaid: true,
   status: true,
   issuedDate: true,
   paidAt: true,
@@ -9438,10 +9580,27 @@ function parseReportInvoiceLineItems(invoice) {
   if (!invoice || typeof invoice.lineItemsJson !== "string") return [];
   try {
     const parsed = JSON.parse(invoice.lineItemsJson);
-    return Array.isArray(parsed) ? parsed : [];
+    if (Array.isArray(parsed)) return parsed;
+    return parsed && Array.isArray(parsed.items) ? parsed.items : [];
   } catch {
     return [];
   }
+}
+
+function reportLineItemType(item) {
+  return String(item?.type || item?.lineType || "").trim().toLowerCase();
+}
+
+function reportLineItemQuantity(item) {
+  const quantity = Number(item?.quantity);
+  return Number.isFinite(quantity) && quantity > 0 ? quantity : 1;
+}
+
+function reportLineItemAmount(item) {
+  const amount = Number(item?.amount);
+  if (item?.amount != null && Number.isFinite(amount)) return amount;
+  const unitPrice = Number(item?.unitPrice);
+  return Number.isFinite(unitPrice) ? unitPrice * reportLineItemQuantity(item) : null;
 }
 
 function lineItemMatches(item, type, id, name) {
@@ -9542,34 +9701,135 @@ async function computePnlByService(req) {
     visits.map((visit) => visit.id),
   );
   const acc = {};
-  for (const v of visits) {
-    if (!v.serviceId) continue;
-    const s = services.find((x) => x.id === v.serviceId);
-    if (!s) continue;
-    if (!acc[s.id])
-      acc[s.id] = {
-        id: s.id,
-        name: s.name,
-        category: s.category,
-        ticketTier: s.ticketTier,
+  const servicesById = new Map(services.map((service) => [service.id, service]));
+  const servicesByName = new Map();
+  for (const service of services) {
+    const key = String(service.name || "").trim().toLowerCase();
+    if (!key) continue;
+    const matches = servicesByName.get(key) || [];
+    matches.push(service);
+    servicesByName.set(key, matches);
+  }
+  const attributedVisitIds = new Set();
+  const getServiceRow = (service) => {
+    if (!acc[service.id]) {
+      acc[service.id] = {
+        id: service.id,
+        name: service.name,
+        category: service.category,
+        ticketTier: service.ticketTier,
         count: 0,
         revenue: 0,
         productCost: 0,
         invoiceIds: [],
+        visitIds: new Set(),
       };
-    acc[s.id].count += 1;
-    acc[s.id].revenue += parseFloat(v.amountCharged) || 0;
-    acc[s.id].productCost += visitIdToCost[v.id || -1] || 0;
-    for (const invoice of invoiceByVisitId.get(v.id) || []) {
-      acc[s.id].invoiceIds.push(invoice.id);
+    }
+    return acc[service.id];
+  };
+  for (const v of visits) {
+    const visitInvoices = invoiceByVisitId.get(v.id) || [];
+    const invoiceLines = visitInvoices.flatMap((invoice) => (
+      parseReportInvoiceLineItems(invoice)
+        .filter((item) => reportLineItemType(item) === "service")
+        .map((item) => ({ item, invoice }))
+    ));
+    const mappedLines = invoiceLines.map(({ item, invoice }) => {
+      const itemId = Number(item.itemId ?? item.refId);
+      let service = Number.isFinite(itemId) ? servicesById.get(itemId) : null;
+      const nameKey = String(item.name || "").trim().toLowerCase();
+      const matches = servicesByName.get(nameKey) || [];
+      if (!service) {
+        if (matches.length === 1) [service] = matches;
+      }
+      const amount = reportLineItemAmount(item);
+      if (amount == null || !String(item.name || "").trim()) return null;
+
+      // The import's staff report has item names and amounts, but not source
+      // catalog IDs. Some names (for example, tiered Hair Cut prices) map to
+      // multiple catalog rows. Keep the sales visible under the source name
+      // instead of dropping them or arbitrarily choosing a catalog record.
+      const reportService = service || {
+        id: `source-service:${nameKey || String(item.name).trim().toLowerCase()}`,
+        name: String(item.name).trim(),
+        category: matches.length > 1
+          ? "Catalog match is ambiguous"
+          : "Not linked to a catalog service",
+        ticketTier: "—",
+      };
+      return {
+        service: reportService,
+        invoice,
+        item,
+        amount,
+        quantity: reportLineItemQuantity(item),
+      };
+    }).filter(Boolean);
+
+    if (mappedLines.length > 0) {
+      attributedVisitIds.add(v.id);
+      const cost = visitIdToCost[v.id] || 0;
+      const allocationBase = mappedLines.reduce(
+        (sum, line) => sum + Math.max(0, line.amount),
+        0,
+      ) || mappedLines.reduce((sum, line) => sum + line.quantity, 0);
+      for (const line of mappedLines) {
+        const row = getServiceRow(line.service);
+        row.count += line.quantity;
+        row.revenue += line.amount;
+        row.productCost += allocationBase > 0
+          ? cost * ((line.amount > 0 ? line.amount : line.quantity) / allocationBase)
+          : 0;
+        row.visitIds.add(v.id);
+        row.invoiceIds.push(line.invoice.id);
+      }
+      continue;
+    }
+
+    // Legacy CRM-created visits have no detailed invoice item snapshot. Keep
+    // their existing single-service fallback so this report still covers
+    // records created before the import-line representation was introduced.
+    const service = servicesById.get(v.serviceId);
+    if (service) {
+      const row = getServiceRow(service);
+      row.count += 1;
+      row.revenue += Number(v.amountCharged) || 0;
+      row.productCost += visitIdToCost[v.id] || 0;
+      row.visitIds.add(v.id);
+      attributedVisitIds.add(v.id);
+      for (const invoice of visitInvoices) row.invoiceIds.push(invoice.id);
+    } else if (visitIdToCost[v.id] > 0) {
+      // Consumption is tied to the visit, not to an individual service. When
+      // the source has no service line to attach it to, keep the cost visible
+      // in an explicit unassigned row instead of dropping it from the P&L.
+      const key = "unassigned-product-cost";
+      if (!acc[key]) {
+        acc[key] = {
+          id: key,
+          name: "Unassigned product cost",
+          category: "Not linked to a service",
+          ticketTier: "—",
+          count: 0,
+          revenue: 0,
+          productCost: 0,
+          invoiceIds: [],
+          visitIds: new Set(),
+        };
+      }
+      acc[key].productCost += visitIdToCost[v.id];
+      acc[key].visitIds.add(v.id);
     }
   }
   const rows = Object.values(acc)
-    .map((r) => ({
-      ...r,
-      invoiceIds: [...new Set(r.invoiceIds)],
-      contribution: r.revenue - r.productCost,
-    }))
+    .map((r) => {
+      const { visitIds, ...row } = r;
+      return {
+        ...row,
+        visits: visitIds.size,
+        invoiceIds: [...new Set(r.invoiceIds)],
+        contribution: r.revenue - r.productCost,
+      };
+    })
     .sort((a, b) => b.revenue - a.revenue);
 
   // #281 fix: header KPI cards must equal the sum of the displayed
@@ -9583,11 +9843,12 @@ async function computePnlByService(req) {
   // frontend can render a "+N visits without service" footnote without
   // contaminating the headline KPIs.
   const canonical = canonicalVisitTotals(visits);
-  const bucketedVisits = rows.reduce((s, r) => s + r.count, 0);
+  const bucketedVisits = attributedVisitIds.size;
+  const bucketedUnits = rows.reduce((s, r) => s + r.count, 0);
   const bucketedRevenue = rows.reduce((s, r) => s + r.revenue, 0);
   const bucketedProductCost = rows.reduce((s, r) => s + r.productCost, 0);
   const bucketedContribution = rows.reduce((s, r) => s + r.contribution, 0);
-  const servicesSummary = rows.map((r) => ({
+  const servicesSummary = rows.filter((row) => row.id !== "unassigned-product-cost").map((r) => ({
     id: r.id,
     name: r.name,
     category: r.category,
@@ -9598,7 +9859,8 @@ async function computePnlByService(req) {
   return {
     window: { from, to, locationId: locationId || null },
     totals: {
-      visits: bucketedVisits,
+      visits: canonical.visits,
+      units: bucketedUnits,
       revenue: bucketedRevenue,
       productCost: bucketedProductCost,
       contribution: bucketedContribution,
@@ -9666,39 +9928,77 @@ async function computePerProfessional(req) {
     visits.map((visit) => visit.id),
   );
   const acc = {};
-  for (const v of visits) {
-    if (!v.doctorId) continue;
-    const d = doctors.find((x) => x.id === v.doctorId);
-    if (!d) continue;
-    if (!acc[d.id])
-      acc[d.id] = {
-        id: d.id,
-        name: d.name,
-        role: d.role,
-        wellnessRole: d.wellnessRole,
+  const doctorById = new Map(doctors.map((doctor) => [doctor.id, doctor]));
+  const getStaffRow = (staffUserId, staffName) => {
+    const normalizedName = String(staffName || "").trim();
+    const key = staffUserId != null
+      ? String(staffUserId)
+      : `source:${normalizedName.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
+    if (!acc[key]) {
+      const doctor = staffUserId != null ? doctorById.get(Number(staffUserId)) : null;
+      acc[key] = {
+        id: doctor?.id ?? key,
+        name: doctor?.name || normalizedName || "Unassigned staff",
+        role: doctor?.wellnessRole || doctor?.role || "Imported staff",
+        wellnessRole: doctor?.wellnessRole || null,
         visits: 0,
         revenue: 0,
         invoiceIds: [],
+        visitIds: new Set(),
       };
-    acc[d.id].visits += 1;
-    acc[d.id].revenue += parseFloat(v.amountCharged) || 0;
+    }
+    return acc[key];
+  };
+  for (const v of visits) {
+    let hasImportedStaffAllocation = false;
     for (const invoice of invoiceByVisitId.get(v.id) || []) {
-      acc[d.id].invoiceIds.push(invoice.id);
+      for (const item of parseReportInvoiceLineItems(invoice)) {
+        const allocations = Array.isArray(item?.staffAllocations)
+          ? item.staffAllocations
+          : [];
+        for (const allocation of allocations) {
+          const staffName = String(allocation?.name || "").trim();
+          const staffUserId = Number(allocation?.userId);
+          if (!staffName && !Number.isInteger(staffUserId)) continue;
+          const row = getStaffRow(
+            Number.isInteger(staffUserId) && staffUserId > 0 ? staffUserId : null,
+            staffName,
+          );
+          row.revenue += Number(allocation.amount) || 0;
+          row.visitIds.add(v.id);
+          row.invoiceIds.push(invoice.id);
+          hasImportedStaffAllocation = true;
+        }
+      }
+    }
+    if (hasImportedStaffAllocation) continue;
+
+    const doctor = doctorById.get(v.doctorId);
+    if (!doctor) continue;
+    const row = getStaffRow(doctor.id, doctor.name);
+    row.revenue += Number(v.amountCharged) || 0;
+    row.visitIds.add(v.id);
+    for (const invoice of invoiceByVisitId.get(v.id) || []) {
+      row.invoiceIds.push(invoice.id);
     }
   }
-  const rows = Object.values(acc).map((row) => ({
-    ...row,
-    invoiceIds: [...new Set(row.invoiceIds)],
-  })).sort((a, b) => b.revenue - a.revenue);
+  const rows = Object.values(acc).map((row) => {
+    const { visitIds, ...result } = row;
+    return {
+      ...result,
+      visits: visitIds.size,
+      invoiceIds: [...new Set(row.invoiceIds)],
+    };
+  }).sort((a, b) => b.revenue - a.revenue);
   const canonical = canonicalVisitTotals(visits);
-  const bucketedVisits = rows.reduce((s, r) => s + r.visits, 0);
+  const bucketedVisitIds = new Set(Object.values(acc).flatMap((row) => [...row.visitIds]));
   const paginated = paginateReportRows(rows, req, "id");
   return {
     window: { from, to, locationId: locationId || null },
     totals: {
       visits: canonical.visits,
-      revenue: canonical.revenue,
-      unbucketed: canonical.visits - bucketedVisits,
+      revenue: rows.reduce((sum, row) => sum + row.revenue, 0),
+      unbucketed: canonical.visits - bucketedVisitIds.size,
     },
     rows: paginated.rows,
     pagination: paginated.pagination,
@@ -9990,8 +10290,8 @@ async function loadLiveProductSales(tenantId, from, to) {
 // other (the importer rejects a second batch covering an already-covered
 // period), so this is a concatenation, never a merge of two recordings of the
 // same sale.
-async function loadImportedProductSales(tenantId, from, to) {
-  const batches = await prisma.productSalesImport.findMany({
+async function findOverlappingProductSalesBatches(tenantId, from, to) {
+  return prisma.productSalesImport.findMany({
     where: { tenantId, periodStart: { lte: to }, periodEnd: { gte: from } },
     select: {
       id: true,
@@ -10002,7 +10302,33 @@ async function loadImportedProductSales(tenantId, from, to) {
     },
     orderBy: { periodStart: "asc" },
   });
-  if (batches.length === 0) return { rows: [], batches: [] };
+}
+
+async function loadImportedProductSales(tenantId, from, to, options = {}) {
+  const overlappingBatches = options.overlappingBatches ||
+    await findOverlappingProductSalesBatches(tenantId, from, to);
+  const excludedIds = options.excludeBatchIds || new Set();
+  const batchSummary = (batch) => ({
+    id: batch.id,
+    fileName: batch.fileName,
+    periodStart: batch.periodStart,
+    periodEnd: batch.periodEnd,
+    createdAt: batch.createdAt,
+  });
+  const containedBatches = overlappingBatches.filter((batch) => (
+    new Date(batch.periodStart).getTime() >= from.getTime() &&
+    new Date(batch.periodEnd).getTime() <= to.getTime()
+  ));
+  const partialBatches = overlappingBatches
+    .filter((batch) => !containedBatches.some((safe) => safe.id === batch.id))
+    .map((batch) => ({ ...batchSummary(batch), reason: "period-outside-selected-range" }));
+  const excludedBatches = containedBatches
+    .filter((batch) => excludedIds.has(batch.id))
+    .map((batch) => ({ ...batchSummary(batch), reason: "overlaps-dated-invoice-lines" }));
+  const batches = containedBatches.filter((batch) => !excludedIds.has(batch.id));
+  if (batches.length === 0) {
+    return { rows: [], batches: [], partialBatches, excludedBatches };
+  }
 
   const importRows = await prisma.productSalesImportRow.findMany({
     where: { tenantId, importId: { in: batches.map((b) => b.id) } },
@@ -10049,14 +10375,94 @@ async function loadImportedProductSales(tenantId, from, to) {
 
   return {
     rows: [...acc.values()].map(finalizeProductRow),
-    batches: batches.map((b) => ({
-      id: b.id,
-      fileName: b.fileName,
-      periodStart: b.periodStart,
-      periodEnd: b.periodEnd,
-      createdAt: b.createdAt,
-    })),
+    batches: batches.map(batchSummary),
+    partialBatches,
+    excludedBatches,
   };
+}
+
+async function loadInvoiceProductSales(tenantId, from, to) {
+  const invoices = await loadReportInvoicesInWindow(tenantId, from, to);
+  const acc = new Map();
+  const productTotalsByDate = new Map();
+  let coverageStart = null;
+  let coverageEnd = null;
+  for (const invoice of invoices) {
+    const importedItems = parseReportInvoiceLineItems(invoice).filter((item) => (
+      item?.importSource === "zylu-sales-by-staff"
+    ));
+    if (importedItems.length === 0) continue;
+    const invoiceDay = new Date(invoice.issuedDate).toISOString().slice(0, 10);
+    if (!coverageStart || invoice.issuedDate < coverageStart) coverageStart = invoice.issuedDate;
+    if (!coverageEnd || invoice.issuedDate > coverageEnd) coverageEnd = invoice.issuedDate;
+    for (const item of importedItems) {
+      if (reportLineItemType(item) !== "product") continue;
+      const name = String(item.name || "Unknown product").trim() || "Unknown product";
+      const productId = Number(item.itemId ?? item.refId);
+      const usableProductId = Number.isInteger(productId) && productId > 0 ? productId : null;
+      const key = usableProductId ? `p:${usableProductId}` : `n:${name.toLowerCase()}`;
+      if (!acc.has(key)) {
+        acc.set(key, {
+          key,
+          productId: usableProductId,
+          name,
+          hsnCode: item.hsnCode || null,
+          productCount: 0,
+          grossSales: 0,
+          discount: 0,
+          netSales: 0,
+          tax: 0,
+          totalSales: 0,
+          invoiceIds: [],
+        });
+      }
+      const row = acc.get(key);
+      const quantity = reportLineItemQuantity(item);
+      row.productCount += quantity;
+      row.grossSales += Number(item.grossAmount ?? item.grossSales) || 0;
+      row.discount += Number(item.discountAmount ?? item.discount) || 0;
+      row.netSales += Number(item.netAmount ?? item.netSales) || 0;
+      row.tax += Number(item.taxAmount ?? item.tax) || 0;
+      row.totalSales += Number(item.amount ?? item.totalSales) || 0;
+      row.invoiceIds.push(invoice.id);
+      const dayTotals = productTotalsByDate.get(invoiceDay) || { productCount: 0, totalSales: 0 };
+      dayTotals.productCount += quantity;
+      dayTotals.totalSales += Number(item.amount ?? item.totalSales) || 0;
+      productTotalsByDate.set(invoiceDay, dayTotals);
+    }
+  }
+  return {
+    rows: [...acc.values()].map((row) => ({
+      ...finalizeProductRow(row),
+      invoiceIds: [...new Set(row.invoiceIds)],
+    })),
+    coverageStart,
+    coverageEnd,
+    productTotalsByDate,
+  };
+}
+
+function importedBatchOverlapsInvoiceProductSales(batch, invoiceSales) {
+  if (!invoiceSales.coverageStart || !invoiceSales.coverageEnd) return false;
+  const batchStart = new Date(batch.periodStart);
+  const batchEnd = new Date(batch.periodEnd);
+  const overlapStart = batchStart > invoiceSales.coverageStart
+    ? batchStart
+    : invoiceSales.coverageStart;
+  const overlapEnd = batchEnd < invoiceSales.coverageEnd
+    ? batchEnd
+    : invoiceSales.coverageEnd;
+  if (overlapStart > overlapEnd) return false;
+
+  // Imported product snapshots have no day-level detail. If the dated invoice
+  // lines contain product sales on any shared day, skip that snapshot so the
+  // same sale is not added twice. A shared day with no product lines is safe.
+  const startDay = overlapStart.toISOString().slice(0, 10);
+  const endDay = overlapEnd.toISOString().slice(0, 10);
+  for (const [date, totals] of invoiceSales.productTotalsByDate) {
+    if (date >= startDay && date <= endDay && totals.productCount > 0) return true;
+  }
+  return false;
 }
 
 const PRODUCT_REPORT_SOURCES = new Set(["auto", "live", "import"]);
@@ -10081,6 +10487,9 @@ async function computePerProduct(req) {
   let rows = [];
   let source = "none";
   let batches = [];
+  let partialBatches = [];
+  let excludedBatches = [];
+  let sourceSummary = null;
   let cutoverAt = null;
 
   if (requested === "live") {
@@ -10090,7 +10499,10 @@ async function computePerProduct(req) {
     const imported = await loadImportedProductSales(tenantId, from, to);
     rows = imported.rows;
     batches = imported.batches;
+    partialBatches = imported.partialBatches;
+    excludedBatches = imported.excludedBatches || [];
     source = imported.rows.length > 0 ? "import" : "none";
+    sourceSummary = source === "import" ? "Imported product-sales snapshots" : null;
   } else {
     // auto — the everyday path, and the one that has to survive the cutover.
     //
@@ -10100,29 +10512,62 @@ async function computePerProduct(req) {
     // strictly before the cutover (see isBatchSafeToCombine — anything else
     // risks counting the same sale twice).
     const liveRows = await loadLiveProductSales(tenantId, from, to);
-    cutoverAt = await findProductPosCutover(tenantId);
-    const imported = await loadImportedProductSales(tenantId, from, to);
-    const safeBatchIds = new Set(
-      imported.batches
-        .filter((b) => isBatchSafeToCombine(b, cutoverAt))
-        .map((b) => b.id),
-    );
-    const combinable = safeBatchIds.size === imported.batches.length;
+    if (liveRows.length > 0) {
+      cutoverAt = await findProductPosCutover(tenantId);
+      const imported = await loadImportedProductSales(tenantId, from, to);
+      const safeBatchIds = new Set(
+        imported.batches
+          .filter((b) => isBatchSafeToCombine(b, cutoverAt))
+          .map((b) => b.id),
+      );
+      const combinable = safeBatchIds.size === imported.batches.length;
 
-    if (liveRows.length > 0 && imported.rows.length > 0 && combinable) {
-      rows = mergeProductRows(liveRows, imported.rows);
+      if (imported.rows.length > 0 && combinable) {
+        rows = mergeProductRows(liveRows, imported.rows);
+        batches = imported.batches;
+        source = "mixed";
+        sourceSummary = "POS sales plus non-overlapping imported snapshots";
+      } else {
+        // A snapshot overlapping the POS period cannot be added without
+        // risking a duplicate. Keep the dated POS rows for this window.
+        rows = liveRows;
+        batches = [];
+        source = "live";
+        sourceSummary = "Completed POS sales in the selected window";
+      }
+      partialBatches = imported.partialBatches;
+      excludedBatches = combinable ? [] : imported.batches;
+    } else {
+      const invoiceSales = await loadInvoiceProductSales(tenantId, from, to);
+      const overlappingBatches = await findOverlappingProductSalesBatches(tenantId, from, to);
+      const containedBatches = overlappingBatches.filter((batch) => (
+        new Date(batch.periodStart).getTime() >= from.getTime() &&
+        new Date(batch.periodEnd).getTime() <= to.getTime()
+      ));
+      const excludedIds = new Set(containedBatches
+        .filter((batch) => importedBatchOverlapsInvoiceProductSales(batch, invoiceSales))
+        .map((batch) => batch.id));
+      const imported = await loadImportedProductSales(tenantId, from, to, {
+        overlappingBatches,
+        excludeBatchIds: excludedIds,
+      });
+      partialBatches = imported.partialBatches;
+      excludedBatches = imported.excludedBatches || [];
       batches = imported.batches;
-      source = "mixed";
-    } else if (liveRows.length > 0) {
-      // Either there is nothing imported for this window, or a batch overlaps
-      // POS's own period and cannot be added without risking a double count.
-      rows = liveRows;
-      batches = combinable ? [] : imported.batches;
-      source = "live";
-    } else if (imported.rows.length > 0) {
-      rows = imported.rows;
-      batches = imported.batches;
-      source = "import";
+
+      if (invoiceSales.rows.length > 0 && imported.rows.length > 0) {
+        rows = mergeProductRows(invoiceSales.rows, imported.rows);
+        source = "mixed";
+        sourceSummary = "Dated invoice lines plus non-overlapping imported snapshots";
+      } else if (invoiceSales.rows.length > 0) {
+        rows = invoiceSales.rows;
+        source = "invoice";
+        sourceSummary = "Dated product line items from invoices";
+      } else if (imported.rows.length > 0) {
+        rows = imported.rows;
+        source = "import";
+        sourceSummary = "Imported product-sales snapshots";
+      }
     }
   }
 
@@ -10155,6 +10600,7 @@ async function computePerProduct(req) {
     //   none   — neither covers this window
     source,
     requestedSource: requested,
+    sourceSummary,
     // This tenant's first COMPLETED product sale, or null if POS has never
     // rung one. The boundary between "imported history" and "live data".
     posCutoverAt: cutoverAt,
@@ -10162,6 +10608,8 @@ async function computePerProduct(req) {
     // The snapshot(s) contributing to these figures — lets the page name the
     // file(s) and the period(s) they actually cover.
     importBatches: batches,
+    partialImportBatches: partialBatches,
+    excludedImportBatches: excludedBatches,
     rows: paginated.rows,
     pagination: paginated.pagination,
   };
@@ -10407,17 +10855,35 @@ async function computePaymentsByMode(req) {
   const _rr = reportRange(req);
   if (_rr.error) return { error: _rr.error };
   const { from, to } = _rr;
-  const sales = await prisma.sale.findMany({
-    where: { tenantId, status: "COMPLETED", createdAt: { gte: from, lte: to } },
-    select: {
-      id: true,
-      invoiceNumber: true,
-      paidAmount: true,
-      paymentMethod: true,
-      paymentBreakdownJson: true,
-    },
-  });
-  const invoices = await loadPaidReportInvoicesInWindow(tenantId, from, to);
+  const [sales, invoices, paymentRecords] = await Promise.all([
+    prisma.sale.findMany({
+      where: { tenantId, status: "COMPLETED", createdAt: { gte: from, lte: to } },
+      select: {
+        id: true,
+        invoiceNumber: true,
+        paidAmount: true,
+        paymentMethod: true,
+        paymentBreakdownJson: true,
+      },
+    }),
+    loadPaidReportInvoicesInWindow(tenantId, from, to),
+    prisma.payment.findMany({
+      where: {
+        tenantId,
+        status: "SUCCESS",
+        paidAt: { gte: from, lte: to },
+        invoiceId: { not: null },
+      },
+      select: {
+        id: true,
+        invoiceId: true,
+        amount: true,
+        gateway: true,
+        paidAt: true,
+        metadata: true,
+      },
+    }),
+  ]);
   const acc = {};
   const add = (mode, amount, source, invoiceId) => {
     const key = normalizeReportPaymentMode(mode);
@@ -10477,30 +10943,44 @@ async function computePaymentsByMode(req) {
     }
     add(sale.paymentMethod, paidAmount, "pos");
   }
+  const invoicesWithRecordedPayments = new Set();
+  for (const payment of paymentRecords) {
+    let metadata = {};
+    try { metadata = JSON.parse(payment.metadata || "{}"); } catch (_e) {}
+    if (metadata.sourceMoneyReceived === false) continue;
+    const mode = metadata.paymentMode || metadata.method || metadata.sourceMode ||
+      (String(payment.gateway || "").toLowerCase() === "stripe" ? "card" : payment.gateway);
+    const amount = Number(payment.amount);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    add(mode, amount, "invoice", payment.invoiceId);
+    invoicesWithRecordedPayments.add(payment.invoiceId);
+  }
   for (const invoice of invoices) {
-    // A zero-value imported invoice can have status PAID while no money was
-    // collected and no payment mode was recorded. It is not a payment
-    // transaction; counting it as "Other" inflates transaction totals.
-    const invoiceAmount = Number(invoice.amount || 0);
-    if (!Number.isFinite(invoiceAmount) || invoiceAmount <= 0) continue;
+    if (invoicesWithRecordedPayments.has(invoice.id)) continue;
+    const receivedAmount = invoice.amountPaid == null
+      ? Number(invoice.amount || 0)
+      : Number(invoice.amountPaid);
+    // A zero-value imported invoice can be PAID while no money was collected.
+    // It is not a payment transaction and must not inflate "Other".
+    if (!Number.isFinite(receivedAmount) || receivedAmount <= 0) continue;
 
     const importedBreakdown = parseZyluInvoicePaymentBreakdown(
       invoice.lineItemsJson,
-    );
+    ).filter((item) => item.mode !== "paylater");
     const importedTotal = importedBreakdown.reduce(
       (sum, item) => sum + item.amount,
       0,
     );
     if (
       importedBreakdown.length > 0 &&
-      Math.abs(importedTotal - invoiceAmount) <= 0.01
+      Math.abs(importedTotal - receivedAmount) <= 0.01
     ) {
       for (const item of importedBreakdown) {
         add(item.mode, item.amount, "invoice", invoice.id);
       }
       continue;
     }
-    add(invoice.paymentMode, invoice.amount, "invoice", invoice.id);
+    add(invoice.paymentMode, receivedAmount, "invoice", invoice.id);
   }
   const rows = Object.values(acc).map((row) => ({
     ...row,
@@ -12654,7 +13134,10 @@ router.get(
           });
         })(),
         prisma.visit.findMany({
-          where: visitWhere({ visitDate: { gte: thirtyDaysAgo } }),
+          // Revenue is realized only for completed visits. Including cancelled
+          // visits leaves their original charge in the chart, which was the
+          // source of the four over-reported days in the Zylu reconciliation.
+          where: visitWhere({ visitDate: { gte: thirtyDaysAgo }, status: "completed" }),
           select: { visitDate: true, amountCharged: true },
         }),
         prisma.patient.count({
@@ -13512,6 +13995,14 @@ router.post("/public/book", publicBookLimiter, async (req, res) => {
       return { patient, visit };
     });
 
+    emitWellnessAutomationEvent("visit.scheduled", {
+      visitId: result.visit.id,
+      patientId: result.patient.id,
+      serviceId: result.visit.serviceId,
+      status: result.visit.status,
+      visitDate: result.visit.visitDate,
+    }, tenant.id, req.io);
+
     res.status(201).json({
       ok: true,
       visit: result.visit,
@@ -13845,6 +14336,14 @@ router.post("/public/book/order", publicBookLimiter, async (req, res) => {
       utmFields,
       last10,
     });
+
+    emitWellnessAutomationEvent("visit.scheduled", {
+      visitId: visit.id,
+      patientId: patient.id,
+      serviceId: visit.serviceId,
+      status: visit.status,
+      visitDate: visit.visitDate,
+    }, tenant.id, req.io);
 
     const {
       getTenantRazorpayClient,
@@ -20697,6 +21196,15 @@ router.post("/appointments/confirm-payment", verifyToken, async (req, res) => {
         userId,
       );
     } catch (_e) { /* best-effort */ }
+
+    if (visit?.id) {
+      emitWellnessAutomationEvent("booking.payment_confirmed", {
+        visitId: visit.id,
+        patientId: visit.patientId,
+        paymentId: payment.id,
+        paymentStatus: "paid",
+      }, tenantId, req.io);
+    }
 
     res.json({
       success: true,

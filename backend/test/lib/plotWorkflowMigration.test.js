@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 
-const migration = (name) => readFileSync(new URL(`../../prisma/migrations/${name}/migration.sql`, import.meta.url), 'utf8');
+const migration = (name) => readFileSync(new URL(`../../prisma/migrations/${name}/migration.sql`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 describe('Plot workflow upgrade migration', () => {
   test('preserves the already shipped billing migration', () => {

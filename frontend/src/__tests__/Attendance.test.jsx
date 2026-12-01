@@ -80,7 +80,7 @@ vi.mock('../utils/notify', () => ({
 import Attendance from '../pages/wellness/Attendance';
 import { AuthContext } from '../App';
 
-const todayKey = new Date().toISOString().slice(0, 10);
+const todayKey = new Date().toLocaleDateString('en-CA');
 const thirtyDaysAgoKey = (() => {
   const date = new Date();
   date.setDate(date.getDate() - 30);
@@ -450,7 +450,7 @@ describe('<Attendance /> — manager Staff section', () => {
       expect(summaryCall).toBeTruthy();
       const url = summaryCall[0];
       expect(url).toMatch(new RegExp(`from=${thirtyDaysAgoKey}`));
-      expect(url).toMatch(new RegExp(`to=${todayKey}`));
+      expect(url).toMatch(new RegExp(`to=${new Date().toISOString().slice(0, 10)}`));
     });
 
     // Stat tiles render with the summary numbers.
@@ -698,14 +698,14 @@ describe('<Attendance /> — wellness regularisation', () => {
 
   it('opens the correction form on demand for wellness attendance only', async () => {
     fetchApiMock.mockImplementation((url) => {
-      if (url.startsWith('/api/attendance/me')) return Promise.resolve([]);
+      if (url.startsWith('/api/attendance/me')) return Promise.resolve([makeMyRow()]);
       if (url === '/api/attendance/regularization-requests/me') return Promise.resolve([]);
       return Promise.resolve(null);
     });
 
     const { rerender } = renderAttendance();
     expect(screen.queryByRole('heading', { name: /Request Attendance Regularization/i })).not.toBeInTheDocument();
-    await userEvent.setup().click(await screen.findByRole('button', { name: /Request correction/i }));
+    await userEvent.setup().click(await screen.findByRole('button', { name: /^Request correction$/i }));
     expect(await screen.findByRole('heading', { name: /Request Attendance Regularization/i })).toBeInTheDocument();
     expect(screen.getByLabelText('Regularization date')).toBeInTheDocument();
     expect(screen.getByLabelText('Requested Check In')).toBeInTheDocument();
@@ -717,7 +717,7 @@ describe('<Attendance /> — wellness regularisation', () => {
       </AuthContext.Provider>
     );
     await waitFor(() => expect(screen.queryByRole('heading', { name: /Request Attendance Regularization/i })).not.toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: /Request correction/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Request correction$/i })).not.toBeInTheDocument();
   });
 
   it('opens a selected attendance row with its date and punch times prefilled', async () => {
@@ -744,7 +744,7 @@ describe('<Attendance /> — wellness regularisation', () => {
   it('submits the selected day, requested times and reason, then shows the pending request', async () => {
     let created = null;
     fetchApiMock.mockImplementation((url, options) => {
-      if (url.startsWith('/api/attendance/me')) return Promise.resolve([]);
+      if (url.startsWith('/api/attendance/me')) return Promise.resolve([makeMyRow()]);
       if (url === '/api/attendance/regularization-requests/me') return Promise.resolve([]);
       if (url === '/api/attendance/regularization-requests' && options?.method === 'POST') {
         created = {
@@ -762,7 +762,7 @@ describe('<Attendance /> — wellness regularisation', () => {
 
     const user = userEvent.setup();
     renderAttendance();
-    await user.click(await screen.findByRole('button', { name: /Request correction/i }));
+    await user.click(await screen.findByRole('button', { name: /^Request correction$/i }));
     const date = screen.getByLabelText('Regularization date').value;
     fireEvent.change(screen.getByLabelText('Requested Check In'), { target: { value: `${date}T09:00` } });
     fireEvent.change(screen.getByLabelText('Requested Check Out'), { target: { value: `${date}T17:00` } });
@@ -794,7 +794,7 @@ describe('<Attendance /> — wellness regularisation', () => {
       status: 'PENDING',
     };
     fetchApiMock.mockImplementation((url, options) => {
-      if (url.startsWith('/api/attendance/me')) return Promise.resolve([]);
+      if (url.startsWith('/api/attendance/me')) return Promise.resolve([makeMyRow()]);
       if (url.startsWith('/api/attendance/summary')) return Promise.resolve({ byUser: {} });
       if (url === '/api/attendance/regularization-requests/me') return Promise.resolve([]);
       if (url === '/api/attendance/regularization-requests?status=PENDING') return Promise.resolve([pending]);
@@ -820,7 +820,7 @@ describe('<Attendance /> — wellness regularisation', () => {
 
   it('does not show the request approval inbox to managers', async () => {
     fetchApiMock.mockImplementation((url) => {
-      if (url.startsWith('/api/attendance/me')) return Promise.resolve([]);
+      if (url.startsWith('/api/attendance/me')) return Promise.resolve([makeMyRow()]);
       if (url.startsWith('/api/attendance/summary')) return Promise.resolve({ byUser: {} });
       if (url === '/api/attendance/regularization-requests/me') return Promise.resolve([]);
       return Promise.resolve(null);

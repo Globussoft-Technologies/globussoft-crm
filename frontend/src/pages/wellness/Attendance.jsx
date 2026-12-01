@@ -477,7 +477,7 @@ export default function Attendance() {
               <h2><Calendar size={19} aria-hidden="true" /> Attendance History</h2>
               <p>{dateFilter.preset === 'last30' ? 'My Last 30 Days' : 'Selected attendance period'}</p>
             </div>
-            {isWellnessTenant && (
+            {!loading && isWellnessTenant && history.length > 0 && (
               <button type="button" className="attendance-secondary-button" aria-expanded={regularizationOpen} onClick={() => openRegularization()}>
                 <Pencil size={15} aria-hidden="true" /> Request correction
               </button>

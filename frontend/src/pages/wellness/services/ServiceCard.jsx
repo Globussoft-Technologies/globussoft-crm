@@ -64,6 +64,8 @@ export default function ServiceCard({ service, onChanged, onOpen, editRequested,
           targetRadiusKm: radius,
           description: draft.description || null,
           isActive: draft.isActive !== false,
+          tax: draft.tax === "" || draft.tax == null ? null : Number(draft.tax),
+          isTaxIncluded: !!draft.isTaxIncluded,
           imageUrls: draft.imageUrl ? [draft.imageUrl] : null,
         }),
       });
@@ -102,6 +104,16 @@ export default function ServiceCard({ service, onChanged, onOpen, editRequested,
           <input type="number" min="1" step="1" value={draft.basePrice} onChange={(e) => setDraft({ ...draft, basePrice: e.target.value })} style={inputStyle} placeholder="₹ price" />
           <input type="number" min="1" step="1" value={draft.durationMin} onChange={(e) => setDraft({ ...draft, durationMin: e.target.value })} style={inputStyle} placeholder="min" />
           <input type="number" min="0" step="1" value={draft.targetRadiusKm || ''} onChange={(e) => setDraft({ ...draft, targetRadiusKm: e.target.value })} style={inputStyle} placeholder="km radius" />
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 1fr) 2fr', gap: '0.5rem', alignItems: 'center' }}>
+          <label style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+            Tax rate (%)
+            <input type="number" min="0" max="100" step="0.01" value={draft.tax ?? ''} onChange={(e) => setDraft({ ...draft, tax: e.target.value })} style={{ ...inputStyle, marginTop: '0.25rem' }} />
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            <input type="checkbox" checked={!!draft.isTaxIncluded} onChange={(e) => setDraft({ ...draft, isTaxIncluded: e.target.checked })} />
+            Price includes tax
+          </label>
         </div>
         <textarea value={draft.description || ''} onChange={(e) => setDraft({ ...draft, description: e.target.value })} rows={2} style={{ ...inputStyle, resize: 'vertical' }} placeholder="Description" />
         <div>
@@ -160,6 +172,7 @@ export default function ServiceCard({ service, onChanged, onOpen, editRequested,
         <span><IndianRupee size={12} style={{ verticalAlign: 'middle' }} /> {service.basePrice.toLocaleString('en-IN')}</span>
         <span><Clock size={12} style={{ verticalAlign: 'middle' }} /> {service.durationMin} min</span>
         <span><MapPin size={12} style={{ verticalAlign: 'middle' }} /> {service.targetRadiusKm ? `${service.targetRadiusKm} km` : 'Unlimited'}</span>
+        {service.tax != null && <span>Tax {Number(service.tax)}% {service.isTaxIncluded ? '(included)' : '(extra)'}</span>}
       </div>
       {service.description && <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: '0.5rem', lineHeight: 1.4 }}>{service.description}</p>}
     </div>

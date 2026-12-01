@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { fetchApi } from "../utils/api";
 import SettingsHelp from "./settings/SettingsHelp";
+import "./WhatsAppMetaConfigCard.css";
 
 // Per-tenant WhatsApp (Meta Cloud API) configuration.
 //
@@ -42,7 +43,8 @@ const S = {
 };
 
 function CardFrame({ embedded, children, ...props }) {
-  return embedded ? <>{children}</> : <div {...props}>{children}</div>;
+  const className = `wa-meta-config-card${embedded ? " wa-meta-config-card--embedded" : ""}${!embedded && props.className ? ` ${props.className}` : ""}`;
+  return <div {...props} className={className}>{children}</div>;
 }
 
 // Severity → translucent tint + token text colour. Works on light and dark
@@ -108,24 +110,15 @@ const labelStyle = {
   display: "block",
   fontSize: "0.8rem",
   fontWeight: 600,
-  marginBottom: "0.25rem",
+  marginBottom: 0,
   color: S.text,
 };
 
 const hintStyle = {
-  margin: "0.25rem 0 0",
+  margin: "0.1rem 0 0",
   fontSize: "0.75rem",
   color: S.muted,
-  lineHeight: 1.45,
-};
-
-const groupHeadingStyle = {
-  margin: "1rem 0 0.5rem",
-  fontSize: "0.72rem",
-  fontWeight: 700,
-  letterSpacing: "0.05em",
-  textTransform: "uppercase",
-  color: S.muted,
+  lineHeight: 1.5,
 };
 
 function StatusBadge({ status }) {
@@ -156,6 +149,22 @@ function FieldLabel({ label, htmlFor, hint, required, compactHints }) {
   return compactHints ? <div className="gs-field-label">{content}<SettingsHelp label={label}>{hint}</SettingsHelp></div> : content;
 }
 
+function ConfigSection({ number, title, description, children }) {
+  const headingId = `wa-config-section-${number}`;
+  return (
+    <section className="wa-config-section" aria-labelledby={headingId}>
+      <div className="wa-config-section-heading">
+        <span className="wa-config-section-number" aria-hidden="true">{number}</span>
+        <div>
+          <h4 id={headingId}>{title}</h4>
+          <p>{description}</p>
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
 function CopyRow({ label, value, hint, compactHints }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -168,9 +177,9 @@ function CopyRow({ label, value, hint, compactHints }) {
     }
   };
   return (
-    <div style={{ marginBottom: "0.75rem" }}>
+    <div className="wa-config-copy-row">
       <FieldLabel label={label} hint={hint} compactHints={compactHints} />
-      <div style={{ display: "flex", gap: "0.5rem" }}>
+      <div className="wa-config-copy-controls">
         <input
           readOnly
           value={value}
@@ -178,9 +187,9 @@ function CopyRow({ label, value, hint, compactHints }) {
           style={{
             flex: 1,
             minWidth: 0,
-            padding: "0.45rem 0.6rem",
+            padding: "0.65rem 0.75rem",
             border: `1px solid ${S.border}`,
-            borderRadius: 6,
+            borderRadius: 9,
             background: S.subtle,
             color: S.text,
             fontFamily: "monospace",
@@ -194,9 +203,9 @@ function CopyRow({ label, value, hint, compactHints }) {
             display: "inline-flex",
             alignItems: "center",
             gap: "0.3rem",
-            padding: "0.45rem 0.7rem",
+            padding: "0.65rem 0.8rem",
             border: `1px solid ${S.border}`,
-            borderRadius: 6,
+            borderRadius: 9,
             background: "transparent",
             color: S.text,
             cursor: "pointer",
@@ -339,9 +348,9 @@ export default function WhatsAppMetaConfigCard({ embedded = false, compactHints 
   const inputStyle = (invalid) => ({
     width: "100%",
     boxSizing: "border-box",
-    padding: "0.45rem 0.6rem",
+    padding: "0.68rem 0.75rem",
     border: `1px solid ${invalid ? "var(--danger-color)" : S.border}`,
-    borderRadius: 6,
+    borderRadius: 9,
     background: S.inputBg,
     color: S.text,
     fontSize: "0.85rem",
@@ -360,45 +369,38 @@ export default function WhatsAppMetaConfigCard({ embedded = false, compactHints 
   });
 
   const connected = state?.status?.status === "CONNECTED";
+  const renderMetaField = (f, wide = false) => (
+    <div key={f.key} className={`wa-config-field${wide ? " wa-config-field--wide" : ""}`}>
+      <FieldLabel htmlFor={`wa-${f.key}`} label={f.label} required={f.required} hint={f.hint} compactHints={compactHints} />
+      <input
+        id={`wa-${f.key}`}
+        type={f.secret ? "password" : "text"}
+        required={f.required}
+        value={form[f.key]}
+        placeholder={f.placeholder}
+        autoComplete={f.secret ? "new-password" : "off"}
+        onChange={(e) => setForm((p) => ({ ...p, [f.key]: e.target.value }))}
+        style={inputStyle(errorFields.includes(f.key))}
+      />
+      {!compactHints && <p className="wa-config-field-hint" style={hintStyle}>{f.hint}</p>}
+    </div>
+  );
 
   return (
     <CardFrame
       embedded={embedded}
       className="card"
       style={{
-        border: `1px solid ${S.border}`,
-        borderRadius: 10,
-        padding: "1.25rem",
-        marginBottom: "1rem",
-        background: S.surface,
         color: S.text,
       }}
     >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "1rem",
-          flexWrap: "wrap",
-          marginBottom: "0.35rem",
-        }}
-      >
-        <h3
-          style={{
-            margin: 0,
-            display: "flex",
-            alignItems: "center",
-            gap: "0.5rem",
-            fontSize: "1.05rem",
-            color: S.text,
-          }}
-        >
+      <div className="wa-meta-config-card-header">
+        <h3 className="wa-meta-config-card-title">
           <MessageCircle size={18} /> WhatsApp / Meta Configuration
         </h3>
         <StatusBadge status={state?.status} />
       </div>
-      <p style={{ margin: "0 0 1rem", fontSize: "0.83rem", color: S.muted, lineHeight: 1.5 }}>
+      <p className="wa-meta-config-card-intro">
         Connect your organization&apos;s own WhatsApp Business account. These credentials are used only for
         your account — messages, templates, and webhooks are never shared with another organization.
       </p>
@@ -426,73 +428,80 @@ export default function WhatsAppMetaConfigCard({ embedded = false, compactHints 
             </div>
           )}
 
-          <form onSubmit={handleConnect}>
-            {/* ── Group 1: values the CLIENT gets FROM Meta ─────────────── */}
-            <p style={{ ...groupHeadingStyle, marginTop: 0 }}>
-              From your Meta account — you provide these
-            </p>
-            {META_FIELDS.map((f) => (
-              <div key={f.key} style={{ marginBottom: "0.75rem" }}>
-                <FieldLabel htmlFor={`wa-${f.key}`} label={f.label} required={f.required} hint={f.hint} compactHints={compactHints} />
-                <input
-                  id={`wa-${f.key}`}
-                  type={f.secret ? "password" : "text"}
-                  required={f.required}
-                  value={form[f.key]}
-                  placeholder={f.placeholder}
-                  autoComplete={f.secret ? "new-password" : "off"}
-                  onChange={(e) => setForm((p) => ({ ...p, [f.key]: e.target.value }))}
-                  style={inputStyle(errorFields.includes(f.key))}
-                />
-                {!compactHints && <p style={hintStyle}>{f.hint}</p>}
+          <form className="wa-meta-config-form" onSubmit={handleConnect}>
+            <ConfigSection
+              number="01"
+              title="WhatsApp Business account"
+              description="Enter the account identifiers shown in your Meta Business settings."
+            >
+              <div className="wa-config-field-grid">
+                {META_FIELDS.slice(0, 2).map((field) => renderMetaField(field))}
+                {renderMetaField(META_FIELDS[2], true)}
               </div>
-            ))}
+            </ConfigSection>
 
-            {/* ── Group 2: value the CLIENT invents, used on BOTH sides ─── */}
-            <p style={groupHeadingStyle}>You choose this — enter the same value in Meta</p>
-            <div style={{ marginBottom: "0.75rem" }}>
-              <FieldLabel htmlFor="wa-verify-token" label="Webhook verify token" required compactHints={compactHints}
-                hint="Pick any random string. Paste the identical value into Meta → WhatsApp → Configuration → Webhook → ‘Verify token’. Meta uses it once, to prove the callback URL below is really ours." />
-              <input
-                id="wa-verify-token"
-                type="password"
-                required
-                value={form.webhookVerifyToken}
-                placeholder="Any random string you invent"
-                autoComplete="new-password"
-                onChange={(e) => setForm((p) => ({ ...p, webhookVerifyToken: e.target.value }))}
-                style={inputStyle(errorFields.includes("webhookVerifyToken"))}
-              />
-              {!compactHints && <p style={hintStyle}>
-                Pick any random string. Paste the identical value into Meta → WhatsApp → Configuration →
-                Webhook → &ldquo;Verify token&rdquo;. Meta uses it once, to prove the callback URL below is really ours.
-              </p>}
-            </div>
+            <ConfigSection
+              number="02"
+              title="Meta app credentials"
+              description="Use the app and permanent System User token connected to this WhatsApp account."
+            >
+              <div className="wa-config-field-grid">
+                {META_FIELDS.slice(3, 5).map((field) => renderMetaField(field))}
+                {renderMetaField(META_FIELDS[5], true)}
+              </div>
+            </ConfigSection>
 
-            {/* ── Group 3: values OUR system generates ──────────────────── */}
-            <p style={groupHeadingStyle}>Generated by us — copy these into Meta</p>
-            <CopyRow
-              compactHints={compactHints}
-              label="Callback URL"
-              value={state?.ours?.callbackUrl || ""}
-              hint={
-                state?.ours?.callbackUrlConfigured
-                  ? "Meta → WhatsApp → Configuration → Webhook → Edit → Callback URL."
-                  : "Incomplete: ask your administrator to set WEBHOOK_BASE_URL on the server, otherwise Meta cannot reach this CRM."
-              }
-            />
+            <ConfigSection
+              number="03"
+              title="Webhook setup"
+              description="Create a verify token, then copy our callback URL into your Meta webhook settings."
+            >
+              <div className="wa-config-field-grid">
+                <div className="wa-config-field wa-config-field--wide">
+                  <FieldLabel htmlFor="wa-verify-token" label="Webhook verify token" required compactHints={compactHints}
+                    hint="Pick any random string. Paste the identical value into Meta → WhatsApp → Configuration → Webhook → ‘Verify token’. Meta uses it once, to prove the callback URL below is really ours." />
+                  <input
+                    id="wa-verify-token"
+                    type="password"
+                    required
+                    value={form.webhookVerifyToken}
+                    placeholder="Any random string you invent"
+                    autoComplete="new-password"
+                    onChange={(e) => setForm((p) => ({ ...p, webhookVerifyToken: e.target.value }))}
+                    style={inputStyle(errorFields.includes("webhookVerifyToken"))}
+                  />
+                  {!compactHints && <p className="wa-config-field-hint" style={hintStyle}>
+                    Pick any random string. Paste the identical value into Meta → WhatsApp → Configuration →
+                    Webhook → &ldquo;Verify token&rdquo;. Meta uses it once, to prove the callback URL below is really ours.
+                  </p>}
+                </div>
+                <div className="wa-config-field wa-config-field--wide">
+                  <CopyRow
+                    compactHints={compactHints}
+                    label="Callback URL"
+                    value={state?.ours?.callbackUrl || ""}
+                    hint={
+                      state?.ours?.callbackUrlConfigured
+                        ? "Meta → WhatsApp → Configuration → Webhook → Edit → Callback URL."
+                        : "Incomplete: ask your administrator to set WEBHOOK_BASE_URL on the server, otherwise Meta cannot reach this CRM."
+                    }
+                  />
+                </div>
+              </div>
+            </ConfigSection>
 
-            <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", marginTop: "1rem" }}>
+            <div className="wa-config-actions">
               <button
                 type="submit"
+                className="wa-config-primary-button"
                 disabled={connecting}
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
                   gap: "0.4rem",
-                  padding: "0.5rem 0.9rem",
+                  padding: "0.65rem 1rem",
                   border: "none",
-                  borderRadius: 6,
+                  borderRadius: 9,
                   // Primary action buttons in this app keep a fixed saturated
                   // fill with white text in BOTH themes (see .btn-primary in
                   // index.css, which uses a constant blue gradient). Tokenising
@@ -513,15 +522,16 @@ export default function WhatsAppMetaConfigCard({ embedded = false, compactHints 
               {state?.configured && (
                 <button
                   type="button"
+                  className="wa-config-secondary-button"
                   onClick={handleDisconnect}
                   disabled={disconnecting}
                   style={{
                     display: "inline-flex",
                     alignItems: "center",
                     gap: "0.4rem",
-                    padding: "0.5rem 0.9rem",
+                    padding: "0.65rem 1rem",
                     border: `1px solid ${S.border}`,
-                    borderRadius: 6,
+                    borderRadius: 9,
                     background: "transparent",
                     color: S.text,
                     fontSize: "0.85rem",
@@ -533,7 +543,7 @@ export default function WhatsAppMetaConfigCard({ embedded = false, compactHints 
                 </button>
               )}
             </div>
-            <p style={{ ...hintStyle, marginTop: "0.7rem" }}>
+            <p className="wa-config-security-note" style={{ ...hintStyle, marginTop: "0.7rem" }}>
               Nothing is activated until Meta confirms these credentials. Saved tokens are encrypted and only
               ever shown masked.
             </p>

@@ -5,6 +5,7 @@ import { fetchApi } from '../../utils/api';
 import { AuthContext } from '../../App';
 import { useNotify } from '../../utils/notify';
 import { getImportedVisitDetails } from '../../utils/wellnessImportDetails';
+import { getVisitStaffLabel } from '../../utils/wellnessVisitStaff';
 import { AssignDoctorModal, displayStatus } from './Calendar';
 import CallifiedCallDialog from '../../components/CallifiedCallDialog';
 import { usePermissions } from '../../hooks/usePermissions';
@@ -402,7 +403,8 @@ export default function Appointments() {
             {!loading &&
               visits.map((v) => {
                 const imported = getImportedVisitDetails(v);
-                const sourceStaff = imported?.staff && imported.staff.trim().toLowerCase() !== String(v.doctor?.name || '').trim().toLowerCase()
+                const visitStaff = getVisitStaffLabel(v, '');
+                const sourceStaff = imported?.staff && imported.staff.trim().toLowerCase() !== visitStaff.trim().toLowerCase()
                   ? imported.staff
                   : '';
                 const sourceServices = imported?.services && imported.services.trim().toLowerCase() !== String(v.service?.name || '').trim().toLowerCase()
@@ -447,7 +449,7 @@ export default function Appointments() {
                   </Td>
                   {isOrg && (
                     <Td>
-                      {v.doctor?.name || (
+                      {visitStaff || (
                         <span style={{ color: 'var(--text-secondary)' }}>Unassigned</span>
                       )}
                       {sourceStaff && (

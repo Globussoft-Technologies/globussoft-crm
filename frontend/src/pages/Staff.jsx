@@ -936,6 +936,8 @@ export default function Staff() {
       jobTitle: member.jobTitle || "",
       workNumber: member.workNumber || "",
       mobileNumber: member.phone || "",
+      monthlySalary: member.monthlySalary ?? "",
+      dateOfJoining: member.dateOfJoining ? String(member.dateOfJoining).slice(0, 10) : "",
       reportingTo: member.reportingToId ? String(member.reportingToId) : "",
       teams: member.teamMemberships?.[0]?.team?.id ? String(member.teamMemberships[0].team.id) : "",
       teamIds: (member.teamMemberships || []).map((membership) => membership.team?.id).filter(Boolean).map(String),
@@ -1035,6 +1037,11 @@ export default function Staff() {
             reportingToId: editing.reportingTo || null,
             defaultPipelineId: editing.pipeline === "Default Pipeline" ? null : editing.pipeline,
           } : {}),
+          ...(isWellness ? {
+            mobileNumber: editing.mobileNumber,
+            monthlySalary: editing.monthlySalary === "" ? null : Number(editing.monthlySalary),
+            dateOfJoining: editing.dateOfJoining || null,
+          } : {}),
           role: accessTier,
           wellnessRole,
           // Travel-only: empty array means unrestricted / all sub-brands.
@@ -1094,6 +1101,8 @@ export default function Staff() {
       jobTitle: "",
       workNumber: "",
       mobileNumber: "",
+      monthlySalary: "",
+      dateOfJoining: "",
       reportingTo: "",
       teams: "",
       pipeline: "Default Pipeline",
@@ -1183,6 +1192,11 @@ export default function Staff() {
             mobileNumber: creating.mobileNumber,
             reportingToId: creating.reportingTo,
             defaultPipelineId: creating.pipeline === "Default Pipeline" ? null : creating.pipeline,
+          } : {}),
+          ...(isWellness ? {
+            mobileNumber: creating.mobileNumber,
+            monthlySalary: creating.monthlySalary === "" ? null : Number(creating.monthlySalary),
+            dateOfJoining: creating.dateOfJoining || null,
           } : {}),
           wellnessRole,
           // Travel-only: empty array means unrestricted / all sub-brands.
@@ -2416,7 +2430,7 @@ export default function Staff() {
             >
               <thead>
                 <tr style={{ borderBottom: "1px solid var(--border-color)" }}>
-                  {( !isTravel && !isWellness ? ["User", "Email", "Reporting manager", "Role", "Territories", "Teams", "Joined", "Actions"] : ["Name", "Email", "Role", "Joined", "Actions"] ).map((h, index) => (
+                  {( !isTravel && !isWellness ? ["User", "Email", "Reporting manager", "Role", "Territories", "Teams", "Joined", "Actions"] : isWellness ? ["Name", "Email", "Phone", "Role", "Salary", "Joined", "Actions"] : ["Name", "Email", "Role", "Joined", "Actions"] ).map((h, index) => (
                     <th
                       key={h}
                       style={{
@@ -2491,6 +2505,11 @@ export default function Staff() {
                     >
                       {member.email}
                     </td>
+                    {isWellness && (
+                      <td style={{ padding: "0.75rem 0.5rem", color: "var(--text-secondary)" }}>
+                        {member.phone || "—"}
+                      </td>
+                    )}
                     {!isTravel && !isWellness && (
                       <>
                         <td data-label="Reporting manager" style={{ padding: "0.75rem 0.5rem", color: "var(--text-secondary)" }}>{staff.find((manager) => String(manager.id) === String(member.reportingToId))?.name || "--"}</td>
@@ -2504,6 +2523,11 @@ export default function Staff() {
                         <RoleBadge member={member} />
                       </td>
                     )}
+                    {isWellness && (
+                      <td style={{ padding: "0.75rem 0.5rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
+                        {member.monthlySalary == null ? "—" : "₹" + Number(member.monthlySalary).toLocaleString("en-IN")}
+                      </td>
+                    )}
                     <td
                       data-label={!isTravel && !isWellness ? "Joined" : undefined}
                       style={{
@@ -2512,7 +2536,7 @@ export default function Staff() {
                         whiteSpace: "nowrap",
                       }}
                     >
-                      {formatDate(member.createdAt)}
+                      {formatDate(isWellness ? member.dateOfJoining || member.createdAt : member.createdAt)}
                       {member.deactivatedAt && (
                         <div
                           data-testid="staff-inactive-badge"
@@ -2933,6 +2957,13 @@ export default function Staff() {
                 </div>
               </label>
               {!isTravel && !isWellness && (<> <label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Job title<input className="input-field" value={creating.jobTitle} onChange={(e) => setCreating({ ...creating, jobTitle: e.target.value })} placeholder="e.g. SDR" /></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Work number<input className="input-field" inputMode="tel" pattern="[+0-9\s().-]+" aria-label="Work number" value={creating.workNumber} onChange={(e) => setCreating({ ...creating, workNumber: sanitizeGenericCrmPhoneInput(e.target.value) })} onBlur={() => { const error = validateGenericCrmPhone(creating.workNumber, "Work number"); if (error) notify.error(error); }} placeholder="Staff official contact number" /></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Mobile number{isGeneric && <span style={{ color: '#ef4444' }}> *</span>}<input className="input-field" required={isGeneric} inputMode="tel" pattern="[+0-9\s().-]+" aria-label="Mobile number" value={creating.mobileNumber} onChange={(e) => setCreating({ ...creating, mobileNumber: sanitizeGenericCrmPhoneInput(e.target.value) })} onBlur={() => { const error = validateGenericCrmPhone(creating.mobileNumber, "Mobile number"); if (error) notify.error(error); }} placeholder="Staff personal mobile number" /></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Reporting to<select className="input-field" value={creating.reportingTo} onChange={(e) => setCreating({ ...creating, reportingTo: e.target.value })}><option value="">Click to select</option>{staff.filter((member) => member.role === "MANAGER" || member.role === "ADMIN").map((member) => <option key={member.id} value={member.id}>{member.name || member.email}</option>)}</select></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Teams<select className="input-field" value={creating.teams} onChange={(e) => setCreating({ ...creating, teams: e.target.value })}><option value="">Click to select</option>{salesTeams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label></>)}
+              {isWellness && (
+                <>
+                  <label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Mobile number<input className="input-field" type="tel" inputMode="tel" value={creating.mobileNumber} onChange={(e) => setCreating({ ...creating, mobileNumber: e.target.value })} placeholder="Staff contact number" /></label>
+                  <label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Monthly salary (₹)<input className="input-field" type="number" min="0" step="0.01" value={creating.monthlySalary} onChange={(e) => setCreating({ ...creating, monthlySalary: e.target.value })} placeholder="Optional" /></label>
+                  <label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Joining date<input className="input-field" type="date" value={creating.dateOfJoining} onChange={(e) => setCreating({ ...creating, dateOfJoining: e.target.value })} /></label>
+                </>
+              )}
               {/* Single Role dropdown — replaces the prior 3-way split
                   (access tier + job role + wellness role). The picked RBAC
                   role's key drives all three values via saveCreate's
@@ -3291,6 +3322,13 @@ export default function Staff() {
                 />
               </label>
               {!isTravel && !isWellness && (<><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Job title<input className="input-field" value={editing.jobTitle} onChange={(e) => setEditing({ ...editing, jobTitle: e.target.value })} /></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Work number<input className="input-field" value={editing.workNumber} onChange={(e) => setEditing({ ...editing, workNumber: e.target.value })} /></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Mobile number<input className="input-field" value={editing.mobileNumber} onChange={(e) => setEditing({ ...editing, mobileNumber: e.target.value })} /></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Reporting to<select className="input-field" value={editing.reportingTo} onChange={(e) => setEditing({ ...editing, reportingTo: e.target.value })}><option value="">Click to select</option>{staff.filter((member) => member.id !== editing.id && (member.role === "MANAGER" || member.role === "ADMIN")).map((member) => <option key={member.id} value={member.id}>{member.name || member.email}</option>)}</select></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Teams<select className="input-field" value={editing.teams} onChange={(e) => setEditing({ ...editing, teams: e.target.value })}><option value="">Click to select</option>{salesTeams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label></>)}
+              {isWellness && (
+                <>
+                  <label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Mobile number<input className="input-field" type="tel" inputMode="tel" value={editing.mobileNumber} onChange={(e) => setEditing({ ...editing, mobileNumber: e.target.value })} placeholder="Staff contact number" /></label>
+                  <label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Monthly salary (₹)<input className="input-field" type="number" min="0" step="0.01" value={editing.monthlySalary} onChange={(e) => setEditing({ ...editing, monthlySalary: e.target.value })} placeholder="Optional" /></label>
+                  <label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Joining date<input className="input-field" type="date" value={editing.dateOfJoining} onChange={(e) => setEditing({ ...editing, dateOfJoining: e.target.value })} /></label>
+                </>
+              )}
               {/* Single Role dropdown — replaces Access tier + Job role +
                   Wellness role. saveEdit's derivation maps the picked RBAC
                   key onto User.role + wellnessRole so the existing backend

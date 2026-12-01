@@ -7694,6 +7694,18 @@ const Leads = ({ initialListState = null } = {}) => {
         kind: "text",
       });
     }
+    if (isGeneric) {
+      fieldsByKey.set("createdById", {
+        field: "createdById",
+        label: "Created By",
+        kind: "id",
+      });
+      fieldsByKey.set("updatedById", {
+        field: "updatedById",
+        label: "Updated By",
+        kind: "id",
+      });
+    }
     return [...fieldsByKey.values()];
   }, [
     customFieldByKey,

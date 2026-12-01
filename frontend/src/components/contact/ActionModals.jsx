@@ -1341,7 +1341,6 @@ function CreatePipelineModal({ onClose, onCreated, isGeneric = false }) {
   const notify = useNotify();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [isDefault, setIsDefault] = useState(false);
   const [stages, setStages] = useState([]);
   const [availableStages, setAvailableStages] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -1371,7 +1370,6 @@ function CreatePipelineModal({ onClose, onCreated, isGeneric = false }) {
         body: JSON.stringify({
           name: name.trim(),
           description: description.trim(),
-          isDefault,
           stages: stages.map((stage) => (stage.id ? { stageId: stage.id } : { name: stage.name.trim(), color: stage.color })),
         }),
       });
@@ -1398,7 +1396,6 @@ function CreatePipelineModal({ onClose, onCreated, isGeneric = false }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', minHeight: 0, overflowY: 'auto' }}>
           <div><label style={labelStyle}>Pipeline Name *</label><input autoFocus style={inputStyle} type="text" placeholder="e.g. Enterprise Sales" value={name} onChange={(event) => setName(event.target.value)} /></div>
           <div><label style={labelStyle}>Description</label><textarea style={{ ...inputStyle, minHeight: '80px', resize: 'vertical' }} placeholder="Describe what this pipeline is for" value={description} onChange={(event) => setDescription(event.target.value)} /></div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.875rem' }}><input type="checkbox" checked={isDefault} onChange={(event) => setIsDefault(event.target.checked)} /><span>Set as default pipeline</span></label>
           <div><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}><label style={labelStyle}>Stages *</label><div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}><select aria-label="Select Existing Stage" defaultValue="" onChange={addExistingStage} style={{ ...iconButtonStyle, maxWidth: '180px' }}><option value="">Select Existing Stage</option>{unselectedStages.map((stage) => <option key={stage.id} value={stage.id}>{stage.name}</option>)}</select><button type="button" onClick={() => setStages((current) => [...current, { name: '', color: '#3b82f6' }])} style={iconButtonStyle}><Plus size={13} /> Add Stage</button></div></div><div style={{ maxHeight: 'min(35vh, 300px)', overflowY: 'auto', paddingRight: '0.25rem' }}>{stages.map((stage, index) => <div key={`new-pipeline-stage-${index}`} style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem', alignItems: 'center' }}><input style={{ ...inputStyle, flex: 1 }} placeholder="Stage name" value={stage.name || ''} disabled={Boolean(stage.id)} onChange={(event) => setStages((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item))} /><button type="button" onClick={() => setStages((current) => current.filter((_, itemIndex) => itemIndex !== index))} style={{ ...iconButtonStyle, color: '#ef4444' }} aria-label="Remove stage"><X size={13} /></button></div>)}{stages.length === 0 && <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Add at least one stage.</div>}</div></div>
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.625rem', marginTop: '1rem', flexShrink: 0 }}><button type="button" onClick={onClose} style={{ ...iconButtonStyle, padding: '0.5rem 1rem' }}>Cancel</button><button type="button" className="btn-primary" onClick={save} disabled={saving} style={{ padding: '0.5rem 1.25rem', fontSize: '0.875rem' }}>{saving ? 'Saving...' : 'Create Pipeline'}</button></div>
@@ -1413,6 +1410,7 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
   const isGeneric = !tenant?.vertical || tenant.vertical === 'generic';
   const editing = Boolean(deal?.id);
   const requiresPipeline = isGeneric && !editing;
+  const minimumExpectedClose = workspaceDayKey(new Date());
   const initialContact = deal?.contact || contact;
   const [contactId, setContactId] = useState(deal?.contactId ?? initialContact?.id ?? null);
   const [contactName, setContactName] = useState(initialContact?.name || '');
@@ -1453,11 +1451,17 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
 
   const closePipelineStages = useCallback(() => {
     setPipelineStagesOpen(false);
-    const stageUrl = pipelineId ? `/api/pipeline_stages?pipelineId=${encodeURIComponent(pipelineId)}` : '/api/pipeline_stages';
+    const stageUrl = pipelineId
+      ? `/api/pipeline_stages?pipelineId=${encodeURIComponent(pipelineId)}`
+      : (isGeneric ? null : '/api/pipeline_stages');
+    if (!stageUrl) {
+      setStages([]);
+      return;
+    }
     fetchApi(stageUrl, { silent: true })
       .then((data) => setStages(asList(data)))
       .catch(() => {});
-  }, [pipelineId]);
+  }, [isGeneric, pipelineId]);
 
   useEffect(() => {
     if (!pipelineStagesOpen) return undefined;
@@ -1479,18 +1483,17 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
       try {
         const [c, s, p, u] = await Promise.all([
           isGeneric
-            ? Promise.all([
-              fetchApi('/api/contacts?status=Lead&includeCrmStatuses=true&limit=200', { silent: true }).catch(() => []),
-              fetchApi('/api/contacts?status=Customer&limit=200', { silent: true }).catch(() => []),
-            ]).then(([leads, customers]) => [...asList(leads), ...asList(customers)])
+            ? fetchApi('/api/contacts?status=Lead&includeCrmStatuses=true&includeDealCount=true&limit=500', { silent: true })
+              .then(asList)
+              .catch(() => [])
             : fetchApi('/api/contacts?limit=200', { silent: true }).catch(() => []),
-          fetchApi('/api/pipeline_stages', { silent: true }).catch(() => []),
+          isGeneric ? Promise.resolve([]) : fetchApi('/api/pipeline_stages', { silent: true }).catch(() => []),
           fetchApi('/api/pipelines?fields=summary', { silent: true }).catch(() => []),
           fetchApi('/api/staff?fields=summary', { silent: true }).catch(() => []),
         ]);
         if (!alive) return;
         setContacts(asList(c).filter((item, index, list) => list.findIndex((candidate) => String(candidate.id) === String(item.id)) === index));
-        setStages(asList(s));
+        if (!isGeneric) setStages(asList(s));
         setPipelines(asList(p));
         setStaff(asList(u));
       } finally {
@@ -1501,18 +1504,22 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
   }, [isGeneric]);
 
   useEffect(() => {
-    if (!shouldApplyWonDefault.current || pipelineId || !pipelines.length) return;
-    const defaultPipeline = pipelines.find((item) => item.isDefault);
+    if (!isGeneric || editing || pipelineId || !pipelines.length) return;
+    const defaultPipeline = pipelines.find((item) => item.isDefault) || pipelines[0];
     if (defaultPipeline?.id != null) {
       setPipelineId(String(defaultPipeline.id));
     } else {
       shouldApplyWonDefault.current = false;
     }
-  }, [pipelineId, pipelines]);
+  }, [editing, isGeneric, pipelineId, pipelines]);
 
   useEffect(() => {
-    if (!isGeneric || !pipelineId) return undefined;
+    if (!isGeneric || !pipelineId) {
+      if (isGeneric) setStages([]);
+      return undefined;
+    }
     let alive = true;
+    setStages([]);
     fetchApi(`/api/pipeline_stages?pipelineId=${encodeURIComponent(pipelineId)}`, { silent: true }).then((data) => {
       if (!alive) return;
       const next = asList(data);
@@ -1521,24 +1528,25 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
         const wonStage = next.find((item) => ['won', 'closed-won'].includes(slugifyStage(item.name)));
         if (wonStage) setStage(slugifyStage(wonStage.name));
         shouldApplyWonDefault.current = false;
-        return;
       }
-      if (stage && !next.some((item) => slugifyStage(item.name) === stage)) setStage('');
     }).catch(() => { if (alive) setStages([]); });
     return () => { alive = false; };
-  }, [isGeneric, pipelineId, stage]);
+  }, [isGeneric, pipelineId]);
+
+  useEffect(() => {
+    if (!isGeneric || !pipelineId || !stages.length || shouldApplyWonDefault.current) return;
+    if (stage && !stages.some((item) => slugifyStage(item.name) === stage)) setStage('');
+  }, [isGeneric, pipelineId, stage, stages]);
 
   const stageOptions = useMemo(() => {
     if (requiresPipeline && !pipelineId) return [];
     if (isGeneric && pipelineId) {
-      const fromPipeline = stages
+      const configured = stages
         .map((item) => ({ value: slugifyStage(item.name), label: item.name }))
         .filter((option) => option.value);
-      const currentStage = slugifyStage(deal?.stage);
-      const known = new Set(fromPipeline.map((option) => option.value));
-      return deal?.stage && currentStage && !known.has(currentStage)
-        ? [...fromPipeline, { value: currentStage, label: deal.stage }]
-        : fromPipeline;
+      if (configured.length) return configured;
+      const requestedStage = slugifyStage(stage);
+      return requestedStage ? [{ value: requestedStage, label: deal?.stage || stage }] : [];
     }
     if (isGeneric) return [];
     const fromApi = stages
@@ -1570,13 +1578,14 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
   const contactResults = useMemo(() => {
     const q = contactQuery.trim().toLowerCase();
     return contacts
-      .filter((c) => !isGeneric || (contactType === 'customer' ? c.status === 'Customer' : c.status !== 'Customer'))
+      .filter((c) => !isGeneric || (contactType === 'customer'
+        ? Number(c._count?.deals || 0) > 0
+        : Number(c._count?.deals || 0) === 0))
       .filter((c) => String(c.id) !== String(contactId))
       .filter((c) => !q
         || String(c.name || '').toLowerCase().includes(q)
         || String(c.email || '').toLowerCase().includes(q)
-        || String(c.company || '').toLowerCase().includes(q))
-      .slice(0, 8);
+        || String(c.company || '').toLowerCase().includes(q));
   }, [contacts, contactQuery, contactId, contactType, isGeneric]);
 
   const currencyOptions = useMemo(() => {
@@ -1659,6 +1668,10 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
       notify.error('Select a deal stage.');
       return;
     }
+    if (expectedClose && expectedClose < minimumExpectedClose) {
+      notify.error('Expected close date cannot be in the past.');
+      return;
+    }
     if (!name) {
       notify.error('Enter a deal name.');
       return;
@@ -1716,8 +1729,8 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
       }
       onDone();
       onClose();
-    } catch {
-      notify.error(editing ? 'Failed to update deal.' : 'Failed to create deal.');
+    } catch (error) {
+      notify.error(error?.body?.error || error?.message || (editing ? 'Failed to update deal.' : 'Failed to create deal.'));
     } finally {
       setSaving(false);
     }
@@ -1742,12 +1755,12 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
               </select>
             </label>}
             <div className="cp-deal-field">
-              <span>{isGeneric && contactType === 'lead' ? 'Related lead' : 'Related contact'} {isGeneric && <b>*</b>}</span>
+              <span>{isGeneric ? 'Related customer' : 'Related contact'} {isGeneric && <b>*</b>}</span>
               {contactId ? (
                 <span className="cp-deal-chip">
                   <span className="cp-deal-avatar">{(contactName || '?').charAt(0).toUpperCase()}</span>
-                  {contactName || `${isGeneric && contactType === 'lead' ? 'Lead' : 'Contact'} #${contactId}`}
-                  <button type="button" aria-label={isGeneric && contactType === 'lead' ? 'Remove related lead' : 'Remove related contact'} onClick={clearContact}><X size={12} /></button>
+                  {contactName || `${isGeneric ? 'Customer' : 'Contact'} #${contactId}`}
+                  <button type="button" aria-label={isGeneric ? 'Remove related customer' : 'Remove related contact'} onClick={clearContact}><X size={12} /></button>
                 </span>
               ) : (
                 <>
@@ -1757,15 +1770,15 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
                     onChange={(e) => { setContactQuery(e.target.value); setContactFocused(true); }}
                     onFocus={() => setContactFocused(true)}
                     onBlur={() => setTimeout(() => setContactFocused(false), 120)}
-                    placeholder={listsLoading ? 'Loading contacts…' : (isGeneric && contactType === 'lead' ? 'Search lead by name' : 'Search contact by name')}
-                    aria-label={isGeneric && contactType === 'lead' ? 'Search related lead' : 'Search related contact'}
+                    placeholder={listsLoading ? 'Loading contacts…' : (isGeneric ? 'Search customer by name' : 'Search contact by name')}
+                    aria-label={isGeneric ? 'Search related customer' : 'Search related contact'}
                   />
                   {contactFocused && contactResults.length > 0 && (
                     <div className="cp-deal-results" role="listbox">
                       {contactResults.map((c) => (
                         <button key={c.id} type="button" role="option" aria-selected="false" onMouseDown={(ev) => ev.preventDefault()} onClick={() => pickContact(c)}>
                           <span className="cp-deal-avatar">{String(c.name || '?').charAt(0).toUpperCase()}</span>
-                          <span className="cp-deal-result-main">{c.name || `${isGeneric && contactType === 'lead' ? 'Lead' : 'Contact'} #${c.id}`}</span>
+                          <span className="cp-deal-result-main">{c.name || `${isGeneric ? 'Customer' : 'Contact'} #${c.id}`}</span>
                           {c.company && <span className="cp-deal-result-sub">{c.company}</span>}
                         </button>
                       ))}
@@ -1943,7 +1956,7 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
             {showAll && !isGeneric && (
               <label className="cp-deal-field">
                 <span>Expected close</span>
-                <input className="cp-input" type="date" value={expectedClose} onChange={(e) => setExpectedClose(e.target.value)} />
+                <input className="cp-input" type="date" min={minimumExpectedClose} value={expectedClose} onChange={(e) => setExpectedClose(e.target.value)} />
               </label>
             )}
             {showAll && (

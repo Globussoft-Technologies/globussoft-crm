@@ -1371,6 +1371,7 @@ const PAGE_ICON_BY_PATH = {
   "/wellness/service-categories": Layers,
   "/wellness/drugs": Stethoscope,
   "/wellness/memberships": Crown,
+  "/wellness/data-import-export": Database,
   // Scheduling
   "/wellness/resources": Building2,
   "/wellness/holidays": Calendar,

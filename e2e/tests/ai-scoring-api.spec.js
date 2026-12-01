@@ -88,6 +88,7 @@ async function authDelete(request, path) {
 // ── seed helpers ────────────────────────────────────────────────────
 const createdContactIds = [];
 const createdDealIds = [];
+let dealCreateSequence = 0;
 
 async function findOrCreateContact(request, overrides = {}) {
   const res = await authPost(request, '/api/contacts', {
@@ -114,8 +115,9 @@ async function findOrCreateContact(request, overrides = {}) {
 }
 
 async function findOrCreateDeal(request, overrides = {}) {
+  const title = overrides.title || `deal-${++dealCreateSequence}`;
   const res = await authPost(request, '/api/deals', {
-    title: `${RUN_TAG} ${overrides.title || 'deal'}`,
+    title: `${RUN_TAG} ${title}`,
     amount: overrides.amount != null ? overrides.amount : 10000,
     stage: overrides.stage || 'proposal',
     expectedClose: overrides.expectedClose,

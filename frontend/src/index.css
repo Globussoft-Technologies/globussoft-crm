@@ -7164,14 +7164,14 @@ body[data-vertical="generic"]
 
 /* All CSV import dialogs use the same dark, blurred backdrop so the page
    remains clearly separated from the modal in every CRM theme. */
-[role="dialog"][aria-labelledby="recent-import-title"],
-[role="dialog"][aria-labelledby="import-history-title"],
-[role="dialog"][aria-labelledby="import-contacts-title"],
-[role="dialog"][aria-labelledby="import-action-title"],
-[role="dialog"][aria-labelledby="import-errors-title"] {
-  background: rgba(0, 0, 0, 0.6) !important;
-  backdrop-filter: blur(8px) !important;
-  -webkit-backdrop-filter: blur(8px) !important;
+body[data-vertical="generic"] [role="dialog"][aria-labelledby="recent-import-title"],
+body[data-vertical="generic"] [role="dialog"][aria-labelledby="import-history-title"],
+body[data-vertical="generic"] [role="dialog"][aria-labelledby="import-contacts-title"],
+body[data-vertical="generic"] [role="dialog"][aria-labelledby="import-action-title"],
+body[data-vertical="generic"] [role="dialog"][aria-labelledby="import-errors-title"] {
+  background: rgba(0, 0, 0, 0.48) !important;
+  backdrop-filter: blur(14px) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
 }
 
 .leads-split-table--no-topbar::-webkit-scrollbar {

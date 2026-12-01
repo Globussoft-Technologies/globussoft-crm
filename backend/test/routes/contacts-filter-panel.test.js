@@ -170,6 +170,8 @@ describe("GET /api/contacts/filter-fields", () => {
       "gst",
       "billingStateCode",
       "assignedToId",
+      "createdById",
+      "updatedById",
       "pageUrl",
       "pageTitle",
       "pageSource",

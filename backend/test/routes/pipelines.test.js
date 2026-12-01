@@ -96,6 +96,8 @@ prisma.pipelineStageAssignment = {
   create: vi.fn(),
   count: vi.fn(),
   findUnique: vi.fn(),
+  findMany: vi.fn(),
+  update: vi.fn(),
 };
 prisma.deal = prisma.deal || {};
 prisma.deal.findMany = vi.fn();
@@ -177,6 +179,8 @@ beforeEach(() => {
   prisma.pipelineStageAssignment.create.mockReset();
   prisma.pipelineStageAssignment.count.mockReset();
   prisma.pipelineStageAssignment.findUnique.mockReset();
+  prisma.pipelineStageAssignment.findMany.mockReset();
+  prisma.pipelineStageAssignment.update.mockReset();
   prisma.deal.findMany.mockReset();
   prisma.deal.groupBy.mockReset();
   prisma.deal.count.mockReset();
@@ -195,8 +199,13 @@ describe('POST /ensure-default — provision Generic CRM default pipeline', () =
     prisma.pipelineStageAssignment.count.mockResolvedValue(0);
     prisma.pipelineStage.findFirst.mockResolvedValue(null);
     prisma.pipelineStage.create
-      .mockResolvedValueOnce({ id: 201, name: 'Won', color: '#10b981', tenantId: 1 })
-      .mockResolvedValueOnce({ id: 202, name: 'Lost', color: '#ef4444', tenantId: 1 });
+      .mockResolvedValueOnce({ id: 201, name: 'New', color: '#3b82f6', tenantId: 1 })
+      .mockResolvedValueOnce({ id: 202, name: 'Contacted', color: '#f59e0b', tenantId: 1 })
+      .mockResolvedValueOnce({ id: 203, name: 'Qualified', color: '#8b5cf6', tenantId: 1 })
+      .mockResolvedValueOnce({ id: 204, name: 'Proposal', color: '#a855f7', tenantId: 1 })
+      .mockResolvedValueOnce({ id: 205, name: 'Negotiation', color: '#ec4899', tenantId: 1 })
+      .mockResolvedValueOnce({ id: 206, name: 'Won', color: '#10b981', tenantId: 1 })
+      .mockResolvedValueOnce({ id: 207, name: 'Lost', color: '#ef4444', tenantId: 1 });
     prisma.pipelineStageAssignment.findUnique.mockResolvedValue(null);
     prisma.pipelineStageAssignment.create.mockResolvedValue({});
 
@@ -215,25 +224,23 @@ describe('POST /ensure-default — provision Generic CRM default pipeline', () =
       },
     });
     expect(prisma.pipelineStage.create).toHaveBeenNthCalledWith(1, {
-      data: { name: 'Won', color: '#10b981', position: 0, tenantId: 1 },
+      data: { name: 'New', color: '#3b82f6', position: 0, tenantId: 1 },
     });
-    expect(prisma.pipelineStage.create).toHaveBeenNthCalledWith(2, {
-      data: { name: 'Lost', color: '#ef4444', position: 1, tenantId: 1 },
+    expect(prisma.pipelineStage.create).toHaveBeenNthCalledWith(7, {
+      data: { name: 'Lost', color: '#ef4444', position: 6, tenantId: 1 },
     });
     expect(prisma.pipelineStageAssignment.create).toHaveBeenNthCalledWith(1, {
       data: { pipelineId: 120, stageId: 201, tenantId: 1, position: 0 },
     });
-    expect(prisma.pipelineStageAssignment.create).toHaveBeenNthCalledWith(2, {
-      data: { pipelineId: 120, stageId: 202, tenantId: 1, position: 1 },
+    expect(prisma.pipelineStageAssignment.create).toHaveBeenNthCalledWith(7, {
+      data: { pipelineId: 120, stageId: 207, tenantId: 1, position: 6 },
     });
   });
 
   test('reuses an existing default and its terminal assignments without duplicates', async () => {
-    prisma.pipeline.findMany.mockResolvedValue([{ id: 121, name: 'Existing Default', isDefault: true, tenantId: 1 }]);
+    prisma.pipeline.findMany.mockResolvedValue([{ id: 121, name: 'Default Pipeline', isDefault: true, tenantId: 1 }]);
     prisma.pipelineStageAssignment.count.mockResolvedValue(2);
-    prisma.pipelineStage.findFirst
-      .mockResolvedValueOnce({ id: 201, name: 'Won', tenantId: 1 })
-      .mockResolvedValueOnce({ id: 202, name: 'Lost', tenantId: 1 });
+    prisma.pipelineStage.findFirst.mockResolvedValue({ id: 201, name: 'Won', tenantId: 1 });
     prisma.pipelineStageAssignment.findUnique.mockResolvedValue({ pipelineId: 121 });
 
     const res = await request(makeApp())
@@ -253,9 +260,7 @@ describe('POST /ensure-default — provision Generic CRM default pipeline', () =
     ]);
     prisma.deal.count.mockResolvedValue(0);
     prisma.pipelineStageAssignment.count.mockResolvedValue(2);
-    prisma.pipelineStage.findFirst
-      .mockResolvedValueOnce({ id: 201, name: 'Won', tenantId: 1 })
-      .mockResolvedValueOnce({ id: 202, name: 'Lost', tenantId: 1 });
+    prisma.pipelineStage.findFirst.mockResolvedValue({ id: 201, name: 'Won', tenantId: 1 });
     prisma.pipelineStageAssignment.findUnique.mockResolvedValue({ pipelineId: 120 });
 
     const res = await request(makeApp())
@@ -307,6 +312,21 @@ describe('POST /:id/remove-default - preserve Generic default', () => {
 });
 
 // ── GET / — list pipelines tenant-scoped, with deal counts ──────────────
+
+describe('PUT /:id - preserve Generic default pipeline name', () => {
+  test('rejects renaming the Generic default pipeline', async () => {
+    prisma.pipeline.findFirst.mockResolvedValue({ id: 90, name: 'Default Pipeline', isDefault: true, tenantId: 1 });
+
+    const res = await request(makeApp())
+      .put('/api/pipelines/90')
+      .set('Authorization', makeBearer())
+      .send({ name: 'Renamed Default' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('DEFAULT_PIPELINE_NAME_REQUIRED');
+    expect(prisma.pipeline.update).not.toHaveBeenCalled();
+  });
+});
 
 describe('GET / — list pipelines', () => {
   test('returns tenant-scoped pipelines with dealCount attached', async () => {
@@ -535,7 +555,6 @@ describe('POST / — create pipeline', () => {
     prisma.pipeline.create.mockResolvedValue({
       id: 100, name: 'New Hotness', description: 'Replaces old default', isDefault: true, tenantId: 1,
     });
-
     const res = await request(makeApp())
       .post('/api/pipelines')
       .set('Authorization', makeBearer())
@@ -543,7 +562,6 @@ describe('POST / — create pipeline', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.isDefault).toBe(true);
-    // The demote step ran FIRST inside the transaction
     expect(prisma.pipeline.updateMany).toHaveBeenCalledWith({
       where: { tenantId: 1, isDefault: true },
       data: { isDefault: false },
@@ -857,7 +875,7 @@ describe('POST /:id/set-default — promote a pipeline to default', () => {
 
     const res = await request(makeApp())
       .post('/api/pipelines/90/set-default')
-      .set('Authorization', makeBearer());
+      .set('Authorization', makeBearer({ vertical: 'wellness' }));
 
     expect(res.status).toBe(200);
     expect(res.body.isDefault).toBe(true);
@@ -872,6 +890,22 @@ describe('POST /:id/set-default — promote a pipeline to default', () => {
     });
     // The transaction wrapper was used (single atomic step)
     expect(prisma.$transaction).toHaveBeenCalled();
+  });
+
+  test('allows promoting a custom Generic pipeline without changing its stages', async () => {
+    prisma.pipeline.findFirst.mockResolvedValue({
+      id: 90, name: 'Custom Pipeline', isDefault: false, tenantId: 1,
+    });
+    prisma.pipeline.updateMany.mockResolvedValue({ count: 1 });
+    prisma.pipeline.update.mockResolvedValue({ id: 90, name: 'Custom Pipeline', isDefault: true, tenantId: 1 });
+
+    const res = await request(makeApp())
+      .post('/api/pipelines/90/set-default')
+      .set('Authorization', makeBearer());
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(expect.objectContaining({ name: 'Custom Pipeline', isDefault: true }));
+    expect(prisma.pipelineStage.create).not.toHaveBeenCalled();
   });
 });
 

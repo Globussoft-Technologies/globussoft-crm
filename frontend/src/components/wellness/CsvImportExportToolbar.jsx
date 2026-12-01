@@ -738,7 +738,7 @@ export default function CsvImportExportToolbar({
       )}
 
       {showRecentImport && (
-        <div role="dialog" aria-modal="true" aria-labelledby="recent-import-title" style={{ position: "fixed", inset: 0, zIndex: 1100, background: "rgba(15, 23, 42, 0.58)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", display: "grid", placeItems: "center", padding: 16 }} onClick={() => setShowRecentImport(false)}>
+        <div role="dialog" aria-modal="true" aria-labelledby="recent-import-title" style={{ position: "fixed", inset: 0, zIndex: 1100, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16 }} onClick={() => setShowRecentImport(false)}>
           <div className="glass" style={{ width: "min(380px, 100%)", padding: 16, background: "var(--modal-bg, #fff)", opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))" }} onClick={(event) => event.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}><h2 id="recent-import-title" style={{ margin: 0, fontSize: "1rem" }}>Your recent import</h2><button type="button" aria-label="Close recent import" onClick={() => setShowRecentImport(false)} style={modalCloseButtonStyle}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
             {recentImport ? (
@@ -753,7 +753,7 @@ export default function CsvImportExportToolbar({
       )}
 
       {showImportHistory && (
-        <div role="dialog" aria-modal="true" aria-labelledby="import-history-title" style={{ position: "fixed", inset: 0, zIndex: 1100, background: genericCrm ? "rgba(0, 0, 0, 0.6)" : "rgba(15, 23, 42, 0.58)", opacity: 1, backdropFilter: genericCrm ? "blur(8px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(8px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden", isolation: "isolate" } : {}) }} onClick={() => setShowImportHistory(false)}>
+        <div role="dialog" aria-modal="true" aria-labelledby="import-history-title" style={{ position: "fixed", inset: 0, zIndex: 1100, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", opacity: 1, backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden", isolation: "isolate" } : {}) }} onClick={() => setShowImportHistory(false)}>
           <div className="glass" style={{ width: "min(1500px, calc(100vw - 32px))", maxHeight: "90vh", overflow: genericCrm ? "hidden" : "auto", padding: 20, background: genericCrm ? "#fff" : "var(--modal-bg, #fff)", opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", ...(genericCrm ? { boxSizing: "border-box", height: "calc(100% - 32px)", maxHeight: "calc(100% - 32px)", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, ...(genericCrm ? { flex: "0 0 auto" } : {}) }}><h2 id="import-history-title" style={{ margin: 0, fontSize: "1.05rem" }}>Past imports</h2><button type="button" aria-label="Close import history" onClick={() => setShowImportHistory(false)} style={modalCloseButtonStyle}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
             {importHistory.length ? (
@@ -778,7 +778,7 @@ export default function CsvImportExportToolbar({
       )}
 
       {contactsImport && (
-        <div role="dialog" aria-modal="true" aria-labelledby="import-contacts-title" style={{ position: "fixed", inset: 0, zIndex: 1150, background: "rgba(15, 23, 42, 0.58)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden" } : {}) }} onClick={() => setContactsImport(null)}>
+        <div role="dialog" aria-modal="true" aria-labelledby="import-contacts-title" style={{ position: "fixed", inset: 0, zIndex: 1150, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden" } : {}) }} onClick={() => setContactsImport(null)}>
           <div className="glass" style={{ width: "min(1000px, 100%)", maxHeight: "85vh", overflow: genericCrm ? "hidden" : "auto", padding: 16, background: "var(--modal-bg, #fff)", opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, ...(genericCrm ? { boxSizing: "border-box", height: "calc(100% - 32px)", maxHeight: "calc(100% - 32px)", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}><h2 id="import-contacts-title" style={{ margin: 0, fontSize: "1.05rem" }}>Contacts from {contactsImport.fileName}</h2><button type="button" aria-label="Close imported contacts" onClick={() => setContactsImport(null)} style={modalCloseButtonStyle}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
             <div style={{ overflowX: "auto", ...(genericCrm ? { overflowY: "auto", flex: "1 1 auto", minHeight: 0 } : {}) }}><table style={{ width: "100%", minWidth: 720, borderCollapse: "collapse", fontSize: "0.82rem" }}><thead><tr>{["Name", "Email", "Phone", "Company", "Title", "Status", "Source"].map((heading) => <th key={heading} style={{ textAlign: "left", padding: "0.7rem", borderBottom: "1px solid var(--border-color)", color: "var(--text-secondary)" }}>{heading}</th>)}</tr></thead><tbody>{contactsImport.contacts.map((contact) => <tr key={contact.id}>{[contact.name, contact.email, contact.phone, contact.company, contact.title, contact.status, contact.source].map((value, index) => <td key={index} style={{ padding: "0.7rem", borderBottom: "1px solid var(--border-color)" }}>{value || "—"}</td>)}</tr>)}</tbody></table></div>
@@ -787,7 +787,7 @@ export default function CsvImportExportToolbar({
       )}
 
       {actionImport && (
-        <div role="dialog" aria-modal="true" aria-labelledby="import-action-title" style={{ position: "fixed", inset: 0, zIndex: 1150, background: "rgba(15, 23, 42, 0.58)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden" } : {}) }} onClick={() => setActionImport(null)}>
+        <div role="dialog" aria-modal="true" aria-labelledby="import-action-title" style={{ position: "fixed", inset: 0, zIndex: 1150, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden" } : {}) }} onClick={() => setActionImport(null)}>
           <div className="glass" style={{ width: "min(1200px, 100%)", maxHeight: "85vh", overflow: genericCrm ? "hidden" : "auto", padding: 16, background: "var(--modal-bg, #fff)", opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, ...(genericCrm ? { boxSizing: "border-box", height: "calc(100% - 32px)", maxHeight: "calc(100% - 32px)", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}><h2 id="import-action-title" style={{ margin: 0, fontSize: "1.05rem" }}>{actionImport.action === "errors" ? "Errors" : `${actionImport.action[0].toUpperCase()}${actionImport.action.slice(1)} records`} from {actionImport.fileName}</h2><button type="button" aria-label="Close import action data" onClick={() => setActionImport(null)} style={modalCloseButtonStyle}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
             {actionImport.rows.length ? <div style={{ overflowX: "auto", maxWidth: "100%", ...(genericCrm ? { overflowY: "auto", flex: "1 1 auto", minHeight: 0 } : {}) }}><table className="csv-import-data-table" style={{ width: "max-content", minWidth: "100%", tableLayout: "auto", borderCollapse: "collapse", fontSize: "0.82rem" }}><thead><tr>{Object.keys(actionImport.rows[0]).map((heading) => <th key={heading} style={{ textAlign: "left", padding: "0.7rem", borderBottom: "1px solid var(--border-color)", color: "var(--text-secondary)", whiteSpace: "nowrap", minWidth: heading === "reason" ? 260 : 120 }}>{heading}</th>)}</tr></thead><tbody>{actionImport.rows.map((row, index) => <tr key={`${row.id || row.rowNumber || "row"}-${index}`} style={{ color: actionImport.action === "skipped" || actionImport.action === "errors" ? "#dc2626" : actionImport.action === "updated" ? "#b45309" : "inherit" }}>{Object.keys(actionImport.rows[0]).map((heading) => <td key={heading} style={{ padding: "0.7rem", borderBottom: "1px solid var(--border-color)", verticalAlign: "top", whiteSpace: "pre-wrap", overflowWrap: "anywhere", minWidth: heading === "reason" ? 260 : 120 }}>{row[heading] || "—"}</td>)}</tr>)}</tbody></table></div> : <p style={{ margin: 0, color: "var(--text-secondary)" }}>{actionImport.expectedCount ? "Detailed row data was not stored for this older import." : "No records in this category."}</p>}
@@ -796,7 +796,7 @@ export default function CsvImportExportToolbar({
       )}
 
       {errorsImport && (
-        <div role="dialog" aria-modal="true" aria-labelledby="import-errors-title" style={{ position: "fixed", inset: 0, zIndex: 1150, background: "rgba(15, 23, 42, 0.58)", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden" } : {}) }} onClick={() => setErrorsImport(null)}>
+        <div role="dialog" aria-modal="true" aria-labelledby="import-errors-title" style={{ position: "fixed", inset: 0, zIndex: 1150, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden" } : {}) }} onClick={() => setErrorsImport(null)}>
           <div className="glass" style={{ width: "min(1200px, 100%)", maxHeight: "85vh", overflow: genericCrm ? "hidden" : "auto", padding: 16, background: "var(--modal-bg, #fff)", opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, ...(genericCrm ? { boxSizing: "border-box", height: "calc(100% - 32px)", maxHeight: "calc(100% - 32px)", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}><h2 id="import-errors-title" style={{ margin: 0, fontSize: "1.05rem" }}>Import errors from {errorsImport.fileName}</h2><button type="button" aria-label="Close import errors" onClick={() => setErrorsImport(null)} style={modalCloseButtonStyle}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
             {errorsImport.rows.length ? <div style={{ overflowX: "auto", maxWidth: "100%", ...(genericCrm ? { overflowY: "auto", flex: "1 1 auto", minHeight: 0 } : {}) }}><table className="csv-import-data-table" style={{ width: "max-content", minWidth: "100%", tableLayout: "auto", borderCollapse: "collapse", fontSize: "0.82rem" }}><thead><tr>{Object.keys(errorsImport.rows[0]).map((heading) => <th key={heading} style={{ textAlign: "left", padding: "0.7rem", borderBottom: "1px solid var(--border-color)", color: "var(--text-secondary)", whiteSpace: "nowrap", minWidth: heading === "reason" ? 260 : 120 }}>{heading}</th>)}</tr></thead><tbody>{errorsImport.rows.map((row, index) => <tr key={`${row.rowNumber || "row"}-${index}`}>{Object.keys(errorsImport.rows[0]).map((heading) => <td key={heading} style={{ padding: "0.7rem", borderBottom: "1px solid var(--border-color)", verticalAlign: "top", whiteSpace: "pre-wrap", overflowWrap: "anywhere", minWidth: heading === "reason" ? 260 : 120 }}>{row[heading] || "—"}</td>)}</tr>)}</tbody></table></div> : <p style={{ margin: 0, color: "var(--text-secondary)" }}>No error details were recorded for this import.</p>}
@@ -872,6 +872,7 @@ function ImportModal({
   const [excludedHeaders, setExcludedHeaders] = useState([]);
   const [mappingSelections, setMappingSelections] = useState({});
   const [mappingFieldTypes, setMappingFieldTypes] = useState({});
+  const [mappingWarnings, setMappingWarnings] = useState({});
   const [previewError, setPreviewError] = useState(null);
   const [thresholds, setThresholds] = useState({ rows: 5000, bytes: 5 * 1024 * 1024 });
   const [expectedHeaders, setExpectedHeaders] = useState(initialExpectedHeaders);
@@ -929,6 +930,7 @@ function ImportModal({
     const selections = {};
     const types = {};
     const unmatched = [];
+    const warnings = {};
     const usedTargets = new Set();
     const orderedHeaders = genericLeadWizard
       ? [...headers].sort((left, right) => {
@@ -948,6 +950,7 @@ function ImportModal({
       const key = field.fieldKey || field.key || field.id;
       if (genericLeadWizard && usedTargets.has(key)) {
         unmatched.push(header);
+        warnings[header] = "This CRM field is already selected. You cannot select a column multiple times, otherwise it will override.";
         return;
       }
       selections[header] = key;
@@ -956,6 +959,7 @@ function ImportModal({
     });
     setMappingSelections(selections);
     setMappingFieldTypes(types);
+    setMappingWarnings(warnings);
     // Unmapped columns are opt-in: keep them visible for review, but do not
     // import them until the user maps them to a CRM field.
     if (genericLeadWizard) setExcludedHeaders(unmatched);
@@ -976,9 +980,37 @@ function ImportModal({
     const selectedField = availableMappingFields.find(
       (field) => (field.fieldKey || field.key || field.id) === value,
     );
-    setMappingSelections((current) => ({ ...current, [header]: value }));
+    const duplicateMessage = "This CRM field is already selected. You cannot select a column multiple times, otherwise it will override.";
+    const conflictingHeaders = genericLeadWizard && value
+      ? Object.entries(mappingSelections)
+        .filter(([mappedHeader, mappedValue]) => mappedHeader !== header
+          && normalizeMappingIdentity(mappedValue) === normalizeMappingIdentity(value))
+        .map(([mappedHeader]) => mappedHeader)
+      : [];
+    setMappingSelections((current) => {
+      const next = { ...current, [header]: value };
+      conflictingHeaders.forEach((mappedHeader) => { delete next[mappedHeader]; });
+      return next;
+    });
     if (genericLeadWizard && value) {
-      setExcludedHeaders((current) => current.filter((item) => item !== header));
+      setExcludedHeaders((current) => [
+        ...new Set([
+          ...current.filter((item) => item !== header),
+          ...conflictingHeaders,
+        ]),
+      ]);
+      setMappingWarnings((current) => {
+        const next = { ...current };
+        delete next[header];
+        conflictingHeaders.forEach((mappedHeader) => { next[mappedHeader] = duplicateMessage; });
+        return next;
+      });
+    } else if (genericLeadWizard) {
+      setMappingWarnings((current) => {
+        const next = { ...current };
+        delete next[header];
+        return next;
+      });
     }
     setMappingFieldTypes((current) => ({
       ...current,
@@ -1064,28 +1096,49 @@ function ImportModal({
     return undefined;
   }, [genericLeadWizard]);
 
-  const unmatchedSalesOwners = (() => {
-    if (!genericLeadWizard || !previewHeaders.length || !staffLoaded) return [];
-    const ownerHeader = previewHeaders.find((header) => {
-      const target = mappingSelections[header];
-      return target === "assignedTo";
-    });
-    if (!ownerHeader) return [];
+  const unmatchedStaffReferences = (() => {
+    if (!genericLeadWizard || !previewHeaders.length || !staffLoaded) return { salesOwners: [], createdBy: [], updatedBy: [] };
     const knownOwners = new Set(
       staffMembers.flatMap((member) => [member.id, member.email, member.name]
         .filter((value) => value !== null && value !== undefined && String(value).trim() !== "")
         .map((value) => normalizeMappingIdentity(value))),
     );
-    return [...new Set(importRowsRef.current
-      .map((row) => String(row?.[ownerHeader] ?? "").trim())
+    const findUnmatched = (header) => {
+      if (!header) return [];
+      return [...new Set(importRowsRef.current
+      .map((row) => String(row?.[header] ?? "").trim())
       .filter(Boolean)
       .filter((value) => !knownOwners.has(normalizeMappingIdentity(value))))];
+    };
+    return {
+      salesOwners: findUnmatched(previewHeaders.find((header) => mappingSelections[header] === "assignedTo")),
+      createdBy: findUnmatched(previewHeaders.find((header) => mappingSelections[header] === "createdById")),
+      updatedBy: findUnmatched(previewHeaders.find((header) => mappingSelections[header] === "updatedById")),
+    };
   })();
+  const unmatchedStaffMembers = [
+    ...unmatchedStaffReferences.salesOwners,
+    ...unmatchedStaffReferences.createdBy,
+    ...unmatchedStaffReferences.updatedBy,
+  ].filter((value, index, values) => values.indexOf(value) === index);
+  const missingStaffWarningTitle = unmatchedStaffReferences.salesOwners.length > 0
+    && unmatchedStaffReferences.createdBy.length === 0
+    && unmatchedStaffReferences.updatedBy.length === 0
+    ? "Sales owner(s) not found in Staff"
+    : unmatchedStaffReferences.createdBy.length > 0
+      && unmatchedStaffReferences.salesOwners.length === 0
+      && unmatchedStaffReferences.updatedBy.length === 0
+      ? "Created by user(s) not found in Staff"
+      : unmatchedStaffReferences.updatedBy.length > 0
+        && unmatchedStaffReferences.salesOwners.length === 0
+        && unmatchedStaffReferences.createdBy.length === 0
+        ? "Updated by user(s) not found in Staff"
+        : "Staff member(s) not found in Staff";
 
   const openInlineStaffModal = async () => {
     setShowInlineStaffPassword(false);
     setInlineStaffDraft({
-      name: unmatchedSalesOwners[0] || "",
+      name: unmatchedStaffMembers[0] || "",
       email: "",
       password: "",
       jobTitle: "",
@@ -1160,10 +1213,10 @@ function ImportModal({
   }, [genericLeadWizard, showOwnerWarning]);
 
   useEffect(() => {
-    if (showOwnerWarning && staffLoaded && unmatchedSalesOwners.length === 0) {
+    if (showOwnerWarning && staffLoaded && unmatchedStaffMembers.length === 0) {
       setShowOwnerWarning(false);
     }
-  }, [showOwnerWarning, staffLoaded, unmatchedSalesOwners.length]);
+  }, [showOwnerWarning, staffLoaded, unmatchedStaffMembers.length]);
 
   // The custom-field request and spreadsheet parsing run independently. If
   // the file is parsed first, rematch its still-unmapped headers as soon as
@@ -1201,16 +1254,22 @@ function ImportModal({
       return changed ? next : current;
     });
     setExcludedHeaders((current) => {
-      const next = current.filter((header) => !findExactMappingField(fields, header) && !mappingSelections[header]);
+      const next = current.filter((header) => (
+        mappingWarnings[header]
+        || (!findExactMappingField(fields, header) && !mappingSelections[header])
+      ));
       const excluded = new Set(next);
       for (const header of previewHeaders) {
-        if (!mappingSelections[header] && !findExactMappingField(fields, header) && !canDeriveLeadFieldKey(header)) excluded.add(header);
+        if (
+          mappingWarnings[header]
+          || (!mappingSelections[header] && !findExactMappingField(fields, header) && !canDeriveLeadFieldKey(header))
+        ) excluded.add(header);
       }
       return next.length === current.length && excluded.size === current.length
         ? current
         : [...excluded];
     });
-  }, [dynamicLeadFields, genericLeadWizard, mappingFields, mappingSelections, previewHeaders]);
+  }, [dynamicLeadFields, genericLeadWizard, mappingFields, mappingSelections, mappingWarnings, previewHeaders]);
 
   const downloadTemplate = async (format = "csv") => {
     try {
@@ -1312,7 +1371,7 @@ function ImportModal({
   const goToFinalize = () => {
     if (!file) return;
 
-    if (unmatchedSalesOwners.length) {
+    if (unmatchedStaffMembers.length) {
       setShowOwnerWarning(true);
       return;
     }
@@ -1338,7 +1397,7 @@ function ImportModal({
   const doImport = async () => {
     if (!file) return;
 
-    if (unmatchedSalesOwners.length) {
+    if (unmatchedStaffMembers.length) {
       setShowOwnerWarning(true);
       return;
     }
@@ -1739,10 +1798,16 @@ function ImportModal({
             <AlertTriangle size={25} aria-hidden="true" style={{ flex: "0 0 auto", color: "#d97706", marginTop: 2 }} />
             <div style={{ flex: 1, lineHeight: 1.5 }}>
               <strong id="missing-sales-owner-title" style={{ display: "block", marginBottom: 4 }}>
-                Sales owner(s) not found in Staff
+                {missingStaffWarningTitle}
               </strong>
               <div>Create these staff accounts before importing:</div>
-              <div style={{ marginTop: 4, fontWeight: 700 }}>{unmatchedSalesOwners.join(", ")}</div>
+              {[
+                ["Sales owner", unmatchedStaffReferences.salesOwners],
+                ["Created by", unmatchedStaffReferences.createdBy],
+                ["Updated by", unmatchedStaffReferences.updatedBy],
+              ].filter(([, values]) => values.length > 0).map(([label, values]) => (
+                <div key={label} style={{ marginTop: 4, fontWeight: 700 }}>{label}: {values.join(", ")}</div>
+              ))}
               {genericLeadWizard && (
                 <button
                   type="button"
@@ -1894,7 +1959,21 @@ function ImportModal({
                 const sampleValue = previewRows[0]?.[header];
                 const hasSampleValue = sampleValue !== undefined && sampleValue !== null && String(sampleValue) !== "";
                 const displayedSampleValue = hasSampleValue ? expandScientificNotation(sampleValue) : "";
-                const isSalesOwnerColumn = mappingSelections[header] === "assignedTo";
+                const staffReferenceTarget = mappingSelections[header];
+                const staffReferenceLabel = staffReferenceTarget === "assignedTo"
+                  ? "Sales owner"
+                  : staffReferenceTarget === "createdById"
+                    ? "Created by"
+                    : staffReferenceTarget === "updatedById"
+                      ? "Updated by"
+                      : null;
+                const unmatchedStaffForColumn = staffReferenceTarget === "assignedTo"
+                  ? unmatchedStaffReferences.salesOwners
+                  : staffReferenceTarget === "createdById"
+                    ? unmatchedStaffReferences.createdBy
+                    : staffReferenceTarget === "updatedById"
+                      ? unmatchedStaffReferences.updatedBy
+                      : [];
                 return (
                 <div key={header} style={{ display: "grid", gridTemplateColumns: "70px minmax(120px, 1fr) 100px minmax(180px, 1.3fr) minmax(100px, 1fr)", gap: 10, alignItems: "center", padding: "0.8rem", borderTop: "1px solid var(--border-color)", fontSize: "0.85rem", minWidth: 620 }}>
                   <input
@@ -1918,20 +1997,26 @@ function ImportModal({
                         {displayedSampleValue}
                       </span>
                     )}
-                    {isSalesOwnerColumn && unmatchedSalesOwners.length > 0 && (
+                    {staffReferenceLabel && unmatchedStaffForColumn.length > 0 && (
                       <span
                         role="alert"
                         style={{ display: "block", marginTop: 5, color: "#b45309", fontSize: "0.75rem", lineHeight: 1.35 }}
                       >
                         <AlertTriangle size={13} aria-hidden="true" style={{ verticalAlign: "-2px", marginRight: 4 }} />
-                        Not in Staff: {unmatchedSalesOwners.join(", ")}
+                        Not in Staff: {unmatchedStaffForColumn.join(", ")}
                       </span>
                     )}
                   </div>
                   {mappingSelections[header] ? (
                     <CheckCircle2 size={18} aria-label={`Mapped ${header}`} style={{ color: "#059669" }} />
                   ) : (
-                    <AlertTriangle size={18} aria-label={`Unmapped ${header}`} style={{ color: "#d97706" }} />
+                    <span
+                      role="img"
+                      aria-label={`Unmapped ${header}`}
+                      style={{ display: "inline-flex" }}
+                    >
+                      <AlertTriangle size={18} aria-hidden="true" style={{ color: "#d97706" }} />
+                    </span>
                   )}
                   {!mappingSelections[header] ? (
                     <div data-proposed-field={canDeriveLeadFieldKey(header) ? "true" : undefined} style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
@@ -1946,6 +2031,16 @@ function ImportModal({
                       />
                       {canDeriveLeadFieldKey(header) && (
                         <button type="button" aria-label={`Edit proposed CRM field ${header}`} title={`Edit proposed CRM field ${header}`} onClick={() => openAddFieldFor(header, "edit")} style={{ ...secondaryBtnStyle, flex: "0 0 auto", minHeight: 36, padding: "0.35rem 0.55rem", whiteSpace: "nowrap" }}>Edit</button>
+                      )}
+                      {mappingWarnings[header] && (
+                        <span
+                          role="img"
+                          aria-label={`Why ${header} was unmapped`}
+                          title={mappingWarnings[header]}
+                          style={{ display: "inline-flex", flex: "0 0 auto", cursor: "help" }}
+                        >
+                          <AlertTriangle size={18} aria-hidden="true" style={{ color: "#d97706" }} />
+                        </span>
                       )}
                     </div>
                   ) : (

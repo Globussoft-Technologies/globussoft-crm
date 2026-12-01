@@ -1337,6 +1337,15 @@ const PAGE_CATALOG = [
     label: 'Data Import/Export',
     description: 'Bulk CSV operations',
     category: 'Admin',
+    vertical: 'generic',
+    requiredPermissions: [{ module: 'settings', action: 'manage' }],
+  },
+  {
+    path: '/wellness/data-import-export',
+    label: 'Data Import/Export',
+    description: 'Bulk wellness CSV operations',
+    category: 'Admin',
+    vertical: 'wellness',
     requiredPermissions: [{ module: 'settings', action: 'manage' }],
   },
   {

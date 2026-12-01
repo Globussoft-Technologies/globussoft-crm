@@ -1,17 +1,20 @@
-import { useState, useEffect, useContext, useCallback } from 'react';
-import { ArrowLeft, GitBranch, Plus, Edit, Trash2, Check, Star, X, Layers } from 'lucide-react';
+import { useState, useEffect, useContext, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowLeft, ArrowUp, ArrowDown, ChevronDown, GitBranch, Plus, Edit, Trash2, Check, Star, X } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { AuthContext } from '../appContexts';
 import PipelineStagesManager from '../components/PipelineStagesManager';
 
 const emptyForm = { name: '', description: '', isDefault: false };
-const isRequiredStage = (stage) => ['won', 'lost'].includes(String(stage?.name || '').trim().toLowerCase());
+const DEFAULT_PIPELINE_STAGE_NAMES = new Set(['new', 'contacted', 'qualified', 'proposal', 'negotiation', 'won', 'lost']);
+const isRequiredStage = (stage) => ['new', 'contacted', 'qualified', 'proposal', 'negotiation', 'won', 'lost'].includes(String(stage?.name || '').trim().toLowerCase());
 
-function insertBeforeRequiredStages(current, stage) {
-  const firstRequired = current.findIndex(isRequiredStage);
-  if (firstRequired < 0) return [...current, stage];
-  return [...current.slice(0, firstRequired), stage, ...current.slice(firstRequired)];
+function filterDefaultPipelineStages(rows, shouldFilter) {
+  if (!shouldFilter) return Array.isArray(rows) ? rows : [];
+  return (Array.isArray(rows) ? rows : []).filter((stage) => (
+    DEFAULT_PIPELINE_STAGE_NAMES.has(String(stage?.name || '').trim().toLowerCase())
+  ));
 }
 
 const Pipelines = () => {
@@ -19,6 +22,7 @@ const Pipelines = () => {
   const { tenant } = useContext(AuthContext) || {};
   const isGeneric = !tenant?.vertical || tenant.vertical === 'generic';
   const [pipelines, setPipelines] = useState([]);
+  const [pipelineStages, setPipelineStages] = useState({});
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null); // null = create, object = edit
@@ -30,7 +34,9 @@ const Pipelines = () => {
   const [loadingStages, setLoadingStages] = useState(false);
   const [editingStageId, setEditingStageId] = useState(null);
   const [originalStages, setOriginalStages] = useState([]);
-  const [showStagesModal, setShowStagesModal] = useState(false);
+  const [existingStagePickerOpen, setExistingStagePickerOpen] = useState(false);
+  const [existingStageSearch, setExistingStageSearch] = useState('');
+  const existingStagePickerRef = useRef(null);
 
   const fetchPipelines = useCallback(() => {
     setLoading(true);
@@ -38,8 +44,22 @@ const Pipelines = () => {
       ? fetchApi('/api/pipelines/ensure-default', { method: 'POST' }).catch(() => null)
       : Promise.resolve(null);
     ensureDefault.then(() => fetchApi('/api/pipelines'))
-      .then((data) => {
-        setPipelines(Array.isArray(data) ? data : []);
+      .then(async (data) => {
+        const nextPipelines = Array.isArray(data) ? data : [];
+        setPipelines(nextPipelines);
+        if (isGeneric) {
+          const stageEntries = await Promise.all(nextPipelines.map(async (pipeline) => {
+            try {
+              const rows = await fetchApi(`/api/pipeline_stages?pipelineId=${pipeline.id}`);
+              return [pipeline.id, Array.isArray(rows) ? rows.sort((a, b) => (a.position ?? 0) - (b.position ?? 0)) : []];
+            } catch (_error) {
+              return [pipeline.id, []];
+            }
+          }));
+          setPipelineStages(Object.fromEntries(stageEntries));
+        } else {
+          setPipelineStages({});
+        }
         setLoading(false);
       })
       .catch((e) => {
@@ -50,20 +70,6 @@ const Pipelines = () => {
 
   useEffect(() => { fetchPipelines(); }, [fetchPipelines]);
 
-  useEffect(() => {
-    if (!showStagesModal) return undefined;
-    const previousBodyOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') setShowStagesModal(false);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.body.style.overflow = previousBodyOverflow;
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [showStagesModal]);
-
   const openCreate = () => {
     setEditing(null);
     setStages([]);
@@ -71,7 +77,7 @@ const Pipelines = () => {
     setOriginalStages([]);
     setLoadingStages(true);
     setEditingStageId(null);
-    fetchApi('/api/pipeline_stages?reusable=true').then((data) => setAvailableStages(Array.isArray(data) ? data : [])).catch(() => setAvailableStages([])).finally(() => setLoadingStages(false));
+    fetchApi('/api/pipeline_stages?reusable=true').then((data) => setAvailableStages(filterDefaultPipelineStages(data, isGeneric && pipelines.length === 1))).catch(() => setAvailableStages([])).finally(() => setLoadingStages(false));
     setForm(emptyForm);
     setError('');
     setShowModal(true);
@@ -90,7 +96,7 @@ const Pipelines = () => {
       const loadedStages = Array.isArray(stageData) ? stageData : [];
       setStages(loadedStages);
       setOriginalStages(loadedStages);
-      setAvailableStages(Array.isArray(reusableData) ? reusableData : []);
+      setAvailableStages(filterDefaultPipelineStages(reusableData, isGeneric && p.isDefault));
     }).catch((e) => {
       setStages([]);
       setAvailableStages([]);
@@ -111,21 +117,34 @@ const Pipelines = () => {
     setOriginalStages([]);
     setLoadingStages(false);
     setEditingStageId(null);
+    setExistingStagePickerOpen(false);
+    setExistingStageSearch('');
   };
 
   const addExistingStage = (event) => {
     const stageId = Number(event.target.value);
     event.target.value = '';
-    if (!stageId || stages.some((stage) => String(stage.id) === String(stageId))) return;
     const selected = availableStages.find((stage) => String(stage.id) === String(stageId));
     if (!selected) return;
-    setStages((current) => insertBeforeRequiredStages(current, { ...selected, isExisting: true }));
+    const selectedName = String(selected.name || '').trim().toLowerCase();
+    if (!stageId || stages.some((stage) => String(stage.id) === String(stageId) || String(stage.name || '').trim().toLowerCase() === selectedName)) return;
+    setStages((current) => [...current, { ...selected, isExisting: true }]);
   };
 
   const addStage = () => {
     setStages((current) => isGeneric
-      ? [{ name: '', color: '#3b82f6' }, ...current]
+      ? [...current, { name: '', color: '#3b82f6' }]
       : [...current, { name: '', color: '#3b82f6' }]);
+  };
+
+  const moveStage = (index, direction) => {
+    const nextIndex = index + direction;
+    if (nextIndex < 0 || nextIndex >= stages.length) return;
+    setStages((current) => {
+      const reordered = [...current];
+      [reordered[index], reordered[nextIndex]] = [reordered[nextIndex], reordered[index]];
+      return reordered;
+    });
   };
 
   const updateStage = (stage, name) => {
@@ -146,6 +165,11 @@ const Pipelines = () => {
 
   const handleSave = async () => {
     if (!form.name.trim()) { setError('Pipeline name is required'); return; }
+    const normalizedPipelineName = form.name.trim().toLowerCase();
+    if (pipelines.some((pipeline) => pipeline.id !== editing?.id && String(pipeline.name || '').trim().toLowerCase() === normalizedPipelineName)) {
+      setError('A pipeline with this name already exists. Please choose a different name.');
+      return;
+    }
     if (!editing && stages.length === 0) { setError('Add at least one stage before creating a pipeline.'); return; }
     if (stages.some((stage) => !stage.name.trim())) { setError('Stage name is required.'); return; }
     const stageNames = stages.map((stage) => stage.name.trim().toLowerCase());
@@ -258,13 +282,25 @@ const Pipelines = () => {
     }
   };
 
-  const unselectedStages = availableStages.filter((stage) => !stages.some((selected) => String(selected.id) === String(stage.id)));
+  const selectedStageIds = new Set(stages.map((stage) => String(stage.id)).filter(Boolean));
+  const selectedStageNames = new Set(stages.map((stage) => String(stage.name || '').trim().toLowerCase()).filter(Boolean));
+  const unselectedStages = availableStages.filter((stage) => !selectedStageIds.has(String(stage.id)) && !selectedStageNames.has(String(stage.name || '').trim().toLowerCase()));
+  const filteredExistingStages = unselectedStages.filter((stage) => String(stage.name || '').toLowerCase().includes(existingStageSearch.trim().toLowerCase()));
   const stageSelectDisabled = loadingStages || unselectedStages.length === 0;
   const stageSelectHint = loadingStages
     ? 'Loading existing stages...'
     : availableStages.length > 0
       ? 'All existing stages are already selected.'
       : 'No existing stages are available.';
+
+  useEffect(() => {
+    if (!existingStagePickerOpen) return undefined;
+    const closeOnOutsideClick = (event) => {
+      if (!existingStagePickerRef.current?.contains(event.target)) setExistingStagePickerOpen(false);
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    return () => document.removeEventListener('mousedown', closeOnOutsideClick);
+  }, [existingStagePickerOpen]);
 
   return (
     <div style={{ padding: '2rem', animation: 'fadeIn 0.3s ease' }}>
@@ -300,16 +336,6 @@ const Pipelines = () => {
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          {isGeneric && (
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => setShowStagesModal(true)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}
-            >
-              <Layers size={15} /> View all stages
-            </button>
-          )}
           <button
             className="btn-primary"
             onClick={openCreate}
@@ -342,7 +368,7 @@ const Pipelines = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem', minWidth: 0 }}>
                   <GitBranch size={20} style={{ color: 'var(--accent-color)', flexShrink: 0 }} />
                   <h3 style={{ fontSize: '1.05rem', fontWeight: '600', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {isGeneric && p.isDefault ? 'Default Pipeline' : p.name}
+                    {p.name}
                   </h3>
                 </div>
                 {p.isDefault && (
@@ -363,6 +389,10 @@ const Pipelines = () => {
                   </span>
                 )}
               </div>
+
+              {isGeneric && <div aria-label={`${p.name} stages`} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.2rem 0.35rem', overflow: 'hidden', padding: '0.15rem 0', whiteSpace: 'normal', lineHeight: 1.35, color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
+                {(pipelineStages[p.id] || []).map((stage, index) => <span key={stage.id || `${stage.name}-${index}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{stage.name}</span>{index < (pipelineStages[p.id] || []).length - 1 && <span aria-hidden="true" style={{ color: 'var(--accent-color)', fontWeight: 700 }}>→</span>}</span>)}
+              </div>}
 
               <p style={{
                 fontSize: '0.85rem',
@@ -402,7 +432,7 @@ const Pipelines = () => {
                     Remove Default
                   </button>
                 )}
-                {!p.isDefault && (
+                {!p.isDefault && !isGeneric && (
                   <button
                     onClick={() => handleSetDefault(p.id)}
                     title="Set as default"
@@ -427,32 +457,6 @@ const Pipelines = () => {
       )}
 
       {!isGeneric && <PipelineStagesManager />}
-
-      {isGeneric && showStagesModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Pipeline stages"
-          onClick={() => setShowStagesModal(false)}
-          style={{ position: 'fixed', inset: 0, zIndex: 1100, padding: 'clamp(1rem, 4vw, 3rem)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-        >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            style={{ position: 'relative', width: 'min(100%, 1100px)', height: 'min(88vh, 900px)', overflow: 'hidden' }}
-          >
-            <button
-              type="button"
-              onClick={() => setShowStagesModal(false)}
-              aria-label="Close pipeline stages"
-              title="Close"
-              style={{ ...iconBtn, position: 'absolute', top: '1.25rem', right: '1.25rem', zIndex: 1 }}
-            >
-              <X size={16} />
-            </button>
-            <PipelineStagesManager embedded genericDialog protectTerminalStages />
-          </div>
-        </div>
-      )}
 
       {/* Modal */}
       {showModal && (
@@ -491,6 +495,7 @@ const Pipelines = () => {
                   placeholder="e.g. Enterprise Sales"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  disabled={Boolean(editing?.isDefault && isGeneric)}
                   autoFocus
                 />
               </div>
@@ -506,28 +511,47 @@ const Pipelines = () => {
                 />
               </div>
 
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.875rem' }}>
-                <input
-                  type="checkbox"
-                  checked={form.isDefault}
-                  onChange={(e) => setForm({ ...form, isDefault: e.target.checked })}
-                  disabled={editing && editing.isDefault}
-                />
-                <span>Set as default pipeline</span>
-              </label>
-
               <div>
                 <div className="pipelines-stage-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
                   <label style={labelStyle}>Stages *</label>
                   <div className="pipelines-stage-controls" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                    <span title={stageSelectDisabled ? stageSelectHint : undefined} style={{ display: 'inline-flex', cursor: stageSelectDisabled ? 'not-allowed' : 'pointer' }}>
-                      <select aria-label="Select Existing Stage" title={stageSelectDisabled ? stageSelectHint : undefined} defaultValue="" onChange={addExistingStage} disabled={stageSelectDisabled} style={{ ...iconBtn, maxWidth: '180px', cursor: 'inherit', pointerEvents: stageSelectDisabled ? 'none' : 'auto' }}>
-                        <option value="">Select Existing Stage</option>
-                        {unselectedStages.map((stage) => (
-                          <option key={stage.id} value={stage.id}>{stage.name}</option>
-                        ))}
-                      </select>
-                    </span>
+                    <div ref={existingStagePickerRef} style={{ position: 'relative' }}>
+                      <button
+                        type="button"
+                        aria-label="Select Existing Stage"
+                        aria-haspopup="listbox"
+                        aria-expanded={existingStagePickerOpen}
+                        title={stageSelectDisabled ? stageSelectHint : undefined}
+                        disabled={stageSelectDisabled}
+                        onClick={() => setExistingStagePickerOpen((open) => !open)}
+                        style={{ ...iconBtn, minWidth: '180px', justifyContent: 'space-between', cursor: stageSelectDisabled ? 'not-allowed' : 'pointer' }}
+                      >
+                        <span>Select Existing Stage</span><ChevronDown size={14} />
+                      </button>
+                      {existingStagePickerOpen && createPortal(
+                        <div role="listbox" aria-label="Existing stage options" onMouseDown={(event) => event.stopPropagation()} style={{ position: 'fixed', top: existingStagePickerRef.current ? existingStagePickerRef.current.getBoundingClientRect().bottom + 4 : 0, left: existingStagePickerRef.current ? existingStagePickerRef.current.getBoundingClientRect().left : 0, zIndex: 1200, width: 255, height: 200, maxHeight: 200, overflowY: 'auto', padding: 6, border: '1px solid var(--border-color)', borderRadius: 7, background: 'var(--modal-bg, #ffffff)', opacity: 1, backdropFilter: 'none', WebkitBackdropFilter: 'none', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.18)' }}>
+                          <input
+                            autoFocus
+                            aria-label="Search existing stages"
+                            placeholder="Search stages"
+                            value={existingStageSearch}
+                            onChange={(event) => setExistingStageSearch(event.target.value)}
+                            onClick={(event) => event.stopPropagation()}
+                            style={{ ...inputStyle, width: '100%', boxSizing: 'border-box', marginBottom: 6 }}
+                          />
+                          {filteredExistingStages.length > 0 ? filteredExistingStages.map((stage) => (
+                            <button
+                              type="button"
+                              role="option"
+                              key={stage.id}
+                              onClick={() => { addExistingStage({ target: { value: String(stage.id) } }); setExistingStagePickerOpen(false); setExistingStageSearch(''); }}
+                              style={{ display: 'block', width: '100%', padding: '0.5rem 0.625rem', border: 0, borderRadius: 5, background: 'var(--modal-bg, #ffffff)', color: 'var(--text-primary)', textAlign: 'left', cursor: 'pointer' }}
+                            >{stage.name}</button>
+                          )) : <div style={{ padding: '0.5rem 0.625rem', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>No stages found</div>}
+                        </div>,
+                        document.body,
+                      )}
+                    </div>
                     <button type="button" onClick={addStage} style={iconBtn}><Plus size={13} /> Add Stage</button>
                   </div>
                 </div>
@@ -558,7 +582,11 @@ const Pipelines = () => {
                         {editing && stage.id && !required && !isEditingStage && (
                           <button type="button" onClick={() => setEditingStageId(stage.id)} style={iconBtn}>Edit</button>
                         )}
-                        {required ? <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>Required</span> : <button type="button" onClick={() => removeStage(stage, index)} style={{ ...iconBtn, color: '#ef4444' }} aria-label="Remove stage"><X size={13} /></button>}
+                        <span style={{ display: 'inline-flex', gap: '0.25rem', alignItems: 'center' }}>
+                          <button type="button" onClick={() => moveStage(index, -1)} disabled={index === 0} style={iconBtn} aria-label={`Move ${stage.name} up`} title="Move stage up"><ArrowUp size={13} /></button>
+                          <button type="button" onClick={() => moveStage(index, 1)} disabled={index === stages.length - 1} style={iconBtn} aria-label={`Move ${stage.name} down`} title="Move stage down"><ArrowDown size={13} /></button>
+                          {required ? <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>Required</span> : <button type="button" onClick={() => removeStage(stage, index)} style={{ ...iconBtn, color: '#ef4444' }} aria-label="Remove stage"><X size={13} /></button>}
+                        </span>
                       </div>
                     );
                   })}

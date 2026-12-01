@@ -9,6 +9,7 @@ const crypto = require("crypto");
 
 const router = express.Router();
 const prisma = require("../lib/prisma");
+const { provisionDefaultPipeline } = require("../lib/defaultPipeline");
 const emailOtp = require("../lib/emailOtp");
 const emailSender = require("../lib/emailSender");
 const portalResetTokens = require("../lib/portalResetTokens");
@@ -1090,6 +1091,12 @@ router.post("/register", registerLimiter, async (req, res) => {
       throw error;
     }
 
+    if (selectedVertical === "generic") {
+      provisionDefaultPipeline(prisma, tenant.id).catch((error) => {
+        console.warn("[auth] default pipeline provisioning deferred:", error.message);
+      });
+    }
+
     const trialDays = parseInt(process.env.FREE_TRIAL_DAYS || 15);
     const now = new Date();
     const trialEnd = new Date(now.getTime() + trialDays * 24 * 60 * 60 * 1000);
@@ -1325,6 +1332,12 @@ router.post("/signup", registerLimiter, async (req, res) => {
         });
       }
       throw error;
+    }
+
+    if (selectedVertical === "generic") {
+      provisionDefaultPipeline(prisma, tenant.id).catch((error) => {
+        console.warn("[auth] default pipeline provisioning deferred:", error.message);
+      });
     }
 
     const trialDays = parseInt(process.env.FREE_TRIAL_DAYS || 15);

@@ -3,6 +3,7 @@ const router = express.Router();
 const prisma = require("../lib/prisma");
 const { verifyToken, verifyRole } = require("../middleware/auth");
 const { writeAudit, diffFields } = require("../lib/audit");
+const { DEFAULT_PIPELINE_STAGES } = require("../lib/defaultPipeline");
 // #527 (CRIT-02 hardening): admin-config writes are admin-only. GET routes
 // stay open to all authenticated tenant members (USERs need to see the
 // pipeline list to file deals against it).
@@ -60,21 +61,17 @@ function normalizePipelineStages(rawStages) {
   });
 }
 
-const DEFAULT_TERMINAL_STAGES = [
-  { name: "Won", color: "#10b981" },
-  { name: "Lost", color: "#ef4444" },
-];
 const defaultProvisioningByTenant = new Map();
 
-async function ensureTerminalStages(tx, tenantId, pipelineId) {
+async function ensureDefaultPipelineStages(tx, tenantId, pipelineId) {
   const assignmentCount = await tx.pipelineStageAssignment.count({ where: { tenantId, pipelineId } });
-  for (const [index, terminal] of DEFAULT_TERMINAL_STAGES.entries()) {
+  for (const [index, defaultStage] of DEFAULT_PIPELINE_STAGES.entries()) {
     let stage = await tx.pipelineStage.findFirst({
-      where: { tenantId, name: { equals: terminal.name } },
+      where: { tenantId, name: { equals: defaultStage.name } },
     });
     if (!stage) {
       stage = await tx.pipelineStage.create({
-        data: { ...terminal, position: assignmentCount + index, tenantId },
+        data: { ...defaultStage, position: assignmentCount + index, tenantId },
       });
     }
     const assignment = await tx.pipelineStageAssignment.findUnique({
@@ -82,10 +79,25 @@ async function ensureTerminalStages(tx, tenantId, pipelineId) {
     });
     if (!assignment) {
       await tx.pipelineStageAssignment.create({
-        data: { pipelineId, stageId: stage.id, tenantId, position: assignmentCount + index },
+        data: { pipelineId, stageId: stage.id, tenantId, position: index },
       });
+    } else {
+      // Preserve the assignment's existing position. Default provisioning runs
+      // during normal pipeline reads, so rewriting this value would undo any
+      // custom-stage reordering saved by the tenant.
     }
   }
+}
+
+async function isCanonicalDefaultPipeline(tx, tenantId, pipeline) {
+  if (pipeline.name === "Default Pipeline") return true;
+  const assignments = await tx.pipelineStageAssignment.findMany({
+    where: { tenantId, pipelineId: pipeline.id },
+    include: { stage: { select: { name: true } } },
+  });
+  const names = new Set(assignments.map(({ stage }) => String(stage?.name || "").trim().toLowerCase()));
+  return ["new", "contacted", "qualified", "proposal", "negotiation", "won", "lost"]
+    .filter((name) => names.has(name)).length >= 5;
 }
 
 function provisionDefaultPipeline(tenantId) {
@@ -129,7 +141,16 @@ function provisionDefaultPipeline(tenantId) {
       }
     }
 
-    await ensureTerminalStages(tx, tenantId, pipeline.id);
+    if (pipeline && (defaults.length === 1 || await isCanonicalDefaultPipeline(tx, tenantId, pipeline)) && pipeline.name !== "Default Pipeline") {
+      pipeline = await tx.pipeline.update({
+        where: { id: pipeline.id },
+        data: { name: "Default Pipeline" },
+      });
+    }
+
+    if (pipeline.name === "Default Pipeline") {
+      await ensureDefaultPipelineStages(tx, tenantId, pipeline.id);
+    }
     return { pipeline, created };
   });
 
@@ -222,6 +243,17 @@ router.post("/", ...adminOnly, async (req, res) => {
     // Atomic create: default selection, pipeline row, newly-created shared
     // stages, and per-pipeline assignments either all commit or all roll back.
     const pipeline = await prisma.$transaction(async (tx) => {
+      const existingPipelines = (await tx.pipeline.findMany({
+        where: { tenantId },
+        select: { name: true },
+      })) || [];
+      if (existingPipelines.some((existing) => String(existing.name || '').trim().toLowerCase() === name.trim().toLowerCase())) {
+        throw pipelineInputError(
+          "A pipeline with this name already exists. Please choose a different name.",
+          "PIPELINE_NAME_ALREADY_EXISTS",
+          409,
+        );
+      }
       if (isDefault) {
         await tx.pipeline.updateMany({
           where: { tenantId, isDefault: true },
@@ -455,6 +487,12 @@ router.put("/:id", ...adminOnly, async (req, res) => {
 
     const { name, description } = req.body || {};
     const data = {};
+    if (isGenericCrm(req) && existing.isDefault && existing.name === "Default Pipeline" && name != null && String(name).trim() !== "Default Pipeline") {
+      return res.status(400).json({
+        error: "The default pipeline must be named Default Pipeline",
+        code: "DEFAULT_PIPELINE_NAME_REQUIRED",
+      });
+    }
     if (typeof name === "string" && name.trim()) data.name = name.trim();
     if (description !== undefined) data.description = description || null;
 
@@ -530,7 +568,6 @@ router.post("/:id/set-default", ...adminOnly, async (req, res) => {
 
     const existing = await prisma.pipeline.findFirst({ where: { id, tenantId } });
     if (!existing) return res.status(404).json({ error: "Pipeline not found" });
-
     const result = await prisma.$transaction(async (tx) => {
       await tx.pipeline.updateMany({
         where: { tenantId, isDefault: true },

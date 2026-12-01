@@ -2894,6 +2894,20 @@ export default function App() {
                           </GenericAccessGuard>
                         }
                       />
+                      <Route
+                        path="wellness/data-import-export"
+                        element={
+                          <WellnessOnly>
+                            <RoleGuard
+                              requiredPermission={{ module: "wellness_data_import_export", action: "manage" }}
+                              feature="Import / Export"
+                              lockedInPlace
+                            >
+                              <DataImportExport />
+                            </RoleGuard>
+                          </WellnessOnly>
+                        }
+                      />
                       <Route path="expenses" element={<Expenses />} />
                       <Route
                         path="contracts"

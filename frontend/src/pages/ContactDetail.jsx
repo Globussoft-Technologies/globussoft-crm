@@ -11,7 +11,7 @@ import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { formatMoney } from '../utils/money';
 import { generatedDealName } from '../utils/dealDisplay';
-import { formatDate, formatDateTime, formatTimestamp } from '../utils/date';
+import { formatDate, formatDateTime, formatGenericCrmDateTime, formatTimestamp } from '../utils/date';
 import { AuthContext } from '../appContexts';
 import { usePermissions } from '../hooks/usePermissions';
 import { PROFILE_TABS, SOCIAL_NETWORKS, buildOverviewSections, normalizeSocialUrl } from '../components/contact/contactProfileConfig';
@@ -2017,7 +2017,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
     }
     if (key === 'createdAt') {
       return cell(isGeneric
-        ? formatDateTime(contact.createdAt)
+        ? formatGenericCrmDateTime(contact.createdAt)
         : (timeAgo(contact.createdAt) || formatDate(contact.createdAt)));
     }
     if (key === 'leadId') {

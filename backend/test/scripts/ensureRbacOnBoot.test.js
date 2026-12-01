@@ -199,7 +199,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(allGrants).toContain('settings_sections.notification_settings');
     expect(allGrants).toContain('notification_settings.read');
     expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(4);
-    expect(mockPrisma.roleWidget.create).toHaveBeenCalledTimes(7);
+    expect(mockPrisma.roleWidget.create).toHaveBeenCalledTimes(8);
   });
 
   test('generic widget migration fills missing widgets once and preserves existing rows', async () => {
@@ -222,6 +222,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',
+      'quick-links',
     ]);
     expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(4);
   });

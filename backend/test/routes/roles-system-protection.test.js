@@ -466,6 +466,7 @@ describe('POST /api/roles custom-role quota', () => {
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',
+      'quick-links',
     ]);
     expect(createData.widgets.create.every((widget) => widget.isEnabled)).toBe(true);
     expect(createData.permissions.create).toEqual(expect.arrayContaining([

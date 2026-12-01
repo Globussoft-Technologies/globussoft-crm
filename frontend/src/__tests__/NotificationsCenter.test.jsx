@@ -159,9 +159,11 @@ describe('<NotificationsCenter /> — page surface (#853)', () => {
     navigateMock.mockReset();
   });
 
-  it('is route-gated to Travel tenants', () => {
+  it('is route-gated by the notifications.read permission', () => {
     const appSource = readFileSync(resolve(process.cwd(), 'src/App.jsx'), 'utf8');
-    expect(appSource).toMatch(/path="notifications"[\s\S]*?element=\{<TravelOnly><NotificationsCenter \/><\/TravelOnly>\}/);
+    expect(appSource).toMatch(
+      /path="notifications"[\s\S]*?<RoleGuard requiredPermission=\{\{ module: "notifications", action: "read" \}\} feature="Notifications">[\s\S]*?<NotificationsCenter \/>[\s\S]*?<\/RoleGuard>/,
+    );
   });
 
   it('renders the heading and total counter line', async () => {

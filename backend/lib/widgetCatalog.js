@@ -455,7 +455,7 @@ const TRAVEL_WIDGETS = [
 // ─────────────────────────────────────────────────────────────────────
 const WIDGET_CATALOG_WELLNESS = [...WELLNESS_WIDGETS, ...COMMON_WIDGETS];
 const WIDGET_CATALOG_TRAVEL = [...TRAVEL_WIDGETS, ...COMMON_WIDGETS];
-const WIDGET_CATALOG_GENERIC = [...GENERIC_WIDGETS];
+const WIDGET_CATALOG_GENERIC = [...GENERIC_WIDGETS, ...COMMON_WIDGETS];
 
 // Union — the validation surface. isValidWidgetKey accepts ANY entry
 // regardless of vertical so legacy RoleWidget rows (e.g. a travel
@@ -490,7 +490,8 @@ function getCatalog() {
  * Returns the widget catalogue filtered to the given tenant vertical.
  *   • vertical === 'wellness' → WELLNESS_WIDGETS + COMMON_WIDGETS
  *   • vertical === 'travel'   → TRAVEL_WIDGETS   + COMMON_WIDGETS
- *   • anything else (null / 'generic' / unknown) → COMMON_WIDGETS only
+ *   • vertical === 'generic'  → GENERIC_WIDGETS  + COMMON_WIDGETS
+ *   • anything else (null / unknown) → COMMON_WIDGETS only
  * Used by GET /api/widgets/catalog so the Roles → Widgets configurator
  * on a travel tenant doesn't show wellness clinical widgets and vice
  * versa.

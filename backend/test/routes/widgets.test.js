@@ -87,6 +87,7 @@ describe('GET /api/widgets/me', () => {
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',
+      'quick-links',
     ]);
   });
 

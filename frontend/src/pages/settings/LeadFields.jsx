@@ -1297,15 +1297,16 @@ export default function LeadFields({
       }, "Group deleted");
     };
 
-    const renderConfigGroup = (name, groupFields, { custom = false, groupKey = name, customGroup = false } = {}) => {
+    const renderConfigGroup = (name, groupFields, { custom = false, groupKey = name, customGroup = false, totalCount = groupFields.length } = {}) => {
       const isCollapsed = collapsedConfigGroups.has(groupKey);
       const displayName = customGroup ? name : (fieldConfig.groupNames?.[groupKey] || name);
       return (
         <section className="field-config-group" key={groupKey} aria-label={displayName}>
           <div className="field-config-group-header">
-            <button type="button" className="field-config-group-title" onClick={() => toggleConfigGroup(groupKey)} aria-expanded={!isCollapsed}>
+            <button type="button" className="field-config-group-title" onClick={() => toggleConfigGroup(groupKey)} aria-expanded={!isCollapsed} aria-label={displayName}>
               <Folder size={23} />
               <strong>{displayName}</strong>
+              {tenant?.vertical === "generic" ? <span className="field-config-group-count" aria-hidden="true">{totalCount} {totalCount === 1 ? "field" : "fields"}</span> : null}
               <ChevronDown size={17} className={isCollapsed ? "is-collapsed" : ""} />
             </button>
             <div className="field-config-group-actions">
@@ -1336,22 +1337,28 @@ export default function LeadFields({
     };
 
     const customFieldsSource = normalizedSearch && "custom fields".includes(normalizedSearch) ? fields : visibleFields;
+    const defaultCustomFieldsAll = fields.filter((field) => {
+      const assigned = fieldConfig.customFieldGroups?.[field.id];
+      return !assigned || assigned === "Custom Fields" || !fieldConfig.customGroups.some((group) => group.id === assigned);
+    });
     const defaultCustomFields = customFieldsSource.filter((field) => {
       const assigned = fieldConfig.customFieldGroups?.[field.id];
       return !assigned || assigned === "Custom Fields" || !fieldConfig.customGroups.some((group) => group.id === assigned);
     });
     const groupEntries = [
-      ...visibleSystemGroups.map((group) => ({ key: group.name, name: group.name, fields: group.fields })),
-      { key: "Custom Fields", name: "Custom Fields", fields: defaultCustomFields, custom: true },
+      ...visibleSystemGroups.map((group) => ({ key: group.name, name: group.name, fields: group.fields, totalCount: systemFieldGroups.find((candidate) => candidate.name === group.name)?.fields.length || 0 })),
+      { key: "Custom Fields", name: "Custom Fields", fields: defaultCustomFields, totalCount: defaultCustomFieldsAll.length, custom: true },
       ...fieldConfig.customGroups.map((group) => ({
         key: group.id,
         name: group.name,
         fields: (normalizedSearch && group.name.toLowerCase().includes(normalizedSearch) ? fields : visibleFields)
           .filter((field) => fieldConfig.customFieldGroups?.[field.id] === group.id),
+        totalCount: fields.filter((field) => fieldConfig.customFieldGroups?.[field.id] === group.id).length,
         custom: true,
         customGroup: true,
       })),
     ];
+    const totalFieldCount = systemFieldGroups.reduce((total, group) => total + group.fields.length, 0) + fields.length;
     const groupOrder = [...new Set([...(fieldConfig.groupOrder || []), ...groupEntries.map((group) => group.key)])];
     groupEntries.sort((a, b) => groupOrder.indexOf(a.key) - groupOrder.indexOf(b.key));
 
@@ -1413,6 +1420,7 @@ export default function LeadFields({
             <input type="search" value={fieldSearch} onChange={(event) => setFieldSearch(event.target.value)} placeholder="Search fields" aria-label="Search fields" />
           </label>
           <div className="field-config-toolbar-actions">
+            {tenant?.vertical === "generic" ? <strong className="field-config-total-count">Total fields: {totalFieldCount}</strong> : null}
             <button type="button" className="field-config-button" onClick={() => openCreateField()}><Plus size={16} /> Add field</button>
             <button type="button" className="field-config-button" onClick={addConfigGroup}><Plus size={16} /> Add group</button>
           </div>
@@ -1420,7 +1428,7 @@ export default function LeadFields({
 
         {loading ? (
           <div className="field-config-loading"><Loader size={18} className="spin" /> Loading fields…</div>
-        ) : groupEntries.map((group) => renderConfigGroup(group.name, group.fields, { custom: group.custom, groupKey: group.key, customGroup: group.customGroup }))}
+        ) : groupEntries.map((group) => renderConfigGroup(group.name, group.fields, { custom: group.custom, groupKey: group.key, customGroup: group.customGroup, totalCount: group.totalCount }))}
 
         {creating && (
           <section className="field-config-create" aria-label="Add field">

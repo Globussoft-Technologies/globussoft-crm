@@ -66,7 +66,7 @@ export function SettingsSection({ section, integration, className = "", children
   );
 }
 
-export default function SettingsWorkspace({ enabled, vertical = "generic", integrationExtras = null, integrationStatuses = {}, children }) {
+export default function SettingsWorkspace({ enabled, vertical = "generic", integrationExtras = null, integrationStatuses = {}, allowedSections = null, allowedSurfaces = null, children }) {
   const [section, setSection] = useState(() => new URLSearchParams(window.location.search).get('section') || 'general');
   const [integration, setIntegration] = useState(() => new URLSearchParams(window.location.search).get('integration'));
   const [query, setQuery] = useState("");
@@ -75,7 +75,23 @@ export default function SettingsWorkspace({ enabled, vertical = "generic", integ
 
   if (!enabled) return <div className="settings-grid">{children}</div>;
 
-  const panels = Children.toArray(children).filter((child) => isValidElement(child) && child.type === SettingsSection);
+  const childNodes = Children.toArray(children);
+  const isAllowed = (child) => {
+    if (!Array.isArray(allowedSurfaces)) {
+      return !Array.isArray(allowedSections) || allowedSections.includes(child.props.section);
+    }
+    return allowedSurfaces.includes(child.props.surface || child.props.section);
+  };
+  const panels = childNodes.filter((child) =>
+    isValidElement(child)
+    && child.type === SettingsSection
+    && isAllowed(child)
+  );
+  const renderedChildren = childNodes.filter((child) =>
+    !isValidElement(child)
+    || child.type !== SettingsSection
+    || isAllowed(child)
+  );
   const available = SECTIONS
     .filter((item) => (!item.vertical || item.vertical === vertical) && panels.some((panel) => panel.props.section === item.id))
     .map((item) => ({ ...item, ...VERTICAL_COPY[vertical]?.[item.id] }));
@@ -168,7 +184,7 @@ export default function SettingsWorkspace({ enabled, vertical = "generic", integ
               {vertical === "travel" && integrationExtras}
             </div>
           )}
-          <div className="gs-panels">{children}</div>
+          <div className="gs-panels">{renderedChildren}</div>
           <div className="gs-footer"><KeyRound size={13} aria-hidden="true" /><span>Each section saves independently. Use its save or connect button to apply changes.</span></div>
           </div>
         </div>

@@ -254,10 +254,8 @@ const Login = () => {
     if (isGenericDefault && vertical !== "generic") {
       return verticalDefault;
     }
-    // For the generic CRM, /dashboard is the intended landing surface. The
-    // /api/pages/me catalog does not include the hardcoded /dashboard route,
-    // so without this guard the resolver can fall through to /inbox or another
-    // catalog page and confuse users.
+    // Generic CRM has one role-widget dashboard at /dashboard. The route is
+    // not catalogued, so resolve it before reading /api/pages/me.
     if (isGenericDefault && vertical === "generic") {
       return verticalDefault;
     }

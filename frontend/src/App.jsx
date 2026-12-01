@@ -1071,15 +1071,14 @@ function QuoteIdRedirect() {
   return <Navigate to={`/travel/quotes/builder/${id}`} replace />;
 }
 
-// /home is the role-aware widget dashboard for non-admin users. Admins
-// already have their tenant's primary dashboard (Owner Dashboard at
-// /wellness on wellness tenants, Enterprise Overview at /dashboard on
-// generic) which covers the same ground  so bounce admins away rather
-// than rendering a near-duplicate landing page. The sidebar already hides
-// the Home link for admins; this guard handles direct-URL / bookmarked
-// visits.
+// /home remains the role-aware widget landing for non-generic verticals.
+// Generic CRM uses one /dashboard route for every role, so stale /home links
+// are redirected there. Vertical admins still use their primary dashboard.
 function HomeForNonAdmin({ children }) {
   const { user, tenant } = useContext(AuthContext);
+  if (tenant?.vertical === "generic") {
+    return <Navigate to="/dashboard" replace />;
+  }
   if (user?.role === "ADMIN") {
     const target = tenant?.vertical === "wellness" ? "/wellness" : "/dashboard";
     return <Navigate to={target} replace />;
@@ -1938,11 +1937,8 @@ export default function App() {
                           </GenericOnly>
                         }
                       />
-                      {/* /home  role-aware widget dashboard for non-admin
-                        roles. Admins are bounced to /wellness (wellness
-                        tenants) or /dashboard (generic) since the Owner
-                        Dashboard covers the same ground. Widgets filter
-                        by permission server-side via /api/widgets/me. */}
+                      {/* /home is retained for non-generic role-aware widget
+                        landings. Generic CRM redirects it to /dashboard. */}
                       <Route
                         path="home"
                         element={
@@ -2850,9 +2846,17 @@ export default function App() {
                       <Route
                         path="settings"
                         element={
-                          <GenericAccessGuard path="/settings" message="Settings requires the settings.read permission.">
+                          <RoleGuard
+                            requiredAnyPermissions={[
+                              { module: "settings", action: "read" },
+                              { module: "settings", action: "manage" },
+                              { module: "notification_settings", action: "read" },
+                              { module: "notifications", action: "read" },
+                            ]}
+                            feature="Settings"
+                          >
                             <Settings />
-                          </GenericAccessGuard>
+                          </RoleGuard>
                         }
                       />
                       {/* Manage Subscription Plans  Owner-only catalog editor.
@@ -3054,11 +3058,19 @@ export default function App() {
                       />
                       <Route
                         path="notification-settings"
-                        element={<UserSettings />}
+                        element={
+                          <RoleGuard requiredPermission={{ module: "notification_settings", action: "read" }} feature="Notification Settings">
+                            <UserSettings />
+                          </RoleGuard>
+                        }
                       />
                       <Route
                         path="notifications"
-                        element={<TravelOnly><NotificationsCenter /></TravelOnly>}
+                        element={
+                          <RoleGuard requiredPermission={{ module: "notifications", action: "read" }} feature="Notifications">
+                            <NotificationsCenter />
+                          </RoleGuard>
+                        }
                       />
                       {/* #589: Audit Log is ADMIN-only (mirrors Sidebar's
                         adminOnly visibility + the "System Admin Required"

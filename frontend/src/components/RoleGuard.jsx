@@ -75,6 +75,7 @@ export default function RoleGuard({
   allow,
   requiredPermission,
   requiredPermissions,
+  requiredAnyPermissions,
   children,
   redirectTo = "/dashboard",
   feature,
@@ -83,7 +84,7 @@ export default function RoleGuard({
 }) {
   const auth = useContext(AuthContext) || {};
   const { user, loading, token } = auth;
-  const { hasAllPermissions, isReady: permissionsReady } = usePermissions();
+  const { hasAllPermissions, hasAnyPermission, isReady: permissionsReady } = usePermissions();
   const role = user?.role;
 
   // Permission mode wins when present — it's the more granular check and
@@ -103,9 +104,14 @@ export default function RoleGuard({
     return null;
   }, [requiredPermission, requiredPermissions]);
 
-  const permissionMode = permsList !== null;
+  const anyPermsList = useMemo(() => (
+    Array.isArray(requiredAnyPermissions) && requiredAnyPermissions.length > 0
+      ? requiredAnyPermissions
+      : null
+  ), [requiredAnyPermissions]);
+  const permissionMode = permsList !== null || anyPermsList !== null;
   const allowed = permissionMode
-    ? hasAllPermissions(permsList)
+    ? (permsList ? hasAllPermissions(permsList) : hasAnyPermission(anyPermsList))
     : Array.isArray(allow)
       ? allow.includes(role)
       : role === allow;

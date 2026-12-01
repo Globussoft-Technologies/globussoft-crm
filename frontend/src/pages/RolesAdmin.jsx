@@ -41,6 +41,15 @@ const GENERIC_UI_HIDDEN_MODULES = new Set([
   'channels', 'industry_templates',
   'signatures', 'document_templates', 'projects',
 ]);
+// Home is a required landing surface, not an administrator-configurable
+// permission. Keep it in the full matrix so existing home.read grants survive
+// unrelated saves, but omit its card from every vertical's permission editor.
+const PERMISSION_UI_HIDDEN_MODULES = new Set(['home', 'wellness_home']);
+// Notification access is configured from the Settings card's nested popup.
+// Keep these real backend permissions in the save payload, but do not render
+// them as separate top-level cards in any CRM vertical.
+const SETTINGS_NESTED_MODULES = new Set(['notifications', 'notification_settings', 'settings_sections']);
+const isSettingsContainerModule = (module) => module === 'settings';
 const GENERIC_UI_HIDDEN_PAGE_PATHS = new Set([
   '/contacts', '/workflows', '/sequences', '/web-visitors',
   '/ab-tests', '/chatbots', '/social', '/playbooks', '/sla', '/contracts',
@@ -93,6 +102,8 @@ const PERMISSION_MODULES_FALLBACK = [
   { module: 'staff',         actions: ['read', 'write', 'update', 'delete', 'manage'] },
   { module: 'roles',         actions: ['read', 'manage'] },
   { module: 'settings',      actions: ['read', 'manage'] },
+  { module: 'notifications', actions: ['read'] },
+  { module: 'notification_settings', actions: ['read'] },
   // Generic CRM page modules. The live catalog is authoritative; these keep
   // the modal useful while an older backend is still serving the fallback.
   ...['playbooks', 'territories', 'live_chat', 'support', 'sla', 'social', 'field_permissions', 'sandbox', 'document_templates', 'custom_objects', 'lead_scoring', 'deal_insights', 'calendar', 'ab_tests', 'booking_pages', 'web_forms']
@@ -116,7 +127,7 @@ const PERMISSION_DOMAINS_FALLBACK = [
   { domain: 'Documents',          modules: ['documents', 'contracts', 'signatures', 'estimates'] },
   { domain: 'Wellness Clinical',  modules: ['patients', 'appointments', 'my_appointments', 'book_appointment', 'waitlist', 'services', 'prescriptions', 'my_prescriptions', 'consents', 'visits'] },
   { domain: 'Wellness Inventory', modules: ['products', 'inventory', 'pos'] },
-  { domain: 'Admin & Platform',   modules: ['staff', 'roles', 'settings', 'audit', 'integrations', 'developer'] },
+  { domain: 'Admin & Platform',   modules: ['staff', 'roles', 'settings', 'notifications', 'notification_settings', 'audit', 'integrations', 'developer'] },
   { domain: 'Generic CRM Pages',  modules: ['playbooks', 'territories', 'live_chat', 'support', 'sla', 'social', 'field_permissions', 'sandbox', 'document_templates', 'custom_objects', 'lead_scoring', 'deal_insights', 'calendar', 'ab_tests', 'booking_pages', 'web_forms'] },
 ];
 
@@ -142,6 +153,8 @@ const MODULE_DESCRIPTIONS = {
   email:          'Outbound email, templates, threading, and tracking.',
   sms:            'SMS messages, templates, and provider config.',
   whatsapp:       'WhatsApp Business Cloud API messages and templates.',
+  notifications:  'Personal notification inbox; users see only their own alerts.',
+  notification_settings: 'Personal notification channels, categories, and quiet hours.',
   // Marketing
   marketing:      'Marketing campaigns, audience segments, A/B tests, attribution.',
   // Service & Support
@@ -1783,20 +1796,23 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
   const matrix = useMemo(() => (Array.isArray(modules) ? modules : []), [modules]);
   const domainList = useMemo(() => (Array.isArray(domains) ? domains : []), [domains]);
   const displayMatrix = useMemo(
-    () => vertical === 'generic'
-      ? matrix.filter(({ module }) => !GENERIC_UI_HIDDEN_MODULES.has(module))
-      : matrix,
+    () => matrix.filter(({ module }) =>
+      !PERMISSION_UI_HIDDEN_MODULES.has(module)
+      && !SETTINGS_NESTED_MODULES.has(module)
+      && (vertical !== 'generic' || !GENERIC_UI_HIDDEN_MODULES.has(module)),
+    ),
     [matrix, vertical],
   );
   const displayDomainList = useMemo(
-    () => vertical === 'generic'
-      ? domainList.map((domain) => ({
-          ...domain,
-          modules: (domain.modules || []).filter((module) => !GENERIC_UI_HIDDEN_MODULES.has(
-            typeof module === 'string' ? module : module?.module,
-          )),
-        }))
-      : domainList,
+    () => domainList.map((domain) => ({
+      ...domain,
+      modules: (domain.modules || []).filter((module) => {
+        const moduleName = typeof module === 'string' ? module : module?.module;
+        return !PERMISSION_UI_HIDDEN_MODULES.has(moduleName)
+          && !SETTINGS_NESTED_MODULES.has(moduleName)
+          && (vertical !== 'generic' || !GENERIC_UI_HIDDEN_MODULES.has(moduleName));
+      }),
+    })),
     [domainList, vertical],
   );
   const adminModules = useMemo(() => {
@@ -1884,6 +1900,7 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
   const [reviewFilter, setReviewFilter] = useState('all');
   const [collapsedDomains, setCollapsedDomains] = useState(new Set());
   const [touchDetails, setTouchDetails] = useState(null);
+  const [settingsOptionsOpen, setSettingsOptionsOpen] = useState(false);
   // SPEC §6a — when the admin clicks Save and the selection adds NET-
   // NEW sensitive grants, we stash them here and surface a confirmation
   // modal. Save only fires when the admin clicks Confirm. Cancel returns
@@ -1923,6 +1940,10 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
   const wellnessPresentationByModule = useMemo(() => {
     if (vertical !== 'wellness') return {};
     const result = {
+      settings: {
+        label: 'Settings',
+        description: 'Tenant-wide settings and configuration.',
+      },
       wellness_adsgpt: {
         label: 'AdsGPT',
         description: 'Open the connected AdsGPT marketing workspace.',
@@ -1937,6 +1958,10 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
         ? page.requiredPermissions[0]
         : null;
       if (!permission?.module) continue;
+      // Settings is a container for many child pages. Do not let whichever
+      // settings.manage page happens to appear last in the catalog (for
+      // example Embed Allowlist) rename the entire Settings permission card.
+      if (permission.module === 'settings') continue;
       result[permission.module] = {
         label: page.label,
         description: page.description,
@@ -1985,6 +2010,9 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
         ).join(' '),
         (actions || []).join(' '),
       ];
+      if (isSettingsContainerModule(module)) {
+        parts.push('tenant settings notification settings notifications inbox preferences channels quiet hours');
+      }
       map.set(module, parts.join(' ').toLowerCase());
     }
     return map;
@@ -1998,6 +2026,9 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
   };
   const matchesReviewFilter = ({ module, actions }) => {
     const keys = (actions || []).map((action) => `${module}.${action}`);
+    if (isSettingsContainerModule(module)) {
+      keys.push('notifications.read', 'notification_settings.read');
+    }
     if (reviewFilter === 'selected') return keys.some((key) => selected.has(key));
     if (reviewFilter === 'changed') return keys.some((key) => selected.has(key) !== initial.has(key));
     return true;
@@ -2014,6 +2045,8 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
   );
   const allNonAdminPermissionsSelected = nonAdminPermissionKeys.length > 0
     && nonAdminPermissionKeys.every((key) => selected.has(key));
+  displayKeys.add('notifications.read');
+  displayKeys.add('notification_settings.read');
   const visibleSelectedCount = [...selected]
     .filter((key) => displayKeys.has(key)).length;
   const changedCount = [...new Set([...initial, ...selected])]
@@ -2448,15 +2481,23 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
                 }}
               >
                 {items.map(({ module, actions }) => {
-                  const allSelected = actions.length > 0 && actions.every((a) =>
-                    selected.has(`${module}.${a}`),
-                  );
-                  const anySelected = actions.some((a) =>
-                    selected.has(`${module}.${a}`),
-                  );
+                  const cardKeys = actions.map((a) => `${module}.${a}`);
+                  if (isSettingsContainerModule(module)) {
+                    cardKeys.push('notifications.read', 'notification_settings.read');
+                    cardKeys.push(...settingsSectionOptionsFor(vertical).map((option) => `settings_sections.${option.key}`));
+                  }
+                  const settingsCardOptions = isSettingsContainerModule(module)
+                    ? [
+                      { module, action: 'read', label: 'read' },
+                      { module, action: 'manage', label: 'manage' },
+                    ]
+                    : [];
+                  const allSelected = cardKeys.every((key) => selected.has(key));
+                  const anySelected = cardKeys.some((key) => selected.has(key));
                   return (
                     <div
                       key={module}
+                      data-testid={isSettingsContainerModule(module) ? 'settings-permission-card' : undefined}
                       style={{
                         padding: '0.75rem',
                         borderRadius: 8,
@@ -2485,7 +2526,22 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
                         >
                           {moduleLabelFor(module)}
                         </span>
-                        {!readOnly && actions.length > 0 && (
+                        {isSettingsContainerModule(module) ? (
+                          <button
+                            type="button"
+                            onClick={() => setSettingsOptionsOpen(true)}
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              cursor: 'pointer',
+                              fontSize: '0.7rem',
+                              color: 'var(--primary-color, var(--accent-color))',
+                              padding: '0.1rem 0.3rem',
+                            }}
+                          >
+                            Configure
+                          </button>
+                        ) : !readOnly && (
                           <button
                             type="button"
                             aria-label={`${allSelected ? 'Clear' : 'Select all'} permissions for ${moduleLabelFor(module)}`}
@@ -2515,7 +2571,35 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
                           gap: '0.2rem',
                         }}
                       >
-                        {actions.map((a) => {
+                        {isSettingsContainerModule(module) ? (
+                          settingsCardOptions.map((option) => {
+                            const key = `${option.module}.${option.action}`;
+                            return (
+                              <label
+                                key={key}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '0.4rem',
+                                  fontSize: '0.85rem',
+                                  cursor: readOnly ? 'not-allowed' : 'pointer',
+                                  opacity: readOnly ? 0.7 : 1,
+                                }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={selected.has(key)}
+                                  onChange={() => toggle(option.module, option.action)}
+                                  disabled={readOnly}
+                                />
+                                <span>{option.label}</span>
+                                {key === `${module}.manage` && (
+                                  <PermissionSeverityBadge severity="caution" module="settings" action="manage" />
+                                )}
+                              </label>
+                            );
+                          })
+                        ) : actions.map((a) => {
                           const key = `${module}.${a}`;
                           const checked = selected.has(key);
                           const actionDesc = ACTION_DESCRIPTIONS[a];
@@ -2735,6 +2819,17 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
           affected product areas (Roles & Permissions admin). Continue
           chains into the sensitive-grant gate; Cancel returns to the
           matrix unchanged. */}
+      {settingsOptionsOpen && (
+        <SettingsPermissionsModal
+          selected={selected}
+          readOnly={readOnly}
+          settingsModule="settings"
+          vertical={vertical}
+          onChange={setSelected}
+          onClose={() => setSettingsOptionsOpen(false)}
+        />
+      )}
+
       {pendingCriticalRemovals && pendingCriticalRemovals.length > 0 && (
         <CriticalPermsConfirmModal
           roleName={role.name}
@@ -2798,6 +2893,115 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
 // Backend lockout guard still has the final say — if removing these
 // would zero out the tenant's RBAC-admin capacity, the PUT returns
 // 409 LOCKOUT_PREVENTED regardless of what the admin clicked here.
+const SHARED_SETTINGS_SECTION_OPTIONS = [
+  { key: 'general', label: 'General', description: 'Organization details, regional defaults, and email storage.' },
+  { key: 'branding', label: 'Branding', description: 'Organization logo, colors, and brand assets.' },
+  { key: 'appearance', label: 'Appearance', description: 'Light, dark, and system display preferences.' },
+  { key: 'notification_settings', label: 'Notification Settings', description: 'Personal channels, categories, timezone, and quiet hours.', legacyKey: 'notification_settings.read' },
+  { key: 'notifications_inbox', label: 'Notifications Inbox', description: 'The signed-in user\'s own notification history.', legacyKey: 'notifications.read' },
+  { key: 'members', label: 'Members', description: 'Invite team members and choose their initial role.' },
+  { key: 'role_recovery', label: 'Role Recovery', description: 'Review and restore saved role-permission versions.' },
+  { key: 'integrations', label: 'Integrations', description: 'Connected messaging, calling, email, maps, and marketing tools.' },
+  { key: 'ai_generation', label: 'AI & Generation', description: 'AI providers, models, and generation settings.' },
+  { key: 'forms_tracking', label: 'Forms & Tracking', description: 'Lead sources, attribution, spam protection, and tracking.' },
+  { key: 'api_webhooks', label: 'API & Webhooks', description: 'Signing credentials for outbound webhook integrations.' },
+];
+
+function settingsSectionOptionsFor(vertical) {
+  const options = [...SHARED_SETTINGS_SECTION_OPTIONS];
+  if (vertical === 'generic') {
+    options.splice(2, 0, { key: 'product_tours', label: 'Product Tours', description: 'Guided tours, automatic starts, and tour availability.' });
+  }
+  if (vertical === 'travel') {
+    options.splice(2, 0, { key: 'website_hosting', label: 'Website Hosting', description: 'Travel website publishing and file-transfer connection.' });
+  }
+  if (vertical === 'wellness') {
+    options.splice(2, 0,
+      { key: 'consent_templates', label: 'Consent Templates', description: 'Consent wording used by the wellness practice.' },
+      { key: 'clinical_role_types', label: 'Clinical Role Types', description: 'Practice role types and visit eligibility.' },
+    );
+  }
+  return options;
+}
+
+function SettingsPermissionsModal({ selected, readOnly, settingsModule, vertical, onChange, onClose }) {
+  const options = settingsSectionOptionsFor(vertical);
+  const isSelected = (option) => selected.has(`settings_sections.${option.key}`)
+    || (option.legacyKey && selected.has(option.legacyKey));
+  const shown = options.filter(isSelected);
+  const available = options.filter((option) => !isSelected(option));
+  const updateOption = (option, enabled) => {
+    if (readOnly) return;
+    onChange((current) => {
+      const next = new Set(current);
+      const sectionKey = `settings_sections.${option.key}`;
+      if (enabled) {
+        next.add(sectionKey);
+        // Section grants refine Settings visibility while settings.read keeps
+        // the existing tenant-settings GET endpoints usable.
+        next.add(`${settingsModule}.read`);
+        if (option.legacyKey) next.add(option.legacyKey);
+      } else {
+        next.delete(sectionKey);
+        if (option.legacyKey) next.delete(option.legacyKey);
+      }
+      return next;
+    });
+  };
+
+  return (
+    <ModalShell
+      title="Settings options"
+      subtitle={`Choose which ${vertical || 'CRM'} Settings sections this role can use. Product surfaces are scoped to this vertical.`}
+      onClose={onClose}
+      width={760}
+    >
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '1.25rem' }}>
+        {[
+          { title: `Shown in Settings (${shown.length})`, items: shown, enabled: false, empty: 'No sections selected yet. Pick from the right.' },
+          { title: 'Available sections', items: available, enabled: true, empty: 'All sections for this vertical are selected.' },
+        ].map((column) => (
+          <section key={column.title}>
+            <h3 style={{ margin: '0 0 0.35rem', fontSize: '0.8rem', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>{column.title}</h3>
+            {column.items.length === 0 ? (
+              <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.78rem' }}>{column.empty}</p>
+            ) : (
+              <div style={{ display: 'grid', gap: '0.35rem' }}>
+                {column.items.map((option) => (
+                  <button
+                    key={option.key}
+                    type="button"
+                    disabled={readOnly}
+                    onClick={() => updateOption(option, column.enabled)}
+                    aria-label={`${column.enabled ? 'Add' : 'Remove'} ${option.label}`}
+                    style={{
+                      display: 'block',
+                      width: '100%',
+                      padding: '0.55rem 0.65rem',
+                      textAlign: 'left',
+                      border: '1px dashed var(--border-color)',
+                      borderRadius: 7,
+                      background: 'var(--subtle-bg-2)',
+                      color: 'var(--text-primary)',
+                      cursor: readOnly ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    <strong style={{ display: 'block', fontSize: '0.82rem' }}>{column.enabled ? '+' : '−'} {option.label}</strong>
+                    <span style={{ display: 'block', marginTop: '0.1rem', color: 'var(--text-secondary)', fontSize: '0.7rem', lineHeight: 1.3 }}>{option.description}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        ))}
+      </div>
+      <ModalActions>
+        <button type="button" onClick={onClose} className="btn-primary">Done</button>
+      </ModalActions>
+    </ModalShell>
+  );
+}
+
 function CriticalPermsConfirmModal({ roleName, removedKeys, isLoading, onCancel, onConfirm }) {
   return (
     <ModalShell
@@ -3114,6 +3318,8 @@ function SensitiveGrantsConfirmModal({ roleName, grants, isLoading, onCancel, on
 // ───────────────────── Home widget layout modal ──────────────────────
 
 function WidgetsModal({ role, onClose, onSaved }) {
+  const { tenant } = useContext(AuthContext);
+  const widgetSurface = tenant?.vertical === 'generic' ? '/dashboard' : '/home';
   // catalog: the full list of available widgets from /api/widgets/catalog
   // layout:  array of { widgetKey, position, isEnabled } in display order
   const [catalog, setCatalog] = useState([]);
@@ -3135,10 +3341,17 @@ function WidgetsModal({ role, onClose, onSaved }) {
         const cat = Array.isArray(catRes?.catalog) ? catRes.catalog : [];
         setCatalog(cat);
         const existing = Array.isArray(lRes?.widgets) ? lRes.widgets : [];
+        const effectiveLayout = tenant?.vertical === 'generic' && existing.length === 0
+          ? cat.map((widget, index) => ({
+              widgetKey: widget.key,
+              position: (index + 1) * 10,
+              isEnabled: true,
+            }))
+          : existing;
         // Map existing layout, preserve order. Any unknown widget keys (not in
         // catalog) are dropped — they were removed from the registry.
         const known = new Set(cat.map((c) => c.key));
-        const filtered = existing
+        const filtered = effectiveLayout
           .filter((w) => known.has(w.widgetKey))
           .sort((a, b) => a.position - b.position)
           .map((w) => ({
@@ -3157,7 +3370,7 @@ function WidgetsModal({ role, onClose, onSaved }) {
     return () => {
       cancelled = true;
     };
-  }, [role.id]);
+  }, [role.id, role.key, tenant?.vertical]);
 
   const inLayoutKeys = new Set(layout.map((l) => l.widgetKey));
   const available = catalog.filter((c) => !inLayoutKeys.has(c.key));
@@ -3224,8 +3437,8 @@ function WidgetsModal({ role, onClose, onSaved }) {
 
   return (
     <ModalShell
-      title={`Home widgets: ${role.name}`}
-      subtitle="Pick which widgets appear on the /home dashboard for this role, and in what order."
+      title={`${tenant?.vertical === 'generic' ? 'Dashboard' : 'Home'} widgets: ${role.name}`}
+      subtitle={`Pick which widgets appear on ${widgetSurface} for this role, and in what order.`}
       onClose={onClose}
       width={760}
     >
@@ -3245,7 +3458,7 @@ function WidgetsModal({ role, onClose, onSaved }) {
           {/* Selected layout */}
           <div>
             <h4 style={{ marginTop: 0, fontSize: '0.85rem', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
-              Shown on /home ({layout.length})
+              Shown on {widgetSurface} ({layout.length})
             </h4>
             {layout.length === 0 && (
               <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
@@ -3763,9 +3976,13 @@ function ModalShell({ title, subtitle, onClose, width = 480, children }) {
         inset: 0,
         width: '100vw',
         height: '100dvh',
-        background: 'rgba(0,0,0,0.75)',
-        backdropFilter: 'blur(4px)',
-        WebkitBackdropFilter: 'blur(4px)',
+        // Keep the page context visible behind role dialogs while separating
+        // it from the active surface. The previous 75% black overlay stacked
+        // into an almost-solid background when Settings options opened above
+        // Permissions, making the blur impossible to see.
+        background: 'rgba(15, 23, 42, 0.48)',
+        backdropFilter: 'blur(8px) saturate(0.85)',
+        WebkitBackdropFilter: 'blur(8px) saturate(0.85)',
         zIndex: 1000,
         display: 'grid',
         placeItems: 'center',

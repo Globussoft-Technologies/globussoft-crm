@@ -249,6 +249,7 @@ describe('POST /api/lead-custom-fields', () => {
     ['Full name', 'full_name'],
     ['Job Title', 'job_title'],
     ['UTM Source', 'utm_source'],
+    ['Action', 'action'],
     ['Created By', 'created_by'],
     ['updated by', 'updated_by'],
   ])('rejects generic custom field %s because it collides with a built-in field', async (label) => {

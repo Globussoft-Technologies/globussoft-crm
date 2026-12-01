@@ -261,7 +261,7 @@ describe("<Settings /> — page shell + representative card pin", () => {
   it.each(["travel", "wellness"])("keeps restricted %s settings out for users without manage permission", async (vertical) => {
     const tenant = { ...baseTenant, vertical };
     fetchApiMock.mockImplementation(buildDefaultFetch({ tenant }));
-    renderSettings({ authValue: { tenant, user: { role: "USER", permissions: [] }, setTenant: vi.fn() } });
+    renderSettings({ authValue: { tenant, user: { role: "USER", permissions: ["settings.read"] }, setTenant: vi.fn() } });
     await screen.findByDisplayValue("Acme Corp");
     const nav = screen.getByRole("navigation", { name: "Settings sections" });
     expect(within(nav).queryByRole("button", { name: "Website hosting" })).not.toBeInTheDocument();
@@ -269,6 +269,32 @@ describe("<Settings /> — page shell + representative card pin", () => {
     expect(screen.queryByTestId("travel-email-provider-card")).not.toBeInTheDocument();
     expect(screen.queryByTestId("travel-promotional-website-card")).not.toBeInTheDocument();
     expect(fetchApiMock.mock.calls.some(([url]) => url === "/api/travel/email-provider" || url === "/api/travel/promotional-website")).toBe(false);
+  });
+
+  it("does not load unrelated organization APIs for a Product Tours-only Settings role", async () => {
+    const tenant = { ...baseTenant, vertical: "generic" };
+    fetchApiMock.mockImplementation(buildDefaultFetch({ tenant }));
+    renderSettings({
+      authValue: {
+        tenant,
+        user: {
+          role: "USER",
+          permissions: ["settings.read", "settings_sections.product_tours"],
+        },
+        setTenant: vi.fn(),
+      },
+    });
+
+    expect(await screen.findByRole("button", { name: "Appearance & tours" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "General" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Branding" })).not.toBeInTheDocument();
+    expect(fetchApiMock.mock.calls.some(([url]) => [
+      "/api/tenant-settings/travel.externalReviewUrl",
+      "/api/tenants/current",
+      "/api/wellness/branding",
+      "/api/integrations/adsgpt/config",
+      "/api/integrations/callified/config",
+    ].includes(url))).toBe(false);
   });
 
   it("preserves Wellness consent drafts and clinical role save payloads in their own sections", async () => {

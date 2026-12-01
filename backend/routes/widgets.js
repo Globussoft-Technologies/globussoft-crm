@@ -109,23 +109,50 @@ router.get('/me', verifyToken, async (req, res) => {
     });
 
     let rows = [];
+    let hasSavedLayout = false;
     if (userRole && userRole.role && Array.isArray(userRole.role.widgets)) {
+      hasSavedLayout = userRole.role.widgets.length > 0;
       rows = userRole.role.widgets.filter((w) => w.isEnabled !== false);
+    }
+
+    const verticalCatalog = getCatalogForVertical(vertical);
+    // Generic CRM roles created before role-widget layouts existed have no
+    // saved rows. Their default is the complete Generic dashboard catalog,
+    // matching newly-created roles. Once a layout is saved, its persisted
+    // rows remain authoritative and can be reordered or pared back.
+    if (vertical === 'generic' && userRole?.role && !hasSavedLayout) {
+      rows = verticalCatalog.map((widget, index) => ({
+        widgetKey: widget.key,
+        position: (index + 1) * 10,
+        isEnabled: true,
+        settings: null,
+      }));
     }
 
     // Intersect with this user's effective permissions. A widget whose
     // catalogue entry requires `patients.read` but the user lacks it is
     // dropped here — protects against a stale RoleWidget row after perms
     // were pared back via the matrix UI.
-    const userPerms = await getUserPermissions(req.user.tenantId, req.user.userId);
+    // Generic widgets are the same KPI sections already exposed by the
+    // permission-gated /dashboard page. The saved role layout decides which
+    // of those sections appear; requiring deals.read again incorrectly left
+    // fully configured generic roles with only the contacts card.
+    const verticalWidgetKeys = new Set(
+      verticalCatalog.map((widget) => widget.key),
+    );
+    const userPerms = vertical === 'generic'
+      ? null
+      : await getUserPermissions(req.user.tenantId, req.user.userId);
 
     const filtered = rows
       .map((row) => {
         const meta = getWidget(row.widgetKey);
         if (!meta) return null; // catalogue removed this widget
-        const ok = meta.requiredPermissions.every(({ module, action }) =>
-          userPerms.has(`${module}.${action}`),
-        );
+        const ok = vertical === 'generic'
+          ? verticalWidgetKeys.has(row.widgetKey)
+          : meta.requiredPermissions.every(({ module, action }) =>
+              userPerms.has(`${module}.${action}`),
+            );
         if (!ok) return null;
         return {
           widgetKey: row.widgetKey,

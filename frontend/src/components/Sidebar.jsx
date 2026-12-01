@@ -244,6 +244,12 @@ const Sidebar = ({
     roles,
     refresh: refreshPermissions,
   } = usePermissions();
+  const canOpenSettings = permissionsReady && [
+    ['settings', 'read'],
+    ['settings', 'manage'],
+    ['notification_settings', 'read'],
+    ['notifications', 'read'],
+  ].some(([module, action]) => hasPermission(module, action));
   const isWellness = tenant?.vertical === "wellness";
   const isTravel = tenant?.vertical === "travel";
   const [openWellnessGroup, setOpenWellnessGroup] = useState(null);
@@ -699,7 +705,9 @@ const Sidebar = ({
     // if the user has explicit permission.
     if (
       requiredPermission &&
-      (!permissionsReady || !hasPermission(requiredPermission.module, requiredPermission.action))
+      (!permissionsReady || (to === "/settings"
+        ? !canOpenSettings
+        : !hasPermission(requiredPermission.module, requiredPermission.action)))
     ) {
       return null;
     }
@@ -841,7 +849,9 @@ const Sidebar = ({
     // (permissions not ready OR user lacks permission)
     if (
       requiredPermission &&
-      (!permissionsReady || !hasPermission(requiredPermission.module, requiredPermission.action))
+      (!permissionsReady || (to === "/settings"
+        ? !canOpenSettings
+        : !hasPermission(requiredPermission.module, requiredPermission.action)))
     ) {
       return false;
     }
@@ -1299,6 +1309,7 @@ const Sidebar = ({
               isCustomerTier,
               hasPermission,
               permissionsReady,
+              canOpenSettings,
               sectionLabelStyle,
               isMobileViewport,
               openWellnessGroup,
@@ -1823,6 +1834,7 @@ function renderWellnessNav({
   isCustomerTier = false,
   hasPermission = () => false,
   permissionsReady = false,
+  canOpenSettings = false,
   sectionLabelStyle,
   isMobileViewport = false,
   openWellnessGroup = null,
@@ -1855,6 +1867,12 @@ function renderWellnessNav({
   // + Landing Sites; Social Media, A/B Tests and Booking Pages are hidden
   // by request.
   const hiddenSidebarPaths = new Set([
+    // /home remains the widget-based landing route, but it is not a
+    // Wellness navigation destination. Users can land there without a
+    // duplicate Home item appearing above Owner Dashboard.
+    "/home",
+    "/notification-settings",
+    "/notifications",
     "/wellness/whatsapp",
     "/social",
     "/ab-tests",
@@ -2045,7 +2063,7 @@ function renderWellnessNav({
           visibility for admins; the existing manager fallback is retained. */}
       {settingsPage
         ? renderPage(settingsPage)
-        : (!isAdmin && isManager && <Link to="/settings" icon={Settings} label="Settings" />)}
+        : (canOpenSettings && <Link to="/settings" icon={Settings} label="Settings" />)}
 
       {/* Notification Settings is rendered via the page-catalog "User"
           category iteration above (WELLNESS_CATEGORY_ORDER loop). The
@@ -2433,12 +2451,11 @@ function renderTravelNav({
         <Link to="/travel/pricing-rules" icon={BadgePercent} label="Pricing Rules" requiredPermission={{ module: "pricing", action: "manage" }} />
       </>)}
 
-      {group("Administration", ["/staff", "/settings/roles", ...(canManageTmcTeachers ? ["/travel/tmc/teachers"] : []), "/audit-log", "/notifications", "/travel/reports"], <>
+      {group("Administration", ["/staff", "/settings/roles", ...(canManageTmcTeachers ? ["/travel/tmc/teachers"] : []), "/audit-log", "/travel/reports"], <>
         <Link to="/staff" icon={UsersRound} label="Staff" requiredPermission={{ module: "staff", action: "read" }} />
         <Link to="/settings/roles" icon={ShieldCheck} label="Roles" requiredPermission={{ module: "roles", action: "read" }} />
         {canManageTmcTeachers && <Link to="/travel/tmc/teachers" icon={GraduationCap} label="Teacher OnBoarding" requiredPermission={{ module: "teacher_onboarding", action: "read" }} />}
         <Link to="/audit-log" icon={ScrollText} label="Audit Log" requiredPermission={{ module: "audit", action: "read" }} />
-        <Link to="/notifications" icon={Bell} label="Notifications" />
         <Link to="/travel/reports" icon={BarChart3} label="Reports" requiredPermission={{ module: "reports", action: "read" }} />
       </>)}
 
@@ -2781,13 +2798,10 @@ function renderGenericNav({
 
   return (
     <>
-      {/* Core  Home is the role-aware widget dashboard for non-admins.
-          Admins already see /dashboard (Enterprise Overview) which covers
-          the same ground, so the Home link is hidden for them to keep
-          their nav focused. Mirrors the catalog-level hideForAdminTier
-          flag used by the wellness sidebar. */}
-      {!isAdmin && <Link to="/home" end icon={LayoutDashboard} label="Home" />}
-      <Link to="/dashboard" end icon={LayoutDashboard} label="Dashboard" requiredPermission={{ module: "dashboards", action: "read" }} />
+      {/* Generic CRM has one dashboard route for every role. The role widget
+          layout determines which cards appear, so /home is intentionally not
+          exposed here. */}
+      <Link to="/dashboard" end icon={LayoutDashboard} label="Dashboard" />
       {/* AdsGPT + Callified are marketing / call-centre integrations
           controlled by their own Generic CRM permissions. */}
       <AdsGptLink icon={Sparkles} label="AdsGPT" />
@@ -2927,10 +2941,6 @@ function renderGenericNav({
 
       <Link to="/settings" icon={Settings} label="Settings" requiredPermission={{ module: "settings", action: "read" }} />
 
-      {/* User Notification Settings  only for regular users, not admin/manager */}
-      {!isAdmin && !isManager && (
-        <Link to="/notification-settings" icon={Settings} label="Notification Settings" />
-      )}
     </>
   );
 }

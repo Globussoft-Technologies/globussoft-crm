@@ -75,6 +75,94 @@ describe('<Dashboard />', () => {
     sessionStorage.clear();
   });
 
+  it('keeps configured Generic CRM widget titles and metrics consistent for USER', async () => {
+    fetchApi.mockImplementation((url) => {
+      if (url === '/api/widgets/me') return Promise.resolve({
+        role: { id: 3, key: 'USER', name: 'User' },
+        widgets: [
+          {
+            widgetKey: 'generic-total-contacts',
+            position: 10,
+            isEnabled: true,
+            settings: null,
+            meta: { title: 'Total Contacts', description: 'Role contacts' },
+          },
+          {
+            widgetKey: 'generic-deals-analytics',
+            position: 20,
+            isEnabled: true,
+            settings: null,
+            meta: { title: 'Deals Analytics', description: 'Pipeline analytics' },
+          },
+          {
+            widgetKey: 'generic-recent-deals',
+            position: 30,
+            isEnabled: true,
+            settings: null,
+            meta: { title: 'Recent Deals', description: 'Recent deals' },
+          },
+        ],
+      });
+      if (url.startsWith('/api/contacts?count=1')) return Promise.resolve({ total: 7 });
+      if (url.startsWith('/api/deals/stats')) return Promise.resolve({
+        totalDeals: 3,
+        byStage: [{ stage: 'won', value: 10 }],
+      });
+      if (url.startsWith('/api/deals?')) return Promise.resolve([
+        { id: 9, title: 'Configured Deal', stage: 'won' },
+      ]);
+      return Promise.resolve([]);
+    });
+
+    renderDashboard({ user: { id: 2, role: 'USER' } });
+
+    expect(await screen.findByText('Total Contacts')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('Total Contacts').nextElementSibling).toHaveTextContent('7'));
+    expect(screen.getByText('Deals Analytics')).toBeInTheDocument();
+    expect(screen.getByText('Recent Deals')).toBeInTheDocument();
+    expect(screen.getByText('Configured Deal')).toBeInTheDocument();
+    expect(screen.queryByText('My Pending Tasks')).not.toBeInTheDocument();
+    expect(screen.queryByText('My Pipeline')).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Dashboard date preset' })).toBeInTheDocument();
+    expect(screen.queryByText('My Closed Revenue')).not.toBeInTheDocument();
+  });
+
+  it('does not apply the Generic CRM widget mapping to another vertical', async () => {
+    fetchApi.mockImplementation((url) => {
+      if (url === '/api/widgets/me') return Promise.resolve({
+        role: { id: 3, key: 'USER', name: 'User' },
+        widgets: [{ widgetKey: 'generic-total-contacts', position: 10, isEnabled: true }],
+      });
+      if (url.startsWith('/api/deals/stats')) return Promise.resolve({ totalDeals: 3 });
+      return Promise.resolve([]);
+    });
+
+    renderDashboard({
+      user: { id: 2, role: 'USER' },
+      tenant: { id: 8, vertical: 'wellness', defaultCurrency: 'INR' },
+    });
+
+    expect((await screen.findAllByText('My Pending Tasks')).length).toBeGreaterThan(0);
+    expect(screen.getByText('My Pipeline')).toBeInTheDocument();
+    expect(screen.queryByText('Total Contacts')).not.toBeInTheDocument();
+  });
+
+  it('keeps an explicitly empty role layout empty instead of restoring the fixed dashboard', async () => {
+    fetchApi.mockImplementation((url) => {
+      if (url === '/api/widgets/me') return Promise.resolve({
+        role: { id: 3, key: 'USER', name: 'User' },
+        widgets: [],
+      });
+      return Promise.resolve([]);
+    });
+
+    renderDashboard({ user: { id: 2, role: 'USER' } });
+
+    expect(await screen.findByText(/No dashboard widgets are configured/i)).toBeInTheDocument();
+    expect(screen.queryByText('My Closed Revenue')).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Dashboard date preset' })).toBeInTheDocument();
+  });
+
   it('loads dashboard totals without a date filter', async () => {
     fetchApi.mockImplementation((url) => {
       if (url.startsWith('/api/deals/stats')) return Promise.resolve({ totalDeals: 3, wonValue: 300000 });

@@ -61,6 +61,67 @@ const COMMON_WIDGETS = [
   },
 ];
 
+// Generic B2B CRM cards. These reuse the same tenant/user-scoped aggregate
+// endpoints as Dashboard.jsx, so figures follow the signed-in role's access.
+const GENERIC_WIDGETS = [
+  {
+    key: 'generic-closed-revenue',
+    title: 'Closed Revenue',
+    description: 'Value of won deals in the tenant reporting currency.',
+    category: 'Dashboard KPIs',
+    requiredPermissions: [{ module: 'deals', action: 'read' }],
+    defaultRoleKeys: [],
+  },
+  {
+    key: 'generic-expected-revenue',
+    title: 'Expected Revenue',
+    description: 'Probability-weighted value of open deals.',
+    category: 'Dashboard KPIs',
+    requiredPermissions: [{ module: 'deals', action: 'read' }],
+    defaultRoleKeys: [],
+  },
+  {
+    key: 'generic-total-contacts',
+    title: 'Total Contacts',
+    description: 'Total contacts visible to the signed-in role.',
+    category: 'Dashboard KPIs',
+    requiredPermissions: [{ module: 'leads', action: 'read' }],
+    defaultRoleKeys: [],
+  },
+  {
+    key: 'generic-conversion-rate',
+    title: 'Conversion Rate',
+    description: 'Won deals as a percentage of all deals.',
+    category: 'Dashboard KPIs',
+    requiredPermissions: [{ module: 'deals', action: 'read' }],
+    defaultRoleKeys: [],
+  },
+  {
+    key: 'generic-total-deals',
+    title: 'Total Deals',
+    description: 'Total deals visible to the signed-in role.',
+    category: 'Dashboard KPIs',
+    requiredPermissions: [{ module: 'deals', action: 'read' }],
+    defaultRoleKeys: [],
+  },
+  {
+    key: 'generic-deals-analytics',
+    title: 'Deals Analytics',
+    description: 'Pipeline value broken down by deal stage.',
+    category: 'Dashboard Panels',
+    requiredPermissions: [{ module: 'deals', action: 'read' }],
+    defaultRoleKeys: [],
+  },
+  {
+    key: 'generic-recent-deals',
+    title: 'Recent Deals',
+    description: 'The latest deals in the accessible pipeline.',
+    category: 'Dashboard Panels',
+    requiredPermissions: [{ module: 'deals', action: 'read' }],
+    defaultRoleKeys: [],
+  },
+];
+
 // ─────────────────────────────────────────────────────────────────────
 // WELLNESS_WIDGETS — clinical, front-desk, telecaller, wellness manager
 // KPI, patient-portal. Existing surfaces — components shipped.
@@ -394,14 +455,19 @@ const TRAVEL_WIDGETS = [
 // ─────────────────────────────────────────────────────────────────────
 const WIDGET_CATALOG_WELLNESS = [...WELLNESS_WIDGETS, ...COMMON_WIDGETS];
 const WIDGET_CATALOG_TRAVEL = [...TRAVEL_WIDGETS, ...COMMON_WIDGETS];
-const WIDGET_CATALOG_GENERIC = [...COMMON_WIDGETS];
+const WIDGET_CATALOG_GENERIC = [...GENERIC_WIDGETS];
 
 // Union — the validation surface. isValidWidgetKey accepts ANY entry
 // regardless of vertical so legacy RoleWidget rows (e.g. a travel
 // tenant carrying a stale `today-appointments` widget from a
 // misconfigured import) stay valid; the UI hides them via the
 // vertical-filtered catalog endpoint, no destructive migration needed.
-const WIDGET_CATALOG = [...WELLNESS_WIDGETS, ...TRAVEL_WIDGETS, ...COMMON_WIDGETS];
+const WIDGET_CATALOG = [
+  ...WELLNESS_WIDGETS,
+  ...TRAVEL_WIDGETS,
+  ...GENERIC_WIDGETS,
+  ...COMMON_WIDGETS,
+];
 
 const WIDGETS_BY_KEY = new Map(WIDGET_CATALOG.map((w) => [w.key, w]));
 
@@ -435,8 +501,10 @@ function getCatalogForVertical(vertical) {
       return cloneList(WIDGET_CATALOG_WELLNESS);
     case 'travel':
       return cloneList(WIDGET_CATALOG_TRAVEL);
-    default:
+    case 'generic':
       return cloneList(WIDGET_CATALOG_GENERIC);
+    default:
+      return cloneList(COMMON_WIDGETS);
   }
 }
 
@@ -458,6 +526,7 @@ function getDefaultWidgetsForRoleKey(roleKey) {
 module.exports = {
   WIDGET_CATALOG,
   COMMON_WIDGETS,
+  GENERIC_WIDGETS,
   WELLNESS_WIDGETS,
   TRAVEL_WIDGETS,
   WIDGET_CATALOG_WELLNESS,

@@ -1,0 +1,130 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import express from 'express';
+import request from 'supertest';
+import prisma from '../../lib/prisma.js';
+import { createRequire } from 'node:module';
+
+const requireCJS = createRequire(import.meta.url);
+const auth = requireCJS('../../middleware/auth');
+auth.verifyToken = (_req, _res, next) => next();
+
+const permissions = requireCJS('../../middleware/requirePermission');
+permissions.getUserPermissions = vi.fn();
+
+prisma.tenant = { findUnique: vi.fn() };
+prisma.userRole = { findFirst: vi.fn() };
+
+const widgetsRouter = requireCJS('../../routes/widgets');
+
+function appFor(user = { userId: 9, tenantId: 4, role: 'USER' }) {
+  const app = express();
+  app.use((req, _res, next) => {
+    req.user = user;
+    next();
+  });
+  app.use('/api/widgets', widgetsRouter);
+  return app;
+}
+
+describe('GET /api/widgets/me', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic' });
+  });
+
+  test('generic CRM returns all configured dashboard widgets without a second feature-permission filter', async () => {
+    prisma.userRole.findFirst.mockResolvedValue({
+      role: {
+        id: 3,
+        key: 'USER',
+        name: 'User',
+        widgets: [
+          { widgetKey: 'generic-closed-revenue', position: 10, isEnabled: true },
+          { widgetKey: 'generic-expected-revenue', position: 20, isEnabled: true },
+          { widgetKey: 'generic-total-contacts', position: 30, isEnabled: true },
+          { widgetKey: 'generic-conversion-rate', position: 40, isEnabled: true },
+          { widgetKey: 'generic-total-deals', position: 50, isEnabled: true },
+          { widgetKey: 'generic-deals-analytics', position: 60, isEnabled: true },
+          { widgetKey: 'generic-recent-deals', position: 70, isEnabled: true },
+          { widgetKey: 'today-appointments', position: 80, isEnabled: true },
+        ],
+      },
+    });
+
+    const response = await request(appFor()).get('/api/widgets/me');
+
+    expect(response.status).toBe(200);
+    expect(response.body.widgets.map((widget) => widget.widgetKey)).toEqual([
+      'generic-closed-revenue',
+      'generic-expected-revenue',
+      'generic-total-contacts',
+      'generic-conversion-rate',
+      'generic-total-deals',
+      'generic-deals-analytics',
+      'generic-recent-deals',
+    ]);
+    expect(permissions.getUserPermissions).not.toHaveBeenCalled();
+  });
+
+  test('every generic role receives all dashboard widgets when no layout has been configured', async () => {
+    prisma.userRole.findFirst.mockResolvedValue({
+      role: {
+        id: 1,
+        key: 'USER',
+        name: 'User',
+        widgets: [],
+      },
+    });
+
+    const response = await request(appFor()).get('/api/widgets/me');
+
+    expect(response.status).toBe(200);
+    expect(response.body.widgets.map((widget) => widget.widgetKey)).toEqual([
+      'generic-closed-revenue',
+      'generic-expected-revenue',
+      'generic-total-contacts',
+      'generic-conversion-rate',
+      'generic-total-deals',
+      'generic-deals-analytics',
+      'generic-recent-deals',
+    ]);
+  });
+
+  test('a saved ADMIN layout remains authoritative even when every row is disabled', async () => {
+    prisma.userRole.findFirst.mockResolvedValue({
+      role: {
+        id: 1,
+        key: 'ADMIN',
+        name: 'Admin',
+        widgets: [
+          { widgetKey: 'generic-total-deals', position: 10, isEnabled: false },
+        ],
+      },
+    });
+
+    const response = await request(appFor({ userId: 1, tenantId: 4, role: 'ADMIN' }))
+      .get('/api/widgets/me');
+
+    expect(response.status).toBe(200);
+    expect(response.body.widgets).toEqual([]);
+  });
+
+  test('the empty ADMIN fallback is limited to Generic CRM', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'wellness' });
+    prisma.userRole.findFirst.mockResolvedValue({
+      role: {
+        id: 1,
+        key: 'ADMIN',
+        name: 'Admin',
+        widgets: [],
+      },
+    });
+    permissions.getUserPermissions.mockResolvedValue(new Set());
+
+    const response = await request(appFor({ userId: 1, tenantId: 4, role: 'ADMIN' }))
+      .get('/api/widgets/me');
+
+    expect(response.status).toBe(200);
+    expect(response.body.widgets).toEqual([]);
+  });
+});

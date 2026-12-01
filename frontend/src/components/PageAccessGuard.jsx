@@ -79,7 +79,7 @@ function findPageForPath(pages, pathname) {
  * the UI from mounting a page that the catalog explicitly says is unavailable.
  */
 export default function PageAccessGuard({ children }) {
-  const { token } = useContext(AuthContext) || {};
+  const { token, tenant } = useContext(AuthContext) || {};
   const { pathname } = useLocation();
   const [state, setState] = useState(() => ({
     token,
@@ -89,6 +89,13 @@ export default function PageAccessGuard({ children }) {
     failed: false,
   }));
   const refreshSequenceRef = useRef(0);
+
+  // Generic CRM uses /dashboard as the signed-in landing surface for every
+  // role. Its cards are controlled by the per-role widget layout, so the page
+  // itself must remain available even when dashboards.read is absent from the
+  // page catalog. Wellness and Travel keep their existing catalog behavior.
+  const isGenericDashboard = pathname === "/dashboard"
+    && (!tenant?.vertical || tenant.vertical === "generic");
 
   useEffect(() => {
     let cancelled = false;
@@ -138,6 +145,7 @@ export default function PageAccessGuard({ children }) {
   // Do not render a protected page while its effective permission set is
   // resolving. This avoids the old pattern where the page mounted, fired
   // requests, and then showed a generic 403 toast.
+  if (isGenericDashboard) return children;
   if (token && (state.token !== token || state.loading)) return null;
 
   // Keep the application available during a catalog outage. Explicit API

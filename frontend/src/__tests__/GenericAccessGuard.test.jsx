@@ -80,11 +80,11 @@ function renderDataImportExport(permissions) {
 }
 
 describe('<GenericAccessGuard /> dashboard fallback', () => {
-  it('redirects a user without dashboards.read from /dashboard to /home', () => {
+  it('renders the shared Generic CRM /dashboard without a separate dashboard grant', () => {
     renderDashboard([]);
 
-    expect(screen.getByTestId('home-page')).toBeInTheDocument();
-    expect(screen.queryByTestId('dashboard-page')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-page')).toBeInTheDocument();
+    expect(screen.queryByTestId('home-page')).not.toBeInTheDocument();
   });
 
   it('renders /dashboard when the user has dashboards.read', () => {

@@ -417,8 +417,63 @@ describe('POST /api/roles custom-role quota', () => {
 
     expect(res.status).toBe(201);
     expect(prisma.role.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ isCustom: true, tenantId: 11 }),
+      data: expect.objectContaining({
+        isCustom: true,
+        tenantId: 11,
+        permissions: {
+          create: expect.arrayContaining([
+            { module: 'settings', action: 'read' },
+            { module: 'settings_sections', action: 'notification_settings' },
+            { module: 'notification_settings', action: 'read' },
+          ]),
+        },
+      }),
     }));
+  });
+
+  test('creates every Generic CRM dashboard widget enabled for a new role', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ id: 11, vertical: 'generic' });
+    prisma.$queryRaw.mockResolvedValue([{ id: 11, maxCustomRoles: null }]);
+    prisma.role.count.mockResolvedValue(4);
+    prisma.role.findFirst.mockResolvedValue(null);
+    prisma.role.create.mockResolvedValue({
+      id: 32,
+      tenantId: 11,
+      key: 'SALES_REP',
+      name: 'Sales rep',
+      isCustom: true,
+      dataScope: 'ALL',
+      subBrandScopeJson: null,
+      permissions: [{ module: 'contacts', action: 'read' }],
+    });
+
+    const res = await request(makeApp({ vertical: 'generic' }))
+      .post('/api/roles')
+      .send({
+        name: 'Sales rep',
+        key: 'SALES_REP',
+        userType: 'STAFF',
+        permissions: [{ module: 'contacts', action: 'read' }],
+      });
+
+    expect(res.status).toBe(201);
+    const createData = prisma.role.create.mock.calls[0][0].data;
+    expect(createData.widgets.create.map((widget) => widget.widgetKey)).toEqual([
+      'generic-closed-revenue',
+      'generic-expected-revenue',
+      'generic-total-contacts',
+      'generic-conversion-rate',
+      'generic-total-deals',
+      'generic-deals-analytics',
+      'generic-recent-deals',
+    ]);
+    expect(createData.widgets.create.every((widget) => widget.isEnabled)).toBe(true);
+    expect(createData.permissions.create).toEqual(expect.arrayContaining([
+      { module: 'dashboards', action: 'read' },
+      { module: 'settings', action: 'read' },
+      { module: 'settings_sections', action: 'notification_settings' },
+      { module: 'notification_settings', action: 'read' },
+    ]));
   });
 
   test('blocks new custom roles at the tenant limit', async () => {
@@ -744,12 +799,12 @@ describe('vertical-scoped permission catalog responses', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.vertical).toBe('wellness');
-    expect(Object.keys(res.body.catalog)).toHaveLength(77);
+    expect(Object.keys(res.body.catalog)).toHaveLength(79);
     expect(res.body.catalog).toHaveProperty('wellness_patients');
     expect(res.body.catalog).not.toHaveProperty('patients');
     expect(res.body.catalog).not.toHaveProperty('itineraries');
     expect(res.body.catalog).not.toHaveProperty('teacher_onboarding');
-    expect(res.body.domains.flatMap((domain) => domain.modules)).toHaveLength(77);
+    expect(res.body.domains.flatMap((domain) => domain.modules)).toHaveLength(78);
     expect(res.body.domains.map((domain) => domain.domain)).toContain('Clinical');
     expect(res.body.domains.map((domain) => domain.domain)).toContain('Catalog');
     expect(res.body.domains.map((domain) => domain.domain)).not.toContain('Travel Sales');

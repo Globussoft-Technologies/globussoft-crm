@@ -139,7 +139,10 @@ function coerceRoleSubBrandScope(input) {
   }
   return { value: cleaned };
 }
-const { isValidWidgetKey } = require("../lib/widgetCatalog");
+const {
+  getCatalogForVertical: getWidgetCatalogForVertical,
+  isValidWidgetKey,
+} = require("../lib/widgetCatalog");
 const { getAccessiblePages, canAccessPath } = require("../lib/pageCatalog");
 const {
   getTenantPageVisibility,
@@ -816,6 +819,22 @@ router.post(
         seenPermissions.add(permissionKey);
         normalizedPermissions.push({ module, action });
       }
+      {
+        const baselinePermissions = [
+          { module: "settings", action: "read" },
+          { module: "settings_sections", action: "notification_settings" },
+          { module: "notification_settings", action: "read" },
+          ...(tenantVertical === "generic"
+            ? [{ module: "dashboards", action: "read" }]
+            : []),
+        ];
+        for (const permission of baselinePermissions) {
+          const permissionKey = `${permission.module}.${permission.action}`;
+          if (seenPermissions.has(permissionKey)) continue;
+          seenPermissions.add(permissionKey);
+          normalizedPermissions.push(permission);
+        }
+      }
 
       const permissionSet = new Set(
         normalizedPermissions.map(({ module, action }) => `${module}.${action}`),
@@ -875,6 +894,14 @@ router.post(
           throw error;
         }
 
+        const defaultWidgets = tenantVertical === "generic"
+          ? getWidgetCatalogForVertical("generic").map((widget, index) => ({
+              widgetKey: widget.key,
+              position: (index + 1) * 10,
+              isEnabled: true,
+            }))
+          : [];
+
         return tx.role.create({
           data: {
             tenantId: req.user.tenantId,
@@ -890,6 +917,9 @@ router.post(
             landingPath: normalizedLandingPath,
             ...(normalizedPermissions.length > 0
               ? { permissions: { create: normalizedPermissions } }
+              : {}),
+            ...(defaultWidgets.length > 0
+              ? { widgets: { create: defaultWidgets } }
               : {}),
           },
           include: { permissions: true },

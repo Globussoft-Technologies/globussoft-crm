@@ -80,7 +80,7 @@ const GENERIC_RESERVED_FIELD_KEYS = new Set([
   "placement", "site_source_name", "site source name", "submittedAt", "submission timestamp", "browser",
   "operatingSystem", "operating system", "deviceType", "device type", "treatmentOfInterest",
   "treatment of interest", "birthDate", "birth date", "anniversary", "gst", "gstin", "billingStateCode",
-  "billing state code", "actions",
+  "billing state code", "action", "actions",
   "createdBy", "created by", "createdById", "updatedBy", "updated by", "updatedById",
 ].map(slugifyLabel));
 

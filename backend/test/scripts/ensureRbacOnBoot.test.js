@@ -179,7 +179,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
 
     await provisionTenantRbac(20, { vertical: 'generic' });
 
-    expect(mockPrisma.rolePermission.createMany).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.rolePermission.createMany).toHaveBeenCalledTimes(3);
     const [{ data, skipDuplicates }] = mockPrisma.rolePermission.createMany.mock.calls[0];
     expect(skipDuplicates).toBe(true);
     const grants = data.filter((row) => row.roleId === 501)
@@ -190,7 +190,40 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('adsgpt.read');
     expect(grants).toContain('home.read');
     expect(grants).toContain('notification_settings.read');
-    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(1);
+    const allGrants = mockPrisma.rolePermission.createMany.mock.calls
+      .flatMap((call) => call[0].data)
+      .filter((row) => row.roleId === 501)
+      .map((row) => `${row.module}.${row.action}`);
+    expect(allGrants).toContain('dashboards.read');
+    expect(allGrants).toContain('settings.read');
+    expect(allGrants).toContain('settings_sections.notification_settings');
+    expect(allGrants).toContain('notification_settings.read');
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(4);
+    expect(mockPrisma.roleWidget.create).toHaveBeenCalledTimes(7);
+  });
+
+  test('generic widget migration fills missing widgets once and preserves existing rows', async () => {
+    mockPrisma.role.findMany.mockResolvedValue([{
+      id: 505,
+      permissions: [],
+      widgets: [{ widgetKey: 'generic-closed-revenue' }],
+    }]);
+
+    await provisionTenantRbac(24, { vertical: 'generic' });
+
+    const createdKeys = mockPrisma.roleWidget.create.mock.calls
+      .filter((call) => call[0].data.roleId === 505)
+      .map((call) => call[0].data.widgetKey);
+    expect(createdKeys).not.toContain('generic-closed-revenue');
+    expect(createdKeys).toEqual([
+      'generic-expected-revenue',
+      'generic-total-contacts',
+      'generic-conversion-rate',
+      'generic-total-deals',
+      'generic-deals-analytics',
+      'generic-recent-deals',
+    ]);
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(4);
   });
 
   test('travel migration copies legacy grants into separate sidebar modules once', async () => {
@@ -206,7 +239,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
 
     await provisionTenantRbac(21, { vertical: 'travel' });
 
-    expect(mockPrisma.rolePermission.createMany).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.rolePermission.createMany).toHaveBeenCalledTimes(2);
     const [{ data, skipDuplicates }] = mockPrisma.rolePermission.createMany.mock.calls[0];
     expect(skipDuplicates).toBe(true);
     const grants = data.filter((row) => row.roleId === 502)
@@ -221,7 +254,40 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('visa_applications.read');
     expect(grants).toContain('visa_checklists.read');
     expect(grants).toContain('embassy_rules.read');
-    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(2);
+  });
+
+  test('all vertical roles get notification settings while ADMIN gets every Settings option', async () => {
+    mockPrisma.role.findMany.mockResolvedValue([
+      { id: 601, key: 'ADMIN', permissions: [] },
+      { id: 602, key: 'USER', permissions: [] },
+    ]);
+
+    await provisionTenantRbac(25, { vertical: 'travel' });
+
+    const allRows = mockPrisma.rolePermission.createMany.mock.calls
+      .flatMap((call) => call[0].data);
+    const adminGrants = allRows
+      .filter((row) => row.roleId === 601)
+      .map((row) => `${row.module}.${row.action}`);
+    const userGrants = allRows
+      .filter((row) => row.roleId === 602)
+      .map((row) => `${row.module}.${row.action}`);
+
+    expect(userGrants).toEqual(expect.arrayContaining([
+      'settings.read',
+      'settings_sections.notification_settings',
+      'notification_settings.read',
+    ]));
+    expect(userGrants).not.toContain('settings.manage');
+    expect(adminGrants).toEqual(expect.arrayContaining([
+      'settings.read',
+      'settings.manage',
+      'settings_sections.notification_settings',
+      'settings_sections.website_hosting',
+      'notification_settings.read',
+      'notifications.read',
+    ]));
   });
 
   test('wellness migration copies shared grants into separate sidebar modules once', async () => {
@@ -236,7 +302,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
 
     await provisionTenantRbac(22, { vertical: 'wellness' });
 
-    expect(mockPrisma.rolePermission.createMany).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.rolePermission.createMany).toHaveBeenCalledTimes(2);
     const [{ data, skipDuplicates }] = mockPrisma.rolePermission.createMany.mock.calls[0];
     expect(skipDuplicates).toBe(true);
     const grants = data.filter((row) => row.roleId === 503)
@@ -250,7 +316,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('wellness_memberships.read');
     expect(grants).toContain('wellness_adsgpt.read');
     expect(grants).toContain('wellness_callified.read');
-    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(2);
   });
 
   test('a failed sidebar batch does not mark the migration complete', async () => {

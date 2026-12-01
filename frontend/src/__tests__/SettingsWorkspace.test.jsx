@@ -113,6 +113,30 @@ describe("Generic settings workspace", () => {
     expect(screen.queryByText("Existing Callified form")).not.toBeInTheDocument();
   });
 
+  it("shows only the sections allowed by a nested Settings permission", () => {
+    render(
+      <SettingsWorkspace enabled allowedSections={["notifications"]}>
+        <SettingsSection section="general"><p>Tenant configuration</p></SettingsSection>
+        <SettingsSection section="notifications"><p>Personal notification preferences</p></SettingsSection>
+      </SettingsWorkspace>,
+    );
+    expect(screen.getByRole("button", { name: "Notifications" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByText("Personal notification preferences")).toBeVisible();
+    expect(screen.queryByText("Tenant configuration")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "General" })).not.toBeInTheDocument();
+  });
+
+  it("treats Product Tours and Appearance as separate configurable surfaces", () => {
+    render(
+      <SettingsWorkspace enabled allowedSurfaces={["product_tours"]}>
+        <SettingsSection section="appearance" surface="product_tours"><p>Product tour controls</p></SettingsSection>
+        <SettingsSection section="appearance" surface="appearance"><p>Theme controls</p></SettingsSection>
+      </SettingsWorkspace>,
+    );
+    expect(screen.getByText("Product tour controls")).toBeVisible();
+    expect(screen.queryByText("Theme controls")).not.toBeInTheDocument();
+  });
+
   it("falls back safely when permissions remove the active section", () => {
     const view = render(<Fixture />);
     fireEvent.click(screen.getByRole("button", { name: "Role recovery" }));

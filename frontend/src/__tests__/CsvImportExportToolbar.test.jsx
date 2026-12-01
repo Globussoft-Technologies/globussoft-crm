@@ -67,13 +67,223 @@ afterEach(() => {
 describe("CsvImportExportToolbar", () => {
   it('combines import and export into one menu without losing format choices', async () => {
     render(<CsvImportExportToolbar entity="contacts" label="Leads" combinedMenu genericLeadWizard formats={['csv', 'xlsx']} />);
-    expect(screen.queryByRole('button', { name: 'Import contacts' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Import leads' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Import & export' }));
-    expect(screen.getByRole('menuitem', { name: 'Import contacts' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Import leads' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Export leads' }));
     expect(screen.getByRole('menuitem', { name: 'CSV' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Excel (XLSX)' })).toBeInTheDocument();
   });
+
+  it("shows the newest Generic CRM import from backend history instead of session storage", async () => {
+    window.sessionStorage.setItem("generic-crm-latest-import", JSON.stringify({
+      fileName: "stale-local.csv",
+      inserted: 99,
+      updated: 0,
+      skipped: 0,
+      errors: 0,
+      completedAt: "2025-01-01T00:00:00.000Z",
+    }));
+    fetchApiMock.mockImplementation((url) => {
+      if (url === "/api/csv/contacts/import-history") {
+        return Promise.resolve([
+          { id: 2, fileName: "latest-backend.csv", inserted: 4, updated: 2, skipped: 1, errors: 1, completedAt: "2026-12-01T10:00:00.000Z", contacts: [{ id: 22, action: "created", name: "Latest Lead" }] },
+          { id: 1, fileName: "older-backend.csv", inserted: 3, updated: 0, skipped: 0, errors: 0, completedAt: "2026-11-30T10:00:00.000Z" },
+        ]);
+      }
+      return Promise.resolve({});
+    });
+
+    render(<CsvImportExportToolbar entity="contacts" label="Leads" combinedMenu genericLeadWizard genericCrm />);
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith("/api/csv/contacts/import-history", { silent: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Import & export" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "View recent import status" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Your recent import" });
+    expect(within(dialog).getByText("latest-backend.csv")).toBeInTheDocument();
+    expect(within(dialog).queryByText("stale-local.csv")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("older-backend.csv")).not.toBeInTheDocument();
+    expect(within(dialog).getByText("4")).toBeInTheDocument();
+    expect(within(dialog).getByText("2")).toBeInTheDocument();
+    const recentTable = within(dialog).getByTestId("generic-recent-import-table");
+    expect(within(recentTable).getAllByRole("columnheader").map((header) => header.getAttribute("aria-label"))).toEqual(["Import label", "Created", "Updated", "Skipped", "Errors", "Status", "Imported at", "Leads"]);
+    expect(within(recentTable).getAllByRole("row")).toHaveLength(2);
+    expect(within(recentTable).getByRole("button", { name: "Choose download format for latest-backend.csv" })).toBeInTheDocument();
+    expect(within(recentTable).getByRole("button", { name: "View leads" })).toBeInTheDocument();
+    const createdHeader = within(recentTable).getByRole("columnheader", { name: "Created" });
+    fireEvent.pointerDown(within(recentTable).getByRole("separator", { name: "Resize recent Created column" }), { clientX: 100 });
+    fireEvent.pointerMove(document, { clientX: 150 });
+    fireEvent.pointerUp(document);
+    expect(createdHeader).toHaveStyle({ width: "190px", minWidth: "190px", maxWidth: "190px" });
+    window.sessionStorage.removeItem("generic-crm-latest-import");
+  });
+
+  it("keeps the Generic CRM import-history header fixed and uses lead terminology", async () => {
+    fetchMock.mockResolvedValue({ ok: true, blob: async () => new Blob(["report"]) });
+    fetchApiMock.mockImplementation((url) => {
+      if (url === "/api/csv/contacts/import-history") {
+        return Promise.resolve([{
+          id: 1,
+          fileName: "leads.csv",
+          inserted: 1,
+          updated: 1,
+          skipped: 1,
+          errors: 1,
+          completedAt: "2026-11-30T10:00:00.000Z",
+          contacts: [
+            { id: "lead-1", action: "created", importData: { Name: "Asha Patel", Email: "asha@example.com" } },
+            { id: "lead-2", action: "updated", importData: { Name: "Arjun Mehta", Email: "arjun@example.com" } },
+          ],
+          errorRows: [{ rowNumber: 2, field: "Email", reason: "Invalid email", data: { Name: "Rejected Lead", Email: "invalid" } }],
+        }]);
+      }
+      if (url === "/api/csv/contacts/import-history/1/report?format=json&scope=leads") {
+        return Promise.resolve({
+          columns: ["Id", "Name", "Email", "Department", "UTM Campaign Content", "Tags"],
+          rows: [
+            { values: { Id: "4.02201E+11", Name: "Asha Patel", Email: "asha@example.com", Department: "Sales", "UTM Campaign Content": "Autumn launch", Tags: "Not able to reach" }, leadState: "active", duplicate: false },
+            { values: { Id: "4.02202E+11", Name: "Arjun Mehta", Email: "arjun@example.com", Department: "Support", "UTM Campaign Content": "Autumn launch", Tags: "JUNK" }, leadState: "active", duplicate: true },
+            { values: { Id: "4.02203E+11", Name: "Priya Sharma", Email: "priya@example.com", Department: "Finance", "UTM Campaign Content": "Winter launch", Tags: "Follow up" }, leadState: "unavailable", duplicate: false },
+          ],
+        });
+      }
+      return Promise.resolve({});
+    });
+    render(<CsvImportExportToolbar entity="contacts" label="Leads" combinedMenu genericLeadWizard genericCrm />);
+
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith("/api/csv/contacts/import-history", { silent: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Import & export" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "View import history" }));
+
+    const leadsHeader = await screen.findByRole("columnheader", { name: "Leads" });
+    expect(leadsHeader).toHaveStyle({ position: "sticky", top: "0px", background: "#eef2ff", opacity: "1" });
+    expect(leadsHeader.style.right).toBe("");
+    const historyTableScroll = screen.getByTestId("generic-import-history-table-scroll");
+    const historyTable = screen.getByTestId("generic-import-history-table");
+    expect(historyTableScroll).toHaveStyle({ overflowX: "auto", maxWidth: "100%", scrollbarGutter: "stable both-edges" });
+    expect(historyTable).toHaveStyle({ width: "1420px", minWidth: "1420px", tableLayout: "fixed" });
+    const createdHeader = screen.getByRole("columnheader", { name: "Created" });
+    const createdResizeHandle = screen.getByRole("separator", { name: "Resize Created column" });
+    fireEvent.pointerDown(createdResizeHandle, { clientX: 100 });
+    fireEvent.pointerMove(document, { clientX: 160 });
+    fireEvent.pointerUp(document);
+    expect(createdHeader).toHaveStyle({ width: "200px", minWidth: "200px", maxWidth: "200px" });
+    expect(historyTable).toHaveStyle({ width: "1480px", minWidth: "1480px" });
+    expect(screen.queryByRole("columnheader", { name: "Contacts" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View leads" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View leads" }).closest("td").style.position).toBe("");
+    expect(screen.queryByRole("button", { name: "View contacts" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "View created import data" }));
+    const createdLeadsDialog = screen.getByRole("dialog", { name: "Created leads from leads.csv" });
+    expect(within(createdLeadsDialog).getByText("Asha Patel")).toBeInTheDocument();
+    expect(within(createdLeadsDialog).queryByText("Arjun Mehta")).not.toBeInTheDocument();
+    const actionTableScroll = within(createdLeadsDialog).getByTestId("generic-import-action-table-scroll");
+    const actionTable = within(createdLeadsDialog).getByTestId("generic-import-action-table");
+    expect(actionTableScroll).toHaveStyle({ overflowX: "auto", overflowY: "auto", scrollbarGutter: "stable both-edges" });
+    expect(actionTable).toHaveStyle({ tableLayout: "fixed", borderCollapse: "separate" });
+    const nameHeader = within(createdLeadsDialog).getByRole("columnheader", { name: "Name" });
+    expect(nameHeader).toHaveStyle({ position: "sticky", top: "0px", background: "#eef2ff", opacity: "1" });
+    const nameResizeHandle = within(createdLeadsDialog).getByRole("separator", { name: "Resize Name column" });
+    expect(nameResizeHandle).toHaveStyle({ cursor: "col-resize", borderRight: "3px solid #818cf8" });
+    fireEvent.pointerDown(nameResizeHandle, { clientX: 100 });
+    fireEvent.pointerMove(document, { clientX: 160 });
+    fireEvent.pointerUp(document);
+    expect(nameHeader).toHaveStyle({ width: "200px", minWidth: "200px", maxWidth: "200px" });
+    fireEvent.click(within(createdLeadsDialog).getByRole("button", { name: "Close import action data" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "View updated import data" }));
+    const updatedLeadsDialog = screen.getByRole("dialog", { name: "Updated leads from leads.csv" });
+    expect(within(updatedLeadsDialog).getByText("Arjun Mehta")).toBeInTheDocument();
+    expect(within(updatedLeadsDialog).queryByText("Asha Patel")).not.toBeInTheDocument();
+    fireEvent.click(within(updatedLeadsDialog).getByRole("button", { name: "Close import action data" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "View skipped import data" }));
+    const skippedDialog = screen.getByRole("dialog", { name: "Skipped records from leads.csv" });
+    expect(within(skippedDialog).getByRole("columnheader", { name: "Name" })).toHaveStyle({ position: "sticky", background: "#eef2ff" });
+    expect(within(skippedDialog).getByText("Rejected Lead")).toBeInTheDocument();
+    fireEvent.click(within(skippedDialog).getByRole("button", { name: "Close import action data" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "View error import data" }));
+    const errorsDialog = screen.getByRole("dialog", { name: "Errors from leads.csv" });
+    expect(within(errorsDialog).getByRole("columnheader", { name: "reason" })).toHaveStyle({ position: "sticky", background: "#eef2ff" });
+    expect(within(errorsDialog).getByText("Invalid email")).toBeInTheDocument();
+    fireEvent.click(within(errorsDialog).getByRole("button", { name: "Close import action data" }));
+
+    const downloadFormatButton = screen.getByRole("button", { name: "Choose download format for leads.csv" });
+    expect(downloadFormatButton).toHaveTextContent("");
+    expect(downloadFormatButton).toHaveStyle({ transform: "none", clipPath: "none", overflow: "visible", margin: "2px 0" });
+    expect(downloadFormatButton.parentElement).toHaveStyle({ display: "flex", alignItems: "center", gap: "8px" });
+    expect(downloadFormatButton.closest("td")).toHaveStyle({ overflow: "visible" });
+    fireEvent.click(downloadFormatButton);
+    expect(screen.getByRole("menuitem", { name: "CSV" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Excel (XLSX)" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      "/api/csv/contacts/import-history/1/report?format=xlsx&scope=successful",
+      expect.objectContaining({ headers: { Authorization: "Bearer test-token" } }),
+    ));
+    expect(screen.queryByRole("menu", { name: "Download leads.csv format" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "View leads" }));
+    expect(await screen.findByRole("heading", { name: "Leads from leads.csv" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Close imported leads" })).toBeInTheDocument();
+    expect(screen.getByTestId("generic-imported-leads-total")).toHaveTextContent("Total leads: 3");
+    const legend = screen.getByTestId("generic-imported-leads-legend");
+    expect(legend).toHaveTextContent("Blue rows are exact duplicate submissions.");
+    expect(legend).toHaveTextContent("Red rows are deleted or unavailable in Leads.");
+    expect(legend).toHaveStyle({ marginTop: "6px" });
+    const detailsTable = screen.getByTestId("generic-imported-leads-table");
+    expect(within(detailsTable).getAllByRole("columnheader").map((header) => header.getAttribute("aria-label"))).toEqual(["Id", "Name", "Email", "Department", "UTM Campaign Content", "Tags"]);
+    expect(detailsTable).toHaveStyle({ overflow: "auto", maxWidth: "100%", scrollbarGutter: "stable both-edges" });
+    expect(within(detailsTable).getByRole("table")).toHaveStyle({ tableLayout: "fixed" });
+    expect(Number.parseFloat(within(detailsTable).getByRole("table").style.width)).toBeGreaterThan(900);
+    expect(within(detailsTable).getByRole("columnheader", { name: "UTM Campaign Content" })).toHaveStyle({ minWidth: "216px", whiteSpace: "nowrap", overflow: "visible", textOverflow: "clip" });
+    const idCell = within(detailsTable).getByText("4.02201E+11");
+    const tagsCell = within(detailsTable).getByText("Not able to reach");
+    expect(idCell).toHaveStyle({ minWidth: "160px", whiteSpace: "nowrap", wordBreak: "normal", overflowWrap: "normal" });
+    expect(tagsCell).toHaveStyle({ minWidth: "189px", whiteSpace: "nowrap", wordBreak: "normal", overflowWrap: "normal" });
+    const idHeader = within(detailsTable).getByRole("columnheader", { name: "Id" });
+    expect(idHeader).toHaveStyle({ borderRight: "1px solid #cbd5e1" });
+    expect(idCell).toHaveStyle({ borderRight: "1px solid #e2e8f0" });
+    const idResizeHandle = within(detailsTable).getByRole("separator", { name: "Resize Id column" });
+    expect(idResizeHandle).toHaveStyle({ cursor: "col-resize", borderRight: "3px solid #818cf8" });
+    expect(idResizeHandle).toHaveAttribute("title", "Drag to resize Id");
+    fireEvent.pointerDown(idResizeHandle, { clientX: 100 });
+    fireEvent.pointerMove(document, { clientX: 180 });
+    fireEvent.pointerUp(document);
+    expect(idHeader).toHaveStyle({ width: "240px", minWidth: "240px", maxWidth: "240px" });
+    expect(within(detailsTable).getByText("Arjun Mehta").closest("tr")).toHaveStyle({ background: "#eef2ff", color: "#4f46e5" });
+    expect(within(detailsTable).getByText("Priya Sharma").closest("tr")).toHaveStyle({ background: "#fee2e2", color: "#dc2626" });
+  });
+
+  it("shows saved leads for an older Generic CRM updated-only import", async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === "/api/csv/contacts/import-history") {
+        return Promise.resolve([{
+          id: 7,
+          fileName: "older-updated-leads.csv",
+          inserted: 0,
+          updated: 1,
+          skipped: 0,
+          errors: 0,
+          completedAt: "2026-10-30T10:00:00.000Z",
+          contacts: [{ id: "lead-7", name: "Legacy Updated Lead", email: "legacy@example.com" }],
+        }]);
+      }
+      return Promise.resolve({});
+    });
+
+    render(<CsvImportExportToolbar entity="contacts" label="Leads" combinedMenu genericLeadWizard genericCrm />);
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith("/api/csv/contacts/import-history", { silent: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Import & export" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "View import history" }));
+    fireEvent.click(await screen.findByRole("button", { name: "View updated import data" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Updated leads from older-updated-leads.csv" });
+    expect(within(dialog).getByText("Legacy Updated Lead")).toBeInTheDocument();
+    expect(within(dialog).getByText("legacy@example.com")).toBeInTheDocument();
+  });
+
   it("renders default endpoints when no endpoint overrides are supplied", () => {
     render(<CsvImportExportToolbar entity="bookings" label="Bookings" />);
 
@@ -199,6 +409,42 @@ describe("CsvImportExportToolbar", () => {
     expect(screen.getByRole("button", { name: /Download CSV template/i })).toBeInTheDocument();
   });
 
+  it("describes column mapping only in the Generic CRM lead import wizard", async () => {
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Leads"
+        formats={["csv", "xlsx"]}
+        genericLeadWizard
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Import Leads$/i }));
+    expect(screen.getByText("My file has information about leads")).toBeInTheDocument();
+    expect(screen.queryByText("My file has information about people")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
+
+    expect(screen.getByText(/You'll review and map its columns to CRM lead fields in the next step/i)).toBeInTheDocument();
+    expect(screen.queryByText(/with these columns/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Extra columns are ignored/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps the fixed-column description for non-Generic CRM imports", async () => {
+    render(
+      <CsvImportExportToolbar
+        entity="bookings"
+        label="Bookings"
+        expectedHeaders={["name", "email"]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Import Bookings$/i }));
+
+    expect(await screen.findByText(/with these columns/i)).toBeInTheDocument();
+    expect(screen.getByText(/Extra columns are ignored/i)).toBeInTheDocument();
+    expect(screen.queryByText(/map its columns to CRM lead fields/i)).not.toBeInTheDocument();
+  });
+
   it("allows selecting the field type in the Generic lead mapping wizard", async () => {
     render(
       <CsvImportExportToolbar
@@ -225,6 +471,192 @@ describe("CsvImportExportToolbar", () => {
     expect(fieldType).toHaveTextContent("Dropdown");
     fireEvent.change(fieldType, { target: { value: "dropdown" } });
     expect(fieldType).toHaveValue("dropdown");
+  });
+
+  it("warns immediately for the Generic CRM action column and offers a safely named custom field", async () => {
+    fetchApiMock.mockImplementation((url, options) => {
+      if (url === "/api/lead-custom-fields" && options?.method === "POST") {
+        return Promise.resolve({ id: 91, fieldKey: "imported_action", label: "Imported action", fieldType: "text" });
+      }
+      if (url === "/api/lead-custom-fields") return Promise.resolve([]);
+      return Promise.resolve({});
+    });
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Contacts"
+        genericLeadWizard
+        skipMeta
+        mappingFields={[{ key: "actions", fieldKey: "actions", label: "Actions", fieldType: "text" }]}
+        endpoints={{ import: "/api/csv/contacts/import.csv" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Import Contacts$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
+    const file = new File(["action\nupdated\n"], "contacts.csv", { type: "text/csv" });
+    Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue("action\nupdated\n") });
+    fireEvent.change(screen.getByLabelText("Select CSV file"), { target: { files: [file] } });
+
+    expect(await screen.findByText("Action cannot be updated")).toBeInTheDocument();
+    expect(screen.getByText(/system-managed CRM field/i)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Import action" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Field type for action" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Create custom field instead" }));
+    const labelInput = screen.getByRole("textbox", { name: "New CRM field label" });
+    expect(labelInput).toHaveValue("Imported action");
+    fireEvent.change(labelInput, { target: { value: "Action" } });
+    fireEvent.blur(labelInput);
+    expect(await screen.findByText(/Action is a system-managed CRM field/i)).toBeInTheDocument();
+    expect(labelInput).toHaveAttribute("aria-invalid", "true");
+
+    fireEvent.change(labelInput, { target: { value: "Imported action" } });
+    fireEvent.blur(labelInput);
+    expect(screen.queryByText(/Use a different name, such as Imported action/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Create field" }));
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith("/api/lead-custom-fields", expect.objectContaining({ method: "POST" })));
+    await waitFor(() => expect(screen.queryByText("Action cannot be updated")).not.toBeInTheDocument());
+    expect(screen.getByRole("checkbox", { name: "Import action" })).toBeChecked();
+  });
+
+  it("shows the same warning when Actions is manually selected as a Generic CRM mapping", async () => {
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Contacts"
+        genericLeadWizard
+        skipMeta
+        mappingFields={[
+          { key: "email", fieldKey: "email", label: "Email", fieldType: "text" },
+          { key: "actions", fieldKey: "actions", label: "Actions", fieldType: "text" },
+        ]}
+        endpoints={{ import: "/api/csv/contacts/import.csv" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Import Contacts$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
+    const file = new File(["email\ntest@example.com\n"], "contacts.csv", { type: "text/csv" });
+    Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue("email\ntest@example.com\n") });
+    fireEvent.change(screen.getByLabelText("Select CSV file"), { target: { files: [file] } });
+
+    expect(await screen.findByText("Review the mapping of your fields")).toBeInTheDocument();
+    const crmFieldDropdown = screen.getByRole("combobox", { name: "CRM field for email" });
+    fireEvent.click(crmFieldDropdown.parentElement.querySelector("button"));
+    const mappingOptions = screen.getByRole("listbox", { name: "CRM field for email options" });
+    fireEvent.click(within(mappingOptions).getByRole("option", { name: "Actions" }));
+
+    expect(await screen.findByText("Action cannot be updated")).toBeInTheDocument();
+    expect(screen.getByText(/system-managed CRM field/i)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Import email" })).toBeDisabled();
+    expect(screen.getByLabelText("Unmapped email")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Choose another field" }));
+    expect(screen.queryByText("Action cannot be updated")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "CRM field for email" })).toBeInTheDocument();
+  });
+
+  it("shows the protected-field warning when Lead ID is manually selected in Generic CRM", async () => {
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Contacts"
+        genericLeadWizard
+        skipMeta
+        mappingFields={[
+          { key: "email", fieldKey: "email", label: "Email", fieldType: "text" },
+          { key: "id", fieldKey: "id", label: "Lead ID", fieldType: "text" },
+        ]}
+        endpoints={{ import: "/api/csv/contacts/import.csv" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Import Contacts$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
+    const file = new File(["email\ntest@example.com\n"], "contacts.csv", { type: "text/csv" });
+    Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue("email\ntest@example.com\n") });
+    fireEvent.change(screen.getByLabelText("Select CSV file"), { target: { files: [file] } });
+
+    expect(await screen.findByText("Review the mapping of your fields")).toBeInTheDocument();
+    const crmFieldDropdown = screen.getByRole("combobox", { name: "CRM field for email" });
+    fireEvent.click(crmFieldDropdown.parentElement.querySelector("button"));
+    const mappingOptions = screen.getByRole("listbox", { name: "CRM field for email options" });
+    fireEvent.click(within(mappingOptions).getByRole("option", { name: "Lead ID" }));
+
+    expect(await screen.findByText("Lead ID cannot be updated")).toBeInTheDocument();
+    expect(screen.getByText(/Lead ID is a system-managed CRM field/i)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Import email" })).toBeDisabled();
+    expect(screen.getByLabelText("Unmapped email")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Create custom field instead" }));
+    const labelInput = screen.getByRole("textbox", { name: "New CRM field label" });
+    expect(labelInput).toHaveValue("Imported lead ID");
+    fireEvent.change(labelInput, { target: { value: "Lead ID" } });
+    fireEvent.blur(labelInput);
+    expect(await screen.findByText(/Lead ID is a system-managed CRM field.*Imported lead ID/i)).toBeInTheDocument();
+    expect(labelInput).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("keeps the CRM field picker openable after choosing another field for a Lead ID column", async () => {
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Contacts"
+        genericLeadWizard
+        skipMeta
+        mappingFields={[
+          { key: "id", fieldKey: "id", label: "Lead ID", fieldType: "text" },
+          { key: "externalId", fieldKey: "externalId", label: "External ID", fieldType: "text" },
+        ]}
+        endpoints={{ import: "/api/csv/contacts/import.csv" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Import Contacts$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
+    const file = new File(["Lead ID\n402201000000\n"], "contacts.csv", { type: "text/csv" });
+    Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue("Lead ID\n402201000000\n") });
+    fireEvent.change(screen.getByLabelText("Select CSV file"), { target: { files: [file] } });
+
+    expect(await screen.findByText("Lead ID cannot be updated")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Choose another field" }));
+
+    expect(screen.queryByText("Lead ID cannot be updated")).not.toBeInTheDocument();
+    const crmFieldDropdown = screen.getByRole("combobox", { name: "CRM field for Lead ID" });
+    fireEvent.change(crmFieldDropdown, { target: { value: "externalId" } });
+    expect(screen.getByLabelText("Mapped Lead ID")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Import Lead ID" })).toBeChecked();
+  });
+
+  it("enlarges only the Generic CRM finalize step and keeps at least three preview rows below a fixed header", async () => {
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Leads"
+        genericLeadWizard
+        skipMeta
+        mappingFields={[{ key: "name", fieldKey: "name", label: "Name", fieldType: "text" }]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Import Leads$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
+    const csv = "name\nAsha Patel\nArjun Mehta\nPriya Sharma\nVikram Rao\n";
+    const file = new File([csv], "leads.csv", { type: "text/csv" });
+    Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue(csv) });
+    fireEvent.change(screen.getByLabelText("Select CSV file"), { target: { files: [file] } });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Go to next page to see preview" }));
+
+    const modal = screen.getByTestId("generic-import-modal");
+    const previewScroller = screen.getByTestId("generic-import-preview-scroll");
+    expect(modal).toHaveStyle({ maxWidth: "1000px", height: "820px", maxHeight: "92vh" });
+    expect(screen.getByRole("heading", { name: "Import Leads from CSV" })).toHaveStyle({ justifyContent: "center", textAlign: "center" });
+    expect(screen.getByText(/You'll review and map its columns to CRM lead fields/i)).toHaveStyle({ textAlign: "center" });
+    expect(previewScroller).toHaveStyle({ height: "300px", maxHeight: "300px", overflow: "auto" });
+    expect(within(previewScroller).getByRole("columnheader", { name: "name" })).toHaveStyle({ position: "sticky", top: "0px", background: "#f8fafc", opacity: "1" });
+    expect(within(previewScroller).getAllByRole("row")).toHaveLength(5);
   });
 
   it("hides unchecked Generic CRM columns from the mapping preview", async () => {
@@ -282,7 +714,12 @@ describe("CsvImportExportToolbar", () => {
         entity="contacts"
         label="Contacts"
         genericLeadWizard
-        mappingFields={[{ key: "email", fieldKey: "email", label: "Email", fieldType: "text" }]}
+        mappingFields={[
+          { key: "id", fieldKey: "id", label: "Lead ID", fieldType: "text" },
+          { key: "cf_id", fieldKey: "id", label: "Imported ID", fieldType: "text" },
+          { key: "owner", fieldKey: "assignedTo", label: "Sales owner", fieldType: "dropdown" },
+          { key: "assignedTo", fieldKey: "assignedTo", label: "Assigned To", fieldType: "dropdown" },
+        ]}
         endpoints={{ import: "/api/csv/contacts/import.csv" }}
       />,
     );
@@ -298,7 +735,17 @@ describe("CsvImportExportToolbar", () => {
     expect(screen.getByRole("checkbox", { name: "Import Department" })).not.toBeChecked();
     const crmFieldDropdown = screen.getByRole("combobox", { name: "CRM field for Department" });
     const options = Array.from(crmFieldDropdown.options).map((option) => option.textContent);
-    expect(options.slice(0, 3)).toEqual(["Choose CRM field", "＋ Add new field", "Email"]);
+    fireEvent.click(crmFieldDropdown.parentElement.querySelector("button"));
+    const mappingOptions = screen.getByRole("listbox", { name: "CRM field for Department options" });
+    expect(within(mappingOptions).getByText("Total fields: 3")).toBeInTheDocument();
+    expect(within(mappingOptions).getByRole("option", { name: "Lead ID" })).toBeInTheDocument();
+    expect(within(mappingOptions).getByRole("option", { name: "Imported ID" })).toBeInTheDocument();
+    expect(within(mappingOptions).getByRole("option", { name: "Assigned To" })).toBeInTheDocument();
+    fireEvent.click(within(mappingOptions).getByText("Choose CRM field"));
+    expect(options).toEqual(expect.arrayContaining(["Lead ID", "Imported ID"]));
+    expect(Array.from(crmFieldDropdown.options).map((option) => option.value)).toEqual(
+      expect.arrayContaining(["id", "cf_id"]),
+    );
     expect(screen.getByText("＋ Department (new field)").closest("div")).toHaveAttribute("data-proposed-field", "true");
 
     fireEvent.click(screen.getByRole("button", { name: "Edit proposed CRM field Department" }));

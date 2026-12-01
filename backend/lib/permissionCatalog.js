@@ -61,6 +61,10 @@ const COMMON_MODULES = {
   email: ['read', 'write', 'delete', 'export'],
   sms: ['read', 'write'],
   whatsapp: ['read', 'write'],
+  // Personal, user-scoped settings surfaces. The Roles UI nests these
+  // beneath the single Settings card instead of presenting extra modules.
+  notifications: ['read'],
+  notification_settings: ['read'],
 
   // Marketing
   marketing: ['read', 'write', 'update', 'delete', 'export', 'manage'],
@@ -97,6 +101,16 @@ const COMMON_MODULES = {
   staff: ['read', 'write', 'update', 'delete', 'manage'],
   roles: ['read', 'manage'],
   settings: ['read', 'manage'],
+  // Fine-grained visibility inside the single Settings workspace. These
+  // grants never create extra sidebar modules; RolesAdmin nests them under
+  // Settings > Configure. `settings.read` remains the API access baseline.
+  settings_sections: [
+    'general', 'branding', 'product_tours', 'appearance',
+    'notification_settings', 'notifications_inbox', 'members',
+    'role_recovery', 'integrations', 'ai_generation', 'forms_tracking',
+    'api_webhooks', 'website_hosting', 'consent_templates',
+    'clinical_role_types',
+  ],
   audit: ['read', 'export'],
   integrations: ['read', 'write', 'update', 'delete', 'manage'],
   developer: ['read', 'manage'],
@@ -113,7 +127,6 @@ const GENERIC_MODULES = {
   home: ['read'],
   adsgpt: ['read'],
   callified: ['read'],
-  notification_settings: ['read'],
   lead_reports: ['read', 'write', 'delete', 'export'],
   field_config: ['read', 'manage'],
   inbox: ['read', 'write', 'delete', 'export'],
@@ -485,7 +498,7 @@ const COMMON_DOMAINS_HEAD = [
 
 const ADMIN_DOMAIN = {
   domain: 'Admin & Platform',
-  modules: ['staff', 'roles', 'settings', 'audit', 'integrations', 'developer'],
+  modules: ['staff', 'roles', 'settings', 'settings_sections', 'notifications', 'notification_settings', 'audit', 'integrations', 'developer'],
 };
 
 const WELLNESS_DOMAINS_BODY = [

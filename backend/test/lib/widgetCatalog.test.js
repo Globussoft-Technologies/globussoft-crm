@@ -15,6 +15,7 @@ import { describe, it, expect } from 'vitest';
 import {
   WIDGET_CATALOG,
   COMMON_WIDGETS,
+  GENERIC_WIDGETS,
   WELLNESS_WIDGETS,
   TRAVEL_WIDGETS,
   getCatalog,
@@ -109,8 +110,8 @@ describe('getCatalogForVertical (vertical-aware filtering)', () => {
   // Pins the contract that /api/widgets/catalog returns only the
   // requesting tenant's vertical-relevant widgets. Wellness clinical
   // widgets stay hidden on a travel tenant, travel operational widgets
-  // stay hidden on a wellness tenant, and generic tenants only see the
-  // cross-vertical core (`quick-links`).
+  // stay hidden on a wellness tenant, while generic tenants see the exact
+  // configurable sections from their Enterprise Overview dashboard.
 
   it('wellness vertical returns wellness widgets + common (no travel keys)', () => {
     const list = getCatalogForVertical('wellness');
@@ -141,10 +142,21 @@ describe('getCatalogForVertical (vertical-aware filtering)', () => {
     expect(list.length).toBe(TRAVEL_WIDGETS.length + COMMON_WIDGETS.length);
   });
 
-  it('generic vertical returns only the common widgets', () => {
+  it('generic vertical returns Enterprise Overview widgets plus common widgets', () => {
     const list = getCatalogForVertical('generic');
     const keys = list.map((w) => w.key);
-    expect(keys).toContain('quick-links');
+    expect(keys).toEqual([
+      'generic-closed-revenue',
+      'generic-expected-revenue',
+      'generic-total-contacts',
+      'generic-conversion-rate',
+      'generic-total-deals',
+      'generic-deals-analytics',
+      'generic-recent-deals',
+      'quick-links',
+    ]);
+    expect(list.find((widget) => widget.key === 'generic-total-contacts')?.requiredPermissions)
+      .toEqual([{ module: 'leads', action: 'read' }]);
     // Neither wellness nor travel widgets surface for generic tenants.
     for (const w of WELLNESS_WIDGETS) {
       expect(keys).not.toContain(w.key);
@@ -152,7 +164,7 @@ describe('getCatalogForVertical (vertical-aware filtering)', () => {
     for (const w of TRAVEL_WIDGETS) {
       expect(keys).not.toContain(w.key);
     }
-    expect(list.length).toBe(COMMON_WIDGETS.length);
+    expect(list.length).toBe(GENERIC_WIDGETS.length + COMMON_WIDGETS.length);
   });
 
   it('unknown / null vertical falls back to common widgets only', () => {
@@ -182,6 +194,7 @@ describe('getCatalogForVertical (vertical-aware filtering)', () => {
     const unionKeys = new Set(WIDGET_CATALOG.map((w) => w.key));
     for (const w of WELLNESS_WIDGETS) expect(unionKeys.has(w.key)).toBe(true);
     for (const w of TRAVEL_WIDGETS) expect(unionKeys.has(w.key)).toBe(true);
+    for (const w of GENERIC_WIDGETS) expect(unionKeys.has(w.key)).toBe(true);
     for (const w of COMMON_WIDGETS) expect(unionKeys.has(w.key)).toBe(true);
   });
 });

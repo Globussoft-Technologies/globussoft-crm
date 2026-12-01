@@ -120,8 +120,8 @@ describe('tenant page visibility normalization', () => {
   it('uses only the exact Travel sidebar order, section, label and route presentation', () => {
     const catalog = visibility.getTenantPageVisibilityCatalog('travel');
     expect(catalog).toHaveLength(visibility.TRAVEL_SIDEBAR_PRESENTATION.length);
-    expect(catalog).toHaveLength(52);
-    expect(new Set(catalog.map((page) => page.path)).size).toBe(52);
+    expect(catalog).toHaveLength(54);
+    expect(new Set(catalog.map((page) => page.path)).size).toBe(54);
     expect(catalog.every((page) => Boolean(page.description))).toBe(true);
     expect(catalog.map(({ path, label, category }) => ({ path, label, category })))
       .toEqual(visibility.TRAVEL_SIDEBAR_PRESENTATION);
@@ -164,7 +164,8 @@ describe('tenant page visibility normalization', () => {
 
     expect(modules.every(Boolean)).toBe(true);
     expect(new Set(modules).size).toBe(catalog.length);
-    expect(new Set(Object.keys(permissionCatalog))).toEqual(new Set(modules));
+    expect(new Set(Object.keys(permissionCatalog))).toEqual(new Set([...modules, 'settings_sections']));
+    expect(permissionCatalog.settings_sections).toContain('product_tours');
   });
 
   it('includes the Generic CRM Quotes page in the Finance visibility catalog', () => {
@@ -329,9 +330,10 @@ describe('tenant page visibility resolution', () => {
       [],
     );
 
-    expect(TRAVEL_SIDEBAR_PERMISSION_SPECS).toHaveLength(52);
-    expect(new Set(targetModules).size).toBe(52);
-    expect(new Set(Object.keys(filtered))).toEqual(new Set(targetModules));
+    expect(TRAVEL_SIDEBAR_PERMISSION_SPECS).toHaveLength(54);
+    expect(new Set(targetModules).size).toBe(54);
+    expect(new Set(Object.keys(filtered))).toEqual(new Set([...targetModules, 'settings_sections']));
+    expect(filtered.settings_sections).toContain('website_hosting');
   });
 
   it('renders exactly one Wellness permission module for every Wellness sidebar page', () => {
@@ -350,19 +352,21 @@ describe('tenant page visibility resolution', () => {
       [],
     );
 
-    expect(WELLNESS_SIDEBAR_PERMISSION_SPECS).toHaveLength(77);
-    expect(pages).toHaveLength(77);
-    expect(new Set(pages.map((page) => page.path)).size).toBe(77);
-    expect(new Set(targetModules).size).toBe(77);
+    expect(WELLNESS_SIDEBAR_PERMISSION_SPECS).toHaveLength(78);
+    expect(pages).toHaveLength(78);
+    expect(new Set(pages.map((page) => page.path)).size).toBe(78);
+    expect(new Set(targetModules).size).toBe(78);
     expect(pages.some((page) => page.path === '/converted-leads')).toBe(false);
-    expect(new Set(Object.keys(filtered))).toEqual(new Set(targetModules));
+    expect(new Set(Object.keys(filtered))).toEqual(new Set([...targetModules, 'settings_sections']));
+    expect(filtered.settings_sections).toContain('clinical_role_types');
   });
 
   it('returns only permission-accessible Wellness sidebar pages for navigation search', () => {
     const permissions = new Set([
       'wellness_home.read',
       'wellness_patients.read',
-      'wellness_notification_settings.read',
+      'notification_settings.read',
+      'notifications.read',
     ]);
     const pages = visibility.getAccessibleTenantSidebarPages(
       'wellness',
@@ -373,6 +377,7 @@ describe('tenant page visibility resolution', () => {
     expect(paths).toContain('/home');
     expect(paths).toContain('/wellness/patients');
     expect(paths).toContain('/notification-settings');
+    expect(paths).toContain('/notifications');
     expect(paths).not.toContain('/dashboard');
     expect(paths).not.toContain('/pipeline');
     expect(paths).not.toContain('/contacts');
@@ -387,7 +392,7 @@ describe('tenant page visibility resolution', () => {
       { isOwner: true },
     );
     expect(pages).toEqual(visibility.getTenantPageVisibilityCatalog('wellness'));
-    expect(pages).toHaveLength(77);
+    expect(pages).toHaveLength(78);
   });
 
   it('removes only the matching Wellness permission module when its page is hidden', () => {

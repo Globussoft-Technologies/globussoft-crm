@@ -95,6 +95,21 @@ describe('GET /api/table-column-prefs/:tableKey — leads catalog', () => {
     expect(contacts.body.availableColumns.map((column) => column.key)).not.toContain('id');
   });
 
+  test('uses the Sales owner label only for Generic CRM leads', async () => {
+    const generic = await request(makeApp()).get('/api/table-column-prefs/leads');
+
+    expect(generic.status).toBe(200);
+    expect(generic.body.availableColumns.find((column) => column.key === 'assignedTo')).toMatchObject({
+      label: 'Sales owner',
+    });
+
+    prisma.tenant.findUnique.mockResolvedValueOnce({ vertical: 'travel' });
+    const travel = await request(makeApp()).get('/api/table-column-prefs/leads');
+    expect(travel.body.availableColumns.find((column) => column.key === 'assignedTo')).toMatchObject({
+      label: 'Assigned To',
+    });
+  });
+
   test('first-ever generic Leads load uses the compact calling-focused default', async () => {
     const res = await request(makeApp()).get('/api/table-column-prefs/leads');
 

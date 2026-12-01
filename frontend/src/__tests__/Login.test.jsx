@@ -297,6 +297,28 @@ describe('<Login /> — page surface', () => {
     });
   });
 
+  it('navigates a Generic CRM non-admin to the shared role-widget /dashboard', async () => {
+    global.fetch.mockImplementation((url) => {
+      if (url === '/api/auth/login') {
+        return fetchResponse({
+          token: 'jwt-manager',
+          user: { userId: 2, email: 'manager@crm.com', role: 'MANAGER' },
+          tenant: { id: 1, name: 'Globussoft', vertical: 'generic' },
+        });
+      }
+      return fetchResponse({}, 404);
+    });
+    renderLogin();
+
+    fillCredentials('manager@crm.com');
+    fireEvent.click(screen.getByRole('button', { name: /Sign In$/i }));
+
+    await waitFor(() => {
+      expect(navigateMock).toHaveBeenCalledWith('/dashboard');
+    });
+    expect(global.fetch).not.toHaveBeenCalledWith('/api/pages/me', expect.anything());
+  });
+
   it('wellness tenant login (ADMIN role) navigates to /wellness', async () => {
     global.fetch.mockImplementation((url) => {
       if (url === '/api/auth/login') {

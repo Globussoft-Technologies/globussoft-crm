@@ -123,6 +123,11 @@ export default function Dashboard() {
   const [myPendingTasks, setMyPendingTasks] = useState([]);
   const [dashboardTasks, setDashboardTasks] = useState([]);
   const [attributionStats, setAttributionStats] = useState({ byChannel: [] });
+  const [configuredWidgets, setConfiguredWidgets] = useState([]);
+  const [widgetLayoutResolved, setWidgetLayoutResolved] = useState(false);
+  const hasConfiguredGenericContacts = isGenericCrm && widgetLayoutResolved && configuredWidgets.some(
+    (widget) => widget.widgetKey === 'generic-total-contacts',
+  );
   const [allTimeExpectedRevenue, setAllTimeExpectedRevenue] = useState(undefined);
   const [dashboardDateRange, setDashboardDateRange] = useState(() => {
     const range = readDateRange(searchParams);
@@ -135,6 +140,24 @@ export default function Dashboard() {
   const [calendarOpenRequest, setCalendarOpenRequest] = useState(0);
   const pipelineChartRef = useRef(null);
   const [pipelineChartWidth, setPipelineChartWidth] = useState(900);
+  useEffect(() => {
+    let active = true;
+    fetchApi('/api/widgets/me', { silent: true })
+      .then((response) => {
+        if (!active) return;
+        const hasLayoutEnvelope = Array.isArray(response?.widgets);
+        setConfiguredWidgets(hasLayoutEnvelope ? response.widgets : []);
+        setWidgetLayoutResolved(hasLayoutEnvelope);
+      })
+      .catch(() => {
+        if (!active) return;
+        // Keep the established dashboard available when widget layout lookup
+        // fails. A role layout is an enhancement, never a blank-page gate.
+        setConfiguredWidgets([]);
+        setWidgetLayoutResolved(false);
+      });
+    return () => { active = false; };
+  }, [tenant?.id, tenant?.tenantId, user?.id, user?.userId]);
   useEffect(() => {
     const range = readDateRange(searchParams);
     if (range.from || range.to) {
@@ -192,11 +215,15 @@ export default function Dashboard() {
       .then((d) => { if (active) setRecentDeals(Array.isArray(d) ? d : []); })
       .catch(() => { if (active) setRecentDeals([]); });
     // Count contacts created in the selected period, not just the API's
-    // default first page of 100. USER's tile set replaces this with My Tasks.
-    if (!isUser) {
+    // default first page of 100. The legacy USER dashboard replaces this with
+    // My Tasks, but a configured Generic CRM Total Contacts widget must retain
+    // the catalog metric for every role.
+    if (!isUser || hasConfiguredGenericContacts) {
       fetchApi(`/api/contacts?count=1${dateQuery}`)
         .then((d) => setContactCount(Number.isFinite(d?.total) ? d.total : 0))
         .catch(() => setContactCount(0));
+    }
+    if (!isUser) {
       fetchApi(`/api/attribution/stats${dateQuery ? `?${dateQuery.slice(1)}` : ''}`)
         .then((d) => setAttributionStats({ byChannel: Array.isArray(d?.byChannel) ? d.byChannel : [] }))
         .catch(() => setAttributionStats({ byChannel: [] }));
@@ -214,7 +241,7 @@ export default function Dashboard() {
         .catch(() => setDashboardTasks([]));
     }
     return () => { active = false; };
-  }, [isGenericCrm, isUser, currency, dateQuery]);
+  }, [isGenericCrm, isUser, hasConfiguredGenericContacts, currency, dateQuery]);
 
   // KPIs derived purely from `stats` (server aggregates), not from any list.
   const totalRevenue = stats.wonValue;
@@ -259,48 +286,49 @@ export default function Dashboard() {
   const revenueProgress = revenueProgressTarget > 0 ? Math.min(100, (totalRevenue / revenueProgressTarget) * 100) : 0;
   const leadChannels = (attributionStats.byChannel || []).slice(0, 4);
   const maxLeadChannelCount = Math.max(1, ...leadChannels.map((row) => Number(row.count) || 0));
+  const catalogTiles = [
+    {
+      widgetKey: 'generic-closed-revenue', label: 'Closed Revenue', value: displayRevenue(totalRevenue), icon: revenueIcon, color: 'var(--accent-color)',
+      path: '/reports',
+    },
+    {
+      widgetKey: 'generic-expected-revenue', label: 'Expected Revenue', value: displayRevenue(expectedRevenue), icon: <Activity size={24} />, color: 'var(--success-color)',
+      path: '/pipeline',
+    },
+    {
+      widgetKey: 'generic-total-contacts', label: 'Total Contacts', value: contactCount.toLocaleString(), icon: <Users size={24} />, color: '#3b82f6',
+      path: '/leads',
+    },
+    {
+      widgetKey: 'generic-conversion-rate', label: 'Conversion Rate', value: formatPercent(conversionRate), icon: <TrendingUp size={24} />, color: 'var(--warning-color)',
+      path: '/reports',
+    },
+    {
+      widgetKey: 'generic-total-deals', label: 'Total Deals', value: dealCount.toString(), icon: <Calendar size={24} />, color: '#a855f7',
+      path: '/pipeline',
+    },
+  ];
   const tiles = isUser
     ? [
-        { label: 'My Closed Revenue', value: displayRevenue(totalRevenue), icon: revenueIcon, color: 'var(--accent-color)', path: '/reports', },
+        { widgetKey: 'generic-closed-revenue', label: 'My Closed Revenue', value: displayRevenue(totalRevenue), icon: revenueIcon, color: 'var(--accent-color)', path: '/reports', },
       {
-        label: 'My Expected Revenue', value: displayRevenue(expectedRevenue), icon: <Activity size={24} />, color: 'var(--success-color)',
+        widgetKey: 'generic-expected-revenue', label: 'My Expected Revenue', value: displayRevenue(expectedRevenue), icon: <Activity size={24} />, color: 'var(--success-color)',
         path: '/pipeline',
       },
       {
-        label: 'My Pending Tasks', value: pendingTaskCount.toString(), icon: <CheckSquare size={24} />, color: '#3b82f6',
+        widgetKey: 'generic-total-contacts', label: 'My Pending Tasks', value: pendingTaskCount.toString(), icon: <CheckSquare size={24} />, color: '#3b82f6',
         path: '/tasks',
       },
       {
-        label: 'My Win Rate', value: formatPercent(stats.winRate || 0), icon: <TrendingUp size={24} />, color: 'var(--warning-color)',
+        widgetKey: 'generic-conversion-rate', label: 'My Win Rate', value: formatPercent(stats.winRate || 0), icon: <TrendingUp size={24} />, color: 'var(--warning-color)',
         path: '/reports',
       },
       {
-        label: 'My Open Deals', value: openDealCount.toString(), icon: <Calendar size={24} />, color: '#a855f7',
+        widgetKey: 'generic-total-deals', label: 'My Open Deals', value: openDealCount.toString(), icon: <Calendar size={24} />, color: '#a855f7',
         path: '/pipeline',
       },
     ]
-    : [
-      {
-        label: 'Closed Revenue', value: displayRevenue(totalRevenue), icon: revenueIcon, color: 'var(--accent-color)',
-        path: '/reports',
-      },
-      {
-        label: 'Expected Revenue', value: displayRevenue(expectedRevenue), icon: <Activity size={24} />, color: 'var(--success-color)',
-        path: '/pipeline',
-      },
-      {
-        label: 'Total Contacts', value: contactCount.toLocaleString(), icon: <Users size={24} />, color: '#3b82f6',
-        path: '/leads',
-      },
-      {
-        label: 'Conversion Rate', value: formatPercent(conversionRate), icon: <TrendingUp size={24} />, color: 'var(--warning-color)',
-        path: '/reports',
-      },
-      {
-        label: 'Total Deals', value: dealCount.toString(), icon: <Calendar size={24} />, color: '#a855f7',
-        path: '/pipeline',
-      },
-    ];
+    : catalogTiles;
 
   // Header copy varies by role. We keep the same chrome (gradient h1, search
   // hint, primary CTA) so the visual hierarchy doesn't shift between roles.
@@ -318,6 +346,22 @@ export default function Dashboard() {
   const isMac = typeof navigator !== 'undefined' &&
     /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '');
   const shortcutKey = isMac ? 'Cmd' : 'Ctrl';
+
+  // Generic CRM keeps the established Enterprise Overview presentation.
+  // The role-widget layout controls which existing cards/panels render and
+  // their order; it does not swap in the visually different /home widgets.
+  const appliesConfiguredLayout = isGenericCrm && widgetLayoutResolved;
+  const configuredOrder = new Map(
+    configuredWidgets.map((widget, index) => [widget.widgetKey, index]),
+  );
+  const visibleTiles = appliesConfiguredLayout
+    ? catalogTiles
+        .filter((tile) => configuredOrder.has(tile.widgetKey))
+        .sort((a, b) => configuredOrder.get(a.widgetKey) - configuredOrder.get(b.widgetKey))
+    : tiles;
+  const showDealsAnalytics = !appliesConfiguredLayout || configuredOrder.has('generic-deals-analytics');
+  const showRecentDeals = !appliesConfiguredLayout || configuredOrder.has('generic-recent-deals');
+  const hasVisibleDashboardWidgets = visibleTiles.length > 0 || showDealsAnalytics || showRecentDeals;
 
   return (
     <div className="dashboard-page" style={{ padding: 0, width: '100%', minWidth: 0, boxSizing: 'border-box', animation: 'fadeIn 0.5s ease-out' }}>
@@ -359,9 +403,15 @@ export default function Dashboard() {
         </p>
       )}
 
-      <div className="dashboard-kpis" data-tour="dashboard-kpis" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1.5rem', marginBottom: '2.5rem' }}>
-        {tiles.map((stat, i) => (
-          <Link key={i}
+      {!hasVisibleDashboardWidgets && (
+        <div className="card" style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+          No dashboard widgets are configured for this role.
+        </div>
+      )}
+
+      {visibleTiles.length > 0 && <div className="dashboard-kpis" data-tour="dashboard-kpis" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1.5rem', marginBottom: '2.5rem' }}>
+        {visibleTiles.map((stat) => (
+          <Link key={stat.widgetKey}
             to={(stat.path === '/pipeline' || stat.path === '/reports') && !stat.label.includes('Expected Revenue') ? pathWithDateRange(stat.path, dashboardDateRange) : stat.path}
             style={{
               textDecoration: 'none',
@@ -379,12 +429,12 @@ export default function Dashboard() {
             </div>
           </Link>
         ))}
-      </div>
+      </div>}
 
-      <div className="dashboard-panels" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr)', gap: '1.5rem' }}>
-        <div className="card dashboard-pipeline-card" data-tour="dashboard-pipeline" style={{ padding: '2rem', minWidth: 0 }}>
+      {(showDealsAnalytics || showRecentDeals) && <div className="dashboard-panels" style={{ display: 'grid', gridTemplateColumns: showDealsAnalytics && showRecentDeals ? 'minmax(0, 2fr) minmax(0, 1fr)' : 'minmax(0, 1fr)', gap: '1.5rem' }}>
+        {showDealsAnalytics && <div className="card dashboard-pipeline-card" data-tour="dashboard-pipeline" style={{ padding: '2rem', minWidth: 0, order: configuredOrder.get('generic-deals-analytics') ?? 0 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <h3 style={{ fontSize: '1.25rem', fontWeight: '500' }}>{isUser ? 'My Pipeline' : 'Deals Analytics'}</h3>
+            <h3 style={{ fontSize: '1.25rem', fontWeight: '500' }}>{isUser && !appliesConfiguredLayout ? 'My Pipeline' : 'Deals Analytics'}</h3>
           </div>
           <div ref={pipelineChartRef} className="dashboard-pipeline-chart" style={{ width: '100%', height: '260px', minWidth: 0, minHeight: '260px' }}>
             {!hasPipelineData ? (
@@ -416,14 +466,14 @@ export default function Dashboard() {
                 <Area type="monotone" dataKey="value" stroke="#3b82f6" strokeWidth={3} fillOpacity={1} fill="url(#colorValue)" />
               </AreaChart>}
           </div>
-        </div>
+        </div>}
 
-        <div className="card dashboard-recent-card" style={{ padding: '2rem' }}>
+        {showRecentDeals && <div className="card dashboard-recent-card" style={{ padding: '2rem', order: configuredOrder.get('generic-recent-deals') ?? 1 }}>
           <h3 style={{ fontSize: '1.25rem', fontWeight: '500', marginBottom: '1.5rem' }}>
-            {isUser ? 'My Pending Tasks' : 'Recent Deals'}
+            {isUser && !appliesConfiguredLayout ? 'My Pending Tasks' : 'Recent Deals'}
           </h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-            {isUser ? (
+            {isUser && !appliesConfiguredLayout ? (
               <>
                 {myPendingTasks.slice(0, 4).map((task) => (
                   <div
@@ -479,8 +529,8 @@ export default function Dashboard() {
               </>
             )}
           </div>
-        </div>
-      </div>
+        </div>}
+      </div>}
 
     </div>
   );

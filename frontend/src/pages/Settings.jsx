@@ -54,6 +54,7 @@ import SettingsWorkspace, { SettingsSection } from "../components/settings/Setti
 import SettingsHelp from "../components/settings/SettingsHelp";
 import TravelIntegrationTiles from "../components/settings/TravelIntegrationTiles";
 import NotificationEmailCcSettings from "../components/NotificationEmailCcSettings";
+import NotificationsCenter from "./NotificationsCenter";
 
 // #391: single source of truth for the default brand color so the color
 // picker swatch, the placeholder hint, and the color actually applied
@@ -102,7 +103,7 @@ export default function Settings() {
   const notify = useNotify();
   const { theme, setTheme, toggleTheme } = useContext(ThemeContext);
   const { tenant: ctxTenant, setTenant, user: ctxUser } = useContext(AuthContext);
-  const { isOwner, hasPermission } = usePermissions();
+  const { permissions: permissionKeys, isOwner, hasPermission, isReady: permissionsReady } = usePermissions();
 
   // Branding refactor (2026-07-08): the Branding card follows whichever
   // sub-brand is currently selected in the sidebar dropdown — travel
@@ -125,6 +126,31 @@ export default function Settings() {
   const emailProviderEndpoint = isGenericVertical ? "/api/generic/email-provider" : "/api/travel/email-provider";
   const emailProviderCrmLabel = isGenericVertical ? "Generic CRM" : "Travel CRM";
   const hasSettingsWorkspace = ["generic", "travel", "wellness"].includes(ctxTenant?.vertical);
+  const canManageSettings = hasPermission("settings", "manage");
+  const canSeeRecoverySection =
+    hasPermission("roles", "read") || canManageSettings;
+  const canViewTenantSettings = !permissionsReady || !ctxUser || isOwner
+    || hasPermission("settings", "read")
+    || canManageSettings;
+  const canUseNotificationSettings = !permissionsReady || !ctxUser
+    || hasPermission("notification_settings", "read");
+  const canViewNotificationsInbox = permissionsReady && hasPermission("notifications", "read");
+  const configuredSettingsSurfaces = permissionKeys
+    .filter((key) => key.startsWith("settings_sections."))
+    .map((key) => key.slice("settings_sections.".length));
+  const hasSectionConfiguration = configuredSettingsSurfaces.length > 0;
+  const hasFullSettingsWorkspace = isOwner
+    || canManageSettings
+    || (canViewTenantSettings && !hasSectionConfiguration);
+  const allowedSettingsSurfaces = hasFullSettingsWorkspace ? null : [
+    ...configuredSettingsSurfaces,
+    ...(canUseNotificationSettings ? ["notification_settings"] : []),
+    ...(canViewNotificationsInbox ? ["notifications_inbox"] : []),
+    ...(canSeeRecoverySection ? ["role_recovery"] : []),
+  ];
+  const canUseGeneralSurface = hasFullSettingsWorkspace || configuredSettingsSurfaces.includes("general");
+  const canUseBrandingSurface = hasFullSettingsWorkspace || configuredSettingsSurfaces.includes("branding");
+  const canUseIntegrationsSurface = hasFullSettingsWorkspace || configuredSettingsSurfaces.includes("integrations");
   // Only `reload` is consumed here (busts the shared cache Sidebar also
   // reads from after a save/delete) — the card displays the brand's OWN
   // values via `branding` state, not the fallback-resolved `effective`.
@@ -154,11 +180,8 @@ export default function Settings() {
   // can restore even if they don't hold roles.manage (the recovery
   // path). roles.manage admins keep the same restore power they had
   // inside the Roles & Permissions page.
-  const canManageSettings = hasPermission("settings", "manage");
   const canRecover =
     hasPermission("roles", "manage") || canManageSettings;
-  const canSeeRecoverySection =
-    hasPermission("roles", "read") || canManageSettings;
   const loadRecoveryRoles = async (page = recoveryPage) => {
     const requestId = ++recoveryRequestId.current;
     setRecoveryLoading(true);
@@ -291,45 +314,52 @@ export default function Settings() {
   const leadSourceTenantId = tenant?.id ?? ctxTenant?.id ?? null;
 
   useEffect(() => {
-    fetchApi("/api/tenant-settings/travel.externalReviewUrl")
-      .then((res) => setExternalReviewUrl(res?.value || ""))
-      .catch(() => {
-        /* tenant setting may not be reachable */
-      });
-    fetchApi("/api/tenants/current")
-      .then((res) => {
-        setTenantState(res);
-        if (setTenant) setTenant(res);
-      })
-      .catch(() => {
-        /* tenant endpoint may not be reachable */
-      });
+    if (canUseGeneralSurface) {
+      fetchApi("/api/tenant-settings/travel.externalReviewUrl")
+        .then((res) => setExternalReviewUrl(res?.value || ""))
+        .catch(() => {
+          /* tenant setting may not be reachable */
+        });
+      fetchApi("/api/tenants/current")
+        .then((res) => {
+          setTenantState(res);
+          if (setTenant) setTenant(res);
+        })
+        .catch(() => {
+          /* tenant endpoint may not be reachable */
+        });
+    }
     // Branding lives under /api/wellness/branding (works for any tenant — only the
     // sidebar conditionally surfaces it on wellness verticals today).
-    fetchApi("/api/wellness/branding")
-      .then((res) =>
-        setBranding({
-          logoUrl: res.logoUrl || null,
-          brandColor: res.brandColor || "",
-          themeColor: res.themeColor || "",
-        }),
-      )
-      .catch(() => {
-        /* branding endpoint may be unavailable for non-wellness tenants */
-      });
+    if (canUseBrandingSurface) {
+      fetchApi("/api/wellness/branding")
+        .then((res) =>
+          setBranding({
+            logoUrl: res.logoUrl || null,
+            brandColor: res.brandColor || "",
+            themeColor: res.themeColor || "",
+          }),
+        )
+        .catch(() => {
+          /* branding endpoint may be unavailable for non-wellness tenants */
+        });
+    }
     // Fetch AdsGPT login configuration
-    fetchApi("/api/integrations/adsgpt/config")
-      .then((res) => {
-        setAdsgptLogin(res.adsgptLogin || "");
-        setAdsgptConnection({ ready: typeof res.configured === "boolean" ? res.configured : Boolean(res.adsgptLogin?.trim()), loading: false });
-      })
-      .catch(() => {
-        setAdsgptConnection({ ready: null, loading: false });
-        /* adsgpt config may not be available */
-      });
-  }, []);
+    if (canUseIntegrationsSurface) {
+      fetchApi("/api/integrations/adsgpt/config")
+        .then((res) => {
+          setAdsgptLogin(res.adsgptLogin || "");
+          setAdsgptConnection({ ready: typeof res.configured === "boolean" ? res.configured : Boolean(res.adsgptLogin?.trim()), loading: false });
+        })
+        .catch(() => {
+          setAdsgptConnection({ ready: null, loading: false });
+          /* adsgpt config may not be available */
+        });
+    }
+  }, [canUseBrandingSurface, canUseGeneralSurface, canUseIntegrationsSurface, setTenant]);
 
   useEffect(() => {
+    if (!canUseIntegrationsSurface) return undefined;
     // Fetch Callified integration status for all verticals; only base URL is
     // pre-filled. Sensitive values (API key, email, password, webhook secret) are
     // not restored into the form to avoid accidentally exposing them via the eye
@@ -348,7 +378,7 @@ export default function Settings() {
         setCallifiedLoading(false);
       })
       .catch(() => setCallifiedLoading(false));
-  }, [isGenericVertical]);
+  }, [canUseIntegrationsSurface, isGenericVertical]);
 
   useEffect(() => {
     if (ctxTenant?.vertical !== "travel" || ctxUser?.role !== "ADMIN" || !canManageSettings) return undefined;
@@ -401,9 +431,9 @@ export default function Settings() {
   };
 
   useEffect(() => {
-    if (ctxTenant?.vertical === "travel") loadBrandKits();
+    if (canUseBrandingSurface && ctxTenant?.vertical === "travel") loadBrandKits();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctxTenant?.vertical]);
+  }, [canUseBrandingSurface, ctxTenant?.vertical]);
 
   // The BrandKit row (if any) for whichever sub-brand is currently active —
   // this drives what the Branding card shows/edits when brandingSubBrand is
@@ -1070,10 +1100,12 @@ export default function Settings() {
     >
       <header style={{ marginBottom: "2.5rem" }}>
         <h1 style={{ fontSize: "2rem", fontWeight: "bold" }}>
-          Organization Settings
+          {canViewTenantSettings ? "Organization Settings" : "Settings"}
         </h1>
         <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
-          Manage team members, roles, and administrative security.
+          {canViewTenantSettings
+            ? "Manage team members, roles, and administrative security."
+            : "Manage your personal notification preferences and inbox."}
         </p>
         {/* Owner-only quick-link to the subscription catalog editor. Hidden
             for non-owners — the ManagePlans page itself also gates render
@@ -1127,6 +1159,7 @@ export default function Settings() {
           Keep sections mounted so navigation preserves form drafts and
           existing request lifecycles. Loading/legacy contexts retain the grid. */}
       <SettingsWorkspace enabled={hasSettingsWorkspace} vertical={ctxTenant?.vertical}
+        allowedSurfaces={allowedSettingsSurfaces}
         integrationStatuses={{
           adsgpt: adsgptConnection,
           callified: { ready: callifiedStatusKnown ? callifiedConnected : null, loading: callifiedLoading },
@@ -1138,7 +1171,7 @@ export default function Settings() {
           },
         }}
         integrationExtras={ctxTenant?.vertical === "travel" ? <TravelIntegrationTiles /> : null}>
-          {isGenericVertical && <SettingsSection section="appearance"><ProductTourSettings /></SettingsSection>}
+          {isGenericVertical && <SettingsSection section="appearance" surface="product_tours"><ProductTourSettings /></SettingsSection>}
           {isGenericVertical && ctxUser?.role === "ADMIN" && hasPermission("settings", "manage") && <SettingsSection section="integrations" integration="maps"><GoogleMapsSettingsCard onConnectionStatusChange={reportMapsConnection} /></SettingsSection>}
           {/* Organization Card */}
           <SettingsSection section="general"><div
@@ -1442,7 +1475,7 @@ export default function Settings() {
           )}
 
           {ctxTenant?.vertical === "travel" && ctxUser?.role === "ADMIN" && hasPermission("settings", "manage") && (
-            <SettingsSection section="hosting"><div
+            <SettingsSection section="hosting" surface="website_hosting"><div
               className="card"
               data-testid="travel-promotional-website-card"
               style={{ padding: "clamp(1.25rem, 3vw, 2rem)" }}
@@ -1575,7 +1608,7 @@ export default function Settings() {
           )}
 
           {/* Appearance Card */}
-          <SettingsSection section="appearance"><div
+          <SettingsSection section="appearance" surface="appearance"><div
             className="card"
             data-tour="settings-appearance"
             style={{ padding: "clamp(1.25rem, 3vw, 2rem)" }}
@@ -1781,12 +1814,12 @@ export default function Settings() {
 
           {/* Consent Templates — wellness only (#612) */}
           {tenant && tenant.vertical === "wellness" && (
-            <SettingsSection section="consent"><ConsentTemplatesCard notify={notify} /></SettingsSection>
+            <SettingsSection section="consent" surface="consent_templates"><ConsentTemplatesCard notify={notify} /></SettingsSection>
           )}
 
           {/* Wellness Role Types — wellness only (Option B) */}
           {tenant && tenant.vertical === "wellness" && (
-            <SettingsSection section="clinicroles"><WellnessRoleTypesCard notify={notify} /></SettingsSection>
+            <SettingsSection section="clinicroles" surface="clinical_role_types"><WellnessRoleTypesCard notify={notify} /></SettingsSection>
           )}
 
           {/* Invite User Card */}
@@ -2453,8 +2486,8 @@ export default function Settings() {
           {/* Organization-wide AI settings. The card writes to the shared
               AI provider resolver state so every tenant can either configure
               BYOK or request CRM-managed AI access from one place. */}
-          {hasPermission("settings", "manage") && <SettingsSection section="ai"><OrganizationAiSettingsCard /></SettingsSection>}
-          {hasPermission("settings", "manage") && isGenericVertical && <SettingsSection section="ai"><LandingSitesSettingsCard /></SettingsSection>}
+          {hasPermission("settings", "manage") && <SettingsSection section="ai" surface="ai_generation"><OrganizationAiSettingsCard /></SettingsSection>}
+          {hasPermission("settings", "manage") && isGenericVertical && <SettingsSection section="ai" surface="ai_generation"><LandingSitesSettingsCard /></SettingsSection>}
 
           {/* WhatsApp / Meta Configuration — per-tenant Meta Cloud API
               credentials. Generic and Wellness organizations connect their
@@ -2478,26 +2511,31 @@ export default function Settings() {
           )}
 
           {hasPermission("settings", "manage") && (isGenericVertical || ctxTenant?.vertical === "travel") && (
-            <SettingsSection section="leadcapture"><GenericRecaptchaSettingsCard notify={notify} isTravel={ctxTenant?.vertical === "travel"} /></SettingsSection>
+            <SettingsSection section="leadcapture" surface="forms_tracking"><GenericRecaptchaSettingsCard notify={notify} isTravel={ctxTenant?.vertical === "travel"} /></SettingsSection>
           )}
 
           {hasPermission("settings", "manage") && isGenericVertical && (
-            <SettingsSection section="leadcapture"><GenericWebFormAutomaticTrackingCard /></SettingsSection>
+            <SettingsSection section="leadcapture" surface="forms_tracking"><GenericWebFormAutomaticTrackingCard /></SettingsSection>
           )}
 
           {/* Webhook Signing Credential — per-tenant HMAC secret for outbound
               webhooks (GlobusPhone lead-sync). Self-contained admin component;
               ADMIN-only + subscription-gated server-side. */}
-          <SettingsSection section="developer"><WebhookSigningCredential portalDialogs={hasSettingsWorkspace} /></SettingsSection>
+          <SettingsSection section="developer" surface="api_webhooks"><WebhookSigningCredential portalDialogs={hasSettingsWorkspace} /></SettingsSection>
 
           {/* External Lead Domains — partner origins allowed to embed lead
               capture surfaces. Shared across travel, wellness, and generic. */}
           {hasPermission("settings", "manage") && (
-            <SettingsSection section="leadcapture"><LeadSourceAllowlistCard tenantId={leadSourceTenantId} /></SettingsSection>
+            <SettingsSection section="leadcapture" surface="forms_tracking"><LeadSourceAllowlistCard tenantId={leadSourceTenantId} /></SettingsSection>
           )}
 
           {/* Notification Preferences Card */}
-          <SettingsSection section="notifications"><NotificationPreferencesCard notify={notify} isTravel={ctxTenant?.vertical === "travel"} isAdmin={ctxUser?.role === "ADMIN"} /></SettingsSection>
+          {canUseNotificationSettings && (
+            <SettingsSection section="notifications" surface="notification_settings"><NotificationPreferencesCard notify={notify} isTravel={ctxTenant?.vertical === "travel"} isAdmin={ctxUser?.role === "ADMIN"} /></SettingsSection>
+          )}
+          {canViewNotificationsInbox && (
+            <SettingsSection section="notifications" surface="notifications_inbox"><NotificationsCenter /></SettingsSection>
+          )}
 
           {/* Branding Card */}
           <SettingsSection section="branding"><div
@@ -3260,7 +3298,7 @@ export default function Settings() {
               same OR-gate the backend endpoints enforce, so a render here
               and a successful API call always agree. */}
           {canSeeRecoverySection && (
-            <SettingsSection section="roles"><div
+            <SettingsSection section="roles" surface="role_recovery"><div
               className="card"
               data-testid="settings-role-recovery-card"
               style={{ padding: "clamp(1.25rem, 3vw, 2rem)" }}

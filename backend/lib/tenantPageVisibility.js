@@ -164,6 +164,7 @@ const GENERIC_SIDEBAR_PRESENTATION = [
 
   { path: '/settings', label: 'Settings', category: 'Settings' },
   { path: '/notification-settings', label: 'Notification Settings', category: 'User' },
+  { path: '/notifications', label: 'Notifications', category: 'User' },
 ];
 
 // Travel Page Visibility follows the live renderTravelNav inventory exactly.
@@ -231,6 +232,8 @@ const TRAVEL_SIDEBAR_PRESENTATION = [
   { path: '/developer', label: 'Developer', category: 'Platform' },
   { path: '/privacy', label: 'Privacy', category: 'Platform' },
   { path: '/settings', label: 'Settings', category: 'Settings' },
+  { path: '/notification-settings', label: 'Notification Settings', category: 'User' },
+  { path: '/notifications', label: 'Notifications', category: 'User' },
 ];
 
 const WELLNESS_SIDEBAR_SYNTHETIC_PAGES = {
@@ -637,14 +640,22 @@ function getUnavailablePermissionModules(catalog, knownKeys, enabledKeys) {
 }
 
 function permissionPageHiddenModules(catalog, vertical) {
+  // These permissions are configured inside another module card rather than
+  // owning a standalone sidebar page. Keep them in the role catalog so the
+  // nested Settings configurator can persist them.
+  const nestedRoleModules = new Set([
+    'settings_sections',
+    'notifications',
+    'notification_settings',
+  ]);
   if (vertical === 'wellness') {
     return Object.keys(catalog || {}).filter(
-      (module) => !WELLNESS_SIDEBAR_PERMISSION_MODULES.has(module),
+      (module) => !WELLNESS_SIDEBAR_PERMISSION_MODULES.has(module) && !nestedRoleModules.has(module),
     );
   }
   if (vertical === 'travel') {
     return Object.keys(catalog || {}).filter(
-      (module) => !TRAVEL_SIDEBAR_PERMISSION_MODULES.has(module),
+      (module) => !TRAVEL_SIDEBAR_PERMISSION_MODULES.has(module) && !nestedRoleModules.has(module),
     );
   }
   if (vertical !== 'generic') return [];
@@ -652,7 +663,7 @@ function permissionPageHiddenModules(catalog, vertical) {
   // not own a visible Generic sidebar item, it remains a valid backend/API
   // permission but is not rendered as an extra card in this matrix.
   return Object.keys(catalog || {}).filter(
-    (module) => !GENERIC_SIDEBAR_PERMISSION_MODULES.has(module),
+    (module) => !GENERIC_SIDEBAR_PERMISSION_MODULES.has(module) && !nestedRoleModules.has(module),
   );
 }
 

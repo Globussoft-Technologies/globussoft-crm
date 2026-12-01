@@ -1556,22 +1556,21 @@ const PAGE_CATALOG = [
     requiredPermissions: [{ module: 'booking_pages', action: 'read' }],
   },
 
-  //  User self-service (notification preferences) 
-  // Empty requiredPermissions  every logged-in user (including CUSTOMER)
-  // can manage their own notification preferences.
+  // User self-service. Both pages are user-scoped; the permission only
+  // controls page access and never widens which user's records are returned.
   {
     path: '/notification-settings',
     label: 'Notification Settings',
     description: 'Personal notification preferences',
     category: 'User',
-    requiredPermissions: [],
+    requiredPermissions: [{ module: 'notification_settings', action: 'read' }],
   },
   {
     path: '/notifications',
     label: 'Notifications',
     description: 'View all notifications',
     category: 'User',
-    requiredPermissions: [],
+    requiredPermissions: [{ module: 'notifications', action: 'read' }],
   },
 ];
 

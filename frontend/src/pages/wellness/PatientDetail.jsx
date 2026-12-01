@@ -193,6 +193,7 @@ export default function PatientDetail({ patientId: patientIdProp } = {}) {
               }
               if (patient.gender) parts.push(genderLabel(patient.gender));
               if (patient.phone) parts.push(patient.phone);
+              if (patient.secondaryPhone) parts.push(`Alt: ${patient.secondaryPhone}`);
               if (patient.email) parts.push(patient.email);
               if (patient.bloodGroup) parts.push(`Blood ${patient.bloodGroup}`);
               return parts.length ? parts.join(' · ') : '—';

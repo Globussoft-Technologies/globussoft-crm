@@ -61,6 +61,7 @@ export default function WhatsAppMetaConnectBar({ isAdmin }) {
   return (
     <>
       <div
+        className="whatsapp-meta-status"
         style={{
           display: "flex",
           alignItems: "center",
@@ -73,10 +74,13 @@ export default function WhatsAppMetaConnectBar({ isAdmin }) {
           fontSize: "0.83rem",
         }}
       >
-      <MessageCircle size={16} style={{ flexShrink: 0 }} />
-      <span style={{ fontWeight: 600 }}>WhatsApp Business</span>
+      <span className="whatsapp-meta-status-brand">
+        <MessageCircle size={17} />
+        <span>WhatsApp Business</span>
+      </span>
 
       <span
+        className={`whatsapp-meta-status-label${connected ? " is-connected" : ""}`}
         style={{
           padding: "0.15rem 0.55rem",
           borderRadius: 999,
@@ -93,7 +97,7 @@ export default function WhatsAppMetaConnectBar({ isAdmin }) {
       {number && <span style={{ color: "var(--text-secondary)" }}>{number}</span>}
 
       {!connected && (
-        <span style={{ color: "var(--text-secondary)" }}>
+        <span className="whatsapp-meta-status-copy" style={{ color: "var(--text-secondary)" }}>
           {isAdmin
             ? "Connect your Meta credentials to send and receive."
             : "Ask an admin to connect the WhatsApp Business account."}
@@ -103,6 +107,7 @@ export default function WhatsAppMetaConnectBar({ isAdmin }) {
         {isAdmin && (
           <button
             type="button"
+            className="whatsapp-meta-config-button"
             onClick={() => setConfigOpen(true)}
           style={{
             marginLeft: "auto",
@@ -126,6 +131,7 @@ export default function WhatsAppMetaConnectBar({ isAdmin }) {
 
       {isAdmin && configOpen && (
         <div
+          className="wa-config-backdrop"
           onClick={() => setConfigOpen(false)}
           style={{
             position: "fixed",
@@ -142,36 +148,25 @@ export default function WhatsAppMetaConnectBar({ isAdmin }) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="whatsapp-inbox-config-title"
-            className="modal"
+            className="modal wa-config-dialog"
             onClick={(event) => event.stopPropagation()}
             style={{
-              width: "min(900px, 96vw)",
-              maxHeight: "92vh",
-              overflowY: "auto",
-              padding: "1.25rem",
-              border: "1px solid var(--border-color)",
-              borderRadius: 16,
               background: "var(--modal-bg)",
               color: "var(--text-primary)",
-              opacity: 1,
-              backdropFilter: "none",
-              WebkitBackdropFilter: "none",
-              boxShadow: "0 25px 50px rgba(0,0,0,0.35)",
             }}
           >
-            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "1rem", marginBottom: "1rem" }}>
+            <div className="wa-config-dialog-header">
               <div>
-                <h2 id="whatsapp-inbox-config-title" style={{ margin: 0, fontSize: "1.3rem" }}>Configure WhatsApp</h2>
-                <p style={{ margin: "0.35rem 0 0", color: "var(--text-secondary)", fontSize: "0.85rem" }}>
+                <h2 id="whatsapp-inbox-config-title">Configure WhatsApp</h2>
+                <p>
                   Connect the WhatsApp Business account used by your Wellness CRM messages and automations.
                 </p>
               </div>
               <button
                 type="button"
-                className="btn-secondary"
+                className="btn-secondary wa-config-close"
                 onClick={() => setConfigOpen(false)}
                 aria-label="Close WhatsApp configuration"
-                style={{ padding: "0.45rem" }}
               >
                 <X size={18} />
               </button>

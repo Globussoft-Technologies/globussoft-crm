@@ -332,11 +332,53 @@ async function sendEmail(toEmail, subject, plainText, html, options = {}) {
 // full directory (operational ground truth — they manage the team).
 // Doctors / professionals on the wellness vertical see full directory
 // (they need to identify peers for referrals / handovers).
+function parseWellnessStaffFields(body) {
+  const data = {};
+  if (body.mobileNumber !== undefined) {
+    if (body.mobileNumber !== null && typeof body.mobileNumber !== "string") {
+      return { error: { status: 400, error: "Mobile number must be a string.", code: "INVALID_PHONE" } };
+    }
+    const phone = String(body.mobileNumber || "").trim();
+    if (phone.length > 50) {
+      return { error: { status: 400, error: "Mobile number must be 50 characters or fewer.", code: "INVALID_PHONE" } };
+    }
+    data.phone = phone || null;
+  }
+  if (body.monthlySalary !== undefined) {
+    if (body.monthlySalary === null || body.monthlySalary === "") {
+      data.monthlySalary = null;
+    } else {
+      const salary = Number(body.monthlySalary);
+      if (!Number.isFinite(salary) || salary < 0 || salary > 10000000) {
+        return { error: { status: 400, error: "Monthly salary must be between 0 and 10000000.", code: "INVALID_SALARY" } };
+      }
+      data.monthlySalary = salary;
+    }
+  }
+  if (body.dateOfJoining !== undefined) {
+    if (body.dateOfJoining === null || body.dateOfJoining === "") {
+      data.dateOfJoining = null;
+    } else {
+      const value = String(body.dateOfJoining).trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return { error: { status: 400, error: "Joining date must use YYYY-MM-DD.", code: "INVALID_JOINING_DATE" } };
+      }
+      const date = new Date(`${value}T00:00:00.000Z`);
+      if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) {
+        return { error: { status: 400, error: "Joining date is invalid.", code: "INVALID_JOINING_DATE" } };
+      }
+      data.dateOfJoining = date;
+    }
+  }
+  return { data };
+}
+
 router.get("/", async (req, res) => {
   try {
     const vertical = await getCallerVertical(req);
     const isTravel = vertical === "travel";
     const isGeneric = vertical === "generic";
+    const isWellness = vertical === "wellness";
     // #920 slice 15 — PII reduction via opt-in slim shape. When the caller
     // passes ?fields=summary, GET /api/staff returns only the minimal set
     // needed by dropdown / picker UIs (id, name, email, role, wellnessRole,
@@ -386,6 +428,11 @@ router.get("/", async (req, res) => {
         reportingToId: true,
         defaultPipelineId: true,
         teamMemberships: { select: { team: { select: { id: true, name: true } } } },
+      } : {}),
+      ...(isWellness && ["ADMIN", "MANAGER"].includes(req.user.role) ? {
+        phone: true,
+        monthlySalary: true,
+        dateOfJoining: true,
       } : {}),
       // Per-row primary RBAC role assignment so the Staff page can
       // display + edit the new Custom roles (DOCTOR / NURSE / etc.)
@@ -522,7 +569,7 @@ router.get("/", async (req, res) => {
 // renders the correct landing view on their first login.
 router.post("/", requirePermission("staff", "write"), async (req, res) => {
   try {
-    const { name, email, password, role, wellnessRole, rbacRoleId, subBrandAccess, jobTitle, workNumber, mobileNumber, reportingToId, defaultPipelineId } =
+    const { name, email, password, role, wellnessRole, rbacRoleId, subBrandAccess, jobTitle, workNumber, mobileNumber, monthlySalary, dateOfJoining, reportingToId, defaultPipelineId } =
       req.body || {};
 
     // Basic field presence + shape checks. Mirror auth.js/signup so the
@@ -538,6 +585,15 @@ router.post("/", requirePermission("staff", "write"), async (req, res) => {
       return res.status(400).json({ error: "A valid work email is required." });
     }
     const vertical = await getCallerVertical(req);
+    const wellnessFields = vertical === "wellness"
+      ? parseWellnessStaffFields({ mobileNumber, monthlySalary, dateOfJoining })
+      : { data: {} };
+    if (wellnessFields.error) {
+      return res.status(wellnessFields.error.status).json({
+        error: wellnessFields.error.error,
+        code: wellnessFields.error.code,
+      });
+    }
     const isGenericImport = req.query.import === "1" && vertical === "generic";
     const resolvedPassword = isGenericImport ? crypto.randomBytes(18).toString("base64url") : password;
     if (!resolvedPassword || typeof resolvedPassword !== "string" || resolvedPassword.length < 6) {
@@ -647,6 +703,7 @@ router.post("/", requirePermission("staff", "write"), async (req, res) => {
             ...(references.reportingToId.supplied ? { reportingToId: references.reportingToId.value } : {}),
             ...(references.defaultPipelineId.supplied ? { defaultPipelineId: references.defaultPipelineId.value } : {}),
           } : {}),
+          ...(vertical === "wellness" ? wellnessFields.data : {}),
           wellnessRole: wellnessRole || null,
           tenantId: req.user.tenantId,
           ...(sba.set ? { subBrandAccess: sba.value } : {}),
@@ -841,11 +898,23 @@ router.put("/:id", requirePermission("staff", "update"), async (req, res) => {
     });
     if (!target) return res.status(404).json({ error: "User not found." });
 
-    const { name, email, password, role, wellnessRole, commissionProfileId, rbacRoleId, subBrandAccess, jobTitle, workNumber, mobileNumber, reportingToId, defaultPipelineId } =
+    const { name, email, password, role, wellnessRole, commissionProfileId, rbacRoleId, subBrandAccess, jobTitle, workNumber, mobileNumber, monthlySalary, dateOfJoining, reportingToId, defaultPipelineId } =
       req.body || {};
     const data = {};
     const changed = {};
     const vertical = await getCallerVertical(req);
+    if (vertical === "wellness") {
+      const wellnessFields = parseWellnessStaffFields({ mobileNumber, monthlySalary, dateOfJoining });
+      if (wellnessFields.error) {
+        return res.status(wellnessFields.error.status).json({
+          error: wellnessFields.error.error,
+          code: wellnessFields.error.code,
+        });
+      }
+      Object.assign(data, wellnessFields.data);
+      const hrFields = Object.keys(wellnessFields.data).filter((field) => field !== "phone");
+      if (hrFields.length) changed.hrFieldsUpdated = hrFields;
+    }
     if (vertical === "generic") {
       const references = await resolveGenericStaffReferences({
         tenantId: req.user.tenantId,

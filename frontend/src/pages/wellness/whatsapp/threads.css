@@ -445,3 +445,375 @@ Reduces text, padding, heights, and spacing.
   height: 13px !important;
   flex: 0 0 13px;
 }
+
+/* Wellness Meta inbox polish */
+.whatsapp-threads-page--wellness {
+  background: var(--surface-color);
+  min-height: 0;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-meta-status {
+  flex: 0 0 auto;
+  min-height: 62px;
+  margin: 14px 16px 12px;
+  padding: 0.75rem 1rem !important;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--card-bg, var(--surface-color));
+  box-shadow: 0 3px 12px rgba(34, 45, 40, 0.045);
+}
+
+.whatsapp-meta-status-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--text-primary);
+  font-size: 0.92rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.whatsapp-meta-status-brand > svg {
+  width: 34px;
+  height: 34px;
+  padding: 8px;
+  border-radius: 11px;
+  color: #167d58;
+  background: rgba(37, 211, 102, 0.13);
+}
+
+.whatsapp-meta-status-label {
+  padding: 0.3rem 0.65rem !important;
+  border: 1px solid rgba(206, 148, 68, 0.22);
+  background: rgba(206, 148, 68, 0.12) !important;
+  color: #94621f !important;
+  font-size: 0.74rem !important;
+  letter-spacing: 0.01em;
+}
+
+.whatsapp-meta-status-label.is-connected {
+  border-color: rgba(22, 125, 88, 0.18);
+  background: rgba(37, 211, 102, 0.12) !important;
+  color: #167d58 !important;
+}
+
+.whatsapp-meta-status-copy {
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.whatsapp-meta-config-button {
+  padding: 0.52rem 0.8rem !important;
+  border-radius: 9px !important;
+  background: var(--surface-color) !important;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.whatsapp-meta-config-button:hover {
+  border-color: var(--accent-color) !important;
+  background: var(--hover-bg) !important;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-inbox {
+  flex: 1 1 0 !important;
+  min-height: 0;
+  margin: 0 16px 16px;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: 15px;
+  background: var(--card-bg, var(--surface-color));
+  box-shadow: 0 5px 20px rgba(34, 45, 40, 0.055);
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-list {
+  flex: 0 0 clamp(320px, 25vw, 380px) !important;
+  width: clamp(320px, 25vw, 380px);
+  max-width: none;
+  border-right: 1px solid var(--border-color) !important;
+  background: var(--card-bg, var(--surface-color));
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-list-header {
+  padding: 1.1rem 1rem 0.9rem !important;
+  background: var(--card-bg, var(--surface-color));
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-list-heading {
+  min-width: 0;
+  margin-bottom: 0.95rem !important;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-list-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 1.18rem !important;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-list-title > svg {
+  width: 21px;
+  height: 21px;
+  flex: 0 0 21px;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-list-actions {
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-list-actions button,
+.whatsapp-threads-page--wellness .whatsapp-thread-list-actions a {
+  min-height: 36px;
+  padding: 0.45rem 0.7rem !important;
+  border-radius: 9px !important;
+  font-size: 0.78rem !important;
+  white-space: nowrap;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-list-actions .whatsapp-thread-new-button {
+  background: var(--primary-color, var(--accent-color)) !important;
+  color: #fff !important;
+  border: 1px solid transparent !important;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-list-actions .whatsapp-thread-selection-toggle {
+  background: var(--surface-color) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid var(--border-color) !important;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-list-actions .whatsapp-thread-selection-toggle:hover {
+  background: var(--hover-bg, var(--surface-hover)) !important;
+  border-color: var(--accent-color) !important;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-list-actions .whatsapp-thread-selection-toggle[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent-color) 16%, var(--surface-color)) !important;
+  border-color: var(--accent-color) !important;
+  color: var(--text-primary) !important;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-search-form {
+  min-width: 0;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-search-wrap {
+  min-height: 40px;
+  padding: 0.5rem 0.7rem;
+  border-radius: 10px;
+  background: var(--input-bg, var(--surface-color));
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-search-wrap > input.whatsapp-thread-search {
+  font-size: 0.84rem;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-filters {
+  flex-wrap: nowrap !important;
+  gap: 0.35rem !important;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-filters select {
+  flex: 0 1 82px !important;
+  width: 82px;
+  min-width: 0;
+  height: 34px;
+  padding: 0.3rem 0.35rem !important;
+  border-radius: 9px;
+  font-size: 0.72rem;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-filter-chip {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 0.4rem 0.62rem;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--surface-color);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-filter-chip:hover {
+  border-color: var(--accent-color);
+  color: var(--text-primary);
+}
+
+.whatsapp-threads-page--wellness .whatsapp-filter-chip.is-active {
+  border-color: var(--primary-color, #265855);
+  background: var(--primary-color, #265855);
+  color: #fff;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-filters label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-filters > button:not(.whatsapp-filter-chip) {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+}
+
+
+.whatsapp-threads-page--wellness .whatsapp-thread-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 2.4rem 1.1rem;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-empty-icon,
+.whatsapp-threads-page--wellness .whatsapp-thread-welcome-icon {
+  display: grid;
+  place-items: center;
+  color: #167d58;
+  background: rgba(37, 211, 102, 0.12);
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-empty-icon {
+  width: 42px;
+  height: 42px;
+  margin-bottom: 0.25rem;
+  border-radius: 13px;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-empty strong {
+  color: var(--text-primary);
+  font-size: 0.9rem;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-empty > span:last-of-type {
+  max-width: 235px;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-empty > button,
+.whatsapp-threads-page--wellness .whatsapp-thread-welcome-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 38px;
+  margin-top: 0.65rem;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: var(--primary-color, var(--accent-color));
+  color: #fff;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-detail {
+  background: var(--chat-bg, var(--surface-color));
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-welcome {
+  padding: 2rem !important;
+  text-align: center;
+  background:
+    radial-gradient(ellipse at center, rgba(37, 211, 102, 0.055), transparent 52%),
+    var(--chat-bg, var(--surface-color));
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-welcome-icon {
+  width: 66px;
+  height: 66px;
+  margin-bottom: 0.75rem;
+  border-radius: 22px;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-welcome h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: clamp(1.2rem, 1.8vw, 1.55rem);
+  letter-spacing: -0.025em;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-welcome p {
+  max-width: 360px;
+  margin: 0.15rem 0 0.4rem;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.whatsapp-threads-page--wellness .whatsapp-thread-welcome-action:hover,
+.whatsapp-threads-page--wellness .whatsapp-thread-empty > button:hover {
+  filter: brightness(0.96);
+}
+
+@media (max-width: 1050px) {
+  .whatsapp-threads-page--wellness .whatsapp-thread-list {
+    flex-basis: 320px !important;
+    width: 320px;
+  }
+
+  .whatsapp-threads-page--wellness .whatsapp-meta-status-copy {
+    max-width: 300px;
+  }
+}
+
+@media (max-width: 760px) {
+  .whatsapp-threads-page--wellness .whatsapp-meta-status {
+    margin: 8px 8px 10px;
+    padding: 0.65rem 0.75rem !important;
+    gap: 0.55rem;
+  }
+
+  .whatsapp-threads-page--wellness .whatsapp-meta-status-copy {
+    display: none;
+  }
+
+  .whatsapp-threads-page--wellness .whatsapp-inbox {
+    margin: 0 8px 8px;
+  }
+}
+
+@media (max-width: 639px) {
+  .whatsapp-threads-page--wellness .whatsapp-thread-list {
+    flex: 0 0 clamp(190px, 44vw, 240px) !important;
+    width: clamp(190px, 44vw, 240px);
+  }
+
+  .whatsapp-threads-page--wellness .whatsapp-thread-list-header {
+    padding: 0.7rem 0.6rem !important;
+  }
+
+  .whatsapp-threads-page--wellness .whatsapp-thread-list-heading {
+    align-items: flex-start !important;
+    flex-direction: column;
+    gap: 0.6rem !important;
+  }
+
+  .whatsapp-threads-page--wellness .whatsapp-thread-list-actions {
+    width: 100%;
+  }
+
+  .whatsapp-threads-page--wellness .whatsapp-thread-list-actions > a,
+  .whatsapp-threads-page--wellness .whatsapp-thread-list-actions > button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .whatsapp-threads-page--wellness .whatsapp-thread-filters {
+    flex-wrap: wrap !important;
+  }
+}

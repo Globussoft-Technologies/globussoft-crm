@@ -195,6 +195,7 @@ model Tenant {
   patients             Patient[]
   services             Service[]
   visits               Visit[]
+  visitStaffAssignments VisitStaffAssignment[]
   prescriptions        Prescription[]
   prescriptionRequests PrescriptionRequest[]
   consentForms         ConsentForm[]
@@ -619,6 +620,8 @@ model User {
   // mirrors this onto Patient.phone so the clinic — and the Callified
   // calling flow on Appointments — can actually reach them.
   phone             String?
+  monthlySalary     Float? // Optional HR compensation field imported from wellness staff data.
+  dateOfJoining     DateTime? // Source joining date; distinct from account creation time.
   jobTitle          String?
   workNumber        String?
   reportingToId     Int?
@@ -731,6 +734,7 @@ model User {
 
   // Wellness vertical
   doctorVisits                 Visit[]                    @relation("DoctorVisits")
+  visitStaffAssignments        VisitStaffAssignment[]
   doctorPrescriptions          Prescription[]             @relation("DoctorPrescriptions")
   // Renewal requests raised against an Rx THIS user prescribed — the
   // doctor half of the notify-on-request fan-out. Distinct from
@@ -2937,6 +2941,12 @@ model WhatsAppTemplate {
   name            String
   language        String    @default("en")
   category        String    @default("MARKETING") // MARKETING, UTILITY, AUTHENTICATION
+  // CRM organization metadata. `category` above remains Meta's template
+  // category; these fields group the same submitted template under a Wellness
+  // automation or WhatsApp campaign without depending on Meta's taxonomy.
+  purpose              String  @default("UNCLASSIFIED") @db.VarChar(24) // AUTOMATION, CAMPAIGN, UNCLASSIFIED
+  purposeCategoryKey   String? @db.VarChar(100) // automation key or campaign:<id>
+  purposeCategoryName  String? @db.VarChar(191) // display snapshot for deleted/renamed campaigns
   headerType      String? // TEXT, IMAGE, DOCUMENT, VIDEO, NONE
   headerContent   String?
   body            String    @db.Text
@@ -5220,6 +5230,7 @@ model Patient {
   name            String
   email           String?
   phone           String?
+  secondaryPhone  String?
   // #401 — canonical form of `phone` for dedup. Last-10-digits with
   // country code prepended (per backend/utils/deduplication.js's
   // normalizePhone helper). Backfilled by
@@ -5438,6 +5449,7 @@ model Service {
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   visits               Visit[]
+  visitStaffAssignments VisitStaffAssignment[]
   treatmentPlans       TreatmentPlan[]
   consents             ConsentForm[]
   // Wave 11 Agent HH — auto-consumption rules per service (back-relation).
@@ -5563,6 +5575,7 @@ model Visit {
   // amount across rows where status='PAID'. amountCharged on the visit row
   // is the inline fallback when no invoice has been raised yet.
   invoices Invoice[]
+  visitStaffAssignments VisitStaffAssignment[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -5582,6 +5595,30 @@ model Visit {
   // first per the project's standing tenant-isolation index pattern.
   @@index([tenantId, bookingType, visitDate])
   @@index([tenantId, utmSource])
+}
+
+/// A visit may be handled by more than one staff member. Keep this as a
+/// tenant-scoped join instead of choosing an arbitrary primary practitioner
+/// in Visit.doctorId. `serviceId` and `allocationAmount` preserve source
+/// invoice allocations when available.
+model VisitStaffAssignment {
+  id               Int      @id @default(autoincrement())
+  tenantId         Int
+  visitId          Int
+  userId           Int
+  serviceId        Int?
+  allocationAmount Float?
+  createdAt        DateTime @default(now())
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  visit   Visit    @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  service Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, visitId, userId, serviceId])
+  @@index([tenantId, visitId])
+  @@index([tenantId, userId])
+  @@index([serviceId])
 }
 
 model Prescription {

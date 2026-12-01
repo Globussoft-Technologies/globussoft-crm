@@ -284,6 +284,26 @@ async function bookAppointment({
     action: actor && actor.type === 'patient' ? 'Patient self-booked appointment' : 'User self-booked appointment',
   }, auditOpts(actor));
 
+  // Every supported appointment-booking API converges here, including both
+  // patient portal cohorts and the booking payment confirmation flow. Emit
+  // after the Visit commits so the Wellness WhatsApp confirmation can load a
+  // complete patient/service context without risking the booking response.
+  try {
+    const { emitEvent } = require('../lib/eventBus');
+    Promise.resolve(emitEvent('visit.scheduled', {
+      visitId: visit.id,
+      patientId: visit.patientId,
+      serviceId: visit.serviceId,
+      doctorId: visit.doctorId,
+      status: visit.status,
+      visitDate: visit.visitDate,
+    }, tenantId)).catch((error) => {
+      console.error('[appointmentService] visit.scheduled event failed:', error.message);
+    });
+  } catch (_error) {
+    /* event bus is optional for appointment persistence */
+  }
+
   return { visit };
 }
 

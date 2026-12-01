@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { UserIcon, Stethoscope, Plus, Car } from 'lucide-react';
 import TopScrollSync from '../../../components/TopScrollSync';
+import { getVisitStaffLabel } from '../../../utils/wellnessVisitStaff';
 import {
   STATUS_COLOR,
   STATUS_BORDER,
@@ -157,7 +158,7 @@ export default function CalendarDayGrid({
                               outlineOffset: isFocused ? '2px' : undefined,
                               boxShadow: isFocused ? '0 0 0 4px rgba(99,102,241,0.18), 0 6px 18px rgba(0,0,0,0.25)' : undefined,
                             }}
-                            title={`${new Date(v.visitDate).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })} IST · ${v.patient?.name || `#${v.patientId}`}${v.service?.name ? ` — ${v.service.name}` : ''}`}
+                            title={`${new Date(v.visitDate).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })} IST · ${v.patient?.name || `#${v.patientId}`}${v.service?.name ? ` — ${v.service.name}` : ''} · Staff: ${getVisitStaffLabel(v, 'Unassigned')}`}
                             onClick={(e) => e.stopPropagation()}
                           >
                             <div style={{ fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -166,6 +167,11 @@ export default function CalendarDayGrid({
                             <div style={{ color: 'var(--text-secondary)', fontSize: '0.7rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                               {v.service?.name || '—'}
                             </div>
+                            {v.visitStaffAssignments?.length > 0 && (
+                              <div style={{ color: 'var(--text-secondary)', fontSize: '0.65rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {getVisitStaffLabel(v, 'Unassigned')}
+                              </div>
+                            )}
                             {(() => {
                               const bt = v.bookingType || 'CLINIC_VISIT';
                               const meta = BOOKING_TYPE_META[bt] || BOOKING_TYPE_META.CLINIC_VISIT;

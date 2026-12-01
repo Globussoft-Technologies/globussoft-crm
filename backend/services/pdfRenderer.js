@@ -17,6 +17,7 @@ const PDFDocument = require("pdfkit");
 const nodePath = require("path");
 const { PDFDocument: PdfLibDocument } = require("pdf-lib");
 const fontkit = require("fontkit");
+const { parseImportedPrescriptionPayload } = require("../lib/prescriptionHelpers");
 
 // Embedded Unicode fonts for the travel quote PDF. PDFKit's built-in Helvetica
 // is WinAnsi-encoded and has NO glyph for the Indian rupee sign (₹ U+20B9 →
@@ -384,6 +385,23 @@ function parseDrugs(drugs) {
 function parseRxInstructions(raw) {
   const out = { zyluId: "", chiefComplaint: "", diagnosis: "", investigations: "", advice: "", status: "", notes: "" };
   if (!raw || typeof raw !== "string") return out;
+  const imported = parseImportedPrescriptionPayload(raw);
+  if (imported) {
+    return {
+      ...out,
+      zyluId: imported.zyluId,
+      chiefComplaint: imported.chiefComplaint,
+      diagnosis: imported.diagnosis,
+      investigations: imported.investigations,
+      advice: imported.advice,
+      status: imported.status,
+      notes: imported.notes,
+      importedDrugs: imported.drugs,
+      sourceDoctorName: imported.doctorName,
+      sourcePrescriptionNumber: imported.prescriptionNumber,
+      sourcePrescriptionDate: imported.prescriptionDate,
+    };
+  }
   const lines = raw.split(/\r?\n/);
   const leftover = [];
   let bucket = null;
@@ -866,14 +884,19 @@ function getConsentBody(templateName) {
  * render the full branded header. When opts is omitted, the header
  * falls back to `clinic.name` as the title and skips the logo tile.
  */
-async function renderPrescriptionPdf(prescription, patient, clinic, doctor, opts = {}) {
+async function renderPrescriptionPdf(prescription, patient, clinic, doctorInput, opts = {}) {
   const { tenant = null, logoBuffer = null, treatmentName = null } = opts || {};
   const doc = new PDFDocument({ size: "A4", margin: 50, bufferPages: true });
   const bufPromise = streamToBuffer(doc);
 
   const parsed = withClinicalFields(parseRxInstructions(prescription?.instructions), prescription);
-  const status = parsed.status || "Issued";
-  const drugs = parseDrugs(prescription?.drugs);
+  const status = parsed.status || prescription?.status || "Issued";
+  const drugsFromRow = parseDrugs(prescription?.drugs);
+  const drugs = drugsFromRow.length ? drugsFromRow : (parsed.importedDrugs || []);
+  const doctor = parsed.sourceDoctorName
+    ? { ...(doctorInput || {}), name: parsed.sourceDoctorName }
+    : doctorInput;
+  const prescriptionLabel = parsed.sourcePrescriptionNumber || prescription?.id;
 
   const leftX = 50;
   const pageRight = doc.page.width - doc.page.margins.right; // 545
@@ -954,7 +977,7 @@ async function renderPrescriptionPdf(prescription, patient, clinic, doctor, opts
     [
       { label: "Patient", value: patient?.name || "—" },
       { label: "Patient ID", value: patient?.id != null ? String(patient.id) : "—" },
-      { label: "Issued", value: formatDate(prescription?.createdAt) },
+      { label: "Issued", value: formatDate(parsed.sourcePrescriptionDate || prescription?.createdAt) },
       // Validity was captured on the prescription (validUntil / validityDays)
       // and shown in the on-screen preview, but never reached the PDF — so the
       // printed artefact a patient or pharmacist actually holds gave no expiry
@@ -962,27 +985,27 @@ async function renderPrescriptionPdf(prescription, patient, clinic, doctor, opts
       // each value, so adding a column re-flows the strip rather than
       // overflowing it.
       { label: "Valid until", value: rxValidUntilText },
-      { label: "Document", value: prescription?.id != null ? `Rx #${prescription.id}` : "Prescription" },
+      { label: "Document", value: prescriptionLabel != null ? `Rx #${prescriptionLabel}` : "Prescription" },
     ],
     { x: leftX, y: 100, w: usableW },
   );
 
-  doc.y = infoStripY + 18;
+  doc.y = infoStripY + 12;
 
   // ── Title row — section title + status pill ──────────────────────
-  drawSectionTitle(doc, `Prescription${prescription?.id != null ? ` #${prescription.id}` : ""}`,
+  drawSectionTitle(doc, `Prescription${prescriptionLabel != null ? ` #${prescriptionLabel}` : ""}`,
     "Medication plan & clinician advice", { x: leftX, w: usableW - 120 });
   // Status pill, right-aligned with the title baseline.
   drawStatusPill(doc, status, pageRight - 80, doc.y - 32);
 
   // Clear gap so the subtitle never collides with the cards' top accent.
-  doc.y += 16;
+  doc.y += 8;
 
   // ── Patient + Prescriber as side-by-side cards ───────────────────
   const cardGap = 12;
   const cardW = (usableW - cardGap) / 2;
   const cardsTopY = doc.y;
-  const cardH = 116;
+  const cardH = 102;
   ensureSpace(cardH + 12);
 
   drawCardFrame(doc, { x: leftX, y: cardsTopY, w: cardW, h: cardH, topAccent: true });
@@ -1020,7 +1043,7 @@ async function renderPrescriptionPdf(prescription, patient, clinic, doctor, opts
     doc.text(line, docCardX + 14, dy, { width: cardW - 28, ellipsis: true, lineBreak: false });
     dy += 13;
   }
-  doc.y = cardsTopY + cardH + 18;
+  doc.y = cardsTopY + cardH + 12;
 
   // ── Clinical Notes — only when we have content (keeps tight Rx tight) ─
   const hasClinical = parsed.chiefComplaint || parsed.diagnosis || parsed.investigations;
@@ -1031,7 +1054,7 @@ async function renderPrescriptionPdf(prescription, patient, clinic, doctor, opts
     kv("Chief Complaint", parsed.chiefComplaint);
     kv("Diagnosis", parsed.diagnosis);
     kv("Investigations", parsed.investigations);
-    doc.moveDown(0.6);
+    doc.moveDown(0.3);
   }
 
   // ── Medications table — 5-column reference layout ─────────────────
@@ -1098,7 +1121,7 @@ async function renderPrescriptionPdf(prescription, patient, clinic, doctor, opts
       const d = drugs[i];
       const strength = formatDrugStrength(d);
       const dosageText = [d.dosage, strength].filter(Boolean).join(" ").trim() || "—";
-      const subParts = [d.preparation || d.dosageForm, d.route].filter(Boolean);
+      const subParts = [d.preparation || d.dosageForm, d.route, d.direction].filter(Boolean);
       const subText = subParts.join(" · ");
       const medName = d.name || d.drug || "—";
       const freq = d.frequency || "—";
@@ -1190,51 +1213,38 @@ async function renderPrescriptionPdf(prescription, patient, clinic, doctor, opts
   doc.lineWidth(0.5).strokeColor(BRAND.border)
     .rect(leftX, tableTop, usableW, rowY - tableTop).stroke();
   doc.x = leftX;
-  doc.y = rowY + 14;
+  doc.y = rowY + 8;
 
   // ── Additional Advice — rendered as a coloured callout (amber). ──
-  // Heading is "Instructions" so the test contract still matches when
-  // the caller supplies a free-form instructions block without an
-  // explicit "Advice:" prefix (which falls into parsed.notes instead).
-  if (parsed.advice) {
-    const adviceH = measureCalloutHeight(doc, {
-      w: usableW,
-      heading: "Instructions",
-      body: parsed.advice,
-    });
-    ensureSpace(adviceH + 12);
-    drawCalloutBox(doc, {
-      x: leftX, y: doc.y, w: usableW,
-      heading: "Instructions",
-      body: parsed.advice,
-      kind: "warning",
-    });
-    doc.moveDown(0.8);
-  }
+  // Keep advice and notes together in one labelled block to preserve space
+  // for the prescriber's signature on imported prescriptions.
+  const instructionLines = [
+    parsed.advice ? `Advice: ${parsed.advice}` : "",
+    parsed.notes ? `Notes: ${parsed.notes}` : "",
+  ].filter(Boolean);
+  const instructionsHeading = instructionLines.length ? "Instructions" : "Notes";
+  const instructionsBody = instructionLines.length
+    ? instructionLines.join("\n\n")
+    : "No clinical notes recorded.";
 
   // ── Notes / Instructions callout ─────────────────────────────────
-  // When the caller supplies a free-form instructions string without an
-  // explicit "Advice:" label (the common Rx-detail page case), the text
-  // lands in parsed.notes via parseRxInstructions's leftover bucket. We
-  // surface that as an "Instructions" amber callout so the patient sees
-  // the per-Rx clinician guidance directly under the table. When notes
-  // are genuinely empty, fall back to a "Notes" callout with the canonical
+  // Empty prescriptions keep the existing notes placeholder for clarity.
+  // Imported advice and notes are labelled separately in the shared body.
+  // The canonical no-notes text remains useful for incomplete historical data.
   // "No clinical notes recorded." placeholder — vitest pins both shapes.
-  const notesHeading = parsed.notes ? "Instructions" : "Notes";
-  const notesBody = parsed.notes || "No clinical notes recorded.";
-  const notesH = measureCalloutHeight(doc, {
+  const instructionsH = measureCalloutHeight(doc, {
     w: usableW,
-    heading: notesHeading,
-    body: notesBody,
+    heading: instructionsHeading,
+    body: instructionsBody,
   });
-  ensureSpace(notesH + 12);
+  ensureSpace(instructionsH + 12);
   drawCalloutBox(doc, {
     x: leftX, y: doc.y, w: usableW,
-    heading: notesHeading,
-    body: notesBody,
+    heading: instructionsHeading,
+    body: instructionsBody,
     kind: "warning",
   });
-  doc.moveDown(0.6);
+  doc.moveDown(0.3);
 
   // ── Doctor's signature block ─────────────────────────────────────
   // Guard against fires when doc.y was already pushed past page bottom by
@@ -1242,9 +1252,9 @@ async function renderPrescriptionPdf(prescription, patient, clinic, doctor, opts
   // an explicit y near contentBottom triggers pdfkit's continueOnNewPage
   // and silently adds a blank trailing page (4 phantom pages observed
   // before this guard).
-  ensureSpace(46);
-  const sigBaseY = Math.min(Math.max(doc.y, contentBottom - 46), contentBottom - 32);
-  const sigLineY = sigBaseY + 24;
+  ensureSpace(36);
+  const sigBaseY = Math.min(Math.max(doc.y, contentBottom - 36), contentBottom - 36);
+  const sigLineY = sigBaseY + 18;
   if (doctor?.name) {
     doc.font("Helvetica").fontSize(10).fillColor(BRAND.textBody)
       .text(doctor.name, 340, sigLineY - 14, {
@@ -2051,8 +2061,11 @@ async function renderPatientSummaryPdf({
       const p = prescriptions[i];
       const parsed = withClinicalFields(parseRxInstructions(p.instructions), p);
       const status = parsed.status || "Issued";
-      const drugs = parseDrugs(p.drugs);
-      const doctor = p.doctor || null;
+      const drugsFromRow = parseDrugs(p.drugs);
+      const drugs = drugsFromRow.length ? drugsFromRow : (parsed.importedDrugs || []);
+      const doctor = parsed.sourceDoctorName
+        ? { ...(p.doctor || {}), name: parsed.sourceDoctorName }
+        : (p.doctor || null);
 
       // Pre-estimate the Rx block height (header card + Rx mark + table +
       // 2 callouts). If it doesn't fit on the current page, force a new
@@ -2083,10 +2096,10 @@ async function renderPatientSummaryPdf({
 
       // Rx number (serif) + right-aligned issued date · appt #
       doc.font(SERIF_BOLD).fontSize(18).fillColor(BRAND.tealDark)
-        .text(`Rx #${p.id ?? ""}`, leftX + 18, rxCardY + 16, { lineBreak: false });
+        .text(`Rx #${parsed.sourcePrescriptionNumber || p.id || ""}`, leftX + 18, rxCardY + 16, { lineBreak: false });
       doc.font("Helvetica").fontSize(10).fillColor(BRAND.textMuted)
         .text(
-          `${formatDate(p.createdAt)}${p.visitId != null ? ` · Appt #${p.visitId}` : ""}`,
+          `${formatDate(parsed.sourcePrescriptionDate || p.createdAt)}${p.visitId != null ? ` · Appt #${p.visitId}` : ""}`,
           leftX + 18, rxCardY + 20,
           { width: usableW - 36, align: "right", lineBreak: false },
         );
@@ -2173,7 +2186,7 @@ async function renderPatientSummaryPdf({
           // DOSAGE: combine free-text dosage + strength on one line.
           const dosageText = [d.dosage, strength].filter(Boolean).join(" ").trim() || "—";
           // MEDICATION subline: Form · Route (e.g. "Topical · scalp").
-          const subParts = [d.preparation || d.dosageForm, d.route].filter(Boolean);
+            const subParts = [d.preparation || d.dosageForm, d.route, d.direction].filter(Boolean);
           const subText = subParts.join(" · ");
           const medName = d.name || d.drug || "—";
           const freq = d.frequency || "—";

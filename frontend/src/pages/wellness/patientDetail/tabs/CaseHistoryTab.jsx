@@ -2,6 +2,7 @@
 import { Stethoscope, FileText, FileSignature, ChevronDown, ChevronUp } from 'lucide-react';
 import { DateRangeFilter, resolveDateRange, EMPTY_DATE_FILTER } from '../../../../components/wellness/DateRangeFilter';
 import { RxDetailModal } from '../shared/components';
+import { parseRxInstructions } from '../shared/helpers';
 import { getImportedVisitDetails } from '../../../../utils/wellnessImportDetails';
 
 // Strip every customer-facing reference to the Zylu POS — patient.source
@@ -47,20 +48,22 @@ const cancelledVisitBadgeStyle = {
 function RxSummary({ drugs, instructions }) {
   const [expanded, setExpanded] = useState(false);
   let parsed = [];
-  try { parsed = typeof drugs === 'string' ? JSON.parse(drugs) : drugs; } catch { return <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>{String(drugs).slice(0, 120)}</div>; }
-  if (!Array.isArray(parsed)) return null;
-
-  const instr = (instructions || '').trim();
+  try { parsed = typeof drugs === 'string' ? JSON.parse(drugs) : drugs; } catch { parsed = []; }
+  const parsedInstructions = parseRxInstructions(instructions || '');
+  if (!Array.isArray(parsed)) parsed = [];
+  const displayDrugs = parsed.length ? parsed : (parsedInstructions.importedDrugs || []);
+  const instr = [parsedInstructions.advice, parsedInstructions.notes].filter(Boolean).join('\n\n') ||
+    (instructions && !parsedInstructions.isImported ? instructions.trim() : '');
   const longInstr = instr.length > 140;
   const shownInstr = !longInstr || expanded ? instr : `${instr.slice(0, 140)}…`;
 
   return (
     <>
       <ul style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: 0, paddingLeft: '1rem' }}>
-        {parsed.slice(0, 3).map((d, i) => (
+        {displayDrugs.slice(0, 3).map((d, i) => (
           <li key={i}>{d.name} — {d.dosage}, {d.frequency}{d.duration ? `, ${d.duration}` : ''}</li>
         ))}
-        {parsed.length > 3 && <li>+ {parsed.length - 3} more</li>}
+        {displayDrugs.length > 3 && <li>+ {displayDrugs.length - 3} more</li>}
       </ul>
       {instr && (
         <div style={{ marginTop: '0.4rem', fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>

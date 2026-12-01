@@ -361,6 +361,29 @@ describe('tenant page visibility resolution', () => {
     expect(filtered.settings_sections).toContain('clinical_role_types');
   });
 
+  it('shows one Wellness WhatsApp visibility option for the complete WhatsApp workspace', () => {
+    const catalog = visibility.getTenantPageVisibilityCatalog('wellness');
+    const whatsappPages = catalog.filter((page) => page.path === '/wellness/whatsapp');
+    expect(whatsappPages).toHaveLength(1);
+    expect(whatsappPages[0]).toMatchObject({
+      label: 'WhatsApp',
+      category: 'Communication',
+      description: 'Control access to the WhatsApp Chatbox, Campaigns, Templates, and Automation.',
+    });
+    expect(visibility.normalizeHiddenPaths(['/wellness/whatsapp'], 'wellness'))
+      .toEqual(['/wellness/whatsapp']);
+
+    for (const path of [
+      '/wellness/whatsapp',
+      '/wellness/whatsapp/campaigns',
+      '/wellness/whatsapp/templates',
+      '/wellness/whatsapp/automation',
+      '/wellness/whatsapp/automation/12/builder',
+    ]) {
+      expect(visibility.isPathHidden(path, ['/wellness/whatsapp'])).toBe(true);
+    }
+  });
+
   it('returns only permission-accessible Wellness sidebar pages for navigation search', () => {
     const permissions = new Set([
       'wellness_home.read',

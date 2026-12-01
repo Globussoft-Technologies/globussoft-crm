@@ -665,6 +665,46 @@ describe('Sidebar — load-bearing render surface', () => {
       expect(screen.getByText('Point of Sale')).toBeTruthy();
     });
 
+    it('keeps all WhatsApp sections available when the general Marketing page is hidden', async () => {
+      renderSidebar({
+        vertical: 'wellness',
+        role: 'ADMIN',
+        path: '/settings/roles',
+        accessiblePages: [
+          { category: 'Leads & Revenue', path: '/wellness/whatsapp', label: 'WhatsApp Threads', requiredPermissions: [{ module: 'whatsapp', action: 'read' }] },
+        ],
+        hiddenPagePaths: ['/marketing'],
+      });
+
+      fireEvent.click(await screen.findByRole('button', { name: 'WhatsApp' }));
+      expect(document.querySelector('a[href="/wellness/whatsapp"]')).toHaveTextContent('Chatbox');
+      expect(document.querySelector('a[href="/wellness/whatsapp/campaigns"]')).toHaveTextContent('Campaigns');
+      expect(document.querySelector('a[href="/wellness/whatsapp/templates"]')).toHaveTextContent('Templates');
+      expect(document.querySelector('a[href="/wellness/whatsapp/automation"]')).toHaveTextContent('Automation');
+    });
+
+    it('hides the complete WhatsApp group when its root page is disabled', async () => {
+      renderSidebar({
+        vertical: 'wellness',
+        role: 'ADMIN',
+        accessiblePages: [
+          { category: 'Leads & Revenue', path: '/wellness/whatsapp', label: 'WhatsApp', requiredPermissions: [{ module: 'whatsapp', action: 'read' }] },
+        ],
+        hiddenPagePaths: ['/wellness/whatsapp'],
+      });
+
+      await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/pages/me', { silent: true }));
+      expect(screen.queryByRole('button', { name: 'WhatsApp' })).not.toBeInTheDocument();
+      for (const path of [
+        '/wellness/whatsapp',
+        '/wellness/whatsapp/campaigns',
+        '/wellness/whatsapp/templates',
+        '/wellness/whatsapp/automation',
+      ]) {
+        expect(document.querySelector(`a[href="${path}"]`)).toBeNull();
+      }
+    });
+
     it('gates Wellness launchers independently and respects page visibility', () => {
       renderSidebar({
         vertical: 'wellness',

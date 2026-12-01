@@ -859,6 +859,31 @@ export default function Products() {
 
               <div>
                 <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 500 }}>
+                  Tax rate (%)
+                </label>
+                <input
+                  type="number"
+                  value={formData.tax}
+                  onChange={(e) => setFormData({ ...formData, tax: e.target.value })}
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  placeholder="0"
+                  style={{ width: '100%', padding: '0.75rem', borderRadius: 6, border: '1px solid var(--border-color)', fontSize: '1rem' }}
+                />
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <input
+                  type="checkbox"
+                  checked={!!formData.isTaxIncluded}
+                  onChange={(e) => setFormData({ ...formData, isTaxIncluded: e.target.checked })}
+                />
+                <span>Price includes tax</span>
+              </label>
+
+              <div>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: 500 }}>
                   Product Type
                 </label>
                 <select

@@ -511,9 +511,10 @@ function listPhoneNumbers({ wabaId, accessToken }) {
  * @param {string} opts.body          body text — placeholders {{1}}, {{2}} ok
  * @param {string} [opts.header]      optional header text (TEXT format)
  * @param {string} [opts.footer]      optional footer text
+ * @param {Array<{type: string, text: string}>} [opts.buttons] optional quick replies
  * @returns {Promise<{ ok, data?, error?, code? }>}
  */
-function submitTemplateToMeta({ wabaId, accessToken, name, language, category, body, header, footer }) {
+function submitTemplateToMeta({ wabaId, accessToken, name, language, category, body, header, footer, buttons }) {
   // Meta requires `example` blocks on any component that contains
   // `{{N}}` placeholders. Without these, the API returns
   // "Invalid parameter" subcode 2388299. We auto-generate plausible
@@ -553,6 +554,16 @@ function submitTemplateToMeta({ wabaId, accessToken, name, language, category, b
   if (footer) {
     // Footers don't support variables on Meta — just plain text.
     components.push({ type: "FOOTER", text: footer });
+  }
+  const quickReplyButtons = Array.isArray(buttons)
+    ? buttons.slice(0, 10).map((button) => {
+      if (String(button?.type || "").toUpperCase() !== "QUICK_REPLY") return null;
+      const text = String(button.text || "").trim().slice(0, 25);
+      return text ? { type: "QUICK_REPLY", text } : null;
+    }).filter(Boolean)
+    : [];
+  if (quickReplyButtons.length) {
+    components.push({ type: "BUTTONS", buttons: quickReplyButtons });
   }
   return graphRequest({
     method: "POST",

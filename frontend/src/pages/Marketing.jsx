@@ -279,12 +279,12 @@ const MARKETING_TABS = [
   { key: 'templates', label: 'Templates', color: 'var(--primary-color)', genericOnly: true },
   { key: 'campaigns', label: 'Email Campaigns', genericLabel: 'Email Sequences', color: 'var(--primary-color)', channel: 'EMAIL' },
   { key: 'sms', label: 'SMS Campaigns', genericLabel: 'SMS Sequences', color: 'var(--primary-color)', hidden: true },
-  { key: 'whatsapp', label: 'WhatsApp Campaigns', genericLabel: 'WhatsApp Sequences', color: 'var(--primary-color)', hidden: true, channel: 'WHATSAPP' },
+  { key: 'whatsapp', label: 'WhatsApp Campaigns', genericLabel: 'WhatsApp Sequences', color: 'var(--primary-color)', channel: 'WHATSAPP' },
   { key: 'push', label: 'Push Campaigns', genericLabel: 'Push Sequences', color: '#8b5cf6', hidden: true },
   { key: 'forms', label: 'Embedded Forms', color: 'var(--primary-color)' },
 ];
 
-export default function Marketing() {
+export default function Marketing({ initialTab = null } = {}) {
   const notify = useNotify();
   const { tenant } = useContext(AuthContext);
   const isGeneric = !tenant?.vertical || tenant.vertical === 'generic';
@@ -292,6 +292,7 @@ export default function Marketing() {
   const pageTitle = isGeneric ? 'Marketing Sequences' : 'Marketing';
   const [activeTab, setActiveTab] = useState(() => {
     const requestedTab = new URLSearchParams(window.location.search).get('tab');
+    if (initialTab && ['templates', 'webhooks', 'campaigns', 'sms', 'whatsapp', 'push', 'forms'].includes(initialTab)) return initialTab;
     return ['templates', 'webhooks', 'campaigns', 'sms', 'whatsapp', 'push', 'forms'].includes(requestedTab) ? requestedTab : 'campaigns';
   }); // 'campaigns', 'templates', 'sms', 'push', 'forms'
   const templateChannelForView = useRef(
@@ -375,7 +376,7 @@ export default function Marketing() {
 
   useEffect(() => {
     if (isGeneric && ['campaigns', 'sms', 'whatsapp'].includes(activeTab)) loadCampaigns();
-    else if (activeTab === 'campaigns') loadCampaigns();
+    else if (['campaigns', 'whatsapp'].includes(activeTab)) loadCampaigns();
     if (activeTab === 'sms' && !isGeneric) loadSmsHistory();
     if (activeTab === 'forms') loadSavedForms();
   }, [activeTab, campaignPage, campaignRangeStartTime, campaignRangeEndTime, isGeneric]);
@@ -388,9 +389,10 @@ export default function Marketing() {
       const dateQuery = isGeneric && campaignRangeStart && campaignRangeEnd
         ? `&createdFrom=${encodeURIComponent(campaignRangeStart.toISOString())}&createdTo=${encodeURIComponent(campaignRangeEnd.toISOString())}`
         : '';
+      const channel = activeTab === 'whatsapp' ? 'WHATSAPP' : (activeTab === 'sms' ? 'SMS' : 'EMAIL');
       const data = await fetchApi(isGeneric
-        ? `/api/marketing/campaigns?paginate=1&page=${campaignPage}&limit=8&channel=${activeTab === 'whatsapp' ? 'WHATSAPP' : (activeTab === 'sms' ? 'SMS' : 'EMAIL')}${dateQuery}`
-        : '/api/marketing/campaigns?channel=EMAIL');
+        ? `/api/marketing/campaigns?paginate=1&page=${campaignPage}&limit=8&channel=${channel}${dateQuery}`
+        : `/api/marketing/campaigns?channel=${channel}`);
       if (requestId !== campaignRequest.current) return;
       const items = Array.isArray(data) ? data : data?.items;
       if (isGeneric && data?.pagination) setCampaignPagination(data.pagination);
@@ -398,7 +400,7 @@ export default function Marketing() {
       setCampaigns(Array.isArray(items)
         ? items.filter(c => isGeneric
           ? !c.channel || ['EMAIL', 'SMS', 'WHATSAPP'].includes(c.channel)
-          : !c.channel || c.channel === 'EMAIL')
+          : (!c.channel && channel === 'EMAIL') || c.channel === channel)
         : []);
     } catch (err) {
       console.error(err);
@@ -474,7 +476,7 @@ export default function Marketing() {
       await fetchApi('/api/marketing/campaigns', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: trimmed.slice(0, NAME_MAX), channel: 'EMAIL', budget: 0 }),
+        body: JSON.stringify({ name: trimmed.slice(0, NAME_MAX), channel: activeTab === 'whatsapp' ? 'WHATSAPP' : 'EMAIL', budget: 0 }),
       });
       setNewCampaignName('');
       setShowCreateCampaign(false);
@@ -999,6 +1001,8 @@ ${fields.map(f => {
     );
   }
 
+  const wellnessWhatsAppView = !isGeneric && activeTab === 'whatsapp';
+
   return (
     <div
       className={`marketing-page${isGeneric ? ' marketing-page--generic' : ''}${isGenericSequencePage ? ' marketing-page--generic-sequence' : ''}`}
@@ -1014,8 +1018,8 @@ ${fields.map(f => {
       {isGeneric && <SequenceUnsavedChangesGuard active={sequenceBuilderOpen && sequenceBuilderDirty} notify={notify} onDiscard={() => setSequenceBuilderDirty(false)} />}
       <header className="marketing-page__header" style={{ marginBottom: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
         <div>
-          <h1 style={{ fontSize: '2rem', fontWeight: 'bold' }}>{pageTitle}</h1>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>Manage outbound campaigns and inbound lead capture forms.</p>
+          <h1 style={{ fontSize: '2rem', fontWeight: 'bold' }}>{wellnessWhatsAppView ? 'WhatsApp Campaigns' : pageTitle}</h1>
+          <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>{wellnessWhatsAppView ? 'Create and manage WhatsApp campaigns for your wellness practice.' : 'Manage outbound campaigns and inbound lead capture forms.'}</p>
         </div>
 
         {/* #487: tab strip becomes overflow-x: auto on narrow viewports
@@ -1023,7 +1027,7 @@ ${fields.map(f => {
             wrapper handles the gradient overlay; the inner container does
             the scrolling. flex-wrap kicks in as a secondary fallback when
             there's enough vertical space. */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '2rem', maxWidth: '100%' }}>
+        <div style={{ display: initialTab ? 'none' : 'flex', alignItems: 'center', gap: '2rem', maxWidth: '100%' }}>
           {isGeneric && (
             <div style={{ background: 'var(--subtle-bg)', borderRadius: '8px', padding: '0.25rem' }}>
               <button
@@ -1049,7 +1053,7 @@ ${fields.map(f => {
               maxWidth: '100%',
             }}
           >
-            {MARKETING_TABS.filter((tab) => tab.key !== 'templates' && (!tab.hidden || (isGeneric && ['sms', 'whatsapp'].includes(tab.key))) && !(isGeneric && tab.key === 'forms') && (!tab.genericOnly || isGeneric)).map((tab) => (
+            {MARKETING_TABS.filter((tab) => tab.key !== 'templates' && (!tab.hidden || (isGeneric && ['sms'].includes(tab.key))) && !(isGeneric && tab.key === 'forms') && (!tab.genericOnly || isGeneric)).map((tab) => (
               <button
                 key={tab.key}
                 onClick={() => selectMarketingTab(tab.key)}
@@ -1082,7 +1086,7 @@ ${fields.map(f => {
       </header>
 
       {/* ─── Email Campaigns Tab ─── */}
-      {(activeTab === 'campaigns' || (isGeneric && (activeTab === 'sms' || activeTab === 'whatsapp'))) && (
+      {(activeTab === 'campaigns' || activeTab === 'whatsapp' || (isGeneric && activeTab === 'sms')) && (
         <div className="marketing-page__sequence-surface" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
           {isGeneric && sequenceBuilderOpen && activeTab === 'whatsapp' && <GenericWhatsAppTriggerMappings
             campaigns={campaigns}
@@ -1224,7 +1228,9 @@ ${fields.map(f => {
                   ? activeTab === 'whatsapp'
                     ? 'Choose a trigger and an approved WhatsApp template above, then save to create and activate the sequence.'
                     : `Choose a trigger and ${activeTab === 'sms' ? 'SMS' : 'email'} template above, then save to create and activate the sequence.`
-                  : 'Launch your first email campaign to start tracking engagement.'}</p>
+                  : activeTab === 'whatsapp'
+                    ? 'Create your first WhatsApp campaign to start reaching patients.'
+                    : 'Launch your first email campaign to start tracking engagement.'}</p>
               </div>
             )}
             {isGeneric && displayedCampaigns.length === 0 && (

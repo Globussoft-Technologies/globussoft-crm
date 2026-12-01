@@ -45,7 +45,7 @@ const {
   deleteTemplateFromMeta,
 } = require("../services/whatsappProvider");
 const { toE164 } = require("../utils/deduplication");
-const { sanitizeJson } = require("../lib/sanitizeJson");
+const { sanitizeJson, sanitizeText } = require("../lib/sanitizeJson");
 const { writeAudit } = require("../lib/audit");
 const { resolveValue, fallbackFor } = require("../lib/genericEmailTemplateRenderer");
 const { createSelectionLink } = require("../lib/genericPickupPlotSelection");
@@ -94,6 +94,59 @@ const GENERIC_TEMPLATE_FALLBACK_MAPPING = Object.freeze({
   6: "form.name",
   7: "system.pickupPlotLink",
 });
+
+const WELLNESS_AUTOMATION_TEMPLATE_CATEGORIES = Object.freeze({
+  serviceReminder: "Service reminder",
+  productReminder: "Product reminder",
+  bookingConfirmation: "Booking confirmation",
+  cancellation: "Booking cancellation",
+  bookingCompleted: "Booking completed",
+  packageExpiry: "Package expiry",
+  membershipExpiry: "Membership expiry",
+});
+
+async function resolveTemplateOrganization(tenantId, purpose, purposeCategoryKey) {
+  const normalizedPurpose = String(purpose || "UNCLASSIFIED").toUpperCase();
+  if (!["AUTOMATION", "CAMPAIGN", "UNCLASSIFIED"].includes(normalizedPurpose)) {
+    return { error: "Choose Automation or Campaign as the template purpose.", code: "INVALID_TEMPLATE_PURPOSE" };
+  }
+  if (normalizedPurpose === "UNCLASSIFIED") {
+    return { purpose: normalizedPurpose, purposeCategoryKey: null, purposeCategoryName: null };
+  }
+  if (normalizedPurpose === "AUTOMATION") {
+    const categoryName = WELLNESS_AUTOMATION_TEMPLATE_CATEGORIES[purposeCategoryKey];
+    if (!categoryName) {
+      return { error: "Choose one of the seven Wellness automations.", code: "INVALID_AUTOMATION_CATEGORY" };
+    }
+    return { purpose: normalizedPurpose, purposeCategoryKey, purposeCategoryName: categoryName };
+  }
+
+  const match = String(purposeCategoryKey || "").match(/^campaign:(\d+)$/);
+  if (!match) {
+    return { error: "Choose a WhatsApp campaign for this template.", code: "CAMPAIGN_CATEGORY_REQUIRED" };
+  }
+  const campaign = await prisma.campaign.findFirst({
+    where: { id: Number(match[1]), tenantId, channel: "WHATSAPP" },
+    select: { id: true, name: true },
+  });
+  if (!campaign) {
+    return { error: "That WhatsApp campaign was not found for this account.", code: "CAMPAIGN_NOT_FOUND" };
+  }
+  return {
+    purpose: normalizedPurpose,
+    purposeCategoryKey: `campaign:${campaign.id}`,
+    purposeCategoryName: sanitizeText(campaign.name),
+  };
+}
+
+function normalizeWhatsAppTemplateButtons(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 10).flatMap((button) => {
+    if (String(button?.type || "").toUpperCase() !== "QUICK_REPLY") return [];
+    const text = sanitizeText(String(button.text || "").trim()).slice(0, 25);
+    return text ? [{ type: "QUICK_REPLY", text }] : [];
+  });
+}
 
 function parseVariableMapping(value) {
   if (value && typeof value === "object") return value;
@@ -2174,11 +2227,23 @@ router.post("/templates", verifyToken, async (req, res) => {
       footer,
       variableMapping,
       buttons,
+      purpose,
+      purposeCategoryKey,
     } = req.body;
 
     if (!name || !body) {
       return res.status(400).json({ error: "name and body are required" });
     }
+
+    const organization = await resolveTemplateOrganization(
+      req.user.tenantId,
+      purpose,
+      purposeCategoryKey,
+    );
+    if (organization.error) {
+      return res.status(400).json({ error: organization.error, code: organization.code });
+    }
+    const safeButtons = normalizeWhatsAppTemplateButtons(buttons);
 
     // Meta name rules: lowercase a-z 0-9 underscore only. Save the user a
     // round-trip by normalising client-side AND validating here.
@@ -2230,6 +2295,7 @@ router.post("/templates", verifyToken, async (req, res) => {
       body,
       header: headerType === "TEXT" ? headerContent : null,
       footer: footer || null,
+      buttons: safeButtons,
     });
 
     if (!metaResp.ok) {
@@ -2260,12 +2326,13 @@ router.post("/templates", verifyToken, async (req, res) => {
         name,
         language: language || "en_US",
         category: category || "MARKETING",
+        ...organization,
         body,
         variableMapping: variableMapping ? JSON.stringify(sanitizeJson(variableMapping)) : null,
         headerType: headerType || null,
         headerContent: headerContent || null,
         footer: footer || null,
-        buttons: buttons ? JSON.stringify(buttons) : null,
+        buttons: safeButtons.length ? JSON.stringify(safeButtons) : null,
         status: metaStatus,
         metaTemplateId,
         tenantId: req.user.tenantId,
@@ -2299,12 +2366,28 @@ router.put("/templates/:id", verifyToken, async (req, res) => {
       footer,
       variableMapping,
       buttons,
+      purpose,
+      purposeCategoryKey,
     } = req.body;
 
     const existing = await prisma.whatsAppTemplate.findFirst({
       where: { id: parseInt(id), tenantId: req.user.tenantId },
     });
     if (!existing) return res.status(404).json({ error: "Template not found" });
+
+    const safeButtons = normalizeWhatsAppTemplateButtons(buttons);
+
+    let organization = null;
+    if (purpose !== undefined || purposeCategoryKey !== undefined) {
+      organization = await resolveTemplateOrganization(
+        req.user.tenantId,
+        purpose ?? existing.purpose,
+        purposeCategoryKey ?? existing.purposeCategoryKey,
+      );
+      if (organization.error) {
+        return res.status(400).json({ error: organization.error, code: organization.code });
+      }
+    }
 
     if (name !== undefined) {
       const duplicate = await prisma.whatsAppTemplate.findFirst({
@@ -2325,13 +2408,14 @@ router.put("/templates/:id", verifyToken, async (req, res) => {
         ...(name !== undefined && { name }),
         ...(language !== undefined && { language }),
         ...(category !== undefined && { category }),
+        ...(organization && organization),
         ...(body !== undefined && { body }),
         ...(variableMapping !== undefined && { variableMapping: variableMapping ? JSON.stringify(sanitizeJson(variableMapping)) : null }),
         ...(headerType !== undefined && { headerType }),
         ...(headerContent !== undefined && { headerContent }),
         ...(footer !== undefined && { footer }),
         ...(buttons !== undefined && {
-          buttons: buttons ? JSON.stringify(buttons) : null,
+          buttons: safeButtons.length ? JSON.stringify(safeButtons) : null,
         }),
       },
     });

@@ -18,7 +18,7 @@ const tenantId = (req) => req.user?.tenantId || 1;
 const ENTITY_FIELDS = {
   Deal: ["title", "amount", "currency", "probability", "stage", "expectedClose", "ownerId", "lostReason"],
   Contact: ["name", "email", "phone", "company", "title", "status", "source", "aiScore", "industry", "linkedin"],
-  Invoice: ["amount", "status", "dueDate"],
+  Invoice: ["amount", "status", "issuedDate", "dueDate"],
   Quote: ["totalAmount", "mrr", "status"],
   // PRD Gap §1.3 — wellness + admin modules added so the module×action matrix
   // covers the full surface a clinic operator cares about. These have only

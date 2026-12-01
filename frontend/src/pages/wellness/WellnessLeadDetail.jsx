@@ -8,6 +8,7 @@ import { fetchApi } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
 import { usePermissions } from '../../hooks/usePermissions';
 import { formatDate, formatDateTime } from '../../utils/date';
+import { getVisitStaffLabel } from '../../utils/wellnessVisitStaff';
 import EditContactModal from '../../components/EditContactModal';
 import ContactDetailsDrawer from '../../components/contact/ContactDetailsDrawer';
 import './WellnessLeadDetail.css';
@@ -37,7 +38,7 @@ const mapVisitToAppointment = (visit) => ({
   id: visit.id,
   patientId: visit.patientId,
   serviceName: visit.service?.name || visit.serviceName || 'General appointment',
-  doctorName: visit.doctor?.name || visit.doctorName || 'Practitioner pending',
+  doctorName: getVisitStaffLabel(visit, visit.doctorName || 'Practitioner pending'),
   appointmentDate: visit.visitDate || visit.appointmentDate,
   status: visit.status,
   reason: visit.reason,

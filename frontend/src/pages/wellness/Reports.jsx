@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BarChart3, TrendingUp, Stethoscope, MapPin, Package, Upload, Loader2, Database, AlertTriangle, Users, Layers, CreditCard, Receipt } from 'lucide-react';
+import { BarChart3, TrendingUp, Stethoscope, MapPin, Package, Upload, Loader2, Database, AlertTriangle, Info, Users, Layers, CreditCard, Receipt } from 'lucide-react';
 import { fetchApi, getAuthToken } from '../../utils/api';
 import { formatMoney } from '../../utils/money';
 import { formatPercent } from '../../utils/percent';
@@ -515,16 +515,17 @@ function Totals({ items, onVisitsClick }) {
 
 function PnlTable({ data, onNavigate, scrollRef, sentinelRef, loadingMore, hasMore }) {
   const colWidths = ['25%', '18%', '10%', '10%', '12%', '12%', '13%'];
-  const headers = ['Service', 'Category', 'Tier', 'Visits', 'Revenue', 'Product cost', 'Contribution'];
+  const headers = ['Service', 'Category', 'Tier', 'Units', 'Revenue', 'Product cost', 'Contribution'];
   const totals = data?.totals || { visits: 0, revenue: 0, productCost: 0, contribution: 0 };
   const rows = Array.isArray(data?.rows) ? data.rows : [];
   const servicesSummary = Array.isArray(data?.servicesSummary) ? data.servicesSummary : [];
-  const servicesCount = Number.isFinite(data?.pagination?.total) ? data.pagination.total : servicesSummary.length;
+  const servicesCount = servicesSummary.length;
 
   return (
     <>
       <Totals items={[
         { label: 'Visits', value: (totals.visits || 0).toLocaleString('en-IN') },
+        { label: 'Service units', value: (totals.units || 0).toLocaleString('en-IN') },
         { label: 'Revenue', value: formatMoney(totals.revenue || 0) },
         { label: 'Product cost', value: formatMoney(totals.productCost || 0) },
         { label: 'Contribution', value: formatMoney(totals.contribution || 0) },
@@ -703,6 +704,8 @@ function ProdTable({ data, onNavigate, onImport, scrollRef, sentinelRef, loading
     ? data.pagination.total
     : (totals.products || rows.length);
   const batches = Array.isArray(data?.importBatches) ? data.importBatches : [];
+  const partialBatches = Array.isArray(data?.partialImportBatches) ? data.partialImportBatches : [];
+  const excludedBatches = Array.isArray(data?.excludedImportBatches) ? data.excludedImportBatches : [];
   // An imported snapshot is a single pre-aggregated total for its whole
   // period — it carries no per-day breakdown, so it cannot be sliced to the
   // selected window and is reported whole whenever the two overlap. When the
@@ -710,12 +713,6 @@ function ProdTable({ data, onNavigate, onImport, scrollRef, sentinelRef, loading
   // shown under a "Last 30 days" filter) the figures are NOT what the filter
   // says, so the page states the period the numbers actually cover instead of
   // leaving the reader to assume the filter applied.
-  const spillsOutsideWindow = batches.some((b) => {
-    const winFrom = data?.window?.from ? new Date(data.window.from).getTime() : null;
-    const winTo = data?.window?.to ? new Date(data.window.to).getTime() : null;
-    if (winFrom === null || winTo === null) return false;
-    return new Date(b.periodStart).getTime() < winFrom || new Date(b.periodEnd).getTime() > winTo;
-  });
 
   return (
     <>
@@ -723,12 +720,13 @@ function ProdTable({ data, onNavigate, onImport, scrollRef, sentinelRef, loading
         <span style={sourceBadge(source)}>
           {source === 'live' && 'Live — POS sales'}
           {source === 'import' && 'Imported snapshot'}
-          {source === 'mixed' && 'POS + imported snapshot'}
+          {source === 'invoice' && 'Dated invoice lines'}
+          {source === 'mixed' && (data?.sourceSummary || 'Multiple sales sources')}
           {source === 'none' && 'No data for this window'}
         </span>
         {(source === 'import' || source === 'mixed') && batches.length > 0 && (
           <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>
-            {source === 'mixed' ? 'POS sales, plus ' : 'from '}
+            {source === 'mixed' ? 'plus ' : 'from '}
             {batches.map((b) => `${b.fileName || `import #${b.id}`} (${ymdLabel(b.periodStart)} → ${ymdLabel(b.periodEnd)})`).join(', ')}
           </span>
         )}
@@ -737,8 +735,13 @@ function ProdTable({ data, onNavigate, onImport, scrollRef, sentinelRef, loading
             Counted from completed POS sales in this window.
           </span>
         )}
+        {source === 'invoice' && (
+          <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>
+            Counted from dated, itemized invoice lines.
+          </span>
+        )}
       </div>
-      {(source === 'import' || source === 'mixed') && spillsOutsideWindow && (
+      {partialBatches.length > 0 && (
         <div
           role="note"
           style={{
@@ -750,10 +753,27 @@ function ProdTable({ data, onNavigate, onImport, scrollRef, sentinelRef, loading
         >
           <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 2, color: 'rgba(245,158,11,1)' }} />
           <span>
-            The imported part of these totals covers its whole period, not the date range
-            selected above. A snapshot is one pre-aggregated figure per product, so it has
-            no day-level detail to filter by. Sales rung through POS here are filtered by
-            the date range normally.
+            {partialBatches.length} aggregate snapshot{partialBatches.length === 1 ? ' was' : 's were'}
+            {' '}left out because {partialBatches.length === 1 ? 'it extends' : 'they extend'} beyond
+            the selected dates and cannot be split by day. Dated invoice lines are used where
+            available.
+          </span>
+        </div>
+      )}
+      {excludedBatches.length > 0 && (
+        <div
+          role="note"
+          style={{
+            display: 'flex', alignItems: 'flex-start', gap: '0.5rem',
+            border: '1px solid var(--border-color)', borderRadius: 8,
+            padding: '0.6rem 0.8rem', marginBottom: '0.75rem',
+            fontSize: '0.8rem', color: 'var(--text-secondary)',
+          }}
+        >
+          <Info size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+          <span>
+            {excludedBatches.length} overlapping aggregate snapshot{excludedBatches.length === 1 ? ' was' : 's were'}
+            {' '}left out to prevent duplicate sales; dated invoice lines cover those product sales.
           </span>
         </div>
       )}

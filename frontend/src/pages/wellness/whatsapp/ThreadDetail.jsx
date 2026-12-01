@@ -16,6 +16,7 @@ import {
   Smile,
   Send,
   Sparkles,
+  Plus,
 } from 'lucide-react';
 import { useWhatsAppThreads } from './WhatsAppThreadsContext';
 
@@ -103,13 +104,23 @@ export default function ThreadDetail() {
   return (
     <main className="whatsapp-thread-detail" style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}>
       {!selectedId ? (
-        <div style={{
+        <div className="whatsapp-thread-welcome" style={{
           flex: 1, display: 'flex', flexDirection: 'column',
           alignItems: 'center', justifyContent: 'center',
           color: 'var(--text-secondary)', gap: 8, padding: '2rem',
         }}>
-          <MessageCircle size={48} color="var(--text-secondary)" />
-          <p>Select a thread to start replying.</p>
+          <div className="whatsapp-thread-welcome-icon"><MessageCircle size={28} /></div>
+          <h2>Your WhatsApp inbox</h2>
+          <p>Select a conversation to read messages and reply.</p>
+          {isAdmin && (
+            <button
+              type="button"
+              className="whatsapp-thread-welcome-action"
+              onClick={() => { setNewError(null); setShowNewModal(true); }}
+            >
+              <Plus size={16} /> Start a conversation
+            </button>
+          )}
         </div>
       ) : loadingDetail || !detail?.thread ? (
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

@@ -13,6 +13,9 @@ export default function MultiSelectDropdown({
   onOpen,
   onLoadMore,
   hasMore = false,
+  searchLabel = 'Search categories',
+  searchPlaceholder = 'Search categories',
+  emptyMessage = 'No categories available',
   // Defaulted so the existing category call sites read exactly as before —
   // the package builder reuses this component for services.
   placeholder = 'Select categories...',
@@ -154,12 +157,23 @@ export default function MultiSelectDropdown({
             {onSearch && (
               <input
                 type="search"
-                aria-label="Search categories"
-                placeholder="Search categories"
+                aria-label={searchLabel}
+                placeholder={searchPlaceholder}
                 autoFocus
                 value={search || ''}
                 onChange={(e) => onSearch(e.target.value)}
-                style={{ padding: '0.65rem', margin: '0.5rem', border: '1px solid var(--border-color)', borderRadius: 6, background: 'var(--surface-color)', color: 'var(--text-primary)' }}
+                style={{
+                  display: 'block',
+                  flex: '0 0 auto',
+                  width: 'calc(100% - 1rem)',
+                  boxSizing: 'border-box',
+                  padding: '0.65rem',
+                  margin: '0.5rem',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 6,
+                  background: 'var(--surface-color)',
+                  color: 'var(--text-primary)',
+                }}
               />
             )}
             {/* Scrollable content area */}
@@ -179,7 +193,7 @@ export default function MultiSelectDropdown({
                 </div>
               ) : categories.length === 0 ? (
                 <div style={{ padding: '1rem', color: 'var(--text-secondary)', textAlign: 'center', fontSize: '0.9rem' }}>
-                  No categories available
+                  {emptyMessage}
                 </div>
               ) : (
                 categories.map((cat, idx) => {

@@ -474,6 +474,9 @@ function checkProductNumerics(body) {
     if (!Number.isFinite(n) || n < 0) {
       return { error: `${f} must be a non-negative number`, code: "INVALID_NUMERIC" };
     }
+    if (f === "tax" && n > 100) {
+      return { error: "tax must be 100 or less", code: "INVALID_TAX_RATE" };
+    }
   }
   return null;
 }
@@ -531,7 +534,7 @@ router.post("/products", canWriteProducts, async (req, res) => {
         dealerPrice: dealerPrice ? parseFloat(dealerPrice) : null,
         purchasePrice: purchasePrice ? parseFloat(purchasePrice) : null,
         manufacturer: manufacturer || null,
-        tax: tax ? parseFloat(tax) : null,
+        tax: tax === undefined || tax === null || tax === "" ? null : parseFloat(tax),
         isTaxIncluded: isTaxIncluded === true,
         barcode: barcode || null,
         imageUrl: imageUrl || null,
@@ -580,7 +583,9 @@ router.put("/products/:id", canUpdateProducts, async (req, res) => {
     const data = {};
     for (const k of allowed) {
       if (req.body[k] !== undefined) {
-        if (k.includes("Price") || k === "price" || k === "volume" || k === "tax") {
+        if (k === "tax") {
+          data[k] = req.body[k] === "" || req.body[k] === null ? null : Number(req.body[k]);
+        } else if (k.includes("Price") || k === "price" || k === "volume") {
           data[k] = req.body[k] ? parseFloat(req.body[k]) : null;
         } else if (k.includes("Stock") || k === "threshold") {
           data[k] = req.body[k] ? parseInt(req.body[k]) : 0;

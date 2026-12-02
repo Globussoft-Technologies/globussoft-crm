@@ -21,7 +21,7 @@
  */
 import { useState, useEffect, useCallback, useContext, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Bell, Check, CheckCheck, X, AlertCircle, Info, AlertTriangle, CircleCheck } from 'lucide-react';
+import { Bell, Check, CheckCheck, ChevronDown, X, AlertCircle, Info, AlertTriangle, CircleCheck } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { resolveNotificationLink } from '../utils/notificationLinks';
 import { useNotify } from '../utils/notify';
@@ -97,6 +97,7 @@ export default function NotificationsCenter() {
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [total, setTotal] = useState(0);
+  const [overallTotal, setOverallTotal] = useState(0);
   const [unreadCount, setUnreadCount] = useState(0);
 
   const load = useCallback(async (signal) => {
@@ -113,6 +114,7 @@ export default function NotificationsCenter() {
       if (signal?.aborted) return;
       setItems(Array.isArray(data?.notifications) ? data.notifications : []);
       setTotal(data?.total ?? 0);
+      setOverallTotal(data?.overallTotal ?? data?.total ?? 0);
       setPages(data?.pages ?? 1);
     } catch (e) {
       if (e?.name === 'AbortError') return;
@@ -193,6 +195,7 @@ export default function NotificationsCenter() {
       await fetchApi(`/api/notifications/${id}`, { method: 'DELETE' });
       setItems((arr) => arr.filter((n) => n.id !== id));
       setTotal((t) => Math.max(0, t - 1));
+      setOverallTotal((t) => Math.max(0, t - 1));
     } catch {
       notify.error('Could not dismiss notification');
     }
@@ -223,7 +226,13 @@ export default function NotificationsCenter() {
         <div>
           <h1 style={{ fontSize: '1.75rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
             <Bell size={22} /> Notifications
-            <CountBadge count={total} title={`${total.toLocaleString()} total`} />
+            <CountBadge
+              count={total}
+              label={hasActiveFilters ? `of ${overallTotal.toLocaleString()} notifications` : 'notifications'}
+              ariaLabel={hasActiveFilters
+                ? `${total.toLocaleString()} of ${overallTotal.toLocaleString()} notifications`
+                : `${total.toLocaleString()} notifications`}
+            />
           </h1>
         </div>
         {unreadCount > 0 && (
@@ -252,8 +261,8 @@ export default function NotificationsCenter() {
                 padding: '0.5rem 1rem',
                 borderRadius: 8,
                 border: `1px solid ${filter === f.value ? 'var(--accent-color)' : 'var(--border-color)'}`,
-                background: filter === f.value ? 'var(--accent-bg, rgba(59,130,246,0.1))' : 'transparent',
-                color: filter === f.value ? 'var(--accent-color)' : 'var(--text-primary)',
+                background: filter === f.value ? 'var(--accent-color)' : 'transparent',
+                color: filter === f.value ? '#fff' : 'var(--text-primary)',
                 cursor: 'pointer',
                 fontWeight: filter === f.value ? 600 : 400,
               }}
@@ -289,7 +298,7 @@ export default function NotificationsCenter() {
               fontWeight: 500,
             }}
           >
-            <span>{selectedType.label}</span><span aria-hidden="true">⌄</span>
+            <span>{selectedType.label}</span><ChevronDown size={14} aria-hidden="true" />
           </button>
           {typeMenuOpen && (
             <div
@@ -371,7 +380,7 @@ export default function NotificationsCenter() {
       </div>
 
       {/* List */}
-      <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+      <div className="card notifications-center-list" style={{ padding: 0, overflow: 'hidden' }}>
         {loading ? (
           <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>Loading…</div>
         ) : error ? (

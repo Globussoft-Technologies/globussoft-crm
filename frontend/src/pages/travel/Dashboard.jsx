@@ -52,6 +52,7 @@ export default function TravelDashboard() {
   const [showReadiness, setShowReadiness] = useState(false);
   const hasDataRef = useRef(false);
   const upcomingTripsHref = buildUpcomingTripsHref();
+  const diagnosticsLast30dHref = buildDiagnosticsLast30dHref();
 
   const loadReadiness = () => {
     fetchApi("/api/travel/dashboard/readiness")
@@ -181,8 +182,8 @@ export default function TravelDashboard() {
               label="Diagnostics (last 30 days)"
               value={data.diagnostics.totalLast30d}
               footer={byKeyFooter(data.diagnostics.byClassification)}
-              link="/travel/diagnostics"
-              statusLinks={statusLinksFor("/travel/diagnostics", ["level_1", "level_2", "level_3"], "classification")}
+              link={diagnosticsLast30dHref}
+              statusLinks={statusLinksFor("/travel/diagnostics", ["level_1", "level_2", "level_3"], "classification", buildDiagnosticsLast30dRange())}
             />
             <Tile
               icon={MapIcon}
@@ -389,6 +390,19 @@ function buildUpcomingTripsHref(now = new Date()) {
     departTo: localDateParam(through),
   });
   return `/travel/trips?${params.toString()}`;
+}
+
+function buildDiagnosticsLast30dRange(now = new Date()) {
+  const from = new Date(now);
+  from.setDate(from.getDate() - 30);
+  return {
+    fromDate: localDateParam(from),
+    toDate: localDateParam(now),
+  };
+}
+
+function buildDiagnosticsLast30dHref(now = new Date()) {
+  return `/travel/diagnostics?${new URLSearchParams(buildDiagnosticsLast30dRange(now)).toString()}`;
 }
 
 function Tile({ icon: Icon, label, value, footer, accent, link, statusLinks, onClick, style }) {
@@ -622,9 +636,11 @@ function byKeyFooter(obj) {
     .join(" · ");
 }
 
-function statusLinksFor(path, statuses, queryKey = "status") {
+function statusLinksFor(path, statuses, queryKey = "status", extraParams = {}) {
   return statuses.reduce((links, status) => {
-    links[status] = `${path}?${queryKey}=${encodeURIComponent(status)}`;
+    const params = new URLSearchParams(extraParams);
+    params.set(queryKey, status);
+    links[status] = `${path}?${params.toString()}`;
     return links;
   }, {});
 }

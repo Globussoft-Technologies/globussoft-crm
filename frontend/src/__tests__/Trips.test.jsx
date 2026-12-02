@@ -355,13 +355,9 @@ describe('<Trips /> — resizable trip table', () => {
     expect(screen.getAllByRole('separator', { name: /^Resize .* column$/ })).toHaveLength(12);
 
     const scrollSync = table.closest('.top-scroll-sync');
-    const horizontalScrollbar = scrollSync.querySelector('.top-scroll-sync__detached-bottom');
-    expect(horizontalScrollbar.style.marginLeft).toBe('190px');
-    expect(horizontalScrollbar.style.width).toBe('calc(100% - 190px)');
-    expect(horizontalScrollbar.firstElementChild.style.width).toBe('1965px');
     const tableViewport = scrollSync.querySelector('.travel-trips-table-viewport');
-    expect(tableViewport).toHaveClass('top-scroll-sync__bottom--hidden-horizontal-scrollbar');
-    expect(tableViewport.style.overflowX).toBe('hidden');
+    expect(scrollSync.querySelector('.top-scroll-sync__detached-bottom')).toBeNull();
+    expect(tableViewport.style.overflowX).toBe('scroll');
     expect(tableViewport.style.overflowY).toBe('auto');
     expect(tableViewport.style.scrollbarWidth).toBe('auto');
   });
@@ -534,13 +530,12 @@ describe('<Trips /> — load + render lifecycle', () => {
     expect(screen.getByText('TMC-SHIM-2025-BPS-G10')).toBeInTheDocument();
   });
 
-  it('renders synced top and bottom horizontal scrollbars for the table', async () => {
+  it('renders a usable horizontal scrollbar for the table', async () => {
     renderPage();
     await screen.findByText('TMC-AND-2026-MUMBAI-G7');
 
     const table = screen.getByRole('table');
     const topScroll = document.querySelector('.top-scroll-sync__top');
-    const detachedBottomScroll = document.querySelector('.top-scroll-sync__detached-bottom');
     const viewport = document.querySelector('.top-scroll-sync__bottom');
 
     const tableWidth = Number.parseFloat(table.style.width);
@@ -551,10 +546,8 @@ describe('<Trips /> — load + render lifecycle', () => {
     expect(table.style.minWidth).toBe(table.style.width);
     expect(table.style.tableLayout).toBe('fixed');
     expect(topScroll).toBeNull();
-    expect(detachedBottomScroll).toBeTruthy();
-    expect(detachedBottomScroll.style.overflowX).toBe('scroll');
-    expect(detachedBottomScroll.style.overflowY).toBe('hidden');
-    expect(viewport.style.overflowX).toBe('hidden');
+    expect(document.querySelector('.top-scroll-sync__detached-bottom')).toBeNull();
+    expect(viewport.style.overflowX).toBe('scroll');
     expect(viewport.style.overflowY).toBe('auto');
     expect(table.querySelectorAll('col').length).toBe(12);
   });
@@ -1008,6 +1001,26 @@ describe('<Trips /> — new-trip drawer + create POST', () => {
     fireEvent.paste(tripCode, { clipboardData: { getData: () => 'TMC-COPIED' } });
 
     expect(screen.getByRole('heading', { name: /^New Trip$/i })).toBeInTheDocument();
+  });
+
+  it('keeps the return date equal to the depart date for a day trip', async () => {
+    renderPage();
+    await screen.findByText('TMC-AND-2026-MUMBAI-G7');
+    fireEvent.click(screen.getByRole('button', { name: /Create a new trip/i }));
+    const form = (await screen.findByRole('heading', { name: /^New Trip$/i })).closest('form');
+    const dateInputs = form.querySelectorAll('input[type="date"]');
+
+    fireEvent.change(dateInputs[0], { target: { value: '2026-12-01' } });
+    fireEvent.change(dateInputs[1], { target: { value: '2026-12-08' } });
+    fireEvent.change(within(form).getByRole('combobox', { name: 'Trip type' }), {
+      target: { value: 'day_trip' },
+    });
+
+    expect(dateInputs[1]).toHaveValue('2026-12-01');
+    expect(dateInputs[1]).toBeDisabled();
+
+    fireEvent.change(dateInputs[0], { target: { value: '2026-12-03' } });
+    expect(dateInputs[1]).toHaveValue('2026-12-03');
   });
 
   it('does not close when text selection ends outside the drawer', async () => {

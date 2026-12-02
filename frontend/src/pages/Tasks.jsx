@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext, useRef } from 'react';
+import React, { useState, useEffect, useContext, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
@@ -641,7 +641,7 @@ export default function Tasks() {
   const assigneeName = (task) => task?.user?.name || task?.user?.email || 'Unassigned';
   const canResolveTask = (task) => canUpdateTasks || (task?.userId && Number(task.userId) === Number(currentUserId));
 
-  const openTaskDetails = (task) => {
+  const openTaskDetails = useCallback((task) => {
     const decoded = decodeNotes(task.notes);
     const normalizedStatus = isTravel && task.status === 'In Progress' ? 'In Process' : (task.status || 'Pending');
     setSelectedTask(task);
@@ -659,7 +659,21 @@ export default function Tasks() {
       description: decoded.description,
       resolutionNote: decoded.resolutionNote,
     });
-  };
+  }, [isTravel]);
+
+  useEffect(() => {
+    if (!searchParams.has('taskId')) return;
+    const requestedTaskId = Number(searchParams.get('taskId'));
+    if (!Number.isFinite(requestedTaskId)) return;
+
+    const requestedTask = tasks.find((task) => Number(task.id) === requestedTaskId);
+    if (!requestedTask) return;
+
+    openTaskDetails(requestedTask);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('taskId');
+    setSearchParams(nextParams, { replace: true });
+  }, [openTaskDetails, searchParams, setSearchParams, tasks]);
 
   const closeTaskDetails = () => {
     setSelectedTask(null);

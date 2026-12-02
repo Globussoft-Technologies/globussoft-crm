@@ -550,6 +550,33 @@ describe('<NotificationBell />', () => {
     expect(navigateMock).toHaveBeenCalledWith('/travel/leads/111');
   });
 
+  it('opens a task notification on the matching task details', async () => {
+    const user = userEvent.setup();
+    fetchApi
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({
+        notifications: [{
+          id: 35,
+          title: 'Task resolved',
+          message: 'Task "trip status" was resolved.',
+          type: 'success',
+          entityType: 'Task',
+          entityId: 5,
+          isRead: false,
+          link: '/tasks',
+          createdAt: new Date().toISOString(),
+        }],
+      })
+      .mockResolvedValueOnce({ ok: true });
+
+    renderWithAuth(<NotificationBell />);
+
+    await user.click(await screen.findByRole('button', { name: /notifications/i }));
+    await user.click(await screen.findByText('Task resolved'));
+
+    expect(navigateMock).toHaveBeenCalledWith('/tasks?taskId=5');
+  });
+
   it('#853: the footer navigates to the full notifications page', async () => {
     const user = userEvent.setup();
     fetchApi

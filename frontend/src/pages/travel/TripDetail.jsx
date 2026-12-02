@@ -1202,6 +1202,10 @@ function TeacherAssignment({
                   role="group"
                   aria-label="Available TMC teachers"
                   style={{
+                    position: "absolute",
+                    top: "calc(100% + 6px)",
+                    left: 0,
+                    zIndex: 20,
                     width: "100%",
                     minWidth: "min(230px, calc(100vw - 40px))",
                     boxSizing: "border-box",
@@ -1212,10 +1216,9 @@ function TeacherAssignment({
                     padding: 8,
                     border: "1px solid var(--border-color)",
                     borderRadius: 8,
-                    background: "var(--surface-color, #fff)",
+                    background: "var(--popover-bg, var(--surface-color, #fff))",
                     color: "var(--text-primary)",
                     boxShadow: "0 6px 16px rgba(20, 24, 35, 0.12)",
-                    marginTop: 6,
                   }}
                 >
                   {teachers.map((teacher) => {

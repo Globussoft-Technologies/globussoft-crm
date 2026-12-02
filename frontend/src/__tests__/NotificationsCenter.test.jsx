@@ -130,6 +130,7 @@ function defaultFetchMock(url, opts) {
     return Promise.resolve({
       notifications: sampleNotifications,
       total: 3,
+      overallTotal: 3,
       page: 1,
       pages: 1,
       limit: 50,
@@ -172,8 +173,42 @@ describe('<NotificationsCenter /> — page surface (#853)', () => {
     expect(heading).toBeInTheDocument();
     expect(heading.closest('.notifications-center-page')).toHaveStyle({ padding: '2rem' });
     // Counter pulls `total` from the list endpoint.
-    expect(screen.getByLabelText(/3 total/i)).toBeInTheDocument();
+    expect(screen.getByLabelText('3 notifications')).toBeInTheDocument();
     expect(screen.queryByText(/2 unread/i)).not.toBeInTheDocument();
+  });
+
+  it('labels a type-filtered count as part of the overall notification total', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url.startsWith('/api/notifications/unread-count')) return Promise.resolve({ count: 2 });
+      if (url.includes('notificationType=lead')) {
+        return Promise.resolve({
+          notifications: sampleNotifications.slice(0, 1),
+          total: 3,
+          overallTotal: 279,
+          page: 1,
+          pages: 1,
+        });
+      }
+      if (url.startsWith('/api/notifications?')) {
+        return Promise.resolve({
+          notifications: sampleNotifications,
+          total: 279,
+          overallTotal: 279,
+          page: 1,
+          pages: 6,
+        });
+      }
+      return Promise.resolve(null);
+    });
+
+    renderCenter();
+    await screen.findByText('New lead assigned');
+    fireEvent.click(screen.getByRole('combobox', { name: 'Notification type' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Leads' }));
+
+    expect(await screen.findByLabelText('3 of 279 notifications')).toHaveTextContent(
+      '3 of 279 notifications',
+    );
   });
 
   it('initial mount fires GET /api/notifications with page=1 and NO status= filter', async () => {

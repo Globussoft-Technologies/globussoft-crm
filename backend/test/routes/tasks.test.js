@@ -252,6 +252,25 @@ describe('GET / — list', () => {
     expect(args.where.dueDate).toEqual({ lt: expect.any(Date) });
   });
 
+  test('Travel ADMIN lists all tenant tasks for assignment oversight', async () => {
+    prisma.task.findMany.mockResolvedValue([]);
+    await request(makeApp())
+      .get('/api/tasks')
+      .set('Authorization', makeBearer({ userId: 7, role: 'ADMIN', vertical: 'travel' }));
+    const args = prisma.task.findMany.mock.calls[0][0];
+    expect(args.where.tenantId).toBe(1);
+    expect(args.where.userId).toBeUndefined();
+  });
+
+  test('Travel USER lists only tasks assigned to the caller', async () => {
+    prisma.task.findMany.mockResolvedValue([]);
+    await request(makeApp())
+      .get('/api/tasks')
+      .set('Authorization', makeBearer({ userId: 7, role: 'USER', vertical: 'travel' }));
+    const args = prisma.task.findMany.mock.calls[0][0];
+    expect(args.where).toMatchObject({ tenantId: 1, userId: 7 });
+  });
+
   test('?mine=true for USER role filters to userId=caller only', async () => {
     prisma.task.findMany.mockResolvedValue([]);
     await request(makeApp())

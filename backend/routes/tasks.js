@@ -379,7 +379,7 @@ async function notifyTaskAssignee({ task, actorId, tenantId, io, reassigned = fa
     message: (reassigned ? "A task was reassigned to you" : "A new task was assigned to you") + ": \"" + task.title + "\".",
     type: "task",
     priority: task.priority === "Critical" ? "high" : "normal",
-    link: "/tasks",
+    link: `/tasks?taskId=${task.id}`,
     entityType: "Task",
     entityId: task.id,
     category: "task",
@@ -478,7 +478,7 @@ async function notifyTaskCompletionAdmins({ task, actorId, tenantId, io }) {
     message: `Task "${task.title}" was resolved.${note ? ` Resolution note: ${note}` : ""}`,
     type: "success",
     priority: "normal",
-    link: "/tasks",
+    link: `/tasks?taskId=${task.id}`,
     entityType: "Task",
     entityId: task.id,
     category: "task",
@@ -553,7 +553,9 @@ router.get("/", verifyToken, async (req, res) => {
       } else if (role !== "ADMIN") {
         where.userId = req.user.userId;
       }
-    } else if (travelTenant || !canViewAllTasks(req)) {
+    } else if (travelTenant) {
+      if (!canViewAllTasks(req)) where.userId = req.user.userId;
+    } else if (!canViewAllTasks(req)) {
       where.userId = req.user.userId;
     }
     if (overdue === "true") {

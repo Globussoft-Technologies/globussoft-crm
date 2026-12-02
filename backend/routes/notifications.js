@@ -108,10 +108,11 @@ router.get("/", async (req, res) => {
     const limit = Math.min(Math.max(parseInt(req.query.limit) || 50, 1), 100);
     const skip = (page - 1) * limit;
 
-    const where = {
+    const scopeWhere = {
       userId: req.user.userId,
       tenantId: req.user.tenantId
     };
+    const where = { ...scopeWhere };
 
     // Support filters
     if (req.query.unread === "true") where.isRead = false;
@@ -180,16 +181,19 @@ router.get("/", async (req, res) => {
       };
     }
 
-    const [notifications, total, unreadTotal] = await Promise.all([
+    const hasFilters = Object.keys(where).some((key) => key !== "userId" && key !== "tenantId");
+    const [notifications, total, filteredOverallTotal, unreadTotal] = await Promise.all([
       prisma.notification.findMany(findManyArgs),
       prisma.notification.count({ where }),
+      hasFilters ? prisma.notification.count({ where: scopeWhere }) : Promise.resolve(null),
       prisma.notification.count({
         where: { userId: req.user.userId, tenantId: req.user.tenantId, isRead: false },
       }),
     ]);
+    const overallTotal = filteredOverallTotal ?? total;
 
     console.log('[notifications.get] Found:', { total, returned: notifications.length });
-    res.json({ notifications, total, unreadTotal, page, limit, pages: Math.ceil(total / limit) });
+    res.json({ notifications, total, overallTotal, unreadTotal, page, limit, pages: Math.ceil(total / limit) });
   } catch (err) {
     console.error("[Notifications] List error:", err);
     res.status(500).json({ error: "Failed to fetch notifications" });

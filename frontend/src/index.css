@@ -3224,11 +3224,11 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
   transition: 0.5s;
 }
 
-.card:hover::before {
+.card:not(.notifications-center-list):hover::before {
   left: 150%;
 }
 
-.card:hover {
+.card:not(.notifications-center-list):hover {
   transform: translateY(-4px);
   box-shadow: 0 12px 25px rgba(0, 0, 0, 0.4);
   border-color: rgba(255, 255, 255, 0.15);
@@ -3617,67 +3617,68 @@ main[data-testid="staff-work-assignment-page"] .pickup-plot-work-search {
 }
 
 .compose-recipient-suggestions {
+  padding: 2px 0;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
-.compose-recipient-suggestion {
+.compose-recipient-option {
   width: 100%;
   min-width: 0;
+  height: auto;
+  min-height: 62px;
+  box-sizing: border-box;
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.65rem 0.8rem;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 12px 14px;
   border: 0;
+  border-bottom: 1px solid var(--border-color);
   text-align: left;
   background: transparent;
   color: var(--text-primary);
   transition: background-color 0.15s ease;
 }
 
-.compose-recipient-suggestion:hover,
-.compose-recipient-suggestion:focus-visible {
+.compose-recipient-option:hover,
+.compose-recipient-option:focus-visible {
   outline: none;
   background: var(--surface-hover);
 }
 
-.compose-recipient-suggestion__avatar {
-  width: 2rem;
-  height: 2rem;
-  flex: 0 0 2rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--accent-bg);
-  color: var(--accent-color);
-  font-size: 0.8rem;
-  font-weight: 700;
+.compose-recipient-option:last-child {
+  border-bottom: 0;
 }
 
-.compose-recipient-suggestion__details {
+.compose-recipient-option__details {
+  width: 100%;
   min-width: 0;
-  display: grid;
-  gap: 0.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.compose-recipient-suggestion__name,
-.compose-recipient-suggestion__email {
+.compose-recipient-option__name,
+.compose-recipient-option__email {
+  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.compose-recipient-suggestion__name {
+.compose-recipient-option__name {
   font-size: 0.88rem;
-  font-weight: 600;
-  line-height: 1.25;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
-.compose-recipient-suggestion__email {
+.compose-recipient-option__email {
   color: var(--text-secondary);
   font-size: 0.78rem;
-  line-height: 1.25;
+  line-height: 1.4;
 }
 
 /* Generic CRM Win/Loss date controls. Keep this scoped to the page so
@@ -4788,6 +4789,13 @@ body[data-vertical="travel"]
   overflow: hidden;
 }
 
+/* Let the mobile Columns popover escape the page viewport while it is open;
+   the table keeps its own scrolling containers once the menu is closed. */
+.app-main > main:has(.travel-trips-column-settings[open]),
+.travel-content-frame:has(.travel-trips-column-settings[open]) {
+  overflow: visible !important;
+}
+
 .travel-trips-page__header,
 .travel-trips-page__filters {
   flex: 0 0 auto;
@@ -4818,6 +4826,17 @@ body[data-vertical="travel"]
 @media (max-width: 899px) {
   .travel-content-frame > * {
     max-width: none !important;
+  }
+
+  /* Keep the Trips columns menu inside the viewport on narrow screens. */
+  .travel-trips-column-settings {
+    position: static !important;
+  }
+
+  .travel-trips-column-settings > [role="group"] {
+    right: 12px !important;
+    width: min(340px, calc(100% - 24px)) !important;
+    max-width: calc(100% - 24px) !important;
   }
 }
 
@@ -13390,6 +13409,70 @@ body[data-vertical="generic"] .developer-api-data-scroll {
 .travel-lead-activity-list {
   display: grid;
   padding-top: 10px;
+}
+.travel-lead-activity-summary {
+  margin-top: 16px;
+  padding: 14px 16px;
+  background: color-mix(in srgb, var(--accent-color) 4%, var(--surface-color));
+}
+.travel-lead-activity-summary-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.travel-lead-activity-summary-heading strong {
+  font-size: 14px;
+}
+.travel-lead-activity-summary-heading span {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.travel-lead-activity-summary p {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.travel-lead-activity-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.travel-lead-activity-counts span {
+  padding: 5px 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.travel-lead-activity-counts strong {
+  margin-left: 4px;
+  color: var(--text-primary);
+}
+.travel-lead-activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-color);
+}
+.travel-lead-activity-filters button {
+  padding: 7px 11px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--surface-color);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.travel-lead-activity-filters button.is-active {
+  border-color: #5045e8;
+  background: color-mix(in srgb, #5045e8 10%, var(--surface-color));
+  color: #5045e8;
 }
 .travel-lead-activity-row {
   display: flex;

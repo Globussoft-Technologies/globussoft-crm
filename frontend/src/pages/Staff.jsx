@@ -22,6 +22,7 @@ import {
   EyeOff,
 } from "lucide-react";
 import { AuthContext } from "../App";
+import { DashboardBackLink } from "../components/PageHeader";
 import { usePermissions } from "../hooks/usePermissions";
 import { useActiveSubBrand } from "../utils/subBrand";
 import { formatDate } from "../utils/date";
@@ -1507,6 +1508,7 @@ export default function Staff() {
         animation: "fadeIn 0.5s ease-out",
       }}
     >
+      <DashboardBackLink />
       <header
         style={{
           marginBottom: "2rem",

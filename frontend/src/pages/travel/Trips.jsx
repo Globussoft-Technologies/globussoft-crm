@@ -622,6 +622,8 @@ export default function Trips() {
   const [loadedColumnPreferencesKey, setLoadedColumnPreferencesKey] = useState(columnPreferencesStorageKey);
   const [draggedColumnKey, setDraggedColumnKey] = useState(null);
   const [dropTargetColumnKey, setDropTargetColumnKey] = useState(null);
+  const [columnSettingsOpen, setColumnSettingsOpen] = useState(false);
+  const [columnSettingsMenuPosition, setColumnSettingsMenuPosition] = useState(null);
   const reqIdRef = useRef(0);
   const columnResizeRef = useRef(null);
   const tripsTableRef = useRef(null);
@@ -648,6 +650,44 @@ export default function Trips() {
     () => orderedTripColumns.reduce((width, column) => width + columnWidths[column.key], 0),
     [columnWidths, orderedTripColumns],
   );
+
+  useEffect(() => {
+    const details = columnSettingsRef.current;
+    if (!columnSettingsOpen || !details?.open) {
+      setColumnSettingsMenuPosition(null);
+      return undefined;
+    }
+    const updateMenuPosition = () => {
+      const trigger = details.querySelector("summary");
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const margin = 12;
+      const width = Math.min(340, window.innerWidth - margin * 2);
+      const left = Math.min(
+        Math.max(margin, rect.right - width),
+        window.innerWidth - width - margin,
+      );
+      const below = window.innerHeight - rect.bottom - margin;
+      const above = rect.top - margin;
+      const openBelow = below >= 220 || below >= above;
+      const maxHeight = Math.max(160, Math.min(440, openBelow ? below : above));
+      setColumnSettingsMenuPosition({
+        position: "fixed",
+        left,
+        top: openBelow ? rect.bottom + 8 : margin,
+        width,
+        maxWidth: width,
+        maxHeight,
+      });
+    };
+    updateMenuPosition();
+    window.addEventListener("resize", updateMenuPosition);
+    window.addEventListener("scroll", updateMenuPosition, true);
+    return () => {
+      window.removeEventListener("resize", updateMenuPosition);
+      window.removeEventListener("scroll", updateMenuPosition, true);
+    };
+  }, [columnSettingsOpen]);
 
   useEffect(() => {
     if (loadedColumnPreferencesKey === columnPreferencesStorageKey) return;
@@ -1349,11 +1389,33 @@ export default function Trips() {
             }}
           >
             <Luggage size={28} aria-hidden /> TMC Trips
-            <CountBadge
-              count={total}
-              title={`${total.toLocaleString()} ${total === 1 ? "trip" : "trips"}`}
-              showTotal={!hasActiveFilters}
-            />
+            {loading ? (
+              <span
+                role="status"
+                aria-label="Loading trip count"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  minWidth: 30,
+                  minHeight: 30,
+                  padding: "0 10px",
+                  borderRadius: 999,
+                  background: "var(--page-header-count-bg, rgba(18, 38, 71, 0.08))",
+                  color: "var(--text-secondary)",
+                  fontSize: 14,
+                  fontWeight: 700,
+                }}
+              >
+                …
+              </span>
+            ) : (
+              <CountBadge
+                count={total}
+                title={`${total.toLocaleString()} ${total === 1 ? "trip" : "trips"}`}
+                showTotal={!hasActiveFilters}
+              />
+            )}
           </h1>
           <p style={{ color: "var(--text-secondary)", marginTop: 0 }}>
             School educational trips. Operational view per trip — participants,
@@ -1468,7 +1530,12 @@ export default function Trips() {
         >
           Refresh
         </button>
-        <details ref={columnSettingsRef} style={{ position: "relative", zIndex: 40, marginLeft: "auto" }}>
+        <details
+          className="travel-trips-column-settings"
+          ref={columnSettingsRef}
+          onToggle={(event) => setColumnSettingsOpen(event.currentTarget.open)}
+          style={{ position: "relative", zIndex: 40, marginLeft: "auto" }}
+        >
           <summary
             role="button"
             aria-label="Column settings"
@@ -1503,6 +1570,7 @@ export default function Trips() {
               background: "var(--modal-bg, var(--surface-color))",
               color: "var(--text-primary)",
               boxShadow: "0 10px 28px rgba(15, 23, 42, 0.18)",
+              ...(columnSettingsMenuPosition || {}),
             }}
           >
             <strong style={{ display: "block", fontSize: 14 }}>Trip table columns</strong>
@@ -1919,9 +1987,7 @@ export default function Trips() {
             <TopScrollSync
               forceScrollbar
               hideTopBar
-              hideBottomHorizontalScrollbar
-              bottomBarLeadingWidth={columnWidths.tripCode}
-              scrollWidth={tripsTableWidth - columnWidths.tripCode}
+              scrollWidth={tripsTableWidth}
               verticalOverflow="auto"
               contentClassName="travel-trips-table-viewport"
             >
@@ -2361,6 +2427,25 @@ export default function Trips() {
                   maxLength={200}
                 />
               </label>
+              <label style={fieldLabel}>
+                Trip type
+                <select
+                  value={form.tripType}
+                  onChange={(e) => {
+                    const tripType = e.target.value;
+                    setForm({
+                      ...form,
+                      tripType,
+                      ...(tripType === "day_trip" ? { returnDate: form.departDate } : {}),
+                    });
+                  }}
+                  style={inputStyle}
+                >
+                  <option value="international">International</option>
+                  <option value="domestic">Domestic</option>
+                  <option value="day_trip">Day trip</option>
+                </select>
+              </label>
               <div className="travel-trip-date-row" style={{ display: "flex", gap: 8 }}>
                 <label style={{ ...fieldLabel, flex: 1 }}>
                   Depart date
@@ -2368,9 +2453,14 @@ export default function Trips() {
                     required
                     type="date"
                     value={form.departDate}
-                    onChange={(e) =>
-                      setForm({ ...form, departDate: e.target.value })
-                    }
+                    onChange={(e) => {
+                      const departDate = e.target.value;
+                      setForm({
+                        ...form,
+                        departDate,
+                        ...(form.tripType === "day_trip" ? { returnDate: departDate } : {}),
+                      });
+                    }}
                     style={inputStyle}
                     min={today}
                     onClick={openNativeDatePicker}
@@ -2390,6 +2480,7 @@ export default function Trips() {
                     }
                     style={inputStyle}
                     min={form.departDate || today}
+                    disabled={form.tripType === "day_trip"}
                     onClick={openNativeDatePicker}
                     onKeyDown={handlePickerOnlyDateKeyDown}
                     onPaste={(event) => event.preventDefault()}
@@ -2397,14 +2488,6 @@ export default function Trips() {
                   />
                 </label>
               </div>
-              <label style={fieldLabel}>
-                Trip type
-                <select value={form.tripType} onChange={(e) => setForm({ ...form, tripType: e.target.value })} style={inputStyle}>
-                  <option value="international">International</option>
-                  <option value="domestic">Domestic</option>
-                  <option value="day_trip">Day trip</option>
-                </select>
-              </label>
               <label style={fieldLabel}>
                 Status
                 <select

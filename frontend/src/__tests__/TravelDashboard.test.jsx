@@ -420,7 +420,12 @@ describe('<TravelDashboard /> — KPI tiles', () => {
   });
 
   it('linked tiles wrap their content in an anchor with the expected href', async () => {
-    installFetchMock();
+    installFetchMock({
+      data: {
+        ...DASHBOARD_DEFAULT,
+        diagnostics: { ...DASHBOARD_DEFAULT.diagnostics, byClassification: { level_3: 6 } },
+      },
+    });
     renderPage();
     await screen.findByText('47');
 
@@ -429,6 +434,15 @@ describe('<TravelDashboard /> — KPI tiles', () => {
 
     // Diagnostics → /travel/diagnostics
     expect(screen.getByText('Diagnostics (last 30 days)').closest('[role="link"]')).toBeTruthy();
+    const diagnosticsLink = screen
+      .getAllByRole('link', { name: /Filter Diagnostics \(last 30 days\) by Level 3/i })
+      .find((element) => element.tagName === 'A');
+    const diagnosticsUrl = new URL(diagnosticsLink.getAttribute('href'), 'https://crm.test');
+    expect(diagnosticsUrl.searchParams.get('fromDate')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(diagnosticsUrl.searchParams.get('toDate')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const diagnosticsFrom = new Date(`${diagnosticsUrl.searchParams.get('fromDate')}T00:00:00Z`);
+    const diagnosticsTo = new Date(`${diagnosticsUrl.searchParams.get('toDate')}T00:00:00Z`);
+    expect((diagnosticsTo - diagnosticsFrom) / 86_400_000).toBe(30);
 
     // Itineraries → /travel/itineraries
     expect(screen.getByText('Itineraries').closest('[role="link"]')).toBeTruthy();

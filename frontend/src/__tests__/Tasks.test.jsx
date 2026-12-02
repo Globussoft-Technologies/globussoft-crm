@@ -252,6 +252,15 @@ describe('<Tasks /> — page surface', () => {
     });
   });
 
+  it('opens the matching task details from a taskId deep link', async () => {
+    renderTasks('/tasks?taskId=5');
+
+    expect(await screen.findByText('Task details')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Completed onboarding' })).toBeInTheDocument();
+    expect(screen.getByText('Walkthrough completed and access confirmed.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  });
+
   it('Active queue renders only non-Completed tasks, sorted by priority order', async () => {
     renderTasks();
     await waitFor(() => {

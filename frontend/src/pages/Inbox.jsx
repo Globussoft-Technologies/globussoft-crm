@@ -1607,24 +1607,18 @@ export default function Inbox({
                           key={entry.key || `${entry.email}-${index}`}
                           role="option"
                           aria-label={entry.email}
-                          className="compose-recipient-suggestion"
+                          className="compose-recipient-option"
                           onMouseDown={(event) => {
                             event.preventDefault();
                             handleRecipientSelect(entry);
                           }}
-                          style={{ borderBottom: index === visibleRecipientSuggestions.length - 1
-                            ? "none"
-                            : "1px solid var(--border-color)" }}
                         >
-                          <span className="compose-recipient-suggestion__avatar" aria-hidden="true">
-                            {(entry.name || entry.email).trim().charAt(0).toUpperCase()}
-                          </span>
-                          <span className="compose-recipient-suggestion__details">
-                            <span className="compose-recipient-suggestion__name">
+                          <span className="compose-recipient-option__details">
+                            <span className="compose-recipient-option__name">
                               {entry.name || entry.email}
                             </span>
                             {entry.name && (
-                              <span className="compose-recipient-suggestion__email">{entry.email}</span>
+                              <span className="compose-recipient-option__email">{entry.email}</span>
                             )}
                           </span>
                         </button>

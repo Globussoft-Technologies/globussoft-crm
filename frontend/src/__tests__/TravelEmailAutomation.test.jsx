@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const fetchApiMock = vi.fn();
@@ -129,7 +129,10 @@ describe('TravelEmailAutomation template triggers', () => {
     expect(screen.getByRole('button', { name: 'Delete RFU registration approved' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete Registration approved' }));
-    expect(screen.getByRole('alertdialog', { name: /delete template/i })).toBeInTheDocument();
+    const deleteDialog = screen.getByRole('alertdialog', { name: /delete template/i });
+    expect(deleteDialog).toBeInTheDocument();
+    expect(within(deleteDialog).getByRole('heading', { name: 'Delete email template' })).toBeInTheDocument();
+    expect(deleteDialog.querySelector('.travel-delete-template-dialog')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Delete template' }));
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith(

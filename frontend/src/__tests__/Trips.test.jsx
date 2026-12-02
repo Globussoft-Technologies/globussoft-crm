@@ -136,8 +136,8 @@ function makeTrip(overrides = {}) {
     tripCode: 'TMC-AND-2026-MUMBAI-G7',
     destination: 'Andaman',
     schoolContactId: 5001,
-    departDate: '2026-12-01T00:00:00.000Z',
-    returnDate: '2026-12-08T00:00:00.000Z',
+    departDate: '2099-12-01T00:00:00.000Z',
+    returnDate: '2099-12-08T00:00:00.000Z',
     perStudentAmount: 125000,
     currency: 'INR',
     status: 'confirmed',
@@ -1059,8 +1059,8 @@ describe('<Trips /> — new-trip drawer + create POST', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'School' }), { target: { value: 'DPS North' } });
     // Depart date + return date inputs — find by type="date".
     const dateInputs = document.querySelectorAll('input[type="date"]');
-    fireEvent.change(dateInputs[0], { target: { value: '2026-12-01' } });
-    fireEvent.change(dateInputs[1], { target: { value: '2026-12-08' } });
+    fireEvent.change(dateInputs[0], { target: { value: '2099-12-01' } });
+    fireEvent.change(dateInputs[1], { target: { value: '2099-12-08' } });
     fetchApiMock.mockClear();
     installFetchMock();
     // Click the submit button "Create Trip"
@@ -1077,8 +1077,8 @@ describe('<Trips /> — new-trip drawer + create POST', () => {
       // backend resolves it to a Contact via find-or-create.
       expect(body.schoolName).toBe('DPS North');
       expect(body.schoolContactId).toBeUndefined();
-      expect(body.departDate).toBe('2026-12-01');
-      expect(body.returnDate).toBe('2026-12-08');
+      expect(body.departDate).toBe('2099-12-01');
+      expect(body.returnDate).toBe('2099-12-08');
       // Per-student pricing is configured after trip creation.
       expect(body.pricePerStudent).toBeUndefined();
       // Default status is "confirmed" (form default per EMPTY_FORM).
@@ -1102,8 +1102,8 @@ describe('<Trips /> — new-trip drawer + create POST', () => {
     fireEvent.change(within(form).getByRole('textbox', { name: 'Trip code' }), { target: { value: 'TMC-AND-2026-DPS-G7' } });
     fireEvent.change(within(form).getByRole('textbox', { name: 'School' }), { target: { value: 'DPS North' } });
     const dateInputs = form.querySelectorAll('input[type="date"]');
-    fireEvent.change(dateInputs[0], { target: { value: '2026-12-01' } });
-    fireEvent.change(dateInputs[1], { target: { value: '2026-12-08' } });
+    fireEvent.change(dateInputs[0], { target: { value: '2099-12-01' } });
+    fireEvent.change(dateInputs[1], { target: { value: '2099-12-08' } });
     fetchApiMock.mockClear();
     installFetchMock();
     fireEvent.click(screen.getByRole('button', { name: /Create variant/i }));

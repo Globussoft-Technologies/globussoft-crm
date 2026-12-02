@@ -205,6 +205,7 @@ jobs:
             tests/social-api.spec.js \
             tests/email-api.spec.js \
             tests/wellness-rbac-api.spec.js \
+            tests/wellness-whatsapp-automations-api.spec.js \
             tests/auth-security-api.spec.js \
             tests/route-contracts-api.spec.js \
             tests/admin-llm-spend-api.spec.js \

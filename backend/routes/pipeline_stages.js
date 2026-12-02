@@ -12,8 +12,12 @@ function isGenericCrm(req) {
   return req.user?.vertical !== 'wellness' && req.user?.vertical !== 'travel';
 }
 
-function isRequiredTerminalStage(name) {
-  return ['won', 'lost'].includes(String(name || '').trim().toLowerCase());
+const DEFAULT_STAGE_NAMES = new Set([
+  'new', 'contacted', 'qualified', 'proposal', 'negotiation', 'won', 'lost',
+]);
+
+function isProtectedDefaultStage(name) {
+  return DEFAULT_STAGE_NAMES.has(String(name || '').trim().toLowerCase());
 }
 
 async function ownsPipeline(tenantId, pipelineId) {
@@ -22,7 +26,7 @@ async function ownsPipeline(tenantId, pipelineId) {
 
 async function isRequiredByDefaultPipeline(tenantId, stageId) {
   return prisma.pipelineStageAssignment.findFirst({
-    where: { tenantId, stageId, pipeline: { tenantId, isDefault: true } },
+    where: { tenantId, stageId, pipeline: { tenantId, isDefault: true, name: 'Default Pipeline' } },
     select: { pipelineId: true },
   });
 }
@@ -124,12 +128,35 @@ router.post('/', async (req, res) => {
     }
 
     const stage = await prisma.$transaction(async (tx) => {
+      let insertPosition = position ?? 0;
+      const targetPipeline = pipelineId == null
+        ? null
+        : await tx.pipeline.findFirst({
+          where: { id: pipelineId, tenantId: req.user.tenantId },
+          select: { isDefault: true },
+        });
+      if (targetPipeline?.isDefault) {
+        const terminal = await tx.pipelineStageAssignment.findFirst({
+          where: {
+            tenantId: req.user.tenantId,
+            pipelineId,
+            stage: { name: { in: ['Won', 'Lost'] } },
+          },
+          orderBy: { position: 'asc' },
+          select: { position: true },
+        });
+        if (terminal) insertPosition = Math.min(insertPosition, terminal.position);
+        await tx.pipelineStageAssignment.updateMany({
+          where: { tenantId: req.user.tenantId, pipelineId, position: { gte: insertPosition } },
+          data: { position: { increment: 1 } },
+        });
+      }
       const created = await tx.pipelineStage.create({
-        data: { name: trimmedName, color: color || '#3b82f6', position: position ?? 0, tenantId: req.user.tenantId },
+        data: { name: trimmedName, color: color || '#3b82f6', position: insertPosition, tenantId: req.user.tenantId },
       });
       if (pipelineId == null) return created;
-      await tx.pipelineStageAssignment.create({ data: { pipelineId, stageId: created.id, tenantId: req.user.tenantId, position: position ?? 0 } });
-      return { ...created, pipelineId };
+      await tx.pipelineStageAssignment.create({ data: { pipelineId, stageId: created.id, tenantId: req.user.tenantId, position: insertPosition } });
+      return { ...created, pipelineId, position: insertPosition };
     });
     return res.status(201).json(stage);
   } catch (err) {
@@ -147,10 +174,19 @@ router.put('/reorder', async (req, res) => {
     if (isGenericCrm(req) && req.body.pipelineId != null) {
       if (!Number.isInteger(pipelineId) || pipelineId < 1) return res.status(400).json({ error: 'Valid pipelineId required' });
       if (!(await ownsPipeline(req.user.tenantId, pipelineId))) return res.status(404).json({ error: 'Pipeline not found' });
-      await prisma.$transaction(stages.map((item) => prisma.pipelineStageAssignment.update({
-        where: { pipelineId_stageId: { pipelineId, stageId: Number(item.id) } },
-        data: { position: item.position },
-      })));
+      await prisma.$transaction(async (tx) => {
+        const stageIds = stages.map((item) => Number(item.id)).filter((id) => Number.isInteger(id) && id > 0);
+        await tx.pipelineStageAssignment.updateMany({
+          where: { tenantId: req.user.tenantId, pipelineId, stageId: { in: stageIds } },
+          data: { position: -1 },
+        });
+        for (const [position, item] of stages.entries()) {
+          await tx.pipelineStageAssignment.update({
+            where: { pipelineId_stageId: { pipelineId, stageId: Number(item.id) } },
+            data: { position },
+          });
+        }
+      });
       return res.json(await getGenericPipelineStages(req.user.tenantId, pipelineId));
     }
 
@@ -177,8 +213,8 @@ router.put('/:id', async (req, res) => {
     const existing = await prisma.pipelineStage.findFirst({ where: { id: parseInt(req.params.id), tenantId: req.user.tenantId } });
     if (!existing) return res.status(404).json({ error: 'Pipeline stage not found' });
     const { name, color, position } = req.body;
-    if (isGenericCrm(req) && isRequiredTerminalStage(existing.name) && await isRequiredByDefaultPipeline(req.user.tenantId, existing.id) && name != null && String(name).trim().toLowerCase() !== existing.name.trim().toLowerCase()) {
-      return res.status(400).json({ error: 'Won and Lost stages are required and cannot be renamed', code: 'REQUIRED_PIPELINE_STAGE' });
+    if (isGenericCrm(req) && isProtectedDefaultStage(existing.name) && await isRequiredByDefaultPipeline(req.user.tenantId, existing.id) && name != null && String(name).trim().toLowerCase() !== existing.name.trim().toLowerCase()) {
+      return res.status(400).json({ error: 'Default pipeline stages are required and cannot be renamed', code: 'REQUIRED_PIPELINE_STAGE' });
     }
     const stage = await prisma.pipelineStage.update({
       where: { id: existing.id },
@@ -200,8 +236,9 @@ router.delete('/:id', async (req, res) => {
       if (!pipeline) return res.status(404).json({ error: 'Pipeline not found' });
       const existing = await prisma.pipelineStage.findFirst({ where: { id: stageId, tenantId: req.user.tenantId } });
       if (!existing) return res.status(404).json({ error: 'Pipeline stage not found' });
-      if (pipeline.isDefault && isRequiredTerminalStage(existing.name)) {
-        return res.status(400).json({ error: 'Won and Lost stages are required and cannot be removed', code: 'REQUIRED_PIPELINE_STAGE' });
+      if (pipeline.isDefault && isProtectedDefaultStage(existing.name)) {
+        const terminalStage = ['won', 'lost'].includes(String(existing.name || '').trim().toLowerCase());
+        return res.status(400).json({ error: terminalStage ? 'Won and Lost stages are required and cannot be removed' : 'Default pipeline stages are required and cannot be removed', code: 'REQUIRED_PIPELINE_STAGE' });
       }
       const removed = await prisma.pipelineStageAssignment.deleteMany({ where: { tenantId: req.user.tenantId, pipelineId, stageId } });
       if (removed.count === 0) return res.status(404).json({ error: 'Pipeline stage assignment not found' });
@@ -210,8 +247,8 @@ router.delete('/:id', async (req, res) => {
 
     const existing = await prisma.pipelineStage.findFirst({ where: { id: stageId, tenantId: req.user.tenantId } });
     if (!existing) return res.status(404).json({ error: 'Pipeline stage not found' });
-    if (isGenericCrm(req) && isRequiredTerminalStage(existing.name) && await isRequiredByDefaultPipeline(req.user.tenantId, existing.id)) {
-      return res.status(400).json({ error: 'Won and Lost stages are required and cannot be removed', code: 'REQUIRED_PIPELINE_STAGE' });
+    if (isGenericCrm(req) && isProtectedDefaultStage(existing.name) && await isRequiredByDefaultPipeline(req.user.tenantId, existing.id)) {
+      return res.status(400).json({ error: 'Default pipeline stages are required and cannot be removed', code: 'REQUIRED_PIPELINE_STAGE' });
     }
     await prisma.pipelineStage.delete({ where: { id: existing.id } });
     return res.status(204).end();

@@ -57,8 +57,8 @@ function DashboardStub() {
   return <div data-testid="dashboard-landing">Dashboard</div>;
 }
 
-function renderGuard({ role, allow = ['ADMIN'], message, feature, roles, loading = false, path = '/audit-log', vertical = 'generic', wellnessRole = null }) {
-  const user = role ? { userId: 1, name: 'Test', email: 't@x.test', role, wellnessRole } : null;
+function renderGuard({ role, allow = ['ADMIN'], requiredAnyPermissions, permissions, message, feature, roles, loading = false, path = '/audit-log', vertical = 'generic', wellnessRole = null }) {
+  const user = role ? { userId: 1, name: 'Test', email: 't@x.test', role, wellnessRole, ...(permissions ? { permissions } : {}) } : null;
   return render(
     <AuthContext.Provider value={{ user, token: 'tk', tenant: { vertical }, loading }}>
       <MemoryRouter initialEntries={[path]}>
@@ -69,7 +69,7 @@ function renderGuard({ role, allow = ['ADMIN'], message, feature, roles, loading
               // Component still ships both modes (strict redirect default vs
               // lockedInPlace panel). The #768 contract pinned here uses the
               // lock-panel behavior, so opt in explicitly per call.
-              <RoleGuard allow={allow} message={message} feature={feature} roles={roles} lockedInPlace>
+              <RoleGuard allow={allow} requiredAnyPermissions={requiredAnyPermissions} message={message} feature={feature} roles={roles} lockedInPlace>
                 <ProtectedPage />
               </RoleGuard>
             }
@@ -186,6 +186,23 @@ describe('<RoleGuard /> — auth-loading safety (#721)', () => {
 describe('<RoleGuard /> — wellness manager-access family (#721 / #727 regression pins)', () => {
   beforeEach(() => {
     notifyError.mockReset();
+  });
+
+  it('opens Settings when only the nested notification-settings permission is granted', () => {
+    renderGuard({
+      role: 'USER',
+      permissions: ['notification_settings.read'],
+      path: '/settings',
+      feature: 'Settings',
+      requiredAnyPermissions: [
+        { module: 'settings', action: 'read' },
+        { module: 'settings', action: 'manage' },
+        { module: 'notification_settings', action: 'read' },
+        { module: 'notifications', action: 'read' },
+      ],
+    });
+    expect(screen.getByTestId('audit-heading')).toBeInTheDocument();
+    expect(screen.queryByTestId('role-guard-locked-panel')).not.toBeInTheDocument();
   });
 
   it('ADMIN with wellnessRole=null passes the gate on /wellness/giftcards (the #721 repro)', () => {

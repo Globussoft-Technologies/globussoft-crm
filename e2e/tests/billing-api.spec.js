@@ -337,13 +337,13 @@ test.describe('Billing API — PATCH /:id terminal-status guard (#202, #304)', (
     expect(new Date(updated.dueDate).getDate()).toBe(newDue.getDate());
   });
 
-  test('PATCH /:id rejects past dueDate with 400 DUE_DATE_IN_PAST', async ({ request }) => {
+  test('PATCH /:id rejects dueDate before issue date', async ({ request }) => {
     test.skip(!token || !seedContactId, 'auth/seed unavailable');
     const inv = await createValidInvoice(request);
     const r = await authPatch(request, `/api/billing/${inv.id}`, { dueDate: yesterdayISO() });
     expect(r.status()).toBe(400);
     const body = await r.json();
-    expect(body.code).toBe('DUE_DATE_IN_PAST');
+    expect(body.code).toBe('DUE_DATE_BEFORE_ISSUE_DATE');
   });
 
   test('PATCH /:id rejects bogus recurFrequency with 400 INVALID_RECUR_FREQUENCY', async ({ request }) => {

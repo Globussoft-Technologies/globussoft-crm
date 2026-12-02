@@ -767,6 +767,8 @@ const FILTERABLE_FIELDS = {
   gst: { column: "gst", kind: "text", label: "GSTIN", verticals: ["generic"] },
   billingStateCode: { column: "billingStateCode", kind: "text", label: "Billing State Code", verticals: ["generic"] },
   assignedToId: { column: "assignedToId", kind: "id", label: "Sales Owner" },
+  createdById: { column: "createdById", kind: "id", label: "Created By", verticals: ["generic"] },
+  updatedById: { column: "updatedById", kind: "id", label: "Updated By", verticals: ["generic"] },
 };
 
 // Generic web-form tracking columns are displayed by the Leads table from
@@ -2080,6 +2082,9 @@ router.get("/", async (req, res) => {
     // shape (no-op for fields not present, full-effect for fields it
     // recognises) so the #464 field-permission layer keeps composing.
     const isSummary = req.query.fields === "summary";
+    const includeDealCount =
+      (req.user.vertical || "generic") === "generic" &&
+      req.query.includeDealCount === "true";
     const sortBy = req.query.sortBy === undefined ? null : String(req.query.sortBy);
     const sortDirection = req.query.sortDirection === undefined
       ? "asc"
@@ -2154,6 +2159,11 @@ router.get("/", async (req, res) => {
           take: 1,
         },
       };
+      if (includeDealCount) {
+        findManyArgs.include._count = {
+          select: { deals: { where: { deletedAt: null } } },
+        };
+      }
     }
     const contacts = await prisma.contact.findMany(findManyArgs);
     // #464: strip read-restricted fields per the caller's role.
@@ -2477,7 +2487,7 @@ router.get("/filter-values/:field", async (req, res) => {
       });
       return res.json({ values });
     }
-    if (req.params.field === "assignedToId") {
+    if (["assignedToId", "createdById", "updatedById"].includes(req.params.field)) {
       const users = await prisma.user.findMany({
         where: { tenantId },
         select: { id: true, name: true, email: true },

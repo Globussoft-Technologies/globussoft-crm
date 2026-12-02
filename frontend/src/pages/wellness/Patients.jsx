@@ -602,7 +602,7 @@ export default function Patients() {
             aria-hidden
           />
           <input
-            placeholder="Search by name, phone, or email…"
+            placeholder="Search by name, phone, secondary phone, or email…"
             value={q}
             onChange={(e) => setQ(e.target.value)}
             style={{
@@ -870,12 +870,13 @@ export default function Patients() {
                       onChange={togglePage}
                     />
                   </th>
-                  <th style={{ ...thStyle, width: "22%" }}>Name</th>
-                  <th style={{ ...thStyle, width: "14%" }}>Phone</th>
-                  <th style={{ ...thStyle, width: "22%" }}>Email</th>
-                  <th style={{ ...thStyle, width: "10%" }}>Gender</th>
-                  <th style={{ ...thStyle, width: "14%" }}>Source</th>
-                  <th style={{ ...thStyle, width: "12%" }}>Added</th>
+                  <th style={{ ...thStyle, width: "19%" }}>Name</th>
+                  <th style={{ ...thStyle, width: "12%" }}>Phone</th>
+                  <th style={{ ...thStyle, width: "13%" }}>Secondary Phone</th>
+                  <th style={{ ...thStyle, width: "21%" }}>Email</th>
+                  <th style={{ ...thStyle, width: "8%" }}>Gender</th>
+                  <th style={{ ...thStyle, width: "12%" }}>Source</th>
+                  <th style={{ ...thStyle, width: "10%" }}>Added</th>
                   {/* Fixed px width — 6% was too narrow on a typical viewport
                     (~65px), truncating the "ACTIONS" header to "ACTIO..." and
                     clipping the Edit/Delete icons. The clipped icon fragments
@@ -932,6 +933,9 @@ export default function Patients() {
                           {p.phone}
                         </span>
                       )}
+                    </td>
+                    <td style={tdStyle} title={p.secondaryPhone || ""}>
+                      {p.secondaryPhone || "—"}
                     </td>
                     <td style={tdStyle}>
                       {p.email && (

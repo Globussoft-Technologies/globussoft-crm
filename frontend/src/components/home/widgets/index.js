@@ -34,6 +34,15 @@ import PendingApprovals from './PendingApprovals.jsx';
 import NextAppointment from './NextAppointment.jsx';
 import MyPrescriptions from './MyPrescriptions.jsx';
 import QuickLinks from './QuickLinks.jsx';
+import {
+  GenericClosedRevenue,
+  GenericConversionRate,
+  GenericDealsAnalytics,
+  GenericExpectedRevenue,
+  GenericRecentDeals,
+  GenericTotalContacts,
+  GenericTotalDeals,
+} from './GenericCrmWidgets.jsx';
 
 // Component registry — the `key` field MUST match the backend's
 // widgetCatalog.js entry.key, and the corresponding RoleWidget.widgetKey.
@@ -57,6 +66,13 @@ const WIDGET_COMPONENTS = {
   'next-appointment': NextAppointment,
   'my-prescriptions': MyPrescriptions,
   'quick-links': QuickLinks,
+  'generic-closed-revenue': GenericClosedRevenue,
+  'generic-expected-revenue': GenericExpectedRevenue,
+  'generic-total-contacts': GenericTotalContacts,
+  'generic-conversion-rate': GenericConversionRate,
+  'generic-total-deals': GenericTotalDeals,
+  'generic-deals-analytics': GenericDealsAnalytics,
+  'generic-recent-deals': GenericRecentDeals,
 };
 
 export function getWidgetComponent(widgetKey) {

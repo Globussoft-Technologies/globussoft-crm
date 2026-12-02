@@ -42,8 +42,20 @@ const {
   WELLNESS_SIDEBAR_PERMISSION_BY_PATH,
   WELLNESS_SIDEBAR_LEGACY_PERMISSION_BY_PATH,
 } = require('../lib/wellnessSidebarPermissions');
+const {
+  getCatalogForVertical: getWidgetCatalogForVertical,
+} = require('../lib/widgetCatalog');
 
 const GENERIC_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.genericSidebarPermissions.v1';
+const GENERIC_ROLE_BASELINES_MIGRATION_KEY = 'rbac.genericRoleBaselines.v1';
+const GENERIC_WIDGET_DEFAULTS_MIGRATION_KEY = 'rbac.genericWidgetDefaults.v1';
+const GENERIC_ROLE_BASELINE_PERMISSIONS = ['dashboards.read'];
+const NOTIFICATION_SETTINGS_BASELINE_PERMISSIONS = [
+  'settings.read',
+  'settings_sections.notification_settings',
+  'notification_settings.read',
+];
+const NOTIFICATION_SETTINGS_DEFAULTS_MIGRATION_KEY = 'rbac.notificationSettingsDefaults.v1';
 const TRAVEL_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.travelSidebarPermissions.v1';
 const WELLNESS_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.wellnessSidebarPermissions.v1';
 
@@ -608,6 +620,177 @@ async function migrateGenericSidebarPermissions(stats, tenantId) {
   });
 }
 
+/**
+ * Give every existing Generic CRM role the complete dashboard layout once.
+ * The tenant marker is essential: after this compatibility backfill, an
+ * administrator can remove or disable widgets without a later restart adding
+ * them back. New custom roles receive the same defaults in routes/roles.js.
+ */
+async function migrateGenericWidgetDefaults(stats, tenantId) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: GENERIC_WIDGET_DEFAULTS_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  const catalog = getWidgetCatalogForVertical('generic');
+  const roles = await prisma.role.findMany({
+    where: { tenantId },
+    include: { widgets: true },
+  });
+
+  for (const role of roles) {
+    const existing = new Set(
+      (role.widgets || []).map((widget) => widget.widgetKey),
+    );
+    for (let index = 0; index < catalog.length; index++) {
+      const widget = catalog[index];
+      if (existing.has(widget.key)) continue;
+      await prisma.roleWidget.create({
+        data: {
+          roleId: role.id,
+          widgetKey: widget.key,
+          position: (index + 1) * 10,
+          isEnabled: true,
+        },
+      });
+      stats.widgetsCreated = (stats.widgetsCreated || 0) + 1;
+    }
+  }
+
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: GENERIC_WIDGET_DEFAULTS_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: GENERIC_WIDGET_DEFAULTS_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
+/**
+ * One-time Generic CRM baseline for existing roles. Dashboard access and the
+ * personal Notification Settings surface are available by default; later
+ * administrator changes remain authoritative because the marker prevents
+ * re-granting on subsequent boots.
+ */
+async function migrateGenericRoleBaselines(stats, tenantId) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: GENERIC_ROLE_BASELINES_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  const grants = sidebarGrantBatch(stats);
+  const roles = await prisma.role.findMany({
+    where: { tenantId },
+    include: { permissions: true },
+  });
+  for (const role of roles) {
+    const existing = new Set(
+      (role.permissions || []).map((permission) => `${permission.module}.${permission.action}`),
+    );
+    for (const permission of GENERIC_ROLE_BASELINE_PERMISSIONS) {
+      const [module, action] = permission.split('.');
+      grants.add(role.id, existing, module, action);
+    }
+  }
+  await grants.flush();
+
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: GENERIC_ROLE_BASELINES_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: GENERIC_ROLE_BASELINES_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
+/**
+ * Every role in every CRM vertical can manage its own notification settings.
+ * ADMIN additionally receives every permission exposed by the Settings
+ * container for that vertical (tenant settings, all section switches, and the
+ * personal notifications inbox). This is a one-time default, not a boot-time
+ * override of later administrator choices.
+ */
+async function migrateNotificationSettingsDefaults(stats, tenantId, vertical) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: NOTIFICATION_SETTINGS_DEFAULTS_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  const catalog = getCatalogForVertical(vertical);
+  const grants = sidebarGrantBatch(stats);
+  const roles = await prisma.role.findMany({
+    where: { tenantId },
+    include: { permissions: true },
+  });
+  for (const role of roles) {
+    const existing = new Set(
+      (role.permissions || []).map((permission) => `${permission.module}.${permission.action}`),
+    );
+    const defaults = [...NOTIFICATION_SETTINGS_BASELINE_PERMISSIONS];
+    if (role.key === 'ADMIN') {
+      for (const module of ['settings', 'settings_sections', 'notification_settings', 'notifications']) {
+        for (const action of catalog[module] || []) defaults.push(`${module}.${action}`);
+      }
+    }
+    for (const permission of defaults) {
+      const [module, action] = permission.split('.');
+      if (!catalog[module]?.includes(action)) continue;
+      grants.add(role.id, existing, module, action);
+    }
+  }
+  await grants.flush();
+
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: NOTIFICATION_SETTINGS_DEFAULTS_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: NOTIFICATION_SETTINGS_DEFAULTS_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
 async function migrateTravelSidebarPermissions(stats, tenantId) {
   const marker = await prisma.tenantSetting.findUnique({
     where: {
@@ -982,6 +1165,8 @@ async function provisionTenantRbacInternal(stats, tenantId, vertical) {
 
     if (vertical === 'generic') {
       await migrateGenericSidebarPermissions(stats, tenantId);
+      await migrateGenericRoleBaselines(stats, tenantId);
+      await migrateGenericWidgetDefaults(stats, tenantId);
     }
     if (vertical === 'travel') {
       await migrateTravelSidebarPermissions(stats, tenantId);
@@ -1091,6 +1276,7 @@ async function provisionTenantRbacInternal(stats, tenantId, vertical) {
     if (isWellness) {
       await migrateWellnessSidebarPermissions(stats, tenantId);
     }
+    await migrateNotificationSettingsDefaults(stats, tenantId, vertical);
 
     const users = await prisma.user.findMany({ where: { tenantId } });
     for (const u of users) {

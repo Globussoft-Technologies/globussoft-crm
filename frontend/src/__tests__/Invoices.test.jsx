@@ -247,6 +247,7 @@ describe('<Invoices /> — page surface', () => {
       'Contact *',
       'Currency *',
       'Amount ($) *',
+      'Issue Date *',
       'Due Date *',
       'Status *',
     ]);
@@ -566,6 +567,7 @@ describe('<Invoices /> — page surface', () => {
     fireEvent.change(amountInput, { target: { value: '999.99' } });
 
     // Due date input — labeled "Due date".
+    fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: '2026-01-01' } });
     const dateInput = screen.getByLabelText(/^Due date$/i);
     fireEvent.change(dateInput, { target: { value: '2099-07-01' } });
 
@@ -596,17 +598,15 @@ describe('<Invoices /> — page surface', () => {
     await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
     await openCreateInvoiceForm();
 
+    fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: '2026-01-01' } });
     const dateInput = screen.getByLabelText(/^Due date$/i);
-    const now = new Date();
-    const pad = (value) => String(value).padStart(2, '0');
-    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-    expect(dateInput).toHaveAttribute('min', today);
+    expect(dateInput).toHaveAttribute('min', '2026-01-01');
 
     fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '10.00' } });
     fireEvent.change(dateInput, { target: { value: '2000-01-01' } });
-    fireEvent.click(screen.getByRole('button', { name: /Issue Invoice/i }));
+    fireEvent.submit(screen.getByRole('button', { name: /Issue Invoice/i }).closest('form'));
 
-    await waitFor(() => expect(notifyError).toHaveBeenCalledWith('Due date cannot be in the past'));
+    await waitFor(() => expect(notifyError).toHaveBeenCalledWith('Due date cannot be before the issue date'));
     expect(fetchApiMock.mock.calls.some(([url, opts]) => url === '/api/billing' && opts?.method === 'POST')).toBe(false);
     expect(screen.getByRole('dialog', { name: /Create Invoice/i })).toBeInTheDocument();
   });
@@ -616,6 +616,7 @@ describe('<Invoices /> — page surface', () => {
     await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
     await openCreateInvoiceForm();
 
+    fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: '2026-01-01' } });
     const dateInput = screen.getByLabelText(/^Due date$/i);
     const showPicker = vi.fn();
     Object.defineProperty(dateInput, 'showPicker', { configurable: true, value: showPicker });
@@ -673,6 +674,7 @@ describe('<Invoices /> — page surface', () => {
     await user.click(await screen.findByRole('option', { name: /Acme Corp \(billing@acme.test\)/i }));
     fireEvent.change(screen.getByLabelText(/Associated deal/i), { target: { value: '1' } });
     fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '250.00' } });
+    fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: '2026-01-01' } });
     fireEvent.change(screen.getByLabelText(/^Due date$/i), { target: { value: '2099-08-15' } });
 
     fireEvent.click(screen.getByRole('button', { name: /Issue Invoice/i }));
@@ -702,6 +704,7 @@ describe('<Invoices /> — page surface', () => {
     await user.click(screen.getByLabelText(/^Contact$/i));
     await user.click(await screen.findByRole('option', { name: /Acme Corp \(billing@acme.test\)/i }));
     fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '10.00' } });
+    fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: '2026-01-01' } });
     fireEvent.change(screen.getByLabelText(/^Due date$/i), { target: { value: '2099-07-01' } });
     fireEvent.click(screen.getByRole('button', { name: /Issue Invoice/i }));
 
@@ -1517,6 +1520,7 @@ describe('<Invoices /> — wellness customer invoice form', () => {
     expect(screen.getByText('₹2500.00', { selector: 'strong' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Billing address/i), { target: { value: '12 Clinic Road, Ranchi' } });
     fireEvent.change(screen.getByLabelText(/Shipping or service address/i), { target: { value: '12 Clinic Road, Ranchi' } });
+    fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: '2026-01-01' } });
     fireEvent.change(screen.getByLabelText(/Due date/i), { target: { value: '2099-12-31' } });
     fireEvent.change(screen.getByLabelText(/Payment mode/i), { target: { value: 'upi' } });
 
@@ -1571,6 +1575,7 @@ describe('<Invoices /> — wellness customer invoice form', () => {
       expect(screen.getByText('₹5000.00', { selector: 'strong' })).toBeInTheDocument();
     });
 
+    fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: '2026-01-01' } });
     fireEvent.change(screen.getByLabelText(/Due date/i), { target: { value: '2099-12-31' } });
     fireEvent.click(screen.getByRole('button', { name: /Issue Invoice/i }));
 
@@ -1608,6 +1613,7 @@ describe('<Invoices /> — wellness customer invoice form', () => {
     await waitFor(() => expect(screen.getByLabelText(/Line item 1 unit price/i).value).toBe('100'));
 
     fireEvent.change(screen.getByLabelText(/Line item 1 quantity/i), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: '2026-01-01' } });
     fireEvent.change(screen.getByLabelText(/Due date/i), { target: { value: '2099-12-31' } });
     fireEvent.click(screen.getByRole('button', { name: /Issue Invoice/i }));
 

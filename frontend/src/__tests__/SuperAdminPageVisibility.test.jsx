@@ -49,6 +49,21 @@ const visibilityResponse = {
   ],
 };
 
+const wellnessVisibilityResponse = {
+  tenant: { id: 2, name: "Enhanced Wellness", vertical: "wellness" },
+  vertical: "wellness",
+  hiddenPaths: [],
+  pages: [
+    { path: "/wellness", label: "Wellness", category: "Core", description: "Wellness dashboard" },
+    {
+      path: "/wellness/whatsapp",
+      label: "WhatsApp",
+      category: "Communication",
+      description: "Control access to the WhatsApp Chatbox, Campaigns, Templates, and Automation.",
+    },
+  ],
+};
+
 beforeEach(() => {
   superAdminFetch.mockReset();
   superAdminFetch.mockImplementation((path, options) => {
@@ -87,6 +102,40 @@ describe("SuperAdminPageVisibility", () => {
 
     expect(await screen.findByRole("option", { name: "Enhanced Wellness · Wellness" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Enhanced Wellness · Generic CRM" })).not.toBeInTheDocument();
+  });
+
+  test("lets Super Admin hide the complete Wellness WhatsApp workspace", async () => {
+    const savedVisibility = { ...wellnessVisibilityResponse, hiddenPaths: ["/wellness/whatsapp"] };
+    superAdminFetch.mockImplementation((path, options) => {
+      if (options?.method === "PUT") return Promise.resolve(savedVisibility);
+      if (path.endsWith("/1/page-visibility")) return Promise.resolve(visibilityResponse);
+      if (path.endsWith("/2/page-visibility")) return Promise.resolve(wellnessVisibilityResponse);
+      return Promise.resolve({
+        tenants: [
+          ...tenantsResponse.tenants,
+          { tenantId: 2, organization: "Enhanced Wellness", vertical: "wellness" },
+        ],
+      });
+    });
+
+    render(<SuperAdminPageVisibility />);
+    await screen.findByRole("option", { name: /Enhanced Wellness/ });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "2" } });
+
+    const whatsappOption = await screen.findByRole("button", { name: /WhatsApp/ });
+    expect(whatsappOption).toHaveAttribute("title", wellnessVisibilityResponse.pages[1].description);
+    expect(whatsappOption).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(whatsappOption);
+    expect(whatsappOption).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(screen.getByRole("button", { name: /Save visibility/ }));
+
+    await waitFor(() => expect(superAdminFetch).toHaveBeenCalledWith(
+      "/tenant-management/tenants/2/page-visibility",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({ hiddenPaths: ["/wellness/whatsapp"] }),
+      }),
+    ));
   });
 
   test('ignores a late organization response and saves only the selected organization state', async () => {

@@ -9,7 +9,7 @@ import { EventEmitter } from 'node:events';
 import https from 'node:https';
 
 import whatsappProvider from '../../services/whatsappProvider.js';
-const { sendTemplate, sendText, verifyWebhook, deleteTemplateFromMeta } = whatsappProvider;
+const { sendTemplate, sendText, verifyWebhook, deleteTemplateFromMeta, submitTemplateToMeta } = whatsappProvider;
 
 // ---- https.request stub --------------------------------------------------
 // Replace https.request with a fake that captures options + payload and
@@ -85,6 +85,34 @@ describe('whatsappProvider — module shape', () => {
     expect(typeof sendText).toBe('function');
     expect(typeof verifyWebhook).toBe('function');
     expect(typeof deleteTemplateFromMeta).toBe('function');
+    expect(typeof submitTemplateToMeta).toBe('function');
+  });
+});
+
+describe('whatsappProvider — submitTemplateToMeta', () => {
+  test('submits quick reply buttons as a Meta BUTTONS component', async () => {
+    respondNext(200, { id: 'meta-template-1', status: 'PENDING' });
+
+    const result = await submitTemplateToMeta({
+      wabaId: 'WABA_42',
+      accessToken: 'EAA_test_token',
+      name: 'appointment_confirmation',
+      language: 'en_US',
+      category: 'UTILITY',
+      body: 'Your appointment is confirmed.',
+      buttons: [
+        { type: 'QUICK_REPLY', text: 'Confirm' },
+        { type: 'UNKNOWN', text: 'Ignored' },
+      ],
+    });
+
+    expect(result).toMatchObject({ ok: true, data: { id: 'meta-template-1' } });
+    const { options, payload } = httpsState.lastRequest;
+    expect(options.method).toBe('POST');
+    expect(JSON.parse(payload).components).toEqual([
+      { type: 'BODY', text: 'Your appointment is confirmed.' },
+      { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Confirm' }] },
+    ]);
   });
 });
 

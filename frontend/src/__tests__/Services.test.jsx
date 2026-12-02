@@ -92,6 +92,15 @@ function defaultFetchRouter(url, opts) {
   return Promise.resolve({});
 }
 
+async function chooseFirstPackageService() {
+  const picker = screen.queryByTestId('package-service-select');
+  if (!picker) return;
+  fireEvent.click(within(picker).getByRole('button'));
+  const choices = await screen.findAllByRole('checkbox');
+  fireEvent.click(choices[0]);
+  fireEvent.mouseDown(document.body);
+}
+
 describe('<Services /> — Catalog tab', () => {
   beforeEach(() => {
     fetchApi.mockReset();
@@ -329,6 +338,7 @@ describe('<Services /> — header + tab navigation', () => {
     expect(screen.getByRole('button', { name: /New service/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /^Packages$/i }));
+    await chooseFirstPackageService();
 
     expect(screen.queryByRole('button', { name: /New service/i })).not.toBeInTheDocument();
     await waitFor(() =>
@@ -647,6 +657,7 @@ describe('<Services /> — Package builder tab', () => {
     await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: /^Packages$/i }));
+    await chooseFirstPackageService();
 
     expect(screen.getByText(/Build a package/i)).toBeInTheDocument();
     // Multi-select replaced the single <select>; the label now carries a
@@ -667,6 +678,7 @@ describe('<Services /> — Package builder tab', () => {
     await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: /^Packages$/i }));
+    await chooseFirstPackageService();
 
     // Defaults: serviceId = first high-tier service (GFC Hair = 8500),
     // sessions = 6, discount = 15.
@@ -708,6 +720,7 @@ describe('<Services /> — Package builder tab', () => {
     await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: /^Packages$/i }));
+    await chooseFirstPackageService();
 
     const copyBtn = screen.getByRole('button', { name: /Copy pitch/i });
     await user.click(copyBtn);
@@ -907,6 +920,7 @@ describe('<Services /> — PackageBuilder dynamic recompute', () => {
     await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: /^Packages$/i }));
+    await chooseFirstPackageService();
     await waitFor(() => expect(screen.getByText(/51,000/)).toBeInTheDocument());
 
     // Sessions slider is the first range input
@@ -927,6 +941,7 @@ describe('<Services /> — PackageBuilder dynamic recompute', () => {
     await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: /^Packages$/i }));
+    await chooseFirstPackageService();
     await waitFor(() => expect(screen.getByText(/51,000/)).toBeInTheDocument());
 
     // Discount slider is the second range input
@@ -998,10 +1013,11 @@ describe('<Services /> — PackageBuilder multi-service selection', () => {
     // on it alone races the default selection. "Package price" only appears
     // once a service is selected and priced.
     await screen.findByText(/Build a package/i);
+    await chooseFirstPackageService();
     await screen.findByText(/Package price/i);
   };
 
-  it('defaults to the first service and prices it exactly as the single-select did', async () => {
+  it('prices the explicitly selected first service', async () => {
     await openPackages();
 
     // 1000 × 6 sessions = 6,000 gross; 15% = 900; net 5,100.
@@ -1452,6 +1468,7 @@ describe('<Services /> — PackageBuilder tax, validity and sell-by', () => {
     render(<MemoryRouter><Services /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: /^Packages$/i }));
+    await chooseFirstPackageService();
     await waitFor(() => expect(screen.getByText(/51,000/)).toBeInTheDocument());
   };
 
@@ -1589,6 +1606,7 @@ describe('<Services /> — who is offered a package to buy', () => {
     );
     await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: /^Packages$/i }));
+    await chooseFirstPackageService();
     return user;
   };
 

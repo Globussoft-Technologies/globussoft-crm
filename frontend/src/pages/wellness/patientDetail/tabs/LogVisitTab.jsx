@@ -3,6 +3,7 @@ import { Check, Copy, Loader2, RotateCcw, Send } from 'lucide-react';
 import { fetchApi } from '../../../../utils/api';
 import { useNotify } from '../../../../utils/notify';
 import { formatDate } from '../../../../utils/date';
+import { getVisitStaffLabel } from '../../../../utils/wellnessVisitStaff';
 
 //  Log visit tab 
 // Shows booked appointments; clicking one lets you mark it as visited (completed)
@@ -527,7 +528,7 @@ export default function LogVisitTab({ patient, services, doctors: _doctors, onSa
                     {formatDate(apt.visitDate)} - {apt.service?.name || 'No service assigned'}
                   </div>
                   <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                    Doctor: {apt.doctor?.name || 'No staff assigned'} - Status: <span style={{ textTransform: 'capitalize', color: 'var(--accent-color)' }}>{apt.status}</span>
+                    Staff: {getVisitStaffLabel(apt, 'No staff assigned')} - Status: <span style={{ textTransform: 'capitalize', color: 'var(--accent-color)' }}>{apt.status}</span>
                   </div>
                 </div>
               ))}
@@ -556,7 +557,7 @@ export default function LogVisitTab({ patient, services, doctors: _doctors, onSa
                     {formatDate(visit.visitDate)} - {visit.service?.name || 'No service assigned'}
                   </div>
                   <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                    Doctor: {visit.doctor?.name || 'No staff assigned'}
+                    Staff: {getVisitStaffLabel(visit, 'No staff assigned')}
                     {visit.amountCharged > 0 && (
                       <>
                         {' - '}

@@ -77,6 +77,29 @@
   gap: 0.6rem;
 }
 
+.field-config-total-count,
+.field-config-group-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.field-config-total-count {
+  min-height: 34px;
+  padding: 0.45rem 0.75rem;
+}
+
+.field-config-group-count {
+  padding: 0.32rem 0.55rem;
+}
+
 .field-config-button,
 .field-config-icon-button {
   display: inline-flex;

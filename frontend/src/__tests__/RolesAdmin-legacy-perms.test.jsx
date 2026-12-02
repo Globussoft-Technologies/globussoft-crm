@@ -15,7 +15,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 // Stable mock for fetchApi so call counts across renders are
@@ -27,6 +27,9 @@ vi.mock('../utils/api', () => ({
 
 let activeSubBrand = null;
 let rolesResponse = [];
+let tenantVertical = 'travel';
+let catalogResponse;
+let pagesCatalogResponse = [];
 vi.mock('../utils/subBrand', () => ({
   useActiveSubBrand: () => ({
     activeSubBrand,
@@ -133,7 +136,7 @@ function renderPageTree() {
     <AuthContext.Provider
       value={{
         user: { id: 1, role: 'ADMIN', userType: 'STAFF', email: 'a@b' },
-        tenant: { vertical: 'travel' },
+        tenant: { vertical: tenantVertical },
         token: 'tok',
         loading: false,
       }}
@@ -153,6 +156,9 @@ function renderPage({ roles = [dirtyRoleFromList], activeBrand = null } = {}) {
 
 beforeEach(() => {
   activeSubBrand = null;
+  tenantVertical = 'travel';
+  catalogResponse = TRAVEL_CATALOG;
+  pagesCatalogResponse = [];
   rolesResponse = [dirtyRoleFromList];
   fetchApiMock.mockReset();
   notifyObj.error.mockReset();
@@ -164,10 +170,10 @@ beforeEach(() => {
       return Promise.resolve({ roles: rolesResponse, tenantId: 11 });
     }
     if (url === '/api/roles/catalog') {
-      return Promise.resolve(TRAVEL_CATALOG);
+      return Promise.resolve(catalogResponse);
     }
     if (url === '/api/pages/catalog') {
-      return Promise.resolve({ catalog: [] });
+      return Promise.resolve({ catalog: pagesCatalogResponse });
     }
     if (url === `/api/roles/${dirtyRoleFromList.id}/permissions` && opts?.method === 'PUT') {
       return Promise.resolve({
@@ -178,6 +184,174 @@ beforeEach(() => {
     }
     return Promise.resolve({});
   });
+});
+
+describe('Home permission presentation', () => {
+  it.each(['generic', 'wellness', 'travel'])(
+    'hides Home for the %s vertical while preserving its stored grant on save',
+    async (vertical) => {
+      tenantVertical = vertical;
+      const homeModule = vertical === 'wellness' ? 'wellness_home' : 'home';
+      const role = {
+        ...dirtyRoleFromList,
+        permissions: [
+          { module: homeModule, action: 'read' },
+          { module: 'roles', action: 'read' },
+        ],
+      };
+      rolesResponse = [role];
+      catalogResponse = {
+        ...TRAVEL_CATALOG,
+        vertical,
+        catalog: { ...TRAVEL_CATALOG.catalog, [homeModule]: ['read'] },
+        modules: [
+          { module: homeModule, actions: ['read'] },
+          { module: 'roles', actions: ['read', 'manage'] },
+        ],
+        domains: [
+          { domain: 'Core', modules: [{ module: homeModule, actions: ['read'] }] },
+          { domain: 'Admin & Platform', modules: [{ module: 'roles', actions: ['read', 'manage'] }] },
+        ],
+      };
+
+      render(renderPageTree());
+      fireEvent.click(await screen.findByRole('button', { name: /View permissions for Manager/i }));
+      await screen.findByText('Permissions: Manager');
+
+      fireEvent.change(screen.getByRole('textbox', { name: /Search permissions/i }), {
+        target: { value: 'home' },
+      });
+      expect(screen.getByText(/No permissions match/i)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Save permissions/i }));
+      await waitFor(() => {
+        const putCall = fetchApiMock.mock.calls.find(
+          ([url, opts]) => url === `/api/roles/${role.id}/permissions` && opts?.method === 'PUT',
+        );
+        expect(putCall).toBeDefined();
+        const body = JSON.parse(putCall[1].body);
+        expect(body.permissions).toContainEqual({ module: homeModule, action: 'read' });
+      });
+    },
+  );
+});
+
+describe('Settings permission popup', () => {
+  it.each(['generic', 'wellness', 'travel'])(
+    'opens from the Settings card and saves nested options for %s CRM',
+    async (vertical) => {
+      tenantVertical = vertical;
+      const settingsModule = 'settings';
+      const role = {
+        ...dirtyRoleFromList,
+        permissions: [{ module: settingsModule, action: 'read' }],
+      };
+      rolesResponse = [role];
+      catalogResponse = {
+        catalog: {
+          [settingsModule]: ['read', 'manage'],
+          settings_sections: ['general', 'branding', 'product_tours', 'appearance', 'notification_settings', 'notifications_inbox', 'members', 'role_recovery', 'integrations', 'ai_generation', 'forms_tracking', 'api_webhooks', 'website_hosting', 'consent_templates', 'clinical_role_types'],
+          notifications: ['read'],
+          notification_settings: ['read'],
+          roles: ['read', 'manage'],
+        },
+        modules: [
+          { module: settingsModule, actions: ['read', 'manage'] },
+          { module: 'settings_sections', actions: ['general', 'branding', 'product_tours', 'appearance', 'notification_settings', 'notifications_inbox', 'members', 'role_recovery', 'integrations', 'ai_generation', 'forms_tracking', 'api_webhooks', 'website_hosting', 'consent_templates', 'clinical_role_types'] },
+          { module: 'notifications', actions: ['read'] },
+          { module: 'notification_settings', actions: ['read'] },
+          { module: 'roles', actions: ['read', 'manage'] },
+        ],
+        domains: [{
+          domain: 'Admin & Platform',
+          modules: [
+            { module: 'roles', actions: ['read', 'manage'] },
+            { module: settingsModule, actions: ['read', 'manage'] },
+            { module: 'settings_sections', actions: ['general', 'branding', 'product_tours', 'appearance', 'notification_settings', 'notifications_inbox', 'members', 'role_recovery', 'integrations', 'ai_generation', 'forms_tracking', 'api_webhooks', 'website_hosting', 'consent_templates', 'clinical_role_types'] },
+            { module: 'notifications', actions: ['read'] },
+            { module: 'notification_settings', actions: ['read'] },
+          ],
+        }],
+        vertical,
+      };
+      if (vertical === 'wellness') {
+        pagesCatalogResponse = [
+          {
+            path: '/settings',
+            label: 'Settings',
+            description: 'Tenant settings and integrations.',
+            requiredPermissions: [{ module: 'settings', action: 'read' }],
+          },
+          {
+            path: '/admin/embed-allowlist',
+            label: 'Embed Allowlist',
+            description: 'iframe embed permissions.',
+            requiredPermissions: [{ module: 'settings', action: 'manage' }],
+          },
+        ];
+      }
+
+      render(renderPageTree());
+      fireEvent.click(await screen.findByRole('button', { name: /View permissions for Manager/i }));
+      fireEvent.change(screen.getByRole('textbox', { name: /Search permissions/i }), {
+        target: { value: 'set' },
+      });
+
+      expect(screen.queryByText('NOTIFICATION SETTINGS')).not.toBeInTheDocument();
+      if (vertical === 'wellness') {
+        const settingsCard = await screen.findByTestId('settings-permission-card');
+        expect(within(settingsCard).getByText('Settings')).toBeInTheDocument();
+        expect(within(settingsCard).queryByText('Embed Allowlist')).not.toBeInTheDocument();
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+      const popup = await screen.findByRole('dialog', { name: 'Settings options' });
+      expect(popup).toHaveStyle({
+        background: 'rgba(15, 23, 42, 0.48)',
+        backdropFilter: 'blur(8px) saturate(0.85)',
+      });
+      expect(popup).toHaveTextContent('Available sections');
+      expect(screen.getByRole('button', { name: 'Add Appearance' })).toBeInTheDocument();
+      const verticalOption = vertical === 'generic'
+        ? 'Product Tours'
+        : vertical === 'travel'
+          ? 'Website Hosting'
+          : 'Consent Templates';
+      expect(screen.getByRole('button', { name: `Add ${verticalOption}` })).toBeInTheDocument();
+      if (vertical !== 'generic') expect(screen.queryByRole('button', { name: 'Add Product Tours' })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add Notification Settings' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Add Notifications Inbox' }));
+      fireEvent.click(screen.getByRole('button', { name: `Add ${verticalOption}` }));
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+      const settingsCard = screen.getByTestId('settings-permission-card');
+      expect(within(settingsCard).getByRole('checkbox', { name: 'read' })).toBeChecked();
+      expect(within(settingsCard).getByRole('checkbox', { name: /^manage/i })).not.toBeChecked();
+      expect(within(settingsCard).queryByRole('checkbox', { name: 'notification settings' })).not.toBeInTheDocument();
+      expect(within(settingsCard).queryByRole('checkbox', { name: 'notifications inbox' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+      expect(await screen.findByRole('dialog', { name: 'Settings options' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Remove Notification Settings' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: `Remove ${verticalOption}` })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+      fireEvent.click(screen.getByRole('button', { name: /Save permissions/i }));
+
+      await waitFor(() => {
+        const putCall = fetchApiMock.mock.calls.find(
+          ([url, opts]) => url === `/api/roles/${role.id}/permissions` && opts?.method === 'PUT',
+        );
+        const body = JSON.parse(putCall[1].body);
+        expect(body.permissions).toEqual(expect.arrayContaining([
+          { module: settingsModule, action: 'read' },
+          { module: 'notification_settings', action: 'read' },
+          { module: 'notifications', action: 'read' },
+          { module: 'settings_sections', action: 'notification_settings' },
+          { module: 'settings_sections', action: 'notifications_inbox' },
+          { module: 'settings_sections', action: vertical === 'generic' ? 'product_tours' : vertical === 'travel' ? 'website_hosting' : 'consent_templates' },
+        ]));
+      });
+    },
+  );
 });
 
 describe('Legacy perms — silent cleanup on Save (modal removed)', () => {

@@ -33,7 +33,8 @@ const DEALS = [
   { id: 101, title: 'Acme Corp Renewal', contactName: 'Alice Lead', ownerName: 'Anita', amount: 50000, probability: 25, stage: 'new-lead', pipelineId: 41 },
 ];
 
-function mockApi({ putError = false, deals = DEALS, stages = STAGES, pipelineStagesById = {} } = {}) {
+function mockApi({ putError = false, deals = DEALS, stages = STAGES, pipelineStagesById = {}, pipelineStageMembershipById = {} } = {}) {
+  const stageRequestCounts = new Map();
   fetchApi.mockImplementation((url, options) => {
     if (options?.method === 'PUT') {
       return putError
@@ -43,9 +44,14 @@ function mockApi({ putError = false, deals = DEALS, stages = STAGES, pipelineSta
     if (url.startsWith('/api/deals')) return Promise.resolve(deals);
     if (url.startsWith('/api/pipeline_stages')) {
       const selectedPipelineId = new URL(url, 'http://localhost').searchParams.get('pipelineId');
-      return Promise.resolve(selectedPipelineId && pipelineStagesById[selectedPipelineId]
-        ? pipelineStagesById[selectedPipelineId]
-        : stages);
+      if (selectedPipelineId && pipelineStagesById[selectedPipelineId]) {
+        const requestCount = (stageRequestCounts.get(selectedPipelineId) || 0) + 1;
+        stageRequestCounts.set(selectedPipelineId, requestCount);
+        return Promise.resolve(requestCount > 1 && pipelineStageMembershipById[selectedPipelineId]
+          ? pipelineStageMembershipById[selectedPipelineId]
+          : pipelineStagesById[selectedPipelineId]);
+      }
+      return Promise.resolve(stages);
     }
     if (url.startsWith('/api/pipelines')) return Promise.resolve([{ id: 41, name: 'Default Sales', isDefault: true }]);
     return Promise.resolve([]);
@@ -96,8 +102,8 @@ describe('Deals and Pipelines kanban stage movement', () => {
     expect(withinSection(stageSection('New Lead')).getByText('Acme Corp Renewal')).toBeInTheDocument();
   });
 
-  it('moves an assigned deal within its own pipeline while viewing All pipelines', async () => {
-    renderPipeline('/pipeline');
+  it('moves an assigned deal within its selected pipeline', async () => {
+    renderPipeline('/pipeline?pipelineId=41');
     const card = (await screen.findByText('Acme Corp Renewal')).closest('article');
     fireEvent.dragStart(card, { dataTransfer: { effectAllowed: '' } });
     fireEvent.drop(stageSection('Won'));
@@ -110,7 +116,7 @@ describe('Deals and Pipelines kanban stage movement', () => {
 
   it('blocks a legacy deal with no pipeline until one is assigned', async () => {
     mockApi({ deals: [{ ...DEALS[0], pipelineId: null }] });
-    renderPipeline('/pipeline');
+    renderPipeline('/pipeline?pipelineId=41');
     const card = (await screen.findByText('Acme Corp Renewal')).closest('article');
     fireEvent.dragStart(card, { dataTransfer: { effectAllowed: '' } });
     fireEvent.drop(stageSection('Won'));
@@ -119,19 +125,16 @@ describe('Deals and Pipelines kanban stage movement', () => {
     expect(fetchApi.mock.calls.some(([url, options]) => url === '/api/deals/101' && options?.method === 'PUT')).toBe(false);
   });
 
-  it('blocks moving a deal into a stage owned by another pipeline', async () => {
+  it('does not render a stage owned by another pipeline', async () => {
     const review = { id: 4, name: 'Review', color: '#a855f7', position: 1 };
     mockApi({
       stages: [...STAGES, review],
       pipelineStagesById: { 41: STAGES },
+      pipelineStageMembershipById: { 41: STAGES },
     });
-    renderPipeline('/pipeline');
-    const card = (await screen.findByText('Acme Corp Renewal')).closest('article');
-    fireEvent.dragStart(card, { dataTransfer: { effectAllowed: '' } });
-    fireEvent.drop(stageSection('Review'));
-
-    expect(notifyObj.error).toHaveBeenCalledWith('The selected stage does not belong to this pipeline.');
-    expect(fetchApi.mock.calls.some(([url, options]) => url === '/api/deals/101' && options?.method === 'PUT')).toBe(false);
+    renderPipeline('/pipeline?pipelineId=41');
+    await screen.findByText('Acme Corp Renewal');
+    expect(screen.queryByRole('heading', { name: 'Review' })).not.toBeInTheDocument();
   });
 });
 

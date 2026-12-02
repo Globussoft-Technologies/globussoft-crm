@@ -32,5 +32,17 @@ describe('TenantPageGuard', () => {
     expect(await screen.findByText('Protected page')).toBeInTheDocument();
     expect(screen.queryByTestId('tenant-page-disabled')).not.toBeInTheDocument();
   });
+
+  it.each([
+    '/wellness/whatsapp',
+    '/wellness/whatsapp/campaigns',
+    '/wellness/whatsapp/templates',
+    '/wellness/whatsapp/automation',
+    '/wellness/whatsapp/automation/12/builder',
+  ])('hides the WhatsApp workspace route %s when its parent is disabled', async (path) => {
+    renderGuard(path, { pages: [], hiddenPaths: ['/wellness/whatsapp'] });
+    expect(await screen.findByTestId('tenant-page-disabled')).toBeInTheDocument();
+    expect(screen.queryByText('Protected page')).not.toBeInTheDocument();
+  });
 });
 

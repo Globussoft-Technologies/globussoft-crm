@@ -323,7 +323,8 @@ function getInvoiceLineItems(invoice) {
   if (typeof invoice?.lineItemsJson !== "string") return [];
   try {
     const parsed = JSON.parse(invoice.lineItemsJson);
-    return Array.isArray(parsed) ? parsed : [];
+    if (Array.isArray(parsed)) return parsed;
+    return parsed && Array.isArray(parsed.items) ? parsed.items : [];
   } catch {
     return [];
   }
@@ -542,6 +543,7 @@ const createInvoiceForm = (subBrand = "", currency = "USD") => ({
   dealId: "",
   amount: "",
   currency,
+  issuedDate: "",
   dueDate: "",
   status: "UNPAID",
   subBrand,
@@ -1554,18 +1556,21 @@ export default function Invoices() {
 
   const createInvoice = async (e) => {
     e.preventDefault();
-    const today = todayDateInput();
     const enteredPayments = isWellness
       ? (newInvoice.paymentAllocations || []).filter(
           (allocation) => String(allocation.amount ?? "").trim() !== "",
         )
       : [];
+    if (!newInvoice.issuedDate) {
+      notify.error("Please select an issue date");
+      return;
+    }
     if (!newInvoice.dueDate) {
       notify.error("Please select a due date");
       return;
     }
-    if (newInvoice.dueDate < today) {
-      notify.error("Due date cannot be in the past");
+    if (newInvoice.dueDate < newInvoice.issuedDate) {
+      notify.error("Due date cannot be before the issue date");
       return;
     }
     // Travel: sub-brand is required so every invoice is brand-attributed for
@@ -1629,6 +1634,7 @@ export default function Invoices() {
         body: JSON.stringify({
           amount: isWellness ? wellnessInvoiceTotal : newInvoice.amount,
           currency: newInvoice.currency,
+          issuedDate: newInvoice.issuedDate,
           dueDate: newInvoice.dueDate,
           contactId: newInvoice.contactId || undefined,
           dealId: newInvoice.dealId || undefined,
@@ -2389,7 +2395,7 @@ export default function Invoices() {
                         color: "var(--text-secondary)",
                       }}
                     >
-                      Customer / Patient
+                      Customer / Patient <RequiredMark />
                     </label>
                     <SearchableSingleSelect
                       value={newInvoice.patientId}
@@ -2464,7 +2470,7 @@ export default function Invoices() {
                       <label
                         style={{ display: "block", fontSize: "0.78rem", marginBottom: "0.35rem", color: "var(--text-secondary)" }}
                       >
-                        Full Name
+                        Full Name <RequiredMark />
                       </label>
                       <input
                         type="text"
@@ -2591,7 +2597,7 @@ export default function Invoices() {
                       color: "var(--text-secondary)",
                     }}
                   >
-                    Contact {isGeneric && <RequiredMark />}
+                    Contact <RequiredMark />
                   </label>
                   <SearchableSingleSelect
                     value={newInvoice.contactId}
@@ -2616,7 +2622,7 @@ export default function Invoices() {
                       color: "var(--text-secondary)",
                     }}
                   >
-                    Sub-brand
+                    Sub-brand <RequiredMark />
                   </label>
                   <select
                     className="input-field"
@@ -2694,7 +2700,7 @@ export default function Invoices() {
                       style={{ margin: 0, display: "flex", alignItems: "center", gap: "0.45rem", fontSize: "1rem" }}
                     >
                       <Package size={18} color="var(--primary-color, var(--accent-color))" />
-                      Invoice items
+                      Invoice items <RequiredMark />
                     </h4>
                     <button
                       type="button"
@@ -2770,7 +2776,7 @@ export default function Invoices() {
                           </div>
                           <div>
                             <label style={{ display: "block", fontSize: "0.72rem", marginBottom: "0.3rem", color: "var(--text-secondary)" }}>
-                              Qty
+                              Qty {item.type !== "coupon" && <RequiredMark />}
                             </label>
                             <input
                               type="number"
@@ -2786,7 +2792,7 @@ export default function Invoices() {
                           </div>
                           <div>
                             <label style={{ display: "block", fontSize: "0.72rem", marginBottom: "0.3rem", color: "var(--text-secondary)" }}>
-                              Unit price
+                              Unit price {item.type !== "coupon" && <RequiredMark />}
                             </label>
                             <input
                               type="number"
@@ -2853,7 +2859,7 @@ export default function Invoices() {
                       color: "var(--text-secondary)",
                     }}
                   >
-                    Amount ({currencySymbol(newInvoice.currency)}) {isGeneric && <RequiredMark />}
+                    Amount ({currencySymbol(newInvoice.currency)}) <RequiredMark />
                   </label>
                   <input
                     type="number"
@@ -2877,34 +2883,37 @@ export default function Invoices() {
                       color: "var(--text-secondary)",
                     }}
                   >
-                    Due Date {isGeneric && <RequiredMark />}
+                    Issue Date <RequiredMark />
                   </label>
                   <input
                     type="date"
                     required
-                    min={todayDateInput()}
+                    className="input-field"
+                    value={newInvoice.issuedDate}
+                    onChange={(e) => handleFieldChange("issuedDate", e.target.value)}
+                    onClick={openNativeDatePicker}
+                    aria-label="Issue date"
+                  />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: "0.875rem",
+                      marginBottom: "0.5rem",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Due Date <RequiredMark />
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    min={newInvoice.issuedDate || undefined}
                     className="input-field"
                     value={newInvoice.dueDate}
-                    onChange={(e) => {
-                      const value = e.target.value;
-                      handleFieldChange("dueDate", value);
-                      if (value && value < todayDateInput()) {
-                        notify.error("Due date cannot be in the past");
-                      }
-                    }}
-                    onClick={(e) => {
-                      // Native date inputs normally open from the calendar
-                      // icon. showPicker() also makes the text/placeholder
-                      // area open the same picker when the browser supports it.
-                      if (typeof e.currentTarget.showPicker === "function") {
-                        try {
-                          e.currentTarget.showPicker();
-                        } catch (_err) {
-                          // The browser may already have opened the picker via
-                          // its default action; no fallback is needed.
-                        }
-                      }
-                    }}
+                    onChange={(e) => handleFieldChange("dueDate", e.target.value)}
+                    onClick={openNativeDatePicker}
                     aria-label="Due date"
                   />
                 </div>

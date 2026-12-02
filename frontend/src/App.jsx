@@ -777,6 +777,9 @@ const WellnessWhatsAppThreads = lazy(
 const WellnessWhatsAppTemplates = lazy(
   () => import("./pages/wellness/WhatsAppTemplates"),
 );
+const WellnessWhatsAppAutomation = lazy(
+  () => import("./pages/wellness/WhatsAppAutomation"),
+);
 // Wave 2 Agent JJ  Staff Attendance + Leave Management. Open to all roles
 // (everyone needs to clock in/out + manage their own leave); manager+
 // surfaces appear inline based on AuthContext.role.
@@ -1071,15 +1074,14 @@ function QuoteIdRedirect() {
   return <Navigate to={`/travel/quotes/builder/${id}`} replace />;
 }
 
-// /home is the role-aware widget dashboard for non-admin users. Admins
-// already have their tenant's primary dashboard (Owner Dashboard at
-// /wellness on wellness tenants, Enterprise Overview at /dashboard on
-// generic) which covers the same ground  so bounce admins away rather
-// than rendering a near-duplicate landing page. The sidebar already hides
-// the Home link for admins; this guard handles direct-URL / bookmarked
-// visits.
+// /home remains the role-aware widget landing for non-generic verticals.
+// Generic CRM uses one /dashboard route for every role, so stale /home links
+// are redirected there. Vertical admins still use their primary dashboard.
 function HomeForNonAdmin({ children }) {
   const { user, tenant } = useContext(AuthContext);
+  if (tenant?.vertical === "generic") {
+    return <Navigate to="/dashboard" replace />;
+  }
   if (user?.role === "ADMIN") {
     const target = tenant?.vertical === "wellness" ? "/wellness" : "/dashboard";
     return <Navigate to={target} replace />;
@@ -1938,11 +1940,8 @@ export default function App() {
                           </GenericOnly>
                         }
                       />
-                      {/* /home  role-aware widget dashboard for non-admin
-                        roles. Admins are bounced to /wellness (wellness
-                        tenants) or /dashboard (generic) since the Owner
-                        Dashboard covers the same ground. Widgets filter
-                        by permission server-side via /api/widgets/me. */}
+                      {/* /home is retained for non-generic role-aware widget
+                        landings. Generic CRM redirects it to /dashboard. */}
                       <Route
                         path="home"
                         element={
@@ -2335,12 +2334,23 @@ export default function App() {
                           </WellnessOnly>
                         }
                       />
-                      {/* Wave 2 Agent KK - WhatsApp 2-way threads (agent inbox). */}
+                      {/* Wellness Meta Cloud inbox, using credentials configured
+                          in Settings and the two-pane chat list. */}
                       <Route
                         path="wellness/whatsapp"
                         element={
                           <WellnessOnly>
-                            <WellnessWhatsAppThreads />
+                            <RoleGuard
+                              requiredPermission={{ module: "whatsapp", action: "read" }}
+                              feature="WhatsApp"
+                              redirectTo="/wellness"
+                            >
+                              <WellnessWhatsAppThreads
+                                transport="meta"
+                                showThreadList
+                                isGeneric={false}
+                              />
+                            </RoleGuard>
                           </WellnessOnly>
                         }
                       />
@@ -2348,7 +2358,55 @@ export default function App() {
                         path="wellness/whatsapp/templates"
                         element={
                           <WellnessOnly>
-                            <WellnessWhatsAppTemplates />
+                            <RoleGuard
+                              requiredPermission={{ module: "whatsapp", action: "read" }}
+                              feature="WhatsApp Templates"
+                              redirectTo="/wellness"
+                            >
+                              <WellnessWhatsAppTemplates />
+                            </RoleGuard>
+                          </WellnessOnly>
+                        }
+                      />
+                      <Route
+                        path="wellness/whatsapp/campaigns"
+                        element={
+                          <WellnessOnly>
+                            <RoleGuard
+                              requiredPermission={{ module: "marketing", action: "read" }}
+                              feature="WhatsApp Campaigns"
+                              redirectTo="/wellness"
+                            >
+                              <Marketing initialTab="whatsapp" />
+                            </RoleGuard>
+                          </WellnessOnly>
+                        }
+                      />
+                      <Route
+                        path="wellness/whatsapp/automation"
+                        element={
+                          <WellnessOnly>
+                            <RoleGuard
+                              requiredPermission={{ module: "marketing", action: "read" }}
+                              feature="WhatsApp Automation"
+                              redirectTo="/wellness"
+                            >
+                              <WellnessWhatsAppAutomation />
+                            </RoleGuard>
+                          </WellnessOnly>
+                        }
+                      />
+                      <Route
+                        path="wellness/whatsapp/automation/:id/builder"
+                        element={
+                          <WellnessOnly>
+                            <RoleGuard
+                              requiredPermission={{ module: "marketing", action: "read" }}
+                              feature="WhatsApp Automation"
+                              redirectTo="/wellness"
+                            >
+                              <Navigate to="/wellness/whatsapp/automation" replace />
+                            </RoleGuard>
                           </WellnessOnly>
                         }
                       />
@@ -2362,10 +2420,8 @@ export default function App() {
                         visibility comes from the `/whatsapp` catalog row
                         (vertical: 'generic') in backend/lib/pageCatalog.js.
                         Travel keeps its own Wati surface at /travel/whatsapp. */}
-                      {/* showThreadList — the conversation rail (list + search +
-                        status filter + "+ New" + Templates) is generic-only. It was
-                        dropped from the shared page in 3f3ff602; wellness has run
-                        rail-less since and stays that way, so only this mount opts in. */}
+                      {/* Generic CRM uses the Meta Cloud API and the same two-pane
+                        conversation rail as Wellness. */}
                       <Route path="whatsapp" element={<WellnessWhatsAppThreads transport="meta" showThreadList />} />
                       <Route
                         path="whatsapp/templates"
@@ -2850,9 +2906,17 @@ export default function App() {
                       <Route
                         path="settings"
                         element={
-                          <GenericAccessGuard path="/settings" message="Settings requires the settings.read permission.">
+                          <RoleGuard
+                            requiredAnyPermissions={[
+                              { module: "settings", action: "read" },
+                              { module: "settings", action: "manage" },
+                              { module: "notification_settings", action: "read" },
+                              { module: "notifications", action: "read" },
+                            ]}
+                            feature="Settings"
+                          >
                             <Settings />
-                          </GenericAccessGuard>
+                          </RoleGuard>
                         }
                       />
                       {/* Manage Subscription Plans  Owner-only catalog editor.
@@ -2892,6 +2956,20 @@ export default function App() {
                           <GenericAccessGuard path="/data-import-export" message="Import / Export requires admin or manager access.">
                             <DataImportExport />
                           </GenericAccessGuard>
+                        }
+                      />
+                      <Route
+                        path="wellness/data-import-export"
+                        element={
+                          <WellnessOnly>
+                            <RoleGuard
+                              requiredPermission={{ module: "wellness_data_import_export", action: "manage" }}
+                              feature="Import / Export"
+                              lockedInPlace
+                            >
+                              <DataImportExport />
+                            </RoleGuard>
+                          </WellnessOnly>
                         }
                       />
                       <Route path="expenses" element={<Expenses />} />
@@ -3040,11 +3118,19 @@ export default function App() {
                       />
                       <Route
                         path="notification-settings"
-                        element={<UserSettings />}
+                        element={
+                          <RoleGuard requiredPermission={{ module: "notification_settings", action: "read" }} feature="Notification Settings">
+                            <UserSettings />
+                          </RoleGuard>
+                        }
                       />
                       <Route
                         path="notifications"
-                        element={<TravelOnly><NotificationsCenter /></TravelOnly>}
+                        element={
+                          <RoleGuard requiredPermission={{ module: "notifications", action: "read" }} feature="Notifications">
+                            <NotificationsCenter />
+                          </RoleGuard>
+                        }
                       />
                       {/* #589: Audit Log is ADMIN-only (mirrors Sidebar's
                         adminOnly visibility + the "System Admin Required"

@@ -72,8 +72,12 @@ export function RxDetailModal({ rx, patient, onClose }) {
   if (!Array.isArray(drugs)) drugs = [];
 
   const parsed = parseRxInstructions(rx.instructions);
-  const status = parsed.status || 'Issued';
+  if (!drugs.length && parsed.importedDrugs?.length) drugs = parsed.importedDrugs;
+  const status = parsed.status || rx.status || 'Issued';
   const age = computeAgeFromDob(patient?.dob);
+  const prescriptionLabel = rx.sourcePrescriptionNumber || parsed.prescriptionNumber || rx.id;
+  const issuedDate = rx.sourcePrescriptionDate || parsed.prescriptionDate || rx.createdAt;
+  const prescriberName = rx.sourceDoctorName || parsed.sourceDoctorName || rx.doctor?.name || '';
 
   const downloadPdf = async () => {
     setDownloading(true);
@@ -156,7 +160,7 @@ export function RxDetailModal({ rx, patient, onClose }) {
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
           <h2 style={{ fontSize: '1.05rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-            <FileText size={18} /> Prescription #{rx.id}
+            <FileText size={18} /> Prescription #{prescriptionLabel}
           </h2>
           <button onClick={onClose} aria-label="Close" style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}>
             <X size={18} />
@@ -172,11 +176,11 @@ export function RxDetailModal({ rx, patient, onClose }) {
           </div>
           <div style={{ fontSize: '0.85rem', lineHeight: 1.6 }}>
             <div><strong>Patient ID:</strong> {patient?.id || '—'}</div>
-            <div><strong>Prescriber:</strong> {rx.doctor?.name || '—'}</div>
+            <div><strong>Prescriber:</strong> {prescriberName || '—'}</div>
             {rx.doctor?.registrationNumber && (
               <div><strong>Registration Number:</strong> {rx.doctor.registrationNumber}</div>
             )}
-            <div><strong>Date:</strong> {new Date(rx.createdAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}</div>
+            <div><strong>Date:</strong> {new Date(issuedDate).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}</div>
             {/* Only rendered when a validity was stated — a prescription
                 without one is not expired, it simply has no end date, and
                 printing "Valid until —" would imply otherwise. */}
@@ -249,10 +253,15 @@ export function RxDetailModal({ rx, patient, onClose }) {
                 // Duration is captured as a plain number of days; label the
                 // unit so "2" cannot be misread as a dose or a pack count.
                 const duration = d.duration ? `${d.duration} day${Number(d.duration) === 1 ? '' : 's'}` : '—';
+                const medicationDetails = [d.preparation, d.route, d.direction].filter(Boolean).join(' · ');
                 return (
                   <tr key={i} style={{ borderTop: '1px solid var(--border-color)' }}>
                     <td style={td}>{i + 1}</td>
-                    <td style={{ ...td, fontWeight: 600 }}>{d.name || d.drug || '—'}</td>
+                    <td style={{ ...td, fontWeight: 600 }}>
+                      <div>{d.name || d.drug || '—'}</div>
+                      {medicationDetails && <div style={{ fontSize: '0.72rem', fontWeight: 400, color: 'var(--text-secondary)', marginTop: '0.15rem' }}>{medicationDetails}</div>}
+                      {d.notes && <div style={{ fontSize: '0.72rem', fontWeight: 400, color: 'var(--text-secondary)', marginTop: '0.15rem' }}>{d.notes}</div>}
+                    </td>
                     <td style={td}>{strength}</td>
                     <td style={td}>{d.dosage || '—'}</td>
                     <td style={td}>{d.frequency || '—'}</td>
@@ -268,7 +277,9 @@ export function RxDetailModal({ rx, patient, onClose }) {
         </TopScrollSync>
         </div>
 
-        <div style={headerRowStyle}><strong>Notes:</strong> {parsed.notes || '—'}</div>
+        <div style={{ ...headerRowStyle, whiteSpace: 'pre-wrap', lineHeight: 1.55 }}>
+          <strong>Notes:</strong> {parsed.notes || '—'}
+        </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1rem' }}>
           <button

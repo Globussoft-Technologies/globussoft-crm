@@ -71,6 +71,7 @@ export default function PatientCreateModal({ locations, onClose, onCreated, edit
         // pre-fill it) but is auto-derived on render + submit.
         name: editPatient.name || "",
         phone: editPatient.phone || "",
+        secondaryPhone: editPatient.secondaryPhone || "",
         email: editPatient.email || "",
         gender: editPatient.gender || "",
         taxType: editPatient.taxType || "",
@@ -87,6 +88,7 @@ export default function PatientCreateModal({ locations, onClose, onCreated, edit
       lastName: "",
       name: "",
       phone: "",
+      secondaryPhone: "",
       email: "",
       gender: "",
       taxType: "",
@@ -146,6 +148,7 @@ export default function PatientCreateModal({ locations, onClose, onCreated, edit
         firstName: trimmedFirstName,
         lastName: trimmedLastName || null,
         phone: form.phone,
+        secondaryPhone: form.secondaryPhone.trim() || null,
         email: emailRaw || null,
         gender: form.gender || null,
         taxType: form.taxType || null,
@@ -202,6 +205,16 @@ export default function PatientCreateModal({ locations, onClose, onCreated, edit
             placeholder="+91 9876543210"
             onChange={(e) => setForm({ ...form, phone: e.target.value })}
             onBlur={(e) => setForm({ ...form, phone: toE164OnBlur(e.target.value) })}
+            style={modalInputStyle}
+          />
+        </FormField>
+        <FormField label="Secondary phone number" icon={<Phone size={14} />}>
+          <input
+            type="tel"
+            inputMode="tel"
+            value={form.secondaryPhone}
+            placeholder="Optional alternate contact"
+            onChange={(e) => setForm({ ...form, secondaryPhone: e.target.value })}
             style={modalInputStyle}
           />
         </FormField>

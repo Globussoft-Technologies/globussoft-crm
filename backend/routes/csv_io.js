@@ -300,12 +300,13 @@ router.get("/contacts/import-history/:id/report", async (req, res) => {
     const format = String(req.query.format || "csv").toLowerCase();
     const scope = String(req.query.scope || "errors").toLowerCase();
     const successfulRows = normalizeImportErrorRows(history.contacts)
-      .filter((row) => row?.action === "created" || row?.action === "updated")
       .map((row) => ({
-        action: row.action,
-        data: Object.fromEntries(Object.entries(row).filter(([key]) => key !== "action" && key !== "reason")),
+        action: row.action === "created" || row.action === "updated" ? row.action : "imported",
+        data: row.importData && typeof row.importData === "object"
+          ? row.importData
+          : Object.fromEntries(Object.entries(row).filter(([key]) => !["action", "reason", "importData"].includes(key))),
       }));
-    const reportRows = scope === "successful" ? successfulRows : errorReportRows;
+    const reportRows = scope === "successful" || scope === "leads" ? successfulRows : errorReportRows;
     const storedColumns = Array.isArray(history.columns)
       ? history.columns.filter((key) => typeof key === "string" && key && key !== "action" && key !== "reason")
       : [];
@@ -314,6 +315,60 @@ router.get("/contacts/import-history/:id/report", async (req, res) => {
       for (const key of Object.keys(row?.data || {})) {
         if (!columns.includes(key)) columns.push(key);
       }
+    }
+    if (format === "json" && scope === "leads") {
+      const importedRows = Array.isArray(history.contacts) ? history.contacts : [];
+      const detailColumns = [...storedColumns];
+      if (!detailColumns.length) {
+        for (const row of importedRows) {
+          const importedValues = row?.importData && typeof row.importData === "object"
+            ? row.importData
+            : row;
+          for (const key of Object.keys(importedValues || {})) {
+            if (!["action", "reason", "importData"].includes(key) && !detailColumns.includes(key)) {
+              detailColumns.push(key);
+            }
+          }
+        }
+      }
+      const contactIds = [...new Set(importedRows
+        .map((row) => Number(row?.id))
+        .filter((id) => Number.isInteger(id) && id > 0))];
+      const liveContacts = contactIds.length
+        ? await prisma.contact.findMany({
+            where: { tenantId: req.user.tenantId, id: { in: contactIds } },
+            select: { id: true, deletedAt: true },
+          })
+        : [];
+      const liveContactsById = new Map(liveContacts.map((contact) => [contact.id, contact]));
+      const valuesFor = (row) => Object.fromEntries(detailColumns.map((column) => [
+        column,
+        row?.importData && typeof row.importData === "object"
+          ? (row.importData[column] ?? "")
+          : (row?.[column] ?? ""),
+      ]));
+      const duplicateColumns = storedColumns.length
+        ? detailColumns
+        : detailColumns.filter((column) => !["id", "contactid"].includes(String(column).toLowerCase()));
+      const signatures = importedRows.map((row) => {
+        const values = valuesFor(row);
+        return JSON.stringify(Object.fromEntries(duplicateColumns.map((column) => [column, values[column]])));
+      });
+      const signatureCounts = signatures.reduce((counts, signature) => {
+        counts.set(signature, (counts.get(signature) || 0) + 1);
+        return counts;
+      }, new Map());
+      return res.json({
+        columns: detailColumns,
+        rows: importedRows.map((row, index) => {
+          const liveContact = liveContactsById.get(Number(row?.id));
+          return {
+            values: valuesFor(row),
+            leadState: !liveContact || liveContact.deletedAt ? "unavailable" : "active",
+            duplicate: row?.action === "updated" || signatureCounts.get(signatures[index]) > 1,
+          };
+        }),
+      });
     }
     const reportColumns = scope === "successful"
       ? [
@@ -341,7 +396,11 @@ router.get("/contacts/import-history/:id/report", async (req, res) => {
         }));
     const safeName = String(history.fileName || "import").replace(/\.[^.]+$/, "");
     if (format === "xlsx") {
-      const buffer = toXlsxBuffer(reportColumns, rows, scope === "successful" ? "Created and updated" : "Import errors");
+      const xlsxHeaders = reportColumns.map((column) => column.header || column.key);
+      const xlsxRows = rows.map((row) => Object.fromEntries(
+        reportColumns.map((column) => [column.header || column.key, row[column.key]]),
+      ));
+      const buffer = toXlsxBuffer(xlsxHeaders, xlsxRows, scope === "successful" ? "Created and updated" : "Import errors");
       res.setHeader("Content-Type", XLSX_CONTENT_TYPE);
       res.setHeader("Content-Disposition", `attachment; filename="${safeName}-${scope === "successful" ? "created-updated" : "import-report"}.xlsx"`);
       return res.send(buffer);
@@ -524,12 +583,17 @@ const GENERIC_IMPORT_STORED_TARGETS = new Set([
   "createdBy", "createdById", "updatedBy", "updatedById",
   ...GENERIC_IMPORT_NATIVE_FIELDS,
 ]);
+const GENERIC_PROTECTED_IMPORT_TARGETS = new Set(["action", "actions"]);
+const isGenericProtectedImportTarget = (target) => GENERIC_PROTECTED_IMPORT_TARGETS.has(
+  String(target || "").replace(/[^a-z0-9]/gi, "").toLowerCase(),
+);
 const IMPORT_FIELD_TYPES = new Set(["text", "textarea", "number", "dropdown", "radio", "date", "url", "checkbox", "multiselect"]);
 
 async function ensureGenericImportDefinitions(mapping, mappingFieldTypes, definitions, tenantId) {
   const definitionsByKey = new Map(definitions.map((definition) => [definition.fieldKey, definition]));
   const targets = [...new Set(Object.values(mapping || {}))].filter((target) => (
-    target && !String(target).startsWith("cf_") && !GENERIC_IMPORT_STORED_TARGETS.has(target)
+    target && !String(target).startsWith("cf_") && !GENERIC_IMPORT_STORED_TARGETS.has(target) &&
+    !isGenericProtectedImportTarget(target)
   ));
   for (const target of targets) {
     if (!/^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(String(target)) || definitionsByKey.has(target)) continue;
@@ -911,6 +975,12 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
       if (lifecycleSource && !hasLifecycleTarget) {
         mapping[lifecycleSource] = "lifecycleStageKey";
       }
+      if (Object.values(mapping).some(isGenericProtectedImportTarget)) {
+        return res.status(400).json({
+          error: "Actions is a system-managed CRM field and cannot be updated by import. Map this column to a differently named custom field.",
+          code: "PROTECTED_IMPORT_FIELD",
+        });
+      }
     }
     let lifecycleOptions = [];
     if (isGeneric) lifecycleOptions = await loadGenericLifecycleOptions(req.user.tenantId, mapping);
@@ -1058,7 +1128,7 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
           // legacy custom field with the same key must not capture an import
           // that is now correctly mapped to the real owner relation.
           const normalizedDefinitionKey = String(definition.fieldKey || "").replace(/[^a-z0-9]/gi, "").toLowerCase();
-          if (["assignedto", "assignedtoid", "createdby", "createdbyid", "updatedby", "updatedbyid"].includes(normalizedDefinitionKey)) continue;
+          if (["action", "actions", "assignedto", "assignedtoid", "createdby", "createdbyid", "updatedby", "updatedbyid"].includes(normalizedDefinitionKey)) continue;
           const mappedKey = `cf_${definition.fieldKey}`;
           if (Object.prototype.hasOwnProperty.call(row, mappedKey)) {
             customFields[definition.fieldKey] = row[mappedKey];
@@ -1206,6 +1276,7 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
           // and unmapped columns. Canonical contact values below override any
           // raw aliases with the values actually persisted.
           ...sourceRow,
+          importData: sourceRow,
           action: wasExisting ? "updated" : "created",
           reason: wasExisting ? "Existing contact matched and updated" : "New contact created",
           id: existing.id,

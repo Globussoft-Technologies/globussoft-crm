@@ -55,6 +55,7 @@ import prisma from '../../lib/prisma.js';
 import { createRequire } from 'node:module';
 const requireCJS = createRequire(import.meta.url);
 const { toXlsxBuffer } = requireCJS('../../lib/csvIO');
+const XLSX = requireCJS('xlsx');
 const hardDeleteContactMock = vi.fn().mockResolvedValue(1);
 const contactHardDeletePath = requireCJS.resolve('../../lib/contactHardDelete.js');
 const Module = requireCJS('node:module');
@@ -126,6 +127,7 @@ prisma.leadCustomFieldValue = {
 };
 prisma.genericImportHistory = {
   findMany: vi.fn(),
+  findFirst: vi.fn(),
   create: vi.fn(),
 };
 prisma.user = prisma.user || {};
@@ -193,6 +195,7 @@ beforeEach(() => {
   prisma.leadCustomFieldValue.findMany.mockReset().mockResolvedValue([]);
   prisma.leadCustomFieldValue.upsert.mockReset();
   prisma.genericImportHistory.findMany.mockReset().mockResolvedValue([]);
+  prisma.genericImportHistory.findFirst.mockReset().mockResolvedValue(null);
   prisma.genericImportHistory.create.mockReset().mockResolvedValue({ id: 1 });
   prisma.user.findFirst.mockReset();
   prisma.tenantSetting.findUnique.mockReset().mockResolvedValue(null);
@@ -263,6 +266,99 @@ describe('GET /api/csv/contacts/import-history', () => {
     expect(res.body[0]).toMatchObject({ id: 13, status: 'Completed' });
     expect(prisma.genericImportHistory.findMany).toHaveBeenCalledTimes(2);
     expect(prisma.genericImportHistory.findMany.mock.calls[1][0].select).not.toHaveProperty('columns');
+  });
+});
+
+describe('GET /api/csv/contacts/import-history/:id/report?format=json&scope=leads', () => {
+  test('returns original columns with deleted and exact-duplicate lead states for Generic CRM', async () => {
+    prisma.genericImportHistory.findFirst.mockResolvedValue({
+      fileName: 'leads.csv',
+      errors: 0,
+      columns: ['name', 'email', 'department'],
+      contacts: [
+        { id: 101, action: 'created', importData: { name: 'Asha Patel', email: 'asha@example.com', department: 'Sales' } },
+        { id: 102, action: 'updated', importData: { name: 'Arjun Mehta', email: 'arjun@example.com', department: 'Support' } },
+        { id: 103, action: 'created', importData: { name: 'Asha Patel', email: 'asha@example.com', department: 'Sales' } },
+        { id: 104, action: 'created', importData: { name: 'Priya Sharma', email: 'priya@example.com', department: 'Finance' } },
+      ],
+      errorRows: [],
+    });
+    prisma.contact.findMany.mockResolvedValue([
+      { id: 101, deletedAt: null },
+      { id: 102, deletedAt: null },
+      { id: 103, deletedAt: null },
+    ]);
+
+    const res = await request(makeApp())
+      .get('/api/csv/contacts/import-history/7/report?format=json&scope=leads');
+
+    expect(res.status).toBe(200);
+    expect(res.body.columns).toEqual(['name', 'email', 'department']);
+    expect(res.body.rows).toEqual([
+      { values: { name: 'Asha Patel', email: 'asha@example.com', department: 'Sales' }, leadState: 'active', duplicate: true },
+      { values: { name: 'Arjun Mehta', email: 'arjun@example.com', department: 'Support' }, leadState: 'active', duplicate: true },
+      { values: { name: 'Asha Patel', email: 'asha@example.com', department: 'Sales' }, leadState: 'active', duplicate: true },
+      { values: { name: 'Priya Sharma', email: 'priya@example.com', department: 'Finance' }, leadState: 'unavailable', duplicate: false },
+    ]);
+    expect(prisma.contact.findMany).toHaveBeenCalledWith({
+      where: { tenantId: 1, id: { in: [101, 102, 103, 104] } },
+      select: { id: true, deletedAt: true },
+    });
+  });
+
+  test('derives columns and returns every lead from legacy history without action metadata', async () => {
+    prisma.genericImportHistory.findFirst.mockResolvedValue({
+      fileName: 'legacy-leads.csv',
+      errors: 0,
+      contacts: [
+        { id: 201, name: 'Asha Patel', email: 'asha@example.com', department: 'Sales' },
+        { id: 202, name: 'Asha Patel', email: 'asha@example.com', department: 'Sales' },
+        { id: 203, name: 'Priya Sharma', email: 'priya@example.com', department: 'Finance' },
+      ],
+      errorRows: [],
+    });
+    prisma.contact.findMany.mockResolvedValue([
+      { id: 201, deletedAt: null },
+      { id: 202, deletedAt: null },
+    ]);
+
+    const res = await request(makeApp())
+      .get('/api/csv/contacts/import-history/8/report?format=json&scope=leads');
+
+    expect(res.status).toBe(200);
+    expect(res.body.columns).toEqual(['id', 'name', 'email', 'department']);
+    expect(res.body.rows).toHaveLength(3);
+    expect(res.body.rows[0]).toMatchObject({ leadState: 'active', duplicate: true });
+    expect(res.body.rows[1]).toMatchObject({ leadState: 'active', duplicate: true });
+    expect(res.body.rows[2]).toMatchObject({ leadState: 'unavailable', duplicate: false });
+  });
+
+  test('exports legacy Generic CRM history rows to a populated XLSX workbook', async () => {
+    prisma.genericImportHistory.findFirst.mockResolvedValue({
+      fileName: 'legacy-leads.csv',
+      errors: 0,
+      columns: ['id', 'name', 'email'],
+      contacts: [
+        { id: 301, name: 'Asha Patel', email: 'asha@example.com' },
+        { id: 302, name: 'Arjun Mehta', email: 'arjun@example.com' },
+      ],
+      errorRows: [],
+    });
+
+    const res = await request(makeApp())
+      .get('/api/csv/contacts/import-history/9/report?format=xlsx&scope=successful')
+      .buffer(true)
+      .parse(bufferParser);
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    const workbook = XLSX.read(res.body, { type: 'buffer' });
+    const sheet = workbook.Sheets['Created and updated'];
+    expect(XLSX.utils.sheet_to_json(sheet, { header: 1 })).toEqual([
+      ['action', 'id', 'name', 'email'],
+      ['imported', 301, 'Asha Patel', 'asha@example.com'],
+      ['imported', 302, 'Arjun Mehta', 'arjun@example.com'],
+    ]);
   });
 });
 
@@ -378,6 +474,24 @@ describe('GET /api/csv/contacts/template.csv?format=xlsx', () => {
 });
 
 describe('POST /api/csv/contacts/import.csv with XLSX', () => {
+  test('rejects a Generic CRM mapping to the system-managed Actions field before importing', async () => {
+    const file = Buffer.from('action,name\nupdated,Protected Lead\n');
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({ action: 'action', name: 'name' }))
+      .attach('file', file, { filename: 'protected-action.csv', contentType: 'text/csv' });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      error: 'Actions is a system-managed CRM field and cannot be updated by import. Map this column to a differently named custom field.',
+      code: 'PROTECTED_IMPORT_FIELD',
+    });
+    expect(prisma.leadCustomFieldDefinition.create).not.toHaveBeenCalled();
+    expect(prisma.contact.create).not.toHaveBeenCalled();
+    expect(prisma.contact.update).not.toHaveBeenCalled();
+  });
+
   test('rejects ambiguous phone matches without updating or deleting either contact', async () => {
     prisma.contact.findMany.mockResolvedValue([{ id: 1, deletedAt: null }, { id: 2, deletedAt: new Date() }]);
     const res = await request(makeApp()).post('/api/csv/contacts/import.csv')

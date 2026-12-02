@@ -430,6 +430,17 @@ describe('Sidebar — load-bearing render surface', () => {
       expect(screen.getByText('Tickets')).toBeTruthy();
     });
 
+    it('shows exactly one /dashboard destination for every Generic CRM role tier', () => {
+      const adminView = renderSidebar({ vertical: 'generic', role: 'ADMIN' });
+      expect(document.querySelector('a[href="/dashboard"]')).toBeInTheDocument();
+      expect(document.querySelector('a[href="/home"]')).toBeNull();
+
+      adminView.unmount();
+      renderSidebar({ vertical: 'generic', role: 'MANAGER' });
+      expect(document.querySelector('a[href="/dashboard"]')).toBeInTheDocument();
+      expect(document.querySelector('a[href="/home"]')).toBeNull();
+    });
+
     it('uses the shared navigation font size for integration buttons and links', () => {
       renderSidebar({ vertical: 'generic', role: 'ADMIN' });
 
@@ -617,6 +628,21 @@ describe('Sidebar — load-bearing render surface', () => {
     // those items don't render in this smoke test. Pin the items that ARE
     // hardcoded in renderWellnessNav (Staff / Leads & Revenue / Finance
     // section headers + the static rows under them).
+    it('keeps the widget Home route out of the Wellness sidebar', async () => {
+      renderSidebar({
+        vertical: 'wellness',
+        role: 'USER',
+        path: '/home',
+        accessiblePages: [
+          { category: 'Core', path: '/home', label: 'Home' },
+          { category: 'Manager', path: '/wellness', label: 'Owner Dashboard' },
+        ],
+      });
+
+      await screen.findByRole('link', { name: 'Owner Dashboard' });
+      expect(document.querySelector('a[href="/home"]')).toBeNull();
+    });
+
     it('renders wellness section labels (Staff / Leads & Revenue / Finance)', async () => {
       renderSidebar({
         vertical: 'wellness',
@@ -637,6 +663,46 @@ describe('Sidebar — load-bearing render surface', () => {
       expect(screen.getByText('Attendance')).toBeTruthy();
       expect(screen.getByText('Unified Inbox')).toBeTruthy();
       expect(screen.getByText('Point of Sale')).toBeTruthy();
+    });
+
+    it('keeps all WhatsApp sections available when the general Marketing page is hidden', async () => {
+      renderSidebar({
+        vertical: 'wellness',
+        role: 'ADMIN',
+        path: '/settings/roles',
+        accessiblePages: [
+          { category: 'Leads & Revenue', path: '/wellness/whatsapp', label: 'WhatsApp Threads', requiredPermissions: [{ module: 'whatsapp', action: 'read' }] },
+        ],
+        hiddenPagePaths: ['/marketing'],
+      });
+
+      fireEvent.click(await screen.findByRole('button', { name: 'WhatsApp' }));
+      expect(document.querySelector('a[href="/wellness/whatsapp"]')).toHaveTextContent('Chatbox');
+      expect(document.querySelector('a[href="/wellness/whatsapp/campaigns"]')).toHaveTextContent('Campaigns');
+      expect(document.querySelector('a[href="/wellness/whatsapp/templates"]')).toHaveTextContent('Templates');
+      expect(document.querySelector('a[href="/wellness/whatsapp/automation"]')).toHaveTextContent('Automation');
+    });
+
+    it('hides the complete WhatsApp group when its root page is disabled', async () => {
+      renderSidebar({
+        vertical: 'wellness',
+        role: 'ADMIN',
+        accessiblePages: [
+          { category: 'Leads & Revenue', path: '/wellness/whatsapp', label: 'WhatsApp', requiredPermissions: [{ module: 'whatsapp', action: 'read' }] },
+        ],
+        hiddenPagePaths: ['/wellness/whatsapp'],
+      });
+
+      await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/pages/me', { silent: true }));
+      expect(screen.queryByRole('button', { name: 'WhatsApp' })).not.toBeInTheDocument();
+      for (const path of [
+        '/wellness/whatsapp',
+        '/wellness/whatsapp/campaigns',
+        '/wellness/whatsapp/templates',
+        '/wellness/whatsapp/automation',
+      ]) {
+        expect(document.querySelector(`a[href="${path}"]`)).toBeNull();
+      }
     });
 
     it('gates Wellness launchers independently and respects page visibility', () => {
@@ -896,14 +962,12 @@ describe('Sidebar — load-bearing render surface', () => {
       expect(reportsLink).toHaveTextContent('Reports');
     });
 
-    it('shows Notifications inside Administration and opens the view-all route', () => {
+    it('does not add a standalone Notifications row to Administration', () => {
       renderSidebar({ vertical: 'travel', role: 'ADMIN', path: '/notifications' });
       const administration = screen.getByRole('button', { name: 'Administration' });
       expect(administration).toHaveAttribute('aria-expanded', 'true');
       const notificationsLink = document.querySelector('#travel-nav-administration a[href="/notifications"]');
-      expect(notificationsLink).toBeTruthy();
-      expect(notificationsLink).toHaveTextContent('Notifications');
-      expect(notificationsLink).toHaveClass('active');
+      expect(notificationsLink).toBeNull();
     });
 
     it('supports collapsing the travel sidebar chrome', () => {
@@ -1079,8 +1143,8 @@ describe('Sidebar — load-bearing render surface', () => {
       expect(screen.queryByText('Staff')).toBeNull();
       expect(screen.queryByText('Audit Log')).toBeNull();
       expect(screen.queryByText('Privacy')).toBeNull();
-      // Notification Settings is the USER-visible bottom item.
-      expect(screen.getByText('Notification Settings')).toBeTruthy();
+      expect(screen.getByText('Settings').closest('a')).toHaveAttribute('href', '/settings');
+      expect(screen.queryByText('Notification Settings')).toBeNull();
     });
 
     it('reveals admin-only items for ADMIN role under generic', () => {
@@ -1960,12 +2024,10 @@ describe('Sidebar — load-bearing render surface', () => {
       expect(screen.queryByText('Import / Export')).toBeNull();
     });
 
-    it('renders Notification Settings (not Settings) for USER under generic', () => {
+    it('consolidates notification access under Settings for USER', () => {
       renderSidebar({ vertical: 'generic', role: 'USER' });
-      expect(screen.queryByText('Settings')).toBeNull();
-      const link = screen.getByText('Notification Settings').closest('a');
-      expect(link).toBeTruthy();
-      expect(link.getAttribute('href')).toBe('/notification-settings');
+      expect(screen.getByText('Settings').closest('a')).toHaveAttribute('href', '/settings');
+      expect(screen.queryByText('Notification Settings')).toBeNull();
     });
   });
 

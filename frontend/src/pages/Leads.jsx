@@ -399,7 +399,7 @@ const GENERIC_ROW_EDIT_FIELD_CONFIG = {
   medium: { label: "Medium", type: "text" },
   subBrand: { label: "Sub-brand", type: "text" },
   tags: { label: "Tags", type: "tags" },
-  assignedTo: { label: "Assigned To", type: "assignee", formKey: "assignedToId" },
+  assignedTo: { label: "Sales owner", type: "assignee", formKey: "assignedToId" },
   status: { label: "Status", type: "status" },
   title: { label: "Job Title", type: "text" },
   firstName: { label: "First Name", type: "text" },
@@ -881,7 +881,7 @@ const GENERIC_LEAD_IMPORT_DEFAULT_FIELDS = [
   { key: "aiScore", label: "Lead Score", fieldType: "number" },
   { key: "webForm", label: "Web Form", fieldType: "text" },
   { key: "location", label: "Location", fieldType: "text" },
-  { key: "assignedTo", label: "Assigned To", fieldType: "text" },
+  { key: "assignedTo", label: "Sales owner", fieldType: "text" },
   { key: "createdAt", label: "Created", fieldType: "date" },
   { key: "lastUpdated", label: "Last Updated", fieldType: "date" },
   { key: "createdBy", fieldKey: "createdById", label: "Created By", fieldType: "text" },
@@ -2544,6 +2544,9 @@ function CreateLeadFieldsPicker({
   const hasSelectedOptionalFields = fields.some(
     (field) => !field.lockedVisible && draftVisible.has(field.key),
   );
+  const selectedFieldCount = fields.filter(
+    (field) => field.lockedVisible || draftVisible.has(field.key),
+  ).length;
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -2637,6 +2640,10 @@ function CreateLeadFieldsPicker({
             >
               Choose the fields shown when you create a lead.
             </p>
+            <div style={{ display: "flex", gap: "0.45rem", marginTop: "0.55rem", flexWrap: "wrap" }}>
+              <strong style={{ padding: "0.35rem 0.6rem", borderRadius: 999, background: "#eef2ff", color: "#4338ca", fontSize: "0.72rem", lineHeight: 1, whiteSpace: "nowrap" }}>Total fields: {fields.length}</strong>
+              <strong style={{ padding: "0.35rem 0.6rem", borderRadius: 999, background: "#ecfdf5", color: "#047857", fontSize: "0.72rem", lineHeight: 1, whiteSpace: "nowrap" }}>Selected fields: {selectedFieldCount}</strong>
+            </div>
           </div>
           <button
             type="button"
@@ -7694,6 +7701,18 @@ const Leads = ({ initialListState = null } = {}) => {
         kind: "text",
       });
     }
+    if (isGeneric) {
+      fieldsByKey.set("createdById", {
+        field: "createdById",
+        label: "Created By",
+        kind: "id",
+      });
+      fieldsByKey.set("updatedById", {
+        field: "updatedById",
+        label: "Updated By",
+        kind: "id",
+      });
+    }
     return [...fieldsByKey.values()];
   }, [
     customFieldByKey,
@@ -7859,7 +7878,8 @@ const Leads = ({ initialListState = null } = {}) => {
       if (key === "webForm") return { key, label: "Web Form" };
       if (key === "subBrand") return { key, label: "Sub-brand" };
       if (key === "tags") return { key, label: isTravel ? "Travel Tags" : "Tags" };
-      if (key === "assignedTo") return { key, label: "Assigned To" };
+      if (key === "assignedTo")
+        return { key, label: isGeneric ? "Sales owner" : "Assigned To" };
       if (key === "createdAt") return { key, label: "Created" };
       if (key === "createdBy") return { key, label: "Created By" };
       if (key === "updatedBy") return { key, label: "Updated By" };
@@ -8053,7 +8073,11 @@ const Leads = ({ initialListState = null } = {}) => {
       case "aiScore":
         return { fieldKey: "aiScore", label: "Lead Score", kind: "number" };
       case "assignedTo":
-        return { fieldKey: "assignedToId", label: "Assigned To", kind: "id" };
+        return {
+          fieldKey: "assignedToId",
+          label: isGeneric ? "Sales owner" : "Assigned To",
+          kind: "id",
+        };
       case "createdAt":
         return { fieldKey: "createdAt", label: "Created", kind: "date" };
       case "lastUpdated":

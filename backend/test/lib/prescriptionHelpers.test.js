@@ -16,6 +16,7 @@ import { describe, test, expect } from "vitest";
 import {
   normalizePrescriptionDrugs,
   normalizePrescriptionList,
+  parseImportedPrescriptionPayload,
   parseValidityDays,
   computeValidUntil,
   MAX_VALIDITY_DAYS,
@@ -155,6 +156,42 @@ describe("normalizePrescriptionDrugs", () => {
 
   test("returns null for a null input", () => {
     expect(normalizePrescriptionDrugs(null)).toBeNull();
+  });
+
+  test("turns an imported Zylu JSON bundle into readable prescription fields and medicines", () => {
+    const imported = JSON.stringify({
+      source: {
+        "Prescription ID": "121",
+        "Prescription Number": "3",
+        "Status": "Issued",
+        "Chief Complaint": "Under eye pigmentation",
+        "Diagnosis": "Dark circle",
+        "Advice": "Review after two weeks.",
+        "Notes": "Use the roll-on at night.",
+      },
+      items: [{
+        "Drug Name": "C-Vit Serum",
+        "Dosage": "1",
+        "Dosage Unit": "ml",
+        "Frequency": "Once a Day",
+        "Route": "Topical",
+      }],
+    });
+    const result = normalizePrescriptionDrugs({ id: 121, drugs: "[]", instructions: imported });
+    expect(result.chiefComplaint).toBe("Under eye pigmentation");
+    expect(result.diagnosis).toBe("Dark circle");
+    expect(result.status).toBe("Issued");
+    expect(result.instructions).toContain("Review after two weeks.");
+    expect(result.instructions).toContain("Use the roll-on at night.");
+    expect(result.instructions).not.toContain('"source"');
+    expect(result.drugs).toHaveLength(1);
+    expect(result.drugs[0]).toMatchObject({
+      name: "C-Vit Serum",
+      dosage: "1 ml",
+      frequency: "Once a Day",
+      route: "Topical",
+    });
+    expect(parseImportedPrescriptionPayload(imported).prescriptionNumber).toBe("3");
   });
 });
 

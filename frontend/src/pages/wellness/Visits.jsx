@@ -5,6 +5,7 @@ import { formatMoney } from '../../utils/money';
 import { formatDate } from '../../utils/date';
 import { DateRangeFilter, resolveDateRangeYmd } from '../../components/wellness/DateRangeFilter';
 import TopScrollSync from '../../components/TopScrollSync';
+import { getVisitStaffLabel } from '../../utils/wellnessVisitStaff';
 
 export default function Visits() {
   // Visit reports require a window — opt out of the "All time" option in the
@@ -161,7 +162,7 @@ export default function Visits() {
                     {formatDate(visit.visitDate)}
                   </td>
                   <td style={{ ...tdStyle, textAlign: 'left' }}>
-                    {visit.doctor?.name || '—'}
+                    {getVisitStaffLabel(visit)}
                   </td>
                   <td style={{ ...tdStyle, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis' }} title={visit.service?.name}>
                     {visit.service?.name || '—'}

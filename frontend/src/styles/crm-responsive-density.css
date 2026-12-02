@@ -211,8 +211,8 @@
   }
 
   .wellness-patients-table {
-    width: max(100%, 920px) !important;
-    min-width: 920px !important;
+    width: max(100%, 1060px) !important;
+    min-width: 1060px !important;
     table-layout: fixed !important;
   }
 

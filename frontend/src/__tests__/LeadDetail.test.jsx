@@ -158,7 +158,7 @@ describe("LeadDetail", () => {
     })));
     expect(await screen.findByText("Yasin")).toBeTruthy();
     expect(screen.getByText(/Reason: Customer cancelled the trip/)).toBeTruthy();
-    expect(screen.getByText(/Nov 16, 2026/)).toBeTruthy();
+    expect(document.querySelector('time[datetime="2026-11-16T08:30:00.000Z"]')).toBeTruthy();
   });
 
   it("does not submit a terminal status without a non-empty reason", async () => {

@@ -315,7 +315,7 @@ describe('<WhatsAppThreads /> — current Meta inbox contract', () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByRole('heading', { name: 'WhatsApp Threads' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Chats' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Templates' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /New/i })).toBeInTheDocument();
   });
@@ -368,7 +368,7 @@ describe('<WhatsAppThreads /> — current Meta inbox contract', () => {
       </MemoryRouter>,
     );
 
-    const inbox = await screen.findByText('WhatsApp Threads');
+    const inbox = await screen.findByText('Chats');
     expect(inbox.closest('.whatsapp-inbox')).not.toHaveClass('whatsapp-inbox--selected');
 
     await user.click(await screen.findByText('Rishu Goyal'));

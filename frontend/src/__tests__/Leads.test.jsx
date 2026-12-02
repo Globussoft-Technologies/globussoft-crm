@@ -241,6 +241,8 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     const picker = await screen.findByRole('dialog', {
       name: 'Customize Create Lead fields',
     });
+    expect(within(picker).getByText(/^Total fields: \d+$/)).toBeVisible();
+    expect(within(picker).getByText(/^Selected fields: \d+$/)).toBeVisible();
     expect(within(picker).getByRole('checkbox', { name: 'Service Type' })).toBeEnabled();
     expect(within(picker).queryByRole('checkbox', { name: 'UTM Source' })).toBeNull();
     expect(within(picker).getByRole('button', { name: 'Select all fields' })).toBeVisible();
@@ -2002,7 +2004,7 @@ describe('Leads Freshsales-style list UI affordances', () => {
         'Phone',
         'Company',
         'Email',
-        'Assigned To',
+        'Sales owner',
         'Created',
         'Source',
         'Lead Score',

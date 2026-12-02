@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import ReactFlow, { MiniMap, Controls, Background, addEdge, applyNodeChanges, applyEdgeChanges, Panel } from 'reactflow';
 import 'reactflow/dist/style.css';
 import { Network, Play, Plus, Save, Clock, Mail, Trash2, Users, RefreshCw, MessageSquare, MessageCircle, Bell, ListOrdered } from 'lucide-react';
@@ -90,8 +90,15 @@ const clearDraft = () => {
   } catch { /* ignore */ }
 };
 
-export default function Sequences() {
+export default function Sequences({
+  title = 'Marketing Automated Sequences',
+  description = 'Visual drip campaign builder — drag, connect, and activate workflow automations.',
+} = {}) {
   const notify = useNotify();
+  const location = useLocation();
+  const sequencesBasePath = location.pathname.startsWith('/wellness/whatsapp/automation')
+    ? '/wellness/whatsapp/automation'
+    : '/sequences';
   // #394: hydrate from sessionStorage on first paint so a refresh during a
   // build keeps the user's added nodes on the canvas. If no draft exists,
   // fall back to the trigger-only initialNodes.
@@ -267,8 +274,8 @@ export default function Sequences() {
     <div className="sequences-page" style={{ padding: '2rem', height: '100%', display: 'flex', flexDirection: 'column', animation: 'fadeIn 0.5s ease-out' }}>
       <header style={{ marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
          <div>
-           <h1 style={{ fontSize: '2rem', fontWeight: 'bold' }}>Marketing Automated Sequences</h1>
-           <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>Visual drip campaign builder — drag, connect, and activate workflow automations.</p>
+           <h1 style={{ fontSize: '2rem', fontWeight: 'bold' }}>{title}</h1>
+           <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>{description}</p>
          </div>
          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
            <button onClick={resetCanvas} className="btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -387,7 +394,7 @@ export default function Sequences() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
                   <h4 style={{ fontWeight: '600', fontSize: '0.9rem', flex: 1, marginRight: '0.5rem' }}>{seq.name}</h4>
                   <Link
-                    to={`/sequences/${seq.id}/builder`}
+                    to={`${sequencesBasePath}/${seq.id}/builder`}
                     onClick={(e) => e.stopPropagation()}
                     style={{ background: 'transparent', border: 'none', color: '#3b82f6', padding: '2px 4px', position: 'relative', zIndex: 10, pointerEvents: 'all', textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
                     title="Open step-list builder"

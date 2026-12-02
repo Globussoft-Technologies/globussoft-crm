@@ -116,6 +116,7 @@ beforeEach(() => {
           { key: "title", label: "Job Title" },
           { key: "industry", label: "Service Type" },
           { key: "source", label: "Source" },
+          { key: "assignedTo", label: "Sales owner" },
           { key: "createdBy", label: "Created By", webhookField: "createdBy" },
           { key: "updatedBy", label: "Updated By", webhookField: "updatedBy" },
           { key: "utm_source", label: "UTM Source" },
@@ -268,13 +269,22 @@ describe("<LeadFields />", () => {
     expect(screen.getByRole("button", { name: "Email" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Lead ID" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Company" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sales owner" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Assigned To" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Created By" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Updated By" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Account" })).not.toBeInTheDocument();
+    expect(screen.getByText(/^Total fields: \d+$/)).toBeInTheDocument();
+    const basicInformationGroup = screen.getByRole("region", { name: "Basic Information" });
+    const basicInformationCount = within(basicInformationGroup).getByText(/^\d+ fields?$/).textContent;
+    expect(within(screen.getByRole("region", { name: "Custom Fields" })).getByText("2 fields")).toBeInTheDocument();
     await user.type(screen.getByRole("searchbox", { name: "Search fields" }), "phone");
     expect(screen.getByText("Phone")).toBeInTheDocument();
     expect(screen.queryByText("Email")).not.toBeInTheDocument();
     expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Telephone Numbers" })).getByText(/^\d+ fields?$/)).toBeInTheDocument();
+    await user.clear(screen.getByRole("searchbox", { name: "Search fields" }));
+    expect(within(screen.getByRole("region", { name: "Basic Information" })).getByText(basicInformationCount)).toBeInTheDocument();
   });
 
   it("locks fixed Quick-add fields, enables editable fields, and disables automatic fields", async () => {

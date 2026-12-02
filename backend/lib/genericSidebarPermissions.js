@@ -79,6 +79,7 @@ const GENERIC_SIDEBAR_PERMISSION_SPECS = [
   ['/developer', 'developer', 'developer'],
   ['/settings', 'settings', 'settings'],
   ['/notification-settings', 'notification_settings', null],
+  ['/notifications', 'notifications', null],
 ];
 
 const GENERIC_SIDEBAR_PERMISSION_BY_PATH = Object.fromEntries(

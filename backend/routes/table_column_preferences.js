@@ -91,7 +91,7 @@ const BUILTIN_COLUMNS = {
     { key: "plotAssign", label: "Plot Assign" },
     { key: "overallPickupStatus", label: "Overall Status" },
     { key: "tags", label: "Tags" },
-    { key: "assignedTo", label: "Assigned To" },
+    { key: "assignedTo", label: "Sales owner" },
     { key: "createdAt", label: "Created" },
     { key: "createdBy", label: "Created By", webhookField: "createdBy" },
     { key: "updatedBy", label: "Updated By", webhookField: "updatedBy" },

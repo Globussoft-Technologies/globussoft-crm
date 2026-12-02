@@ -71,4 +71,15 @@ describe('<PageAccessGuard />', () => {
 
     await waitFor(() => expect(screen.getByTestId('protected-page')).toBeInTheDocument());
   });
+
+  it('keeps the shared Generic CRM dashboard available without dashboards.read', async () => {
+    renderPage(
+      '/dashboard',
+      [],
+      [{ path: '/dashboard', requiredPermissions: [{ module: 'dashboards', action: 'read' }] }],
+    );
+
+    expect(screen.getByTestId('protected-page')).toBeInTheDocument();
+    expect(screen.queryByTestId('access-denied')).not.toBeInTheDocument();
+  });
 });

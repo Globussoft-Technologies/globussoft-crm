@@ -244,6 +244,12 @@ const Sidebar = ({
     roles,
     refresh: refreshPermissions,
   } = usePermissions();
+  const canOpenSettings = permissionsReady && [
+    ['settings', 'read'],
+    ['settings', 'manage'],
+    ['notification_settings', 'read'],
+    ['notifications', 'read'],
+  ].some(([module, action]) => hasPermission(module, action));
   const isWellness = tenant?.vertical === "wellness";
   const isTravel = tenant?.vertical === "travel";
   const [openWellnessGroup, setOpenWellnessGroup] = useState(null);
@@ -699,7 +705,9 @@ const Sidebar = ({
     // if the user has explicit permission.
     if (
       requiredPermission &&
-      (!permissionsReady || !hasPermission(requiredPermission.module, requiredPermission.action))
+      (!permissionsReady || (to === "/settings"
+        ? !canOpenSettings
+        : !hasPermission(requiredPermission.module, requiredPermission.action)))
     ) {
       return null;
     }
@@ -841,7 +849,9 @@ const Sidebar = ({
     // (permissions not ready OR user lacks permission)
     if (
       requiredPermission &&
-      (!permissionsReady || !hasPermission(requiredPermission.module, requiredPermission.action))
+      (!permissionsReady || (to === "/settings"
+        ? !canOpenSettings
+        : !hasPermission(requiredPermission.module, requiredPermission.action)))
     ) {
       return false;
     }
@@ -962,21 +972,29 @@ const Sidebar = ({
   //     the sidebar to pick up the change immediately
   const [accessiblePages, setAccessiblePages] = useState([]);
   const [hiddenPagePaths, setHiddenPagePaths] = useState([]);
+  const pageFetchRequest = useRef(0);
   // Permissions from the shared usePermissions hook. Stable key avoids
   // re-fetching on every render  only when the actual permission set
   // changes (different membership, not same content).
   const permissionsKey = (permissions || []).slice().sort().join("|");
+  const visibleAccessiblePages = useMemo(() => {
+    const hiddenPaths = Array.isArray(hiddenPagePaths) ? hiddenPagePaths : [];
+    return accessiblePages.filter((page) => !hiddenPaths.some((hiddenPath) => (
+      page?.path === hiddenPath || page?.path?.startsWith(`${hiddenPath}/`)
+    )));
+  }, [accessiblePages, hiddenPagePaths]);
   useEffect(() => {
     let cancelled = false;
     const refresh = () => {
+      const requestId = ++pageFetchRequest.current;
       fetchApi("/api/pages/me", { silent: true })
         .then((res) => {
-          if (cancelled) return;
+          if (cancelled || requestId !== pageFetchRequest.current) return;
           setAccessiblePages(Array.isArray(res?.pages) ? res.pages : []);
           setHiddenPagePaths(Array.isArray(res?.hiddenPaths) ? res.hiddenPaths : []);
         })
         .catch(() => {
-          if (cancelled) return;
+          if (cancelled || requestId !== pageFetchRequest.current) return;
           setAccessiblePages([]);
           setHiddenPagePaths([]);
         });
@@ -1299,12 +1317,13 @@ const Sidebar = ({
               isCustomerTier,
               hasPermission,
               permissionsReady,
+              canOpenSettings,
               sectionLabelStyle,
               isMobileViewport,
               openWellnessGroup,
               onOpenWellnessGroup: setOpenWellnessGroup,
               counts,
-              accessiblePages,
+              accessiblePages: visibleAccessiblePages,
             })
             : isTravel
               ? renderTravelNav({
@@ -1371,6 +1390,7 @@ const PAGE_ICON_BY_PATH = {
   "/wellness/service-categories": Layers,
   "/wellness/drugs": Stethoscope,
   "/wellness/memberships": Crown,
+  "/wellness/data-import-export": Database,
   // Scheduling
   "/wellness/resources": Building2,
   "/wellness/holidays": Calendar,
@@ -1382,6 +1402,9 @@ const PAGE_ICON_BY_PATH = {
   // Leads & Revenue
   "/inbox": InboxIcon,
   "/wellness/whatsapp": MessageSquare,
+  "/wellness/whatsapp/campaigns": Megaphone,
+  "/wellness/whatsapp/templates": FileText,
+  "/wellness/whatsapp/automation": Network,
   // Generic-vertical WhatsApp inbox. Separate row from /wellness/whatsapp
   // because PAGE_ICON_BY_PATH is keyed on the exact catalog path, and the
   // generic entry is scoped to generic tenants via `vertical: 'generic'`.
@@ -1497,6 +1520,7 @@ const WELLNESS_HEADERLESS_CATEGORIES = new Set(["Core", "Manager"]);
 const WELLNESS_CATEGORY_ICON = {
   Clinical: HeartPulse,
   Catalog: Layers,
+  WhatsApp: MessageSquare,
   Scheduling: Calendar,
   Staff: UsersRound,
   "Leads & Revenue": Target,
@@ -1822,6 +1846,7 @@ function renderWellnessNav({
   isCustomerTier = false,
   hasPermission = () => false,
   permissionsReady = false,
+  canOpenSettings = false,
   sectionLabelStyle,
   isMobileViewport = false,
   openWellnessGroup = null,
@@ -1854,6 +1879,12 @@ function renderWellnessNav({
   // + Landing Sites; Social Media, A/B Tests and Booking Pages are hidden
   // by request.
   const hiddenSidebarPaths = new Set([
+    // /home remains the widget-based landing route, but it is not a
+    // Wellness navigation destination. Users can land there without a
+    // duplicate Home item appearing above Owner Dashboard.
+    "/home",
+    "/notification-settings",
+    "/notifications",
     "/wellness/whatsapp",
     "/social",
     "/ab-tests",
@@ -1965,6 +1996,32 @@ function renderWellnessNav({
     // remains reachable via deep-link.
   };
 
+  const whatsappPage = accessiblePages.find((page) => page.path === "/wellness/whatsapp");
+  // WhatsApp's campaign and automation workspaces are nested WhatsApp pages.
+  // They remain available when the tenant hides the general Marketing page.
+  const canAccessWhatsAppMarketing = permissionsReady && hasPermission("marketing", "read");
+  const whatsappChildPaths = [
+    "/wellness/whatsapp",
+    ...(canAccessWhatsAppMarketing ? ["/wellness/whatsapp/campaigns", "/wellness/whatsapp/automation"] : []),
+    "/wellness/whatsapp/templates",
+  ];
+  const whatsappGroup = whatsappPage ? (
+    <WellnessNavGroup
+      key="whatsapp"
+      label="WhatsApp"
+      paths={whatsappChildPaths}
+      moduleColor={labelStyle.color}
+      isMobileViewport={isMobileViewport}
+      activeGroup={openWellnessGroup}
+      onActivate={onOpenWellnessGroup}
+    >
+      <Link to="/wellness/whatsapp" icon={MessageSquare} label="Chatbox" requiredPermission={whatsappPage.requiredPermissions?.[0]} end />
+      {canAccessWhatsAppMarketing && <Link to="/wellness/whatsapp/campaigns" icon={Megaphone} label="Campaigns" requiredPermission={{ module: "marketing", action: "read" }} />}
+      <Link to="/wellness/whatsapp/templates" icon={FileText} label="Templates" requiredPermission={whatsappPage.requiredPermissions?.[0]} />
+      {canAccessWhatsAppMarketing && <Link to="/wellness/whatsapp/automation" icon={Network} label="Automation" requiredPermission={{ module: "marketing", action: "read" }} />}
+    </WellnessNavGroup>
+  ) : null;
+
   const adminCatalogItems = byCategory["Admin"] || [];
   const settingsPage = adminCatalogItems.find((page) => page.path === "/settings");
   const otherAdminItems = adminCatalogItems.filter((page) => page.path !== "/settings");
@@ -2008,6 +2065,14 @@ function renderWellnessNav({
         .filter((cat) => cat !== "Admin")
         .filter((cat) => !(cat === "User" && isManager))
         .map((cat) => {
+          if (cat === "Leads & Revenue") {
+            return (
+              <Fragment key={cat}>
+                {renderMergedCategory(cat, categoryExtras[cat])}
+                {whatsappGroup}
+              </Fragment>
+            );
+          }
           if (Object.prototype.hasOwnProperty.call(categoryExtras, cat)) {
             return renderMergedCategory(cat, categoryExtras[cat]);
           }
@@ -2044,7 +2109,7 @@ function renderWellnessNav({
           visibility for admins; the existing manager fallback is retained. */}
       {settingsPage
         ? renderPage(settingsPage)
-        : (!isAdmin && isManager && <Link to="/settings" icon={Settings} label="Settings" />)}
+        : (canOpenSettings && <Link to="/settings" icon={Settings} label="Settings" />)}
 
       {/* Notification Settings is rendered via the page-catalog "User"
           category iteration above (WELLNESS_CATEGORY_ORDER loop). The
@@ -2432,12 +2497,11 @@ function renderTravelNav({
         <Link to="/travel/pricing-rules" icon={BadgePercent} label="Pricing Rules" requiredPermission={{ module: "pricing", action: "manage" }} />
       </>)}
 
-      {group("Administration", ["/staff", "/settings/roles", ...(canManageTmcTeachers ? ["/travel/tmc/teachers"] : []), "/audit-log", "/notifications", "/travel/reports"], <>
+      {group("Administration", ["/staff", "/settings/roles", ...(canManageTmcTeachers ? ["/travel/tmc/teachers"] : []), "/audit-log", "/travel/reports"], <>
         <Link to="/staff" icon={UsersRound} label="Staff" requiredPermission={{ module: "staff", action: "read" }} />
         <Link to="/settings/roles" icon={ShieldCheck} label="Roles" requiredPermission={{ module: "roles", action: "read" }} />
         {canManageTmcTeachers && <Link to="/travel/tmc/teachers" icon={GraduationCap} label="Teacher OnBoarding" requiredPermission={{ module: "teacher_onboarding", action: "read" }} />}
         <Link to="/audit-log" icon={ScrollText} label="Audit Log" requiredPermission={{ module: "audit", action: "read" }} />
-        <Link to="/notifications" icon={Bell} label="Notifications" />
         <Link to="/travel/reports" icon={BarChart3} label="Reports" requiredPermission={{ module: "reports", action: "read" }} />
       </>)}
 
@@ -2780,13 +2844,10 @@ function renderGenericNav({
 
   return (
     <>
-      {/* Core  Home is the role-aware widget dashboard for non-admins.
-          Admins already see /dashboard (Enterprise Overview) which covers
-          the same ground, so the Home link is hidden for them to keep
-          their nav focused. Mirrors the catalog-level hideForAdminTier
-          flag used by the wellness sidebar. */}
-      {!isAdmin && <Link to="/home" end icon={LayoutDashboard} label="Home" />}
-      <Link to="/dashboard" end icon={LayoutDashboard} label="Dashboard" requiredPermission={{ module: "dashboards", action: "read" }} />
+      {/* Generic CRM has one dashboard route for every role. The role widget
+          layout determines which cards appear, so /home is intentionally not
+          exposed here. */}
+      <Link to="/dashboard" end icon={LayoutDashboard} label="Dashboard" />
       {/* AdsGPT + Callified are marketing / call-centre integrations
           controlled by their own Generic CRM permissions. */}
       <AdsGptLink icon={Sparkles} label="AdsGPT" />
@@ -2926,10 +2987,6 @@ function renderGenericNav({
 
       <Link to="/settings" icon={Settings} label="Settings" requiredPermission={{ module: "settings", action: "read" }} />
 
-      {/* User Notification Settings  only for regular users, not admin/manager */}
-      {!isAdmin && !isManager && (
-        <Link to="/notification-settings" icon={Settings} label="Notification Settings" />
-      )}
     </>
   );
 }

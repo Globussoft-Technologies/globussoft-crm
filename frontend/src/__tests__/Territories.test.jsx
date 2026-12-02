@@ -160,7 +160,20 @@ describe('<Territories /> — page surface', () => {
     renderTerritories();
     await screen.findByText('North America West');
     fireEvent.click(screen.getByRole('button', { name: 'Manage staff for North America West' }));
-    expect(screen.getByRole('heading', { name: /Assign staff/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Territory: North America West' })).toBeInTheDocument();
+    expect(screen.getByText('Assign staff')).toBeInTheDocument();
+    expect(screen.getByTestId('territory-assignment-modal')).toHaveClass('territory-assignment-modal--generic');
+    expect(screen.getByTestId('territory-assignment-modal')).not.toHaveClass('card');
+    const assignmentModal = screen.getByTestId('territory-assignment-modal');
+    const assignmentBody = assignmentModal.querySelector('[data-territory-assignment-region="body"]');
+    const assignmentFooter = assignmentModal.querySelector('[data-territory-assignment-region="footer"]');
+    expect(assignmentModal).toHaveStyle({
+      display: 'grid',
+      gridTemplateRows: 'auto minmax(0, 1fr) auto',
+      overflow: 'hidden',
+    });
+    expect(assignmentBody).toHaveStyle({ overflowY: 'auto', overflowX: 'hidden' });
+    expect(assignmentFooter).toContainElement(screen.getByRole('button', { name: 'Save assignment' }));
     expect(screen.getByRole('button', { name: /Alice Reed.*alice@globussoft\.com.*Staff/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Bharat Singh.*bharat@globussoft\.com.*Staff/i })).toBeInTheDocument();
   });
@@ -255,15 +268,29 @@ describe('<Territories /> — page surface', () => {
     renderTerritories();
     await screen.findByText('North America West');
     fireEvent.click(screen.getByRole('button', { name: /Add Territory/i }));
+    const modal = screen.getByTestId('territory-editor-modal');
+    const body = modal.querySelector('[data-territory-modal-region="body"]');
+    const footer = modal.querySelector('[data-territory-modal-region="footer"]');
     // Modal heading.
     expect(screen.getByRole('heading', { name: /New Territory/i })).toBeInTheDocument();
+    expect(modal).toHaveClass('territories-modal--generic');
+    expect(modal).not.toHaveClass('card');
+    expect(modal).toHaveStyle({
+      display: 'grid',
+      gridTemplateRows: 'auto minmax(0, 1fr) auto',
+      overflow: 'hidden',
+    });
+    expect(body).toHaveStyle({ minHeight: '0', overflowY: 'auto' });
     // Name input is empty.
-    const nameInput = screen.getByPlaceholderText(/e\.g\. North America West/i);
+    const nameInput = screen.getByLabelText('Name *');
     expect(nameInput).toHaveValue('');
+    expect(nameInput).toBeRequired();
     expect(screen.getByLabelText(/Country/i)).toHaveValue('');
     expect(screen.getByText(/Select a country first/i)).toBeInTheDocument();
     // Primary CTA reads "Create Territory" (not "Save Changes").
-    expect(screen.getByRole('button', { name: /Create Territory/i })).toBeInTheDocument();
+    const createButton = screen.getByRole('button', { name: /Create Territory/i });
+    expect(footer).toContainElement(createButton);
+    expect(body).not.toContainElement(createButton);
   });
 
   it('shows Manage staff only when editing an existing territory', async () => {

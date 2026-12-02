@@ -285,6 +285,11 @@ describe("<LeadFields />", () => {
     expect(within(screen.getByRole("region", { name: "Telephone Numbers" })).getByText(/^\d+ fields?$/)).toBeInTheDocument();
     await user.clear(screen.getByRole("searchbox", { name: "Search fields" }));
     expect(within(screen.getByRole("region", { name: "Basic Information" })).getByText(basicInformationCount)).toBeInTheDocument();
+
+    await user.type(screen.getByRole("searchbox", { name: "Search fields" }), "alpha");
+    expect(screen.getByText("Total fields: 1")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Custom Fields" })).getByText("1 field")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Basic Information" })).not.toBeInTheDocument();
   });
 
   it("locks fixed Quick-add fields, enables editable fields, and disables automatic fields", async () => {

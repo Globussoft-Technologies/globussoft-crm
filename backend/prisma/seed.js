@@ -13,6 +13,11 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
 const { seedDemoCurrencies } = require('../lib/seedDemoCurrencies');
+const {
+  SETTING_KEY: PAGE_VISIBILITY_SETTING_KEY,
+  SETTING_CATEGORY: PAGE_VISIBILITY_SETTING_CATEGORY,
+  GENERIC_DEFAULT_HIDDEN_PAGE_PATHS,
+} = require('../lib/tenantPageVisibility');
 
 // S91 — POI catalog seeder wrapper (PRD_TRAVEL_ITINERARY_UPGRADES.md FR-3.5).
 // Fixture-mode by default so `prisma db seed` runs offline (no OPENTRIPMAP_API_KEY
@@ -73,6 +78,33 @@ async function main() {
   });
   console.log('  Default Org tenant created (id=1).\n');
   await seedDemoCurrencies(prisma, 1);
+
+  // Keep the seeded demo tenant broad enough for the API contract suite to
+  // exercise Generic Quotes. Real/new Generic organizations still receive
+  // the default-hidden optional modules from tenantPageVisibility; this
+  // explicit v2 profile is fixture-only and leaves the other optional pickup,
+  // plot, and commission pages hidden.
+  await prisma.tenantSetting.upsert({
+    where: { tenantId_key: { tenantId: 1, key: PAGE_VISIBILITY_SETTING_KEY } },
+    create: {
+      tenantId: 1,
+      key: PAGE_VISIBILITY_SETTING_KEY,
+      value: JSON.stringify({
+        version: 2,
+        hiddenPaths: GENERIC_DEFAULT_HIDDEN_PAGE_PATHS.filter((pagePath) => pagePath !== '/quotes'),
+        seededDemoProfile: true,
+      }),
+      category: PAGE_VISIBILITY_SETTING_CATEGORY,
+    },
+    update: {
+      value: JSON.stringify({
+        version: 2,
+        hiddenPaths: GENERIC_DEFAULT_HIDDEN_PAGE_PATHS.filter((pagePath) => pagePath !== '/quotes'),
+        seededDemoProfile: true,
+      }),
+      category: PAGE_VISIBILITY_SETTING_CATEGORY,
+    },
+  });
 
   // ══════════════════════════════════════════════════════════════
   // STEP 2: SUBSCRIPTION PLANS

@@ -1,12 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { RichText, sanitizeRichTextHtml } from '../../utils/richText';
+import { RichText, sanitizeGenericRichTextHtml } from '../../utils/richText';
 
 export default function RichTextNotePreview({ value }) {
   const [open, setOpen] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
   const previewRef = useRef(null);
-  const safeHtml = useMemo(() => sanitizeRichTextHtml(value), [value]);
+  const safeHtml = useMemo(() => sanitizeGenericRichTextHtml(value), [value]);
   const hasImage = /<img\b/i.test(safeHtml);
 
   useLayoutEffect(() => {
@@ -36,7 +36,7 @@ export default function RichTextNotePreview({ value }) {
           ref={previewRef}
           className={`cp-generic-note-content${hasImage ? ' cp-generic-note-content--image' : ''}`}
         >
-          <RichText value={value} />
+          <RichText value={value} genericHtml />
         </div>
         {overflowing && <button type="button" className="cp-note-extend" onClick={() => setOpen(true)}>View details</button>}
       </div>
@@ -47,7 +47,7 @@ export default function RichTextNotePreview({ value }) {
               <h3>Note details</h3>
               <button type="button" className="cp-icon-btn" onClick={() => setOpen(false)} aria-label="Close"><X size={16} /></button>
             </div>
-            <div className="cp-modal-body cp-generic-note-full"><RichText value={value} /></div>
+            <div className="cp-modal-body cp-generic-note-full"><RichText value={value} genericHtml /></div>
           </div>
         </div>
       )}

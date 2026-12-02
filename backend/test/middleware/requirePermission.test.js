@@ -354,6 +354,58 @@ describe('requirePermission', () => {
     expect(next).toHaveBeenCalledTimes(1);
     expect(res.status).not.toHaveBeenCalled();
   });
+
+  test('returns RBAC_DENIED before revealing that the tenant page is disabled', async () => {
+    prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'generic' });
+    prisma.userRole.findMany = vi.fn().mockResolvedValue([{
+      role: {
+        key: 'USER',
+        permissions: [{ module: 'contacts', action: 'read' }],
+      },
+    }]);
+
+    const next = vi.fn();
+    const res = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn(),
+    };
+
+    await requirePermission('transport_workspace', 'read')(
+      {
+        user: { userId: 7, tenantId: 12, role: 'USER' },
+      },
+      res,
+      next,
+    );
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'RBAC_DENIED' }));
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  test('keeps tenant page availability as an upper bound for owners', async () => {
+    prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'generic' });
+
+    const next = vi.fn();
+    const res = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn(),
+    };
+
+    await requirePermission('transport_workspace', 'read')(
+      {
+        user: { userId: 7, tenantId: 12, role: 'ADMIN', isOwner: true },
+      },
+      res,
+      next,
+    );
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      code: 'TENANT_PAGE_DISABLED',
+    }));
+    expect(next).not.toHaveBeenCalled();
+  });
 });
 
 describe('loadUserPermissions — self-heal for legacy ADMIN with no UserRole rows', () => {

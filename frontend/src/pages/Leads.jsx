@@ -12096,6 +12096,7 @@ const Leads = ({ initialListState = null } = {}) => {
               promoteAddedSections={isGeneric}
               pinSelectedValues={isGeneric}
               preserveDraftsOnClose={isGeneric}
+              closeOnOutsideClick={!isGeneric}
               allowedFieldKeys={visibleLeadFilterFieldKeys}
               allowedFieldLabels={visibleLeadFilterFieldLabels}
               allowedFieldDefinitions={leadFilterFieldCatalog}

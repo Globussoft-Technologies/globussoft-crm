@@ -167,6 +167,21 @@ const GENERIC_SIDEBAR_PRESENTATION = [
   { path: '/notifications', label: 'Notifications', category: 'User' },
 ];
 
+// New and existing Generic CRM organizations start with the optional
+// quote/commission and pickup/plot workspaces hidden. Super Admin can still
+// enable any of them per organization; version 2 visibility settings store
+// that explicit choice without re-applying these defaults.
+const GENERIC_DEFAULT_HIDDEN_PAGE_PATHS = Object.freeze(
+  GENERIC_SIDEBAR_PRESENTATION
+    .filter((page) => (
+      page.path === '/quotes'
+      || page.path === '/commissions'
+      || page.category === 'Pickup & Plot'
+    ))
+    .map((page) => page.path)
+    .sort(),
+);
+
 // Travel Page Visibility follows the live renderTravelNav inventory exactly.
 // Sub-brand entries remain configurable because they are real sidebar pages;
 // the runtime sub-brand switcher still decides when those links are rendered.
@@ -492,20 +507,34 @@ function normalizeHiddenPaths(input, vertical) {
   return result.sort();
 }
 
+function getDefaultHiddenPaths(vertical) {
+  return vertical === 'generic' ? [...GENERIC_DEFAULT_HIDDEN_PAGE_PATHS] : [];
+}
+
 function parseHiddenPaths(rawValue, vertical) {
-  if (!rawValue) return [];
+  const defaults = getDefaultHiddenPaths(vertical);
+  if (!rawValue) return defaults;
   let parsed = rawValue;
   if (typeof rawValue === 'string') {
     try {
       parsed = JSON.parse(rawValue);
     } catch {
-      return [];
+      return defaults;
     }
   }
 
-  if (Array.isArray(parsed)) return normalizeHiddenPaths(parsed, vertical);
-  if (!parsed || typeof parsed !== 'object') return [];
-  return normalizeHiddenPaths(parsed.hiddenPaths || parsed.disabledPaths, vertical);
+  // Arrays and pre-v2 objects are legacy settings created before Generic CRM
+  // had default-hidden pages. Merge the new defaults so existing
+  // organizations receive the same baseline as newly created ones.
+  if (Array.isArray(parsed)) {
+    return normalizeHiddenPaths([...defaults, ...parsed], vertical);
+  }
+  if (!parsed || typeof parsed !== 'object') return defaults;
+  const configuredPaths = parsed.hiddenPaths || parsed.disabledPaths || [];
+  if (Number(parsed.version) >= 2) {
+    return normalizeHiddenPaths(configuredPaths, vertical);
+  }
+  return normalizeHiddenPaths([...defaults, ...configuredPaths], vertical);
 }
 
 function isPathHidden(path, hiddenPaths) {
@@ -739,12 +768,14 @@ module.exports = {
   REQUIRED_PAGE_PATHS,
   GENERIC_NON_SIDEBAR_PAGE_PATHS,
   GENERIC_SIDEBAR_PRESENTATION,
+  GENERIC_DEFAULT_HIDDEN_PAGE_PATHS,
   TRAVEL_SIDEBAR_PRESENTATION,
   WELLNESS_SIDEBAR_SYNTHETIC_PAGES,
   LEGACY_GENERIC_PAGE_CATALOG,
   getTenantPageVisibilityCatalog,
   getAccessibleTenantSidebarPages,
   normalizeHiddenPaths,
+  getDefaultHiddenPaths,
   parseHiddenPaths,
   isPathHidden,
   getTenantPageVisibility,

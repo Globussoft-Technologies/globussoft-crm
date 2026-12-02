@@ -466,7 +466,6 @@ describe('POST /api/roles custom-role quota', () => {
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',
-      'quick-links',
     ]);
     expect(createData.widgets.create.every((widget) => widget.isEnabled)).toBe(true);
     expect(createData.permissions.create).toEqual(expect.arrayContaining([
@@ -780,7 +779,7 @@ describe('vertical-scoped permission catalog responses', () => {
     clearTenantPageVisibilityCache(11);
     prisma.tenant.findUnique.mockResolvedValue({ id: 11, vertical: 'generic' });
     prisma.tenantSetting.findUnique.mockResolvedValue({
-      value: JSON.stringify({ hiddenPaths: ['/billing-persons'] }),
+      value: JSON.stringify({ version: 2, hiddenPaths: ['/billing-persons'] }),
     });
 
     const res = await request(makeApp({ vertical: 'generic' })).get('/api/roles/catalog');

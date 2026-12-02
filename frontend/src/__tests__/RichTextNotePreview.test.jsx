@@ -10,6 +10,13 @@ describe('Generic CRM note preview', () => {
     expect(screen.queryByText(/&quot;/)).not.toBeInTheDocument();
   });
 
+  it('decodes legacy double-encoded ampersands without showing entity text', () => {
+    render(<RichTextNotePreview value="done &amp;amp; dusted" />);
+
+    expect(screen.getByText('done & dusted')).toBeInTheDocument();
+    expect(screen.queryByText(/&amp;/)).not.toBeInTheDocument();
+  });
+
   it('shows a stored image and provides a details action', () => {
     render(<RichTextNotePreview value={'<img src="/api/uploads/images/note.png" alt="Selected note">'} />);
     expect(screen.getByRole('img', { name: 'Selected note' })).toHaveAttribute(

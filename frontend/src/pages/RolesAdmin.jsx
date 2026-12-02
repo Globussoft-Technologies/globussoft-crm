@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { useScrollLock } from '../hooks/useScrollLock';
 import { createPortal } from 'react-dom';
 import { AuthContext } from '../App';
-import { ChevronDown, ChevronRight, ChevronUp, GripVertical, LayoutGrid, Pencil, Plus, Settings, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, CircleHelp, GripVertical, LayoutGrid, Pencil, Plus, Settings, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { usePermissions, invalidatePermissionCache } from '../hooks/usePermissions';
@@ -1208,6 +1208,7 @@ export default function RolesAdmin() {
       {editRole && (
         <EditRoleModal
           role={editRole}
+          isGeneric={tenantVertical === 'generic'}
           isTravel={isTravel}
           vertical={tenantVertical}
           activeSubBrand={activeSubBrand}
@@ -1246,6 +1247,7 @@ function CreateRoleModal({ isTravel, isGeneric, vertical, activeSubBrand, module
   const [errors, setErrors] = useState({});
   const [keyEdited, setKeyEdited] = useState(false);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const [userTypeHelpVisible, setUserTypeHelpVisible] = useState(false);
   const notify = useNotify();
 
   useEffect(() => {
@@ -1328,9 +1330,25 @@ function CreateRoleModal({ isTravel, isGeneric, vertical, activeSubBrand, module
     }
   };
 
+  const genericFooter = isGeneric ? (
+    <>
+      <button type="button" onClick={onClose} className="btn-secondary" disabled={isLoading}>
+        Cancel
+      </button>
+      <button type="submit" form="create-role-form" className="btn-primary" disabled={isLoading}>
+        {isLoading ? 'Creating…' : 'Create role'}
+      </button>
+    </>
+  ) : null;
+
   return (
-    <ModalShell title="Create a new role" onClose={onClose} width={520}>
-      <form onSubmit={submit} noValidate>
+    <ModalShell
+      title="Create a new role"
+      onClose={onClose}
+      width={520}
+      footer={genericFooter}
+    >
+      <form id="create-role-form" onSubmit={submit} noValidate>
         <Field label="Display name" error={errors.name} required>
           <input
             type="text"
@@ -1381,9 +1399,75 @@ function CreateRoleModal({ isTravel, isGeneric, vertical, activeSubBrand, module
             style={{ resize: 'vertical', minHeight: 60 }}
           />
         </Field>
-        <Field label="User type" help="Which kind of user this role can be assigned to." required>
+        <Field
+          label="User type"
+          help="Which kind of user this role can be assigned to."
+          required
+          labelAction={isGeneric ? (
+            <span
+              onMouseEnter={() => setUserTypeHelpVisible(true)}
+              onMouseLeave={() => setUserTypeHelpVisible(false)}
+              style={{ position: 'relative', display: 'inline-flex' }}
+            >
+              <button
+                type="button"
+                aria-label="Explain staff and customer user types"
+                aria-describedby={userTypeHelpVisible ? 'create-role-user-type-help' : undefined}
+                onFocus={() => setUserTypeHelpVisible(true)}
+                onBlur={() => setUserTypeHelpVisible(false)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: 20,
+                  height: 20,
+                  padding: 0,
+                  border: 0,
+                  borderRadius: '50%',
+                  background: 'transparent',
+                  color: 'var(--primary-color, var(--accent-color))',
+                  cursor: 'help',
+                }}
+              >
+                <CircleHelp size={16} aria-hidden="true" />
+              </button>
+              {userTypeHelpVisible && (
+                <span
+                  id="create-role-user-type-help"
+                  role="tooltip"
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 0.35rem)',
+                    left: 0,
+                    zIndex: 20,
+                    width: 'min(360px, calc(100vw - 4rem))',
+                    padding: '0.65rem 0.75rem',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 8,
+                    // Generic CRM card surfaces are intentionally translucent.
+                    // Floating help must use the opaque popover token so form
+                    // controls and text behind it cannot bleed through.
+                    background: 'var(--popover-bg, #fff)',
+                    opacity: 1,
+                    boxShadow: '0 10px 24px rgba(0, 0, 0, 0.2)',
+                    color: 'var(--text-secondary)',
+                    fontSize: '0.75rem',
+                    fontWeight: 400,
+                    lineHeight: 1.5,
+                    textTransform: 'none',
+                    letterSpacing: 'normal',
+                  }}
+                >
+                  <span style={{ display: 'block' }}><strong style={{ color: 'var(--text-primary)' }}>Staff:</strong> Internal employees who work in the CRM, such as admins, managers, sales agents, or receptionists.</span>
+                  <span style={{ display: 'block', marginTop: '0.35rem' }}><strong style={{ color: 'var(--text-primary)' }}>Customer:</strong> External users with a login account who access their own information through the customer portal. This does not include every contact or lead.</span>
+                </span>
+              )}
+            </span>
+          ) : null}
+        >
           <select
             className="input-field"
+            aria-label="User type"
             value={form.userType}
             onChange={(e) => setForm({ ...form, userType: e.target.value })}
             disabled={isLoading}
@@ -1473,14 +1557,16 @@ function CreateRoleModal({ isTravel, isGeneric, vertical, activeSubBrand, module
         {error && (
           <div role="alert" style={errBoxStyle}>{error}</div>
         )}
-        <ModalActions>
-          <button type="button" onClick={onClose} className="btn-secondary" disabled={isLoading}>
-            Cancel
-          </button>
-          <button type="submit" className="btn-primary" disabled={isLoading}>
-            {isLoading ? 'Creating…' : 'Create role'}
-          </button>
-        </ModalActions>
+        {!isGeneric && (
+          <ModalActions>
+            <button type="button" onClick={onClose} className="btn-secondary" disabled={isLoading}>
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary" disabled={isLoading}>
+              {isLoading ? 'Creating…' : 'Create role'}
+            </button>
+          </ModalActions>
+        )}
       </form>
       {isGeneric && permissionsOpen && (
         <PermissionsModal
@@ -1510,7 +1596,7 @@ function CreateRoleModal({ isTravel, isGeneric, vertical, activeSubBrand, module
 
 // ───────────────────────── Edit role modal ───────────────────────────
 
-function EditRoleModal({ role, isTravel, vertical, onClose, onSuccess }) {
+function EditRoleModal({ role, isGeneric, isTravel, vertical, onClose, onSuccess }) {
   const [form, setForm] = useState({
     name: role.name || '',
     key: role.key || '',
@@ -1524,6 +1610,17 @@ function EditRoleModal({ role, isTravel, vertical, onClose, onSuccess }) {
   const [errors, setErrors] = useState({});
   const notify = useNotify();
   const canEditKey = !role.isSystem && role.userCount === 0;
+
+  const genericFooter = isGeneric ? (
+    <>
+      <button type="button" onClick={onClose} className="btn-secondary" disabled={isLoading}>
+        Cancel
+      </button>
+      <button type="submit" form="edit-role-form" className="btn-primary" disabled={isLoading}>
+        {isLoading ? 'Saving…' : 'Save changes'}
+      </button>
+    </>
+  ) : null;
 
   const submit = async (ev) => {
     ev.preventDefault();
@@ -1567,8 +1664,9 @@ function EditRoleModal({ role, isTravel, vertical, onClose, onSuccess }) {
       subtitle="System role identity is fixed. Permissions are edited separately."
       onClose={onClose}
       width={520}
+      footer={genericFooter}
     >
-      <form onSubmit={submit} noValidate>
+      <form id="edit-role-form" onSubmit={submit} noValidate>
         <Field label="Display name" error={errors.name} required>
           <input
             type="text"
@@ -1657,14 +1755,14 @@ function EditRoleModal({ role, isTravel, vertical, onClose, onSuccess }) {
         {error && (
           <div role="alert" style={errBoxStyle}>{error}</div>
         )}
-        <ModalActions>
+        {!isGeneric && <ModalActions>
           <button type="button" onClick={onClose} className="btn-secondary" disabled={isLoading}>
             Cancel
           </button>
           <button type="submit" className="btn-primary" disabled={isLoading}>
             {isLoading ? 'Saving…' : 'Save changes'}
           </button>
-        </ModalActions>
+        </ModalActions>}
       </form>
     </ModalShell>
   );
@@ -2045,6 +2143,19 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
   );
   const allNonAdminPermissionsSelected = nonAdminPermissionKeys.length > 0
     && nonAdminPermissionKeys.every((key) => selected.has(key));
+  const nonAdminModuleCount = displayMatrix
+    .filter(({ module }) => !adminModules.has(module)).length;
+  const nonAdminActionStates = ['read', 'write', 'update', 'delete'].map((action) => {
+    const keys = displayMatrix
+      .filter(({ module, actions }) => !adminModules.has(module) && (actions || []).includes(action))
+      .map(({ module }) => `${module}.${action}`);
+    return {
+      action,
+      keys,
+      allSelected: keys.length > 0 && keys.every((key) => selected.has(key)),
+      anySelected: keys.some((key) => selected.has(key)),
+    };
+  });
   displayKeys.add('notifications.read');
   displayKeys.add('notification_settings.read');
   const visibleSelectedCount = [...selected]
@@ -2090,10 +2201,44 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
     });
   };
 
+  const toggleNonAdminAction = (action) => {
+    if (readOnly || isLoading) return;
+    const permissionKeys = displayMatrix
+      .filter(({ module, actions }) => !adminModules.has(module) && (actions || []).includes(action))
+      .map(({ module }) => `${module}.${action}`);
+    if (permissionKeys.length === 0) return;
+    setSelected((current) => {
+      const clear = permissionKeys.every((key) => current.has(key));
+      const next = new Set(current);
+      permissionKeys.forEach((key) => {
+        if (clear) next.delete(key);
+        else next.add(key);
+      });
+      return next;
+    });
+  };
+
   const toggleDomainModules = (modulesInDomain) => {
     if (readOnly || isLoading || modulesInDomain.length === 0) return;
     const permissionKeys = modulesInDomain.flatMap(({ module, actions }) =>
       (actions || []).map((action) => `${module}.${action}`));
+    if (permissionKeys.length === 0) return;
+    setSelected((current) => {
+      const clear = permissionKeys.every((key) => current.has(key));
+      const next = new Set(current);
+      permissionKeys.forEach((key) => {
+        if (clear) next.delete(key);
+        else next.add(key);
+      });
+      return next;
+    });
+  };
+
+  const toggleDomainAction = (modulesInDomain, action) => {
+    if (readOnly || isLoading || modulesInDomain.length === 0) return;
+    const permissionKeys = modulesInDomain
+      .filter(({ actions }) => (actions || []).includes(action))
+      .map(({ module }) => `${module}.${action}`);
     if (permissionKeys.length === 0) return;
     setSelected((current) => {
       const clear = permissionKeys.every((key) => current.has(key));
@@ -2338,6 +2483,81 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
             Expand all
           </button>
         </div>
+        {!readOnly && (
+          <section
+            aria-labelledby="non-admin-modules-heading"
+            style={{
+              marginTop: '0.9rem',
+            }}
+          >
+            <div
+              id="non-admin-modules-heading"
+              role="heading"
+              aria-level="3"
+              style={{
+                padding: '0 0.25rem 0.35rem',
+                borderBottom: '1px solid var(--border-color)',
+                color: 'var(--text-secondary)',
+                fontSize: '0.7rem',
+                fontWeight: 700,
+                letterSpacing: '0.08em',
+                textTransform: 'uppercase',
+              }}
+            >
+              All non-admin modules · {nonAdminModuleCount} modules
+            </div>
+            <div
+              role="group"
+              aria-label="Bulk actions for all non-admin modules"
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '0.4rem',
+                paddingTop: '0.4rem',
+              }}
+            >
+              {nonAdminActionStates.map(({ action, keys, allSelected, anySelected }) => (
+                <label
+                  key={action}
+                  title={keys.length > 0
+                    ? `${allSelected ? 'Clear' : 'Select'} ${action} for every non-admin module that supports it`
+                    : `No non-admin modules support ${action}`}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.35rem',
+                    padding: '0.25rem 0.45rem',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 6,
+                    background: 'var(--bg-color)',
+                    cursor: isLoading || keys.length === 0 ? 'not-allowed' : 'pointer',
+                    fontSize: '0.7rem',
+                    fontWeight: 600,
+                    color: 'var(--text-primary)',
+                    opacity: keys.length === 0 ? 0.55 : 1,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    aria-label={`${action[0].toUpperCase()}${action.slice(1)} all non-admin modules`}
+                    checked={allSelected}
+                    disabled={isLoading || keys.length === 0}
+                    ref={(element) => {
+                      if (element) element.indeterminate = anySelected && !allSelected;
+                    }}
+                    onChange={() => toggleNonAdminAction(action)}
+                    style={{
+                      margin: 0,
+                      accentColor: 'var(--primary-color, var(--accent-color))',
+                      cursor: isLoading || keys.length === 0 ? 'not-allowed' : 'pointer',
+                    }}
+                  />
+                  {`${action[0].toUpperCase()}${action.slice(1)} all`}
+                </label>
+              ))}
+            </div>
+          </section>
+        )}
         <p className="permission-touch-hint">Tap ⓘ beside a permission to see what it does.</p>
       </div>
 
@@ -2404,6 +2624,17 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
             const domainAllSelected = domainPermissionKeys.length > 0
               && domainPermissionKeys.every((key) => selected.has(key));
             const domainAnySelected = domainPermissionKeys.some((key) => selected.has(key));
+            const domainActionStates = ['read', 'write', 'update', 'delete'].map((action) => {
+              const keys = items
+                .filter(({ actions }) => (actions || []).includes(action))
+                .map(({ module }) => `${module}.${action}`);
+              return {
+                action,
+                keys,
+                allSelected: keys.length > 0 && keys.every((key) => selected.has(key)),
+                anySelected: keys.some((key) => selected.has(key)),
+              };
+            });
             return (
             <div key={domain} style={{ marginBottom: '1.25rem' }}>
               <button
@@ -2436,7 +2667,57 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
                 <span>{collapsedDomains.has(domain) && !normalizedQuery ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</span>
               </button>
               {!readOnly && items.length > 0 && (!collapsedDomains.has(domain) || normalizedQuery) && (
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '-0.35rem', marginBottom: '0.5rem' }}>
+                <div
+                  role="group"
+                  aria-label={`Bulk permissions for ${domain}`}
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'flex-start',
+                    gap: '0.4rem',
+                    marginTop: '-0.35rem',
+                    marginBottom: '0.5rem',
+                  }}
+                >
+                  {domainActionStates.map(({ action, keys, allSelected, anySelected }) => (
+                    <label
+                      key={action}
+                      title={keys.length > 0
+                        ? `${allSelected ? 'Clear' : 'Select'} ${action} for every module that supports it in ${domain}`
+                        : `No modules in ${domain} support ${action}`}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '0.35rem',
+                        padding: '0.25rem 0.45rem',
+                        border: '1px solid var(--border-color)',
+                        borderRadius: 6,
+                        background: 'var(--bg-color)',
+                        cursor: isLoading || keys.length === 0 ? 'not-allowed' : 'pointer',
+                        fontSize: '0.7rem',
+                        fontWeight: 600,
+                        color: 'var(--text-primary)',
+                        opacity: keys.length === 0 ? 0.55 : 1,
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        aria-label={`${action[0].toUpperCase()}${action.slice(1)} all modules for ${domain}`}
+                        checked={allSelected}
+                        disabled={isLoading || keys.length === 0}
+                        ref={(element) => {
+                          if (element) element.indeterminate = anySelected && !allSelected;
+                        }}
+                        onChange={() => toggleDomainAction(items, action)}
+                        style={{
+                          margin: 0,
+                          accentColor: 'var(--primary-color, var(--accent-color))',
+                          cursor: isLoading || keys.length === 0 ? 'not-allowed' : 'pointer',
+                        }}
+                      />
+                      {`${action[0].toUpperCase()}${action.slice(1)} all modules`}
+                    </label>
+                  ))}
                   <label
                     title={`Select or clear all module permissions in ${domain}`}
                     style={{
@@ -2451,6 +2732,7 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
                       fontSize: '0.7rem',
                       fontWeight: 600,
                       color: 'var(--text-primary)',
+                      marginLeft: 'auto',
                     }}
                   >
                     <input
@@ -3327,6 +3609,7 @@ function WidgetsModal({ role, onClose, onSaved }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
+  const [warning, setWarning] = useState('');
   const notify = useNotify();
 
   useEffect(() => {
@@ -3381,6 +3664,7 @@ function WidgetsModal({ role, onClose, onSaved }) {
   }, {});
 
   const addWidget = (widgetKey) => {
+    setWarning('');
     setLayout((prev) => [
       ...prev,
       { widgetKey, position: (prev.length + 1) * 10, isEnabled: true },
@@ -3388,6 +3672,11 @@ function WidgetsModal({ role, onClose, onSaved }) {
   };
 
   const removeWidget = (widgetKey) => {
+    if (tenant?.vertical === 'generic' && layout.length === 1) {
+      setWarning('You cannot remove all widgets. At least one widget must remain.');
+      return;
+    }
+    setWarning('');
     setLayout((prev) => prev.filter((w) => w.widgetKey !== widgetKey));
   };
 
@@ -3413,6 +3702,7 @@ function WidgetsModal({ role, onClose, onSaved }) {
   const save = async () => {
     setIsSaving(true);
     setError('');
+    setWarning('');
     try {
       await fetchApi(`/api/roles/${role.id}/widgets`, {
         method: 'PUT',
@@ -3560,6 +3850,7 @@ function WidgetsModal({ role, onClose, onSaved }) {
         </div>
       )}
 
+      {warning && <div role="status" style={warningBoxStyle}>{warning}</div>}
       {error && <div role="alert" style={errBoxStyle}>{error}</div>}
       <ModalActions>
         <button type="button" onClick={onClose} className="btn-secondary" disabled={isSaving}>
@@ -3948,7 +4239,17 @@ const errBoxStyle = {
   marginBottom: '0.75rem',
 };
 
-function ModalShell({ title, subtitle, onClose, width = 480, children }) {
+const warningBoxStyle = {
+  background: 'var(--status-warning-bg, #fef3c7)',
+  color: 'var(--status-warning-text, #92400e)',
+  border: '1px solid var(--warning-color, #f59e0b)',
+  padding: '0.6rem 0.75rem',
+  borderRadius: 6,
+  fontSize: '0.85rem',
+  marginBottom: '0.75rem',
+};
+
+function ModalShell({ title, subtitle, onClose, width = 480, children, footer = null }) {
   useScrollLock(true);
 
   useEffect(() => {
@@ -4055,8 +4356,10 @@ function ModalShell({ title, subtitle, onClose, width = 480, children }) {
         </div>
         {/* Scrollable body — only this region scrolls */}
         <div
+          data-modal-region="body"
           style={{
             flex: 1,
+            minHeight: 0,
             overflowY: 'auto',
             overflowX: 'hidden',
             padding: '0 1.25rem 1.25rem 1.25rem',
@@ -4064,6 +4367,23 @@ function ModalShell({ title, subtitle, onClose, width = 480, children }) {
         >
           {children}
         </div>
+        {footer && (
+          <div
+            data-modal-region="footer"
+            style={{
+              flexShrink: 0,
+              display: 'flex',
+              justifyContent: 'flex-end',
+              alignItems: 'center',
+              gap: '0.5rem',
+              padding: '0.75rem 1.25rem',
+              borderTop: '1px solid var(--border-color)',
+              background: 'var(--bg-color)',
+            }}
+          >
+            {footer}
+          </div>
+        )}
       </div>
     </div>,
     document.body,
@@ -4116,8 +4436,14 @@ function LeadVisibilityModal({ value, onClose, onSaved }) {
       subtitle="Choose whether staff can see every lead or only leads assigned to them. Administrators and managers can always see all leads."
       onClose={onClose}
       width={520}
+      footer={(
+        <>
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
+          <button type="submit" form="lead-visibility-form" className="btn-primary" disabled={saving}>Save visibility</button>
+        </>
+      )}
     >
-      <form onSubmit={submit}>
+      <form id="lead-visibility-form" onSubmit={submit}>
         <div role="radiogroup" aria-label="Lead visibility bucket" style={{ display: 'grid', gap: '0.65rem' }}>
           {[
             {
@@ -4163,38 +4489,39 @@ function LeadVisibilityModal({ value, onClose, onSaved }) {
           ))}
         </div>
         {error && <div role="alert" style={{ ...errBoxStyle, marginTop: '0.75rem', marginBottom: 0 }}>{error}</div>}
-        <ModalActions>
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={saving}>Save visibility</button>
-        </ModalActions>
       </form>
     </ModalShell>
   );
 }
 
-function Field({ label, error, help, required = false, children }) {
+function Field({ label, labelAction = null, error, help, required = false, children }) {
   return (
     <div style={{ marginBottom: '0.85rem' }}>
-      <label
+      <div
         style={{
-          display: 'block',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.25rem',
           fontSize: '0.8rem',
           color: 'var(--text-secondary)',
           marginBottom: '0.25rem',
           fontWeight: 500,
         }}
       >
-        {label}
-        {required && (
-          <span
-            aria-hidden="true"
-            title="Required"
-            style={{ color: '#ef4444', marginLeft: '0.2rem' }}
-          >
-            *
-          </span>
-        )}
-      </label>
+        <label>
+          {label}
+          {required && (
+            <span
+              aria-hidden="true"
+              title="Required"
+              style={{ color: '#ef4444', marginLeft: '0.2rem' }}
+            >
+              *
+            </span>
+          )}
+        </label>
+        {labelAction}
+      </div>
       {children}
       {help && !error && (
         <small

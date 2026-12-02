@@ -3469,6 +3469,10 @@ html[data-theme="dark"][data-vertical="travel"] .travel-content-frame .diagnosti
     max-height: calc(100dvh - 2rem);
     padding: 1rem !important;
   }
+
+  .sales-teams-selected-members--generic {
+    grid-template-columns: 1fr !important;
+  }
 }
 
 @media (max-width: 600px) {

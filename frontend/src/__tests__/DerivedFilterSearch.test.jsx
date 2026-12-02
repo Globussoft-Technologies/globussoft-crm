@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import FilterPanel from '../components/FilterPanel';
 import { fetchApi } from '../utils/api';
 vi.mock('../utils/api', () => ({ fetchApi: vi.fn() }));
@@ -45,4 +45,42 @@ test('shows a search box for web forms in the compact filter summary', async () 
   fireEvent.change(search, { target: { value: 'Demo' } });
   expect(screen.getByRole('checkbox', { name: 'Demo Form (0)' })).toBeInTheDocument();
   expect(screen.queryByRole('checkbox', { name: 'Social Reel Farm (4)' })).not.toBeInTheDocument();
+});
+
+test('keeps loaded filter values visible when the field catalogue refreshes while open', async () => {
+  fetchApi.mockImplementation((url) => Promise.resolve(url === '/api/contacts/filter-fields'
+    ? { fields: [{ field: 'source', label: 'Source', kind: 'text' }] }
+    : { values: [{ value: 'Organic', label: 'Organic' }] }));
+  const baseProps = {
+    fieldsUrl: '/api/contacts/filter-fields',
+    valuesUrl,
+    layoutVariant: 'freshsales',
+    filters: [],
+    onChange: vi.fn(),
+    clearSectionsOnReset: true,
+  };
+  const { rerender } = render(<FilterPanel
+    {...baseProps}
+    allowedFieldKeys={['source']}
+    allowedFieldLabels={{ source: 'Source' }}
+    allowedFieldDefinitions={[{ field: 'source', label: 'Source', kind: 'text' }]}
+  />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Filter by' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Filters' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Add filter' }));
+  fireEvent.click(await within(dialog).findByRole('button', { name: 'Source' }));
+  expect(await within(dialog).findByRole('checkbox', { name: 'Organic' })).toBeInTheDocument();
+
+  rerender(<FilterPanel
+    {...baseProps}
+    allowedFieldKeys={['source']}
+    allowedFieldLabels={{ source: 'Source' }}
+    allowedFieldDefinitions={[{ field: 'source', label: 'Source', kind: 'text' }]}
+  />);
+
+  await waitFor(() => {
+    expect(within(dialog).getByRole('checkbox', { name: 'Organic' })).toBeInTheDocument();
+    expect(within(dialog).queryByText('No values found.')).toBeNull();
+  });
 });

@@ -33,6 +33,11 @@ import {
 } from "../utils/travelSubBrand";
 
 const STAFF_PAGE_SIZE = 12;
+// The generic directory has a taller header and four KPI cards above its
+// table. Keep its independently scrollable row viewport short enough to fit
+// inside a laptop-height workspace without introducing a second page scroll.
+// Wellness and travel use different page chrome and retain their existing cap.
+const GENERIC_STAFF_TABLE_MAX_HEIGHT = "min(52dvh, 480px)";
 
 function parseSubBrandAccessValue(value) {
   if (value === null || value === undefined || value === "") return [];
@@ -308,6 +313,7 @@ function GenericStaffActionsMenu({
   onEdit,
   onToggle,
   onReset,
+  showResendInvite,
   onInvite,
   onDelete,
   onPermissions,
@@ -394,15 +400,17 @@ function GenericStaffActionsMenu({
           >
             <Key size={13} /> Reset Password
           </button>
-          <button
-            type="button"
-            onClick={() => run(() => onInvite(member))}
-            data-testid={`staff-action-resend-invite-${member.id}`}
-            title="Re-send the original invite email"
-            style={actionButtonStyle("invite")}
-          >
-            <MailPlus size={13} /> Resend Invite
-          </button>
+          {showResendInvite && (
+            <button
+              type="button"
+              onClick={() => run(() => onInvite(member))}
+              data-testid={`staff-action-resend-invite-${member.id}`}
+              title="Re-send the original invite email"
+              style={actionButtonStyle("invite")}
+            >
+              <MailPlus size={13} /> Resend Invite
+            </button>
+          )}
           {member.role !== "ADMIN" && (
             <button
               type="button"
@@ -1396,13 +1404,18 @@ export default function Staff() {
     textAlign: "left",
     fontSize: "1rem",
     fontWeight: 400,
-    cursor: "default",
+    cursor: "pointer",
     opacity: 1,
   } : {};
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredStaff = staff.filter((s) => {
-    if (filter && s.role !== filter) return false;
+    if (filter) {
+      const matchesRole = s.role === filter
+        || s.primaryRole?.key === filter
+        || String(s.primaryRole?.id || "") === String(filter);
+      if (!matchesRole) return false;
+    }
     if (statusFilter === "active" && s.deactivatedAt) return false;
     if (statusFilter === "inactive" && !s.deactivatedAt) return false;
     if (wellnessRoleFilter && s.wellnessRole !== wellnessRoleFilter)
@@ -1593,9 +1606,8 @@ export default function Staff() {
         >
           <button
             className={isGeneric ? "tasks-summary-card tasks-summary-card--all" : undefined}
-            onClick={!isGeneric ? () => setFilter(filter === "ADMIN" ? null : "ADMIN") : undefined}
-            disabled={isGeneric}
-            aria-disabled={isGeneric}
+            onClick={() => setFilter(filter === "ADMIN" ? null : "ADMIN")}
+            aria-pressed={filter === "ADMIN"}
             style={{
               padding: "0.4rem 1rem",
               borderRadius: "999px",
@@ -1614,6 +1626,9 @@ export default function Staff() {
               cursor: "pointer",
               transition: "all 0.2s",
               ...genericStatCardStyle,
+              ...(isGeneric && filter === "ADMIN" ? {
+                boxShadow: "0 0 0 3px rgba(99,102,241,0.18), 0 8px 22px rgba(15,23,42,0.1)",
+              } : {}),
             }}
           >
             {isGeneric ? (
@@ -1628,9 +1643,8 @@ export default function Staff() {
           </button>
           <button
             className={isGeneric ? "tasks-summary-card tasks-summary-card--progress" : undefined}
-            onClick={!isGeneric ? () => setFilter(filter === "MANAGER" ? null : "MANAGER") : undefined}
-            disabled={isGeneric}
-            aria-disabled={isGeneric}
+            onClick={() => setFilter(filter === "MANAGER" ? null : "MANAGER")}
+            aria-pressed={filter === "MANAGER"}
             style={{
               padding: "0.4rem 1rem",
               borderRadius: "999px",
@@ -1647,6 +1661,9 @@ export default function Staff() {
               transition: "all 0.2s",
               display: "flex",
               ...genericStatCardStyle,
+              ...(isGeneric && filter === "MANAGER" ? {
+                boxShadow: "0 0 0 3px rgba(14,165,233,0.18), 0 8px 22px rgba(15,23,42,0.1)",
+              } : {}),
             }}
           >
             {isGeneric ? (
@@ -1661,9 +1678,8 @@ export default function Staff() {
           </button>
           <button
             className={isGeneric ? "tasks-summary-card tasks-summary-card--completed" : undefined}
-            onClick={!isGeneric ? () => setFilter(filter === "USER" ? null : "USER") : undefined}
-            disabled={isGeneric}
-            aria-disabled={isGeneric}
+            onClick={() => setFilter(filter === "USER" ? null : "USER")}
+            aria-pressed={filter === "USER"}
             style={{
               padding: "0.4rem 1rem",
               borderRadius: "999px",
@@ -1681,6 +1697,9 @@ export default function Staff() {
               transition: "all 0.2s",
               display: "flex",
               ...genericStatCardStyle,
+              ...(isGeneric && filter === "USER" ? {
+                boxShadow: "0 0 0 3px rgba(16,185,129,0.18), 0 8px 22px rgba(15,23,42,0.1)",
+              } : {}),
             }}
           >
             {isGeneric ? (
@@ -1695,9 +1714,8 @@ export default function Staff() {
           </button>
           <button
             className={isGeneric ? "tasks-summary-card" : undefined}
-            onClick={!isGeneric ? () => setFilter(null) : undefined}
-            disabled={isGeneric}
-            aria-disabled={isGeneric}
+            onClick={() => setFilter(null)}
+            aria-pressed={!filter}
             style={{
               padding: "0.4rem 1rem",
               borderRadius: "999px",
@@ -1712,6 +1730,9 @@ export default function Staff() {
               transition: "all 0.2s",
               display: "flex",
               ...genericStatCardStyle,
+              ...(isGeneric && !filter ? {
+                boxShadow: "0 0 0 3px color-mix(in srgb, var(--text-secondary) 14%, transparent), 0 8px 22px rgba(15,23,42,0.1)",
+              } : {}),
             }}
           >
             {isGeneric ? (
@@ -2062,7 +2083,11 @@ export default function Staff() {
         style={{
           padding: "clamp(0.75rem, 2vw, 2rem)",
           minWidth: isTravel ? 0 : undefined,
-          overflow: isTravel ? "hidden" : undefined,
+          // The generic Filter panel is anchored inside this card. When a
+          // role filter leaves only a few rows, the card becomes shorter than
+          // the panel; allow the panel to extend beyond the card instead of
+          // inheriting the global .card { overflow: hidden } clipping.
+          overflow: isTravel ? "hidden" : isGeneric ? "visible" : undefined,
         }}
       >
         <div
@@ -2242,9 +2267,11 @@ export default function Staff() {
                           }}
                         >
                           <option value="">All roles</option>
-                          <option value="ADMIN">Admin</option>
-                          <option value="MANAGER">Manager</option>
-                          <option value="USER">User</option>
+                          {availableRoles.map((role) => (
+                            <option key={role.id} value={role.key || role.id}>
+                              {role.name || role.key}
+                            </option>
+                          ))}
                         </select>
                       </label>
                     )}
@@ -2411,7 +2438,7 @@ export default function Staff() {
             } : {
               width: "100%",
               minWidth: 0,
-              maxHeight: filteredStaff.length > STAFF_PAGE_SIZE ? "min(60dvh, 560px)" : "none",
+              maxHeight: filteredStaff.length > STAFF_PAGE_SIZE ? GENERIC_STAFF_TABLE_MAX_HEIGHT : "none",
               overflowX: "auto",
               overflowY: filteredStaff.length > STAFF_PAGE_SIZE ? "auto" : "clip",
               overscrollBehavior: "contain",
@@ -2473,13 +2500,13 @@ export default function Staff() {
                           ? "inset 4px 0 0 var(--primary-color)"
                           : "none",
                     }}
-                    onMouseEnter={(e) =>
+                    onMouseEnter={isGeneric ? undefined : (e) =>
                       (e.currentTarget.style.background =
                         String(member.id) === highlightedStaffId
                           ? "color-mix(in srgb, var(--primary-color) 14%, transparent)"
                           : "var(--subtle-bg-2)")
                     }
-                    onMouseLeave={(e) =>
+                    onMouseLeave={isGeneric ? undefined : (e) =>
                       (e.currentTarget.style.background =
                         String(member.id) === highlightedStaffId
                           ? "color-mix(in srgb, var(--primary-color) 10%, transparent)"
@@ -2747,6 +2774,7 @@ export default function Staff() {
             onEdit={openEdit}
             onToggle={toggleActive}
             onReset={resetPassword}
+            showResendInvite={!isGeneric}
             onInvite={resendInvite}
             onDelete={deleteUser}
             onPermissions={(member) => navigate(`/staff/${member.id}/permissions`)}
@@ -2778,7 +2806,7 @@ export default function Staff() {
           }}
         >
           <div
-            className="card"
+            className={`card staff-create-card${isGeneric ? " staff-create-card--generic" : ""}`}
             style={{
               width: "min(720px, 100%)",
               maxHeight: "calc(100vh - 2rem)",
@@ -2786,6 +2814,10 @@ export default function Staff() {
               padding: "2rem 2.25rem",
               borderRadius: 16,
               boxSizing: "border-box",
+              background: isGeneric ? "var(--modal-bg, #fff)" : undefined,
+              opacity: isGeneric ? 1 : undefined,
+              backdropFilter: isGeneric ? "none" : undefined,
+              WebkitBackdropFilter: isGeneric ? "none" : undefined,
               boxShadow: "0 16px 36px rgba(15, 23, 42, 0.18)",
             }}
           >
@@ -3101,7 +3133,7 @@ export default function Staff() {
           }}
         >
           <div
-            className="card"
+            className={isGeneric ? "staff-reset-card--generic" : "card"}
             style={{ width: "100%", maxWidth: 460, padding: "1.5rem" }}
           >
             <div
@@ -3259,7 +3291,7 @@ export default function Staff() {
           }}
         >
           <div
-            className="card"
+            className={`card${isGeneric ? " staff-edit-card--generic" : ""}`}
             style={{ width: "100%", maxWidth: 460, padding: "1.5rem" }}
           >
             <div
@@ -3296,10 +3328,11 @@ export default function Staff() {
               <label
                 style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
               >
-                Name
+                Name{isGeneric && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>}
                 <input
                   type="text"
                   className="input-field"
+                  required={isGeneric}
                   value={editing.name}
                   onChange={(e) =>
                     setEditing({ ...editing, name: e.target.value })
@@ -3310,10 +3343,11 @@ export default function Staff() {
               <label
                 style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
               >
-                Email
+                Email{isGeneric && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>}
                 <input
                   type="email"
                   className="input-field"
+                  required={isGeneric}
                   value={editing.email}
                   onChange={(e) =>
                     setEditing({ ...editing, email: e.target.value })
@@ -3337,7 +3371,7 @@ export default function Staff() {
               <label
                 style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
               >
-                Role
+                Role{isGeneric && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>}
                 <RoleSelect
                   value={editing.rbacRoleId}
                   onChange={handleEditRoleChange}

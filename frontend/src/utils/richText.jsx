@@ -96,6 +96,23 @@ function copySafeNodes(source, target) {
   }
 }
 
+function sanitizeHtmlSource(value) {
+  const input = String(value ?? '');
+  if (!input) return '';
+  if (typeof DOMParser === 'undefined' || typeof document === 'undefined') return plainTextHtml(input);
+
+  let html = input;
+  if (ESCAPED_FORMATTING_TAG_PATTERN.test(input)) {
+    const decoded = new DOMParser().parseFromString(input, 'text/html').body.textContent || '';
+    if (FORMATTING_TAG_PATTERN.test(decoded)) html = decoded;
+  }
+  const parsed = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
+  const source = parsed.body.firstElementChild;
+  const output = document.createElement('div');
+  if (source) copySafeNodes(source, output);
+  return output.innerHTML;
+}
+
 export function sanitizeRichTextHtml(value) {
   const input = String(value ?? '');
   if (!input) return '';
@@ -108,11 +125,24 @@ export function sanitizeRichTextHtml(value) {
   }
   if (!FORMATTING_TAG_PATTERN.test(html)) return plainTextHtml(html);
 
-  const parsed = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
-  const source = parsed.body.firstElementChild;
-  const output = document.createElement('div');
-  if (source) copySafeNodes(source, output);
-  return output.innerHTML;
+  return sanitizeHtmlSource(html);
+}
+
+// Generic CRM note editors provide `innerHTML`, even when a note contains only
+// text. Treating that value as plain text escapes existing entities a second
+// time (`&amp;` -> `&amp;amp;`). Collapse only known double-encoded entities from
+// legacy notes, then sanitize the value as HTML source.
+export function sanitizeGenericRichTextHtml(value) {
+  let input = String(value ?? '');
+  for (let pass = 0; pass < 3; pass += 1) {
+    const normalized = input.replace(
+      /&amp;(?=(?:amp|lt|gt|quot|apos|#39|#x27);)/gi,
+      '&',
+    );
+    if (normalized === input) break;
+    input = normalized;
+  }
+  return sanitizeHtmlSource(input);
 }
 
 export function encodeRichTextHtml(value) {
@@ -205,6 +235,9 @@ export function truncateRichTextHtml(value, maxWords = 50) {
   return { html: source.innerHTML, wordCount, truncated: true };
 }
 
-export function RichText({ value, as: Element = 'div', className, style }) {
-  return <Element className={className} style={style} dangerouslySetInnerHTML={{ __html: sanitizeRichTextHtml(value) }} />;
+export function RichText({ value, as: Element = 'div', className, style, genericHtml = false }) {
+  const safeHtml = genericHtml
+    ? sanitizeGenericRichTextHtml(value)
+    : sanitizeRichTextHtml(value);
+  return <Element className={className} style={style} dangerouslySetInnerHTML={{ __html: safeHtml }} />;
 }

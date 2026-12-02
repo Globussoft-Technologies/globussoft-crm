@@ -3418,6 +3418,8 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     fireEvent.click(screen.getByRole('button', { name: /^Filter by$/i }));
     const dialog = await screen.findByRole('dialog', { name: /Filters/i });
     expect(dialog).toHaveClass('filter-panel-drawer--freshsales');
+    fireEvent.mouseDown(document.body);
+    expect(screen.getByRole('dialog', { name: /Filters/i })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: /Add filter/i })).toBeInTheDocument();
     expect(dialog.querySelectorAll('.filter-panel-section')).toHaveLength(0);
     expect(within(dialog).queryByPlaceholderText('Add a field to filter')).toBeNull();
@@ -4602,6 +4604,8 @@ describe('Leads  travel tenant Amount column reflects actual payments', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Filter by' }));
     const dialog = await screen.findByRole('dialog', { name: /^Filters$/i });
     expect(await within(dialog).findByText('Sub-brand')).toBeInTheDocument();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('dialog', { name: /^Filters$/i })).toBeNull();
   });
 
   it('right-aligns the Travel Bulk actions menu so the table card does not clip it', async () => {

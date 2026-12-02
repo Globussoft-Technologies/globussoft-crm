@@ -25,7 +25,7 @@ import {
   AccountsTab, ActivitiesTab, ConversationsTab, DealsTab, FilesTab, InsightsTab,
 } from '../components/contact/ProfileTabs';
 import ContactDetailsDrawer, { GENERIC_TAG_COLORS, dedupeTags, fallbackTagColor, normalizeTagRecords, tagKey, tagTextColor } from '../components/contact/ContactDetailsDrawer';
-import { encodeRichTextHtml, richTextToPlainText, sanitizeRichTextHtml } from '../utils/richText';
+import { encodeRichTextHtml, richTextToPlainText, sanitizeGenericRichTextHtml, sanitizeRichTextHtml } from '../utils/richText';
 import CallifiedCallDialog from '../components/CallifiedCallDialog';
 import CallifiedLeadCallDialog from '../components/CallifiedLeadCallDialog';
 import Contacts from './Contacts';
@@ -1398,7 +1398,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
     if (!isGeneric || !noteComposerOpen || !noteComposerRef.current) return;
     // Initialise immediately after the generic composer mounts. The previous
     // delayed callback could clear characters entered during its 60 ms window.
-    noteComposerRef.current.innerHTML = sanitizeRichTextHtml(genericNoteInitialValueRef.current);
+    noteComposerRef.current.innerHTML = sanitizeGenericRichTextHtml(genericNoteInitialValueRef.current);
     noteComposerRef.current.focus();
   }, [isGeneric, noteComposerOpen, editingNote]);
 
@@ -1526,7 +1526,10 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
   }, [noteComposerOpen]);
 
   const handleRichNoteSave = async () => {
-    const html = sanitizeRichTextHtml(noteComposerRef.current?.innerHTML || '');
+    const editorHtml = noteComposerRef.current?.innerHTML || '';
+    const html = isGeneric
+      ? sanitizeGenericRichTextHtml(editorHtml)
+      : sanitizeRichTextHtml(editorHtml);
     const body = noteComposerRef.current?.innerText?.trim()
       || noteComposerRef.current?.textContent?.trim()
       || '';

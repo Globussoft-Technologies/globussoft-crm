@@ -157,12 +157,11 @@ const MODELS = [
 ];
 const GENERIC_VISIBLE_MODELS = [
   'contact', 'deal', 'campaign', 'invoice', 'ticket', 'task', 'project',
-  'contract', 'emailMessage', 'emailTemplate', 'automationRule', 'sequence', 'quote',
+  'contract', 'emailMessage', 'emailTemplate', 'automationRule', 'sequence',
   'expense', 'payment', 'webForm', 'landingPage', 'signatureRequest',
   'documentTemplate', 'pipeline', 'playbook', 'abTest', 'chatbot', 'slaPolicy',
   'liveChatSession', 'webVisitor', 'socialPost', 'user', 'salesTeam', 'territory',
-  'pickupLocation', 'plotSite', 'transportPerson', 'plotBroker', 'billingPerson',
-  'customerPickup', 'auditLog', 'commissionProfile', 'commissionData', 'customEntity',
+  'auditLog', 'commissionProfile', 'commissionData', 'customEntity',
   'whatsAppMessage', 'calendarEvent', 'leadCustomFieldDefinition',
   'dealInsight', 'reportSchedule', 'tenantSetting', 'notificationPreference',
   'staffRevenueGoal',
@@ -625,6 +624,9 @@ describe('GET /api/search — global search envelope', () => {
   });
 
   test('generic operational work search is limited to the signed-in user assignments', async () => {
+    prisma.tenantSetting.findUnique.mockResolvedValueOnce({
+      value: JSON.stringify({ version: 2, hiddenPaths: [] }),
+    });
     prisma.transportPerson.findFirst.mockResolvedValue({ customerIdsJson: '[41, 42]' });
     prisma.plotBroker.findFirst.mockResolvedValue({ customerIdsJson: '[52]' });
 

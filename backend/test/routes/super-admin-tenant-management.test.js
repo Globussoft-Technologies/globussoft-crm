@@ -660,7 +660,24 @@ describe('tenant page visibility', () => {
       label: 'Workflows',
       category: 'Work Management',
       requiredPermissions: [{ module: 'workflows', action: 'read' }],
+      enabled: true,
     });
+    expect(res.body.hiddenPaths).toEqual([
+      '/billing-persons',
+      '/commissions',
+      '/pickup-customers',
+      '/pickup-inventory',
+      '/pickup-plot-inventory',
+      '/pickup-work-assignments',
+      '/plot-brokers',
+      '/quotes',
+      '/sales-workspace',
+      '/transport-persons',
+      '/transport-workspace',
+    ]);
+    for (const path of res.body.hiddenPaths) {
+      expect(res.body.pages.find((page) => page.path === path)?.enabled, path).toBe(false);
+    }
   });
 
   test('returns only Travel sidebar pages for Travel organization visibility', async () => {
@@ -716,6 +733,8 @@ describe('tenant page visibility', () => {
         value: expect.stringContaining('ops_bob'),
       }),
     }));
+    const stored = JSON.parse(prisma.tenantSetting.upsert.mock.calls[0][0].create.value);
+    expect(stored).toMatchObject({ version: 2, updatedBySuperAdmin: 'ops_bob' });
   });
 
   test('rejects a page from another vertical', async () => {

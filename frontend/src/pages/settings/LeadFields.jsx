@@ -1345,20 +1345,39 @@ export default function LeadFields({
       const assigned = fieldConfig.customFieldGroups?.[field.id];
       return !assigned || assigned === "Custom Fields" || !fieldConfig.customGroups.some((group) => group.id === assigned);
     });
+    const useSearchResultCounts = tenant?.vertical === "generic" && Boolean(normalizedSearch);
     const groupEntries = [
-      ...visibleSystemGroups.map((group) => ({ key: group.name, name: group.name, fields: group.fields, totalCount: systemFieldGroups.find((candidate) => candidate.name === group.name)?.fields.length || 0 })),
-      { key: "Custom Fields", name: "Custom Fields", fields: defaultCustomFields, totalCount: defaultCustomFieldsAll.length, custom: true },
+      ...visibleSystemGroups.map((group) => ({
+        key: group.name,
+        name: group.name,
+        fields: group.fields,
+        totalCount: useSearchResultCounts
+          ? group.fields.length
+          : systemFieldGroups.find((candidate) => candidate.name === group.name)?.fields.length || 0,
+      })),
+      {
+        key: "Custom Fields",
+        name: "Custom Fields",
+        fields: defaultCustomFields,
+        totalCount: useSearchResultCounts ? defaultCustomFields.length : defaultCustomFieldsAll.length,
+        custom: true,
+      },
       ...fieldConfig.customGroups.map((group) => ({
         key: group.id,
         name: group.name,
         fields: (normalizedSearch && group.name.toLowerCase().includes(normalizedSearch) ? fields : visibleFields)
           .filter((field) => fieldConfig.customFieldGroups?.[field.id] === group.id),
-        totalCount: fields.filter((field) => fieldConfig.customFieldGroups?.[field.id] === group.id).length,
+        totalCount: useSearchResultCounts
+          ? (normalizedSearch && group.name.toLowerCase().includes(normalizedSearch) ? fields : visibleFields)
+            .filter((field) => fieldConfig.customFieldGroups?.[field.id] === group.id).length
+          : fields.filter((field) => fieldConfig.customFieldGroups?.[field.id] === group.id).length,
         custom: true,
         customGroup: true,
       })),
     ];
-    const totalFieldCount = systemFieldGroups.reduce((total, group) => total + group.fields.length, 0) + fields.length;
+    const totalFieldCount = useSearchResultCounts
+      ? groupEntries.reduce((total, group) => total + group.fields.length, 0)
+      : systemFieldGroups.reduce((total, group) => total + group.fields.length, 0) + fields.length;
     const groupOrder = [...new Set([...(fieldConfig.groupOrder || []), ...groupEntries.map((group) => group.key)])];
     groupEntries.sort((a, b) => groupOrder.indexOf(a.key) - groupOrder.indexOf(b.key));
 

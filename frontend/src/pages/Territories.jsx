@@ -216,7 +216,7 @@ export default function Territories() {
   };
 
   return (
-    <div className="territories-page" style={{ padding: '2rem', animation: 'fadeIn 0.5s ease-out' }}>
+    <div className={`territories-page${isGeneric ? ' territories-page--generic' : ''}`} style={{ padding: '2rem', animation: 'fadeIn 0.5s ease-out' }}>
       <header className="territories-header" style={{ marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
         <div className="territories-header-main" style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
           <div className="territories-header-icon" style={{
@@ -390,15 +390,17 @@ export default function Territories() {
 
       {showModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(5px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200, padding: '1rem' }}>
-          <div className="card territories-modal" style={{ boxSizing: 'border-box', padding: '1.75rem', width: '100%', maxWidth: 560, maxHeight: '90dvh', overflowY: 'auto', background: 'var(--modal-bg)', color: 'var(--text-primary)', backdropFilter: 'none', WebkitBackdropFilter: 'none' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+          <div data-testid="territory-editor-modal" className={isGeneric ? "territories-modal territories-modal--generic" : "card territories-modal"} style={{ boxSizing: 'border-box', display: isGeneric ? 'grid' : undefined, gridTemplateRows: isGeneric ? 'auto minmax(0, 1fr) auto' : undefined, padding: isGeneric ? 0 : '1.75rem', width: '100%', maxWidth: 560, height: isGeneric ? 'min(700px, 90dvh)' : undefined, maxHeight: '90dvh', overflow: isGeneric ? 'hidden' : undefined, overflowY: isGeneric ? undefined : 'auto', background: 'var(--modal-bg)', color: 'var(--text-primary)', backdropFilter: 'none', WebkitBackdropFilter: 'none' }}>
+            <div data-territory-modal-region="header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isGeneric ? 0 : '1.25rem', padding: isGeneric ? '1.75rem 1.75rem 1rem' : 0, borderBottom: isGeneric ? '1px solid var(--border-color)' : 0, background: isGeneric ? 'var(--modal-bg)' : undefined, position: isGeneric ? 'relative' : undefined, zIndex: isGeneric ? 1 : undefined }}>
               <h3 style={{ fontWeight: 'bold', fontSize: '1.2rem', margin: 0 }}>{editing ? 'Edit Territory' : 'New Territory'}</h3>
               <button onClick={() => setShowModal(false)} aria-label="Close territory dialog" title="Close" style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}><X size={22} /></button>
             </div>
 
+            <div data-territory-modal-region="body" style={isGeneric ? { minHeight: 0, overflowY: 'auto', overflowX: 'hidden', padding: '1rem 1.75rem', scrollbarGutter: 'stable' } : undefined}>
+
             <div style={{ marginBottom: '1rem' }}>
-              <label style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Name</label>
-              <input className="input-field" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. North America West" style={{ boxSizing: 'border-box', width: '100%', marginTop: 4 }} />
+              <label htmlFor="territory-name" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Name{isGeneric ? ' *' : ''}</label>
+              <input id="territory-name" className="input-field" required={isGeneric} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. North America West" style={{ boxSizing: 'border-box', width: '100%', marginTop: 4 }} />
             </div>
 
             {isGeneric ? (
@@ -442,7 +444,8 @@ export default function Territories() {
             )}
 
             {editing && <div style={{ display: 'flex', justifyContent: 'flex-start', marginTop: '0.25rem', marginBottom: '1rem' }}><button type="button" className="btn-secondary" onClick={() => { setShowModal(false); openAssignment(editing); }}>Manage staff</button></div>}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+            </div>
+            <div data-territory-modal-region="footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', padding: isGeneric ? '1rem 1.75rem 1.75rem' : 0, borderTop: isGeneric ? '1px solid var(--border-color)' : 0, background: isGeneric ? 'var(--modal-bg)' : undefined, position: isGeneric ? 'relative' : undefined, zIndex: isGeneric ? 1 : undefined }}>
               <button onClick={() => setShowModal(false)} className="btn-secondary">Cancel</button>
               <button onClick={save} className="btn-primary">{editing ? 'Save Changes' : 'Create Territory'}</button>
             </div>
@@ -468,14 +471,16 @@ export default function Territories() {
 
       {assignmentTarget && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(5px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 220, padding: '1rem' }}>
-          <div className="card" style={{ boxSizing: 'border-box', padding: '1.5rem', width: '100%', maxWidth: 520, maxHeight: '85dvh', overflowY: 'auto', background: 'var(--modal-bg)', color: 'var(--text-primary)', backdropFilter: 'none' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+          <div data-testid="territory-assignment-modal" className={isGeneric ? 'territory-assignment-modal--generic' : 'card'} style={{ boxSizing: 'border-box', display: isGeneric ? 'grid' : undefined, gridTemplateRows: isGeneric ? 'auto minmax(0, 1fr) auto' : undefined, padding: isGeneric ? 0 : '1.5rem', width: '100%', maxWidth: 520, height: isGeneric ? 'min(760px, 90dvh)' : undefined, maxHeight: isGeneric ? '90dvh' : '85dvh', overflow: isGeneric ? 'hidden' : undefined, overflowY: isGeneric ? undefined : 'auto', background: 'var(--modal-bg)', color: 'var(--text-primary)', backdropFilter: 'none' }}>
+            <div data-territory-assignment-region="header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isGeneric ? 0 : '1rem', padding: isGeneric ? '1.5rem' : 0, borderBottom: isGeneric ? '1px solid var(--border-color)' : 0, background: isGeneric ? 'var(--modal-bg)' : undefined, position: isGeneric ? 'relative' : undefined, zIndex: isGeneric ? 1 : undefined }}>
               <div>
-                <h3 style={{ fontWeight: 'bold', fontSize: '1.15rem', margin: 0 }}>Assign staff</h3>
-                <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: 4 }}>{assignmentTarget.name}</div>
+                <h3 style={{ fontWeight: 'bold', fontSize: '1.15rem', margin: 0 }}>{isGeneric ? `Territory: ${assignmentTarget.name}` : 'Assign staff'}</h3>
+                {isGeneric && <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: 4 }}>Assign staff</div>}
+                {!isGeneric && <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: 4 }}>{assignmentTarget.name}</div>}
               </div>
               <button type="button" onClick={() => setAssignmentTarget(null)} aria-label="Close staff assignment dialog" style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '1.25rem' }}>×</button>
             </div>
+            <div data-territory-assignment-region="body" style={isGeneric ? { minWidth: 0, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', padding: '1rem 1.5rem', scrollbarGutter: 'stable' } : undefined}>
             {assignmentWarning && <div role="alert" style={{ marginBottom: '0.75rem', padding: '0.65rem 0.8rem', border: '1px solid #f2c36b', borderRadius: 8, background: '#fff8e6', color: '#8a5a00', fontSize: '0.82rem', lineHeight: 1.4 }}>{assignmentWarning}</div>}
             <div style={{ display: 'grid', gap: '0.45rem' }}>
               {users.length === 0 && <div style={{ color: 'var(--text-secondary)', padding: '1rem 0' }}>No staff available.</div>}
@@ -483,14 +488,15 @@ export default function Territories() {
                 const selected = assignmentUserIds.includes(Number(staffMember.id));
                 const role = staffMember.primaryRole?.name || staffMember.primaryRole?.key || staffMember.role || 'Staff';
                 return (
-                  <button key={staffMember.id} type="button" onClick={() => toggleAssignmentUser(Number(staffMember.id))} aria-pressed={selected} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', width: '100%', padding: '0.7rem 0.8rem', borderRadius: 8, border: `1px solid ${selected ? 'rgba(99,102,241,0.6)' : 'var(--border-color)'}`, background: selected ? 'rgba(99,102,241,0.14)' : 'transparent', color: 'var(--text-primary)', textAlign: 'left', cursor: 'pointer' }}>
-                    <span><span style={{ display: 'block', fontWeight: 600 }}>{staffMember.name || staffMember.email}</span><span style={{ display: 'block', color: 'var(--text-secondary)', fontSize: '0.78rem' }}>{staffMember.email}</span></span>
+                  <button key={staffMember.id} type="button" className={isGeneric ? 'territory-assignment-staff-row--generic' : undefined} onClick={() => toggleAssignmentUser(Number(staffMember.id))} aria-pressed={selected} style={{ boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', width: '100%', minWidth: 0, padding: '0.7rem 0.8rem', borderRadius: 8, border: `1px solid ${selected ? 'rgba(99,102,241,0.6)' : 'var(--border-color)'}`, background: selected ? 'rgba(99,102,241,0.14)' : 'transparent', color: 'var(--text-primary)', textAlign: 'left', cursor: 'pointer' }}>
+                    <span style={{ minWidth: 0 }}><span style={{ display: 'block', fontWeight: 600 }}>{staffMember.name || staffMember.email}</span><span style={{ display: 'block', color: 'var(--text-secondary)', fontSize: '0.78rem', overflowWrap: 'anywhere' }}>{staffMember.email}</span></span>
                     <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem', whiteSpace: 'nowrap' }}>{role}</span>
                   </button>
                 );
               })}
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
+            </div>
+            <div data-territory-assignment-region="footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: isGeneric ? 0 : '1.25rem', padding: isGeneric ? '1rem 1.5rem 1.5rem' : 0, borderTop: isGeneric ? '1px solid var(--border-color)' : 0, background: isGeneric ? 'var(--modal-bg)' : undefined, position: isGeneric ? 'relative' : undefined, zIndex: isGeneric ? 1 : undefined }}>
               <button type="button" onClick={() => setAssignmentTarget(null)} className="btn-secondary">Cancel</button>
               <button type="button" onClick={saveAssignment} className="btn-primary" disabled={savingAssignment}>{savingAssignment ? 'Saving…' : 'Save assignment'}</button>
             </div>

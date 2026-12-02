@@ -662,7 +662,7 @@ router.put("/tenants/:tenantId/page-visibility", async (req, res) => {
         tenantId,
         key: PAGE_VISIBILITY_SETTING_KEY,
         value: JSON.stringify({
-          version: 1,
+          version: 2,
           hiddenPaths,
           updatedBySuperAdmin: req.superAdmin.username,
         }),
@@ -670,7 +670,7 @@ router.put("/tenants/:tenantId/page-visibility", async (req, res) => {
       },
       update: {
         value: JSON.stringify({
-          version: 1,
+          version: 2,
           hiddenPaths,
           updatedBySuperAdmin: req.superAdmin.username,
         }),

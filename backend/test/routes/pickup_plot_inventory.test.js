@@ -119,10 +119,13 @@ prisma.plotWorkflowEvent.create = vi.fn();
 prisma.plotWorkflowEvent.findMany = vi.fn();
 prisma.$transaction = vi.fn(async (callback) => callback(prisma));
 prisma.$queryRaw = vi.fn();
+prisma.tenantSetting = prisma.tenantSetting || {};
+prisma.tenantSetting.findUnique = vi.fn();
 
 const auth = requireCJS('../../middleware/auth');
 auth.verifyToken = (_req, _res, next) => next();
 const permissionMiddleware = requireCJS('../../middleware/requirePermission');
+const { clearTenantPageVisibilityCache } = requireCJS('../../lib/tenantPageVisibility');
 const router = requireCJS('../../routes/pickup_plot_inventory');
 
 function makeApp({ tenantId = 7, role = 'ADMIN', isOwner = true } = {}) {
@@ -145,6 +148,10 @@ beforeEach(() => {
     typeof operation === 'function' ? operation(prisma) : Promise.all(operation)
   ));
   permissionMiddleware.clearAllCache();
+  clearTenantPageVisibilityCache(7);
+  prisma.tenantSetting.findUnique.mockResolvedValue({
+    value: JSON.stringify({ version: 2, hiddenPaths: [] }),
+  });
   prisma.$queryRaw.mockResolvedValue([{ id: 41 }]);
   prisma.plotSite.updateMany.mockResolvedValue({ count: 1 });
   prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'generic' });

@@ -708,6 +708,60 @@ describe("CsvImportExportToolbar", () => {
     expect(sample).not.toHaveTextContent("4.02196E+11");
   });
 
+  it("marks only the required Generic CRM fields in the import Add staff modal", async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === "/api/staff") return Promise.resolve([]);
+      if (url === "/api/roles") {
+        return Promise.resolve({ roles: [{ id: 7, key: "USER", name: "User", userType: "STAFF", isActive: true }] });
+      }
+      if (url === "/api/lead-custom-fields" || url === "/api/csv/contacts/import-history") {
+        return Promise.resolve([]);
+      }
+      return Promise.resolve({});
+    });
+
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Contacts"
+        genericLeadWizard
+        genericCrm
+        skipMeta
+        mappingFields={[{ key: "assignedTo", fieldKey: "assignedTo", label: "Sales owner", fieldType: "dropdown" }]}
+        endpoints={{ import: "/api/csv/contacts/import.csv" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Import Contacts$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
+    const csv = "Sales owner\nAsha Patel\n";
+    const file = new File([csv], "contacts.csv", { type: "text/csv" });
+    Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue(csv) });
+    fireEvent.change(screen.getByLabelText("Select CSV file"), { target: { files: [file] } });
+
+    expect(await screen.findByRole("combobox", { name: "CRM field for Sales owner" })).toHaveValue("assignedTo");
+    fireEvent.click(screen.getByRole("button", { name: "Go to next page to see preview" }));
+    const warning = await screen.findByRole("alertdialog", { name: "Sales owner(s) not found in Staff" });
+    fireEvent.click(within(warning).getByRole("button", { name: "Add staff" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Add staff member" });
+    const requiredControls = [
+      within(dialog).getByLabelText(/^Working name/i),
+      within(dialog).getByLabelText(/^Work email/i),
+      within(dialog).getByLabelText(/^Temporary password/i),
+      within(dialog).getByLabelText(/^Mobile number/i),
+      within(dialog).getByRole("combobox", { name: /^Role/i }),
+    ];
+    requiredControls.forEach((control) => {
+      expect(control.closest("label").querySelector('span[aria-hidden="true"]')).toHaveTextContent("*");
+    });
+
+    ["Job title", "Work number", "Reporting to"].forEach((label) => {
+      const control = within(dialog).getByLabelText(new RegExp(`^${label}$`, "i"));
+      expect(control.closest("label").querySelector('span[aria-hidden="true"]')).toBeNull();
+    });
+  });
+
   it("puts Add new field above CRM fields and prefills an editable CSV column name for Generic CRM", async () => {
     render(
       <CsvImportExportToolbar

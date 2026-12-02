@@ -3246,6 +3246,163 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
   transition: none;
 }
 
+/* Generic Staff Directory is a fixed data workspace, not an interactive
+   card. Keep the table shell stationary and suppress the global card shimmer
+   so hovering rows or controls does not lift the whole table. */
+body[data-vertical="generic"] .staff-directory-page .staff-team-card:hover {
+  transform: none;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+  border-color: var(--border-color);
+}
+
+body[data-vertical="generic"] .staff-directory-page .staff-team-card:hover::before {
+  left: -100%;
+  transition: none;
+}
+
+/* The generic Add Staff dialog is an opaque form surface. It is portalled to
+   <body>, so give it its own stationary-card override instead of relying on
+   the Staff page ancestor selector used by the table card above. */
+.staff-create-card--generic {
+  background: var(--modal-bg, #fff) !important;
+  opacity: 1 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.staff-create-card--generic:hover {
+  transform: none;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18);
+  border-color: var(--border-color);
+}
+
+.staff-create-card--generic::before,
+.staff-create-card--generic:hover::before {
+  display: none;
+  content: none;
+}
+
+/* Generic Edit Staff is an opaque, stationary form surface. */
+.staff-edit-card--generic {
+  background: var(--modal-bg, #fff) !important;
+  opacity: 1 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.staff-edit-card--generic:hover {
+  transform: none;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18);
+  border-color: var(--border-color);
+}
+
+.staff-edit-card--generic::before,
+.staff-edit-card--generic:hover::before {
+  display: none;
+  content: none;
+}
+
+/* Generic Reset Password uses the same opaque, stationary modal treatment. */
+.staff-reset-card--generic {
+  background: var(--modal-bg, #fff) !important;
+  color: var(--text-primary);
+  opacity: 1 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border-color) !important;
+  border-radius: 16px;
+  transform: none !important;
+  transition: none !important;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18) !important;
+  border-color: var(--border-color) !important;
+}
+
+.staff-reset-card--generic:hover {
+  transform: none !important;
+  transition: none !important;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18) !important;
+  border-color: var(--border-color) !important;
+}
+
+.staff-reset-card--generic::before,
+.staff-reset-card--generic:hover::before {
+  display: none;
+  content: none;
+}
+
+/* Generic Territory editor is a fixed, opaque modal surface; only its form
+   body scrolls, and it never inherits the global card hover animation. */
+.territories-modal--generic {
+  position: relative;
+  overflow: hidden !important;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.28);
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+}
+
+.territories-modal--generic:hover {
+  transform: none !important;
+  transition: none !important;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.28);
+  border-color: var(--border-color);
+}
+
+.territories-modal--generic::before,
+.territories-modal--generic:hover::before {
+  display: none;
+  content: none;
+}
+
+/* Generic Territories cards are static data surfaces. Suppress the shared
+   card lift and shimmer without changing any controls inside them. */
+.territories-page--generic > .card:hover {
+  transform: none !important;
+  transition: none !important;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+  border-color: var(--border-color);
+}
+
+.territories-page--generic > .card::before,
+.territories-page--generic > .card:hover::before {
+  display: none;
+  content: none;
+}
+
+.territory-assignment-modal--generic {
+  position: relative;
+  overflow: hidden !important;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.28);
+}
+
+.territory-assignment-modal--generic:hover,
+.territory-assignment-staff-row--generic:hover {
+  transform: none !important;
+  transition: none !important;
+  filter: none !important;
+  opacity: 1 !important;
+}
+
+.territory-assignment-staff-row--generic {
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.territory-assignment-modal--generic::before,
+.territory-assignment-modal--generic:hover::before {
+  display: none;
+  content: none;
+}
+
 /* Generic CRM Email, SMS and WhatsApp template/sequence cards stay still on
    hover. Drag transforms are explicitly excluded so reordering keeps working;
    buttons, previews and all other card actions are unaffected. */
@@ -4999,14 +5156,73 @@ table.stable-table td {
    the desktop table inside its card so long names/member lists cannot create
    an empty horizontal scroll tail after the last action column. Narrow
    screens opt back into a bounded 760px table viewport below. */
-.sales-teams-page > .card::before {
+.sales-teams-page--generic > .card::before,
+.sales-teams-page--generic .sales-team-details-modal::before,
+.sales-teams-page--generic .sales-teams-editor::before {
   display: none;
 }
 
-.sales-teams-page > .card:hover {
+.sales-teams-page--generic > .card:hover,
+.sales-teams-page--generic .sales-team-details-modal:hover,
+.sales-teams-page--generic .sales-teams-editor:hover {
   transform: none;
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
   border-color: var(--border-color);
+}
+
+.sales-team-details-body--editing > section:last-of-type > div:first-child > h3::after {
+  content: " *";
+}
+
+/* Keep read-only Generic CRM team-detail labels visually consistent while
+   leaving values, member names and status text at their existing sizes. */
+.sales-teams-page--generic .sales-team-details-body:not(.sales-team-details-body--editing) > div:first-child small,
+.sales-teams-page--generic .sales-team-details-body:not(.sales-team-details-body--editing) > section > h3,
+.sales-teams-page--generic .sales-team-details-body:not(.sales-team-details-body--editing) > section > div:first-child > h3,
+.sales-teams-page--generic .sales-team-details-body:not(.sales-team-details-body--editing) > section > div:first-child > div:first-child > strong {
+  font-size: var(--generic-ui-h3, 16px) !important;
+  font-weight: 500 !important;
+  line-height: 1.2;
+}
+
+/* Edit Team uses one label scale across ordinary fields, the territory block
+   and the members section. */
+.sales-teams-page--generic .sales-team-details-body--editing > label,
+.sales-teams-page--generic .sales-team-details-body--editing > section > label,
+.sales-teams-page--generic .sales-team-details-body--editing > section > div:first-child > h3,
+.sales-teams-page--generic .sales-team-details-body--editing > section > div:first-child > div:first-child > strong {
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  line-height: 1.2;
+}
+
+/* Keep the existing member controls and handlers intact while presenting the
+   add-member row before the current-member cards. */
+.sales-teams-page--generic .sales-team-details-body--editing > section:last-of-type {
+  display: flex;
+  flex-direction: column;
+}
+
+.sales-teams-page--generic .sales-team-details-body--editing > section:last-of-type > div:first-child {
+  order: 1;
+}
+
+.sales-teams-page--generic .sales-team-details-body--editing > section:last-of-type > div:last-child {
+  order: 2;
+  margin-top: 0 !important;
+  margin-bottom: 8px;
+}
+
+.sales-teams-page--generic .sales-team-details-body--editing > section:last-of-type > div:nth-child(2) {
+  order: 3;
+}
+
+body[data-vertical="generic"] .app-main > main.generic-page-content
+  .sales-teams-page--generic .sales-team-details-body--editing
+  > section:last-of-type > div:first-child > h3 {
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  line-height: 1.2 !important;
 }
 
 .sales-teams-table {

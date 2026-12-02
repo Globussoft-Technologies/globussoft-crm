@@ -1,6 +1,15 @@
 ﻿import { render, screen, fireEvent } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import { SetupNavigator, setupSteps } from '../pages/travel/TripSetupNavigation';
+import { SetupHeader, SetupNavigator, setupSteps } from '../pages/travel/TripSetupNavigation';
+
+it('reports the same completion in the header meter and setup count', () => {
+  const flags = [true, false, true, false, false, true, false];
+  render(<SetupHeader flags={flags} viewed={0} />);
+  const meter = screen.getByRole('progressbar', { name: 'Trip setup completion' });
+  expect(meter).toHaveAttribute('aria-valuenow', '43');
+  expect(meter).toHaveTextContent('43%');
+  expect(screen.getByText('3 of 7 complete')).toBeVisible();
+});
 
 it('keeps the navigator through completion, hides it on reopening, and dismisses it for the visit', () => {
   const nav = flags => <SetupNavigator trip={{id: 1, tripCode: 'School trip'}} flags={flags} viewed={0}/>;

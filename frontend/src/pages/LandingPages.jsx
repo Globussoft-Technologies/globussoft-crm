@@ -245,6 +245,7 @@ export default function LandingPages() {
   const pageReturnState = location.state?.returnTo ? location.state : null;
   const tripLandingPageContext = pageReturnState?.tripContext || null;
   const [pages, setPages] = useState([]);
+  const [duplicatingIds, setDuplicatingIds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showTemplatePicker, setShowTemplatePicker] = useState(false);
   // PR-B — AI Generate modal state.
@@ -288,6 +289,8 @@ export default function LandingPages() {
   const [dateFilter, setDateFilter] = useState(EMPTY_DATE_FILTER);
   const [copiedId, setCopiedId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [deleting, setDeleting] = useState(false);
   const deleteDialog = useRef(null);
   const [toast, setToast] = useState(null);
   useEffect(() => {
@@ -439,6 +442,7 @@ export default function LandingPages() {
   }, [dateFilter, pages, searchQuery, statusFilter]);
   const { counts, managedCount, visiblePages: filteredPages } = summaryAndVisiblePages;
   const visiblePages = filteredPages;
+  const selectedDrafts = visiblePages.filter(page => page.status === 'DRAFT' && selectedIds.includes(page.id));
   const builderNavigationState = pageReturnState || undefined;
   const statusFilterOptions = [
     { value: 'ALL', label: 'All', count: counts.total },
@@ -542,8 +546,17 @@ export default function LandingPages() {
   };
 
   const handleDuplicate = async (id) => {
-    await fetchApi(`/api/landing-pages/${id}/duplicate`, { method: 'POST' });
-    loadPages();
+    if (duplicatingIds.includes(id)) return;
+    setDuplicatingIds(ids => [...ids, id]);
+    try {
+      const copy = await fetchApi(`/api/landing-pages/${id}/duplicate`, { method: 'POST', silent: true });
+      setPages(current => [copy, ...current.filter(page => page.id !== copy.id)]);
+      notify.success('Page duplicated. Copy saved as a draft.');
+    } catch (error) {
+      notify.error(error?.message || 'Could not duplicate the page.');
+    } finally {
+      setDuplicatingIds(ids => ids.filter(pending => pending !== id));
+    }
   };
 
   const handleCopyUrl = (page) => {
@@ -697,14 +710,42 @@ export default function LandingPages() {
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleDelete = async () => {
+    if (deleting || !deleteTarget) return;
+    setDeleting(true);
+    const deletedIds = new Set();
+    const failed = [];
+    let alreadyGone = 0;
+    let cleanupFailed = false;
+    for (const page of deleteTarget) {
+      try {
+        const result = await fetchApi(`/api/landing-pages/${page.id}`, {
+          method: 'DELETE', silent: true, readDeleteResponse: true,
+        });
+        deletedIds.add(page.id);
+        if (result?.promotionalWebsite?.removed === false) cleanupFailed = true;
+      } catch (error) {
+        if (error.status === 404 && !error.code && error.data?.error === 'Page not found') {
+          deletedIds.add(page.id);
+          alreadyGone++;
+        } else {
+          failed.push(page.title);
+        }
+      }
+    }
     setDeleteTarget(null);
-    const result = await fetchApi(`/api/landing-pages/${id}`, { method: 'DELETE' });
-    setToast({ text: 'Landing page deleted' });
-    if (result?.promotionalWebsite?.removed === false) {
+    setDeleting(false);
+    setSelectedIds(ids => ids.filter(id => !deletedIds.has(id)));
+    setPages(current => current.filter(page => !deletedIds.has(page.id)));
+    if (deletedIds.size === 1) {
+      setToast({ text: alreadyGone ? 'Landing page was already removed' : 'Landing page deleted' });
+    } else if (deletedIds.size) {
+      setToast({ text: `${deletedIds.size} drafts removed from the list` });
+    }
+    if (failed.length) notify.error(`Could not delete: ${failed.join(', ')}. Please try again.`);
+    if (cleanupFailed) {
       notify.info('Landing page deleted from CRM. The promotional website copy could not be removed and will remain unavailable.');
     }
-    loadPages();
   };
 
   return (
@@ -761,6 +802,10 @@ export default function LandingPages() {
           <div className="lp-filters">{statusFilterOptions.map(option =>
             <button key={option.value} aria-pressed={option.value === statusFilter} onClick={() => setStatusFilter(option.value)}>{option.label} <span>{option.count}</span></button>)}</div>
         </div>}
+        {!loading && selectedDrafts.length > 0 && <div className="lp-bulk-actions">
+          <button className="lp-danger" onClick={() => setDeleteTarget(selectedDrafts)}>Delete selected ({selectedDrafts.length})</button>
+          <button type="button" onClick={() => setSelectedIds([])}>Unselect all</button>
+        </div>}
         {loading ? <p role="status">Loading...</p> : visiblePages.length === 0 ? <div className="lp-empty">
           <span className="lp-tile"><Search size={22}/></span>
           <h3>{managedCount ? 'No landing pages found' : 'No landing pages yet'}</h3>
@@ -769,14 +814,23 @@ export default function LandingPages() {
             <button className="lp-primary" onClick={openGenerateModal}><Plus size={16}/> Create page</button>}
         </div> : <div className="lp-grid">{visiblePages.map(page => {
           const published = page.status === 'PUBLISHED';
+          const duplicating = duplicatingIds.includes(page.id);
           const conversion = page.visits > 0 ? page.submissions / page.visits * 100 : 0;
           return <article key={page.id} className="lp-card">
             <h3 className="lp-card-title" data-icon-tip={page.title} data-tip-wrap="true" tabIndex={0}>{page.title}</h3>
-            <div className="lp-meta"><span data-status={page.status}>{page.status}</span>
+            <div className="lp-meta">{page.status === 'DRAFT' && <input type="checkbox" aria-label={`Select draft: ${page.title}`}
+              checked={selectedIds.includes(page.id)} onChange={event => {
+                const checked = event.target.checked;
+                setSelectedIds(ids => checked ? [...ids, page.id] : ids.filter(id => id !== page.id));
+              }}/>}<span data-status={page.status}>{page.status}</span>
               {page.createdAt && <time dateTime={page.createdAt}>Created {formatLandingPageDate(page.createdAt)}</time>}</div>
             <div className="lp-card-tools">
-              <button className="lp-icon" onClick={() => handleDuplicate(page.id)} aria-label="Duplicate page" data-icon-tip="Duplicate page" data-tip-position="below"><Copy size={18}/></button>
-              <button className="lp-icon lp-delete" onClick={() => setDeleteTarget(page)} aria-label="Delete page" data-icon-tip="Delete page" data-tip-position="below" data-tip-tone="danger"><Trash2 size={18}/></button>
+              <button className="lp-icon" onClick={() => handleDuplicate(page.id)} disabled={duplicating}
+                aria-busy={duplicating} aria-label={duplicating ? 'Duplicating page' : 'Duplicate page'}
+                data-icon-tip={duplicating ? 'Duplicating page' : 'Duplicate page'} data-tip-position="below">
+                {duplicating ? <LoaderCircle size={18}/> : <Copy size={18}/>}
+              </button>
+              <button className="lp-icon lp-delete" onClick={() => setDeleteTarget([page])} aria-label="Delete page" data-icon-tip="Delete page" data-tip-position="below" data-tip-tone="danger"><Trash2 size={18}/></button>
             </div>
             <div className="lp-stats"><div><strong>{page.visits}</strong>Visits</div><div><strong>{page.submissions}</strong>Leads</div>
               <div><strong data-conversion={conversion >= 10 ? 'high' : conversion === 0 ? 'zero' : undefined}>{formatPercent(conversion)}</strong>Conversion</div></div>
@@ -801,12 +855,13 @@ export default function LandingPages() {
           </article>;
         })}</div>}
         {toast && <div role="status" className="lp-toast">{toast.text}</div>}
-        {deleteTarget && <dialog className="lp-confirm" ref={deleteDialog} onClose={() => setDeleteTarget(null)} aria-labelledby="lp-delete-title">
+        {deleteTarget && <dialog className="lp-confirm" ref={deleteDialog} onCancel={event => { if (deleting) event.preventDefault(); }} onClose={() => setDeleteTarget(null)} aria-labelledby="lp-delete-title">
           <span className="lp-tile"><Trash2 size={22}/></span>
-          <h3 id="lp-delete-title">Delete &quot;{deleteTarget.title}&quot;?</h3>
-          <p>{deleteTarget.status === 'PUBLISHED' ? 'This page is published. Deleting it takes its public link offline. ' : ''}This action cannot be undone.</p>
-          {deleteTarget.submissions > 0 && <p>Existing submissions are kept in contacts and deals.</p>}
-          <div className="lp-actions"><button autoFocus onClick={() => setDeleteTarget(null)}>Cancel</button><button className="lp-danger" onClick={() => handleDelete(deleteTarget.id)}>Delete page</button></div>
+          <h3 id="lp-delete-title">{deleteTarget.length === 1 ? `Delete "${deleteTarget[0].title}"?` : `Delete ${deleteTarget.length} selected drafts?`}</h3>
+          <p>{deleteTarget[0].status === 'PUBLISHED' ? 'This page is published. Deleting it takes its public link offline. ' : ''}This action cannot be undone.</p>
+          {deleteTarget.some(page => page.submissions > 0) && <p>Existing submissions are kept in contacts and deals.</p>}
+          <div className="lp-actions"><button autoFocus disabled={deleting} onClick={() => setDeleteTarget(null)}>Cancel</button>
+            <button className="lp-danger" disabled={deleting} onClick={handleDelete}>{deleting ? 'Deleting…' : deleteTarget.length === 1 ? 'Delete page' : 'Delete drafts'}</button></div>
         </dialog>}
       </section>
 

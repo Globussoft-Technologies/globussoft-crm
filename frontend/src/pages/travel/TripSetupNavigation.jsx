@@ -51,7 +51,16 @@ export function SetupHeader(props) {
   const count = props.flags.filter(Boolean).length;
   const total = props.flags.length;
   const pct = Math.round(count / total * 100);
-  return <nav className="ts-header ts-ui" aria-label="Trip setup"><div className="ts-summary"><strong>Trip setup · <small>{count} of {total} complete</small></strong><span><i><b style={{width:pct+'%'}}/></i> {pct}%</span></div><Dots {...props}/></nav>;
+  return (
+    <nav className="ts-header ts-ui" aria-label="Trip setup">
+      <strong className="ts-summary">Trip setup · <small>{count} of {total} complete</small></strong>
+      <Dots {...props}/>
+      <span className="ts-meter" role="progressbar" aria-label="Trip setup completion"
+        aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-valuetext={`${count} of ${total} steps complete`}>
+        <i><b style={{width:pct+'%'}}/></i> {pct}%
+      </span>
+    </nav>
+  );
 }
 export function SetupNavigator(props) {
   const [dismissed, setDismissed] = useState(false);

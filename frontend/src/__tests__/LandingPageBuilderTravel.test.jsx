@@ -178,15 +178,17 @@ describe('<LandingPageBuilder /> — travel additions', () => {
     const heroFont = screen.getByLabelText(/Hero font style/i);
     expect(pageFont).toBeInTheDocument();
     expect(heroFont).toBeInTheDocument();
-    expect(pageFont).toHaveValue('__theme_default__');
-    expect(heroFont).toHaveTextContent(/Original typography/i);
+    expect(pageFont).toHaveValue('Original typography');
+    expect(heroFont).toHaveValue('Original typography');
     expect(screen.getByRole('heading', { name: /Raw JSON \(advanced\)/i })).toBeInTheDocument();
 
-    await user.selectOptions(pageFont, 'classic');
-    expect(heroFont).toHaveValue('__current__');
-    expect(heroFont).toHaveTextContent(/Classic serif/i);
-    expect(heroFont).toHaveTextContent(/Use page default/i);
-    await user.selectOptions(heroFont, 'friendly');
+    await user.click(pageFont);
+    await user.click(screen.getByRole('option', { name: 'Classic serif' }));
+    expect(heroFont).toHaveValue('Classic serif');
+    await user.click(heroFont);
+    expect(screen.getByRole('option', { name: 'Use page default' })).toBeInTheDocument();
+    await user.type(heroFont, 'friendly');
+    await user.keyboard('{Enter}');
     await user.click(screen.getByRole('button', { name: /^Save/ }));
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith(

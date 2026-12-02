@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 const { fetchApiMock, notifyObj, permissionState, subBrandState } = vi.hoisted(() => ({
   fetchApiMock: vi.fn(),
@@ -35,7 +35,12 @@ import TmcTeacherManagement from '../pages/travel/TmcTeacherManagement';
 function TripOverviewRouteProbe() {
   const { tripId } = useParams();
   const location = useLocation();
-  return <div>Trip overview route: {tripId}{location.search}</div>;
+  const navigate = useNavigate();
+  return <>
+    <div>Trip overview route: {tripId}{location.search}</div>
+    <Link to={location.state.backTo}>{location.state.backLabel}</Link>
+    <button onClick={() => navigate(-1)}>Browser back</button>
+  </>;
 }
 
 function renderPage({
@@ -162,16 +167,24 @@ describe('TMC teacher onboarding pages', () => {
     expect(screen.getByRole('heading', { name: 'Recent assigned trips' })).toBeInTheDocument();
   });
 
-  it('opens a recent assigned trip in its TMC Trips overview', async () => {
+  it.each([
+    ['Overview', 'Back to teacher'],
+    ['Assigned Trips', 'Back to teacher'],
+    ['Assigned Trips', 'Browser back'],
+  ])('returns to the same teacher and %s tab with %s', async (tab, back) => {
     renderPage({ path: '/travel/tmc/teachers/7' }, withTeacher());
 
     expect(await screen.findByRole('heading', { name: 'Asha Rao' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: new RegExp(tab) }));
     const tripLink = screen.getByRole('link', { name: 'Open Darjeeling in TMC Trips' });
     expect(tripLink).toHaveAttribute('href', '/travel/trips/41?tab=overview');
 
     fireEvent.click(tripLink);
 
     expect(await screen.findByText('Trip overview route: 41?tab=overview')).toBeInTheDocument();
+    fireEvent.click(screen.getByText(back));
+    expect(await screen.findByRole('heading', { name: 'Asha Rao' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: new RegExp(tab) })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('shows assigned trips and trip-specific parent and student details with timestamps', async () => {

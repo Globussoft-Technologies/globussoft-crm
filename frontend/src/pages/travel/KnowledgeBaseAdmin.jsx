@@ -1096,7 +1096,7 @@ export default function KnowledgeBaseAdmin() {
                       />
                     </th>
                   )}
-                  <th style={{ textAlign: 'left', padding: '10px 8px', fontWeight: 700 }}>Travel brand</th>
+                  <th style={{ textAlign: 'left', padding: '10px 8px', fontWeight: 700 }}>Tour type</th>
                   <th style={{ textAlign: 'left', padding: '10px 8px', fontWeight: 700 }}>Brochure</th>
                   <th style={{ textAlign: 'left', padding: '10px 8px', fontWeight: 700 }}>Location</th>
                   <th style={{ textAlign: 'left', padding: '10px 8px', fontWeight: 700 }}>Status</th>

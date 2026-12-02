@@ -44,7 +44,7 @@
  * filed via `gh issue create` (no source-file edits in this scope).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const fetchApiMock = vi.fn();
@@ -223,6 +223,34 @@ describe('<LandingPages /> — index page surface', () => {
     expect(
       screen.getAllByRole('button', { name: /Create Page/i }).length,
     ).toBeGreaterThanOrEqual(2);
+  });
+
+  it('blocks repeated duplication while pending and inserts the saved draft without reloading the list', async () => {
+    let finish;
+    const request = new Promise(resolve => { finish = resolve; });
+    fetchApiMock.mockImplementation((url, opts) => url.endsWith('/duplicate') ? request : defaultFetchMock(url, opts));
+    renderPage();
+    const [duplicate, other] = await screen.findAllByRole('button', { name: 'Duplicate page' });
+    fetchApiMock.mockClear();
+    fireEvent.click(duplicate);
+    fireEvent.click(duplicate);
+    expect(duplicate).toBeDisabled();
+    expect(duplicate).toHaveAccessibleName('Duplicating page');
+    expect(other).toBeEnabled();
+    finish({ ...samplePages[1], id: 33, title: 'Copy of original' });
+    expect(await screen.findByText('Copy of original')).toBeInTheDocument();
+    expect(fetchApiMock).toHaveBeenCalledTimes(1);
+    expect(duplicate).toBeEnabled();
+    expect(notifySuccess).toHaveBeenCalledWith('Page duplicated. Copy saved as a draft.');
+  });
+
+  it('re-enables Duplicate after a failed request', async () => {
+    renderPage();
+    const [duplicate] = await screen.findAllByRole('button', { name: 'Duplicate page' });
+    fetchApiMock.mockRejectedValueOnce(new Error('Connection lost'));
+    fireEvent.click(duplicate);
+    await waitFor(() => expect(notifyError).toHaveBeenCalledWith('Connection lost'));
+    expect(duplicate).toBeEnabled();
   });
 
   it('renders one card per page with title, status badge, and Visits / Leads / Conv. tiles', async () => {
@@ -526,6 +554,77 @@ describe('<LandingPages /> — index page surface', () => {
     expect(screen.getByRole('button', { name: /Duration/i })).toHaveTextContent('7 days');
     expect(screen.getByLabelText(/Audience/i)).toHaveValue('');
     expect(screen.getByRole('button', { name: /^Sub-brand:/i })).toHaveTextContent('TMC (school trips)');
+  });
+
+  it.each([false, true])('keeps a slow deletion pending and updates the list without refetching (already removed: %s)', async alreadyGone => {
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    let finish;
+    fetchApiMock.mockImplementation((url, opts) => opts?.method === 'DELETE'
+      ? new Promise((resolve, reject) => {
+          finish = () => alreadyGone
+            ? reject(Object.assign(new Error('Page not found'), { status: 404, data: { error: 'Page not found' } }))
+            : resolve({ success: true });
+        })
+      : defaultFetchMock(url, opts));
+    renderPage();
+    const card = (await screen.findByText('Winter Promo Draft')).closest('article');
+    fireEvent.click(within(card).getByRole('button', { name: 'Delete page' }));
+    fetchApiMock.mockClear();
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete page' }));
+    expect(screen.getByRole('button', { name: 'Deleting…' })).toBeDisabled();
+    expect(card).toBeInTheDocument();
+    finish();
+    expect(await screen.findByText(alreadyGone ? 'Landing page was already removed' : 'Landing page deleted')).toBeVisible();
+    expect(card).not.toBeInTheDocument();
+    expect(screen.getByText('Spring Launch')).toBeVisible();
+    expect(fetchApiMock).toHaveBeenCalledTimes(1);
+    expect(notifyError).not.toHaveBeenCalled();
+  });
+
+  it('unselects all checked drafts without sending a request', async () => {
+    fetchApiMock.mockResolvedValue([...samplePages, { ...samplePages[1], id: 13, title: 'Summer draft' }]);
+    renderPage();
+    const drafts = await screen.findAllByRole('checkbox', { name: /^Select draft:/ });
+    expect(drafts).toHaveLength(2);
+    drafts.forEach(draft => fireEvent.click(draft));
+    fetchApiMock.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Unselect all' }));
+    drafts.forEach(draft => expect(draft).not.toBeChecked());
+    expect(screen.queryByRole('button', { name: /Delete selected/ })).toBeNull();
+    expect(fetchApiMock).not.toHaveBeenCalled();
+  });
+
+  it('confirms selected drafts together and retains failed drafts for retry', async () => {
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    let pages = [...samplePages, { ...samplePages[1], id: 13, title: 'Summer draft' }];
+    let rejectSummer = true;
+    fetchApiMock.mockImplementation(async (url, options) => {
+      if (options?.method === 'DELETE') {
+        if (url.endsWith('/13') && rejectSummer) throw new Error('Unavailable');
+        pages = pages.filter(page => url !== `/api/landing-pages/${page.id}`);
+      }
+      return pages;
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select draft: Summer draft' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select draft: Winter Promo Draft' }));
+    expect(screen.queryByRole('checkbox', { name: /Spring Launch/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected (2)' }));
+    expect(screen.getByRole('dialog', { name: 'Delete 2 selected drafts?' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(fetchApiMock.mock.calls.filter(([, options]) => options?.method === 'DELETE')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected (2)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete drafts' }));
+    expect(await screen.findByRole('button', { name: 'Delete selected (1)' })).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: /Summer draft/ })).toBeChecked();
+    expect(screen.queryByRole('checkbox', { name: /Winter Promo Draft/ })).toBeNull();
+    expect(notifyError).toHaveBeenCalledWith(expect.stringContaining('Summer draft'));
+    rejectSummer = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected (1)' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete page' }));
+    await screen.findByText('Spring Launch');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(pages.map(page => page.id)).toEqual([11]);
   });
 
   it('delete confirm dialog (#452) embeds the page title + a stronger warning when PUBLISHED; cancel skips the DELETE', async () => {

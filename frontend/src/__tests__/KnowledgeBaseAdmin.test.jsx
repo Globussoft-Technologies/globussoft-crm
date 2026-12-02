@@ -93,6 +93,11 @@ afterEach(() => {
 });
 
 describe('KnowledgeBaseAdmin', () => {
+  it('labels the brochure classification column Tour type', async () => {
+    renderPage();
+    expect(await screen.findByRole('columnheader', { name: 'Tour type' })).toBeVisible();
+  });
+
   it('renders navigation links to Travel and Diagnostics', async () => {
     renderPage();
     await screen.findByText(INDEXED_FILE.fileName);

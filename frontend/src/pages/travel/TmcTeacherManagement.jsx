@@ -17,7 +17,7 @@ import {
   School,
   Users,
 } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { AuthContext } from '../../App';
 import AccessDenied from '../../components/AccessDenied';
@@ -224,7 +224,15 @@ function TeacherDetailPage({ teacherId }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [activeTab, setActiveTab] = useState('overview');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab');
+  const activeTab = tab === 'trips' || tab === 'parents' ? tab : 'overview';
+  const setActiveTab = (nextTab) => {
+    const params = new URLSearchParams(searchParams);
+    if (nextTab === 'overview') params.delete('tab');
+    else params.set('tab', nextTab);
+    setSearchParams(params, { replace: true });
+  };
 
   useEffect(() => {
     let active = true;
@@ -365,6 +373,7 @@ function AssignedTrips({ trips, onCopyParentLink }) {
 }
 
 function TripTable({ trips, onCopyParentLink, compact = false, infiniteList = null }) {
+  const location = useLocation();
   return (
     <div
       ref={infiniteList?.scrollRef}
@@ -381,6 +390,7 @@ function TripTable({ trips, onCopyParentLink, compact = false, infiniteList = nu
               <Link
                 className="tmc-teacher-page__trip-link"
                 to={`/travel/trips/${trip.id}?tab=overview`}
+                state={{ backTo: location.pathname + location.search + location.hash, backLabel: 'Back to teacher' }}
                 aria-label={`Open ${trip.destination || trip.tripCode || 'trip'} in TMC Trips`}
               >
                 <strong>{trip.destination || 'Unnamed trip'}</strong>

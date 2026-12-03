@@ -19,6 +19,17 @@ afterEach(() => {
 });
 
 describe('tenant page visibility normalization', () => {
+  it('keeps API-gated Pickup & Plot pages enabled in the seeded demo profile', () => {
+    const hiddenPaths = visibility.getSeededGenericDemoHiddenPaths();
+    const pickupAndPlotPaths = visibility.GENERIC_SIDEBAR_PRESENTATION
+      .filter((page) => page.category === 'Pickup & Plot')
+      .map((page) => page.path);
+
+    expect(hiddenPaths).toContain('/commissions');
+    expect(hiddenPaths).not.toContain('/quotes');
+    for (const path of pickupAndPlotPaths) expect(hiddenPaths).not.toContain(path);
+  });
+
   it('keeps only valid vertical pages and never hides the safe /home fallback', () => {
     expect(visibility.normalizeHiddenPaths([
       '/wellness/patients',

@@ -182,6 +182,22 @@ const GENERIC_DEFAULT_HIDDEN_PAGE_PATHS = Object.freeze(
     .sort(),
 );
 
+// The disposable Generic demo tenant backs the request-only API contract
+// suite. Keep optional finance UI hidden there, but expose Pickup & Plot so
+// permission-gated CRUD specs exercise their handlers instead of stopping at
+// the tenant availability layer. Real organizations still use the defaults
+// above until Super Admin explicitly enables these pages.
+function getSeededGenericDemoHiddenPaths() {
+  const pickupAndPlotPaths = new Set(
+    GENERIC_SIDEBAR_PRESENTATION
+      .filter((page) => page.category === 'Pickup & Plot')
+      .map((page) => page.path),
+  );
+  return GENERIC_DEFAULT_HIDDEN_PAGE_PATHS.filter(
+    (pagePath) => pagePath !== '/quotes' && !pickupAndPlotPaths.has(pagePath),
+  );
+}
+
 // Travel Page Visibility follows the live renderTravelNav inventory exactly.
 // Sub-brand entries remain configurable because they are real sidebar pages;
 // the runtime sub-brand switcher still decides when those links are rendered.
@@ -769,6 +785,7 @@ module.exports = {
   GENERIC_NON_SIDEBAR_PAGE_PATHS,
   GENERIC_SIDEBAR_PRESENTATION,
   GENERIC_DEFAULT_HIDDEN_PAGE_PATHS,
+  getSeededGenericDemoHiddenPaths,
   TRAVEL_SIDEBAR_PRESENTATION,
   WELLNESS_SIDEBAR_SYNTHETIC_PAGES,
   LEGACY_GENERIC_PAGE_CATALOG,

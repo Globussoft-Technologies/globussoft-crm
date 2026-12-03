@@ -16,9 +16,11 @@ const {
 const router = express.Router();
 const automationRead = verifyWellnessRole(["admin", "manager"], {
   anyOfPermissions: [{ module: "whatsapp", action: "read" }],
+  deny: ["doctor", "professional", "helper", "telecaller"],
 });
 const automationUpdate = verifyWellnessRole(["admin", "manager"], {
   anyOfPermissions: [{ module: "whatsapp", action: "write" }],
+  deny: ["doctor", "professional", "helper", "telecaller"],
 });
 
 function getEnabledTemplateIds(config) {

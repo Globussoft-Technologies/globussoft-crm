@@ -11076,6 +11076,7 @@ async function computeExpenseSummary(req) {
 
 const additionalReportReadGate = verifyWellnessRole(["admin", "manager"], {
   anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
+  deny: ["doctor", "professional", "helper", "telecaller"],
 });
 
 const ADDITIONAL_REPORT_DEFINITIONS = [
@@ -11266,6 +11267,7 @@ router.get(
   // so a permission fallback would leak P&L/revenue data to them.
   verifyWellnessRole(["admin", "manager"], {
     anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
+    deny: ["doctor", "professional", "helper", "telecaller"],
   }),
   async (req, res) => {
     try {
@@ -11282,9 +11284,11 @@ router.get(
 
 router.get(
   "/reports/per-professional",
-  // #207/#216 financial-leak fix  admin/manager only (see pnl-by-service).
+  // #207/#216 financial-leak fix: built-in clinical/operational roles stay
+  // denied, while a non-denied custom role may use wellness_reports.read.
   verifyWellnessRole(["admin", "manager"], {
     anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
+    deny: ["doctor", "professional", "helper", "telecaller"],
   }),
   async (req, res) => {
     try {
@@ -15584,12 +15588,13 @@ const DISPOSITION_STATUS = {
 };
 
 // #214: the queue is the telecaller's daily worklist. Telecaller, manager,
-// or admin only  clinical staff (doctor/professional/helper) shouldn't see
-// inbound lead pipeline.
+// admin, or a non-denied custom role with the exact page permission may use
+// it; clinical staff (doctor/professional/helper) must not see this pipeline.
 router.get(
   "/telecaller/queue",
   verifyWellnessRole(["telecaller", "admin", "manager"], {
     anyOfPermissions: [{ module: "wellness_telecaller", action: "read" }],
+    deny: ["doctor", "professional", "helper"],
   }),
   async (req, res) => {
     try {
@@ -15645,6 +15650,7 @@ router.post(
   "/telecaller/dispose",
   verifyWellnessRole(["telecaller", "admin", "manager"], {
     anyOfPermissions: [{ module: "wellness_telecaller", action: "update" }],
+    deny: ["doctor", "professional", "helper"],
   }),
   async (req, res) => {
     try {

@@ -305,7 +305,7 @@ describe('<Marketing /> — Generic campaign workflow', () => {
     expect(smsDialog.querySelector(':scope > .card')).not.toBeInTheDocument();
     expect(await within(smsDialog).findByText('Twilio SMS')).toBeInTheDocument();
     expect(within(smsDialog).queryByText('WhatsApp / Meta Configuration')).not.toBeInTheDocument();
-    expect(fetchApiMock).toHaveBeenCalledWith('/api/sms/config');
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/sms/config', { silent: true }));
 
     fireEvent.click(within(smsDialog).getByRole('button', { name: 'Close SMS configuration' }));
     expect(screen.queryByRole('dialog', { name: 'Configure SMS' })).not.toBeInTheDocument();

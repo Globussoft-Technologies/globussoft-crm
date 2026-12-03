@@ -397,14 +397,14 @@ test.describe('TreatmentPlan controller — PUT /treatment-plans/:id', () => {
     const res = await authPut(request, `/api/wellness/treatment-plans/${plan.id}`, {});
     expect(res.status()).toBe(400);
     const body = await res.json();
-    expect(body.error).toMatch(/status required/i);
+    expect(body.error).toMatch(/status or service statuses required/i);
   });
 
   test('400 when status is empty string (falsy guard)', async ({ request }) => {
     const plan = await createPlan(request, { name: 'empty-status' });
     const res = await authPut(request, `/api/wellness/treatment-plans/${plan.id}`, { status: '' });
     expect(res.status()).toBe(400);
-    expect((await res.json()).error).toMatch(/status required/i);
+    expect((await res.json()).error).toMatch(/status or service statuses required/i);
   });
 
   test('404 on unknown plan id', async ({ request }) => {

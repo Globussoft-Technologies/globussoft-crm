@@ -333,3 +333,6 @@ router.put("/:tableKey", async (req, res) => {
 });
 
 module.exports = router;
+module.exports.getAvailableColumns = getAvailableColumns;
+module.exports.getDefaultVisibleColumns = getDefaultVisibleColumns;
+module.exports.normalizeVisibleColumnsForTable = normalizeVisibleColumnsForTable;

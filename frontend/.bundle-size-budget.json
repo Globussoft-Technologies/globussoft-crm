@@ -1,6 +1,7 @@
 {
   "//": "Bundle-size budget (CI-6 in TODOS.md). Chunks matched by glob pattern against dist/assets/. Each entry's `maxKB` is the hard cap — exceed it and CI fails with a per-chunk diff. The `comment` field is for humans + grep, not enforced.",
   "//pr1714": "Wellness WhatsApp automation and template workspaces add lazy route code and scoped styles; measured entry 355.2 KB, total JS 11390.9 KB and CSS 1077.7 KB. No new dependency added.",
+  "//telegram-alerts": "2026-12-03: Generic Telegram Alerts and Super Admin Telegram Configuration add two lazy chunks totaling 12.4 KB without new dependencies. Measured aggregate JS 11456.5 KB; increase the total JS cap by 15 KB. Existing per-chunk caps remain unchanged.",
   "//generated-on": "2026-05-02 — initial baseline + 30-50% headroom for organic growth",
   "//baseline": {
     "vendor-charts": "415 KB",
@@ -75,7 +76,7 @@
   ],
 
   "totals": {
-    "all-js-maxKB": 11450,
+    "all-js-maxKB": 11465,
     "//pr1710-travel-wellness-workflows-js": "11275 -> 11350 KB: PR #1710 adds TMC trip filtering and column controls, Wellness attendance regularization and WhatsApp setup, searchable invoice selections, and permission controls. The Node 24 Windows production build measures 11306.5 KB; retain 43.5 KB aggregate headroom while preserving every per-chunk cap.",
     "//pipeline-conflict-repair": "11300 KB: restores CI headroom after the Generic CRM pipeline/stage UI reconciliation; no new runtime dependency or per-chunk budget increase.",
     "//generic-rich-notes-leads-js": "11200 -> 11275 KB: commit 13cd9a13 expands Generic CRM rich-note transport/rendering, contact and deal profile actions, lead communication workflows, and phone validation without adding a runtime dependency. The Node 24 Windows production build measures 11239.5 KB; retain 35.5 KB of aggregate headroom while preserving every entry, vendor, and feature-chunk cap.",

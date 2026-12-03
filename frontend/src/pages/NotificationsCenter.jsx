@@ -396,6 +396,7 @@ export default function NotificationsCenter() {
           items.map((n) => {
             const Icon = TYPE_ICONS[n.type] || Bell;
             const pri = PRIORITY_BADGES[n.priority] || null;
+            const notificationLink = resolveNotificationLink(n, tenantVertical);
             return (
               <div
                 key={n.id}
@@ -404,7 +405,7 @@ export default function NotificationsCenter() {
                   display: 'flex', alignItems: 'flex-start', gap: '0.75rem',
                   padding: '1rem 1.25rem',
                   borderBottom: '1px solid var(--border-color)',
-                  cursor: n.link ? 'pointer' : 'default',
+                  cursor: notificationLink ? 'pointer' : 'default',
                   background: n.isRead ? 'transparent' : 'rgba(59,130,246,0.04)',
                   transition: 'background 0.15s',
                 }}

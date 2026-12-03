@@ -1044,6 +1044,7 @@ describe('<Trips /> — new-trip drawer + create POST', () => {
     await screen.findByText('TMC-AND-2026-MUMBAI-G7');
     fireEvent.click(screen.getByRole('button', { name: /Create a new trip/i }));
     await screen.findByRole('heading', { name: /^New Trip$/i });
+    expect(screen.queryByRole('combobox', { name: 'Status' })).not.toBeInTheDocument();
     fetchApiMock.mockClear();
     installFetchMock();
     // Submit the form with everything blank — bypass HTML5 required-attr.
@@ -1094,7 +1095,7 @@ describe('<Trips /> — new-trip drawer + create POST', () => {
       expect(body.returnDate).toBe('2099-12-08');
       // Per-student pricing is configured after trip creation.
       expect(body.pricePerStudent).toBeUndefined();
-      // Default status is "confirmed" (form default per EMPTY_FORM).
+      // Creation always sends confirmed; trip dates advance it later.
       expect(body.status).toBe('confirmed');
     });
     expect(notifySuccess).toHaveBeenCalledWith(
@@ -1103,6 +1104,14 @@ describe('<Trips /> — new-trip drawer + create POST', () => {
   });
 
   it('creates a school variant with the source trip as its family parent', async () => {
+    installFetchMock({
+      list: {
+        trips: [makeTrip({ schoolName: 'Bangalore Public School' })],
+        total: 1,
+        limit: 20,
+        offset: 0,
+      },
+    });
     renderPage();
     await screen.findByText('TMC-AND-2026-MUMBAI-G7');
     const cloneButton = screen.getByRole('button', { name: /Clone trip TMC-AND-2026-MUMBAI-G7/i });
@@ -1111,8 +1120,9 @@ describe('<Trips /> — new-trip drawer + create POST', () => {
     const heading = await screen.findByRole('heading', { name: /Create school variant/i });
     const form = heading.closest('form');
     expect(within(form).getByText(/Cloning from/i)).toBeInTheDocument();
+    expect(within(form).getByRole('textbox', { name: 'Trip code' })).toHaveValue('TMC-AND-2026-MUMBAI-G7-1');
+    expect(within(form).getByRole('textbox', { name: 'School' })).toHaveValue('Bangalore Public School');
 
-    fireEvent.change(within(form).getByRole('textbox', { name: 'Trip code' }), { target: { value: 'TMC-AND-2026-DPS-G7' } });
     fireEvent.change(within(form).getByRole('textbox', { name: 'School' }), { target: { value: 'DPS North' } });
     const dateInputs = form.querySelectorAll('input[type="date"]');
     fireEvent.change(dateInputs[0], { target: { value: '2099-12-01' } });
@@ -1127,7 +1137,7 @@ describe('<Trips /> — new-trip drawer + create POST', () => {
       );
       expect(post).toBeTruthy();
       expect(JSON.parse(post[1].body)).toMatchObject({
-        tripCode: 'TMC-AND-2026-DPS-G7',
+        tripCode: 'TMC-AND-2026-MUMBAI-G7-1',
         familyParentId: 101,
       });
     });

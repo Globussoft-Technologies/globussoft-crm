@@ -450,6 +450,40 @@ describe('<NotificationsCenter /> — page surface (#853)', () => {
     });
   });
 
+  it('opens a historical linkless diagnostic notification on its diagnostic detail page', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url.startsWith('/api/notifications/unread-count')) return Promise.resolve({ count: 1 });
+      if (url.startsWith('/api/notifications?')) {
+        return Promise.resolve({
+          notifications: [{
+            ...sampleNotifications[0],
+            title: 'Reminder: No advisor outreach',
+            entityType: 'TravelDiagnostic',
+            entityId: 555,
+            link: null,
+          }],
+          total: 1,
+          page: 1,
+          pages: 1,
+        });
+      }
+      return defaultFetchMock(url, opts);
+    });
+
+    renderCenter({
+      user: { id: 7 },
+      tenant: { vertical: 'travel' },
+      loading: false,
+    });
+    const title = await screen.findByText('Reminder: No advisor outreach');
+    expect(title.closest('[style*="cursor: pointer"]')).toBeTruthy();
+    fireEvent.click(title);
+
+    await waitFor(() => {
+      expect(navigateMock).toHaveBeenCalledWith('/travel/diagnostics/555?source=advisor-outreach-reminder');
+    });
+  });
+
   it('empty state copy is "No unread notifications." under the Unread filter', async () => {
     // First load returns sample data so the filter tab is interactive, then
     // the filter switch returns []. Use a call counter to flip behaviour.

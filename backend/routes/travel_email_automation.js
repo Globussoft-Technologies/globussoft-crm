@@ -201,7 +201,7 @@ router.get("/delivery-logs", ...admin, async (req, res) => {
         where,
         select: {
           id: true, templateId: true, contactId: true, eventKey: true, recipientEmail: true,
-          subject: true, status: true, provider: true, errorMessage: true, sentAt: true, createdAt: true,
+          subject: true, bodyHtml: true, status: true, provider: true, errorMessage: true, sentAt: true, createdAt: true,
         },
         orderBy: { createdAt: "desc" },
         skip: (page - 1) * limit,

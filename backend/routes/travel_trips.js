@@ -66,6 +66,7 @@ const { loadBundledTmcConsentTerms } = require("../lib/tmcConsentTerms");
 const { sanitizeText } = require("../lib/sanitizeJson");
 const passportOcrClient = require("../services/passportOcrClient");
 const listProjection = require("../lib/listProjection");
+const { syncTmcTripStatuses } = require("../cron/tripPostTripFeedback");
 const { toE164 } = require("../utils/deduplication");
 const { sendEmail } = require("../lib/emailSender");
 const { mintPaymentPortalToken } = require("../lib/travelPaymentPortalToken");
@@ -167,6 +168,29 @@ function sendApprovalPaymentPortalEmail({ tenantId, trip, participant }) {
 const VALID_TRIP_STATUSES = ["confirmed", "in-trip", "completed", "cancelled"];
 const VALID_TRIP_TYPES = ["international", "domestic", "day_trip"];
 const VALID_TRIP_FAMILIES = ["primary", "variant", "standalone"];
+const LONG_TRIP_DAYS = 15;
+
+function getTripDateWarnings({ tripCode, departDate, returnDate } = {}) {
+  const warnings = [];
+  const codeMatch = String(tripCode || "").match(/(?:^|[-_\s])((?:19|20)\d{2})(?=$|[-_\s])/);
+  const codeYear = codeMatch ? Number(codeMatch[1]) : null;
+  const depart = departDate instanceof Date ? departDate : new Date(departDate);
+  const returned = returnDate instanceof Date ? returnDate : new Date(returnDate);
+  const departYear = Number.isFinite(depart.getTime()) ? depart.getUTCFullYear() : null;
+  let durationDays = null;
+  if (Number.isFinite(depart.getTime()) && Number.isFinite(returned.getTime())) {
+    const departDay = Date.UTC(depart.getUTCFullYear(), depart.getUTCMonth(), depart.getUTCDate());
+    const returnDay = Date.UTC(returned.getUTCFullYear(), returned.getUTCMonth(), returned.getUTCDate());
+    if (returnDay >= departDay) durationDays = Math.floor((returnDay - departDay) / 86400000) + 1;
+  }
+  if (codeYear && departYear && codeYear !== departYear) {
+    warnings.push(`Trip code year ${codeYear} does not match departure year ${departYear}.`);
+  }
+  if (durationDays > LONG_TRIP_DAYS) {
+    warnings.push(`Trip runs for ${durationDays} days, which is over the ${LONG_TRIP_DAYS}-day review threshold.`);
+  }
+  return { codeYear, departYear, durationDays, warnings };
+}
 
 function getTripListQueryText(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -464,6 +488,9 @@ router.get(
       const take = Math.min(parseInt(req.query.limit, 10) || 50, 200);
       const skip = parseInt(req.query.offset, 10) || 0;
 
+      // Reconcile before applying status filters, counts, and pagination.
+      await syncTmcTripStatuses({ tenantId: req.travelTenant.id });
+
       if (participantRange.active || perStudentRange.active) {
         const matchingTrips = await prisma.tmcTrip.findMany({
           where,
@@ -557,6 +584,10 @@ router.get(
         return {
           ...trip,
           perStudentAmount,
+          ...(() => {
+            const dateAudit = getTripDateWarnings(trip);
+            return { dateWarnings: dateAudit.warnings, durationDays: dateAudit.durationDays };
+          })(),
           // Teacher/school contacts need the whole group value. Keep the
           // existing per-student field for the trips register, and expose an
           // additive total derived from the payment plan and participant
@@ -731,6 +762,15 @@ router.post(
             code: "INVERTED_DATES",
           });
       }
+      const dateAudit = getTripDateWarnings({ tripCode, departDate: depart, returnDate: ret });
+      if (dateAudit.codeYear && dateAudit.departYear && dateAudit.codeYear !== dateAudit.departYear) {
+        return res.status(400).json({
+          error: dateAudit.warnings[0],
+          code: "TRIP_YEAR_MISMATCH",
+          tripCodeYear: dateAudit.codeYear,
+          departureYear: dateAudit.departYear,
+        });
+      }
 
       // PRD §4.8 — Drive folder auto-create on confirmed-trip trigger.
       // If the operator explicitly supplied driveFolderId in the body,
@@ -782,7 +822,7 @@ router.post(
       }).catch((error) => {
         console.warn("[travel-trips] Tally cost-centre auto-create failed:", error.message);
       });
-      res.status(201).json(created);
+      res.status(201).json({ ...created, dateWarnings: dateAudit.warnings, durationDays: dateAudit.durationDays });
     } catch (e) {
       if (e.status) {
         return res.status(e.status).json({ error: e.message, code: e.code });
@@ -1525,6 +1565,7 @@ router.get(
           .status(400)
           .json({ error: "id must be a number", code: "INVALID_ID" });
       }
+      await syncTmcTripStatuses({ tenantId: req.travelTenant.id });
       const trip = await prisma.tmcTrip.findFirst({
         where: { id, tenantId: req.travelTenant.id },
         include: {
@@ -1990,6 +2031,7 @@ router.patch(
           tripCode: true,
           destination: true,
           departDate: true,
+          returnDate: true,
           familyParentId: true,
         },
       });
@@ -2147,6 +2189,19 @@ router.patch(
             error: "returnDate must be on or after departDate",
             code: "INVERTED_DATES",
           });
+      }
+      const dateAudit = getTripDateWarnings({
+        tripCode: existing.tripCode,
+        departDate: data.departDate ?? existing.departDate,
+        returnDate: data.returnDate ?? existing.returnDate,
+      });
+      if (dateAudit.codeYear && dateAudit.departYear && dateAudit.codeYear !== dateAudit.departYear) {
+        return res.status(400).json({
+          error: dateAudit.warnings[0],
+          code: "TRIP_YEAR_MISMATCH",
+          tripCodeYear: dateAudit.codeYear,
+          departureYear: dateAudit.departYear,
+        });
       }
 
       // PRD §4.8 — Drive folder auto-create on confirmed-trip trigger.

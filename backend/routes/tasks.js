@@ -588,6 +588,35 @@ router.get("/", verifyToken, async (req, res) => {
       return res.json({ total });
     }
 
+    // Queue view contract: return only fields needed by the Tasks page and a
+    // page total. This avoids exposing the full User row (SSO IDs, tenant and
+    // subscription internals) to browser clients.
+    if (req.query.fields === "queue") {
+      const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+      const limit = Math.max(1, Math.min(parseInt(req.query.limit, 10) || 8, 100));
+      const section = String(req.query.section || "active");
+      if (section === "completed") where.status = "Completed";
+      else if (!status) where.status = { notIn: ["Completed", "Cancelled"] };
+      const [total, tasks] = await Promise.all([
+        prisma.task.count({ where }),
+        prisma.task.findMany({
+          where,
+          take: limit,
+          skip: (page - 1) * limit,
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true, title: true, notes: true, status: true, priority: true,
+            dueDate: true, completedAt: true, createdAt: true,
+            type: true, outcome: true, contactId: true, userId: true, createdById: true,
+            user: { select: { name: true } },
+            contact: { select: { name: true, email: true } },
+          },
+        }),
+      ]);
+      tasks.sort((a, b) => (PRIORITY_ORDER[a.priority] ?? 99) - (PRIORITY_ORDER[b.priority] ?? 99));
+      return res.json({ tasks, total, page, limit, totalPages: Math.ceil(total / limit) });
+    }
+
     // #172: pagination
     const limit = Math.max(1, Math.min(parseInt(req.query.limit) || 100, 500));
     const offset = Math.max(0, parseInt(req.query.offset) || 0);
@@ -643,7 +672,6 @@ router.get("/", verifyToken, async (req, res) => {
 router.get("/assignment-readiness", verifyToken, async (req, res) => {
   try {
     const travelTenant = await isTravelTenant(req);
-    const genericTenant = !travelTenant && req.user.vertical === "generic";
     if (!travelTenant) {
       return res.json({
         travel: false,
@@ -713,11 +741,23 @@ router.post("/", verifyToken, requireTaskWrite, async (req, res) => {
     // clients that still POST `userId`.
     const travelTenant = await isTravelTenant(req);
     const genericTenant = !travelTenant && req.user.vertical === "generic";
-    const { title, dueDate, completedAt, contactId, targetUserId, notes, priority, type, outcome } = req.body;
+    const {
+      title, dueDate, completedAt, contactId, targetUserId, notes, priority, type, outcome,
+      sourceDiagnosticId,
+    } = req.body;
     let assigneeRaw = (targetUserId !== undefined && targetUserId !== null && targetUserId !== "")
       ? targetUserId
       : (req.strippedFields && req.strippedFields.userId);
     if (!title) return res.status(400).json({ error: "title is required" });
+    const parsedSourceDiagnosticId = sourceDiagnosticId === undefined || sourceDiagnosticId === null || sourceDiagnosticId === ""
+      ? null
+      : Number(sourceDiagnosticId);
+    if (parsedSourceDiagnosticId !== null && (!Number.isInteger(parsedSourceDiagnosticId) || parsedSourceDiagnosticId <= 0)) {
+      return res.status(400).json({
+        error: "sourceDiagnosticId must be a positive integer",
+        code: "INVALID_SOURCE_DIAGNOSTIC_ID",
+      });
+    }
     if (genericTenant && (
       !String(title).trim()
       || assigneeRaw === undefined || assigneeRaw === null || assigneeRaw === ""
@@ -763,6 +803,22 @@ router.post("/", verifyToken, requireTaskWrite, async (req, res) => {
       },
       include: { contact: true, user: true },
     });
+    if (travelTenant && parsedSourceDiagnosticId !== null) {
+      try {
+        await prisma.notification.deleteMany({
+          where: {
+            tenantId: req.user.tenantId,
+            entityType: "TravelDiagnostic",
+            entityId: parsedSourceDiagnosticId,
+            type: "warning",
+          },
+        });
+      } catch (notificationErr) {
+        // The task is already safely persisted. Do not turn a reminder-cleanup
+        // failure into a 500 that encourages the user to create a duplicate.
+        console.warn("[tasks] diagnostic reminder cleanup failed:", notificationErr && notificationErr.message);
+      }
+    }
     try {
       require("../lib/eventBus").emitEvent("task.created", {
         taskId: task.id,

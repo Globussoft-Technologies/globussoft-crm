@@ -31,6 +31,7 @@ import {
   GripVertical,
   Link2,
   Settings2,
+  AlertTriangle,
 } from "lucide-react";
 import { AuthContext } from "../../App";
 import { fetchApi } from "../../utils/api";
@@ -166,6 +167,28 @@ function localDateKey(value = new Date()) {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
 
+function getTripDateWarnings({ tripCode, departDate, returnDate } = {}) {
+  const warnings = [];
+  const codeMatch = String(tripCode || "").match(/(?:^|[-_\s])((?:19|20)\d{2})(?=$|[-_\s])/);
+  const codeYear = codeMatch ? Number(codeMatch[1]) : null;
+  const depart = new Date(departDate);
+  const returned = new Date(returnDate);
+  const departYear = Number.isNaN(depart.getTime()) ? null : depart.getUTCFullYear();
+  let durationDays = null;
+  if (!Number.isNaN(depart.getTime()) && !Number.isNaN(returned.getTime())) {
+    const departDay = Date.UTC(depart.getUTCFullYear(), depart.getUTCMonth(), depart.getUTCDate());
+    const returnDay = Date.UTC(returned.getUTCFullYear(), returned.getUTCMonth(), returned.getUTCDate());
+    if (returnDay >= departDay) durationDays = Math.floor((returnDay - departDay) / 86400000) + 1;
+  }
+  if (codeYear && departYear && codeYear !== departYear) {
+    warnings.push(`Trip code year ${codeYear} does not match departure year ${departYear}.`);
+  }
+  if (durationDays > 15) {
+    warnings.push(`Trip runs for ${durationDays} days, which is over the 15-day review threshold.`);
+  }
+  return { codeYear, departYear, durationDays, warnings };
+}
+
 function dateInputValue(value) {
   if (!value) return "";
   const date = new Date(value);
@@ -181,7 +204,6 @@ const EMPTY_FORM = {
   departDate: "",
   returnDate: "",
   tripType: "international",
-  status: "confirmed",
   familyParentId: "",
 };
 
@@ -1021,13 +1043,16 @@ export default function Trips() {
 
   const openVariantCreate = (trip) => {
     setVariantSource(trip);
+    const sourceTripCode = String(trip.tripCode || "").trim();
+    const nextVariantNumber = Number(trip._count?.familyVariants || 0) + 1;
     setForm({
       ...EMPTY_FORM,
+      tripCode: sourceTripCode ? `${sourceTripCode}-${nextVariantNumber}` : "",
       destination: trip.destination || "",
+      schoolName: trip.schoolName || "",
       departDate: dateInputValue(trip.departDate),
       returnDate: dateInputValue(trip.returnDate),
       tripType: trip.tripType || "international",
-      status: trip.status || "confirmed",
       familyParentId: String(trip.familyParent?.id || trip.id),
     });
     setCreating(true);
@@ -1079,6 +1104,16 @@ export default function Trips() {
       notify.error("Return date must be on or after depart date.");
       return;
     }
+    const dateAudit = getTripDateWarnings(form);
+    if (dateAudit.durationDays > 15) {
+      const confirmed = await notify.confirm({
+        title: "Trip duration exceeds the review threshold",
+        message: `This trip is scheduled for ${dateAudit.durationDays} days, which exceeds the 15-day review threshold. Are you sure you want to proceed?`,
+        confirmText: "Yes, proceed",
+        cancelText: "Cancel",
+      });
+      if (!confirmed) return;
+    }
     setSaving(true);
     try {
       const body = {
@@ -1087,7 +1122,7 @@ export default function Trips() {
         schoolName: form.schoolName.trim(),
         departDate: form.departDate,
         returnDate: form.returnDate,
-        status: form.status,
+        status: "confirmed",
         tripType: form.tripType,
         ...(form.familyParentId ? { familyParentId: Number(form.familyParentId) } : {}),
         ...(form.contactId ? { schoolContactId: Number(form.contactId) } : {}),
@@ -1153,6 +1188,24 @@ export default function Trips() {
   useEffect(() => {
     load({ reset: true });
   }, [load, reloadTick]);
+
+  useEffect(() => {
+    const indiaDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    let shownDay = indiaDay();
+    const refreshOnNewDay = () => {
+      if (document.hidden) return;
+      const currentDay = indiaDay();
+      if (currentDay === shownDay) return;
+      shownDay = currentDay;
+      load();
+    };
+    const timer = window.setInterval(refreshOnNewDay, 60_000);
+    document.addEventListener("visibilitychange", refreshOnNewDay);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshOnNewDay);
+    };
+  }, [load]);
 
   useEffect(() => {
     if (total > 0 && page > pageCount) {
@@ -2488,20 +2541,18 @@ export default function Trips() {
                   />
                 </label>
               </div>
-              <label style={fieldLabel}>
-                Status
-                <select
-                  value={form.status}
-                  onChange={(e) => setForm({ ...form, status: e.target.value })}
-                  style={inputStyle}
-                >
-                  {STATUSES.filter((s) => s.value).map((s) => (
-                    <option key={s.value} value={s.value}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {(() => {
+                const dateAudit = getTripDateWarnings(form);
+                const nonDurationWarnings = dateAudit.warnings.filter(
+                  (warning) => !warning.startsWith("Trip runs for "),
+                );
+                return nonDurationWarnings.length > 0 ? (
+                  <div role="alert" style={{ display: "flex", gap: 7, alignItems: "flex-start", color: "#92400e", background: "#fffbeb", border: "1px solid #fcd34d", borderRadius: 7, padding: "8px 10px", fontSize: 12, lineHeight: 1.4 }}>
+                    <AlertTriangle size={15} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+                    <span>{nonDurationWarnings.join(" ")}</span>
+                  </div>
+                ) : null;
+              })()}
             </div>
             <div
               style={{

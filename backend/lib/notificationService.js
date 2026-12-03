@@ -13,6 +13,7 @@ const {
   DEFAULT_SENDER_EMAIL,
   getNotificationEmailConfig,
 } = require("./notificationEmailCc");
+const { withoutAutomaticBellPush } = require("./bellNotificationPush");
 
 // Default preferences when no custom row exists
 const DEFAULT_PREFERENCES = {
@@ -31,7 +32,7 @@ const DEFAULT_PREFERENCES = {
   channels: {
     db: true,
     socket: true,
-    push: false,
+    push: true,
     email: false,
   },
   quietHoursStart: null,
@@ -304,7 +305,7 @@ async function notify({ userId, tenantId, title, message, type, priority, link, 
     tenantId,
   };
   const notification = activeChannels.includes("db")
-    ? await prisma.notification.create({ data: notificationData })
+    ? await withoutAutomaticBellPush(() => prisma.notification.create({ data: notificationData }))
     : { id: null, createdAt: new Date(), ...notificationData };
 
   console.log(`[notificationService] Created notification for user ${userId}:`, { title, message, entityType, hasIo: !!io });

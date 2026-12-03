@@ -13475,12 +13475,28 @@ body[data-vertical="generic"] .developer-api-data-scroll {
   color: #5045e8;
 }
 .travel-lead-activity-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(170px, 230px) auto;
   align-items: flex-start;
-  justify-content: space-between;
   gap: 18px;
   padding: 15px 4px;
   border-bottom: 1px solid var(--border-light);
+}
+.travel-lead-activity-view {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: var(--surface-color);
+  color: var(--primary-color, var(--accent-color));
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
 }
 .travel-lead-activity-row > div:first-child,
 .travel-lead-activity-meta {
@@ -13494,9 +13510,22 @@ body[data-vertical="generic"] .developer-api-data-scroll {
   font-size: 12px;
 }
 .travel-lead-activity-meta {
-  flex: 0 0 auto;
   text-align: right;
   font-size: 12px;
+}
+@media (max-width: 640px) {
+  .travel-lead-activity-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .travel-lead-activity-meta {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    text-align: left;
+  }
+  .travel-lead-activity-view {
+    grid-column: 2;
+    grid-row: 1;
+  }
 }
 .travel-lead-status-backdrop {
   position: fixed;
@@ -13507,6 +13536,38 @@ body[data-vertical="generic"] .developer-api-data-scroll {
   padding: 20px;
   background: rgba(15, 23, 42, 0.55);
 }
+.travel-lead-email-backdrop {
+  position: fixed;
+  z-index: 1250;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.55);
+}
+.travel-lead-email-dialog {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(100%, 760px);
+  height: min(86vh, 680px);
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: 15px;
+  background: var(--modal-bg, #fff);
+  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.25);
+}
+.travel-lead-email-header {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--border-color);
+}
+.travel-lead-email-header h2 { margin: 0 0 8px; font-size: 17px; }
+.travel-lead-email-details { display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--text-secondary); font-size: 12px; }
+.travel-lead-email-frame { width: 100%; height: 100%; border: 0; background: #fff; }
+.travel-lead-email-empty { padding: 24px; color: var(--text-secondary); }
 .travel-lead-status-dialog {
   position: relative;
   width: min(100%, 460px);

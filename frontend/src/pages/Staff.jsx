@@ -818,7 +818,7 @@ export default function Staff() {
 
   const loadSalesTeams = async () => {
     try {
-      const data = await fetchApi("/api/sales-teams");
+      const data = await fetchApi("/api/sales-teams", { silent: true });
       setSalesTeams(Array.isArray(data) ? data : []);
     } catch {
       setSalesTeams([]);
@@ -888,7 +888,7 @@ export default function Staff() {
   const loadCommissionProfiles = async () => {
     if (!canManageStaff) return;
     try {
-      const data = await fetchApi("/api/staff/commission-profiles");
+      const data = await fetchApi("/api/staff/commission-profiles", { silent: true });
       setCommissionProfiles(
         Array.isArray(data) ? data.filter((p) => p.isActive !== false) : [],
       );
@@ -921,7 +921,7 @@ export default function Staff() {
   const loadAvailableRoles = async () => {
     if (!canManageStaff) return;
     try {
-      const res = await fetchApi("/api/roles");
+      const res = await fetchApi("/api/roles", { silent: true });
       const all = Array.isArray(res?.roles) ? res.roles : [];
       const staffOnly = all.filter(
         (r) => (!r.userType || r.userType === "STAFF") && r.isActive !== false,

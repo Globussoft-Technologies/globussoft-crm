@@ -184,7 +184,7 @@ export default function Pipeline() {
   const pipelineMenuRef = useRef(null);
   const [dealTypeMenuOpen, setDealTypeMenuOpen] = useState(false);
   const dealTypeMenuRef = useRef(null);
-  const requestIdRef = useRef(0); const firstLoadRef = useRef(true); const pipelineSelectionResolvedRef = useRef(false);
+  const requestIdRef = useRef(0); const firstLoadRef = useRef(true); const pipelineSelectionResolvedRef = useRef(false); const invalidAmountRangeRef = useRef('');
   const [stageFilter, setStageFilter] = useState(''); const [ownerFilter, setOwnerFilter] = useState(''); const [amountMin, setAmountMin] = useState(''); const [amountMax, setAmountMax] = useState(''); const [leadFilter, setLeadFilter] = useState(''); const [pipelineId, setPipelineId] = useState(() => searchParams.get('pipelineId') || ''); const [dealType, setDealType] = useState(() => searchParams.get('dealType') || ''); const [dealKind, setDealKind] = useState(() => searchParams.get('dealKind') || ''); const [showFilters, setShowFilters] = useState(false); const [settingsOpen, setSettingsOpen] = useState(false); const [showCardCustomizer, setShowCardCustomizer] = useState(false); const [cardFields, setCardFields] = useState(() => { try { return JSON.parse(localStorage.getItem(cardFieldsKey)) || { contact: true, amount: true, probability: true, owner: true, expectedClose: true }; } catch { return { contact: true, amount: true, probability: true, owner: true, expectedClose: true }; } });
   const [expandedStageIds, setExpandedStageIds] = useState([]);
   const [showCreate, setShowCreate] = useState(false); const [createDealDefaults, setCreateDealDefaults] = useState({}); const [selectedDeal, setSelectedDeal] = useState(null); const [dragged, setDragged] = useState(null);
@@ -326,6 +326,20 @@ export default function Pipeline() {
     const requestId = ++requestIdRef.current;
     if (firstLoadRef.current) setLoading(true);
     setError('');
+    const minAmount = amountMin === '' ? null : Number(amountMin);
+    const maxAmount = amountMax === '' ? null : Number(amountMax);
+    const invalidAmountRange = isGeneric && minAmount !== null && maxAmount !== null
+      && Number.isFinite(minAmount) && Number.isFinite(maxAmount) && minAmount > maxAmount;
+    if (invalidAmountRange) {
+      const rangeKey = `${amountMin}:${amountMax}`;
+      if (invalidAmountRangeRef.current !== rangeKey) {
+        invalidAmountRangeRef.current = rangeKey;
+        notify.error('Minimum amount cannot be greater than maximum amount.');
+      }
+      setLoading(false);
+      return false;
+    }
+    invalidAmountRangeRef.current = '';
     try {
       const query = new URLSearchParams({ limit: String(isGeneric && debouncedSearch ? 500 : pageSize), page: String(page) });
       query.set('currency', tenant?.defaultCurrency || 'USD');
@@ -385,7 +399,7 @@ export default function Pipeline() {
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [dealKind, isGeneric, pipelineId, stageFilter, ownerFilter, amountMin, amountMax, leadFilter, debouncedSearch, dateFrom, dateTo, page, pageSize, tenant?.defaultCurrency]);
+  }, [dealKind, isGeneric, pipelineId, stageFilter, ownerFilter, amountMin, amountMax, leadFilter, debouncedSearch, dateFrom, dateTo, page, pageSize, tenant?.defaultCurrency, notify]);
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {

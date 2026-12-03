@@ -86,7 +86,7 @@ export default function Tickets() {
       setLoading(true);
       const [t, u] = await Promise.all([
         fetchApi(`/api/tickets?page=${targetPage}&limit=${targetPageSize}`),
-        fetchApi('/api/auth/users').catch(() => []),
+        fetchApi('/api/auth/users', { silent: true }).catch(() => []),
       ]);
       const ticketList = Array.isArray(t) ? t : Array.isArray(t?.tickets) ? t.tickets : [];
       setTickets(ticketList);

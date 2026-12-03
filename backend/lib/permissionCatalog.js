@@ -456,6 +456,10 @@ for (const [
   WELLNESS_MODULES[targetModule] = [...sourceActions];
 }
 
+// Field-Level Permissions is shared into Wellness from the generic page
+// catalog. Keep its complete mutation surface available to Wellness roles.
+WELLNESS_MODULES.wellness_field_permissions = [...GENERIC_MODULES.field_permissions];
+
 // Per-vertical catalogs (what the matrix renders for each tenant type)
 // ─────────────────────────────────────────────────────────────────────
 const PERMISSION_CATALOG_GENERIC = { ...COMMON_MODULES, ...GENERIC_MODULES };
@@ -477,6 +481,10 @@ const PERMISSION_CATALOG = {
   // define `calendar`; keep the union validator aware of every valid action
   // instead of letting the later spread overwrite the Generic actions.
   calendar: ["read", "write", "update", "delete"],
+  // Wellness exposes the WhatsApp page as read-only, while Generic CRM also
+  // grants message/template writes. Keep both actions valid in the union so
+  // the generic role editor can round-trip `whatsapp.write`.
+  whatsapp: ["read", "write"],
 };
 
 // ─────────────────────────────────────────────────────────────────────

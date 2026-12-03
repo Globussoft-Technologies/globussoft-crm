@@ -6763,6 +6763,11 @@ const Leads = ({ initialListState = null } = {}) => {
             noteFieldIncluded = true;
             continue;
           }
+          // First/Last Name are virtual Generic CRM columns derived from the
+          // canonical Contact.name field. Their inputs keep editForm.name in
+          // sync above, so sending these virtual keys to Prisma makes the
+          // entire contact update fail with PrismaClientValidationError.
+          if (key === "firstName" || key === "lastName") continue;
           if (key === "tags") {
             payload.tags = normalizeLeadTags(
               String(editForm.tags || "").split(","),

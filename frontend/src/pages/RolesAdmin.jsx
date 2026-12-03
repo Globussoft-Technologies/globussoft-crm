@@ -50,6 +50,24 @@ const PERMISSION_UI_HIDDEN_MODULES = new Set(['home', 'wellness_home']);
 // them as separate top-level cards in any CRM vertical.
 const SETTINGS_NESTED_MODULES = new Set(['notifications', 'notification_settings', 'settings_sections']);
 const isSettingsContainerModule = (module) => module === 'settings';
+
+function isPermissionModuleVisibleInEditor(module, vertical) {
+  return !PERMISSION_UI_HIDDEN_MODULES.has(module)
+    && !SETTINGS_NESTED_MODULES.has(module)
+    && (vertical !== 'generic' || !GENERIC_UI_HIDDEN_MODULES.has(module));
+}
+
+function getPermissionEditorKeys(modules, vertical) {
+  const keys = new Set();
+  for (const { module, actions } of Array.isArray(modules) ? modules : []) {
+    if (!isPermissionModuleVisibleInEditor(module, vertical)) continue;
+    for (const action of actions || []) keys.add(`${module}.${action}`);
+  }
+  keys.add('notifications.read');
+  keys.add('notification_settings.read');
+  return keys;
+}
+
 const GENERIC_UI_HIDDEN_PAGE_PATHS = new Set([
   '/contacts', '/workflows', '/sequences', '/web-visitors',
   '/ab-tests', '/chatbots', '/social', '/playbooks', '/sla', '/contracts',
@@ -688,6 +706,10 @@ export default function RolesAdmin() {
   const [permissionDomains, setPermissionDomains] = useState(
     tenantVertical === 'wellness' ? PERMISSION_DOMAINS_FALLBACK : [],
   );
+  const permissionEditorKeys = useMemo(
+    () => getPermissionEditorKeys(permissionModules, tenantVertical),
+    [permissionModules, tenantVertical],
+  );
 
   const [createOpen, setCreateOpen] = useState(false);
   const [permRole, setPermRole] = useState(null);
@@ -984,7 +1006,7 @@ export default function RolesAdmin() {
                 textAlign: 'left',
               }}
             >
-              <Th>Role</Th>
+              <Th style={tenantVertical === 'generic' ? { width: '38%', maxWidth: 0 } : undefined}>Role</Th>
               <Th>Key</Th>
               <Th>User type</Th>
               <Th>Type</Th>
@@ -1015,13 +1037,18 @@ export default function RolesAdmin() {
                   key={r.id}
                   style={{ borderTop: '1px solid var(--border-color)' }}
                 >
-                  <Td>
+                  <Td style={tenantVertical === 'generic' ? { width: '38%', maxWidth: 0 } : undefined}>
                     <strong>{r.name}</strong>
                     {r.description && (
                       <div
                         style={{
                           fontSize: '0.75rem',
                           color: 'var(--text-secondary)',
+                          ...(tenantVertical === 'generic' ? {
+                            whiteSpace: 'normal',
+                            overflowWrap: 'anywhere',
+                            wordBreak: 'break-word',
+                          } : null),
                         }}
                       >
                         {r.description}
@@ -1068,9 +1095,14 @@ export default function RolesAdmin() {
                         length if a stale server omits it. */}
                     {(() => {
                       const raw = Array.isArray(r.permissions) ? r.permissions.length : 0;
-                      const visible = typeof r.visiblePermissionCount === 'number'
+                      const serverVisible = typeof r.visiblePermissionCount === 'number'
                         ? r.visiblePermissionCount
                         : raw;
+                      const visible = tenantVertical === 'generic' && permissionModules.length > 0
+                        ? new Set((r.permissions || [])
+                          .map((permission) => `${permission.module}.${permission.action}`)
+                          .filter((key) => permissionEditorKeys.has(key))).size
+                        : serverVisible;
                       return (
                         <button
                           type="button"
@@ -1298,6 +1330,9 @@ function CreateRoleModal({ isTravel, isGeneric, vertical, activeSubBrand, module
     // read the same message.
     const keyError = validateRoleKey(form.key);
     if (keyError) fieldErrors.key = keyError;
+    if (isGeneric && form.description.trim().length > 100) {
+      fieldErrors.description = 'Description must be 100 characters or fewer.';
+    }
     const landingPathErr = validateLandingPathClient(form.landingPath);
     if (landingPathErr) fieldErrors.landingPath = landingPathErr;
     if (isGeneric && form.permissions.length === 0) {
@@ -1388,14 +1423,29 @@ function CreateRoleModal({ isTravel, isGeneric, vertical, activeSubBrand, module
             data-testid="create-role-key-input"
           />
         </Field>
-        <Field label="Description (optional)">
+        <Field label="Description (optional)" error={errors.description}>
           <textarea
             className="input-field"
             rows={2}
             value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
+            onChange={(e) => {
+              const nextDescription = e.target.value;
+              if (isGeneric && nextDescription.length > 100) {
+                setForm({ ...form, description: nextDescription.slice(0, 100) });
+                setErrors((current) => ({
+                  ...current,
+                  description: 'You cannot enter more than 100 characters.',
+                }));
+                return;
+              }
+              setForm({ ...form, description: nextDescription });
+              if (errors.description) {
+                setErrors((current) => ({ ...current, description: undefined }));
+              }
+            }}
             placeholder="What this role is for"
             disabled={isLoading}
+            aria-invalid={errors.description ? 'true' : undefined}
             style={{ resize: 'vertical', minHeight: 60 }}
           />
         </Field>
@@ -1631,6 +1681,9 @@ function EditRoleModal({ role, isGeneric, isTravel, vertical, onClose, onSuccess
       const keyError = validateRoleKey(form.key);
       if (keyError) fieldErrors.key = keyError;
     }
+    if (isGeneric && form.description.trim().length > 100) {
+      fieldErrors.description = 'Description must be 100 characters or fewer.';
+    }
     const landingPathErr = validateLandingPathClient(form.landingPath);
     if (landingPathErr) fieldErrors.landingPath = landingPathErr;
     setErrors(fieldErrors);
@@ -1688,13 +1741,28 @@ function EditRoleModal({ role, isGeneric, isTravel, vertical, onClose, onSuccess
             style={!canEditKey ? { opacity: 0.7 } : undefined}
           />
         </Field>
-        <Field label="Description (optional)">
+        <Field label="Description (optional)" error={errors.description}>
           <textarea
             className="input-field"
             rows={2}
             value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
+            onChange={(e) => {
+              const nextDescription = e.target.value;
+              if (isGeneric && nextDescription.length > 100) {
+                setForm({ ...form, description: nextDescription.slice(0, 100) });
+                setErrors((current) => ({
+                  ...current,
+                  description: 'You cannot enter more than 100 characters.',
+                }));
+                return;
+              }
+              setForm({ ...form, description: nextDescription });
+              if (errors.description) {
+                setErrors((current) => ({ ...current, description: undefined }));
+              }
+            }}
             disabled={isLoading}
+            aria-invalid={errors.description ? 'true' : undefined}
             style={{ resize: 'vertical', minHeight: 60 }}
           />
         </Field>
@@ -1894,11 +1962,7 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
   const matrix = useMemo(() => (Array.isArray(modules) ? modules : []), [modules]);
   const domainList = useMemo(() => (Array.isArray(domains) ? domains : []), [domains]);
   const displayMatrix = useMemo(
-    () => matrix.filter(({ module }) =>
-      !PERMISSION_UI_HIDDEN_MODULES.has(module)
-      && !SETTINGS_NESTED_MODULES.has(module)
-      && (vertical !== 'generic' || !GENERIC_UI_HIDDEN_MODULES.has(module)),
-    ),
+    () => matrix.filter(({ module }) => isPermissionModuleVisibleInEditor(module, vertical)),
     [matrix, vertical],
   );
   const displayDomainList = useMemo(
@@ -1906,9 +1970,7 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
       ...domain,
       modules: (domain.modules || []).filter((module) => {
         const moduleName = typeof module === 'string' ? module : module?.module;
-        return !PERMISSION_UI_HIDDEN_MODULES.has(moduleName)
-          && !SETTINGS_NESTED_MODULES.has(moduleName)
-          && (vertical !== 'generic' || !GENERIC_UI_HIDDEN_MODULES.has(moduleName));
+        return isPermissionModuleVisibleInEditor(moduleName, vertical);
       }),
     })),
     [domainList, vertical],
@@ -4128,7 +4190,7 @@ function UsersModal({ role, canManage, onClose, onChange }) {
 
 // ───────────────────────── Shared UI primitives ──────────────────────
 
-function Th({ children }) {
+function Th({ children, style }) {
   return (
     <th
       style={{
@@ -4147,6 +4209,7 @@ function Th({ children }) {
         // overflow:auto gives a horizontal scrollbar instead of breaking
         // a header like "LANDING PATH" into 2 lines.
         whiteSpace: 'nowrap',
+        ...style,
       }}
     >
       {children}
@@ -4154,7 +4217,7 @@ function Th({ children }) {
   );
 }
 
-function Td({ children, colSpan, center }) {
+function Td({ children, colSpan, center, style }) {
   return (
     <td
       colSpan={colSpan}
@@ -4163,6 +4226,7 @@ function Td({ children, colSpan, center }) {
         verticalAlign: 'middle',
         textAlign: center ? 'center' : 'left',
         color: center ? 'var(--text-secondary)' : 'inherit',
+        ...style,
       }}
     >
       {children}

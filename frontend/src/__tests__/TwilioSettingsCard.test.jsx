@@ -27,7 +27,7 @@ describe("<TwilioSettingsCard />", () => {
     fetchApiMock.mockReset();
     notifySuccess.mockReset();
     fetchApiMock.mockImplementation((url, options) => {
-      if (url === "/api/sms/config" && !options) return Promise.resolve([savedConfig]);
+      if (url === "/api/sms/config") return Promise.resolve([savedConfig]);
       if (url === "/api/sms/config/twilio" && options?.method === "PUT") {
         return Promise.resolve({ success: true, config: savedConfig });
       }

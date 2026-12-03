@@ -55,6 +55,7 @@ import jwt from 'jsonwebtoken';
 import { createRequire } from 'node:module';
 
 const requireCJS = createRequire(import.meta.url);
+const permissionModule = requireCJS('../../middleware/requirePermission');
 
 // auth middleware reads JWT_SECRET at module init — keep this in sync
 // with backend/middleware/auth.js's fallback so signing works in tests.
@@ -100,6 +101,22 @@ beforeEach(() => {
 });
 
 describe('audit_viewer RBAC — #621 ADMIN-only', () => {
+  test('GET / accepts wellness_audit_log.read for a custom Wellness role', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'wellness' });
+    prisma.user.findFirst.mockResolvedValue({
+      id: 1, tenantId: 1, timezone: null, tenant: { vertical: 'wellness' },
+    });
+    const permissions = vi.spyOn(permissionModule, 'getUserPermissions')
+      .mockResolvedValue(new Set(['wellness_audit_log.read']));
+
+    const res = await request(makeApp())
+      .get('/api/audit-viewer')
+      .set('Authorization', `Bearer ${tokenFor('USER')}`);
+
+    expect(res.status).toBe(200);
+    permissions.mockRestore();
+  });
+
   test('GET / without Authorization → 401', async () => {
     const app = makeApp();
     const res = await request(app).get('/api/audit-viewer');

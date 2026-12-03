@@ -70,6 +70,76 @@ beforeEach(() => {
 });
 
 describe("SuperAdminPageVisibility", () => {
+  test("selects a different scoped matrix palette when the document theme changes", async () => {
+    const style = document.createElement("style");
+    style.textContent = superAdminStyles;
+    document.head.appendChild(style);
+
+    const { container } = render(<SuperAdminPageVisibility />);
+    await screen.findByRole("rowheader", { name: /Acme Generic/ });
+
+    const page = container.querySelector(".super-admin-page-visibility");
+    const paletteProperties = [
+      "--page-visibility-text",
+      "--page-visibility-border",
+      "--page-visibility-surface",
+      "--page-visibility-header-surface",
+      "--page-visibility-enabled-surface",
+      "--page-visibility-surface-muted",
+      "--page-visibility-button-surface",
+    ];
+
+    document.documentElement.dataset.theme = "light";
+    const lightPalette = paletteProperties.map((property) => getComputedStyle(page).getPropertyValue(property).trim());
+
+    document.documentElement.dataset.theme = "dark";
+    const darkPalette = paletteProperties.map((property) => getComputedStyle(page).getPropertyValue(property).trim());
+
+    expect(lightPalette).toEqual(["#111827", "#e5e7eb", "#ffffff", "#f3f4f6", "#ecfdf5", "#f8fafc", "#111827"]);
+    expect(darkPalette).toEqual(["#f1f5ff", "#30394a", "#16181d", "#1d222b", "#122b24", "#202631", "#f1f5f9"]);
+    darkPalette.forEach((color, index) => expect(color, paletteProperties[index]).not.toBe(lightPalette[index]));
+
+    style.remove();
+    delete document.documentElement.dataset.theme;
+  });
+
+  test("routes every visible matrix surface through the scoped theme palette", () => {
+    const style = document.createElement("style");
+    style.textContent = superAdminStyles;
+    document.head.appendChild(style);
+    const rules = Array.from(style.sheet.cssRules);
+    const normalizedSelector = (selector) => selector.replace(/\s+/g, " ").trim();
+    const declaration = (selector, property) => [...rules].reverse()
+      .find((rule) => normalizedSelector(rule.selectorText || "") === normalizedSelector(selector))
+      ?.style.getPropertyValue(property).trim();
+
+    const consumers = [
+      [".super-admin-page-visibility__title", "color", "var(--page-visibility-text)"],
+      [".super-admin-page-visibility__description", "color", "var(--page-visibility-muted)"],
+      [".super-admin-page-visibility__refresh", "background", "var(--page-visibility-surface)"],
+      [".super-admin-page-visibility__message.is-success", "background", "var(--page-visibility-success-surface)"],
+      [".super-admin-page-visibility__message.is-error", "background", "var(--page-visibility-error-surface)"],
+      [".page-visibility-matrix-shell", "background", "var(--page-visibility-surface)"],
+      [".page-visibility-matrix-toolbar", "background", "var(--page-visibility-surface)"],
+      [".page-visibility-matrix-toolbar select", "background", "var(--page-visibility-surface)"],
+      [".page-visibility-matrix-toolbar .super-admin-page-visibility__search-control", "background", "var(--page-visibility-surface)"],
+      [".page-visibility-matrix th,\n.page-visibility-matrix td", "background", "var(--page-visibility-surface)"],
+      [".page-visibility-matrix thead th", "background", "var(--page-visibility-header-surface)"],
+      [".page-visibility-matrix__organization-cell", "background", "var(--page-visibility-surface)"],
+      [".page-visibility-matrix td.is-enabled", "background", "var(--page-visibility-enabled-surface)"],
+      [".page-visibility-matrix td.is-hidden", "background", "var(--page-visibility-surface-muted)"],
+      [".page-visibility-matrix td.is-unavailable", "background", "var(--page-visibility-unavailable-surface)"],
+      [".page-visibility-matrix-footer", "background", "var(--page-visibility-surface)"],
+      [".page-visibility-matrix-footer button", "background", "var(--page-visibility-button-surface)"],
+    ];
+
+    consumers.forEach(([selector, property, expected]) => {
+      expect(declaration(selector, property), `${selector} ${property}`).toBe(expected);
+    });
+
+    style.remove();
+  });
+
   test("uses a scrollable matrix with sticky module headers and organization column", () => {
     expect(superAdminStyles).toMatch(/\.page-visibility-matrix-scroll\s*\{[^}]*overflow: auto;[^}]*scrollbar-gutter: stable;/);
     expect(superAdminStyles).toMatch(/\.page-visibility-matrix thead th\s*\{[^}]*position: sticky;[^}]*top: 0;/);

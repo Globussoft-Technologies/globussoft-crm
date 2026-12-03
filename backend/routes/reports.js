@@ -303,7 +303,11 @@ router.get("/leaderboard", async (req, res) => {
 router.get("/detailed/:type", async (req, res) => {
   try {
     const { type } = req.params;
-    const { startDate, endDate, ownerId, status, limit = '100', page, offset } = req.query;
+    const {
+      startDate, endDate, ownerId, status, stage, owner, contact, source,
+      assignedTo, direction, agent, category, submittedBy,
+      limit = '100', page, offset,
+    } = req.query;
     const _tenantId = req.user.tenantId;
     const dateErr = validateDateRange(startDate, endDate);
     if (dateErr) return res.status(dateErr.status).json(dateErr);
@@ -324,12 +328,16 @@ router.get("/detailed/:type", async (req, res) => {
     if (type === 'deals') {
       where = { ...baseWhere };
       if (ownerId) where.ownerId = parseInt(ownerId);
-      if (status) where.stage = status;
+      if (stage || status) where.stage = String(stage || status).trim();
+      if (owner) where.owner = { name: { contains: String(owner).trim() } };
+      if (contact) where.contact = { name: { contains: String(contact).trim() } };
       include = { contact: { select: { name: true, email: true } }, owner: { select: { name: true, email: true } } };
       countModel = prisma.deal; findModel = prisma.deal;
     } else if (type === 'contacts') {
       where = { ...baseWhere };
       if (status) where.status = status;
+      if (source) where.source = String(source).trim();
+      if (assignedTo) where.assignedTo = { name: { contains: String(assignedTo).trim() } };
       include = { assignedTo: { select: { name: true, email: true } } };
       countModel = prisma.contact; findModel = prisma.contact;
     } else if (type === 'tasks') {
@@ -341,18 +349,23 @@ router.get("/detailed/:type", async (req, res) => {
     } else if (type === 'calls') {
       where = { ...baseWhere };
       if (ownerId) where.userId = parseInt(ownerId);
+      if (direction) where.direction = String(direction).trim();
+      if (agent) where.user = { name: { contains: String(agent).trim() } };
       include = { user: { select: { name: true, email: true } }, contact: { select: { name: true } } };
       countModel = prisma.callLog; findModel = prisma.callLog;
     } else if (type === 'invoices') {
       // #117: filter on issuedDate for invoices (the model has no createdAt).
       where = buildWhere(req, startDate, endDate, {}, 'issuedDate');
       if (status) where.status = status;
+      if (contact) where.contact = { name: { contains: String(contact).trim() } };
       orderBy = [{ issuedDate: 'desc' }, { id: 'desc' }];
       include = { contact: { select: { name: true, email: true } } };
       countModel = prisma.invoice; findModel = prisma.invoice;
     } else if (type === 'expenses') {
       where = { ...baseWhere };
       if (status) where.status = status;
+      if (category) where.category = String(category).trim();
+      if (submittedBy) where.user = { name: { contains: String(submittedBy).trim() } };
       include = { user: { select: { name: true, email: true } } };
       countModel = prisma.expense; findModel = prisma.expense;
     } else {

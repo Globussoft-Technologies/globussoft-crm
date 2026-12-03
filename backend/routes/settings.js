@@ -1,11 +1,18 @@
 const express = require("express");
 const crypto = require("crypto");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrGenericPermission } = require("../middleware/genericRolePermissionGate");
 const { encrypt } = require("../lib/fieldEncryption");
 const { isTenantWebhookEntitled } = require("../lib/webhookEntitlement");
 
 const router = express.Router();
 const prisma = require("../lib/prisma");
+const manageWebhookCredential = roleOrGenericPermission(
+  ["ADMIN"],
+  "settings_sections",
+  "api_webhooks",
+  ["settings.manage"],
+);
 
 // ── Webhook Signing Credential (per-tenant HMAC secret) ──────────────
 //
@@ -57,7 +64,7 @@ function publicCredentialView(cred) {
 
 // GET — current tenant's signing credential status + entitlement. Safe to
 // call in any state (no credential / revoked / active); never leaks the secret.
-router.get("/webhook-credential", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.get("/webhook-credential", verifyToken, manageWebhookCredential, async (req, res) => {
   try {
     const { tenantId } = req.user;
     const cred = await prisma.webhookCredential.findUnique({ where: { tenantId } });
@@ -78,7 +85,7 @@ router.get("/webhook-credential", verifyToken, verifyRole(["ADMIN"]), async (req
 // raw secret ONCE (the only time it is ever exposed). 409 if an ACTIVE
 // credential already exists (rotate instead); a previously REVOKED row is
 // reactivated with a fresh secret.
-router.post("/webhook-credential", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.post("/webhook-credential", verifyToken, manageWebhookCredential, async (req, res) => {
   try {
     const { tenantId, userId } = req.user;
 
@@ -132,7 +139,7 @@ router.post("/webhook-credential", verifyToken, verifyRole(["ADMIN"]), async (re
 // POST /rotate — replace the secret. Entitlement-gated. Returns the new raw
 // secret once; the old value becomes unrecoverable. Also reactivates a
 // revoked credential (status → ACTIVE).
-router.post("/webhook-credential/rotate", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.post("/webhook-credential/rotate", verifyToken, manageWebhookCredential, async (req, res) => {
   try {
     const { tenantId } = req.user;
 
@@ -181,7 +188,7 @@ router.post("/webhook-credential/rotate", verifyToken, verifyRole(["ADMIN"]), as
 // in webhookDelivery.js will no longer match an ACTIVE credential). The row is
 // kept (status REVOKED) rather than deleted so it can be reactivated by
 // generating/rotating. No entitlement gate — revoking must always be possible.
-router.delete("/webhook-credential", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.delete("/webhook-credential", verifyToken, manageWebhookCredential, async (req, res) => {
   try {
     const { tenantId } = req.user;
     const existing = await prisma.webhookCredential.findUnique({ where: { tenantId } });

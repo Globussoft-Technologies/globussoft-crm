@@ -57,8 +57,8 @@ export default function Territories() {
     try {
       const [t, u, teams] = await Promise.all([
         fetchApi('/api/territories').catch(() => []),
-        fetchApi('/api/staff').catch(() => []),
-        fetchApi('/api/sales-teams').catch(() => []),
+        fetchApi('/api/staff', { silent: true }).catch(() => []),
+        fetchApi('/api/sales-teams', { silent: true }).catch(() => []),
       ]);
       setTerritories(Array.isArray(t) ? t : []);
       setUsers(Array.isArray(u) ? u : []);

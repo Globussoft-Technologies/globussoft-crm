@@ -307,14 +307,18 @@ const Pipelines = () => {
       {isGeneric && (
         <style>{`
           .generic-pipeline-card,
-          .generic-pipeline-card:hover {
+          .generic-pipeline-card:hover,
+          .generic-pipeline-modal,
+          .generic-pipeline-modal:hover {
             transform: none !important;
             box-shadow: none !important;
             border-color: var(--border-color) !important;
             transition: none !important;
           }
           .generic-pipeline-card::before,
-          .generic-pipeline-card:hover::before {
+          .generic-pipeline-card:hover::before,
+          .generic-pipeline-modal::before,
+          .generic-pipeline-modal:hover::before {
             display: none !important;
           }
         `}</style>
@@ -470,7 +474,7 @@ const Pipelines = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="card"
+            className={`card${isGeneric ? ' generic-pipeline-modal' : ''}`}
             style={{ width: '90%', maxWidth: '480px', maxHeight: '90vh', padding: '1.75rem', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--modal-bg, #fff)', opacity: 1, backdropFilter: 'none', WebkitBackdropFilter: 'none' }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
@@ -529,25 +533,27 @@ const Pipelines = () => {
                         <span>Select Existing Stage</span><ChevronDown size={14} />
                       </button>
                       {existingStagePickerOpen && createPortal(
-                        <div role="listbox" aria-label="Existing stage options" onMouseDown={(event) => event.stopPropagation()} style={{ position: 'fixed', top: existingStagePickerRef.current ? existingStagePickerRef.current.getBoundingClientRect().bottom + 4 : 0, left: existingStagePickerRef.current ? existingStagePickerRef.current.getBoundingClientRect().left : 0, zIndex: 1200, width: 255, height: 200, maxHeight: 200, overflowY: 'auto', padding: 6, border: '1px solid var(--border-color)', borderRadius: 7, background: 'var(--modal-bg, #ffffff)', opacity: 1, backdropFilter: 'none', WebkitBackdropFilter: 'none', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.18)' }}>
-                          <input
+                        <div role="listbox" aria-label="Existing stage options" onMouseDown={(event) => event.stopPropagation()} style={{ position: 'fixed', top: existingStagePickerRef.current ? existingStagePickerRef.current.getBoundingClientRect().bottom + 4 : 0, left: existingStagePickerRef.current ? existingStagePickerRef.current.getBoundingClientRect().left : 0, zIndex: 1200, width: 255, height: 200, maxHeight: 200, overflow: 'hidden', padding: 6, border: '1px solid var(--border-color)', borderRadius: 7, background: 'var(--modal-bg, #ffffff)', opacity: 1, backdropFilter: 'none', WebkitBackdropFilter: 'none', boxShadow: '0 12px 28px rgba(15, 23, 42, 0.18)', display: 'flex', flexDirection: 'column' }}>
+                          {isGeneric && <input
                             autoFocus
                             aria-label="Search existing stages"
                             placeholder="Search stages"
                             value={existingStageSearch}
                             onChange={(event) => setExistingStageSearch(event.target.value)}
                             onClick={(event) => event.stopPropagation()}
-                            style={{ ...inputStyle, width: '100%', boxSizing: 'border-box', marginBottom: 6 }}
-                          />
-                          {filteredExistingStages.length > 0 ? filteredExistingStages.map((stage) => (
-                            <button
-                              type="button"
-                              role="option"
-                              key={stage.id}
-                              onClick={() => { addExistingStage({ target: { value: String(stage.id) } }); setExistingStagePickerOpen(false); setExistingStageSearch(''); }}
-                              style={{ display: 'block', width: '100%', padding: '0.5rem 0.625rem', border: 0, borderRadius: 5, background: 'var(--modal-bg, #ffffff)', color: 'var(--text-primary)', textAlign: 'left', cursor: 'pointer' }}
-                            >{stage.name}</button>
-                          )) : <div style={{ padding: '0.5rem 0.625rem', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>No stages found</div>}
+                            style={{ ...inputStyle, width: '100%', boxSizing: 'border-box', marginBottom: 6, flexShrink: 0 }}
+                          />}
+                          <div data-stage-options style={{ minHeight: 0, flex: 1, overflowY: 'auto' }}>
+                            {filteredExistingStages.length > 0 ? filteredExistingStages.map((stage) => (
+                              <button
+                                type="button"
+                                role="option"
+                                key={stage.id}
+                                onClick={() => { addExistingStage({ target: { value: String(stage.id) } }); setExistingStagePickerOpen(false); setExistingStageSearch(''); }}
+                                style={{ display: 'block', width: '100%', padding: '0.5rem 0.625rem', border: 0, borderRadius: 5, background: 'var(--modal-bg, #ffffff)', color: 'var(--text-primary)', textAlign: 'left', cursor: 'pointer' }}
+                              >{stage.name}</button>
+                            )) : <div style={{ padding: '0.5rem 0.625rem', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>No stages found</div>}
+                          </div>
                         </div>,
                         document.body,
                       )}

@@ -490,6 +490,23 @@ describe('GET /detailed/:type — raw table dumps', () => {
     }));
   });
 
+  test.each([
+    ['deals', 'stage=won&owner=Rajesh&contact=Kanchan', 'deal', { stage: 'won', owner: { name: { contains: 'Rajesh' } }, contact: { name: { contains: 'Kanchan' } } }],
+    ['contacts', 'status=Lead&source=Organic&assignedTo=Rajesh', 'contact', { status: 'Lead', source: 'Organic', assignedTo: { name: { contains: 'Rajesh' } } }],
+    ['calls', 'direction=OUTBOUND&agent=Vikram', 'callLog', { direction: 'OUTBOUND', user: { name: { contains: 'Vikram' } } }],
+    ['invoices', 'status=PAID&contact=Li%20Wei', 'invoice', { status: 'PAID', contact: { name: { contains: 'Li Wei' } } }],
+    ['expenses', 'category=Software&status=Approved&submittedBy=Rajesh', 'expense', { category: 'Software', status: 'Approved', user: { name: { contains: 'Rajesh' } } }],
+  ])('type=%s applies Generic CRM highlighted-column filters', async (type, query, model, expectedWhere) => {
+    prisma[model].findMany.mockResolvedValue([]);
+
+    const res = await request(makeApp()).get(`/api/reports/detailed/${type}?${query}`);
+
+    expect(res.status).toBe(200);
+    expect(prisma[model].findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ tenantId: 1, ...expectedWhere }),
+    }));
+  });
+
   test('unsupported type returns 400', async () => {
     const res = await request(makeApp()).get('/api/reports/detailed/widgets');
 

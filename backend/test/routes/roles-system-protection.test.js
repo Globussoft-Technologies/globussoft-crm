@@ -391,6 +391,25 @@ describe('POST /api/roles custom-role quota', () => {
     expect(prisma.role.create).not.toHaveBeenCalled();
   });
 
+  test('rejects Generic CRM descriptions longer than 100 characters', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ id: 11, vertical: 'generic' });
+
+    const res = await request(makeApp({ vertical: 'generic' }))
+      .post('/api/roles')
+      .send({
+        ...payload,
+        description: 'A'.repeat(101),
+        permissions: [{ module: 'contacts', action: 'read' }],
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      error: 'Description must be 100 characters or fewer.',
+      code: 'ROLE_DESCRIPTION_TOO_LONG',
+    });
+    expect(prisma.role.create).not.toHaveBeenCalled();
+  });
+
   test('creates a custom role when the tenant is unlimited and marks it isCustom', async () => {
     prisma.$queryRaw.mockResolvedValue([{ id: 11, maxCustomRoles: null }]);
     prisma.role.count.mockResolvedValue(4);
@@ -652,6 +671,60 @@ describe('Member delete — DELETE /api/roles/:id/members/:userId', () => {
 });
 
 describe('Bug 2 — PUT /api/roles/:id key/userType on a system role', () => {
+  test('rejects Generic CRM description updates longer than 100 characters', async () => {
+    prisma.role.findUnique.mockResolvedValue({
+      id: 5,
+      key: 'ADMIN',
+      name: 'Administrator',
+      description: null,
+      tenantId: 11,
+      isSystem: true,
+      landingPath: null,
+      tenant: { vertical: 'generic' },
+    });
+
+    const res = await request(makeApp({ vertical: 'generic' }))
+      .put('/api/roles/5')
+      .send({ description: 'A'.repeat(101) });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      error: 'Description must be 100 characters or fewer.',
+      code: 'ROLE_DESCRIPTION_TOO_LONG',
+    });
+    expect(prisma.role.update).not.toHaveBeenCalled();
+  });
+
+  test('keeps longer descriptions valid for non-Generic CRM roles', async () => {
+    const description = 'A'.repeat(101);
+    prisma.role.findUnique.mockResolvedValue({
+      id: 5,
+      key: 'ADMIN',
+      name: 'Administrator',
+      description: null,
+      tenantId: 11,
+      isSystem: true,
+      landingPath: null,
+      tenant: { vertical: 'travel' },
+    });
+    prisma.role.update.mockResolvedValue({
+      id: 5,
+      key: 'ADMIN',
+      name: 'Administrator',
+      description,
+      permissions: [],
+    });
+
+    const res = await request(makeApp({ vertical: 'travel' }))
+      .put('/api/roles/5')
+      .send({ description });
+
+    expect(res.status).toBe(200);
+    expect(prisma.role.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ description }),
+    }));
+  });
+
   test('rejects key in body with 403 SYSTEM_ROLE_IDENTITY_LOCKED', async () => {
     prisma.role.findUnique.mockResolvedValue({
       id: 5,
@@ -870,6 +943,37 @@ describe('vertical-scoped permission catalog responses', () => {
       { module: 'patients', action: 'read' },
     ]);
     expect(res.body.roles[0].hiddenPermissionCount).toBe(1);
+  });
+
+  test('role list count matches permissions rendered for Generic CRM when pages are disabled', async () => {
+    const { clearTenantPageVisibilityCache } = requireCJS('../../lib/tenantPageVisibility');
+    clearTenantPageVisibilityCache(11);
+    prisma.tenant.findUnique.mockResolvedValue({ id: 11, vertical: 'generic' });
+    prisma.tenantSetting.findUnique.mockResolvedValue({
+      value: JSON.stringify({ version: 2, hiddenPaths: ['/billing-persons'] }),
+    });
+    prisma.role.findMany.mockResolvedValue([{
+      id: 9,
+      key: 'ADMIN',
+      name: 'Administrator',
+      tenantId: 11,
+      permissions: [
+        { module: 'roles', action: 'read' },
+        { module: 'billing_persons', action: 'read' },
+      ],
+      _count: { userRoles: 1 },
+      dataScope: null,
+      subBrandScopeJson: null,
+    }]);
+
+    const res = await request(makeApp({ vertical: 'generic' })).get('/api/roles');
+
+    expect(res.status).toBe(200);
+    expect(res.body.roles[0].permissionCount).toBe(2);
+    expect(res.body.roles[0].visiblePermissionCount).toBe(1);
+    expect(res.body.roles[0].unavailablePermissions).toEqual([
+      { module: 'billing_persons', action: 'read' },
+    ]);
   });
 });
 

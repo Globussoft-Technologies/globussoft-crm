@@ -297,6 +297,57 @@ describe("<Settings /> — page shell + representative card pin", () => {
     ].includes(url))).toBe(false);
   });
 
+  it("shows API & webhooks and loads its credential for a role with that Settings section grant", async () => {
+    const tenant = { ...baseTenant, vertical: "generic" };
+    fetchApiMock.mockImplementation(buildDefaultFetch({ tenant }));
+    renderSettings({
+      authValue: {
+        tenant,
+        user: {
+          role: "USER",
+          permissions: ["settings.read", "settings_sections.api_webhooks"],
+        },
+        setTenant: vi.fn(),
+      },
+    });
+
+    expect(await screen.findByRole("button", { name: "API & webhooks" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "General" })).not.toBeInTheDocument();
+    expect(fetchApiMock.mock.calls.some(([url]) => url === "/api/settings/webhook-credential")).toBe(true);
+  });
+
+  it.each(["generic", "travel", "wellness"])("uses explicit %s Settings sections even when the role also has settings.manage", async (vertical) => {
+    const tenant = { ...baseTenant, vertical };
+    fetchApiMock.mockImplementation(buildDefaultFetch({ tenant }));
+    renderSettings({
+      authValue: {
+        tenant,
+        user: {
+          role: "USER",
+          permissions: [
+            "settings.read",
+            "settings.manage",
+            "roles.read",
+            "notification_settings.read",
+            ...(vertical === "generic" ? ["settings_sections.product_tours"] : []),
+            "settings_sections.appearance",
+            "settings_sections.notification_settings",
+            "settings_sections.members",
+          ],
+        },
+        setTenant: vi.fn(),
+      },
+    });
+
+    const nav = await screen.findByRole("navigation", { name: "Settings sections" });
+    expect(within(nav).getByRole("button", { name: vertical === "generic" ? "Appearance & tours" : "Appearance" })).toBeInTheDocument();
+    expect(within(nav).getByRole("button", { name: "Notifications" })).toBeInTheDocument();
+    expect(within(nav).getByRole("button", { name: "Members" })).toBeInTheDocument();
+    for (const hiddenSection of ["General", "Branding", "Role recovery", "Integrations", "AI & generation", "Forms & tracking", "API & webhooks", "Website hosting", "Consent templates", "Clinical role types"]) {
+      expect(within(nav).queryByRole("button", { name: hiddenSection })).not.toBeInTheDocument();
+    }
+  });
+
   it("preserves Wellness consent drafts and clinical role save payloads in their own sections", async () => {
     const tenant = { ...baseTenant, vertical: "wellness" };
     const defaults = buildDefaultFetch({ tenant });
@@ -844,7 +895,7 @@ describe("<Settings /> — page shell + representative card pin", () => {
   it("omits blank masked fallback credentials when updating another Callified field", async () => {
     const defaultFetch = buildDefaultFetch();
     fetchApiMock.mockImplementation((url, opts) => {
-      if (url === "/api/integrations/callified/config" && !opts) {
+      if (url === "/api/integrations/callified/config" && (!opts || opts?.silent)) {
         return Promise.resolve({
           isActive: true,
           apiKey: "••••••••••••••••",

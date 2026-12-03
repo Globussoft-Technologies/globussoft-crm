@@ -22,16 +22,20 @@ export default function WebhookSigningCredential({ portalDialogs = false }) {
   // GET /api/settings/webhook-credential response. null until loaded / when the
   // endpoint 403s (non-admin) — the panel then renders nothing.
   const [cred, setCred] = useState(null);
+  const [loading, setLoading] = useState(true);
   // The one-time secret reveal modal: { secret, verb } | null.
   const [revealed, setRevealed] = useState(null);
   const [copied, setCopied] = useState(false);
 
   const load = async () => {
+    setLoading(true);
     try {
       const c = await fetchApi(API, { silent: true });
       setCred(c);
     } catch (_err) {
       setCred(null);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -82,6 +86,19 @@ export default function WebhookSigningCredential({ portalDialogs = false }) {
       /* fetchApi already toasted */
     }
   };
+
+  if (loading && !cred) {
+    return (
+      <div className="card" aria-busy="true" style={{ padding: 'clamp(1.25rem, 3vw, 2rem)' }}>
+        <h3 style={{ fontSize: '1.25rem', fontWeight: '600', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <ShieldCheck size={20} color="var(--primary-color, var(--accent-color))" /> Webhook Signing Credential
+        </h3>
+        <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', margin: 0 }}>
+          Checking credential access…
+        </p>
+      </div>
+    );
+  }
 
   if (!cred) return null;
   const renderDialog = (content) => portalDialogs ? createPortal(content, document.body) : content;

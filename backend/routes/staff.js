@@ -3,6 +3,11 @@ const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const { verifyRole } = require("../middleware/auth");
 const { requirePermission } = require("../middleware/requirePermission");
+const { roleOrWellnessPermission } = require("../middleware/wellnessPermissionGate");
+const commissionProfileGate = (action) => roleOrWellnessPermission(
+  ["ADMIN"],
+  [{ module: "wellness_commission_profiles", action }],
+);
 const { writeAudit } = require("../lib/audit");
 const { calculateCommission } = require("../lib/commissionCalculation");
 // #714 (HIGH): server-side validation for Staff edit. Pre-fix PUT /:id
@@ -1580,7 +1585,7 @@ function validateCommissionBody(body, { partial = false } = {}) {
 }
 
 // GET /commission-profiles — list (admin only)
-router.get("/commission-profiles", verifyRole(["ADMIN"]), async (req, res) => {
+router.get("/commission-profiles", commissionProfileGate("read"), async (req, res) => {
   try {
     const rows = await prisma.commissionProfile.findMany({
       where: { tenantId: req.user.tenantId },
@@ -1594,7 +1599,7 @@ router.get("/commission-profiles", verifyRole(["ADMIN"]), async (req, res) => {
 });
 
 // POST /commission-profiles — create (admin only)
-router.post("/commission-profiles", verifyRole(["ADMIN"]), async (req, res) => {
+router.post("/commission-profiles", commissionProfileGate("write"), async (req, res) => {
   try {
     const errors = validateCommissionBody(req.body || {}, { partial: false });
     if (errors.length)
@@ -1644,7 +1649,7 @@ router.post("/commission-profiles", verifyRole(["ADMIN"]), async (req, res) => {
 // PUT /commission-profiles/:id — update (admin only)
 router.put(
   "/commission-profiles/:id",
-  verifyRole(["ADMIN"]),
+  commissionProfileGate("update"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -1726,7 +1731,7 @@ router.put(
 // nulls User.commissionProfileId on every assigned user (SetNull).
 router.delete(
   "/commission-profiles/:id",
-  verifyRole(["ADMIN"]),
+  commissionProfileGate("delete"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -2354,7 +2359,7 @@ function commissionProfilePeriods(profile) {
 }
 
 // GET /commission-data — list all commission records (admin only)
-router.get("/commission-data", verifyRole(["ADMIN"]), async (req, res) => {
+router.get("/commission-data", commissionProfileGate("read"), async (req, res) => {
   try {
     const { startDate, endDate, employeeName } = req.query;
     const goalWhere = { tenantId: req.user.tenantId };
@@ -2426,7 +2431,7 @@ router.get("/commission-data", verifyRole(["ADMIN"]), async (req, res) => {
 });
 
 // GET /commission-data/:id — get single commission record
-router.get("/commission-data/:id", verifyRole(["ADMIN"]), async (req, res) => {
+router.get("/commission-data/:id", commissionProfileGate("read"), async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (!Number.isInteger(id) || id <= 0)
@@ -2449,7 +2454,7 @@ router.get("/commission-data/:id", verifyRole(["ADMIN"]), async (req, res) => {
 // GET /commission-data/summary/by-employee — aggregate by employee
 router.get(
   "/commission-data/summary/by-employee",
-  verifyRole(["ADMIN"]),
+  commissionProfileGate("read"),
   async (req, res) => {
     try {
       const records = await prisma.commissionData.findMany({

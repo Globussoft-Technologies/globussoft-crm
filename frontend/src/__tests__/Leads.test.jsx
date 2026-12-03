@@ -2946,6 +2946,8 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
         phone: '+14155550123',
         tags: ['VIP'],
       });
+      expect(body).not.toHaveProperty('firstName');
+      expect(body).not.toHaveProperty('lastName');
       expect(body).not.toHaveProperty('email');
       expect(body).not.toHaveProperty('aiScore');
       expect(body).not.toHaveProperty('browser');

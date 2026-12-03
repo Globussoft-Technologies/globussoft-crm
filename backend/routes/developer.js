@@ -3,6 +3,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { verifyToken, verifyRole } = require("../middleware/auth");
+const { roleOrGenericPermission } = require("../middleware/genericRolePermissionGate");
 
 const router = express.Router();
 const prisma = require("../lib/prisma");
@@ -29,7 +30,11 @@ const AGENT_ACTIVITY_LOG = path.resolve(
   "agent-activity.jsonl"
 );
 
-router.get("/agent-activity", verifyToken, verifyRole(["ADMIN"]), (req, res) => {
+router.get(
+  "/agent-activity",
+  verifyToken,
+  roleOrGenericPermission(["ADMIN"], "developer", "read"),
+  (req, res) => {
   const limit = Math.max(1, Math.min(parseInt(req.query.limit, 10) || 100, 500));
   try {
     if (!fs.existsSync(AGENT_ACTIVITY_LOG)) {
@@ -50,7 +55,8 @@ router.get("/agent-activity", verifyToken, verifyRole(["ADMIN"]), (req, res) => 
     console.error("[developer/agent-activity]", err);
     res.status(500).json({ error: "Failed to read agent activity log" });
   }
-});
+  },
+);
 
 // POST agent activity entry — called by agents as they progress. Auth
 // is admin-only so a leaked monitor token can't spam the log; in

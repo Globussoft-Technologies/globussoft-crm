@@ -57,6 +57,14 @@ const TYPE_FILTERS = [
   { value: 'system', label: 'General / system' },
 ];
 
+const TRAVEL_ONLY_TYPE_FILTERS = new Set([
+  'diagnostic',
+  'catalogue',
+  'travel',
+  'visa',
+  'web_checkin',
+]);
+
 const PRIORITY_BADGES = {
   high: { bg: 'rgba(239,68,68,0.12)', color: '#ef4444', label: 'High' },
   medium: { bg: 'rgba(245,158,11,0.12)', color: '#f59e0b', label: 'Medium' },
@@ -85,6 +93,10 @@ export default function NotificationsCenter() {
   const notify = useNotify();
   const { user, tenant } = useContext(AuthContext);
   const tenantVertical = tenant?.vertical || user?.tenant?.vertical || user?.vertical || 'generic';
+  const useFixedGenericLayout = tenantVertical === 'generic';
+  const availableTypeFilters = useFixedGenericLayout
+    ? TYPE_FILTERS.filter((option) => !TRAVEL_ONLY_TYPE_FILTERS.has(option.value))
+    : TYPE_FILTERS;
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -149,7 +161,7 @@ export default function NotificationsCenter() {
     return () => document.removeEventListener('mousedown', closeOnOutsideClick);
   }, [typeMenuOpen]);
 
-  const selectedType = TYPE_FILTERS.find((option) => option.value === typeFilter) || TYPE_FILTERS[0];
+  const selectedType = availableTypeFilters.find((option) => option.value === typeFilter) || availableTypeFilters[0];
   const hasActiveFilters = filter !== 'all' || typeFilter !== 'all' || fromDate || toDate;
   const resetFilters = () => {
     setFilter('all');
@@ -159,7 +171,7 @@ export default function NotificationsCenter() {
     setPage(1);
   };
   const handleTypeKeyDown = (event) => {
-    const currentIndex = TYPE_FILTERS.findIndex((option) => option.value === typeFilter);
+    const currentIndex = availableTypeFilters.findIndex((option) => option.value === typeFilter);
     if (event.key === 'Escape') {
       setTypeMenuOpen(false);
       return;
@@ -169,9 +181,9 @@ export default function NotificationsCenter() {
       const nextIndex = event.key === 'Home'
         ? 0
         : event.key === 'End'
-          ? TYPE_FILTERS.length - 1
-          : Math.max(0, Math.min(TYPE_FILTERS.length - 1, currentIndex + (event.key === 'ArrowDown' ? 1 : -1)));
-      setTypeFilter(TYPE_FILTERS[nextIndex].value);
+          ? availableTypeFilters.length - 1
+          : Math.max(0, Math.min(availableTypeFilters.length - 1, currentIndex + (event.key === 'ArrowDown' ? 1 : -1)));
+      setTypeFilter(availableTypeFilters[nextIndex].value);
       setPage(1);
       setTypeMenuOpen(true);
     }
@@ -220,9 +232,23 @@ export default function NotificationsCenter() {
   return (
     <div
       className="notifications-center-page"
-      style={{ padding: '2rem', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
+      style={{
+        padding: '2rem',
+        width: '100%',
+        minWidth: 0,
+        boxSizing: 'border-box',
+        ...(useFixedGenericLayout
+          ? {
+              display: 'flex',
+              flexDirection: 'column',
+              height: '100%',
+              minHeight: 0,
+              overflow: 'hidden',
+            }
+          : {}),
+      }}
     >
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', gap: '1rem', flexWrap: 'wrap' }}>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', gap: '1rem', flexWrap: 'wrap', ...(useFixedGenericLayout ? { flex: '0 0 auto' } : {}) }}>
         <div>
           <h1 style={{ fontSize: '1.75rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
             <Bell size={22} /> Notifications
@@ -248,7 +274,7 @@ export default function NotificationsCenter() {
       </header>
 
       {/* Read-state and domain filters are independent and server-backed. */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1rem', flexWrap: 'wrap', ...(useFixedGenericLayout ? { flex: '0 0 auto' } : {}) }}>
         <div role="tablist" aria-label="Notification status filter" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           {FILTERS.map((f) => (
             <button
@@ -265,6 +291,14 @@ export default function NotificationsCenter() {
                 color: filter === f.value ? '#fff' : 'var(--text-primary)',
                 cursor: 'pointer',
                 fontWeight: filter === f.value ? 600 : 400,
+                ...(useFixedGenericLayout
+                  ? {
+                      transform: 'none',
+                      boxShadow: 'none',
+                      filter: 'none',
+                      transition: 'none',
+                    }
+                  : {}),
               }}
             >
               {f.label}
@@ -324,7 +358,7 @@ export default function NotificationsCenter() {
                 boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
               }}
             >
-              {TYPE_FILTERS.map((option) => (
+              {availableTypeFilters.map((option) => (
                 <button
                   key={option.value}
                   type="button"
@@ -380,7 +414,22 @@ export default function NotificationsCenter() {
       </div>
 
       {/* List */}
-      <div className="card notifications-center-list" style={{ padding: 0, overflow: 'hidden' }}>
+      <div
+        className="card notifications-center-list"
+        aria-label="Notification results"
+        style={{
+          padding: 0,
+          overflow: 'hidden',
+          ...(useFixedGenericLayout
+            ? {
+                flex: '1 1 auto',
+                minHeight: 0,
+                overflowY: 'auto',
+                overflowX: 'hidden',
+              }
+            : {}),
+        }}
+      >
         {loading ? (
           <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>Loading…</div>
         ) : error ? (
@@ -461,7 +510,7 @@ export default function NotificationsCenter() {
 
       {/* Pagination */}
       {pages > 1 && (
-        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.75rem', marginTop: '1.5rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '0.75rem', marginTop: '1.5rem', ...(useFixedGenericLayout ? { flex: '0 0 auto' } : {}) }}>
           <button type="button" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} className="btn-secondary">
             ← Previous
           </button>

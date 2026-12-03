@@ -4135,7 +4135,7 @@ model DistributionLine {
   updatedAt               DateTime  @updatedAt
   tenant                  Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  @@unique([tenantId, paymentReceiptId, partyType, payoutPartnerId, kind])
+  @@unique([tenantId, paymentReceiptId, partyType, payoutPartnerId, kind], map: "DistributionLine_receipt_party_partner_kind_key")
   @@index([tenantId, plotBookingId, status, createdAt])
   @@index([tenantId, payoutPartnerId, status])
 }

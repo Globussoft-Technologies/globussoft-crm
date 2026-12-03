@@ -924,8 +924,18 @@ router.put("/:id", async (req, res) => {
     // with the related lead through their existing activity records.
     if (Object.keys(data).length && deal.contactId) {
       try {
+        const tenant = data.expectedClose !== undefined
+          ? await prisma.tenant.findUnique({ where: { id: req.user.tenantId }, select: { vertical: true } })
+          : null;
+        const expectedCloseDate = deal.expectedClose
+          ? new Date(deal.expectedClose).toISOString().slice(0, 10)
+          : null;
         const description = stageChanged
           ? `[deal:${deal.id}] Deal "${deal.title}" moved from ${existing.stage} to ${deal.stage}`
+          : tenant?.vertical === "generic" && data.expectedClose !== undefined
+            ? expectedCloseDate
+              ? `[deal:${deal.id}] Deal "${deal.title}" expected close updated to ${expectedCloseDate}`
+              : `[deal:${deal.id}] Deal "${deal.title}" expected close cleared`
           : data.amount !== undefined || data.currency !== undefined
             ? `[deal:${deal.id}] Deal amount updated to ${formatMoney(deal.amount, { currency: deal.currency })}`
             : `[deal:${deal.id}] Deal "${deal.title}" updated: ${Object.keys(data).join(', ')}`;

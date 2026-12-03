@@ -3,6 +3,12 @@
  * Reports spec — BI analytics page loads, charts render, data filters work.
  */
 const { test, expect } = require('@playwright/test');
+const fs = require('fs');
+const path = require('path');
+
+const IS_LOCAL_STACK = /^https?:\/\/(localhost|127\.0\.0\.1)(?::\d+)?(?:\/|$)/i.test(
+  process.env.BASE_URL || '',
+);
 
 test.describe('Reports — BI Analytics', () => {
   test.beforeEach(async ({ page }) => {
@@ -95,5 +101,53 @@ test.describe('Reports — BI Analytics', () => {
   test('full reports page screenshot', async ({ page }) => {
     await page.waitForTimeout(2000);
     await page.screenshot({ path: 'playwright-results/reports-full.png', fullPage: true });
+  });
+});
+
+test.describe('Generic Reports detailed table layout', () => {
+  test.skip(!IS_LOCAL_STACK, 'This layout contract loads stylesheet files from the local checkout.');
+
+  test('places all five detailed tables directly beside their scrollbar rails', async ({ page }) => {
+    const frontendSrc = path.resolve(__dirname, '../../frontend/src');
+    const detailTypes = ['Deals', 'Leads', 'Call Logs', 'Invoices', 'Expenses'];
+    await page.setContent(`
+      <body data-vertical="generic">
+        <main class="generic-page-content">
+          <section class="reports-page">
+            ${detailTypes.map(detailType => `
+              <div class="reports-page__table-shell--generic" data-detail-type="${detailType}">
+                <table class="stable-table reports-page__detail-table-fixed" style="border-collapse: separate; border-spacing: 0">
+                  <thead><tr><th>${detailType} heading</th></tr></thead>
+                  <tbody><tr><td>${detailType} row</td></tr></tbody>
+                </table>
+                <div class="reports-page__generic-scrollbar"><div></div></div>
+              </div>
+            `).join('')}
+          </section>
+        </main>
+      </body>
+    `);
+    const indexCss = fs.readFileSync(path.join(frontendSrc, 'index.css'), 'utf8').replace(/@import[^;]+;/g, '');
+    await page.addStyleTag({ content: indexCss });
+    await page.addStyleTag({ content: fs.readFileSync(path.join(frontendSrc, 'styles/generic-laptop-density.css'), 'utf8') });
+
+    const edges = await page.locator('.reports-page__table-shell--generic').evaluateAll((shells) => shells.map((shell) => {
+      const lastHeaderCell = shell.querySelector('thead th:last-child').getBoundingClientRect();
+      const lastBodyCell = shell.querySelector('tbody td:last-child').getBoundingClientRect();
+      const scrollbar = shell.querySelector('.reports-page__generic-scrollbar').getBoundingClientRect();
+      return {
+        detailType: shell.dataset.detailType,
+        headerGap: scrollbar.left - lastHeaderCell.right,
+        bodyGap: scrollbar.left - lastBodyCell.right,
+      };
+    }));
+
+    expect(edges).toEqual([
+      { detailType: 'Deals', headerGap: 0, bodyGap: 0 },
+      { detailType: 'Leads', headerGap: 0, bodyGap: 0 },
+      { detailType: 'Call Logs', headerGap: 0, bodyGap: 0 },
+      { detailType: 'Invoices', headerGap: 0, bodyGap: 0 },
+      { detailType: 'Expenses', headerGap: 0, bodyGap: 0 },
+    ]);
   });
 });

@@ -876,8 +876,8 @@ export default function Invoices() {
       const qs = params.toString() ? `?${params.toString()}` : "";
       const [invoiceResult, contactResult, dealResult] = await Promise.allSettled([
         fetchApi(`/api/billing${qs}`),
-        fetchApi("/api/contacts"),
-        fetchApi("/api/deals"),
+        fetchApi("/api/contacts", { silent: true }),
+        fetchApi("/api/deals", { silent: true }),
       ]);
       if (requestId !== invoiceLoadRequestRef.current) return;
       const nextInvoices =
@@ -896,7 +896,7 @@ export default function Invoices() {
       let nextServices = [];
       if (isWellness) {
         const [serviceResult] = await Promise.allSettled([
-          fetchApi("/api/wellness/services"),
+          fetchApi("/api/wellness/services", { silent: true }),
         ]);
         nextServices =
           serviceResult.status === "fulfilled" && Array.isArray(serviceResult.value)
@@ -957,7 +957,7 @@ export default function Invoices() {
 
   useEffect(() => {
     let active = true;
-    fetchApi("/api/currencies?fields=summary")
+    fetchApi("/api/currencies?fields=summary", { silent: true })
       .then((rows) => { if (active) setAvailableCurrencies(Array.isArray(rows) ? rows : []); })
       .catch(() => { if (active) setAvailableCurrencies([]); });
     return () => { active = false; };
@@ -974,7 +974,7 @@ export default function Invoices() {
       try {
         const params = new URLSearchParams({ limit: "50", offset: "0", fields: "full" });
         if (patientSearch.trim()) params.set("q", patientSearch.trim());
-        const response = await fetchApi(`/api/wellness/patients?${params.toString()}`);
+        const response = await fetchApi(`/api/wellness/patients?${params.toString()}`, { silent: true });
         if (requestId !== patientLookupRequestRef.current) return;
         const incoming = Array.isArray(response)
           ? response
@@ -1263,7 +1263,9 @@ export default function Invoices() {
       ["gift cards", "/api/wellness/giftcards/storefront"],
       ["coupons", "/api/wellness/coupons?isActive=true&limit=200"],
     ];
-    const results = await Promise.allSettled(endpoints.map(([, url]) => fetchApi(url)));
+    const results = await Promise.allSettled(
+      endpoints.map(([, url]) => fetchApi(url, { silent: true })),
+    );
     if (requestId !== invoiceCatalogRequestRef.current) return;
 
     const unpack = (result, key) => {
@@ -1277,7 +1279,9 @@ export default function Invoices() {
     setGiftCards(unpack(results[2], "giftCards"));
     setCoupons(unpack(results[3], "coupons"));
     const failed = results.flatMap((result, index) =>
-      result.status === "rejected" ? [endpoints[index][0]] : [],
+      result.status === "rejected" && result.reason?.status !== 403
+        ? [endpoints[index][0]]
+        : [],
     );
     if (failed.length) notify.error(`Could not load invoice options: ${failed.join(", ")}`);
     setIsLoadingInvoiceCatalogs(false);
@@ -1290,7 +1294,9 @@ export default function Invoices() {
       ["patient packages", `/api/wellness/treatment-plans?patientId=${encodeURIComponent(patientId)}`],
       ["patient gift cards", `/api/wellness/giftcards?issuedTo=${encodeURIComponent(patientId)}&limit=500`],
     ];
-    const results = await Promise.allSettled(endpoints.map(([, url]) => fetchApi(url)));
+    const results = await Promise.allSettled(
+      endpoints.map(([, url]) => fetchApi(url, { silent: true })),
+    );
     if (requestId !== patientInvoiceAssetsRequestRef.current) return;
 
     const unpack = (result, key) => {
@@ -1305,7 +1311,9 @@ export default function Invoices() {
       giftCards: unpack(results[2], "giftCards"),
     });
     const failed = results.flatMap((result, index) =>
-      result.status === "rejected" ? [endpoints[index][0]] : [],
+      result.status === "rejected" && result.reason?.status !== 403
+        ? [endpoints[index][0]]
+        : [],
     );
     if (failed.length) notify.error(`Could not load invoice options: ${failed.join(", ")}`);
   }, [notify]);

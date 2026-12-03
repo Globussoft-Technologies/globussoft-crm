@@ -346,27 +346,28 @@ describe('<Reports /> — broad page surface', () => {
     });
   });
 
-  it('Detailed Data view renders the supported detail-type selector buttons', async () => {
+  it('Generic CRM labels the Contacts detailed-data tab as Leads', async () => {
     render(<Reports />);
     fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
     await waitFor(() => {
       // Each supported DETAIL_TYPES entry is a button.
       expect(screen.getByRole('button', { name: /^Deals$/i })).toBeInTheDocument();
     });
-    expect(screen.getByRole('button', { name: /^Contacts$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Leads$/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Contacts$/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Tasks$/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Call Logs/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Invoices$/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Expenses$/i })).toBeInTheDocument();
   });
 
-  it('clicking Contacts detail-type triggers GET /api/reports/detailed/contacts', async () => {
+  it('clicking Leads detail-type keeps the existing GET /api/reports/detailed/contacts contract', async () => {
     render(<Reports />);
     fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /^Contacts$/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Leads$/i })).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole('button', { name: /^Contacts$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Leads$/i }));
     await waitFor(() => {
       const call = fetchApiMock.mock.calls.find(
         ([url]) =>
@@ -375,6 +376,57 @@ describe('<Reports /> — broad page surface', () => {
       );
       expect(call).toBeTruthy();
     });
+  });
+
+  it.each([
+    ['Deals', 'deals', { id: 1, title: 'Deal', amount: 1, stage: 'won', owner: { name: 'Rajesh' }, contact: { name: 'Kanchan' }, createdAt: '2026-11-01T00:00:00Z' }, [['Stage', 'won', 'stage'], ['Owner', 'Rajesh', 'owner'], ['Contact', 'Kanchan', 'contact']]],
+    ['Leads', 'contacts', { id: 2, name: 'Kanchan', email: 'k@example.test', status: 'Lead', source: 'Organic', assignedTo: { name: 'Rajesh' }, aiScore: 50 }, [['Status', 'Lead', 'status'], ['Source', 'Organic', 'source'], ['Assigned To', 'Rajesh', 'assignedTo']]],
+    ['Call Logs', 'calls', { id: 3, contact: { name: 'Kanchan' }, duration: 60, direction: 'OUTBOUND', user: { name: 'Vikram' }, createdAt: '2026-11-01T00:00:00Z' }, [['Direction', 'OUTBOUND', 'direction'], ['Agent', 'Vikram', 'agent']]],
+    ['Invoices', 'invoices', { id: 4, invoiceNumber: 'INV-4', amount: 1, status: 'PAID', contact: { name: 'Li Wei' }, dueDate: '2026-11-01T00:00:00Z' }, [['Status', 'PAID', 'status'], ['Contact', 'Li Wei', 'contact']]],
+    ['Expenses', 'expenses', { id: 5, title: 'Software', amount: 1, category: 'Software', status: 'Approved', user: { name: 'Rajesh' } }, [['Category', 'Software', 'category'], ['Status', 'Approved', 'status'], ['Submitted By', 'Rajesh', 'submittedBy']]],
+  ])('filters highlighted Generic CRM %s columns through the detailed API', async (tabLabel, type, row, filters) => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url.startsWith('/api/reports/query')) return Promise.resolve(sampleData);
+      if (url.startsWith(`/api/reports/detailed/${type}`)) return Promise.resolve({ data: [row], total: 1, totalPages: 1 });
+      if (url.startsWith('/api/reports/detailed/')) return Promise.resolve({ data: [], total: 0, totalPages: 1 });
+      if (url === '/api/report-schedules' && (!opts || opts.method !== 'POST')) return Promise.resolve([]);
+      return Promise.resolve([]);
+    });
+    render(<Reports />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    if (tabLabel !== 'Deals') fireEvent.click(await screen.findByRole('button', { name: tabLabel }));
+
+    for (const [label, value] of filters) {
+      fireEvent.click(await screen.findByRole('button', { name: `Filter ${label}` }));
+      fireEvent.click(screen.getByRole('option', { name: value }));
+    }
+
+    await waitFor(() => {
+      const matchingCall = fetchApiMock.mock.calls.find(([url]) => {
+        if (!url.startsWith(`/api/reports/detailed/${type}?`)) return false;
+        const params = new URL(url, 'http://localhost').searchParams;
+        return filters.every(([, value, key]) => params.get(key) === value);
+      });
+      expect(matchingCall).toBeTruthy();
+    });
+  });
+
+  it('renders a column-filter menu outside the clipped detail-table container', async () => {
+    const deal = { id: 1, title: 'Deal', amount: 1, stage: 'won', owner: { name: 'Rajesh' }, contact: { name: 'Kanchan' }, createdAt: '2026-11-01T00:00:00Z' };
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url.startsWith('/api/reports/query')) return Promise.resolve(sampleData);
+      if (url.startsWith('/api/reports/detailed/deals')) return Promise.resolve({ data: [deal], total: 1, totalPages: 1 });
+      if (url === '/api/report-schedules' && (!opts || opts.method !== 'POST')) return Promise.resolve([]);
+      return Promise.resolve([]);
+    });
+
+    render(<Reports />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Filter Stage' }));
+
+    const menu = screen.getByRole('listbox', { name: 'Filter Stage' });
+    expect(menu.parentElement).toBe(document.body);
+    expect(menu).toHaveStyle({ position: 'fixed' });
   });
 
   it('Detailed Data view shows empty-state when no records returned', async () => {

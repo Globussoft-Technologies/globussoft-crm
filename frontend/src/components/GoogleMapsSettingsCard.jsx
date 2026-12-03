@@ -21,14 +21,16 @@ export default function GoogleMapsSettingsCard({ onConnectionStatusChange } = {}
 
   useEffect(() => {
     let cancelled = false;
-    fetchApi('/api/settings/google-maps')
+    fetchApi('/api/settings/google-maps', { silent: true })
       .then((result) => {
         if (cancelled) return;
         setStatus(result);
         setEnabled(result?.enabled === true);
       })
       .catch((error) => {
-        if (!cancelled) notify.error(error?.message || 'Could not load Google Maps settings.');
+        if (!cancelled && error?.status !== 403) {
+          notify.error(error?.message || 'Could not load Google Maps settings.');
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

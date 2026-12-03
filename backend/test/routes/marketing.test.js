@@ -62,16 +62,22 @@ function makeFakePrisma() {
     deals: [],
     nextId: 1,
   };
-  const matchesCampaign = (campaign, where) =>
-    campaign.tenantId === where.tenantId &&
-    (!where.channel || campaign.channel === where.channel) &&
-    (!where.status || campaign.status === where.status) &&
-    (!where.id?.in || where.id.in.includes(campaign.id)) &&
-    (!where.createdAt?.gte || new Date(campaign.createdAt) >= where.createdAt.gte) &&
-    (!where.createdAt?.lte || new Date(campaign.createdAt) <= where.createdAt.lte);
+  const matchesCampaign = (campaign, where) => {
+    if (where.OR?.some(branch => branch.channel === null)) {
+      throw new Error('Prisma validation: Campaign.channel is required and cannot be filtered with null');
+    }
+    return campaign.tenantId === where.tenantId &&
+      (!where.OR || where.OR.some(branch => campaign.channel === branch.channel)) &&
+      (!where.channel || campaign.channel === where.channel) &&
+      (!where.status || campaign.status === where.status) &&
+      (!where.id?.in || where.id.in.includes(campaign.id)) &&
+      (!where.createdAt?.gte || new Date(campaign.createdAt) >= where.createdAt.gte) &&
+      (!where.createdAt?.lte || new Date(campaign.createdAt) <= where.createdAt.lte);
+  };
 
   return {
     state,
+    $transaction: vi.fn(async (operation) => typeof operation === 'function' ? operation(fakePrisma) : Promise.all(operation)),
     tenant: { findUnique: vi.fn().mockResolvedValue({ vertical: 'generic' }) },
     campaign: {
       findFirst: vi.fn(async ({ where }) =>
@@ -96,6 +102,11 @@ function makeFakePrisma() {
         Object.assign(row, data);
         return row;
       }),
+      updateMany: vi.fn(async ({ where, data }) => {
+        const rows = state.campaigns.filter(c => matchesCampaign(c, where));
+        rows.forEach(row => Object.assign(row, data));
+        return { count: rows.length };
+      }),
       delete: vi.fn(async ({ where }) => {
         const idx = state.campaigns.findIndex((c) => c.id === where.id);
         if (idx === -1) throw new Error('not found');
@@ -109,6 +120,13 @@ function makeFakePrisma() {
           (s) => s.id === where.id && s.tenantId === where.tenantId,
         ) || null,
       ),
+      updateMany: vi.fn(async ({ where, data }) => {
+        const rows = state.sequences.filter(sequence => (
+          sequence.tenantId === where.tenantId && (!where.id?.in || where.id.in.includes(sequence.id))
+        ));
+        rows.forEach(row => Object.assign(row, data));
+        return { count: rows.length };
+      }),
     },
     sequenceEnrollment: {
       findFirst: vi.fn(async () => null),
@@ -406,6 +424,54 @@ describe('PUT /api/marketing/campaigns/reorder', () => {
     expect(response.status).toBe(404);
     expect(response.body.code).toBe('GENERIC_ONLY');
     expect(fakePrisma.campaign.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('PATCH /api/marketing/campaigns/bulk-status', () => {
+  test.each([
+    ['EMAIL', 'Active', true],
+    ['SMS', 'Draft', false],
+    ['WHATSAPP', 'Active', true],
+  ])('updates every tenant-scoped %s sequence to %s across pages', async (channel, status, isActive) => {
+    fakePrisma.state.campaigns.push(
+      { id: 1, tenantId: 1, channel, status: status === 'Active' ? 'Draft' : 'Active', sequenceId: 11 },
+      { id: 2, tenantId: 1, channel, status: status === 'Active' ? 'Draft' : 'Active', sequenceId: 12 },
+      { id: 3, tenantId: 1, channel: channel === 'EMAIL' ? 'SMS' : 'EMAIL', status: 'Draft', sequenceId: 13 },
+      { id: 4, tenantId: 99, channel, status: 'Draft', sequenceId: 14 },
+    );
+    fakePrisma.state.sequences.push(
+      { id: 11, tenantId: 1, isActive: !isActive },
+      { id: 12, tenantId: 1, isActive: !isActive },
+      { id: 13, tenantId: 1, isActive: false },
+      { id: 14, tenantId: 99, isActive: false },
+    );
+
+    const response = await request(makeApp()).patch('/api/marketing/campaigns/bulk-status').send({ channel, status });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ updated: 2, channel, status });
+    expect(fakePrisma.state.campaigns.filter(row => row.tenantId === 1 && row.channel === channel).every(row => row.status === status)).toBe(true);
+    expect(fakePrisma.state.campaigns.find(row => row.id === 3).status).toBe('Draft');
+    expect(fakePrisma.state.campaigns.find(row => row.id === 4).status).toBe('Draft');
+    expect(fakePrisma.state.sequences.filter(row => [11, 12].includes(row.id)).every(row => row.isActive === isActive)).toBe(true);
+    expect(fakePrisma.state.sequences.find(row => row.id === 13).isActive).toBe(false);
+    expect(fakePrisma.state.sequences.find(row => row.id === 14).isActive).toBe(false);
+  });
+
+  test('is unavailable outside Generic CRM and rejects invalid input without mutations', async () => {
+    fakePrisma.state.campaigns.push({ id: 1, tenantId: 1, channel: 'EMAIL', status: 'Draft' });
+    fakePrisma.tenant.findUnique.mockResolvedValueOnce({ vertical: 'wellness' });
+
+    const forbidden = await request(makeApp()).patch('/api/marketing/campaigns/bulk-status').send({ channel: 'EMAIL', status: 'Active' });
+    expect(forbidden.status).toBe(404);
+    expect(forbidden.body).toEqual({ error: 'Bulk sequence status is available only for Generic CRM', code: 'GENERIC_ONLY' });
+
+    for (const body of [{ channel: 'PUSH', status: 'Active' }, { channel: 'EMAIL', status: 'Paused' }]) {
+      const invalid = await request(makeApp()).patch('/api/marketing/campaigns/bulk-status').send(body);
+      expect(invalid.status).toBe(400);
+    }
+    expect(fakePrisma.campaign.updateMany).not.toHaveBeenCalled();
+    expect(fakePrisma.state.campaigns[0].status).toBe('Draft');
   });
 });
 

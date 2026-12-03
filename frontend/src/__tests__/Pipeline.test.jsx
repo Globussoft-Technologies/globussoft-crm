@@ -353,6 +353,25 @@ describe('Deals and Pipelines page', () => {
     await waitFor(() => expect(fetchApi.mock.calls.some(([url]) => String(url).includes('minAmount=1000'))).toBe(true));
   });
 
+  it('shows one toast and keeps the page error-free for an inverted Generic CRM amount range', async () => {
+    renderGenericPipeline();
+    expect(await screen.findByText('Acme Corp Renewal')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /more filters/i }));
+
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Minimum amount' }), { target: { value: '1245' } });
+    await waitFor(() => expect(fetchApi.mock.calls.some(([url]) => String(url).includes('minAmount=1245'))).toBe(true));
+    fetchApi.mockClear();
+    notifyObj.error.mockClear();
+
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Maximum amount' }), { target: { value: '23' } });
+
+    await waitFor(() => expect(notifyObj.error).toHaveBeenCalledTimes(1));
+    expect(notifyObj.error).toHaveBeenCalledWith('Minimum amount cannot be greater than maximum amount.');
+    expect(fetchApi.mock.calls.some(([url]) => String(url).includes('minAmount=1245') && String(url).includes('maxAmount=23'))).toBe(false);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('Acme Corp Renewal')).toBeInTheDocument();
+  });
+
   it('preserves an explicitly selected pipeline from the URL', async () => {
     mockApi({ pipelines: [
       { id: 41, name: 'Default Sales', isDefault: true },

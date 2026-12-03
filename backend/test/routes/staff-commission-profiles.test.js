@@ -19,6 +19,8 @@ prisma.auditLog = {
 prisma.$transaction = vi.fn(async (cb) => cb(prisma));
 
 const requireCJS = createRequire(import.meta.url);
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const tenantVerticalModule = requireCJS('../../lib/tenantVertical');
 const staffRouter = requireCJS('../../routes/staff');
 
 function formatDateInput(date) {
@@ -36,11 +38,11 @@ function getCommissionWindowBounds() {
   return { currentMonthStart, maxWindowEnd };
 }
 
-function makeApp() {
+function makeApp(user = { userId: 7, tenantId: 1, role: 'ADMIN' }) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    req.user = { userId: 7, tenantId: 1, role: 'ADMIN' };
+    req.user = user;
     next();
   });
   app.use('/api/staff', staffRouter);
@@ -57,6 +59,21 @@ beforeEach(() => {
 });
 
 describe('GET /api/staff/commission-profiles', () => {
+  test('accepts the exact Commission Profiles permission for a custom Wellness role', async () => {
+    const getPermissions = vi.spyOn(permissionModule, 'getUserPermissions')
+      .mockResolvedValue(new Set(['wellness_commission_profiles.read']));
+    const resolveVertical = vi.spyOn(tenantVerticalModule, 'resolveTenantVerticalDetailed')
+      .mockResolvedValue({ vertical: 'wellness', lookupFailed: false, error: null });
+    prisma.commissionProfile.findMany.mockResolvedValue([]);
+
+    const res = await request(makeApp({ userId: 8, tenantId: 1, role: 'USER', userType: 'STAFF' }))
+      .get('/api/staff/commission-profiles');
+
+    expect(res.status).toBe(200);
+    getPermissions.mockRestore();
+    resolveVertical.mockRestore();
+  });
+
   test('returns the profile period window fields', async () => {
     prisma.commissionProfile.findMany.mockResolvedValue([
       {

@@ -67,7 +67,7 @@ export default function Developer() {
     setCspLoading(true);
     setCspError(null);
     try {
-      const r = await fetchApi('/api/security/violations?limit=100');
+      const r = await fetchApi('/api/security/violations?limit=100', { silent: true });
       setCspViolations(Array.isArray(r?.violations) ? r.violations : []);
       setCspClean24h(Boolean(r?.clean24h));
       setCspSinceIso(r?.sinceIso || null);
@@ -92,7 +92,7 @@ export default function Developer() {
     let cancelled = false;
     const poll = async () => {
       try {
-        const r = await fetchApi('/api/developer/agent-activity?limit=50');
+        const r = await fetchApi('/api/developer/agent-activity?limit=50', { silent: true });
         if (!cancelled) {
           setAgentActivity(Array.isArray(r?.activity) ? r.activity : []);
           setAgentActivityErr(null);

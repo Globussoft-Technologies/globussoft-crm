@@ -21,30 +21,6 @@ const GENERIC_ENTITIES = [
     description: 'CRM contact directory - name, email, phone, company, title, status, source and created date.',
     endpoints: genericEndpoint('contacts'),
   },
-  {
-    key: 'services',
-    label: 'Services',
-    description: 'Service catalog rows - name, category, ticket tier, base price, duration, description and active status.',
-    endpoints: genericEndpoint('services'),
-  },
-  {
-    key: 'products',
-    label: 'Products',
-    description: 'Product catalog rows - name, SKU, price, recurring flag, current stock and threshold.',
-    endpoints: genericEndpoint('products'),
-  },
-  {
-    key: 'membership-plans',
-    label: 'Membership Plans',
-    description: 'Membership plan rows - name, duration, price, currency, entitlements, description and active status.',
-    endpoints: genericEndpoint('membership-plans'),
-  },
-  {
-    key: 'bookings',
-    label: 'Bookings',
-    description: 'Booking rows - contact details, schedule, duration, meeting URL, notes and status.',
-    endpoints: genericEndpoint('bookings'),
-  },
 ];
 
 const WELLNESS_ENTITIES = [

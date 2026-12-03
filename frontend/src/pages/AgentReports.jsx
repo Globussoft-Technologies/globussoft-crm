@@ -23,10 +23,37 @@ const METRIC_OPTIONS = [
   { value: 'emails', label: 'Emails Sent' },
 ];
 
+const STAT_FILTERS = {
+  revenue: { field: 'revenue', emptyLabel: 'revenue' },
+  deals: { field: 'dealsWon', emptyLabel: 'deals won' },
+  calls: { field: 'callsMade', emptyLabel: 'calls made' },
+  emails: { field: 'emailsSent', emptyLabel: 'emails sent' },
+  tasks: { field: 'tasksCompleted', emptyLabel: 'tasks done' },
+};
+
+function StatCard({ icon: Icon, label, value, color, active, onClick }) {
+  return (
+    <button
+      type="button"
+      className="agent-reports-stat-card"
+      aria-pressed={active}
+      onClick={onClick}
+      style={{ padding: '1.25rem', background: active ? `${color}20` : `${color}10`, borderRadius: '12px', border: `1px solid ${active ? `${color}80` : `${color}25`}`, color: 'inherit', flex: 1, minWidth: '140px', textAlign: 'left', cursor: 'pointer', boxShadow: active ? `0 0 0 2px ${color}20` : 'none' }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+        <Icon size={16} color={color} />
+        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: '500' }}>{label}</span>
+      </div>
+      <div style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>{value}</div>
+    </button>
+  );
+}
+
 export default function AgentReports() {
   const [agents, setAgents] = useState([]);
   const [leaderboard, setLeaderboard] = useState([]);
   const [leaderMetric, setLeaderMetric] = useState('revenue');
+  const [statFilter, setStatFilter] = useState('all');
   const [selectedAgent, setSelectedAgent] = useState(null);
   const [agentDetail, setAgentDetail] = useState(null);
   const [startDate, setStartDate] = useState('');
@@ -237,15 +264,14 @@ export default function AgentReports() {
     }
   };
 
-  const StatCard = ({ icon: Icon, label, value, color }) => (
-    <div style={{ padding: '1.25rem', background: `${color}10`, borderRadius: '12px', border: `1px solid ${color}25`, flex: 1, minWidth: '140px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-        <Icon size={16} color={color} />
-        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: '500' }}>{label}</span>
-      </div>
-      <div style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>{value}</div>
-    </div>
-  );
+  const rankedAgents = agents.map((agent, originalIndex) => ({ agent, originalIndex }));
+  const visibleAgentRows = statFilter === 'all'
+    ? rankedAgents
+    : rankedAgents.filter(({ agent }) => Number(agent[STAT_FILTERS[statFilter].field]) > 0);
+
+  const handleStatFilter = (filter) => {
+    setStatFilter((current) => current === filter ? 'all' : filter);
+  };
 
   return (
     <div className="agent-reports-page" style={{ padding: '2rem', animation: 'fadeIn 0.5s ease-out' }}>
@@ -289,12 +315,12 @@ export default function AgentReports() {
       {/* Summary Stats */}
       {!loading && agents.length > 0 && (
         <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
-          <StatCard icon={Users} label="Total Agents" value={agents.length} color="#3b82f6" />
-          <StatCard icon={TrendingUp} label="Total Revenue" value={formatMoney(agents.reduce((s, a) => s + a.revenue, 0))} color="#10b981" />
-          <StatCard icon={Trophy} label="Deals Won" value={agents.reduce((s, a) => s + a.dealsWon, 0)} color="#f59e0b" />
-          <StatCard icon={Phone} label="Total Calls" value={agents.reduce((s, a) => s + a.callsMade, 0)} color="#a855f7" />
-          <StatCard icon={Mail} label="Emails Sent" value={agents.reduce((s, a) => s + a.emailsSent, 0)} color="#ec4899" />
-          <StatCard icon={CheckSquare} label="Tasks Done" value={agents.reduce((s, a) => s + a.tasksCompleted, 0)} color="#6366f1" />
+          <StatCard icon={Users} label="Total Agents" value={agents.length} color="#3b82f6" active={statFilter === 'all'} onClick={() => handleStatFilter('all')} />
+          <StatCard icon={TrendingUp} label="Total Revenue" value={formatMoney(agents.reduce((s, a) => s + a.revenue, 0))} color="#10b981" active={statFilter === 'revenue'} onClick={() => handleStatFilter('revenue')} />
+          <StatCard icon={Trophy} label="Deals Won" value={agents.reduce((s, a) => s + a.dealsWon, 0)} color="#f59e0b" active={statFilter === 'deals'} onClick={() => handleStatFilter('deals')} />
+          <StatCard icon={Phone} label="Total Calls" value={agents.reduce((s, a) => s + a.callsMade, 0)} color="#a855f7" active={statFilter === 'calls'} onClick={() => handleStatFilter('calls')} />
+          <StatCard icon={Mail} label="Emails Sent" value={agents.reduce((s, a) => s + a.emailsSent, 0)} color="#ec4899" active={statFilter === 'emails'} onClick={() => handleStatFilter('emails')} />
+          <StatCard icon={CheckSquare} label="Tasks Done" value={agents.reduce((s, a) => s + a.tasksCompleted, 0)} color="#6366f1" active={statFilter === 'tasks'} onClick={() => handleStatFilter('tasks')} />
         </div>
       )}
 
@@ -309,7 +335,7 @@ export default function AgentReports() {
           <div className="agent-reports-table-viewport">
           <TopScrollSync verticalOverflow="auto">
             <table className="agent-reports-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-            <thead>
+            <thead className="agent-reports-table-head">
               <tr style={{ borderBottom: '1px solid var(--border-color)', backgroundColor: 'var(--table-header-bg)' }}>
                 <th style={thBaseStyle}>#</th>
                 <th style={thBaseStyle}>Agent</th>
@@ -327,15 +353,17 @@ export default function AgentReports() {
                 <tr><td colSpan="9" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>Loading agent data...</td></tr>
               ) : agents.length === 0 ? (
                 <tr><td colSpan="9" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>No agent data found</td></tr>
-              ) : agents.map((agent, i) => (
+              ) : visibleAgentRows.length === 0 ? (
+                <tr><td colSpan="9" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>No agents with {STAT_FILTERS[statFilter].emptyLabel}</td></tr>
+              ) : visibleAgentRows.map(({ agent, originalIndex }) => (
                 <tr
                   key={agent.id}
                   style={{ borderBottom: '1px solid var(--border-color)', cursor: 'pointer', background: selectedAgent === agent.id ? 'rgba(59,130,246,0.06)' : undefined }}
                   className="table-row-hover"
                   onClick={() => setSelectedAgent(selectedAgent === agent.id ? null : agent.id)}
                 >
-                  <td style={{ ...tdNumStyle, fontWeight: '600', color: i < 3 ? '#f59e0b' : 'var(--text-secondary)' }}>
-                    {i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}
+                  <td style={{ ...tdNumStyle, fontWeight: '600', color: originalIndex < 3 ? '#f59e0b' : 'var(--text-secondary)' }}>
+                    {originalIndex === 0 ? '🥇' : originalIndex === 1 ? '🥈' : originalIndex === 2 ? '🥉' : originalIndex + 1}
                   </td>
                   <td style={tdBaseStyle}>
                     <div style={{ fontWeight: '500' }}>{agent.name}</div>

@@ -660,7 +660,7 @@ describe('<NotificationBell />', () => {
     expect(bell).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('#853: the full-page notifications footer is hidden outside Travel CRM', async () => {
+  it('keeps the generic CRM header and footer fixed while only notification rows scroll', async () => {
     const user = userEvent.setup();
     fetchApi
       .mockResolvedValueOnce({ count: 0 })
@@ -671,6 +671,30 @@ describe('<NotificationBell />', () => {
       });
 
     renderWithAuth(<NotificationBell />);
+    await user.click(await screen.findByRole('button', { name: /notifications/i }));
+    await screen.findByText('one');
+
+    const panel = screen.getByLabelText('Notification list');
+    const items = screen.getByLabelText('Notification items');
+
+    expect(panel).toHaveStyle({ display: 'flex', overflowY: 'hidden' });
+    expect(items).toHaveStyle({ flex: '1 1 auto', overflowY: 'auto', minHeight: '0' });
+    expect(screen.getByRole('button', { name: /view all notifications/i })).toBeInTheDocument();
+  });
+
+  it('does not add the full-page notifications footer to Wellness CRM', async () => {
+    const user = userEvent.setup();
+    fetchApi
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({
+        notifications: [
+          { id: 1, title: 'one', message: 'm', type: 'info', isRead: true, createdAt: new Date().toISOString() },
+        ],
+      });
+
+    renderWithAuth(<NotificationBell />, {
+      user: { id: 1, name: 'Wellness User', tenant: { vertical: 'wellness' } },
+    });
     await user.click(await screen.findByRole('button', { name: /notifications/i }));
     await screen.findByText('one');
 

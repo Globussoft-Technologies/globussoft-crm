@@ -646,6 +646,55 @@ router.put("/campaigns/reorder", verifyToken, async (req, res) => {
   }
 });
 
+// PATCH /campaigns/bulk-status — Generic CRM channel-wide sequence activation.
+// Literal route intentionally precedes /campaigns/:id so Express does not
+// interpret "bulk-status" as a campaign id.
+router.patch("/campaigns/bulk-status", verifyToken, async (req, res) => {
+  try {
+    const channel = String(req.body?.channel || "").trim().toUpperCase();
+    const status = String(req.body?.status || "").trim();
+    if (!["EMAIL", "SMS", "WHATSAPP"].includes(channel)) {
+      return res.status(400).json({ error: "channel must be EMAIL, SMS, or WHATSAPP", code: "INVALID_CHANNEL" });
+    }
+    if (!["Active", "Draft"].includes(status)) {
+      return res.status(400).json({ error: "status must be Active or Draft", code: "INVALID_STATUS" });
+    }
+    const tenant = await prisma.tenant.findUnique({
+      where: { id: req.user.tenantId },
+      select: { vertical: true },
+    });
+    if (tenant?.vertical !== "generic") {
+      return res.status(404).json({ error: "Bulk sequence status is available only for Generic CRM", code: "GENERIC_ONLY" });
+    }
+    const result = await prisma.$transaction(async (tx) => {
+      const linkedCampaigns = await tx.campaign.findMany({
+        where: { tenantId: req.user.tenantId, channel },
+        select: { sequenceId: true },
+      });
+      const sequenceIds = [...new Set(linkedCampaigns.map(campaign => campaign.sequenceId).filter(Number.isSafeInteger))];
+      const updated = await tx.campaign.updateMany({
+        where: { tenantId: req.user.tenantId, channel },
+        data: {
+          status,
+          ...(status === "Draft" ? { scheduleStatus: "CANCELLED" } : {}),
+        },
+      });
+      if (sequenceIds.length > 0) {
+        await tx.sequence.updateMany({
+          where: { tenantId: req.user.tenantId, id: { in: sequenceIds } },
+          data: { isActive: status === "Active" },
+        });
+      }
+      return updated;
+    });
+
+    return res.json({ updated: result.count, channel, status });
+  } catch (err) {
+    console.error("[Marketing] Bulk sequence status error:", err.message);
+    return res.status(500).json({ error: "Failed to update sequence statuses", code: "SEQUENCE_BULK_STATUS_FAILED" });
+  }
+});
+
 router.post("/campaigns", verifyToken, async (req, res) => {
   try {
     const { name, channel, budget, sequenceId } = req.body;

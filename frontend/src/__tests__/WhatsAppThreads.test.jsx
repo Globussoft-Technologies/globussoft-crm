@@ -79,7 +79,7 @@
  * etc.) and will be valuable when the SUT is re-pinned.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -250,6 +250,8 @@ const sampleTemplates = [
     body: 'Hi {{name}}, your appointment is tomorrow at {{appointment_time}}. — Globussoft Clinic',
     status: 'APPROVED',
     category: 'UTILITY',
+    isAvailableForCurrentAccount: true,
+    requiresMetaSync: false,
   },
   {
     id: 902,
@@ -442,6 +444,8 @@ describe('<WhatsAppThreads /> — current Meta inbox contract', () => {
           status: 'APPROVED',
           category: 'UTILITY',
           language: 'en_US',
+          isAvailableForCurrentAccount: true,
+          requiresMetaSync: false,
         }]);
       }
       return defaultFetch(url, opts);
@@ -565,6 +569,55 @@ describe('<WhatsAppThreads /> — current Meta inbox contract', () => {
         silent: true,
       });
     });
+  });
+
+  it('refreshes the open thread as soon as the outbound worker reports SENT', async () => {
+    let currentDetail = {
+      ...sampleDetailOpen,
+      messages: [
+        ...sampleDetailOpen.messages,
+        {
+          id: 5001,
+          direction: 'OUTBOUND',
+          body: 'Hi',
+          status: 'QUEUED',
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    };
+    fetchApiMock.mockImplementation((url, opts) => {
+      if ((!opts || !opts.method || opts.method === 'GET') && url.startsWith('/api/whatsapp/threads/11')) {
+        return Promise.resolve(currentDetail);
+      }
+      return defaultFetch(url, opts);
+    });
+
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AuthContext.Provider value={{ user: { id: 99, tenantId: 1, role: 'ADMIN' } }}>
+          <WhatsAppThreads transport="meta" showThreadList />
+        </AuthContext.Provider>
+      </MemoryRouter>,
+    );
+
+    await user.click(await screen.findByText('Rishu Goyal'));
+    expect(await screen.findByTestId('delivery-tick-queued')).toHaveAttribute('title', 'Queued for delivery');
+
+    const sentHandler = socketMock.on.mock.calls.find(([eventName]) => eventName === 'whatsapp:sent')?.[1];
+    expect(sentHandler).toEqual(expect.any(Function));
+    currentDetail = {
+      ...currentDetail,
+      messages: currentDetail.messages.map((message) => (
+        message.id === 5001 ? { ...message, status: 'SENT' } : message
+      )),
+    };
+    await act(async () => {
+      // API/auth payloads can encode the same tenant id as number or string.
+      sentHandler({ tenantId: '1', messageId: 5001, status: 'SENT' });
+    });
+
+    expect(await screen.findByTestId('delivery-tick-sent')).toHaveAttribute('title', 'Sent to WhatsApp');
   });
 });
 

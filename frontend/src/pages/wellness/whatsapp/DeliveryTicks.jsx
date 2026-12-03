@@ -18,20 +18,30 @@ import {
 // statuses for INBOUND rows; they're stored as 'RECEIVED').
 export default function DeliveryTicks({ status, direction }) {
   if (direction !== 'OUTBOUND') return null;
+  const statusLabel = {
+    QUEUED: 'Queued for delivery',
+    SENT: 'Sent to WhatsApp',
+    DELIVERED: 'Delivered to recipient',
+    READ: 'Read by recipient',
+    FAILED: 'WhatsApp delivery failed',
+  }[status];
+  const accessibilityProps = statusLabel
+    ? { 'aria-label': statusLabel, title: statusLabel }
+    : {};
   if (status === 'READ') {
-    return <CheckCheck size={14} color="#3b82f6" aria-label="Read" data-testid="delivery-tick-read" />;
+    return <CheckCheck size={14} color="#3b82f6" {...accessibilityProps} data-testid="delivery-tick-read" />;
   }
   if (status === 'DELIVERED') {
-    return <CheckCheck size={14} color="rgba(255,255,255,0.7)" aria-label="Delivered" data-testid="delivery-tick-delivered" />;
+    return <CheckCheck size={14} color="rgba(255,255,255,0.7)" {...accessibilityProps} data-testid="delivery-tick-delivered" />;
   }
   if (status === 'SENT') {
-    return <Check size={14} color="rgba(255,255,255,0.7)" aria-label="Sent" data-testid="delivery-tick-sent" />;
+    return <Check size={14} color="rgba(255,255,255,0.7)" {...accessibilityProps} data-testid="delivery-tick-sent" />;
   }
   if (status === 'FAILED') {
-    return <AlertTriangle size={14} color="#ef4444" aria-label="Failed" data-testid="delivery-tick-failed" />;
+    return <AlertTriangle size={14} color="#ef4444" {...accessibilityProps} data-testid="delivery-tick-failed" />;
   }
   if (status === 'QUEUED') {
-    return <Clock size={12} color="rgba(255,255,255,0.5)" aria-label="Queued" data-testid="delivery-tick-queued" />;
+    return <Clock size={12} color="rgba(255,255,255,0.5)" {...accessibilityProps} data-testid="delivery-tick-queued" />;
   }
   return null;
 }

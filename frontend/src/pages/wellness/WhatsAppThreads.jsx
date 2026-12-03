@@ -48,6 +48,9 @@ import './whatsapp/threads.css';
 
 function explainWhatsAppSendError(error, isMeta) {
   const message = String(error?.message || '');
+  if (isMeta && (error?.code === 'WHATSAPP_DISPATCHER_PAUSED' || message.includes('WHATSAPP_DISPATCHER_PAUSED') || message.includes('outbound worker is not running'))) {
+    return 'WhatsApp delivery is paused on this server. Start the message worker with cron processing enabled, then retry.';
+  }
   if (isMeta && message.includes('No active WhatsApp provider configured')) {
     return 'WhatsApp is not connected for this organization. An administrator must open Settings → WhatsApp, add the Meta WhatsApp credentials, and activate the connection before messages can be sent.';
   }
@@ -128,6 +131,8 @@ export default function WhatsAppThreads({
   // Approved-template picker used inside the New Message modal so the user
   // can bypass the 24-hour window for cold outreach. Fetched once on mount.
   const [templates, setTemplates] = useState([]);
+  const [templatesRequireMetaSync, setTemplatesRequireMetaSync] = useState(false);
+  const [templatesMissingFromCurrentAccountSync, setTemplatesMissingFromCurrentAccountSync] = useState(false);
   const [useTemplate, setUseTemplate] = useState(false);
   const [selectedTemplateName, setSelectedTemplateName] = useState('');
   const [templateParams, setTemplateParams] = useState([]); // string[]
@@ -369,7 +374,10 @@ export default function WhatsAppThreads({
       try {
         const data = await fetchApi('/api/whatsapp/templates');
         const list = Array.isArray(data) ? data : Array.isArray(data?.templates) ? data.templates : [];
-        setTemplates(list.filter((t) => t.status === 'APPROVED'));
+        const approved = list.filter((t) => String(t.status).toUpperCase() === 'APPROVED');
+        setTemplates(approved.filter((t) => t.isAvailableForCurrentAccount === true));
+        setTemplatesRequireMetaSync(approved.some((t) => t.requiresMetaSync === true));
+        setTemplatesMissingFromCurrentAccountSync(approved.some((t) => t.missingFromCurrentAccountSync === true));
       } catch {
         /* non-fatal — picker just stays empty */
       }
@@ -498,7 +506,7 @@ export default function WhatsAppThreads({
     });
 
     socket.on('whatsapp:status', (payload) => {
-      if (!payload || payload.tenantId !== tenantId) return;
+      if (!payload || String(payload.tenantId) !== String(tenantId)) return;
       // A delivery / read receipt landed. Only need to refresh detail
       // if the operator is looking at the relevant thread.
       if (selectedIdRef.current) {
@@ -510,6 +518,26 @@ export default function WhatsAppThreads({
               setDetail((prev) => mergeDetailPreservingOlder(prev, fresh, selectedIdRef.current));
             }
           } catch { /* swallow */ }
+        })();
+      }
+    });
+
+    socket.on('whatsapp:sent', (payload) => {
+      if (!payload || String(payload.tenantId) !== String(tenantId)) return;
+      // The outbox worker emits this as soon as Meta accepts or rejects the
+      // send. Refresh immediately so the QUEUED clock changes to SENT/FAILED;
+      // the 10-second polling loop remains a safety net if Socket.IO drops.
+      loadList({ background: true });
+      if (selectedIdRef.current) {
+        (async () => {
+          try {
+            const gen = ++detailGenRef.current;
+            const threadId = selectedIdRef.current;
+            const fresh = await fetchApi(`/api/whatsapp/threads/${threadId}`);
+            if (gen === detailGenRef.current && selectedIdRef.current === threadId) {
+              setDetail((prev) => mergeDetailPreservingOlder(prev, fresh, threadId));
+            }
+          } catch { /* swallow â€” polling remains available */ }
         })();
       }
     });
@@ -541,6 +569,7 @@ export default function WhatsAppThreads({
       socket.off('connect', joinRoom);
       socket.off('whatsapp:received');
       socket.off('whatsapp:status');
+      socket.off('whatsapp:sent');
       socket.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -710,6 +739,9 @@ export default function WhatsAppThreads({
         body: JSON.stringify({ to: detail.thread.contactPhone, body: outBody }),
         silent: isMeta,
       });
+      if (isMeta && sendResult?.status === 'QUEUED') {
+        notify.info('Message queued for delivery. Its status will update as WhatsApp processes it.');
+      }
       setReply('');
       setReplyToMsg(null);
       // Generic CRM may merge an old digits-only automation thread into its
@@ -814,7 +846,10 @@ export default function WhatsAppThreads({
       const sentLabel = recipients.length === 1
         ? (useTemplate ? 'Template message sent.' : 'Message sent.')
         : `${useTemplate ? 'Template message' : 'Message'} sent to ${recipients.length} recipients.`;
-      notify.info(sentLabel);
+      const queuedLabel = recipients.length === 1
+        ? 'Message queued for delivery.'
+        : `Messages queued for delivery to ${recipients.length} recipients.`;
+      notify.info(isMeta && responses.some(({ response }) => response?.status === 'QUEUED') ? queuedLabel : sentLabel);
       setShowNewModal(false);
       setNewPhone('');
       setNewRecipients([]);
@@ -846,11 +881,11 @@ export default function WhatsAppThreads({
       }
       if (msg.includes('CONTACT_OPTED_OUT')) {
         setNewError(responses.length > 0
-          ? `Sent to ${responses.length} recipient${responses.length === 1 ? '' : 's'}. A remaining contact has opted out of WhatsApp messages.`
+          ? `${isMeta ? 'Queued for delivery to' : 'Sent to'} ${responses.length} recipient${responses.length === 1 ? '' : 's'}. A remaining contact has opted out of WhatsApp messages.`
           : 'This contact has opted out of WhatsApp messages.');
       } else {
         setNewError(responses.length > 0
-          ? `Sent to ${responses.length} recipient${responses.length === 1 ? '' : 's'}. ${msg}`
+          ? `${isMeta ? 'Queued for delivery to' : 'Sent to'} ${responses.length} recipient${responses.length === 1 ? '' : 's'}. ${msg}`
           : msg);
       }
     }
@@ -1241,6 +1276,8 @@ export default function WhatsAppThreads({
     renameValue,
     renameSaving,
     templates,
+    templatesRequireMetaSync,
+    templatesMissingFromCurrentAccountSync,
     useTemplate,
     selectedTemplateName,
     templateParams,

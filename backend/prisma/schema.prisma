@@ -5994,6 +5994,10 @@ model TreatmentPlan {
   servicePackageId Int?
   servicePackage   ServicePackage? @relation(fields: [servicePackageId], references: [id], onDelete: SetNull)
 
+  /// JSON map of included service ids to their treatment state. The package
+  /// list and session counts remain a priced snapshot on ServicePackage.
+  serviceStatuses String? @db.Text
+
   tenantId Int    @default(1)
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 

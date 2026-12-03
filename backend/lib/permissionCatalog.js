@@ -38,7 +38,7 @@
 
 const {
   WELLNESS_SIDEBAR_PERMISSION_SPECS,
-} = require('./wellnessSidebarPermissions');
+} = require("./wellnessSidebarPermissions");
 
 // ─────────────────────────────────────────────────────────────────────
 // COMMON_MODULES — shared by every vertical (generic / wellness / travel).
@@ -46,74 +46,85 @@ const {
 // ─────────────────────────────────────────────────────────────────────
 const COMMON_MODULES = {
   // CRM Core
-  contacts: ['read', 'write', 'update', 'delete', 'export'],
-  deals: ['read', 'write', 'update', 'delete', 'export', 'manage'],
-  leads: ['read', 'write', 'update', 'delete', 'export'],
-  tasks: ['read', 'write', 'update', 'delete'],
-  projects: ['read', 'write', 'update', 'delete'],
-  pipeline: ['read', 'write', 'update', 'delete', 'manage'],
-  quotes: ['read', 'write', 'update', 'delete', 'export'],
-  forecasting: ['read', 'write', 'export'],
-  quotas: ['read', 'write', 'update', 'delete'],
+  contacts: ["read", "write", "update", "delete", "export"],
+  deals: ["read", "write", "update", "delete", "export", "manage"],
+  leads: ["read", "write", "update", "delete", "export"],
+  tasks: ["read", "write", "update", "delete"],
+  projects: ["read", "write", "update", "delete"],
+  pipeline: ["read", "write", "update", "delete", "manage"],
+  quotes: ["read", "write", "update", "delete", "export"],
+  forecasting: ["read", "write", "export"],
+  quotas: ["read", "write", "update", "delete"],
 
   // Communications
-  communications: ['read', 'write', 'delete', 'export'],
-  email: ['read', 'write', 'delete', 'export'],
-  sms: ['read', 'write'],
-  whatsapp: ['read', 'write'],
+  communications: ["read", "write", "delete", "export"],
+  email: ["read", "write", "delete", "export"],
+  sms: ["read", "write"],
+  whatsapp: ["read", "write"],
   // Personal, user-scoped settings surfaces. The Roles UI nests these
   // beneath the single Settings card instead of presenting extra modules.
-  notifications: ['read'],
-  notification_settings: ['read'],
+  notifications: ["read"],
+  notification_settings: ["read"],
 
   // Marketing
-  marketing: ['read', 'write', 'update', 'delete', 'export', 'manage'],
+  marketing: ["read", "write", "update", "delete", "export", "manage"],
 
   // Service & Support
-  tickets: ['read', 'write', 'update', 'delete', 'export'],
-  knowledge_base: ['read', 'write', 'update', 'delete'],
-  surveys: ['read', 'write', 'update', 'delete', 'export'],
-  chatbots: ['read', 'write', 'delete', 'manage'],
+  tickets: ["read", "write", "update", "delete", "export"],
+  knowledge_base: ["read", "write", "update", "delete"],
+  surveys: ["read", "write", "update", "delete", "export"],
+  chatbots: ["read", "write", "delete", "manage"],
 
   // Financial (shared subset — gift_cards + patient_wallets stay
   // wellness-only because they're the wellness-vertical surfaces from the
   // v3.8.x billing decomposition; Invoices is the cross-vertical surface).
-  invoices: ['read', 'write', 'update', 'delete', 'export', 'manage'],
-  accounting: ['read', 'write', 'export'],
-  payments: ['read', 'export'],
-  expenses: ['read', 'write', 'update', 'delete', 'manage'],
+  invoices: ["read", "write", "update", "delete", "export", "manage"],
+  accounting: ["read", "write", "export"],
+  payments: ["read", "export"],
+  expenses: ["read", "write", "update", "delete", "manage"],
 
   // Analytics
-  reports: ['read', 'write', 'delete', 'export'],
-  dashboards: ['read', 'write', 'delete'],
-  analytics: ['read', 'export'],
+  reports: ["read", "write", "delete", "export"],
+  dashboards: ["read", "write", "delete"],
+  analytics: ["read", "export"],
 
   // Automation
-  sequences: ['read', 'write', 'update', 'delete'],
+  sequences: ["read", "write", "update", "delete"],
 
   // Documents
-  documents: ['read', 'write', 'update', 'delete', 'export'],
-  contracts: ['read', 'write', 'update', 'delete'],
-  signatures: ['read', 'manage'],
-  estimates: ['read', 'write', 'update', 'delete', 'export'],
+  documents: ["read", "write", "update", "delete", "export"],
+  contracts: ["read", "write", "update", "delete"],
+  signatures: ["read", "manage"],
+  estimates: ["read", "write", "update", "delete", "export"],
 
   // Admin & Platform
-  staff: ['read', 'write', 'update', 'delete', 'manage'],
-  roles: ['read', 'manage'],
-  settings: ['read', 'manage'],
+  staff: ["read", "write", "update", "delete", "manage"],
+  roles: ["read", "manage"],
+  settings: ["read", "manage"],
+
   // Fine-grained visibility inside the single Settings workspace. These
   // grants never create extra sidebar modules; RolesAdmin nests them under
   // Settings > Configure. `settings.read` remains the API access baseline.
   settings_sections: [
-    'general', 'branding', 'product_tours', 'appearance',
-    'notification_settings', 'notifications_inbox', 'members',
-    'role_recovery', 'integrations', 'ai_generation', 'forms_tracking',
-    'api_webhooks', 'website_hosting', 'consent_templates',
-    'clinical_role_types',
+    "general",
+    "branding",
+    "product_tours",
+    "appearance",
+    "notification_settings",
+    "notifications_inbox",
+    "members",
+    "role_recovery",
+    "integrations",
+    "ai_generation",
+    "forms_tracking",
+    "api_webhooks",
+    "website_hosting",
+    "consent_templates",
+    "clinical_role_types",
   ],
-  audit: ['read', 'export'],
-  integrations: ['read', 'write', 'update', 'delete', 'manage'],
-  developer: ['read', 'manage'],
+  audit: ["read", "export"],
+  integrations: ["read", "write", "update", "delete", "manage"],
+  developer: ["read", "manage"],
 };
 
 // Generic-only page permissions. These modules correspond to pages in the
@@ -124,62 +135,64 @@ const GENERIC_MODULES = {
   // One independently grantable module per Generic CRM sidebar destination.
   // Existing shared modules remain the route-level compatibility surface;
   // these page modules control navigation and page access independently.
-  home: ['read'],
-  adsgpt: ['read'],
-  callified: ['read'],
-  lead_reports: ['read', 'write', 'delete', 'export'],
-  field_config: ['read', 'manage'],
-  inbox: ['read', 'write', 'delete', 'export'],
-  landing_sites: ['read', 'write', 'update', 'delete', 'export', 'manage'],
-  web_visitors: ['read', 'export'],
-  commissions: ['read', 'export'],
-  agent_reports: ['read', 'write', 'delete', 'export'],
-  revenue_goals: ['read', 'write', 'delete', 'export'],
-  sales_teams: ['read', 'write', 'update', 'delete', 'manage'],
-  pickup_plot_inventory: ['read', 'write', 'update', 'delete', 'manage'],
-  pickup_inventory: ['read', 'write', 'update', 'delete', 'manage'],
-  customer_workflows: ['read', 'update'],
-  transport_persons: ['read', 'write', 'update', 'delete', 'manage'],
-  sales_executives: ['read', 'write', 'update', 'delete', 'manage'],
-  billing_persons: ['read', 'write', 'update', 'delete', 'manage'],
-  work_assignments: ['read', 'write', 'update', 'delete', 'manage'],
-  site_visits: ['read', 'update'],
-  privacy: ['read', 'manage'],
-  csp_violations: ['read', 'manage'],
-  embed_allowlist: ['read', 'manage'],
-  admin_status: ['read', 'manage'],
+  home: ["read"],
+  adsgpt: ["read"],
+  callified: ["read"],
+  lead_reports: ["read", "write", "delete", "export"],
+  field_config: ["read", "manage"],
+  inbox: ["read", "write", "delete", "export"],
+  landing_sites: ["read", "write", "update", "delete", "export", "manage"],
+  web_visitors: ["read", "export"],
+  commissions: ["read", "export"],
+  agent_reports: ["read", "write", "delete", "export"],
+  revenue_goals: ["read", "write", "delete", "export"],
+  sales_teams: ["read", "write", "update", "delete", "manage"],
+  pickup_plot_inventory: ["read", "write", "update", "delete", "manage"],
+  pickup_inventory: ["read", "write", "update", "delete", "manage"],
+  customer_workflows: ["read", "update"],
+  transport_persons: ["read", "write", "update", "delete", "manage"],
+  sales_executives: ["read", "write", "update", "delete", "manage"],
+  billing_persons: ["read", "write", "update", "delete", "manage"],
+  work_assignments: ["read", "write", "update", "delete", "manage"],
+  site_visits: ["read", "update"],
+  privacy: ["read", "manage"],
+  csp_violations: ["read", "manage"],
+  embed_allowlist: ["read", "manage"],
+  admin_status: ["read", "manage"],
+
   // `commission_profiles` is also a Travel module. Reusing the key keeps the
   // permission name stable while each vertical receives only its own catalog.
-  commission_profiles: ['read', 'write', 'update', 'delete', 'manage'],
-  commission_data: ['read', 'export'],
-  channels: ['read', 'write', 'update', 'delete', 'manage'],
-  industry_templates: ['read', 'manage'],
-  currencies: ['read', 'manage'],
-  data_import_export: ['read', 'manage'],
-  zapier: ['read', 'write', 'update', 'delete', 'manage'],
-  workflows: ['read', 'write', 'update', 'delete', 'manage'],
+  commission_profiles: ["read", "write", "update", "delete", "manage"],
+  commission_data: ["read", "export"],
+  channels: ["read", "write", "update", "delete", "manage"],
+  industry_templates: ["read", "manage"],
+  currencies: ["read", "manage"],
+  data_import_export: ["read", "manage"],
+  zapier: ["read", "write", "update", "delete", "manage"],
+  workflows: ["read", "write", "update", "delete", "manage"],
+
   // Pickup/plot operational workspaces. These are deliberately independent
   // of role keys/names: a tenant admin can grant any custom role one or more
   // work queues without renaming the role.
-  transport_workspace: ['read', 'update'],
-  broker_workspace: ['read', 'update'],
-  billing_workspace: ['read', 'update'],
-  playbooks: ['read', 'write', 'update', 'delete'],
-  territories: ['read', 'write', 'update', 'delete'],
-  live_chat: ['read', 'write', 'update', 'delete'],
-  support: ['read', 'write', 'update', 'delete'],
-  sla: ['read', 'write', 'update', 'delete'],
-  social: ['read', 'write', 'update', 'delete'],
-  field_permissions: ['read', 'write', 'update', 'delete'],
-  sandbox: ['read', 'write', 'update', 'delete'],
-  document_templates: ['read', 'write', 'update', 'delete'],
-  custom_objects: ['read', 'write', 'update', 'delete'],
-  lead_scoring: ['read', 'write', 'update', 'delete'],
-  deal_insights: ['read', 'write', 'update', 'delete'],
-  calendar: ['read', 'write', 'update', 'delete'],
-  ab_tests: ['read', 'write', 'update', 'delete'],
-  booking_pages: ['read', 'write', 'update', 'delete'],
-  web_forms: ['read', 'write', 'update', 'delete'],
+  transport_workspace: ["read", "update"],
+  broker_workspace: ["read", "update"],
+  billing_workspace: ["read", "update"],
+  playbooks: ["read", "write", "update", "delete"],
+  territories: ["read", "write", "update", "delete"],
+  live_chat: ["read", "write", "update", "delete"],
+  support: ["read", "write", "update", "delete"],
+  sla: ["read", "write", "update", "delete"],
+  social: ["read", "write", "update", "delete"],
+  field_permissions: ["read", "write", "update", "delete"],
+  sandbox: ["read", "write", "update", "delete"],
+  document_templates: ["read", "write", "update", "delete"],
+  custom_objects: ["read", "write", "update", "delete"],
+  lead_scoring: ["read", "write", "update", "delete"],
+  deal_insights: ["read", "write", "update", "delete"],
+  calendar: ["read", "write", "update", "delete"],
+  ab_tests: ["read", "write", "update", "delete"],
+  booking_pages: ["read", "write", "update", "delete"],
+  web_forms: ["read", "write", "update", "delete"],
 };
 
 // ─────────────────────────────────────────────────────────────────────
@@ -191,10 +204,10 @@ const WELLNESS_MODULES = {
   // admins can grant Invoices access without also granting Gift Cards or
   // Patient Wallets (and vice-versa). Invoices is in COMMON_MODULES; the
   // other two stay wellness-only. Identical six-action surface.
-  gift_cards: ['read', 'write', 'update', 'delete', 'export', 'manage'],
-  patient_wallets: ['read', 'write', 'update', 'delete', 'export', 'manage'],
+  gift_cards: ["read", "write", "update", "delete", "export", "manage"],
+  patient_wallets: ["read", "write", "update", "delete", "export", "manage"],
 
-  patients: ['read', 'write', 'update', 'delete', 'export', 'manage'],
+  patients: ["read", "write", "update", "delete", "export", "manage"],
   // Tenant-wide Appointments LIST page (/wellness/appointments) — read/
   // write the every-appointment-in-the-clinic view. Owners / managers /
   // receptionists who triage the global queue need this; doctors who
@@ -203,8 +216,14 @@ const WELLNESS_MODULES = {
   // clinic staff initiate these calls. Keeping AI and manual calling
   // separate lets a tenant grant either mode independently.
   appointments: [
-    'read', 'write', 'update', 'delete', 'export', 'assign',
-    'ai_call', 'manual_call',
+    "read",
+    "write",
+    "update",
+    "delete",
+    "export",
+    "assign",
+    "ai_call",
+    "manual_call",
   ],
   // `my_appointments` gates /wellness/my-appointments — the per-practitioner
   // view that's intentionally distinct from the tenant-wide list. Split out
@@ -212,7 +231,7 @@ const WELLNESS_MODULES = {
   // unlocking the whole-clinic list, and conversely so an admin can be
   // granted the tenant-wide list without polluting their nav with a
   // "My Appointments" page they'd never use (admins aren't assigned slots).
-  my_appointments: ['read'],
+  my_appointments: ["read"],
   // `call_history` gates /wellness/call-history (wellness vertical only).
   //
   //   read      — open the page at all. Everyone with it sees THEIR OWN calls.
@@ -223,18 +242,17 @@ const WELLNESS_MODULES = {
   // without being handed the whole clinic's call log, which is a recording of
   // real patients discussing real treatment. ADMIN and MANAGER get read_all
   // implicitly — they already have clinic-wide oversight everywhere else.
-  call_history: ['read', 'read_all'],
+  call_history: ["read", "read_all"],
   // `book_appointment` gates /wellness/book-appointment — the staff/
-  // patient booking form. Telecallers / receptionists need this to
-  // create new appointments on behalf of patients; doctors don't (slots
-  // already exist for them); admins typically don't book themselves
-  // either. Split out so the booking surface is independently grantable.
-  book_appointment: ['write'],
+  // patient booking form. Telecallers / receptionists and admins/managers
+  // use this to create appointments on behalf of patients. Split out so the
+  // booking surface is independently grantable to other staff roles.
+  book_appointment: ["write"],
   // `waitlist` gates /wellness/waitlist — the open-slot queue. Read
   // grants viewing the queue; write grants promote / disposition. Split
   // out so a telecaller can be granted waitlist management without also
   // getting the tenant-wide Appointments list.
-  waitlist: ['read', 'write'],
+  waitlist: ["read", "write"],
   // `calendar` is intentionally separate from `appointments` so admins
   // can grant view-only access to the Calendar day-grid surface
   // (`calendar.read`) without also unlocking the Appointments list
@@ -245,9 +263,9 @@ const WELLNESS_MODULES = {
   // The backend's PHI gates accept any of these permission sets for the
   // underlying /api/wellness/visits endpoint so every grant flow works
   // end-to-end.
-  calendar: ['read', 'write'],
-  services: ['read', 'write', 'update', 'delete'],
-  prescriptions: ['read', 'write', 'update', 'delete', 'export'],
+  calendar: ["read", "write"],
+  services: ["read", "write", "update", "delete"],
+  prescriptions: ["read", "write", "update", "delete", "export"],
   // `my_prescriptions` gates the patient-portal Prescriptions tab — the
   // per-patient view that lists ONLY the logged-in patient's own Rx and
   // lets them download their own PDFs. Distinct from `prescriptions.read`
@@ -257,7 +275,7 @@ const WELLNESS_MODULES = {
   // system role by default; backend enforcement at the portal handler
   // ALSO scopes by `patientId: req.patient.id` so cross-patient access
   // is structurally impossible even if RBAC misconfigures the grant.
-  my_prescriptions: ['read'],
+  my_prescriptions: ["read"],
   // `prescription_requests` gates the STAFF side of the renewal workflow —
   // the Prescription Requests admin page (list + review + accept / reject /
   // complete). Split out from `prescriptions` on purpose: a renewal request
@@ -268,14 +286,14 @@ const WELLNESS_MODULES = {
   //   .read   — open the page + read a request
   //   .update — accept / reject / complete a request
   // There is no `.write`: staff never author a request, patients do.
-  prescription_requests: ['read', 'update'],
+  prescription_requests: ["read", "update"],
   // `my_prescription_requests` is the PATIENT-portal counterpart — raising
   // and listing your OWN renewal requests from the Android app. Mirrors the
   // my_prescriptions / prescriptions split above. Granted to the CUSTOMER
   // system role by default; the portal handlers ALSO scope every query by
   // `patientId: req.patient.id`, so cross-patient access stays structurally
   // impossible even if RBAC misconfigures the grant.
-  my_prescription_requests: ['read', 'write'],
+  my_prescription_requests: ["read", "write"],
   // `my_bookings` gates /wellness/my-bookings — the patient-facing
   // appointment management page (upcoming / pending / completed /
   // cancelled, with View / Cancel / Reschedule actions). Distinct from
@@ -285,9 +303,9 @@ const WELLNESS_MODULES = {
   // default. Backend enforcement at /portal/appointments handlers ALSO
   // scopes by `patientId: req.patient.id` so cross-patient access is
   // structurally impossible even if RBAC misconfigures the grant.
-  my_bookings: ['read'],
-  consents: ['read', 'write', 'update', 'delete'],
-  visits: ['read', 'write', 'update', 'delete'],
+  my_bookings: ["read"],
+  consents: ["read", "write", "update", "delete"],
+  visits: ["read", "write", "update", "delete"],
   // `products` and `inventory` are deliberately separate modules.
   // `products` covers the master catalog (Product Categories, Product
   // master, Auto-consumption rules) — the "what" you can sell or
@@ -296,9 +314,9 @@ const WELLNESS_MODULES = {
   // changed". A clinic might grant store managers `products.*`
   // (curating the catalogue) without giving them write access to the
   // stock ledger, or vice-versa.
-  products: ['read', 'write', 'update', 'delete', 'manage'],
-  inventory: ['read', 'write', 'update', 'delete', 'manage'],
-  pos: ['read', 'write', 'manage'],
+  products: ["read", "write", "update", "delete", "manage"],
+  inventory: ["read", "write", "update", "delete", "manage"],
+  pos: ["read", "write", "manage"],
 
   // `attendance` gates /wellness/attendance — the clock-in / clock-out
   // + personal timesheet page. `.read` = view your own timesheet,
@@ -307,14 +325,14 @@ const WELLNESS_MODULES = {
   // Split out so a CUSTOMER (patient) role can be denied this surface
   // entirely — the sidebar entry hides when the role lacks
   // `attendance.read`.
-  attendance: ['read', 'write', 'manage'],
+  attendance: ["read", "write", "manage"],
   // `leave` gates /wellness/leave — the leave-request + balance page.
   // `.read` = view your own balance + requests, `.write` = submit /
   // cancel your own requests, `.manage` = approve / reject and manage
   // leave policies + carry-forward runs (admin/manager only). Split out
   // so non-staff roles (CUSTOMER) can be denied; the API enforces
   // approval-tier gating via verifyRole independently of `.manage`.
-  leave: ['read', 'write', 'manage'],
+  leave: ["read", "write", "manage"],
 };
 
 // ─────────────────────────────────────────────────────────────────────
@@ -334,100 +352,106 @@ const TRAVEL_MODULES = {
   // Page-specific Travel sidebar modules. Existing shared modules stay valid
   // as the route-level compatibility surface, but do not render as extra
   // Travel permission cards.
-  travel_dashboard: ['read', 'export'],
-  travel_knowledge: ['read', 'write', 'update', 'delete', 'export'],
-  travel_reviews: ['read', 'write', 'update', 'delete'],
-  quote_builder: ['read', 'write', 'update', 'delete', 'export', 'manage'],
-  supplier_credentials: ['read', 'write', 'update', 'delete', 'manage'],
-  brochure_engine: ['read', 'write', 'update', 'delete', 'manage'],
-  email_automation: ['read', 'write', 'update', 'delete', 'manage'],
-  travel_web_forms: ['read', 'write', 'update', 'delete'],
-  meeting_forms: ['read', 'write', 'update', 'delete', 'manage'],
-  landing_pages: ['read', 'write', 'update', 'delete', 'manage'],
-  travel_inbox: ['read', 'write', 'delete', 'export'],
-  travel_calendar: ['read', 'write', 'update', 'delete'],
-  gmail: ['read', 'write', 'delete'],
-  travel_privacy: ['read', 'manage'],
-  brand_kits: ['read', 'write', 'update', 'delete', 'manage'],
-  visa_applications: ['read', 'write', 'update', 'delete', 'manage'],
-  visa_checklists: ['read', 'write', 'update', 'delete', 'manage'],
-  embassy_rules: ['read', 'write', 'update', 'delete', 'manage'],
+  travel_dashboard: ["read", "export"],
+  travel_knowledge: ["read", "write", "update", "delete", "export"],
+  travel_reviews: ["read", "write", "update", "delete"],
+  quote_builder: ["read", "write", "update", "delete", "export", "manage"],
+  supplier_credentials: ["read", "write", "update", "delete", "manage"],
+  brochure_engine: ["read", "write", "update", "delete", "manage"],
+  email_automation: ["read", "write", "update", "delete", "manage"],
+  travel_web_forms: ["read", "write", "update", "delete"],
+  meeting_forms: ["read", "write", "update", "delete", "manage"],
+  landing_pages: ["read", "write", "update", "delete", "manage"],
+  travel_inbox: ["read", "write", "delete", "export"],
+  travel_calendar: ["read", "write", "update", "delete"],
+  gmail: ["read", "write", "delete"],
+  travel_privacy: ["read", "manage"],
+  brand_kits: ["read", "write", "update", "delete", "manage"],
+  visa_applications: ["read", "write", "update", "delete", "manage"],
+  visa_checklists: ["read", "write", "update", "delete", "manage"],
+  embassy_rules: ["read", "write", "update", "delete", "manage"],
   // Sales & inbound funnel
   // `inbound_leads` gates the webhook-ingested operator queue at
   // /travel/inbound-leads (#904). Distinct from common `leads` because
   // the surface is the upstream ingestion view (raw webhook payloads
   // pre-conversion) — converted records land in `leads`.
-  inbound_leads: ['read', 'write', 'manage'],
-  diagnostics: ['read', 'write', 'update', 'delete', 'export'],
+  inbound_leads: ["read", "write", "manage"],
+  diagnostics: ["read", "write", "update", "delete", "export"],
   // `pois` covers POI master + rep-suggested pending-approval queue
   // (#S99). `manage` gates the approve/reject actions on the queue.
-  pois: ['read', 'write', 'update', 'delete', 'manage'],
+  pois: ["read", "write", "update", "delete", "manage"],
 
   // Itineraries / templates / trips
-  itineraries: ['read', 'write', 'update', 'delete', 'export'],
-  itinerary_templates: ['read', 'write', 'update', 'delete'],
-  quote_templates: ['read', 'write', 'update', 'delete'],
+  itineraries: ["read", "write", "update", "delete", "export"],
+  itinerary_templates: ["read", "write", "update", "delete"],
+  quote_templates: ["read", "write", "update", "delete"],
   // `trips` covers TMC sub-brand trip instances (school trips spawned
   // from `tmc_catalogue` templates).
-  trips: ['read', 'write', 'update', 'delete', 'export'],
-  tmc_catalogue: ['read', 'write', 'update', 'delete', 'manage'],
+  trips: ["read", "write", "update", "delete", "export"],
+  tmc_catalogue: ["read", "write", "update", "delete", "manage"],
 
   // Pricing & costing
-  cost_master: ['read', 'write', 'update', 'delete', 'manage'],
-  pricing: ['read', 'write', 'update', 'delete', 'manage'],
-  flight_quotes: ['read', 'write', 'update', 'delete', 'export'],
-  sightseeing: ['read', 'write', 'update', 'delete'],
+  cost_master: ["read", "write", "update", "delete", "manage"],
+  pricing: ["read", "write", "update", "delete", "manage"],
+  flight_quotes: ["read", "write", "update", "delete", "export"],
+  sightseeing: ["read", "write", "update", "delete"],
 
   // Suppliers & payables
-  suppliers: ['read', 'write', 'update', 'delete', 'manage'],
-  commission_profiles: ['read', 'write', 'update', 'delete', 'manage'],
+  suppliers: ["read", "write", "update", "delete", "manage"],
+  commission_profiles: ["read", "write", "update", "delete", "manage"],
   // `payables` covers the cross-supplier A/P review surface
   // (/travel/payables, #903) plus payable-batch ops + settlement
   // timeline. Includes `export` for CSV/Excel exports the operator
   // surface offers.
-  payables: ['read', 'write', 'update', 'export'],
+  payables: ["read", "write", "update", "export"],
   // `tally` gates the local travel accounting workspace. Live connector
   // operations remain deferred, but configuration, mappings, previews,
   // queue preparation, history, and retry actions are independently
   // grantable from the broader invoice module.
-  tally: ['read', 'write', 'update', 'export', 'manage'],
-  cancellation_policies: ['read', 'write', 'update', 'delete', 'manage'],
+  tally: ["read", "write", "update", "export", "manage"],
+  cancellation_policies: ["read", "write", "update", "delete", "manage"],
 
   // Operations
   // `delete` added 2026-06-15 — required for DELETE /webcheckins/:id
   // (admin-only destruction of a stale check-in row). Mirrors the
   // delete-tier action available on other operational modules.
-  web_checkins: ['read', 'write', 'update', 'delete'],
+  web_checkins: ["read", "write", "update", "delete"],
   // `passport` covers the OCR verification queue (/travel/passport-verification)
   // — read = view queue, write = upload + scan, update = correct OCR
   // output, manage = approve / reject (admin/manager).
-  passport: ['read', 'write', 'update', 'manage'],
+  passport: ["read", "write", "update", "manage"],
   // `visa` covers the Visa Sure sub-brand surfaces (dashboard, applications,
   // checklists, embassy rules). Phase 3 — most pages are scaffold shells.
-  visa: ['read', 'write', 'update', 'delete', 'manage'],
+  visa: ["read", "write", "update", "delete", "manage"],
   // Sub-brand specific (TMC school trips / RFU Umrah)
   // TMC vertical school-trip planning surfaces
   // Independently assigned access to the TMC teacher registration and
   // profile directory. This key exists in the Travel catalog only.
-  teacher_onboarding: ['read'],
-  curriculum: ['read', 'write', 'update', 'delete'],
-  school_terms: ['read', 'write', 'update', 'delete'],
+  teacher_onboarding: ["read"],
+  curriculum: ["read", "write", "update", "delete"],
+  school_terms: ["read", "write", "update", "delete"],
   // RFU Umrah sub-brand surfaces
-  religious_packets: ['read', 'write', 'update', 'delete'],
-  rfu_profiles: ['read', 'write', 'update', 'delete'],
+  religious_packets: ["read", "write", "update", "delete"],
+  rfu_profiles: ["read", "write", "update", "delete"],
 
   // Marketing flyer surfaces (#908)
-  flyer_studio: ['read', 'write', 'manage'],
-  flyer_templates: ['read', 'write', 'update', 'delete'],
+  flyer_studio: ["read", "write", "manage"],
+  flyer_templates: ["read", "write", "update", "delete"],
 };
 
 // ─────────────────────────────────────────────────────────────────────
 // Give every Wellness sidebar destination its own permission card while
 // preserving the legacy module's action surface. Ungated personal pages use
 // a read-only card because their visibility is page-level, not API-level.
-for (const [, targetModule, legacyModule, targetAction] of WELLNESS_SIDEBAR_PERMISSION_SPECS) {
+for (const [
+  ,
+  targetModule,
+  legacyModule,
+  targetAction,
+] of WELLNESS_SIDEBAR_PERMISSION_SPECS) {
   const sourceActions = legacyModule
-    ? (WELLNESS_MODULES[legacyModule] || COMMON_MODULES[legacyModule] || [targetAction])
+    ? WELLNESS_MODULES[legacyModule] ||
+      COMMON_MODULES[legacyModule] || [targetAction]
     : [targetAction];
   WELLNESS_MODULES[targetModule] = [...sourceActions];
 }
@@ -452,7 +476,7 @@ const PERMISSION_CATALOG = {
   // Generic Calendar supports update/delete. The vertical module maps also
   // define `calendar`; keep the union validator aware of every valid action
   // instead of letting the later spread overwrite the Generic actions.
-  calendar: ['read', 'write', 'update', 'delete'],
+  calendar: ["read", "write", "update", "delete"],
 };
 
 // ─────────────────────────────────────────────────────────────────────
@@ -463,124 +487,168 @@ const PERMISSION_CATALOG = {
 // ─────────────────────────────────────────────────────────────────────
 const COMMON_DOMAINS_HEAD = [
   {
-    domain: 'CRM Core',
-    modules: ['contacts', 'deals', 'leads', 'tasks', 'projects', 'pipeline', 'quotes', 'forecasting', 'quotas'],
+    domain: "CRM Core",
+    modules: [
+      "contacts",
+      "deals",
+      "leads",
+      "tasks",
+      "projects",
+      "pipeline",
+      "quotes",
+      "forecasting",
+      "quotas",
+    ],
   },
   {
-    domain: 'Communications',
-    modules: ['communications', 'email', 'sms', 'whatsapp'],
+    domain: "Communications",
+    modules: ["communications", "email", "sms", "whatsapp"],
   },
   {
-    domain: 'Marketing',
-    modules: ['marketing'],
+    domain: "Marketing",
+    modules: ["marketing"],
   },
   {
-    domain: 'Service & Support',
-    modules: ['tickets', 'knowledge_base', 'surveys', 'chatbots'],
+    domain: "Service & Support",
+    modules: ["tickets", "knowledge_base", "surveys", "chatbots"],
   },
   {
-    domain: 'Financial',
-    modules: ['invoices', 'accounting', 'payments', 'expenses'],
+    domain: "Financial",
+    modules: ["invoices", "accounting", "payments", "expenses"],
   },
   {
-    domain: 'Analytics',
-    modules: ['reports', 'dashboards', 'analytics'],
+    domain: "Analytics",
+    modules: ["reports", "dashboards", "analytics"],
   },
   {
-    domain: 'Automation',
-    modules: ['workflows', 'sequences'],
+    domain: "Automation",
+    modules: ["workflows", "sequences"],
   },
   {
-    domain: 'Documents',
-    modules: ['documents', 'contracts', 'signatures', 'estimates'],
+    domain: "Documents",
+    modules: ["documents", "contracts", "signatures", "estimates"],
   },
 ];
 
 const ADMIN_DOMAIN = {
-  domain: 'Admin & Platform',
-  modules: ['staff', 'roles', 'settings', 'settings_sections', 'notifications', 'notification_settings', 'audit', 'integrations', 'developer'],
+  domain: "Admin & Platform",
+  modules: [
+    "staff",
+    "roles",
+    "settings",
+    "settings_sections",
+    "notifications",
+    "notification_settings",
+    "audit",
+    "integrations",
+    "developer",
+  ],
 };
 
 const WELLNESS_DOMAINS_BODY = [
   {
-    domain: 'Wellness Financial',
-    modules: ['gift_cards', 'patient_wallets'],
+    domain: "Wellness Financial",
+    modules: ["gift_cards", "patient_wallets"],
   },
   {
-    domain: 'Wellness Clinical',
+    domain: "Wellness Clinical",
     modules: [
-      'patients',
-      'appointments',
-      'my_appointments',
-      'book_appointment',
-      'waitlist',
-      'calendar',
-      'services',
-      'prescriptions',
-      'my_prescriptions',
-      'prescription_requests',
-      'my_prescription_requests',
-      'my_bookings',
-      'consents',
-      'visits',
+      "patients",
+      "appointments",
+      "my_appointments",
+      "book_appointment",
+      "waitlist",
+      "calendar",
+      "services",
+      "prescriptions",
+      "my_prescriptions",
+      "prescription_requests",
+      "my_prescription_requests",
+      "my_bookings",
+      "consents",
+      "visits",
     ],
   },
   {
-    domain: 'Wellness Inventory',
-    modules: ['products', 'inventory', 'pos'],
+    domain: "Wellness Inventory",
+    modules: ["products", "inventory", "pos"],
   },
   {
-    domain: 'Staff Self-Service',
-    modules: ['attendance', 'leave'],
+    domain: "Staff Self-Service",
+    modules: ["attendance", "leave"],
   },
 ];
 
 const TRAVEL_DOMAINS_BODY = [
   {
-    domain: 'Travel Sales',
-    modules: ['inbound_leads', 'diagnostics', 'pois'],
+    domain: "Travel Sales",
+    modules: ["inbound_leads", "diagnostics", "pois"],
   },
   {
-    domain: 'Travel Itineraries & Trips',
-    modules: ['itineraries', 'itinerary_templates', 'quote_templates', 'trips', 'tmc_catalogue'],
+    domain: "Travel Itineraries & Trips",
+    modules: [
+      "itineraries",
+      "itinerary_templates",
+      "quote_templates",
+      "trips",
+      "tmc_catalogue",
+    ],
   },
   {
-    domain: 'Travel Pricing',
-    modules: ['cost_master', 'pricing', 'flight_quotes', 'sightseeing'],
+    domain: "Travel Pricing",
+    modules: ["cost_master", "pricing", "flight_quotes", "sightseeing"],
   },
   {
-    domain: 'Travel Suppliers',
-    modules: ['suppliers', 'commission_profiles', 'payables', 'cancellation_policies'],
+    domain: "Travel Suppliers",
+    modules: [
+      "suppliers",
+      "commission_profiles",
+      "payables",
+      "cancellation_policies",
+    ],
   },
   {
-    domain: 'Travel Accounting',
-    modules: ['tally'],
+    domain: "Travel Accounting",
+    modules: ["tally"],
   },
   {
-    domain: 'Travel Operations',
-    modules: ['web_checkins', 'passport', 'visa'],
+    domain: "Travel Operations",
+    modules: ["web_checkins", "passport", "visa"],
   },
   {
-    domain: 'Travel Sub-brand',
-    modules: ['curriculum', 'school_terms', 'religious_packets', 'rfu_profiles'],
+    domain: "Travel Sub-brand",
+    modules: [
+      "curriculum",
+      "school_terms",
+      "religious_packets",
+      "rfu_profiles",
+    ],
   },
   {
-    domain: 'Travel Administration',
-    modules: ['teacher_onboarding'],
+    domain: "Travel Administration",
+    modules: ["teacher_onboarding"],
   },
   {
-    domain: 'Travel Marketing',
-    modules: ['flyer_studio', 'flyer_templates'],
+    domain: "Travel Marketing",
+    modules: ["flyer_studio", "flyer_templates"],
   },
 ];
 
 const PERMISSION_DOMAINS_GENERIC = [
   ...COMMON_DOMAINS_HEAD,
-  { domain: 'Generic CRM Pages', modules: Object.keys(GENERIC_MODULES) },
+  { domain: "Generic CRM Pages", modules: Object.keys(GENERIC_MODULES) },
   ADMIN_DOMAIN,
 ];
-const PERMISSION_DOMAINS_WELLNESS = [...COMMON_DOMAINS_HEAD, ...WELLNESS_DOMAINS_BODY, ADMIN_DOMAIN];
-const PERMISSION_DOMAINS_TRAVEL = [...COMMON_DOMAINS_HEAD, ...TRAVEL_DOMAINS_BODY, ADMIN_DOMAIN];
+const PERMISSION_DOMAINS_WELLNESS = [
+  ...COMMON_DOMAINS_HEAD,
+  ...WELLNESS_DOMAINS_BODY,
+  ADMIN_DOMAIN,
+];
+const PERMISSION_DOMAINS_TRAVEL = [
+  ...COMMON_DOMAINS_HEAD,
+  ...TRAVEL_DOMAINS_BODY,
+  ADMIN_DOMAIN,
+];
 
 // Union — preserved for back-compat with the legacy getGroupedCatalog()
 // callers (the matrix's pre-fetch fallback path uses this union shape).
@@ -601,9 +669,9 @@ function buildGroupedCatalog(catalog, domains) {
   }
   const groups = new Map();
   for (const { domain } of domains) groups.set(domain, []);
-  groups.set('Other', []);
+  groups.set("Other", []);
   for (const [module, actions] of Object.entries(catalog)) {
-    const domain = moduleToDomain.get(module) || 'Other';
+    const domain = moduleToDomain.get(module) || "Other";
     groups.get(domain).push({ module, actions: [...actions] });
   }
   return Array.from(groups.entries())
@@ -637,9 +705,9 @@ function getCatalogForVertical(vertical) {
   // catalog — including the per-module action arrays — without poisoning the
   // shared PERMISSION_CATALOG_* sources.
   switch (vertical) {
-    case 'wellness':
+    case "wellness":
       return structuredClone(PERMISSION_CATALOG_WELLNESS);
-    case 'travel':
+    case "travel":
       return structuredClone(PERMISSION_CATALOG_TRAVEL);
     default:
       return structuredClone(PERMISSION_CATALOG_GENERIC);
@@ -655,9 +723,9 @@ function getCatalogForVertical(vertical) {
 function getGroupedCatalogForVertical(vertical) {
   const catalog = getCatalogForVertical(vertical);
   const domains =
-    vertical === 'wellness'
+    vertical === "wellness"
       ? PERMISSION_DOMAINS_WELLNESS
-      : vertical === 'travel'
+      : vertical === "travel"
         ? PERMISSION_DOMAINS_TRAVEL
         : PERMISSION_DOMAINS_GENERIC;
   return buildGroupedCatalog(catalog, domains);
@@ -695,14 +763,14 @@ function validatePermissionForVertical(module, action, vertical) {
   if (!actions) {
     return {
       ok: false,
-      code: 'INVALID_MODULE',
+      code: "INVALID_MODULE",
       error: `Module '${module}' is not valid for this tenant`,
     };
   }
   if (!actions.includes(action)) {
     return {
       ok: false,
-      code: 'INVALID_ACTION',
+      code: "INVALID_ACTION",
       error: `Action '${action}' is not valid for module '${module}'`,
     };
   }

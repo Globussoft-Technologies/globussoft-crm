@@ -312,6 +312,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('wellness_owner_dashboard.read');
     expect(grants).toContain('wellness_recommendations.read');
     expect(grants).toContain('wellness_services.read');
+    expect(grants).toContain('wellness_packages.read');
     expect(grants).toContain('wellness_service_categories.read');
     expect(grants).toContain('wellness_memberships.read');
     expect(grants).toContain('wellness_adsgpt.read');

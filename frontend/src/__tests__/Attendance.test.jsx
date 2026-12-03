@@ -696,7 +696,7 @@ describe('<Attendance /> — wellness regularisation', () => {
     mockLocationPermission('granted');
   });
 
-  it('opens the correction form on demand for wellness attendance only', async () => {
+  it('opens the correction form from a row edit in a popup for wellness attendance only', async () => {
     fetchApiMock.mockImplementation((url) => {
       if (url.startsWith('/api/attendance/me')) return Promise.resolve([makeMyRow()]);
       if (url === '/api/attendance/regularization-requests/me') return Promise.resolve([]);
@@ -705,11 +705,15 @@ describe('<Attendance /> — wellness regularisation', () => {
 
     const { rerender } = renderAttendance();
     expect(screen.queryByRole('heading', { name: /Request Attendance Regularization/i })).not.toBeInTheDocument();
-    await userEvent.setup().click(await screen.findByRole('button', { name: /^Request correction$/i }));
-    expect(await screen.findByRole('heading', { name: /Request Attendance Regularization/i })).toBeInTheDocument();
-    expect(screen.getByLabelText('Regularization date')).toBeInTheDocument();
-    expect(screen.getByLabelText('Requested Check In')).toBeInTheDocument();
-    expect(screen.getByLabelText('Requested Check Out')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Request correction$/i })).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Edit attendance for/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Request Attendance Regularization/i });
+    expect(within(dialog).getByLabelText('Regularization date')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Requested Check In')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Requested Check Out')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /Close correction form/i }));
+    expect(screen.queryByRole('dialog', { name: /Request Attendance Regularization/i })).not.toBeInTheDocument();
 
     rerender(
       <AuthContext.Provider value={{ user: regularUser, tenant: travelTenant }}>
@@ -717,7 +721,7 @@ describe('<Attendance /> — wellness regularisation', () => {
       </AuthContext.Provider>
     );
     await waitFor(() => expect(screen.queryByRole('heading', { name: /Request Attendance Regularization/i })).not.toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: /^Request correction$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Edit attendance for/ })).not.toBeInTheDocument();
   });
 
   it('opens a selected attendance row with its date and punch times prefilled', async () => {
@@ -734,11 +738,12 @@ describe('<Attendance /> — wellness regularisation', () => {
 
     const user = userEvent.setup();
     renderAttendance();
-    await user.click(await screen.findByRole('button', { name: /Request correction for/ }));
+    await user.click(await screen.findByRole('button', { name: /Edit attendance for/ }));
 
-    expect(screen.getByLabelText('Regularization date')).toHaveValue(date);
-    expect(screen.getByLabelText('Requested Check In')).toHaveValue(`${date}T09:00`);
-    expect(screen.getByLabelText('Requested Check Out')).toHaveValue(`${date}T17:00`);
+    const dialog = screen.getByRole('dialog', { name: /Request Attendance Regularization/i });
+    expect(within(dialog).getByLabelText('Regularization date')).toHaveValue(date);
+    expect(within(dialog).getByLabelText('Requested Check In')).toHaveValue(`${date}T09:00`);
+    expect(within(dialog).getByLabelText('Requested Check Out')).toHaveValue(`${date}T17:00`);
   });
 
   it('submits the selected day, requested times and reason, then shows the pending request', async () => {
@@ -762,12 +767,13 @@ describe('<Attendance /> — wellness regularisation', () => {
 
     const user = userEvent.setup();
     renderAttendance();
-    await user.click(await screen.findByRole('button', { name: /^Request correction$/i }));
-    const date = screen.getByLabelText('Regularization date').value;
-    fireEvent.change(screen.getByLabelText('Requested Check In'), { target: { value: `${date}T09:00` } });
-    fireEvent.change(screen.getByLabelText('Requested Check Out'), { target: { value: `${date}T17:00` } });
-    await user.type(screen.getByLabelText('Regularization reason'), 'Forgot to check out');
-    await user.click(screen.getByRole('button', { name: /Submit Request/i }));
+    await user.click(await screen.findByRole('button', { name: /Edit attendance for/ }));
+    const dialog = screen.getByRole('dialog', { name: /Request Attendance Regularization/i });
+    const date = within(dialog).getByLabelText('Regularization date').value;
+    fireEvent.change(within(dialog).getByLabelText('Requested Check In'), { target: { value: `${date}T09:00` } });
+    fireEvent.change(within(dialog).getByLabelText('Requested Check Out'), { target: { value: `${date}T17:00` } });
+    await user.type(within(dialog).getByLabelText('Regularization reason'), 'Forgot to check out');
+    await user.click(within(dialog).getByRole('button', { name: /Submit Request/i }));
 
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Attendance regularisation request submitted'));
     const postCall = fetchApiMock.mock.calls.find(([url, options]) => url === '/api/attendance/regularization-requests' && options?.method === 'POST');
@@ -782,7 +788,7 @@ describe('<Attendance /> — wellness regularisation', () => {
     expect(created).toBeTruthy();
   });
 
-  it('lets admins approve a staff request with a decision reason from the All Staff view', async () => {
+  it('lets admins review staff requests from the Attendance Regularisation tab', async () => {
     const pending = {
       id: 77,
       userId: 9,
@@ -806,8 +812,11 @@ describe('<Attendance /> — wellness regularisation', () => {
 
     const user = userEvent.setup();
     renderAttendance({ user: adminUser });
-    await user.click(screen.getByRole('tab', { name: /All Staff/i }));
+    const regularizationTab = screen.getByRole('tab', { name: /Attendance Regularisation/i });
+    expect(regularizationTab).toBeInTheDocument();
+    await user.click(regularizationTab);
     expect(await screen.findByText('Clinic Staff')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Attendance Regularization Requests/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Approve/i })).toBeDisabled();
     await user.type(screen.getByRole('textbox', { name: /Decision reason for Clinic Staff/i }), 'Verified against the clinic register');
     expect(screen.getByRole('button', { name: /Approve/i })).toBeEnabled();
@@ -828,6 +837,7 @@ describe('<Attendance /> — wellness regularisation', () => {
 
     const user = userEvent.setup();
     renderAttendance({ user: { ...adminUser, role: 'MANAGER' } });
+    expect(screen.queryByRole('tab', { name: /Attendance Regularisation/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: /All Staff/i }));
     expect(await screen.findByText(/All Staff — Selected Period/i)).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Attendance Regularization Requests/i })).not.toBeInTheDocument();

@@ -59,6 +59,7 @@ vi.mock('../utils/api', () => ({
           { path: '/settings', label: 'Settings', description: 'Tenant settings + integrations', category: 'Admin' },
           { path: '/wellness/patients', label: 'Patients', description: 'Patient directory + clinical records', category: 'Clinical' },
           { path: '/wellness/invoices', label: 'Invoices', description: 'Invoice ledger + payment links', category: 'Finance' },
+          { path: '/wellness/packages', label: 'Packages', description: 'Create packages and track patient package progress', category: 'Catalog' },
         ],
       });
     }
@@ -115,6 +116,7 @@ describe('Omnibar (inline top-bar)', () => {
           { path: '/settings', label: 'Settings', description: 'Tenant settings + integrations', category: 'Admin' },
           { path: '/wellness/patients', label: 'Patients', description: 'Patient directory + clinical records', category: 'Clinical' },
           { path: '/wellness/invoices', label: 'Invoices', description: 'Invoice ledger + payment links', category: 'Finance' },
+          { path: '/wellness/packages', label: 'Packages', description: 'Create packages and track patient package progress', category: 'Catalog' },
         ],
       });
       }
@@ -218,6 +220,24 @@ describe('Omnibar (inline top-bar)', () => {
       expect(within(settingsRow).getByText(/^Settings$/i)).toBeInTheDocument();
       expect(settingsRow.querySelector('mark')).toBeNull();
     });
+  });
+
+  it('finds and opens the Wellness Packages page from global search', async () => {
+    await renderOmnibarWithAuth({
+      user: { userId: 1, role: 'ADMIN' },
+      token: 'tk',
+      tenant: { vertical: 'wellness' },
+      loading: false,
+    });
+    const input = screen.getByPlaceholderText(PLACEHOLDER);
+    input.focus();
+    fireEvent.change(input, { target: { value: 'packages' } });
+
+    expect(await screen.findByText(/^Pages$/i, {}, { timeout: 2000 })).toBeInTheDocument();
+    const row = await screen.findByRole('option', { name: /^Packages\b/i }, { timeout: 2000 });
+    expect(row).toBeInTheDocument();
+    fireEvent.click(row);
+    expect(navigateMock).toHaveBeenCalledWith('/wellness/packages');
   });
 
   it('does not expose Estimate pages or records in Generic CRM search', async () => {

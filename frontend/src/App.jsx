@@ -662,6 +662,7 @@ const WellnessPatientDetail = lazy(
   () => import("./pages/wellness/PatientDetail"),
 );
 const WellnessServices = lazy(() => import("./pages/wellness/Services"));
+const WellnessPackages = lazy(() => import("./pages/wellness/Packages"));
 const WellnessLocations = lazy(() => import("./pages/wellness/Locations"));
 const WellnessMemberships = lazy(() => import("./pages/wellness/Memberships"));
 // Unified CSV import / export hub  single dropdown picks the entity then
@@ -1991,6 +1992,14 @@ export default function App() {
                         element={
                           <WellnessOnly>
                             <WellnessServices />
+                          </WellnessOnly>
+                        }
+                      />
+                      <Route
+                        path="wellness/packages"
+                        element={
+                          <WellnessOnly>
+                            <WellnessPackages />
                           </WellnessOnly>
                         }
                       />
@@ -3366,14 +3375,9 @@ export default function App() {
                           </GenericOnly>
                         }
                       />
-                      <Route
-                        path="revenue-goals"
-                        element={
-                          <GenericAccessGuard path="/revenue-goals" message="Revenue Goals requires staff access.">
-                            <RevenueGoals />
-                          </GenericAccessGuard>
-                        }
-                      />
+                      {/* The outer GenericAccessGuard handles Generic CRM permissions;
+                          Layout's PageAccessGuard applies the vertical-specific grant. */}
+                      <Route path="revenue-goals" element={<RevenueGoals />} />
                       {/* Generic CRM Lead Routing page intentionally disabled;
                           retain its route for other verticals. */}
                       <Route

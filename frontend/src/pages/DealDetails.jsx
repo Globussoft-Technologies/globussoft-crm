@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlignRight, ArrowLeft, ArrowRightLeft, BriefcaseBusiness, ChevronDown, ChevronLeft, ChevronRight, FileText, Image as ImageIcon, Pencil, Settings2, NotebookPen, Search, Users, X, Phone } from 'lucide-react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -171,7 +171,7 @@ function InlineDealEditor({ deal, stages, pipelines, genericDealTypes, isGeneric
   const [currencyOptions, setCurrencyOptions] = useState([]);
   const [currencyValue, setCurrencyValue] = useState(deal.currency || 'USD');
   const contactRequestId = useRef(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const show = (event) => {
       const next = event.detail?.field || 'title';
       const values = { title: deal.title || '', amount: deal.amount ?? '', currency: deal.currency || 'USD', stage: slug(deal.stage), probability: deal.probability ?? 0, contactId: deal.contactId ? String(deal.contactId) : '', assignedToId: deal.contact?.assignedToId ? String(deal.contact.assignedToId) : '', dealType: deal.dealType || '', dealKind: deal.dealKind || 'one-time', pipelineId: deal.pipelineId ? String(deal.pipelineId) : '', expectedClose: deal.expectedClose ? String(deal.expectedClose).slice(0, 10) : '', lostReason: deal.lostReason || '' };

@@ -1,35 +1,28 @@
 /**
- * Services.test.jsx — wellness service catalog + packages page pin.
+ * Services.test.jsx — wellness service catalog and package workflow pins.
  *
- * Augments the original 4 smoke tests (catalog cards render, edit-mode flip,
- * PUT on save, confirm-on-deactivate) with substantial coverage of the
- * 903-LOC SUT at `pages/wellness/Services.jsx`:
+ * Augments the original service catalog smoke tests with coverage of:
  *
- *   - Tab switching (Catalog vs Packages vs Active Packages)
+ *   - Service catalog navigation and its separation from package management
  *   - Create-service modal: open / form fields visible / POST to
  *     /api/wellness/services
  *   - Validation: blank name + zero price guards the submit button
  *   - Edit-service: pre-filled input value matches the row
  *   - Delete-service confirm flow (cancel branch + accept branch)
  *   - Initial tab driven by ?tab= search param
- *   - Package builder: service select + sessions slider + discount + computed
- *     price arithmetic (gross / savings / net) + "Copy pitch" copies the
- *     rendered text
- *   - Active treatments tab loads via fetchApi('/api/wellness/activetreatment')
- *     and renders the empty-state when no rows
- *   - CSV export button is disabled when services.length === 0
- *   - Header copy + tab labels present
+ *   - Package-builder behavior on the dedicated Packages page
+ *   - CSV controls and service catalog navigation
  *
  * Mocks are mounted with stable-object refs per the 2026-05-23 cron-learnings
  * standing rule (useNotify object recreated per call → useCallback dep churn
- * → infinite re-renders → vitest timeout). Pure pin — no source changes.
+ * → infinite re-renders → vitest timeout).
  */
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 vi.mock('../utils/api', () => ({
   fetchApi: vi.fn(),
@@ -71,6 +64,7 @@ vi.mock('../hooks/usePermissions', () => ({
 import { fetchApi } from '../utils/api';
 import { AuthContext } from '../App';
 import Services from '../pages/wellness/Services';
+import Packages from '../pages/wellness/Packages';
 
 const services = [
   { id: 10, name: 'GFC Hair', category: 'hair-restoration', ticketTier: 'high', basePrice: 8500, durationMin: 90, targetRadiusKm: 25, isActive: true },
@@ -93,8 +87,7 @@ function defaultFetchRouter(url, opts) {
 }
 
 async function chooseFirstPackageService() {
-  const picker = screen.queryByTestId('package-service-select');
-  if (!picker) return;
+  const picker = await screen.findByTestId('package-service-select');
   fireEvent.click(within(picker).getByRole('button'));
   const choices = await screen.findAllByRole('checkbox');
   fireEvent.click(choices[0]);
@@ -298,16 +291,16 @@ describe('<Services /> — Catalog tab', () => {
 });
 
 // =====================================================================
-// EXTENSION — extra coverage of the 903-LOC SUT beyond the smoke tests
+// Extension coverage beyond the service catalog smoke tests
 // =====================================================================
 
-describe('<Services /> — header + tab navigation', () => {
+describe('<Services /> — service-only catalog navigation', () => {
   beforeEach(() => {
     fetchApi.mockReset();
     fetchApi.mockImplementation(defaultFetchRouter);
   });
 
-  it('renders the Sparkles header + descriptive subtitle', async () => {
+  it('renders the service catalog header and description', async () => {
     render(<MemoryRouter><Services /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
 
@@ -315,124 +308,48 @@ describe('<Services /> — header + tab navigation', () => {
     expect(screen.getByText(/Each service has a price, duration, and target marketing radius/i)).toBeInTheDocument();
   });
 
-  it('exposes 3 tabs: Catalog, Packages, Active Packages', async () => {
+  it('keeps package management out of the staff service catalog', async () => {
     render(<MemoryRouter><Services /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
 
-    // Catalog label appears in both the page subtitle and the tab — use getAllByText.
-    expect(screen.getAllByText(/Catalog/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/^Packages$/i)).toBeInTheDocument();
-    expect(screen.getByText(/Active Packages/i)).toBeInTheDocument();
-  });
-
-  it('switching to the Packages tab hides the Catalog CTA and renders the package builder', async () => {
-    // Drift: the original "Create Package" button was removed when the
-    // Packages tab moved to compute-on-the-fly (no DB record per the
-    // SUT comment at Services.jsx:1097). The contract is now: switching
-    // tabs hides the Catalog "New service" CTA and the package-builder
-    // surface ("Build a package") appears.
-    const user = userEvent.setup();
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
-
-    expect(screen.getByRole('button', { name: /New service/i })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /^Packages$/i }));
-    await chooseFirstPackageService();
-
-    expect(screen.queryByRole('button', { name: /New service/i })).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.getByText(/Build a package/i)).toBeInTheDocument(),
-    );
-  });
-
-  it('switching to Active Packages fetches /api/wellness/activetreatment', async () => {
-    const user = userEvent.setup();
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
-
-    await user.click(screen.getByRole('button', { name: /Active Packages/i }));
-
-    await waitFor(() => {
-      const treatmentsCall = fetchApi.mock.calls.find(
-        ([url]) => url === '/api/wellness/activetreatment'
-      );
-      expect(treatmentsCall).toBeTruthy();
-    });
-  });
-
-  it('Active Packages tab renders the empty-state copy when no rows', async () => {
-    const user = userEvent.setup();
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
-
-    await user.click(screen.getByRole('button', { name: /Active Packages/i }));
-
-    await waitFor(() =>
-      expect(screen.getByText(/No active packages yet\./i)).toBeInTheDocument()
-    );
+    expect(screen.queryByRole('button', { name: 'Catalog' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Packages' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Active Packages/i })).not.toBeInTheDocument();
   });
 });
-
-describe('<Services /> — initial tab from URL search params', () => {
+describe('<Services /> — legacy package links', () => {
   beforeEach(() => {
     fetchApi.mockReset();
     fetchApi.mockImplementation(defaultFetchRouter);
   });
 
-  it('?tab=packages mounts directly on the Packages tab', async () => {
+  it('redirects old staff package links to the dedicated Packages page', async () => {
     render(
       <MemoryRouter initialEntries={['/wellness/services?tab=packages']}>
-        <Services />
-      </MemoryRouter>
+        <Routes>
+          <Route path="/wellness/services" element={<Services />} />
+          <Route path="/wellness/packages" element={<Packages />} />
+        </Routes>
+      </MemoryRouter>,
     );
-    // On Packages tab the Catalog cards don't render — wait for the builder
-    // heading instead (it depends on the same load() that gates GFC Hair).
-    await waitFor(() => expect(screen.getByText(/Build a package/i)).toBeInTheDocument());
 
-    // Drift: the original "Create Package" CTA was removed (packages
-    // are now computed on the fly per SUT line 1097). Pin only the
-    // Catalog CTA absence on this tab — the builder surface presence
-    // is already asserted by the waitFor above.
-    expect(screen.queryByRole('button', { name: /New service/i })).not.toBeInTheDocument();
+    expect(await screen.findByText(/Build a package/i)).toBeInTheDocument();
   });
 
-  it('?tab=activepackages falls back to the renamed tab, not a blank page', async () => {
-    // The saved-bundles tab that used to own this key was removed. A stale
-    // bookmark has to land somewhere real.
-    render(
-      <MemoryRouter initialEntries={['/wellness/services?tab=activepackages']}>
-        <Services />
-      </MemoryRouter>
-    );
-    await waitFor(() => {
-      const treatmentsCall = fetchApi.mock.calls.find(
-        ([url]) => url === '/api/wellness/activetreatment'
-      );
-      expect(treatmentsCall).toBeTruthy();
-    });
-
-    expect(screen.getByText(/No active packages yet\./i)).toBeInTheDocument();
-  });
-
-  it('?tab=activetreatments lands on the Active Packages tab', async () => {
+  it('redirects old active-treatment links to patient package progress', async () => {
     render(
       <MemoryRouter initialEntries={['/wellness/services?tab=activetreatments']}>
-        <Services />
-      </MemoryRouter>
+        <Routes>
+          <Route path="/wellness/services" element={<Services />} />
+          <Route path="/wellness/packages" element={<Packages />} />
+        </Routes>
+      </MemoryRouter>,
     );
-    // Triggers loadTreatments effect on mount
-    await waitFor(() => {
-      const treatmentsCall = fetchApi.mock.calls.find(
-        ([url]) => url === '/api/wellness/activetreatment'
-      );
-      expect(treatmentsCall).toBeTruthy();
-    });
 
-    expect(screen.getByText(/No active packages yet\./i)).toBeInTheDocument();
+    expect(await screen.findByText(/No patient packages yet/i)).toBeInTheDocument();
+    expect(fetchApi).toHaveBeenCalledWith('/api/wellness/activetreatment');
   });
 });
-
 describe('<Services /> — Create-service modal', () => {
   beforeEach(() => {
     fetchApi.mockReset();
@@ -612,7 +529,7 @@ describe('<Services /> — Deactivate (soft delete)', () => {
     const user = userEvent.setup();
     confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
     render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
+    await screen.findByText('GFC Hair');
 
     const before = fetchApi.mock.calls.length;
     await user.click(screen.getByLabelText('Deactivate service GFC Hair'));
@@ -630,7 +547,7 @@ describe('<Services /> — Deactivate (soft delete)', () => {
     const user = userEvent.setup();
     confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
+    await screen.findByText('GFC Hair');
 
     await user.click(screen.getByLabelText('Deactivate service GFC Hair'));
 
@@ -645,136 +562,57 @@ describe('<Services /> — Deactivate (soft delete)', () => {
   });
 });
 
-describe('<Services /> — Package builder tab', () => {
+describe('<Packages /> — package creation', () => {
   beforeEach(() => {
     fetchApi.mockReset();
     fetchApi.mockImplementation(defaultFetchRouter);
   });
 
-  it('builder renders service multi-select + sessions slider + discount slider', async () => {
-    const user = userEvent.setup();
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
-
-    await user.click(screen.getByRole('button', { name: /^Packages$/i }));
+  it('shows the builder with a service selector and package pricing controls', async () => {
+    render(<MemoryRouter initialEntries={['/wellness/packages?tab=create']}><Packages /></MemoryRouter>);
+    await screen.findByText(/Build a package/i);
     await chooseFirstPackageService();
 
-    expect(screen.getByText(/Build a package/i)).toBeInTheDocument();
-    // Multi-select replaced the single <select>; the label now carries a
-    // selected count alongside it.
     expect(screen.getByTestId('package-service-select')).toBeInTheDocument();
     expect(screen.getByText(/^Services/i)).toBeInTheDocument();
-    // "Sessions" + "Discount" labels
     expect(screen.getByText(/Sessions:/i)).toBeInTheDocument();
     expect(screen.getByText(/Discount:/i)).toBeInTheDocument();
-    // Both ranges rendered
-    const sliders = document.querySelectorAll('input[type="range"]');
-    expect(sliders.length).toBe(2);
-  });
-
-  it('package summary shows gross / discount / net pricing arithmetic', async () => {
-    const user = userEvent.setup();
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
-
-    await user.click(screen.getByRole('button', { name: /^Packages$/i }));
-    await chooseFirstPackageService();
-
-    // Defaults: serviceId = first high-tier service (GFC Hair = 8500),
-    // sessions = 6, discount = 15.
-    // gross = 8500 * 6 = 51,000
-    // savings = round(51000 * 15 / 100) = 7,650
-    // net = 51000 - 7650 = 43,350
-    expect(screen.getByText(/Gross total/i)).toBeInTheDocument();
-    // Indian grouping renders these as 51,000 / 7,650 / 43,350. The net (43,350)
-    // appears in BOTH the summary row AND the rendered pitch string, so we use
-    // getAllByText for it (≥2 matches expected).
-    expect(screen.getByText(/51,000/)).toBeInTheDocument();
-    expect(screen.getByText(/7,650/)).toBeInTheDocument();
-    expect(screen.getAllByText(/43,350/).length).toBeGreaterThanOrEqual(1);
-  });
-
-  it('"Copy pitch" button is rendered and clickable with a chosen service', async () => {
-    const user = userEvent.setup();
-    // Provide a clipboard stub so the writeText call doesn't blow up under jsdom.
-    // navigator.clipboard is a read-only getter — assignment via Object.assign
-    // throws; defineProperty bypasses that.
-    const writeText = vi.fn().mockResolvedValue();
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      writable: true,
-      value: { writeText },
-    });
-    // PackageBuilder now copies via utils/clipboard.copyToClipboard, which only
-    // uses navigator.clipboard.writeText when window.isSecureContext is true
-    // (otherwise it falls back to the execCommand textarea trick). jsdom leaves
-    // isSecureContext undefined, so force it on to exercise the modern path the
-    // stub above is asserting against.
-    Object.defineProperty(window, 'isSecureContext', {
-      configurable: true,
-      writable: true,
-      value: true,
-    });
-
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
-
-    await user.click(screen.getByRole('button', { name: /^Packages$/i }));
-    await chooseFirstPackageService();
-
-    const copyBtn = screen.getByRole('button', { name: /Copy pitch/i });
-    await user.click(copyBtn);
-
-    await waitFor(() => {
-      expect(writeText).toHaveBeenCalledTimes(1);
-      // Pitch format: "<name> × <sessions> sessions = <money> (<discount>% off)"
-      const arg = writeText.mock.calls[0][0];
-      expect(arg).toMatch(/GFC Hair/);
-      expect(arg).toMatch(/6 sessions/);
-      expect(arg).toMatch(/15%/);
-    });
-
-    // After successful copy the button label switches to "Copied!"
-    await waitFor(() => expect(screen.getByRole('button', { name: /Copied!/i })).toBeInTheDocument());
+    expect(document.querySelectorAll('input[type="range"]')).toHaveLength(2);
   });
 });
-
-describe('<Services /> — CSV toolbar surface', () => {
+describe('<Packages /> — CSV toolbar surface', () => {
   beforeEach(() => {
     fetchApi.mockReset();
   });
 
   it('Export CSV button is rendered and not in an exporting state on mount', async () => {
     fetchApi.mockImplementation(defaultFetchRouter);
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
+    render(<MemoryRouter initialEntries={['/wellness/packages?tab=offered']}><Packages /></MemoryRouter>);
+    await screen.findByRole('button', { name: 'Packages you offer' });
 
     // The toolbar button reads "Export CSV" idle / "Exporting…" busy. The
     // SUT only disables it while an export is in flight (not on empty
     // catalog), so we pin presence + idle label only.
-    // CsvImportExportToolbar with formats=['csv','xlsx'] renders a dropdown
-    // button: aria-label="Export Services", visible text "Export".
-    const exportBtn = screen.getByRole('button', { name: /^Export Services$/i });
+    // The package toolbar is available on the offered-packages tab.
+    const exportBtn = screen.getByRole('button', { name: /^Export Packages$/i });
     expect(exportBtn).not.toBeDisabled();
   });
 
   it('Import CSV control is rendered as a button (file input lives in the modal)', async () => {
     fetchApi.mockImplementation(defaultFetchRouter);
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
+    render(<MemoryRouter initialEntries={['/wellness/packages?tab=offered']}><Packages /></MemoryRouter>);
+    await screen.findByRole('button', { name: 'Packages you offer' });
 
     // Import CSV button visible on the toolbar — SUT moved the file picker
     // into a modal that opens on click, so no <input type="file"> exists
     // on initial render.
-    expect(screen.getByRole('button', { name: /^Import Services$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Import Packages$/i })).toBeInTheDocument();
     expect(document.querySelectorAll('input[type="file"]').length).toBe(0);
   });
 });
 
 // =====================================================================
-// EXTENSION WAVE 2 — uncovered branches in ServiceCard save validation,
-// PackageBuilder dynamic recompute, ActiveTreatmentsTab populated state,
-// CSV import path, and per-card render details (category text + tier badge).
+// Extension coverage: service card validation and package builder behavior.
 // =====================================================================
 
 describe('<Services /> — Catalog card render details', () => {
@@ -785,7 +623,7 @@ describe('<Services /> — Catalog card render details', () => {
 
   it('renders category in uppercase and tier badge for each card', async () => {
     render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
+    await screen.findByText('GFC Hair');
 
     // category text is uppercased via CSS text-transform; the DOM still
     // contains the raw value. Confirm both rows surface their category.
@@ -908,18 +746,15 @@ describe('<Services /> — ServiceCard inline-edit validation', () => {
   });
 });
 
-describe('<Services /> — PackageBuilder dynamic recompute', () => {
+describe('<Packages /> — PackageBuilder dynamic recompute', () => {
   beforeEach(() => {
     fetchApi.mockReset();
     fetchApi.mockImplementation(defaultFetchRouter);
   });
 
   it('changing the sessions slider recomputes gross / savings / net', async () => {
-    const user = userEvent.setup();
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
-
-    await user.click(screen.getByRole('button', { name: /^Packages$/i }));
+    render(<MemoryRouter initialEntries={['/wellness/packages?tab=create']}><Packages /></MemoryRouter>);
+    await screen.findByText(/Build a package/i);
     await chooseFirstPackageService();
     await waitFor(() => expect(screen.getByText(/51,000/)).toBeInTheDocument());
 
@@ -936,11 +771,8 @@ describe('<Services /> — PackageBuilder dynamic recompute', () => {
   });
 
   it('changing discount to 0 yields gross === net (no savings)', async () => {
-    const user = userEvent.setup();
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
-
-    await user.click(screen.getByRole('button', { name: /^Packages$/i }));
+    render(<MemoryRouter initialEntries={['/wellness/packages?tab=create']}><Packages /></MemoryRouter>);
+    await screen.findByText(/Build a package/i);
     await chooseFirstPackageService();
     await waitFor(() => expect(screen.getByText(/51,000/)).toBeInTheDocument());
 
@@ -969,8 +801,8 @@ describe('<Services /> — PackageBuilder dynamic recompute', () => {
       return Promise.resolve({});
     });
     render(
-      <MemoryRouter initialEntries={['/wellness/services?tab=packages']}>
-        <Services />
+      <MemoryRouter initialEntries={['/wellness/packages?tab=create']}>
+        <Packages />
       </MemoryRouter>
     );
     await waitFor(() => expect(screen.getByText(/Build a package/i)).toBeInTheDocument());
@@ -989,7 +821,7 @@ describe('<Services /> — PackageBuilder dynamic recompute', () => {
  * price × sessions. A one-service package must still price exactly as it did
  * before multi-select landed — that back-compat is what the first test pins.
  */
-describe('<Services /> — PackageBuilder multi-service selection', () => {
+describe('<Packages /> — PackageBuilder multi-service selection', () => {
   const TWO_HIGH_TIER = [
     { id: 21, name: 'Alpha Peel', category: 'aesthetics', ticketTier: 'high', basePrice: 1000, durationMin: 30, targetRadiusKm: 10, isActive: true },
     { id: 22, name: 'Beta Laser', category: 'aesthetics', ticketTier: 'high', basePrice: 2000, durationMin: 45, targetRadiusKm: 10, isActive: true },
@@ -998,6 +830,9 @@ describe('<Services /> — PackageBuilder multi-service selection', () => {
   beforeEach(() => {
     fetchApi.mockImplementation((url) => {
       if (url.startsWith('/api/wellness/services')) return Promise.resolve(TWO_HIGH_TIER);
+      if (url.startsWith('/api/wellness/patients?')) {
+        return Promise.resolve({ patients: [{ id: 77, name: 'Asha Iyer' }], total: 1 });
+      }
       if (url === '/api/wellness/activetreatment') return Promise.resolve({ data: [] });
       return Promise.resolve({});
     });
@@ -1005,8 +840,8 @@ describe('<Services /> — PackageBuilder multi-service selection', () => {
 
   const openPackages = async () => {
     render(
-      <MemoryRouter initialEntries={['/wellness/services?tab=packages']}>
-        <Services />
+      <MemoryRouter initialEntries={['/wellness/packages?tab=create']}>
+        <Packages />
       </MemoryRouter>
     );
     // "Build a package" renders before the services fetch resolves, so waiting
@@ -1314,6 +1149,54 @@ describe('<Services /> — PackageBuilder multi-service selection', () => {
       });
     });
 
+    it('assigns a saved package to the selected patient', async () => {
+      const user = userEvent.setup();
+      fetchApi.mockImplementation((url, options) => {
+        if (url.startsWith('/api/wellness/services')) return Promise.resolve(TWO_HIGH_TIER);
+        if (url.startsWith('/api/wellness/patients?')) {
+          return Promise.resolve({ patients: [{ id: 77, name: 'Asha Iyer' }], total: 1 });
+        }
+        if (url === '/api/wellness/packages' && options?.method === 'POST') {
+          return Promise.resolve({ id: 88, assignedTreatmentPlan: { id: 99, patientId: 77 } });
+        }
+        if (url === '/api/wellness/activetreatment') {
+          return Promise.resolve({
+            data: [{
+              id: 99,
+              name: 'Asha Hair Plan',
+              status: 'active',
+              totalSessions: 6,
+              completedSessions: 0,
+              totalPrice: 5100,
+              patient: { name: 'Asha Iyer' },
+            }],
+          });
+        }
+        return Promise.resolve({});
+      });
+      await openPackages();
+      expect(screen.queryByRole('searchbox', { name: 'Search patients to assign' })).not.toBeInTheDocument();
+      await user.click(screen.getByTestId('package-patient-select'));
+      const patientMenu = await screen.findByTestId('package-patient-select-menu');
+      expect(within(patientMenu).getByRole('searchbox', { name: 'Search patients to assign' })).toBeInTheDocument();
+      expect(patientMenu).toHaveStyle({ position: 'fixed', overflow: 'hidden' });
+      expect(Number.parseFloat(patientMenu.style.maxHeight)).toBeGreaterThan(0);
+      expect(Number.parseFloat(patientMenu.style.maxHeight)).toBeLessThanOrEqual(window.innerHeight);
+      expect(within(patientMenu).getByRole('listbox')).toHaveStyle({ overflowY: 'auto' });
+      await user.click(screen.getByRole('option', { name: /Asha Iyer/ }));
+      await user.type(screen.getByTestId('package-name-input'), 'Asha Hair Plan');
+      await user.click(screen.getByTestId('package-save'));
+
+      await waitFor(() => {
+        const post = fetchApi.mock.calls.find(
+          ([url, opts]) => url === '/api/wellness/packages' && opts?.method === 'POST',
+        );
+        expect(post).toBeTruthy();
+        expect(JSON.parse(post[1].body).patientId).toBe(77);
+      });
+      expect(await screen.findByText('Asha Hair Plan')).toBeInTheDocument();
+    });
+
     it('offers no packing choice for a single service — there is nothing to combine', async () => {
       await openPackages();
       expect(screen.queryByTestId('package-session-mode')).not.toBeInTheDocument();
@@ -1450,7 +1333,7 @@ describe('<Services /> — PackageBuilder multi-service selection', () => {
   });
 });
 
-describe('<Services /> — PackageBuilder tax, validity and sell-by', () => {
+describe('<Packages /> — PackageBuilder tax, validity and sell-by', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-08-27T12:00:00'));
@@ -1465,9 +1348,8 @@ describe('<Services /> — PackageBuilder tax, validity and sell-by', () => {
   });
 
   const openBuilder = async (user) => {
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
-    await user.click(screen.getByRole('button', { name: /^Packages$/i }));
+    render(<MemoryRouter><Packages /></MemoryRouter>);
+    await screen.findByText(/Build a package/i);
     await chooseFirstPackageService();
     await waitFor(() => expect(screen.getByText(/51,000/)).toBeInTheDocument());
   };
@@ -1567,11 +1449,7 @@ describe('<Services /> — PackageBuilder tax, validity and sell-by', () => {
   });
 });
 
-describe('<Services /> — who is offered a package to buy', () => {
-  // Staff are role USER / userType STAFF. Reading role === 'USER' as
-  // "customer" put a Buy button in front of every doctor, nurse and
-  // telecaller — and buying from a staff account would mint a Patient record
-  // named after them.
+describe('<Services /> and <Packages /> — package audience', () => {
   const LIVE_PACKAGE = {
     id: 3,
     name: 'Strict removal',
@@ -1596,17 +1474,29 @@ describe('<Services /> — who is offered a package to buy', () => {
       if (url.startsWith('/api/wellness/services')) return Promise.resolve(services);
       if (url === '/api/wellness/packages') return Promise.resolve({ packages: [LIVE_PACKAGE] });
       if (url === '/api/wellness/activetreatment') return Promise.resolve({ data: [] });
+      if (url === '/api/wellness/packages/session-requests') return Promise.resolve({ requests: [] });
       return Promise.resolve({});
     });
     const user = userEvent.setup();
+    if (userType === 'CUSTOMER') {
+      render(
+        <AuthContext.Provider value={{ user: { role }, tenant: { name: 'Clinic' } }}>
+          <MemoryRouter><Services /></MemoryRouter>
+        </AuthContext.Provider>,
+      );
+      await screen.findByText('GFC Hair');
+      expect(screen.getByRole('button', { name: 'Catalog' })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: /^Packages$/i }));
+      return user;
+    }
+
     render(
       <AuthContext.Provider value={{ user: { role }, tenant: { name: 'Clinic' } }}>
-        <MemoryRouter><Services /></MemoryRouter>
+        <MemoryRouter initialEntries={[`/wellness/packages?tab=${canWrite ? 'create' : 'offered'}`]}>
+          <Packages />
+        </MemoryRouter>
       </AuthContext.Provider>,
     );
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
-    await user.click(screen.getByRole('button', { name: /^Packages$/i }));
-    await chooseFirstPackageService();
     return user;
   };
 
@@ -1614,246 +1504,29 @@ describe('<Services /> — who is offered a package to buy', () => {
     usePermissionsMock.mockReturnValue(FULL_PERMS);
   });
 
-  it('offers a customer the package to buy', async () => {
+  it('offers a customer a Buy button in the customer package catalog', async () => {
     await renderAs({ userType: 'CUSTOMER', role: 'CUSTOMER', canWrite: false });
 
-    await waitFor(() => expect(screen.getByTestId('package-buy-3')).toBeInTheDocument());
+    expect(await screen.findByTestId('package-buy-3')).toBeInTheDocument();
     expect(screen.queryByText(/Build a package/i)).not.toBeInTheDocument();
   });
 
-  it('offers a doctor nothing to buy — they may look, not purchase', async () => {
+  it('lets staff view offers without customer purchase controls', async () => {
     await renderAs({ userType: 'STAFF', role: 'USER', canWrite: false });
 
-    // The catalog they sell is visible…
-    await waitFor(() => expect(screen.getByText('Strict removal')).toBeInTheDocument());
-    // …without a purchase, and without the builder they cannot save from.
+    expect(await screen.findByText('Strict removal')).toBeInTheDocument();
     expect(screen.queryByTestId('package-buy-3')).not.toBeInTheDocument();
     expect(screen.queryByText(/Build a package/i)).not.toBeInTheDocument();
-  });
-
-  it('gives a doctor no publish or retire controls either', async () => {
-    await renderAs({ userType: 'STAFF', role: 'USER', canWrite: false });
-
-    await waitFor(() => expect(screen.getByText('Strict removal')).toBeInTheDocument());
     expect(screen.queryByTestId('package-publish-3')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('package-terms-3')).not.toBeInTheDocument();
   });
 
-  it('gives someone who can manage the catalog the builder, not a Buy button', async () => {
+  it('shows the package builder to staff with services.write', async () => {
     await renderAs({ userType: 'STAFF', role: 'ADMIN', canWrite: true });
 
-    await waitFor(() => expect(screen.getByText(/Build a package/i)).toBeInTheDocument());
+    expect(await screen.findByText(/Build a package/i)).toBeInTheDocument();
     expect(screen.queryByTestId('package-buy-3')).not.toBeInTheDocument();
   });
 });
-
-describe('<Services /> — Active Packages populated state', () => {
-  beforeEach(() => {
-    fetchApi.mockReset();
-  });
-
-  it('renders treatment cards when /api/wellness/activetreatment returns rows', async () => {
-    const user = userEvent.setup();
-    fetchApi.mockImplementation((url) => {
-      if (url.startsWith('/api/wellness/services')) return Promise.resolve(services);
-      if (url === '/api/wellness/activetreatment') {
-        return Promise.resolve({
-          data: [
-            {
-              id: 501,
-              name: 'GFC 6-session course',
-              status: 'active',
-              totalSessions: 6,
-              completedSessions: 2,
-              totalPrice: 51000,
-              startedAt: '2026-04-01T00:00:00Z',
-              nextDueAt: '2026-06-01T00:00:00Z',
-              patient: { name: 'Asha Iyer', email: 'asha@example.com', phone: '+91-9000011111' },
-              service: { name: 'GFC Hair', durationMin: 90, basePrice: 8500, targetRadiusKm: 25, category: 'hair-restoration' },
-            },
-          ],
-        });
-      }
-      return Promise.resolve({});
-    });
-
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
-    await user.click(screen.getByRole('button', { name: /Active Packages/i }));
-
-    // Treatment heading + patient label + sessions counter
-    await waitFor(() => expect(screen.getByText('GFC 6-session course')).toBeInTheDocument());
-    expect(screen.getByText(/Asha Iyer/)).toBeInTheDocument();
-    expect(screen.getByText(/2\/6 sessions/)).toBeInTheDocument();
-    // Active treatments empty-state copy MUST NOT render when rows exist
-    expect(screen.queryByText(/No active packages yet\./i)).not.toBeInTheDocument();
-  });
-
-  it('a bundle saved on the Packages tab shows up here, above the patient plans', async () => {
-    // The clinic calls both things "packages": a bundle they offer, and a
-    // plan a patient has bought. Building one has to land somewhere visible.
-    const user = userEvent.setup();
-    fetchApi.mockImplementation((url) => {
-      if (url.startsWith('/api/wellness/services')) return Promise.resolve(services);
-      if (url === '/api/wellness/packages') {
-        return Promise.resolve({
-          packages: [
-            {
-              id: 90,
-              name: 'Glow Bundle',
-              serviceIds: [10],
-              services: [{ id: 10, name: 'GFC Hair', basePrice: 8500 }],
-              missingServiceIds: [],
-              sessions: 6,
-              discountPercent: 10,
-              grossPrice: 51000,
-              price: 45900,
-              isActive: true,
-              isPublic: false,
-            },
-          ],
-        });
-      }
-      if (url === '/api/wellness/activetreatment') {
-        return Promise.resolve({
-          data: [{
-            id: 501,
-            name: 'GFC 6-session course',
-            status: 'active',
-            totalSessions: 6,
-            completedSessions: 2,
-            totalPrice: 51000,
-            startedAt: '2026-04-01T00:00:00Z',
-            patient: { name: 'Asha Iyer' },
-            service: { name: 'GFC Hair' },
-          }],
-        });
-      }
-      return Promise.resolve({});
-    });
-
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
-    await user.click(screen.getByRole('button', { name: /Active Packages/i }));
-
-    // Both halves render, each under its own heading.
-    await waitFor(() => expect(screen.getByText('Glow Bundle')).toBeInTheDocument());
-    expect(screen.getByText(/Packages you offer/i)).toBeInTheDocument();
-    expect(screen.getByText(/Patient packages in progress/i)).toBeInTheDocument();
-    expect(screen.getByText('GFC 6-session course')).toBeInTheDocument();
-  });
-
-  it('omits the bundle section entirely when no bundle has been built', async () => {
-    // A clinic that only tracks what patients bought sees the tab unchanged —
-    // no empty section, no extra headings.
-    const user = userEvent.setup();
-    fetchApi.mockImplementation((url) => {
-      if (url.startsWith('/api/wellness/services')) return Promise.resolve(services);
-      if (url === '/api/wellness/packages') return Promise.resolve({ packages: [] });
-      if (url === '/api/wellness/activetreatment') {
-        return Promise.resolve({
-          data: [{
-            id: 502,
-            name: 'Solo plan',
-            status: 'active',
-            totalSessions: 4,
-            completedSessions: 0,
-            totalPrice: 12000,
-            startedAt: '2026-04-01T00:00:00Z',
-            patient: { name: 'Ravi Menon' },
-            service: { name: 'GFC Hair' },
-          }],
-        });
-      }
-      return Promise.resolve({});
-    });
-
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
-    await user.click(screen.getByRole('button', { name: /Active Packages/i }));
-
-    await waitFor(() => expect(screen.getByText('Solo plan')).toBeInTheDocument());
-    expect(screen.queryByText(/Packages you offer/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Patient packages in progress/i)).not.toBeInTheDocument();
-  });
-
-  it('loads additional treatment cards when the scroll container reaches the bottom', async () => {
-    const user = userEvent.setup();
-    const manyTreatments = Array.from({ length: 18 }, (_, index) => ({
-      id: 700 + index,
-      name: `Scrollable treatment ${index + 1}`,
-      status: 'active',
-      totalSessions: 6,
-      completedSessions: 1,
-      totalPrice: 24000,
-      startedAt: '2026-04-01T00:00:00Z',
-      nextDueAt: '2026-06-01T00:00:00Z',
-      patient: { name: `Patient ${index + 1}` },
-      service: { name: 'GFC Hair', durationMin: 90, basePrice: 8500, targetRadiusKm: 25, category: 'hair-restoration' },
-    }));
-
-    fetchApi.mockImplementation((url) => {
-      if (url.startsWith('/api/wellness/services')) return Promise.resolve(services);
-      if (url === '/api/wellness/activetreatment') return Promise.resolve({ data: manyTreatments });
-      return Promise.resolve({});
-    });
-
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
-    await user.click(screen.getByRole('button', { name: /Active Packages/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Scrollable treatment 1')).toBeInTheDocument();
-    });
-    expect(screen.queryByText('Scrollable treatment 13')).not.toBeInTheDocument();
-
-    const scrollContainer = screen.getByTestId('active-treatments-scroll');
-    Object.defineProperty(scrollContainer, 'clientHeight', { value: 400, configurable: true });
-    Object.defineProperty(scrollContainer, 'scrollHeight', { value: 800, configurable: true });
-    scrollContainer.scrollTop = 728;
-    fireEvent.scroll(scrollContainer);
-
-    expect(
-      await screen.findByText('Scrollable treatment 13'),
-    ).toBeInTheDocument();
-  });
-
-  it('keeps the cancelled badge inside the treatment card container', async () => {
-    const user = userEvent.setup();
-    fetchApi.mockImplementation((url) => {
-      if (url.startsWith('/api/wellness/services')) return Promise.resolve(services);
-      if (url === '/api/wellness/activetreatment') {
-        return Promise.resolve({
-          data: [
-            {
-              id: 502,
-              name: 'Very long cancelled treatment plan name that should wrap cleanly',
-              status: 'cancelled',
-              totalSessions: 4,
-              completedSessions: 1,
-              totalPrice: 12000,
-              startedAt: '2026-04-01T00:00:00Z',
-              nextDueAt: null,
-              patient: { name: 'Meera Shah' },
-              service: { name: 'Acne Vulgaris Treatment', durationMin: 60, basePrice: 3000, targetRadiusKm: 20, category: 'acne' },
-            },
-          ],
-        });
-      }
-      return Promise.resolve({});
-    });
-
-    render(<MemoryRouter><Services /></MemoryRouter>);
-    await waitFor(() => expect(screen.getByText('GFC Hair')).toBeInTheDocument());
-    await user.click(screen.getByRole('button', { name: /Active Packages/i }));
-
-    const card = await screen.findByTestId('treatment-card-502');
-    const badge = within(card).getByTestId('treatment-status-502');
-    expect(badge).toHaveTextContent(/cancelled/i);
-    expect(card).toContainElement(badge);
-  });
-});
-
 describe('<Services /> — CSV import modal flow', () => {
   beforeEach(() => {
     fetchApi.mockReset();
@@ -1880,16 +1553,15 @@ describe('<Services /> — CSV import modal flow', () => {
   });
 });
 
-describe('<Services /> — Packages CTA scroll anchor', () => {
+describe('<Packages /> — create tab', () => {
   beforeEach(() => {
     fetchApi.mockReset();
     fetchApi.mockImplementation(defaultFetchRouter);
   });
 
-  // DRIFT: the "Create Package" CTA + its scroll-to-anchor handler were
-  // removed when packages moved to compute-on-the-fly (no DB record per
-  // Services.jsx:1097 comment). The builder is now rendered inline at
-  // the top of the Packages tab so scroll-down-to-builder UX is moot.
-  // Re-enable / rewrite this case if the CTA returns in a future redesign.
-  it.skip('"Create Package" button invokes scrollIntoView on the builder anchor (SUT no longer renders the CTA)', () => {});
+  it('offers package creation from the dedicated Packages page', async () => {
+    render(<MemoryRouter initialEntries={['/wellness/packages?tab=create']}><Packages /></MemoryRouter>);
+    expect(await screen.findByText(/Build a package/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add Packages' })).toBeInTheDocument();
+  });
 });

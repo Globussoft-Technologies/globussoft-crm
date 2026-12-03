@@ -28,11 +28,16 @@ import { createRequire } from 'node:module';
 prisma.contact = prisma.contact || {};
 prisma.contact.findUnique = vi.fn();
 prisma.contact.findFirst = vi.fn();
+prisma.contact.findMany = vi.fn();
 prisma.contact.create = vi.fn();
 prisma.contact.update = vi.fn();
+prisma.$transaction = vi.fn(async (input) => (
+  Array.isArray(input) ? Promise.all(input) : input(prisma)
+));
 
 prisma.patient = prisma.patient || {};
 prisma.patient.findFirst = vi.fn();
+prisma.patient.findMany = vi.fn();
 prisma.patient.findUnique = vi.fn();
 prisma.patient.create = vi.fn();
 prisma.patient.update = vi.fn();
@@ -61,6 +66,11 @@ prisma.payment.update = vi.fn();
 
 prisma.membership = prisma.membership || {};
 prisma.membership.findFirst = vi.fn();
+prisma.membership.findMany = vi.fn();
+
+prisma.treatmentPlan = prisma.treatmentPlan || {};
+prisma.treatmentPlan.findFirst = vi.fn();
+prisma.treatmentPlan.findMany = vi.fn();
 
 prisma.leaveRequest = prisma.leaveRequest || {};
 prisma.leaveRequest.findFirst = vi.fn();
@@ -74,6 +84,15 @@ prisma.webhook = { findMany: vi.fn().mockResolvedValue([]) };
 
 // Mock the shared audit writer so route + service audit calls don't error.
 const requireCJS = createRequire(import.meta.url);
+const deduplicationPath = requireCJS.resolve('../../utils/deduplication');
+const deduplication = requireCJS(deduplicationPath);
+const findDuplicateContactFull = vi.fn();
+requireCJS.cache[deduplicationPath] = {
+  id: deduplicationPath,
+  filename: deduplicationPath,
+  loaded: true,
+  exports: { ...deduplication, findDuplicateContactFull },
+};
 const auditModulePath = requireCJS.resolve('../../lib/audit');
 requireCJS.cache[auditModulePath] = {
   id: auditModulePath,
@@ -99,6 +118,9 @@ requireCJS.cache[authMiddlewarePath] = {
   },
 };
 
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const getUserPermissions = vi.spyOn(permissionModule, 'getUserPermissions');
+
 import express from 'express';
 import request from 'supertest';
 import crypto from 'node:crypto';
@@ -111,11 +133,12 @@ function makeApp({
   role = 'ADMIN',
   wellnessRole = 'doctor',
   vertical = 'wellness',
+  userType = role === 'CUSTOMER' ? 'CUSTOMER' : 'STAFF',
 } = {}) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    req.user = { userId, tenantId, role, wellnessRole, vertical };
+    req.user = { userId, tenantId, role, wellnessRole, vertical, userType };
     next();
   });
   app.use('/api/wellness', wellnessRouter);
@@ -123,7 +146,9 @@ function makeApp({
 }
 
 function resetMocks() {
+  findDuplicateContactFull.mockReset().mockResolvedValue(null);
   prisma.patient.findFirst.mockReset();
+  prisma.patient.findMany.mockReset();
   prisma.patient.findUnique.mockReset();
   prisma.patient.create.mockReset();
   prisma.patient.update.mockReset();
@@ -137,12 +162,19 @@ function resetMocks() {
   prisma.payment.findFirst.mockReset();
   prisma.payment.update.mockReset();
   prisma.membership.findFirst.mockReset();
+  prisma.membership.findMany.mockReset();
+  prisma.treatmentPlan.findFirst.mockReset();
+  prisma.treatmentPlan.findMany.mockReset();
   prisma.leaveRequest.findFirst.mockReset();
   prisma.tenant.findUnique.mockReset();
   prisma.contact.findUnique.mockReset();
   prisma.contact.findFirst.mockReset();
+  prisma.contact.findMany.mockReset();
   prisma.contact.create.mockReset();
   prisma.contact.update.mockReset();
+  prisma.$transaction.mockReset().mockImplementation(async (input) => (
+    Array.isArray(input) ? Promise.all(input) : input(prisma)
+  ));
   prisma.auditLog.create.mockReset();
   prisma.auditLog.findFirst.mockReset();
   prisma.automationRule.findMany.mockReset();
@@ -180,6 +212,7 @@ function computeSignature(orderId, paymentId, secret) {
 
 beforeEach(() => {
   resetMocks();
+  getUserPermissions.mockReset().mockResolvedValue(new Set());
 
   // Mock tenant Razorpay gateway so book-and-pay + confirm-payment never
   // hit the network or read real credentials.
@@ -219,6 +252,7 @@ beforeEach(() => {
 
   prisma.contact.findUnique.mockResolvedValue(null);
   prisma.contact.findFirst.mockResolvedValue(null);
+  prisma.contact.findMany.mockResolvedValue([]);
   prisma.contact.create.mockResolvedValue({
     id: 88,
     tenantId: 1,
@@ -315,7 +349,7 @@ describe('POST /api/wellness/appointments/book — patient resolution', () => {
       return null;
     });
 
-    const res = await request(makeApp({ role: 'CUSTOMER' }))
+    const res = await request(makeApp({ role: 'USER', userType: 'CUSTOMER' }))
       .post('/api/wellness/appointments/book')
       .send({
         reason: 'Self checkup',
@@ -363,6 +397,181 @@ describe('POST /api/wellness/appointments/book — patient resolution', () => {
         data: expect.objectContaining({ patientId: 77 }),
       }),
     );
+  });
+
+  test('customer sessions cannot read the staff patient picker', async () => {
+    const res = await request(makeApp({ role: 'USER', userType: 'CUSTOMER' }))
+      .get('/api/wellness/appointments/booking-patients?q=an');
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('STAFF_BOOKING_ONLY');
+    expect(prisma.patient.findMany).not.toHaveBeenCalled();
+  });
+
+  test('other staff need the booking permission to access patient search', async () => {
+    const res = await request(makeApp({ role: 'USER', wellnessRole: 'receptionist' }))
+      .get('/api/wellness/appointments/booking-patients?q=an');
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(prisma.patient.findMany).not.toHaveBeenCalled();
+  });
+
+  test('staff with book_appointment.write can access patient search', async () => {
+    getUserPermissions.mockResolvedValue(new Set(['book_appointment.write']));
+    prisma.patient.findMany.mockResolvedValue([
+      { id: 42, name: 'Anita Sharma', phone: '9876543210', email: null },
+    ]);
+
+    const res = await request(makeApp({ role: 'USER', wellnessRole: 'receptionist' }))
+      .get('/api/wellness/appointments/booking-patients?q=anita');
+
+    expect(res.status).toBe(200);
+    expect(res.body.patients[0].id).toBe(42);
+  });
+
+  test('staff patient search is tenant scoped and returns only picker fields', async () => {
+    prisma.patient.findMany.mockResolvedValue([
+      { id: 42, name: 'Anita Sharma', phone: '+919876543210', email: 'anita@example.com' },
+    ]);
+
+    const res = await request(makeApp())
+      .get('/api/wellness/appointments/booking-patients?q=anita');
+
+    expect(res.status).toBe(200);
+    expect(res.body.patients).toEqual([
+      { id: 42, name: 'Anita Sharma', phone: '+919876543210', email: 'anita@example.com' },
+    ]);
+    expect(prisma.patient.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ tenantId: 1, deletedAt: null }),
+      select: { id: true, name: true, phone: true, email: true },
+      take: 20,
+    }));
+  });
+
+  test('staff can add a walk-in patient through the booking-only patient surface', async () => {
+    const res = await request(makeApp())
+      .post('/api/wellness/appointments/booking-patients')
+      .send({ name: 'Walk-in Patient', phone: '9876543210', email: 'walkin@example.com' });
+
+    expect(res.status).toBe(201);
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        name: 'Walk-in Patient',
+        email: 'walkin@example.com',
+        phone: '+919876543210',
+        status: 'Lead',
+        source: 'walk-in',
+        assignedToId: 7,
+        tenantId: 1,
+      }),
+    }));
+    expect(prisma.patient.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        name: 'Walk-in Patient',
+        email: 'walkin@example.com',
+        phone: '+919876543210',
+        contactId: 88,
+        source: 'walk-in',
+        tenantId: 1,
+      }),
+    }));
+  });
+
+  test('walk-in patient links to a matching lead instead of creating a duplicate contact', async () => {
+    findDuplicateContactFull.mockResolvedValue({ contact: {
+      id: 55,
+      tenantId: 1,
+      name: 'Existing Walk-in Lead',
+      email: 'walkin@example.com',
+      phone: null,
+      status: 'Lead',
+    } });
+
+    const res = await request(makeApp())
+      .post('/api/wellness/appointments/booking-patients')
+      .send({ name: 'Walk-in Patient', phone: '9876543210', email: 'walkin@example.com' });
+
+    expect(res.status).toBe(201);
+    expect(prisma.contact.create).not.toHaveBeenCalled();
+    expect(prisma.contact.update).toHaveBeenCalledWith({
+      where: { id: 55, tenantId: 1 },
+      data: { phone: '+919876543210' },
+    });
+    expect(prisma.patient.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ contactId: 55 }),
+    }));
+  });
+
+  test('patient booking context returns active memberships, packages and upcoming appointments', async () => {
+    prisma.patient.findFirst.mockResolvedValue({ id: 42, name: 'Anita Sharma', email: null, phone: null });
+    prisma.membership.findMany.mockResolvedValue([
+      { id: 8, endDate: new Date('2027-01-01T00:00:00Z'), balance: '[]', plan: { name: 'Wellness Membership' } },
+    ]);
+    prisma.treatmentPlan.findMany.mockResolvedValue([
+      { id: 9, name: 'Six-session package', totalSessions: 6, completedSessions: 1, status: 'active' },
+      { id: 10, name: 'Completed package', totalSessions: 6, completedSessions: 6, status: 'active' },
+    ]);
+    prisma.visit.findMany.mockResolvedValue([
+      { id: 13, doctorId: 5, doctor: { name: 'Dr. Meena' }, service: { name: 'Facial' }, visitDate: new Date('2027-01-02T10:00:00Z'), status: 'booked', reason: 'Follow-up' },
+    ]);
+
+    const res = await request(makeApp())
+      .get('/api/wellness/appointments/booking-patients/42/context');
+
+    expect(res.status).toBe(200);
+    expect(res.body.patient).toEqual(expect.objectContaining({ id: 42, name: 'Anita Sharma' }));
+    expect(res.body.memberships).toHaveLength(1);
+    expect(res.body.packages.map((plan) => plan.id)).toEqual([9]);
+    expect(res.body.appointments[0]).toEqual(expect.objectContaining({ id: 13, serviceName: 'Facial' }));
+    expect(prisma.patient.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: 42, tenantId: 1, deletedAt: null }),
+    }));
+  });
+
+  test('staff can book for a selected patient and attach their active package', async () => {
+    const targetPatient = { id: 42, tenantId: 1, name: 'Anita Sharma' };
+    prisma.patient.findFirst.mockResolvedValue(targetPatient);
+    prisma.treatmentPlan.findFirst.mockResolvedValue({
+      id: 9,
+      tenantId: 1,
+      patientId: 42,
+      serviceId: 10,
+      status: 'active',
+      completedSessions: 1,
+      totalSessions: 6,
+      nextDueAt: null,
+    });
+    prisma.visit.findMany.mockResolvedValue([]);
+    prisma.visit.create.mockResolvedValue(makeVisitEnvelope({ id: 12, patientId: 42, doctorId: 5, serviceId: 10 }));
+
+    const res = await request(makeApp({ role: 'MANAGER' }))
+      .post('/api/wellness/appointments/book-for-patient')
+      .send({
+        patientId: 42,
+        treatmentPlanId: 9,
+        reason: 'Package follow-up',
+        doctorId: 5,
+        serviceId: 10,
+        appointmentDate: '2026-07-25',
+        appointmentTime: '10:00',
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.appointment.patientName).toBe('Anita Sharma');
+    expect(prisma.visit.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ patientId: 42, treatmentPlanId: 9, serviceId: 10 }),
+    }));
+  });
+
+  test('staff booking endpoint requires a patient id', async () => {
+    const res = await request(makeApp())
+      .post('/api/wellness/appointments/book-for-patient')
+      .send({ reason: 'Checkup', appointmentDate: '2026-07-25', appointmentTime: '10:00' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('PATIENT_REQUIRED');
+    expect(prisma.visit.create).not.toHaveBeenCalled();
   });
 });
 

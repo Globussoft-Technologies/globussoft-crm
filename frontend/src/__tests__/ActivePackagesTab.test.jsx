@@ -28,6 +28,11 @@ vi.mock('../utils/notify', () => ({ useNotify: () => notifyObj }));
 
 import ActivePackagesTab from '../pages/wellness/services/ActivePackagesTab';
 
+function openPackageEditor(packageId) {
+  fireEvent.click(screen.getByTestId(`package-edit-${packageId}`));
+  return screen.getByTestId(`package-terms-${packageId}`);
+}
+
 const DRAFT = {
   id: 1,
   name: 'Glow Bundle',
@@ -63,6 +68,65 @@ afterEach(() => {
 });
 
 describe('<ActivePackagesTab />', () => {
+  it('searches offered packages by package name, description, or included service', () => {
+    render(
+      <ActivePackagesTab
+        packages={[
+          DRAFT,
+          {
+            ...DRAFT,
+            id: 4,
+            name: 'Hydration Pack',
+            description: 'A moisture focused bundle',
+            services: [{ id: 12, name: 'Hydra Facial', basePrice: 2500 }],
+          },
+        ]}
+        loading={false}
+      />,
+    );
+
+    const search = screen.getByRole('searchbox', { name: 'Search offered packages' });
+    expect(screen.getByTestId('package-card-1')).toBeInTheDocument();
+    expect(screen.getByTestId('package-card-4')).toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'hydration pack' } });
+    expect(screen.getByTestId('package-card-4')).toBeInTheDocument();
+    expect(screen.queryByTestId('package-card-1')).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'moisture focused' } });
+    expect(screen.getByTestId('package-card-4')).toBeInTheDocument();
+    expect(screen.queryByTestId('package-card-1')).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'hydra facial' } });
+    expect(screen.getByTestId('package-card-4')).toBeInTheDocument();
+    expect(screen.queryByTestId('package-card-1')).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: 'no package like this' } });
+    expect(screen.getByText('No matching packages')).toBeInTheDocument();
+    expect(screen.queryByTestId('package-card-4')).not.toBeInTheDocument();
+  });
+
+  it('keeps offer cards compact and opens package editing in a separate dialog', () => {
+    render(<ActivePackagesTab packages={[DRAFT]} loading={false} />);
+
+    expect(screen.getByText('Glow Bundle')).toBeInTheDocument();
+    expect(screen.getByTestId('package-edit-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('package-terms-1')).not.toBeInTheDocument();
+
+    openPackageEditor(1);
+    const editor = screen.getByTestId('package-terms-1');
+    expect(editor).toBeInTheDocument();
+    expect(editor).toHaveAttribute('role', 'dialog');
+    expect(editor.closest('[data-testid="active-packages-list"]')).toBeNull();
+    expect(within(screen.getByTestId('package-card-1')).queryByTestId('package-terms-1')).not.toBeInTheDocument();
+    expect(screen.getByTestId('package-save-1')).toBeInTheDocument();
+    expect(screen.getByTestId('package-cancel-edit-1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('package-cancel-edit-1'));
+    expect(screen.queryByTestId('package-terms-1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('package-edit-overlay-1')).not.toBeInTheDocument();
+  });
+
   it('renders the bundled services, session count and discounted price', () => {
     render(<ActivePackagesTab packages={[DRAFT]} loading={false} />);
 
@@ -130,7 +194,9 @@ describe('<ActivePackagesTab />', () => {
       />
     );
 
+    openPackageEditor(2);
     fireEvent.change(screen.getByTestId('package-sellby-2'), { target: { value: '2027-01-31' } });
+    fireEvent.click(screen.getByTestId('package-save-2'));
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledOnce());
     const [url, opts] = fetchApiMock.mock.calls[0];
@@ -152,7 +218,9 @@ describe('<ActivePackagesTab />', () => {
       />
     );
 
+    openPackageEditor(2);
     fireEvent.change(screen.getByTestId('package-sellby-2'), { target: { value: '2026-08-26' } });
+    fireEvent.click(screen.getByTestId('package-save-2'));
 
     await waitFor(() => expect(notifyObj.error).toHaveBeenCalledWith('Sell-by date cannot be in the past'));
     expect(fetchApiMock).not.toHaveBeenCalled();
@@ -161,7 +229,27 @@ describe('<ActivePackagesTab />', () => {
   it('does not offer past dates in the sell-by editor', () => {
     render(<ActivePackagesTab packages={[LIVE]} loading={false} onChanged={vi.fn()} />);
 
+    openPackageEditor(2);
     expect(screen.getByTestId('package-sellby-2')).toHaveAttribute('min', '2026-08-27');
+  });
+
+  it('opens the native date picker from the visible calendar button', () => {
+    render(<ActivePackagesTab packages={[LIVE]} loading={false} onChanged={vi.fn()} />);
+
+    openPackageEditor(2);
+    const dateInput = screen.getByTestId('package-sellby-2');
+    const showPicker = vi.fn();
+    Object.defineProperty(dateInput, 'showPicker', { configurable: true, value: showPicker });
+    const calendarButton = screen.getByTestId('package-open-date-picker-2');
+    const taxSelect = within(screen.getByTestId('package-tax-2')).getByRole('button');
+
+    expect(dateInput).toHaveStyle({ height: '42px' });
+    expect(calendarButton).toHaveStyle({ height: '42px' });
+    expect(taxSelect).toHaveStyle({ height: '42px' });
+
+    fireEvent.click(calendarButton);
+
+    expect(showPicker).toHaveBeenCalledOnce();
   });
 
   it('clearing the date sends an explicit null, not an empty string', async () => {
@@ -173,7 +261,9 @@ describe('<ActivePackagesTab />', () => {
       />
     );
 
+    openPackageEditor(2);
     fireEvent.change(screen.getByTestId('package-sellby-2'), { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('package-save-2'));
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledOnce());
     expect(JSON.parse(fetchApiMock.mock.calls[0][1].body)).toEqual({ sellByDate: null });
@@ -183,6 +273,7 @@ describe('<ActivePackagesTab />', () => {
     render(<ActivePackagesTab packages={[LIVE]} loading={false} readOnly onBuy={vi.fn()} />);
 
     expect(screen.getByTestId('package-buy-2')).toBeInTheDocument();
+    expect(screen.queryByTestId('package-edit-2')).not.toBeInTheDocument();
     expect(screen.queryByTestId('package-publish-2')).not.toBeInTheDocument();
     expect(screen.queryByTestId('package-retire-2')).not.toBeInTheDocument();
   });
@@ -376,18 +467,17 @@ describe('<ActivePackagesTab />', () => {
     expect(screen.queryByTestId('package-owned-2')).not.toBeInTheDocument();
   });
 
-  it('saves a new session count on blur, not on every keystroke', async () => {
-    // A PUT per keystroke would re-price the package on the way to a number
-    // the user has not finished typing.
+  it('stages a new session count until Save is clicked', async () => {
     const user = userEvent.setup();
     render(<ActivePackagesTab packages={[DRAFT]} loading={false} onChanged={vi.fn()} />);
 
+    openPackageEditor(1);
     const field = screen.getByTestId('package-sessions-1');
     await user.clear(field);
     await user.type(field, '10');
     expect(fetchApiMock).not.toHaveBeenCalled();
 
-    await user.tab();
+    await user.click(screen.getByTestId('package-save-1'));
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledOnce());
     const [url, opts] = fetchApiMock.mock.calls[0];
@@ -395,29 +485,31 @@ describe('<ActivePackagesTab />', () => {
     expect(JSON.parse(opts.body)).toEqual({ sessions: 10 });
   });
 
-  it('saves a new discount the same way', async () => {
+  it('stages a new discount until Save is clicked', async () => {
     const user = userEvent.setup();
     render(<ActivePackagesTab packages={[DRAFT]} loading={false} onChanged={vi.fn()} />);
 
+    openPackageEditor(1);
     const field = screen.getByTestId('package-discount-1');
     await user.clear(field);
     await user.type(field, '25');
-    await user.tab();
+    expect(fetchApiMock).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('package-save-1'));
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledOnce());
     expect(JSON.parse(fetchApiMock.mock.calls[0][1].body)).toEqual({ discountPercent: 25 });
   });
 
   it('refuses an out-of-range value and puts the old one back', async () => {
-    // The server caps sessions at 60; a field that lets you commit 99 just
-    // trades a clear message for a failed request.
+    // The server caps sessions at 60; invalid drafts stay local and are reset.
     const user = userEvent.setup();
     render(<ActivePackagesTab packages={[DRAFT]} loading={false} onChanged={vi.fn()} />);
 
+    openPackageEditor(1);
     const field = screen.getByTestId('package-sessions-1');
     await user.clear(field);
     await user.type(field, '99');
-    await user.tab();
+    await user.click(screen.getByTestId('package-save-1'));
 
     await waitFor(() => expect(notifyObj.error).toHaveBeenCalledWith(expect.stringMatching(/between 1 and 60/i)));
     expect(fetchApiMock).not.toHaveBeenCalled();
@@ -428,19 +520,23 @@ describe('<ActivePackagesTab />', () => {
     const user = userEvent.setup();
     render(<ActivePackagesTab packages={[DRAFT]} loading={false} onChanged={vi.fn()} />);
 
-    await user.click(screen.getByTestId('package-discount-1'));
-    await user.tab();
+    openPackageEditor(1);
+    await user.click(screen.getByTestId('package-save-1'));
 
     expect(fetchApiMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('package-terms-1')).not.toBeInTheDocument();
   });
 
-  it('changes the tax slab as soon as it is picked', async () => {
+  it('stages the tax slab until Save is clicked', async () => {
     const user = userEvent.setup();
     render(<ActivePackagesTab packages={[DRAFT]} loading={false} onChanged={vi.fn()} />);
 
+    openPackageEditor(1);
     await user.click(within(screen.getByTestId('package-tax-1')).getByRole('button'));
     await user.click(await screen.findByRole('option', { name: 'GST 18%' }));
 
+    expect(fetchApiMock).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('package-save-1'));
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledOnce());
     // Tax alone: no bundle field rides along, so the package cannot be
     // re-priced on the way through.
@@ -450,6 +546,7 @@ describe('<ActivePackagesTab />', () => {
   it('warns that a session or discount edit re-prices the package', async () => {
     render(<ActivePackagesTab packages={[DRAFT]} loading={false} onChanged={vi.fn()} />);
 
+    openPackageEditor(1);
     expect(screen.getByText(/re-prices this package at today/i)).toBeInTheDocument();
     expect(screen.getByText(/already bought keep the price they were sold at/i)).toBeInTheDocument();
   });
@@ -470,6 +567,7 @@ describe('<ActivePackagesTab />', () => {
 
   it('says nothing about terms a package does not carry', () => {
     render(<ActivePackagesTab packages={[DRAFT]} loading={false} />);
+    openPackageEditor(1);
 
     // The "+N% tax" chip, not the word — the terms editor below always has a
     // Tax field, which is the control for setting one rather than a claim
@@ -645,6 +743,7 @@ describe('<ActivePackagesTab />', () => {
     render(<ActivePackagesTab packages={[LIVE]} loading={false} readOnly />);
 
     expect(screen.getByText('Published Bundle')).toBeInTheDocument();
+    expect(screen.queryByTestId('package-edit-2')).not.toBeInTheDocument();
     expect(screen.queryByTestId('package-publish-2')).not.toBeInTheDocument();
     expect(screen.queryByTestId('package-retire-2')).not.toBeInTheDocument();
     expect(screen.queryByTestId('package-restore-2')).not.toBeInTheDocument();
@@ -717,6 +816,7 @@ describe('<ActivePackagesTab /> — sessions split per service', () => {
 
     expect(screen.getByText(/6 visits/)).toBeInTheDocument();
     expect(screen.getByText('Alpha Peel')).toBeInTheDocument();
+    openPackageEditor(1);
     expect(screen.getByTestId('package-sessions-1')).toBeInTheDocument();
     expect(screen.queryByTestId('package-split-1')).not.toBeInTheDocument();
   });
@@ -724,6 +824,7 @@ describe('<ActivePackagesTab /> — sessions split per service', () => {
   it('edits the split instead of offering a single sessions box', () => {
     render(<ActivePackagesTab packages={[SPLIT]} loading={false} />);
 
+    openPackageEditor(4);
     // The API refuses a bare `sessions` on a split package, so the card must
     // not offer one.
     expect(screen.queryByTestId('package-sessions-4')).not.toBeInTheDocument();
@@ -736,9 +837,10 @@ describe('<ActivePackagesTab /> — sessions split per service', () => {
     fetchApiMock.mockResolvedValue({ ...SPLIT, serviceSessions: { 10: 4, 11: 2 }, sessions: 6 });
     render(<ActivePackagesTab packages={[SPLIT]} loading={false} onChanged={onChanged} />);
 
+    openPackageEditor(4);
     const input = screen.getByTestId('package-split-4-10');
     fireEvent.change(input, { target: { value: '4' } });
-    fireEvent.blur(input);
+    fireEvent.click(screen.getByTestId('package-save-4'));
 
     await waitFor(() => {
       const put = fetchApiMock.mock.calls.find(([, opts]) => opts?.method === 'PUT');
@@ -755,9 +857,10 @@ describe('<ActivePackagesTab /> — sessions split per service', () => {
   it('rejects a bad count without touching the server', async () => {
     render(<ActivePackagesTab packages={[SPLIT]} loading={false} />);
 
+    openPackageEditor(4);
     const input = screen.getByTestId('package-split-4-10');
     fireEvent.change(input, { target: { value: '0' } });
-    fireEvent.blur(input);
+    fireEvent.click(screen.getByTestId('package-save-4'));
 
     await waitFor(() => expect(notifyObj.error).toHaveBeenCalled());
     expect(fetchApiMock.mock.calls.filter(([, o]) => o?.method === 'PUT')).toHaveLength(0);

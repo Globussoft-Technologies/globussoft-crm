@@ -61,12 +61,30 @@ function installDefaultMock({
   services = [],
   appointments = [],
   memberships = [],
+  patientSearchResults = [],
+  patientContext = null,
+  createdPatient = { id: 73, name: 'Walk-in Patient', phone: '9876543210', email: '' },
 } = {}) {
-  fetchApiMock.mockImplementation((url) => {
+  fetchApiMock.mockImplementation((url, options = {}) => {
     if (url.includes('/api/wellness/doctors/availability')) return Promise.resolve(doctors);
+    if (/\/api\/wellness\/doctors\/\d+\/time-slots/.test(url)) {
+      return Promise.resolve({ available: true, slots: ['11:00'] });
+    }
     if (url.includes('/api/wellness/services'))             return Promise.resolve(services);
     if (url.includes('/api/wellness/appointments/my-memberships')) return Promise.resolve(memberships);
     if (url.includes('/api/wellness/appointments/my'))      return Promise.resolve(appointments);
+    if (url.includes('/api/wellness/appointments/booking-patients?q=')) {
+      return Promise.resolve({ patients: patientSearchResults });
+    }
+    if (/\/api\/wellness\/appointments\/booking-patients\/\d+\/context/.test(url)) {
+      return Promise.resolve(patientContext || { patient: null, memberships: [], packages: [], appointments: [] });
+    }
+    if (url === '/api/wellness/appointments/booking-patients' && options.method === 'POST') {
+      return Promise.resolve(createdPatient);
+    }
+    if (url === '/api/wellness/appointments/book-for-patient' && options.method === 'POST') {
+      return Promise.resolve({ success: true, appointment: { doctorAssigned: false, doctorName: 'Pending assignment' } });
+    }
     return Promise.resolve({});
   });
 }
@@ -86,10 +104,10 @@ const SAMPLE_APPOINTMENT = {
  * The date input is the only `input[type="date"]` on the page.
  * Time is a searchable combobox, addressed by its accessible name.
  */
-function renderPage() {
+function renderPage({ user = { id: 1, name: 'Test Patient' }, initialEntry = '/wellness/book' } = {}) {
   const { container } = render(
-    <MemoryRouter initialEntries={['/wellness/book']}>
-      <AuthContext.Provider value={{ user: { id: 1, name: 'Test Patient' } }}>
+    <MemoryRouter initialEntries={[initialEntry]}>
+      <AuthContext.Provider value={{ user }}>
         <BookAppointment />
       </AuthContext.Provider>
     </MemoryRouter>
@@ -157,6 +175,132 @@ describe('<BookAppointment /> — page chrome', () => {
     fetchApiMock.mockImplementation(() => new Promise(() => {})); // never resolves
     renderPage();
     expect(screen.getByText('Loading...')).toBeInTheDocument();
+  });
+});
+
+describe('<BookAppointment /> — staff booking on behalf of a patient', () => {
+  const staffUser = { id: 7, name: 'Clinic Admin', role: 'ADMIN', userType: 'STAFF' };
+  const patient = { id: 42, name: 'Anita Sharma', phone: '9876543210', email: 'anita@example.com' };
+  const patientContext = {
+    patient,
+    memberships: [{ id: 8, planName: 'Wellness Membership', endDate: '2026-12-31T00:00:00.000Z' }],
+    packages: [{
+      id: 9,
+      name: 'Six-session facial package',
+      serviceId: 21,
+      service: { id: 21, name: 'Advanced Acne Facial' },
+      totalSessions: 6,
+      completedSessions: 1,
+      status: 'active',
+    }],
+    appointments: [],
+  };
+
+  it('keeps patient self-booking free of staff patient and package controls', async () => {
+    installDefaultMock();
+    renderPage({ user: { id: 1, name: 'Customer', role: 'USER', userType: 'CUSTOMER' } });
+
+    await screen.findByRole('heading', { name: /Book an Appointment/i });
+    expect(screen.queryByRole('combobox', { name: 'Search patients' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Package' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Preferred doctor' })).toBeInTheDocument();
+    expect(screen.getByText(/Our team will assign a doctor/)).toBeInTheDocument();
+    expect(screen.getByText('My Appointments')).toBeInTheDocument();
+  });
+
+  it('prefills the selected doctor, date and time from a calendar booking link', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-07T10:00:00'));
+    installDefaultMock({
+      doctors: [{ id: 11, name: 'Anjali', wellnessRole: 'doctor', specialty: 'Dermatology', available: true }],
+    });
+    const { getDateInput, getTimeSelect } = renderPage({
+      user: staffUser,
+      initialEntry: '/wellness/book-appointment?doctorId=11&date=2026-07-08&time=18%3A00',
+    });
+
+    await screen.findByRole('heading', { name: /Book an Appointment/i });
+
+    expect(getDateInput()).toHaveValue('2026-07-08');
+    expect(getTimeSelect()).toHaveValue('18:00');
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'Assign doctor' }))
+        .toHaveValue('Dr. Anjali — Dermatology');
+    });
+  });
+
+  it('searches for a patient, loads their membership/package and books the selected package', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-07T10:00:00'));
+    installDefaultMock({
+      doctors: [{ id: 11, name: 'Anjali', wellnessRole: 'doctor', specialty: 'Dermatology', available: true }],
+      services: [{ id: 21, name: 'Advanced Acne Facial', basePrice: 6999 }],
+      patientSearchResults: [patient],
+      patientContext,
+    });
+    const { container } = renderPage({ user: staffUser });
+
+    const search = await screen.findByRole('combobox', { name: 'Search patients' });
+    fireEvent.change(search, { target: { value: 'Anita' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Anita Sharma/ }));
+
+    expect(await screen.findByTestId('booking-selected-patient')).toHaveTextContent('Anita Sharma');
+    expect(screen.getByRole('combobox', { name: 'Assign doctor' })).toBeInTheDocument();
+    expect(screen.getByText(/Select a doctor to assign this appointment now/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'Package' })).toHaveTextContent('Six-session facial package');
+      expect(screen.getByRole('combobox', { name: 'Membership' })).toHaveTextContent('Wellness Membership');
+    });
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Package' }), { target: { value: '9' } });
+    fireEvent.change(container.querySelector('textarea'), { target: { value: 'Walk-in consultation' } });
+    fireEvent.change(container.querySelector('input[type="date"]'), { target: { value: '2026-07-08' } });
+    const doctorInput = screen.getByRole('combobox', { name: 'Assign doctor' });
+    fireEvent.mouseDown(doctorInput);
+    fireEvent.focus(doctorInput);
+    fireEvent.click(await screen.findByRole('option', { name: /Anjali.*Dermatology/ }));
+    const timeInput = screen.getByRole('combobox', { name: 'Appointment time' });
+    fireEvent.mouseDown(timeInput);
+    fireEvent.focus(timeInput);
+    fireEvent.click(await screen.findByRole('option', { name: '11:00' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Appointment' }));
+
+    await waitFor(() => {
+      const call = fetchApiMock.mock.calls.find(([url, options]) => (
+        url === '/api/wellness/appointments/book-for-patient' && options?.method === 'POST'
+      ));
+      expect(call).toBeTruthy();
+      expect(JSON.parse(call[1].body)).toEqual(expect.objectContaining({
+        patientId: 42,
+        treatmentPlanId: 9,
+        serviceId: 21,
+        doctorId: 11,
+        appointmentDate: '2026-07-08',
+        appointmentTime: '11:00',
+        reason: 'Walk-in consultation',
+      }));
+    });
+  });
+
+  it('creates a walk-in patient and selects them for booking', async () => {
+    installDefaultMock({ createdPatient: { id: 73, name: 'Walk-in Patient', phone: '9876543210' } });
+    renderPage({ user: staffUser });
+
+    await screen.findByRole('heading', { name: /Book an Appointment/i });
+    fireEvent.click(screen.getByRole('button', { name: 'Add walk-in patient' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Patient name' }), { target: { value: 'Walk-in Patient' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Patient phone' }), { target: { value: '9876543210' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save patient' }));
+
+    expect(await screen.findByTestId('booking-selected-patient')).toHaveTextContent('Walk-in Patient');
+    const createCall = fetchApiMock.mock.calls.find(([url, options]) => (
+      url === '/api/wellness/appointments/booking-patients' && options?.method === 'POST'
+    ));
+    expect(JSON.parse(createCall[1].body)).toEqual(expect.objectContaining({
+      name: 'Walk-in Patient',
+      phone: '9876543210',
+      source: 'walk-in',
+    }));
   });
 });
 

@@ -15,6 +15,7 @@
 const cronRegistry = require("../lib/cronRegistry");
 const prisma = require("../lib/prisma");
 const { decryptCredential } = require("../lib/credentialMasking");
+const { withTemplateSyncState } = require("../lib/whatsappTemplateSyncState");
 const provider = require("../services/whatsappProvider");
 
 const TICK_CRON = "30 3 * * *"; // 03:30 daily server time
@@ -28,7 +29,7 @@ const TICK_CRON = "30 3 * * *"; // 03:30 daily server time
  */
 async function syncTemplatesForTenant(tenantId) {
   const cfg = await prisma.whatsAppConfig.findFirst({
-    where: { tenantId, isActive: true, disconnectedAt: null },
+    where: { tenantId, provider: "meta_cloud", isActive: true, disconnectedAt: null },
   });
   if (!cfg) return { ok: false, code: "NOT_CONNECTED" };
   if (!cfg.businessAccountId || !cfg.accessToken) {
@@ -62,6 +63,7 @@ async function syncTemplatesForTenant(tenantId) {
   }
   const list = r.data?.data || [];
   let synced = 0;
+  const syncAt = new Date();
   for (const t of list) {
     try {
       const statusMap = { APPROVED: "APPROVED", REJECTED: "REJECTED", PENDING: "PENDING", PAUSED: "PAUSED", FLAGGED: "FLAGGED" };
@@ -86,7 +88,7 @@ async function syncTemplatesForTenant(tenantId) {
           buttons: buttonsComp?.buttons ? JSON.stringify(buttonsComp.buttons) : null,
           metaTemplateId: t.id || null,
           qualityScore: t.quality_score?.score ? String(t.quality_score.score).toUpperCase() : null,
-          lastSyncedAt: new Date(),
+          lastSyncedAt: syncAt,
         },
         update: {
           language: t.language || "en_US",
@@ -99,7 +101,7 @@ async function syncTemplatesForTenant(tenantId) {
           buttons: buttonsComp?.buttons ? JSON.stringify(buttonsComp.buttons) : null,
           metaTemplateId: t.id || null,
           qualityScore: t.quality_score?.score ? String(t.quality_score.score).toUpperCase() : null,
-          lastSyncedAt: new Date(),
+          lastSyncedAt: syncAt,
         },
       });
       synced++;
@@ -107,6 +109,32 @@ async function syncTemplatesForTenant(tenantId) {
       console.warn(`[templateSync] upsert failed for tenant ${tenantId} template "${t.name}":`, err.message);
     }
   }
+
+  // Record which Meta account produced these template rows. WhatsAppConfig's
+  // updatedAt changes during health checks and webhook events, so it is not a
+  // reliable freshness marker. Account identity + this sync timestamp lets
+  // callers ignore old APPROVED rows after a WABA/phone-number change.
+  try {
+    await prisma.whatsAppConfig.update({
+      where: {
+        tenantId_provider: {
+          tenantId,
+          provider: cfg.provider || "meta_cloud",
+        },
+      },
+      data: {
+        settings: withTemplateSyncState(cfg.settings, cfg, syncAt),
+      },
+    });
+  } catch (err) {
+    console.error(`[templateSync] account sync state save failed for tenant ${tenantId}:`, err.message);
+    return {
+      ok: false,
+      code: "SYNC_STATE_SAVE_FAILED",
+      error: "Meta returned the templates, but the CRM could not record which WhatsApp account they belong to. Please sync again.",
+    };
+  }
+
   return { ok: true, synced, total: list.length };
 }
 

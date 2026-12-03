@@ -46,9 +46,15 @@ const {
 } = require("../services/whatsappProvider");
 const { toE164 } = require("../utils/deduplication");
 const { sanitizeJson, sanitizeText } = require("../lib/sanitizeJson");
+const {
+  getCurrentAccountSync,
+  isTemplateSyncedFromCurrentAccount,
+  isTemplateApprovedForCurrentAccount,
+} = require("../lib/whatsappTemplateSyncState");
 const { writeAudit } = require("../lib/audit");
 const { resolveValue, fallbackFor } = require("../lib/genericEmailTemplateRenderer");
 const { createSelectionLink } = require("../lib/genericPickupPlotSelection");
+const cronRegistry = require("../lib/cronRegistry");
 const {
   encryptCredential,
   decryptCredential,
@@ -84,6 +90,7 @@ const {
 // #651 — third-party credentials on WhatsAppConfig. GET masks; PUT requires
 // full fresh value; rotation stamps lastRotatedAt + emits audit row.
 const WA_SECRET_FIELDS = ["appSecret", "accessToken", "webhookVerifyToken"];
+const WHATSAPP_OUTBOUND_ENGINE = "whatsappOutboundEngine";
 
 const GENERIC_TEMPLATE_FALLBACK_MAPPING = Object.freeze({
   1: "contact.first_name",
@@ -266,6 +273,22 @@ router.post("/send", verifyToken, whatsappSendLimiter, async (req, res) => {
         .status(400)
         .json({ error: "No active WhatsApp provider configured" });
     }
+
+    // The chatbox persists messages in the outbox and relies on this engine
+    // to deliver them. Do not accept a new message when this process has no
+    // live worker (for example, a local test server started with
+    // DISABLE_CRONS=1, or an operator-paused CronConfig); otherwise the UI
+    // reports success while the message stays QUEUED forever.
+    const outboundWorker = cronRegistry.listRegistered().find(
+      (engine) => engine.name === WHATSAPP_OUTBOUND_ENGINE,
+    );
+    if (!outboundWorker?.scheduled) {
+      return res.status(503).json({
+        error: "WhatsApp delivery is paused because the outbound worker is not running. Start message processing and retry.",
+        code: "WHATSAPP_DISPATCHER_PAUSED",
+      });
+    }
+
     // The vertical lookup keeps legacy thread reconciliation strictly scoped
     // to Generic CRM and only runs after the existing configuration gate.
     const tenant = await prisma.tenant.findUnique({
@@ -273,11 +296,51 @@ router.post("/send", verifyToken, whatsappSendLimiter, async (req, res) => {
       select: { id: true, name: true, vertical: true },
     });
 
+    let syncedMetaTemplate = null;
+    if (templateName && config.provider === META_CLOUD_PROVIDER) {
+      syncedMetaTemplate = await prisma.whatsAppTemplate.findFirst({
+        where: { tenantId: req.user.tenantId, name: templateName },
+        select: {
+          id: true,
+          name: true,
+          body: true,
+          variableMapping: true,
+          status: true,
+          language: true,
+          lastSyncedAt: true,
+        },
+      });
+      if (!syncedMetaTemplate) {
+        return res.status(422).json({
+          error: "This template has not been synced from the active WhatsApp Business account. Sync templates from Meta and try again.",
+          code: "TEMPLATE_SYNC_REQUIRED",
+        });
+      }
+      if (String(syncedMetaTemplate.status || "").toUpperCase() !== "APPROVED") {
+        return res.status(422).json({
+          error: "This template is not approved by Meta for the active WhatsApp Business account.",
+          code: "TEMPLATE_NOT_APPROVED",
+        });
+      }
+      if (getCurrentAccountSync(config) === null) {
+        return res.status(422).json({
+          error: "This template approval has not been checked against the active WhatsApp Business account. Sync templates from Meta before sending.",
+          code: "TEMPLATE_SYNC_REQUIRED",
+        });
+      }
+      if (!isTemplateSyncedFromCurrentAccount(syncedMetaTemplate, config)) {
+        return res.status(422).json({
+          error: "Meta did not return this template in the latest sync for the active WhatsApp Business account. Confirm that the template name and language are approved in this WABA.",
+          code: "TEMPLATE_NOT_IN_ACTIVE_ACCOUNT",
+        });
+      }
+    }
+
     let resolvedParameters = Array.isArray(parameters) ? parameters : [];
     let resolvedContactId = Number(contactId) || null;
     let genericTemplate = null;
     if (tenant?.vertical === "generic" && templateName) {
-      genericTemplate = await prisma.whatsAppTemplate.findFirst({
+      genericTemplate = syncedMetaTemplate || await prisma.whatsAppTemplate.findFirst({
         where: { tenantId: req.user.tenantId, name: templateName, status: "APPROVED" },
         select: { id: true, name: true, body: true, variableMapping: true },
       });
@@ -420,7 +483,12 @@ router.post("/send", verifyToken, whatsappSendLimiter, async (req, res) => {
 
     const message = await prisma.whatsAppMessage.create({
       data: {
-        to,
+        // Meta's Cloud API expects the full international recipient number.
+        // The thread key is already canonicalized above, but older chatbox
+        // callers can submit a local 10-digit number. Persist the same
+        // country-coded digits used by the API Setup send example so the
+        // outbox worker does not send an unqualified local number.
+        to: normalizedTo ? normalizedTo.replace(/\D/g, "") : to,
         from: config.phoneNumberId || "",
         body: storedBody,
         direction: "OUTBOUND",
@@ -487,6 +555,13 @@ router.post("/send", verifyToken, whatsappSendLimiter, async (req, res) => {
       threadId: thread?.id || null,
     });
     // unused legacy reference — kept to satisfy a require() warning silencer
+    // Keep the durable queue/retry path, but let an operator's chat message
+    // start dispatch immediately instead of waiting for the next 30-second
+    // cron tick. runTick has an overlap guard; if another tick is in progress,
+    // the regular schedule will pick this job up shortly.
+    cronRegistry.runTick(WHATSAPP_OUTBOUND_ENGINE, "manual").catch((err) => {
+      console.error("[whatsapp /send] immediate dispatch trigger failed:", err.message);
+    });
     void sendText;
     void sendTemplate;
     void decryptCredential;
@@ -2016,7 +2091,7 @@ router.delete(
 // ─── List WhatsApp Templates ───────────────────────────────────────────────
 router.get("/templates", verifyToken, async (req, res) => {
   try {
-    const [templates, selected] = await Promise.all([
+    const [templates, selected, config] = await Promise.all([
       prisma.whatsAppTemplate.findMany({
         where: { tenantId: req.user.tenantId },
         orderBy: { createdAt: "desc" },
@@ -2027,6 +2102,10 @@ router.get("/templates", verifyToken, async (req, res) => {
             select: { value: true },
           })
         : Promise.resolve(null),
+      prisma.whatsAppConfig.findFirst({
+        where: { tenantId: req.user.tenantId, provider: META_CLOUD_PROVIDER, isActive: true, disconnectedAt: null },
+        select: { provider: true, businessAccountId: true, phoneNumberId: true, settings: true },
+      }),
     ]);
     let selectedTemplateId = null;
     let statusTemplates = {};
@@ -2035,13 +2114,32 @@ router.get("/templates", verifyToken, async (req, res) => {
       selectedTemplateId = parsed.templateId || null;
       statusTemplates = parsed.statusTemplates && typeof parsed.statusTemplates === "object" ? parsed.statusTemplates : {};
     } catch { selectedTemplateId = null; }
-    res.json(templates.map((template) => ({
-      ...template,
-      isSelectedForGenericWebForms: Number(template.id) === Number(selectedTemplateId),
-      genericWebFormStatuses: Object.entries(statusTemplates)
-        .filter(([, id]) => Number(id) === Number(template.id))
-        .map(([status]) => status),
-    })));
+    res.json(templates.map((template) => {
+      const isAvailableForCurrentAccount = config?.provider === META_CLOUD_PROVIDER
+        ? isTemplateApprovedForCurrentAccount(template, config)
+        : String(template.status || "").toUpperCase() === "APPROVED";
+      const currentAccountSyncedAt = config?.provider === META_CLOUD_PROVIDER
+        ? getCurrentAccountSync(config)
+        : null;
+      const templateSyncedForAccount = config?.provider === META_CLOUD_PROVIDER
+        ? isTemplateSyncedFromCurrentAccount(template, config)
+        : true;
+      return {
+        ...template,
+        isAvailableForCurrentAccount,
+        requiresMetaSync: config?.provider === META_CLOUD_PROVIDER &&
+          currentAccountSyncedAt === null &&
+          String(template.status || "").toUpperCase() === "APPROVED",
+        missingFromCurrentAccountSync: config?.provider === META_CLOUD_PROVIDER &&
+          currentAccountSyncedAt !== null &&
+          String(template.status || "").toUpperCase() === "APPROVED" &&
+          !templateSyncedForAccount,
+        isSelectedForGenericWebForms: Number(template.id) === Number(selectedTemplateId),
+        genericWebFormStatuses: Object.entries(statusTemplates)
+          .filter(([, id]) => Number(id) === Number(template.id))
+          .map(([status]) => status),
+      };
+    }));
   } catch (err) {
     console.error("WhatsApp templates list error:", err);
     res.status(500).json({ error: "Failed to fetch templates" });
@@ -2496,6 +2594,8 @@ router.post(
               ? 422
             : r.code === "GRAPH_ERROR"
               ? 502
+              : r.code === "SYNC_STATE_SAVE_FAILED"
+                ? 500
               : 400;
         return res.status(status).json({
           error: r.error || "WhatsApp template sync failed.",

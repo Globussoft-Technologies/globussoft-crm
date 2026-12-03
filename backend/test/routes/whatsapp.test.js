@@ -119,6 +119,11 @@ auditMod.writeAudit = vi.fn().mockResolvedValue({ id: 9999 });
 const queueMod = requireCJS('../../lib/whatsappQueue');
 const enqueueSend = vi.fn().mockResolvedValue({ jobId: 123, status: 'PENDING' });
 queueMod.getQueue = () => ({ enqueueSend });
+const cronRegistry = requireCJS('../../lib/cronRegistry');
+cronRegistry.listRegistered = vi.fn(() => [
+  { name: 'whatsappOutboundEngine', scheduled: true },
+]);
+cronRegistry.runTick = vi.fn().mockResolvedValue({ status: 'success' });
 
 // Mock credentialMasking decryptCredential to passthrough so the route doesn't
 // hit the AES helper. encryptCredential too (route uses it on PUT /config).
@@ -178,6 +183,8 @@ prisma.user = prisma.user || {};
 prisma.user.findFirst = vi.fn();
 prisma.tenant = prisma.tenant || {};
 prisma.tenant.findUnique = vi.fn();
+prisma.tenantSetting = prisma.tenantSetting || {};
+prisma.tenantSetting.findUnique = vi.fn();
 prisma.campaign = prisma.campaign || {};
 prisma.campaign.findFirst = vi.fn();
 
@@ -213,8 +220,13 @@ beforeEach(() => {
   prisma.contact.findFirst.mockReset();
   prisma.user.findFirst.mockReset();
   prisma.tenant.findUnique.mockReset();
+  prisma.tenantSetting.findUnique.mockReset();
   prisma.campaign.findFirst.mockReset();
   enqueueSend.mockReset();
+  cronRegistry.listRegistered.mockReturnValue([
+    { name: 'whatsappOutboundEngine', scheduled: true },
+  ]);
+  cronRegistry.runTick.mockReset().mockResolvedValue({ status: 'success' });
   providerMod.sendTemplate.mockClear();
   providerMod.sendText.mockClear();
   providerMod.submitTemplateToMeta.mockReset();
@@ -238,6 +250,7 @@ beforeEach(() => {
   prisma.whatsAppOptOut.findUnique.mockResolvedValue(null);
   prisma.whatsAppOptOut.findMany.mockResolvedValue([]);
   prisma.tenant.findUnique.mockResolvedValue({ vertical: 'wellness' });
+  prisma.tenantSetting.findUnique.mockResolvedValue(null);
   prisma.campaign.findFirst.mockResolvedValue(null);
   enqueueSend.mockResolvedValue({ jobId: 123, status: 'PENDING' });
 });
@@ -305,6 +318,22 @@ describe('POST /send — validation', () => {
     expect(providerMod.sendTemplate).not.toHaveBeenCalled();
   });
 
+  test('503 when the outbound worker is paused, without leaving a queued message', async () => {
+    prisma.whatsAppConfig.findFirst.mockResolvedValue({ phoneNumberId: 'meta-number-1' });
+    cronRegistry.listRegistered.mockReturnValue([
+      { name: 'whatsappOutboundEngine', scheduled: false },
+    ]);
+
+    const res = await request(makeApp())
+      .post('/api/whatsapp/send')
+      .send({ to: '+919876543210', body: 'hello' });
+
+    expect(res.status).toBe(503);
+    expect(res.body.code).toBe('WHATSAPP_DISPATCHER_PAUSED');
+    expect(prisma.whatsAppMessage.create).not.toHaveBeenCalled();
+    expect(enqueueSend).not.toHaveBeenCalled();
+  });
+
   test('Generic CRM sends reconcile to the canonical E.164 thread and return its id', async () => {
     prisma.whatsAppConfig.findFirst.mockResolvedValue({ phoneNumberId: 'meta-number-1' });
     prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic' });
@@ -332,6 +361,7 @@ describe('POST /send — validation', () => {
     expect(prisma.whatsAppMessage.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ threadId: 71, contactId: 22, status: 'QUEUED' }),
     });
+    expect(prisma.whatsAppMessage.create.mock.calls[0][0].data.to).toBe('919876543210');
     expect(enqueueSend).toHaveBeenCalledWith({ messageId: 81, tenantId: 1 });
   });
 
@@ -379,6 +409,7 @@ describe('POST /send — validation', () => {
     expect(res.status).toBe(202);
     const createData = prisma.whatsAppMessage.create.mock.calls[0][0].data;
     const metadata = JSON.parse(createData.interactiveJson);
+    expect(createData.to).toBe('919876543210');
     expect(metadata.parameters.slice(0, 6)).toEqual([
       'Kanchan',
       'Globussoft',
@@ -390,6 +421,73 @@ describe('POST /send — validation', () => {
     expect(metadata.parameters[6]).toContain('/pickup-plot-selection/');
     expect(createData.body).toContain('Hi Kanchan, thank you for contacting NovaCrest Technologies through Generic CRM.');
     expect(createData.contactId).toBe(22);
+  });
+
+  test('Meta template sends require a fresh sync for the active WABA', async () => {
+    prisma.whatsAppConfig.findFirst.mockResolvedValue({
+      provider: 'meta_cloud',
+      phoneNumberId: 'meta-number-2',
+      businessAccountId: 'waba-current',
+      settings: JSON.stringify({
+        templateSync: {
+          businessAccountId: 'waba-previous',
+          phoneNumberId: 'meta-number-1',
+          syncedAt: '2026-12-03T13:00:00.000Z',
+        },
+      }),
+    });
+    prisma.whatsAppTemplate.findFirst.mockResolvedValue({
+      id: 92,
+      name: 'new_lead',
+      body: 'Hi {{1}}',
+      status: 'APPROVED',
+      language: 'en_US',
+      lastSyncedAt: new Date('2026-12-03T13:00:00.000Z'),
+    });
+
+    const res = await request(makeApp({ tenantId: 2, userId: 8 }))
+      .post('/api/whatsapp/send')
+      .send({ to: '+919876543210', templateName: 'new_lead' });
+
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('TEMPLATE_SYNC_REQUIRED');
+    expect(res.body.error).toMatch(/Sync templates from Meta before sending/i);
+    expect(prisma.whatsAppMessage.create).not.toHaveBeenCalled();
+    expect(enqueueSend).not.toHaveBeenCalled();
+  });
+
+  test('Meta template sends are queued after the current WABA sync approves them', async () => {
+    const syncedAt = new Date('2026-12-03T13:00:00.000Z');
+    prisma.whatsAppConfig.findFirst.mockResolvedValue({
+      provider: 'meta_cloud',
+      phoneNumberId: 'meta-number-2',
+      businessAccountId: 'waba-current',
+      settings: JSON.stringify({ templateSync: {
+        businessAccountId: 'waba-current',
+        phoneNumberId: 'meta-number-2',
+        syncedAt: syncedAt.toISOString(),
+      } }),
+    });
+    prisma.whatsAppTemplate.findFirst.mockResolvedValue({
+      id: 93,
+      name: 'booking_confirmation',
+      body: 'Hello {{1}}',
+      variableMapping: null,
+      status: 'APPROVED',
+      language: 'en_US',
+      lastSyncedAt: syncedAt,
+    });
+    prisma.whatsAppThread.upsert.mockResolvedValue({ id: 74, status: 'OPEN' });
+    prisma.whatsAppMessage.create.mockResolvedValue({ id: 84 });
+
+    const res = await request(makeApp({ tenantId: 2, userId: 8 }))
+      .post('/api/whatsapp/send')
+      .send({ to: '+919876543210', templateName: 'booking_confirmation' });
+
+    expect(res.status).toBe(202);
+    expect(prisma.whatsAppMessage.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ templateName: 'booking_confirmation', status: 'QUEUED' }),
+    }));
   });
 
   test('non-Generic sends preserve the existing direct thread upsert path', async () => {
@@ -408,6 +506,36 @@ describe('POST /send — validation', () => {
       where: { tenantId_contactPhone: { tenantId: 2, contactPhone: '+919876543210' } },
     }));
     expect(prisma.whatsAppThread.findMany).not.toHaveBeenCalled();
+    expect(prisma.whatsAppMessage.create.mock.calls[0][0].data.to).toBe('919876543210');
+    expect(cronRegistry.runTick).toHaveBeenCalledWith('whatsappOutboundEngine', 'manual');
+  });
+});
+
+describe('GET /templates — active Meta account verification', () => {
+  test('annotates stale approvals so the picker cannot present them as sendable', async () => {
+    const syncedAt = new Date('2026-12-03T13:00:00.000Z');
+    prisma.whatsAppTemplate.findMany.mockResolvedValue([
+      { id: 1, name: 'new_lead', status: 'APPROVED', lastSyncedAt: new Date('2026-12-03T12:00:00.000Z') },
+      { id: 2, name: 'hello_world', status: 'APPROVED', lastSyncedAt: syncedAt },
+    ]);
+    prisma.whatsAppConfig.findFirst.mockResolvedValue({
+      provider: 'meta_cloud',
+      businessAccountId: 'waba-current',
+      phoneNumberId: 'meta-number-2',
+      settings: JSON.stringify({ templateSync: {
+        businessAccountId: 'waba-current',
+        phoneNumberId: 'meta-number-2',
+        syncedAt: syncedAt.toISOString(),
+      } }),
+    });
+
+    const res = await request(makeApp()).get('/api/whatsapp/templates');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject([
+      { name: 'new_lead', isAvailableForCurrentAccount: false, requiresMetaSync: false, missingFromCurrentAccountSync: true },
+      { name: 'hello_world', isAvailableForCurrentAccount: true, requiresMetaSync: false },
+    ]);
   });
 });
 

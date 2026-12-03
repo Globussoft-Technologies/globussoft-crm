@@ -84,6 +84,15 @@ prisma.webhook = { findMany: vi.fn().mockResolvedValue([]) };
 
 // Mock the shared audit writer so route + service audit calls don't error.
 const requireCJS = createRequire(import.meta.url);
+const deduplicationPath = requireCJS.resolve('../../utils/deduplication');
+const deduplication = requireCJS(deduplicationPath);
+const findDuplicateContactFull = vi.fn();
+requireCJS.cache[deduplicationPath] = {
+  id: deduplicationPath,
+  filename: deduplicationPath,
+  loaded: true,
+  exports: { ...deduplication, findDuplicateContactFull },
+};
 const auditModulePath = requireCJS.resolve('../../lib/audit');
 requireCJS.cache[auditModulePath] = {
   id: auditModulePath,
@@ -137,6 +146,7 @@ function makeApp({
 }
 
 function resetMocks() {
+  findDuplicateContactFull.mockReset().mockResolvedValue(null);
   prisma.patient.findFirst.mockReset();
   prisma.patient.findMany.mockReset();
   prisma.patient.findUnique.mockReset();
@@ -469,14 +479,14 @@ describe('POST /api/wellness/appointments/book — patient resolution', () => {
   });
 
   test('walk-in patient links to a matching lead instead of creating a duplicate contact', async () => {
-    prisma.contact.findFirst.mockResolvedValue({
+    findDuplicateContactFull.mockResolvedValue({ contact: {
       id: 55,
       tenantId: 1,
       name: 'Existing Walk-in Lead',
       email: 'walkin@example.com',
       phone: null,
       status: 'Lead',
-    });
+    } });
 
     const res = await request(makeApp())
       .post('/api/wellness/appointments/booking-patients')

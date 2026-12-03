@@ -20903,7 +20903,7 @@ router.post("/appointments/booking-patients", verifyToken, requireStaffAppointme
       // transaction as the patient write below.
       console.error("[wellness] walk-in contact deduplication failed:", dedupErr.message);
     }
-    const { patient, contact, createdContact } = await prisma.$transaction(async (tx) => {
+    const { patient, contact, createdContact, updatedContactFields } = await prisma.$transaction(async (tx) => {
       let linkedContact = matchingContact;
       let updatedContactFields = [];
       if (!linkedContact) {

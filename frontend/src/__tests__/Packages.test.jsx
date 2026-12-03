@@ -55,7 +55,7 @@ describe('<Packages />', () => {
     expect(screen.getByRole('button', { name: 'Add Packages' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Packages you offer' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Patient packages in progress' })).toBeInTheDocument();
-    expect(await screen.findByText(/Build a package/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /Build a package/i })).toBeInTheDocument();
     await waitFor(() => expect(fetchApi).toHaveBeenCalledWith('/api/wellness/services'));
   });
 
@@ -192,9 +192,9 @@ describe('<Packages />', () => {
     });
     render(<MemoryRouter><Packages /></MemoryRouter>);
 
-    expect(await screen.findByRole('heading', { name: 'Packages', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /^Packages/i, level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add Packages' })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Build a package/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Build a package/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Packages you offer' })).toBeInTheDocument();
   });
 });

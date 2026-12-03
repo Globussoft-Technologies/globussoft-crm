@@ -234,7 +234,7 @@ describe('Omnibar (inline top-bar)', () => {
     fireEvent.change(input, { target: { value: 'packages' } });
 
     expect(await screen.findByText(/^Pages$/i, {}, { timeout: 2000 })).toBeInTheDocument();
-    const row = await screen.findByRole('option', { name: /^Packages$/i }, { timeout: 2000 });
+    const row = await screen.findByRole('option', { name: /^Packages\b/i }, { timeout: 2000 });
     expect(row).toBeInTheDocument();
     fireEvent.click(row);
     expect(navigateMock).toHaveBeenCalledWith('/wellness/packages');

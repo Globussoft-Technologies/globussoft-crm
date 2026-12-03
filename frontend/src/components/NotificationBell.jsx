@@ -382,14 +382,15 @@ const NotificationBell = () => {
               No notifications
             </div>
           ) : (
-            notifications.map((n) => (
-              <div
+            notifications.map((n) => {
+              const notificationLink = resolveNotificationLink(n, tenantVertical);
+              return (
+                <div
                 className="travel-notification-row"
                 key={n.id}
                 title={`${n.title}\n${n.message}`}
                 onClick={() => {
                   if (!n.isRead) markAsRead(n.id);
-                  const notificationLink = resolveNotificationLink(n, tenantVertical);
                   if (notificationLink) {
                     navigate(notificationLink);
                     setOpen(false);
@@ -398,7 +399,7 @@ const NotificationBell = () => {
                 style={{
                   padding: "12px 16px",
                   borderBottom: "1px solid var(--border-color)",
-                  cursor: n.link ? "pointer" : "default",
+                  cursor: notificationLink ? "pointer" : "default",
                   display: "flex",
                   alignItems: "flex-start",
                   gap: 10,
@@ -537,8 +538,9 @@ const NotificationBell = () => {
                     <X size={14} />
                   </button>
                 </div>
-              </div>
-            ))
+                </div>
+              );
+            })
           )}
 
           {loading && (

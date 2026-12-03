@@ -24,10 +24,12 @@ import prisma from '../../lib/prisma.js';
 import {
   runPostTripFeedbackForTenant,
   runPostTripFeedbackForAllTravelTenants,
+  tripDayBoundaries,
+  syncTmcTripStatuses,
 } from '../../cron/tripPostTripFeedback.js';
 
 beforeAll(() => {
-  prisma.tmcTrip = { findMany: vi.fn() };
+  prisma.tmcTrip = { findMany: vi.fn(), updateMany: vi.fn() };
   prisma.survey = { findFirst: vi.fn(), create: vi.fn() };
   // subBrandConfig resolver pull — Q9 cut-over plumbing reads tenant
   // .subBrandConfigJson once per pass for the per-survey wabaId log.
@@ -36,6 +38,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   prisma.tmcTrip.findMany.mockReset();
+  prisma.tmcTrip.updateMany.mockReset().mockResolvedValue({ count: 0 });
   prisma.survey.findFirst.mockReset();
   prisma.survey.create.mockReset();
   prisma.tenant.findUnique.mockReset();
@@ -45,6 +48,22 @@ beforeEach(() => {
   prisma.survey.findFirst.mockResolvedValue(null);
   prisma.survey.create.mockResolvedValue({ id: 1 });
   prisma.tenant.findUnique.mockResolvedValue({ subBrandConfigJson: null });
+});
+
+describe('TMC trip date status', () => {
+  test('uses the India calendar day at midnight', () => {
+    expect(tripDayBoundaries(new Date('2026-12-02T18:29:59Z')).today.toISOString()).toBe('2026-12-02T00:00:00.000Z');
+    expect(tripDayBoundaries(new Date('2026-12-02T18:30:00Z')).today.toISOString()).toBe('2026-12-03T00:00:00.000Z');
+  });
+
+  test('updates completed, in-trip, and confirmed status within one tenant, preserving cancelled', async () => {
+    await syncTmcTripStatuses({ tenantId: 42, now: new Date('2026-12-03T06:00:00Z') });
+    expect(prisma.tmcTrip.updateMany.mock.calls.map(([arg]) => arg)).toEqual([
+      { where: { tenantId: 42, status: { in: ['confirmed', 'in-trip'] }, returnDate: { lt: new Date('2026-12-03T00:00:00Z') } }, data: { status: 'completed' } },
+      { where: { tenantId: 42, status: { in: ['confirmed', 'completed'] }, departDate: { lt: new Date('2026-12-04T00:00:00Z') }, returnDate: { gte: new Date('2026-12-03T00:00:00Z') } }, data: { status: 'in-trip' } },
+      { where: { tenantId: 42, status: { in: ['in-trip', 'completed'] }, departDate: { gte: new Date('2026-12-04T00:00:00Z') } }, data: { status: 'confirmed' } },
+    ]);
+  });
 });
 
 describe('cron/tripPostTripFeedback — runPostTripFeedbackForTenant', () => {

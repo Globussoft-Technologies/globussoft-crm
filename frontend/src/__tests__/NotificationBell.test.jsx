@@ -577,6 +577,37 @@ describe('<NotificationBell />', () => {
     expect(navigateMock).toHaveBeenCalledWith('/tasks?taskId=5');
   });
 
+  it('opens a historical linkless diagnostic notification on its diagnostic detail page', async () => {
+    const user = userEvent.setup();
+    fetchApi
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({
+        notifications: [{
+          id: 36,
+          title: 'Reminder: No advisor outreach',
+          message: 'Aisha Khan submitted Diagnostic #555.',
+          type: 'warning',
+          entityType: 'TravelDiagnostic',
+          entityId: 555,
+          isRead: false,
+          link: null,
+          createdAt: new Date().toISOString(),
+        }],
+      })
+      .mockResolvedValueOnce({ ok: true });
+
+    renderWithAuth(<NotificationBell />, {
+      user: { id: 1, name: 'Travel Agent', tenant: { vertical: 'travel' } },
+    });
+
+    await user.click(await screen.findByRole('button', { name: /notifications/i }));
+    const title = await screen.findByText('Reminder: No advisor outreach');
+    expect(title.closest('.travel-notification-row')).toHaveStyle({ cursor: 'pointer' });
+    await user.click(title);
+
+    expect(navigateMock).toHaveBeenCalledWith('/travel/diagnostics/555?source=advisor-outreach-reminder');
+  });
+
   it('#853: the footer navigates to the full notifications page', async () => {
     const user = userEvent.setup();
     fetchApi

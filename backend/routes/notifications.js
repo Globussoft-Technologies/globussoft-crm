@@ -421,7 +421,7 @@ const DEFAULT_PREFERENCES = {
   channels: {
     db: true,
     socket: true,
-    push: false,
+    push: true,
     email: false,
   },
   quietHoursStart: null,

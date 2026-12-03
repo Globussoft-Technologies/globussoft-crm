@@ -1220,7 +1220,7 @@ router.post(
 
 // POST /api/travel/diagnostics/:id/share
 //
-// Mint the public TMC readiness-report link and deliver it to the
+// Share the generated diagnostic PDF and deliver its public link to the
 // diagnostic's contact via email and/or WhatsApp. Mirrors the quote /
 // itinerary share flow: the public link itself is always returned so the
 // advisor can copy it manually, and delivery is best-effort.
@@ -1233,8 +1233,7 @@ router.post(
 //     phone?: string
 //   }
 //
-// The public page is `/p/tmc/report/:slug` and is backed by the
-// existing no-auth JSON endpoint.
+// Diagnostic PDFs are served publicly from /api/uploads/diagnostics/.
 router.post(
   "/diagnostics/:id/share",
   verifyToken,
@@ -1293,21 +1292,23 @@ router.post(
             code: "MISSING_FRONTEND_BASE",
           });
       }
-      // Reuse the token minted when the diagnostic was submitted. The public
-      // report endpoint validates both halves of the slug against the row;
-      // minting a fresh token here creates a link that can never resolve.
-      let reportSlugToken = String(diag.reportSlugToken || "")
-        .trim()
-        .toLowerCase();
-      if (!/^[0-9a-f]{16}$/.test(reportSlugToken)) {
-        reportSlugToken = crypto.randomBytes(8).toString("hex");
-        await prisma.travelDiagnostic.update({
-          where: { id: diag.id },
-          data: { reportSlugToken },
-        });
+      let pdfPath = String(diag.reportPdfUrl || "").trim();
+      if (pdfPath.startsWith("/uploads/diagnostics/")) pdfPath = `/api${pdfPath}`;
+      const validPdfPath = new RegExp(`^/api/uploads/diagnostics/diag-${diag.id}-[a-f0-9]{32}\\.pdf$`, "i");
+      if (!validPdfPath.test(pdfPath)) {
+        let bank = null;
+        try {
+          const snapshot = JSON.parse(diag.questionsJson || "{}");
+          bank = { version: snapshot.bankVersion, questionsJson: snapshot.questionsJson };
+        } catch {
+          // The PDF renderer can fall back when the question snapshot is missing.
+        }
+        pdfPath = await generateDiagnosticPdfBestEffort(diag, bank);
       }
-      const reportSlug = buildReportSlug(diag.id, reportSlugToken);
-      const shareUrl = `${portalBase}/p/tmc/report/${reportSlug}`;
+      if (!pdfPath) {
+        return res.status(500).json({ error: "Failed to generate diagnostic report PDF", code: "PDF_FAILED" });
+      }
+      const shareUrl = `${portalBase}${pdfPath}`;
 
       const contactName = contact?.name || "there";
       const contactEmail = String(
@@ -1328,29 +1329,19 @@ router.post(
         const result = await sendEmail({
           tenantId: req.travelTenant.id,
           to: contactEmail,
-          subject: "Your readiness report is ready",
+          subject: "Your diagnostics report is ready",
           text:
             `Hi ${contactName},\n\n` +
-            "Your travel readiness report from Travel Stall is ready. It covers:\n" +
-            "- Your ambition and your students' readiness profile\n" +
-            "- What becomes possible and the planning runway\n" +
-            "- The cost of waiting and how the programme benefits your institution\n" +
-            "- How the decision is de-risked and how TMC works\n\n" +
-            `View my readiness report: ${shareUrl}\n\n` +
+            "Your travel diagnostics report from Travel Stall is ready.\n\n" +
+            `View my diagnostics report PDF: ${shareUrl}\n\n` +
             "If you have questions or need changes, reply to this email or contact your Travel Stall advisor.\n\n" +
             "Thanks,\n" +
             "The Travel Stall Team\n" +
             `${contactPhone || "Travel Stall advisor"} · ${portalBase}`,
           html:
             `<p>Hi ${contactName},</p>` +
-            "<p>Your travel readiness report from Travel Stall is ready. It covers:</p>" +
-            "<ul>" +
-            "<li>Your ambition and your students' readiness profile</li>" +
-            "<li>What becomes possible and the planning runway</li>" +
-            "<li>The cost of waiting and how the programme benefits your institution</li>" +
-            "<li>How the decision is de-risked and how TMC works</li>" +
-            "</ul>" +
-            `<p><a href="${shareUrl}" target="_blank" rel="noopener noreferrer">View my readiness report</a></p>` +
+            "<p>Your travel diagnostics report from Travel Stall is ready.</p>" +
+            `<p><a href="${shareUrl}" target="_blank" rel="noopener noreferrer">View my diagnostics report PDF</a></p>` +
             "<p>If you have questions or need changes, reply to this email or contact your Travel Stall advisor.</p>" +
             "<p>Thanks,<br>" +
             "The Travel Stall Team<br>" +
@@ -1368,7 +1359,7 @@ router.post(
             toPhone: contactPhone,
             contactId: contact?.id || null,
             fallbackText:
-              `Hi ${contactName}! Your readiness report is ready. ` +
+              `Hi ${contactName}! Your diagnostics report is ready. ` +
               `View it here: ${shareUrl}`,
           })
           .catch(() => ({ sent: false, status: "FAILED" }));
@@ -1385,7 +1376,7 @@ router.post(
         {
           subBrand: diag.subBrand,
           channel: channelsUsed.join("+") || "none",
-          reportSlug,
+          reportPdfUrl: pdfPath,
           shareUrl,
           emailStatus,
           whatsappStatus,
@@ -1394,7 +1385,7 @@ router.post(
 
       res.json({
         diagnosticId: diag.id,
-        reportSlug,
+        reportPdfUrl: pdfPath,
         shareUrl,
         email: emailStatus,
         whatsapp: whatsappStatus,
@@ -1407,7 +1398,7 @@ router.post(
       res
         .status(500)
         .json({
-          error: "Failed to share readiness report",
+          error: "Failed to share diagnostics report",
           code: "SHARE_FAILED",
         });
     }

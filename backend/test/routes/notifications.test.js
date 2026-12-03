@@ -863,7 +863,7 @@ describe('GET /preferences', () => {
     expect(res.status).toBe(200);
     expect(res.body.categoryToggles.deal).toBe(true);
     expect(res.body.channels.db).toBe(true);
-    expect(res.body.channels.push).toBe(false);
+    expect(res.body.channels.push).toBe(true);
     expect(res.body.quietHoursStart).toBeNull();
     expect(res.body.quietHoursEnd).toBeNull();
     expect(res.body.timezone).toBeNull();

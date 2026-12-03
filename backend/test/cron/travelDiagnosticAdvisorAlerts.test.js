@@ -26,6 +26,7 @@ import {
 
 beforeAll(() => {
   prisma.travelDiagnostic = { findMany: vi.fn() };
+  prisma.contact = { findMany: vi.fn() };
   prisma.notification = { findFirst: vi.fn(), create: vi.fn() };
   prisma.activity = { findFirst: vi.fn() };
   prisma.task = { findFirst: vi.fn() };
@@ -41,6 +42,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   prisma.travelDiagnostic.findMany.mockReset();
+  prisma.contact.findMany.mockReset();
   prisma.notification.findFirst.mockReset();
   prisma.notification.create.mockReset();
   prisma.activity.findFirst.mockReset();
@@ -49,6 +51,7 @@ beforeEach(() => {
   prisma.tenant.findUnique.mockReset();
 
   prisma.travelDiagnostic.findMany.mockResolvedValue([]);
+  prisma.contact.findMany.mockResolvedValue([]);
   prisma.notification.findFirst.mockResolvedValue(null);
   prisma.notification.create.mockResolvedValue({ id: 1 });
   prisma.activity.findFirst.mockResolvedValue(null);
@@ -97,6 +100,7 @@ describe('cron/travelDiagnosticAdvisorAlerts — runDiagnosticAlertsForTenant', 
     expect(createArg.data.tenantId).toBe(1);
     expect(createArg.data.entityType).toBe('TravelDiagnostic');
     expect(createArg.data.entityId).toBe(100);
+    expect(createArg.data.link).toBe('/travel/diagnostics/100?source=advisor-outreach-reminder');
     expect(createArg.data.type).toBe('warning');
     expect(createArg.data.priority).toBe('high');
   });
@@ -188,10 +192,10 @@ describe('cron/travelDiagnosticAdvisorAlerts — runDiagnosticAlertsForTenant', 
     // Both label fields null → fallback string literal "tier"
     expect(createArg.data.title).toMatch(/\btier\b/);
     // The lowercase subBrand should NOT appear standalone in the title segment
-    expect(createArg.data.title).not.toMatch(/^Diagnostic stalled: visasure/);
+    expect(createArg.data.title).toMatch(/^Reminder: No advisor outreach — VISASURE tier$/);
   });
 
-  test('message body includes diag id, subBrand, contactId, elapsed minutes, and portal URL', async () => {
+  test('message body includes contact name, diagnostic id, submission time, and elapsed minutes', async () => {
     const fortyMinAgo = new Date(Date.now() - 40 * 60 * 1000);
     prisma.travelDiagnostic.findMany.mockResolvedValue([
       {
@@ -200,16 +204,20 @@ describe('cron/travelDiagnosticAdvisorAlerts — runDiagnosticAlertsForTenant', 
         createdAt: fortyMinAgo,
       },
     ]);
+    prisma.contact.findMany.mockResolvedValue([{ id: 777, name: 'Aisha Khan' }]);
     await runDiagnosticAlertsForTenant(1);
     const msg = prisma.notification.create.mock.calls[0][0].data.message;
+    expect(msg).toMatch(/Aisha Khan/);
     expect(msg).toMatch(/Diagnostic #555/);
     expect(msg).toMatch(/\(tmc\)/);
-    expect(msg).toMatch(/contact 777/);
+    expect(msg).toContain(fortyMinAgo.toISOString());
     // elapsed min ~40 (between 39 and 41 to absorb test wall-clock slop)
-    expect(msg).toMatch(/\b(39|40|41)m ago\b/);
+    expect(msg).toMatch(/after (39|40|41) minutes/);
     expect(msg).toMatch(/Tier: primary/);
-    // Portal URL — env-overridable, defaults to crm.globusdemos.com
-    expect(msg).toMatch(/\/travel\/diagnostics/);
+    expect(prisma.contact.findMany).toHaveBeenCalledWith({
+      where: { tenantId: 1, id: { in: [777] } },
+      select: { id: true, name: true },
+    });
   });
 
   test('mixed batch: dedup-skip + outreach-skip + escalate counted independently', async () => {

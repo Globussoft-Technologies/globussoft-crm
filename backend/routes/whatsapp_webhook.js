@@ -371,48 +371,55 @@ async function handleMessagesEvent(value, tenantId, req) {
       select: { id: true },
     });
 
-    // Thread upsert (existing logic, tenant-scoped).
+    // Keep the thread state and its inbound message in one transaction. The
+    // webhook acknowledges Meta before this async work runs, so a separate
+    // thread update followed by message creation can otherwise expose a
+    // temporarily inconsistent detail response (unreadCount already bumped,
+    // but the corresponding message not visible yet).
     const normalizedFrom = normalizeToE164(from);
     let thread = null;
-    if (normalizedFrom) {
-      const existing = await prisma.whatsAppThread.findUnique({
-        where: { tenantId_contactPhone: { tenantId, contactPhone: normalizedFrom } },
-      });
-      if (existing) {
-        const updates = { lastMessageAt: new Date(), lastInboundAt: new Date() };
-        if (existing.status === "CLOSED") updates.status = "OPEN";
-        if (!existing.assignedToId) updates.unreadCount = (existing.unreadCount || 0) + 1;
-        thread = await prisma.whatsAppThread.update({ where: { id: existing.id }, data: updates });
-      } else {
-        thread = await prisma.whatsAppThread.create({
-          data: {
-            tenantId,
-            contactPhone: normalizedFrom,
-            status: "OPEN",
-            contactId: contact?.id || null,
-            lastMessageAt: new Date(),
-            lastInboundAt: new Date(),
-            unreadCount: 1,
-          },
+    let created;
+    await prisma.$transaction(async (tx) => {
+      if (normalizedFrom) {
+        const existing = await tx.whatsAppThread.findUnique({
+          where: { tenantId_contactPhone: { tenantId, contactPhone: normalizedFrom } },
         });
+        if (existing) {
+          const updates = { lastMessageAt: new Date(), lastInboundAt: new Date() };
+          if (existing.status === "CLOSED") updates.status = "OPEN";
+          if (!existing.assignedToId) updates.unreadCount = (existing.unreadCount || 0) + 1;
+          thread = await tx.whatsAppThread.update({ where: { id: existing.id }, data: updates });
+        } else {
+          thread = await tx.whatsAppThread.create({
+            data: {
+              tenantId,
+              contactPhone: normalizedFrom,
+              status: "OPEN",
+              contactId: contact?.id || null,
+              lastMessageAt: new Date(),
+              lastInboundAt: new Date(),
+              unreadCount: 1,
+            },
+          });
+        }
       }
-    }
 
-    const created = await prisma.whatsAppMessage.create({
-      data: {
-        to: metadata.display_phone_number || metadata.phone_number_id || "",
-        from,
-        body,
-        mediaUrl: metaMediaId ? `meta:${metaMediaId}` : null,
-        mediaType: mimeType,
-        metaType,
-        direction: "INBOUND",
-        status: "RECEIVED",
-        providerMsgId: msg.id || null,
-        contactId: contact?.id || null,
-        tenantId,
-        threadId: thread?.id || null,
-      },
+      created = await tx.whatsAppMessage.create({
+        data: {
+          to: metadata.display_phone_number || metadata.phone_number_id || "",
+          from,
+          body,
+          mediaUrl: metaMediaId ? `meta:${metaMediaId}` : null,
+          mediaType: mimeType,
+          metaType,
+          direction: "INBOUND",
+          status: "RECEIVED",
+          providerMsgId: msg.id || null,
+          contactId: contact?.id || null,
+          tenantId,
+          threadId: thread?.id || null,
+        },
+      });
     });
 
 

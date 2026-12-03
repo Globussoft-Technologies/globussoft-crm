@@ -50,7 +50,7 @@
 //     forward to the two POST endpoints above.
 
 import { useEffect, useState, useContext } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import {
   ChevronLeft, ClipboardCheck, RefreshCw, FileText, Send, Copy, Share2,
   AlertTriangle, CheckCircle, Eye, EyeOff, UserCheck, Heart, UserRound, Mail, Phone, Hash,
@@ -171,6 +171,8 @@ function getDiagnosticPdfFilename(url, fallback = "diagnostic-report.pdf") {
 
 export default function DiagnosticDetail() {
   const { id } = useParams();
+  const location = useLocation();
+  const fromOutreachReminder = new URLSearchParams(location.search).get("source") === "advisor-outreach-reminder";
   const [diagnosticsListUrl] = useState(getDiagnosticsListUrl);
   const notify = useNotify();
   const { user } = useContext(AuthContext) || {};
@@ -183,6 +185,7 @@ export default function DiagnosticDetail() {
   const [diag, setDiag] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  const [outreachTaskStatus, setOutreachTaskStatus] = useState("idle");
 
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfDownloadBusy, setPdfDownloadBusy] = useState(false);
@@ -242,6 +245,32 @@ export default function DiagnosticDetail() {
     }
   }, [diag?.contact?.email, diag?.contact?.phone]);
 
+  useEffect(() => {
+    if (!fromOutreachReminder || !diag?.contactId || !diag?.createdAt) {
+      setOutreachTaskStatus("idle");
+      return undefined;
+    }
+    let active = true;
+    setOutreachTaskStatus("checking");
+    fetchApi(`/api/tasks?contactId=${encodeURIComponent(diag.contactId)}&limit=500`, { silent: true })
+      .then((result) => {
+        if (!active) return;
+        const diagnosticCreatedAt = new Date(diag.createdAt).getTime();
+        const tasks = Array.isArray(result) ? result : [];
+        const taskExists = tasks.some((task) => {
+          const taskCreatedAt = new Date(task?.createdAt).getTime();
+          return Number.isFinite(taskCreatedAt) && taskCreatedAt > diagnosticCreatedAt;
+        });
+        setOutreachTaskStatus(taskExists ? "exists" : "missing");
+      })
+      .catch(() => {
+        if (active) setOutreachTaskStatus("missing");
+      });
+    return () => {
+      active = false;
+    };
+  }, [diag?.contactId, diag?.createdAt, fromOutreachReminder]);
+
   // (Re)generate the branded report PDF on demand. Submission-time generation
   // is best-effort and can leave reportPdfUrl null; this rebuilds it and opens
   // the result in a new tab.
@@ -299,12 +328,12 @@ export default function DiagnosticDetail() {
         const parts = [];
         if (res.channel.includes("email")) parts.push("email");
         if (res.channel.includes("whatsapp")) parts.push("WhatsApp");
-        notify.success(`Readiness report shared via ${parts.join(" + ")}`);
+        notify.success(`Diagnostics report shared via ${parts.join(" + ")}`);
       } else {
         notify.info("Share link created. Copy it and send it manually.");
       }
     } catch (e) {
-      notify.error(e?.data?.error || e?.body?.error || e?.message || "Failed to share readiness report");
+      notify.error(e?.data?.error || e?.body?.error || e?.message || "Failed to share diagnostics report");
     } finally {
       setShareBusy(false);
     }
@@ -482,6 +511,10 @@ export default function DiagnosticDetail() {
   const isCatalogueInterest = diag?.source === "public_catalogue_interest";
   const catalogueInterest = answers.catalogueInterest || {};
   const subBrandLabel = SUB_BRAND_LABEL[diag?.subBrand] || diag?.subBrand || "";
+  const taskContactLabel = diag?.contact?.name || diag?.contact?.email || (diag?.contactId ? `Contact #${diag.contactId}` : "");
+  const createTaskUrl = diag?.contactId
+    ? `/tasks?create=1&type=${encodeURIComponent("Follow Up")}&contactId=${encodeURIComponent(diag.contactId)}&diagnosticId=${encodeURIComponent(diag.id)}&contactName=${encodeURIComponent(taskContactLabel)}&returnTo=${encodeURIComponent(`${location.pathname}${location.search}`)}`
+    : null;
 
   return (
     <div style={{ padding: 24, maxWidth: 1100, margin: "0 auto" }}>
@@ -511,6 +544,30 @@ export default function DiagnosticDetail() {
           Created {fmtDate(diag.createdAt)}
         </span>
       </header>
+
+      {fromOutreachReminder && createTaskUrl && (
+        <div style={outreachReminderCallout}>
+          <div>
+            <strong>
+              {outreachTaskStatus === "checking"
+                ? "Checking follow-up status..."
+                : outreachTaskStatus === "exists" ? "Follow-up task already exists" : "No advisor outreach recorded"}
+            </strong>
+            <div style={{ marginTop: 3, color: "var(--text-secondary)", fontSize: 13 }}>
+              {outreachTaskStatus === "checking"
+                ? "Confirming whether a task has already been created for this customer."
+                : outreachTaskStatus === "exists"
+                  ? `A task created after Diagnostic #${diag.id} is already linked to ${taskContactLabel}.`
+                  : "Create a follow-up task for this customer and assign it to an advisor."}
+            </div>
+          </div>
+          {outreachTaskStatus === "missing" && (
+            <Link to={createTaskUrl} style={{ ...primaryBtn, textDecoration: "none", flexShrink: 0 }}>
+              Create task
+            </Link>
+          )}
+        </div>
+      )}
 
       {/*  Customer  who took this diagnostic  */}
       {(diag.contact?.name || diag.contact?.email || diag.contact?.phone || diag.contactId) && (
@@ -603,11 +660,11 @@ export default function DiagnosticDetail() {
           </div>
         </div>
         {shareOpen && (
-          <section style={sharePanel} aria-label="Share readiness report">
+          <section style={sharePanel} aria-label="Share diagnostics report">
             <div style={sharePanelHeader}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <Share2 size={14} aria-hidden />
-                <strong>Share readiness report</strong>
+                <strong>Share diagnostics report</strong>
               </div>
               <span style={shareHint}>
                 {shareInfo?.channel && shareInfo.channel !== "none"
@@ -1251,6 +1308,12 @@ const primaryBtn = {
   padding: "8px 14px", borderRadius: 6, fontWeight: 600, fontSize: 13,
   background: "var(--primary-color, var(--accent-color))", color: "#fff",
   border: "none", cursor: "pointer",
+};
+
+const outreachReminderCallout = {
+  display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 16,
+  padding: "12px 14px", marginBottom: 16, borderRadius: 8,
+  background: "rgba(245, 158, 11, 0.08)", border: "1px solid rgba(245, 158, 11, 0.35)",
 };
 
 const secondaryBtn = {

@@ -31,7 +31,6 @@ import { fetchApi, getAuthToken } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
 import { AuthContext } from '../../App';
 import DiagnosticPublicFormPanel from './DiagnosticPublicFormPanel';
-import DiagnosticNotificationPanel from './DiagnosticNotificationPanel';
 import DiagnosticEmbedFormsPanel from './DiagnosticEmbedFormsPanel';
 import {
   SUGGESTED_DIAGNOSTIC_QUESTIONS,
@@ -745,13 +744,6 @@ export default function DiagnosticBuilder() {
         />
       )}
       {mode === 'embedForms' && <DiagnosticEmbedFormsPanel subBrand={subBrand} notify={notify} />}
-      {mode === 'notifications' && (
-        <DiagnosticNotificationPanel
-          subBrand={subBrand}
-          notify={notify}
-          isAdmin={isAdmin}
-        />
-      )}
       {mode === 'engineWeights' && subBrand === 'tmc' && (
         <EngineWeightsPanel notify={notify} isAdmin={isAdmin} />
       )}
@@ -822,15 +814,6 @@ function ModeTabs({ mode, onChange, subBrand }) {
         style={mode === 'embedForms' ? tabActive : tabIdle}
       >
         Embed Forms
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={mode === 'notifications'}
-        onClick={() => onChange('notifications')}
-        style={mode === 'notifications' ? tabActive : tabIdle}
-      >
-        Notifications
       </button>
     </div>
   );

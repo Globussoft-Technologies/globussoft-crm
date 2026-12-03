@@ -103,6 +103,7 @@ prisma.tmcTrip = {
   count: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
+  updateMany: vi.fn(),
   delete: vi.fn(),
 };
 prisma.tmcTripTeacherAssignment = {
@@ -232,6 +233,7 @@ beforeEach(() => {
   prisma.tmcTrip.count.mockReset().mockResolvedValue(0);
   prisma.tmcTrip.create.mockReset();
   prisma.tmcTrip.update.mockReset();
+  prisma.tmcTrip.updateMany.mockReset().mockResolvedValue({ count: 0 });
   prisma.tmcTrip.delete.mockReset();
   prisma.tmcTripTeacherAssignment.deleteMany.mockReset();
   prisma.tmcTripTeacherAssignment.createMany.mockReset();
@@ -311,6 +313,8 @@ describe('GET /api/travel/trips', () => {
       limit: 50,
       offset: 0,
     });
+    expect(prisma.tmcTrip.updateMany).toHaveBeenCalledTimes(3);
+    expect(prisma.tmcTrip.updateMany.mock.calls[0][0].where.tenantId).toBe(1);
     expect(prisma.tmcTrip.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -649,6 +653,17 @@ describe('POST /api/travel/trips', () => {
       .send({ ...body, departDate: body.returnDate, returnDate: body.departDate });
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ code: 'INVERTED_DATES' });
+    expect(prisma.tmcTrip.create).not.toHaveBeenCalled();
+  });
+
+  test('trip code year must match departure year', async () => {
+    const body = validBody();
+    const res = await request(makeApp())
+      .post('/api/travel/trips')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`)
+      .send({ ...body, tripCode: 'tmc-jaipur-2025' });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'TRIP_YEAR_MISMATCH' });
     expect(prisma.tmcTrip.create).not.toHaveBeenCalled();
   });
 

@@ -242,7 +242,7 @@ export default function LeadDetail() {
           {visibleActivities.map((activity) => <article className="travel-lead-activity-row" key={activity.id}>
             <div><strong>{activity.type}</strong><span>{activity.description || ""}</span></div>
             <div className="travel-lead-activity-meta"><strong>{activity.user?.name || activity.user?.email || "System"}</strong><time dateTime={activity.createdAt}>{formatDateTime(activity.createdAt)}</time></div>
-            {activity.channel === "email" && activity.email && <button className="travel-lead-activity-view" type="button" aria-label="View email" title="View email" onClick={() => openEmail(activity)}><Eye size={14} aria-hidden="true" /></button>}
+            {activity.channel === "email" && activity.email && <button className="travel-lead-activity-view" type="button" aria-label="View" title="View email" onClick={() => openEmail(activity)}><Eye size={14} aria-hidden="true" /></button>}
           </article>)}
           {!visibleActivities.length && <div className="travel-lead-empty-row">No activity yet.</div>}
         </section>}

@@ -617,7 +617,9 @@ describe('<WhatsAppThreads /> — current Meta inbox contract', () => {
       sentHandler({ tenantId: '1', messageId: 5001, status: 'SENT' });
     });
 
-    expect(await screen.findByTestId('delivery-tick-sent')).toHaveAttribute('title', 'Sent to WhatsApp');
+    const sentMessage = screen.getByText('Hi').parentElement?.parentElement;
+    expect(sentMessage).toBeTruthy();
+    expect(within(sentMessage).getByTestId('delivery-tick-sent')).toHaveAttribute('title', 'Sent to WhatsApp');
   });
 });
 

@@ -183,6 +183,8 @@ prisma.user = prisma.user || {};
 prisma.user.findFirst = vi.fn();
 prisma.tenant = prisma.tenant || {};
 prisma.tenant.findUnique = vi.fn();
+prisma.tenantSetting = prisma.tenantSetting || {};
+prisma.tenantSetting.findUnique = vi.fn();
 prisma.campaign = prisma.campaign || {};
 prisma.campaign.findFirst = vi.fn();
 
@@ -218,6 +220,7 @@ beforeEach(() => {
   prisma.contact.findFirst.mockReset();
   prisma.user.findFirst.mockReset();
   prisma.tenant.findUnique.mockReset();
+  prisma.tenantSetting.findUnique.mockReset();
   prisma.campaign.findFirst.mockReset();
   enqueueSend.mockReset();
   cronRegistry.listRegistered.mockReturnValue([
@@ -247,6 +250,7 @@ beforeEach(() => {
   prisma.whatsAppOptOut.findUnique.mockResolvedValue(null);
   prisma.whatsAppOptOut.findMany.mockResolvedValue([]);
   prisma.tenant.findUnique.mockResolvedValue({ vertical: 'wellness' });
+  prisma.tenantSetting.findUnique.mockResolvedValue(null);
   prisma.campaign.findFirst.mockResolvedValue(null);
   enqueueSend.mockResolvedValue({ jobId: 123, status: 'PENDING' });
 });
@@ -447,7 +451,7 @@ describe('POST /send — validation', () => {
 
     expect(res.status).toBe(422);
     expect(res.body.code).toBe('TEMPLATE_SYNC_REQUIRED');
-    expect(res.body.error).toMatch(/Sync templates from the active Meta account/i);
+    expect(res.body.error).toMatch(/Sync templates from Meta before sending/i);
     expect(prisma.whatsAppMessage.create).not.toHaveBeenCalled();
     expect(enqueueSend).not.toHaveBeenCalled();
   });

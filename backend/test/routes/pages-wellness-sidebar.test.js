@@ -29,10 +29,10 @@ vi.spyOn(tenantVisibility, 'getAccessibleTenantSidebarPages');
 
 const pagesRouter = requireCJS('../../routes/pages');
 
-function makeApp({ isOwner = false } = {}) {
+function makeApp({ isOwner = false, role = 'USER' } = {}) {
   const app = express();
   app.use((req, _res, next) => {
-    req.user = { userId: 7, tenantId: 11, role: 'USER', isOwner };
+    req.user = { userId: 7, tenantId: 11, role, isOwner };
     next();
   });
   app.use('/api/pages', pagesRouter);
@@ -79,6 +79,14 @@ describe('GET /api/pages/me - Wellness sidebar parity', () => {
       { isOwner: true },
     );
     expect(pageCatalog.getCatalogForVertical).not.toHaveBeenCalled();
+  });
+
+  it.each(['ADMIN', 'MANAGER'])('%s can see the staff patient-booking page', async (role) => {
+    const res = await request(makeApp({ role })).get('/api/pages/me');
+
+    expect(res.status).toBe(200);
+    const effectivePermissions = tenantVisibility.getAccessibleTenantSidebarPages.mock.calls[0][1];
+    expect(effectivePermissions.has('book_appointment.write')).toBe(true);
   });
 
   it('keeps the existing non-Wellness accessible-page path unchanged', async () => {

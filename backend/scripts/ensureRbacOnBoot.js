@@ -57,7 +57,7 @@ const NOTIFICATION_SETTINGS_BASELINE_PERMISSIONS = [
 ];
 const NOTIFICATION_SETTINGS_DEFAULTS_MIGRATION_KEY = 'rbac.notificationSettingsDefaults.v1';
 const TRAVEL_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.travelSidebarPermissions.v1';
-const WELLNESS_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.wellnessSidebarPermissions.v1';
+const WELLNESS_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.wellnessSidebarPermissions.v2';
 
 const MANAGER_PERMISSIONS = [
   'contacts.read', 'contacts.write', 'contacts.update',

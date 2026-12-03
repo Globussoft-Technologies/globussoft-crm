@@ -378,10 +378,12 @@ describe('tenant page visibility resolution', () => {
       [],
     );
 
-    expect(WELLNESS_SIDEBAR_PERMISSION_SPECS).toHaveLength(79);
-    expect(pages).toHaveLength(79);
-    expect(new Set(pages.map((page) => page.path)).size).toBe(79);
-    expect(new Set(targetModules).size).toBe(79);
+    expect(WELLNESS_SIDEBAR_PERMISSION_SPECS).toHaveLength(80);
+    expect(pages).toHaveLength(80);
+    expect(new Set(pages.map((page) => page.path)).size).toBe(80);
+    expect(new Set(targetModules).size).toBe(80);
+    expect(pages.find((page) => page.path === '/wellness/packages'))
+      .toMatchObject({ requiredPermissions: [{ module: 'wellness_packages', action: 'read' }] });
     expect(pages.some((page) => page.path === '/converted-leads')).toBe(false);
     expect(new Set(Object.keys(filtered))).toEqual(new Set([...targetModules, 'settings_sections']));
     expect(filtered.settings_sections).toContain('clinical_role_types');
@@ -414,6 +416,7 @@ describe('tenant page visibility resolution', () => {
     const permissions = new Set([
       'wellness_home.read',
       'wellness_patients.read',
+      'wellness_packages.read',
       'notification_settings.read',
       'notifications.read',
     ]);
@@ -425,6 +428,7 @@ describe('tenant page visibility resolution', () => {
 
     expect(paths).toContain('/home');
     expect(paths).toContain('/wellness/patients');
+    expect(paths).toContain('/wellness/packages');
     expect(paths).toContain('/notification-settings');
     expect(paths).toContain('/notifications');
     expect(paths).not.toContain('/dashboard');
@@ -441,7 +445,7 @@ describe('tenant page visibility resolution', () => {
       { isOwner: true },
     );
     expect(pages).toEqual(visibility.getTenantPageVisibilityCatalog('wellness'));
-    expect(pages).toHaveLength(79);
+    expect(pages).toHaveLength(80);
   });
 
   it('removes only the matching Wellness permission module when its page is hidden', () => {
@@ -454,6 +458,7 @@ describe('tenant page visibility resolution', () => {
 
     expect(filtered.wellness_service_categories).toBeUndefined();
     expect(filtered.wellness_services).toBeDefined();
+    expect(filtered.wellness_packages).toBeDefined();
     expect(filtered.wellness_memberships).toBeDefined();
   });
 

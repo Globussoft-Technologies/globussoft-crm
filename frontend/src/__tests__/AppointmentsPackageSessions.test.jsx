@@ -188,7 +188,7 @@ describe('<Appointments /> — package sessions', () => {
     await waitFor(() => expect(screen.getByTestId('appointments-review-request-4300')).toBeInTheDocument());
 
     expect(screen.getByTestId('appointments-review-request-4300'))
-      .toHaveAttribute('href', '/wellness/services?tab=activetreatments');
+      .toHaveAttribute('href', '/wellness/packages?tab=patients');
     expect(screen.queryByTestId('appointments-review-request-4301')).not.toBeInTheDocument();
   });
 

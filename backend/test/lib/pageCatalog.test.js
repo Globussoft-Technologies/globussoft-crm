@@ -44,6 +44,17 @@ describe('PAGE_CATALOG shape', () => {
     expect(new Set(paths).size).toBe(paths.length);
   });
 
+  it('lists Packages as its own wellness Catalog page', () => {
+    expect(getCatalogForVertical('wellness').find((page) => page.path === '/wellness/packages'))
+      .toMatchObject({
+        label: 'Packages',
+        category: 'Catalog',
+        requiredPermissions: [{ module: 'wellness_packages', action: 'read' }],
+      });
+    expect(getCatalogForVertical('wellness').find((page) => page.path === '/wellness/services'))
+      .toMatchObject({ label: 'Service Catalog' });
+  });
+
   it('every requiredPermission has module + action strings', () => {
     for (const p of PAGE_CATALOG) {
       for (const perm of p.requiredPermissions) {

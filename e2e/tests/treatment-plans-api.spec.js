@@ -13,6 +13,7 @@
  *   GET    /api/wellness/activetreatment              — controller getAllTreatmentPlans
  *   PUT    /api/wellness/treatment-plans/:id          — controller updateTreatmentPlan
  *   POST   /api/wellness/treatment-plans              — route create (canonical, #420)
+ *   POST   /api/wellness/packages                      — atomic package + patient assignment
  *   GET    /api/wellness/treatment-plans              — route list  (canonical, #420)
  *   GET    /api/wellness/treatment-plans/:id          — route read  (canonical, #420)
  *   GET    /api/wellness/patients/:id/treatment-plans — nested-resource read (#346)
@@ -129,6 +130,7 @@ async function authDelete(request, path, who = 'rishu') {
 // retention forbids hard-delete; see routes/wellness.js:171-196).
 const createdPlanIds = [];
 const createdPatientIds = [];
+const createdPackageIds = [];
 
 // State that depends on seeded data being present.
 let seededPatientId = null;
@@ -165,6 +167,9 @@ test.afterAll(async ({ request }) => {
       name: `${RUN_TAG}_CLEANED_${id}`,
     }).catch(() => {});
   }
+  for (const id of createdPackageIds) {
+    await authDelete(request, `/api/wellness/packages/${id}?hard=true`).catch(() => {});
+  }
 });
 
 // ── factories ──────────────────────────────────────────────────────────
@@ -190,6 +195,8 @@ async function createPlan(request, overrides = {}) {
 // ─── GET /activetreatment (controller — getAllTreatmentPlans) ───────────
 
 test.describe('TreatmentPlan controller — GET /activetreatment', () => {
+  test.describe.configure({ mode: 'serial' });
+
   test('admin owner: returns {success,count,data} envelope', async ({ request }) => {
     // Pre-create one so count is deterministically >= 1.
     await createPlan(request, { name: 'envelope' });
@@ -216,6 +223,43 @@ test.describe('TreatmentPlan controller — GET /activetreatment', () => {
       expect(mine.service).toBeTruthy();
       expect(mine.service.id).toBe(plan.serviceId);
     }
+  });
+
+  test('package builder assignment creates a linked patient treatment plan', async ({ request }) => {
+    const response = await authPost(request, '/api/wellness/packages', {
+      name: `${RUN_TAG} assigned package`,
+      serviceIds: [seededServiceId],
+      serviceSessions: { [seededServiceId]: 3 },
+      sessionMode: 'combined',
+      sessions: 3,
+      discountPercent: 10,
+      taxPercent: 18,
+      validityDays: 30,
+      patientId: seededPatientId,
+    });
+    expect(response.status(), `assigned package create: ${await response.text()}`).toBe(201);
+    const pkg = await response.json();
+    createdPackageIds.push(pkg.id);
+    expect(pkg.assignedTreatmentPlan).toMatchObject({ patientId: seededPatientId });
+    expect(Number.isInteger(pkg.assignedTreatmentPlan.id)).toBe(true);
+    createdPlanIds.push(pkg.assignedTreatmentPlan.id);
+
+    const plansResponse = await authGet(request, '/api/wellness/activetreatment');
+    expect(plansResponse.status()).toBe(200);
+    const plans = (await plansResponse.json()).data;
+    const assigned = plans.find((plan) => plan.id === pkg.assignedTreatmentPlan.id);
+    expect(assigned).toMatchObject({
+      patientId: seededPatientId,
+      servicePackageId: pkg.id,
+      totalSessions: 3,
+      serviceStatuses: { [seededServiceId]: 'active' },
+    });
+    expect(assigned.totalPrice).toBe(pkg.price + Math.round((pkg.price * 18) / 100));
+    expect(assigned.packageServices).toContainEqual(expect.objectContaining({
+      id: seededServiceId,
+      sessions: 3,
+      status: 'active',
+    }));
   });
 
   test('orderBy id desc — newest plan appears first among ours', async ({ request }) => {

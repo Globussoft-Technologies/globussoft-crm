@@ -49,6 +49,7 @@ const mocks = vi.hoisted(() => {
     },
     leaveRequest: { findFirst: vi.fn() },
     membership: { findFirst: vi.fn() },
+    treatmentPlan: { findFirst: vi.fn() },
     // The double-booking guard reads the booked service's durationMin to work
     // out how long the doctor is occupied.
     service: { findUnique: vi.fn(), findFirst: vi.fn() },
@@ -88,6 +89,7 @@ beforeEach(() => {
   // Sensible defaults — most tests don't need a doctor on leave, no membership, etc.
   mocks.prisma.leaveRequest.findFirst.mockResolvedValue(null);
   mocks.prisma.membership.findFirst.mockResolvedValue(null);
+  mocks.prisma.treatmentPlan.findFirst.mockResolvedValue(null);
   mocks.eventBus.emitEvent.mockReset();
   mocks.prisma.visit.findFirst.mockResolvedValue(null);
   // Conflict detection reads the doctor's surrounding visits as a LIST now
@@ -146,6 +148,56 @@ describe('appointmentService.bookAppointment', () => {
     expect(mocks.audit.writeAudit).toHaveBeenCalledTimes(1);
     expect(mocks.audit.writeAudit.mock.calls[0][0]).toBe('Visit');
     expect(mocks.audit.writeAudit.mock.calls[0][1]).toBe('CREATE');
+  });
+
+  test('attaches a patient-owned package and uses its service when none is selected', async () => {
+    const plan = {
+      id: 12,
+      tenantId: 1,
+      patientId: 100,
+      serviceId: 21,
+      status: 'active',
+      completedSessions: 1,
+      totalSessions: 6,
+      nextDueAt: null,
+    };
+    mocks.prisma.treatmentPlan.findFirst.mockResolvedValue(plan);
+    mocks.prisma.visit.create.mockResolvedValue({ id: 556 });
+
+    await svc.bookAppointment(baseBookingInput({ serviceId: null, treatmentPlanId: 12 }));
+
+    expect(mocks.prisma.treatmentPlan.findFirst).toHaveBeenCalledWith({
+      where: { id: 12, tenantId: 1, patientId: 100 },
+    });
+    expect(mocks.prisma.visit.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ treatmentPlanId: 12, serviceId: 21 }),
+    }));
+  });
+
+  test('rejects a package whose service does not match the selected service', async () => {
+    mocks.prisma.treatmentPlan.findFirst.mockResolvedValue({
+      id: 12,
+      tenantId: 1,
+      patientId: 100,
+      serviceId: 21,
+      status: 'active',
+      completedSessions: 1,
+      totalSessions: 6,
+      nextDueAt: null,
+    });
+
+    await expect(
+      svc.bookAppointment(baseBookingInput({ treatmentPlanId: 12, serviceId: 7 })),
+    ).rejects.toMatchObject({ status: 400, code: 'PACKAGE_SERVICE_MISMATCH' });
+    expect(mocks.prisma.visit.create).not.toHaveBeenCalled();
+  });
+
+  test('requires choosing either a package or a membership', async () => {
+    await expect(
+      svc.bookAppointment(baseBookingInput({ treatmentPlanId: 12, membershipId: 8 })),
+    ).rejects.toMatchObject({ status: 400, code: 'MULTIPLE_BOOKING_BENEFITS' });
+    expect(mocks.prisma.treatmentPlan.findFirst).not.toHaveBeenCalled();
+    expect(mocks.prisma.visit.create).not.toHaveBeenCalled();
   });
 
   test('missing appointmentDate/appointmentTime → 400 MISSING_FIELDS', async () => {

@@ -543,7 +543,7 @@ export default function Appointments() {
                       )}
                       {v.status === 'requested' && (
                         <Link
-                          to="/wellness/services?tab=activetreatments"
+                          to="/wellness/packages?tab=patients"
                           data-testid={`appointments-review-request-${v.id}`}
                           style={{
                             fontSize: '0.8rem',

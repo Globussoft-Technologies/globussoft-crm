@@ -405,6 +405,28 @@ describe('<Staff /> — list rendering + stats bar', () => {
     expect(screen.getByText('aman@enhancedwellness.in')).toBeInTheDocument();
   });
 
+  it('gives the Wellness email column room and keeps long emails inside their cell', async () => {
+    const longEmail = 'aakankshakumarithakur@enhancedwellnessclinic.com';
+    const rows = [{
+      ...STAFF_ROWS[0],
+      id: 10,
+      name: 'Aakanksha Kumar Thakur',
+      email: longEmail,
+      monthlySalary: 65000,
+    }];
+    renderStaff('ADMIN', {}, 'wellness', '/staff', rows);
+
+    const emailCell = await screen.findByText(longEmail);
+    expect(screen.getByRole('columnheader', { name: 'Email' })).toHaveStyle({ width: '26%' });
+    expect(screen.getByRole('columnheader', { name: 'Salary' })).toHaveStyle({ width: '8%' });
+    expect(emailCell.closest('td')).toHaveStyle({
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap',
+    });
+    expect(emailCell.closest('td')).toHaveAttribute('title', longEmail);
+  });
+
   it.each(['wellness', 'generic', 'travel'])('scrolls the %s staff list to reveal later rows', async (vertical) => {
     const rows = Array.from({ length: 20 }, (_, index) => ({
       id: index + 1,

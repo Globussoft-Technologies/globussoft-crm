@@ -841,6 +841,20 @@ describe('Sidebar — load-bearing render surface', () => {
       expect(catalogPanel.style.display).toBe('flex');
     });
 
+    it('shows Packages under the Catalog flyout', async () => {
+      renderSidebar({
+        vertical: 'wellness',
+        role: 'ADMIN',
+        accessiblePages: [
+          { category: 'Catalog', path: '/wellness/services', label: 'Service Catalog' },
+          { category: 'Catalog', path: '/wellness/packages', label: 'Packages' },
+        ],
+      });
+
+      await screen.findByText('Packages');
+      expect(document.querySelector('a[href="/wellness/packages"]')).toBeTruthy();
+    });
+
     it('renders the wellness invoice entry in Finance when /wellness/invoices is accessible', async () => {
       renderSidebar({
         vertical: 'wellness',

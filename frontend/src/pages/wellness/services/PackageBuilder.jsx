@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Package, Copy, Check, X, Save, Loader, Info } from 'lucide-react';
+import { Package, Copy, Check, X, Save, Loader, Info, UserRound } from 'lucide-react';
 import { fetchApi } from '../../../utils/api';
 import { useNotify } from '../../../utils/notify';
 import { formatMoney } from '../../../utils/money';
@@ -130,6 +130,13 @@ export default function PackageBuilder({ services, onSaved }) {
   const notify = useNotify();
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
+  const [patients, setPatients] = useState([]);
+  const [patientTotal, setPatientTotal] = useState(0);
+  const [patientSearch, setPatientSearch] = useState('');
+  const [patientsLoading, setPatientsLoading] = useState(false);
+  const [patientsLoadFailed, setPatientsLoadFailed] = useState(false);
+  const [selectedPatientId, setSelectedPatientId] = useState('');
+  const [selectedPatient, setSelectedPatient] = useState(null);
   // Prefer high-tier services for packages, fall back to all.
   const eligible = useMemo(() => {
     const hi = services.filter((s) => s.ticketTier === 'high');
@@ -159,6 +166,36 @@ export default function PackageBuilder({ services, onSaved }) {
   const [sellByDate, setSellByDate] = useState('');
   const [copied, setCopied] = useState(false);
   const copyResetTimerRef = useRef(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setPatientsLoading(true);
+      const params = new URLSearchParams({ fields: 'summary', limit: '200' });
+      const query = patientSearch.trim();
+      if (query) params.set('q', query);
+      try {
+        const response = await fetchApi(`/api/wellness/patients?${params.toString()}`);
+        if (cancelled) return;
+        const rows = Array.isArray(response?.patients) ? response.patients : [];
+        setPatients(rows);
+        setPatientTotal(Number(response?.total) || rows.length);
+        setPatientsLoadFailed(false);
+      } catch {
+        if (cancelled) return;
+        setPatients([]);
+        setPatientTotal(0);
+        setPatientsLoadFailed(true);
+      } finally {
+        if (!cancelled) setPatientsLoading(false);
+      }
+    }, patientSearch.trim() ? 250 : 0);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [patientSearch]);
 
   // Drop selections whose service disappeared (category filter, deletion)
   // rather than silently pricing a service that is no longer on the list.
@@ -276,6 +313,30 @@ export default function PackageBuilder({ services, onSaved }) {
   const pitch = selected.length
     ? `${selected.map((s) => `${s.name} × ${sessionsFor(s.id)}`).join(' + ')} (${totalSessions} sessions) = ${formatMoney(payable, { maximumFractionDigits: 0 })}${taxPercent ? ' incl. tax' : ''} (${discount}% off)${validity ? `, valid ${validityLabel.toLowerCase()}` : ''}`
     : '';
+  const selectedPatientName = selectedPatient?.displayName || selectedPatient?.name || 'the selected patient';
+
+  const selectPatient = (id) => {
+    setSelectedPatientId(id);
+    if (!id) {
+      setSelectedPatient(null);
+      return;
+    }
+    const patient = patients.find((row) => String(row.id) === id);
+    if (patient) setSelectedPatient(patient);
+  };
+  const patientOptions = [
+    { value: '', label: 'No patient — save as a clinic package' },
+    ...(selectedPatient && !patients.some((patient) => String(patient.id) === selectedPatientId)
+      ? [{
+          value: selectedPatientId,
+          label: `${selectedPatient.displayName || selectedPatient.name || `Patient #${selectedPatient.id}`} · #${selectedPatient.id}`,
+        }]
+      : []),
+    ...patients.map((patient) => ({
+      value: String(patient.id),
+      label: `${patient.displayName || patient.name || `Patient #${patient.id}`} · #${patient.id}`,
+    })),
+  ];
 
   const copyPitch = async () => {
     if (!pitch) return;
@@ -307,8 +368,8 @@ export default function PackageBuilder({ services, onSaved }) {
     setSaving(true);
     try {
       // Saved as a draft: isPublic defaults to false server-side, so a bundle
-      // is published deliberately from the Active Packages tab and nothing
-      // reaches customers by accident.
+      // is published deliberately from Packages you offer and nothing reaches
+      // customers by accident.
       const created = await fetchApi('/api/wellness/packages', {
         method: 'POST',
         body: JSON.stringify({
@@ -317,13 +378,16 @@ export default function PackageBuilder({ services, onSaved }) {
           serviceSessions: Object.fromEntries(selected.map((s) => [s.id, sessionsFor(s.id)])),
           sessionMode,
           sessions,
+          patientId: selectedPatientId ? Number(selectedPatientId) : null,
           discountPercent: discount,
           taxPercent,
           validityDays: validity === '' ? null : Number(validity),
           sellByDate: sellByDate || null,
         }),
       });
-      notify.success(`"${trimmed}" saved — publish it from Active Packages`);
+      notify.success(selectedPatientId
+        ? `"${trimmed}" assigned to ${selectedPatientName}`
+        : `"${trimmed}" saved — publish it from Packages you offer`);
       setName('');
       onSaved?.(created);
     } catch (err) {
@@ -350,6 +414,37 @@ export default function PackageBuilder({ services, onSaved }) {
           style={inputStyle}
           data-testid="package-name-input"
         />
+
+        <div style={{ marginTop: '1rem', padding: '0.85rem', border: '1px solid var(--border-color)', borderRadius: 10, background: 'var(--subtle-bg-2)' }}>
+          <label style={{ ...labelStyle, display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.45rem' }}>
+            <UserRound size={13} /> Assign to patient (optional)
+          </label>
+          <SingleSelectDropdown
+            value={selectedPatientId}
+            onChange={selectPatient}
+            options={patientOptions}
+            search={patientSearch}
+            onSearch={setPatientSearch}
+            searchLabel="Search patients to assign"
+            searchPlaceholder="Search patients by name…"
+            emptyMessage={patientsLoading ? 'Loading patients…' : 'No patients match this search'}
+            alwaysVisibleValues={['']}
+            buttonTestId="package-patient-select"
+            buttonAriaLabel="Assign package to patient"
+            buttonStyle={{ minHeight: 40, borderRadius: 8, background: 'var(--input-bg, var(--surface-color))' }}
+          />
+          <div role="status" aria-live="polite" style={{ marginTop: '0.4rem', color: patientsLoadFailed ? 'var(--danger-color)' : 'var(--text-secondary)', fontSize: '0.68rem', lineHeight: 1.45 }}>
+            {patientsLoading
+              ? 'Loading patients…'
+              : patientsLoadFailed
+                ? 'Patient list could not be loaded. You can still save this as a clinic package.'
+                : patients.length === 0
+                  ? patientSearch.trim() ? 'No patients match this search.' : 'No patients found. You can still save a clinic package.'
+                  : patientTotal > patients.length
+                  ? `Showing ${patients.length} of ${patientTotal} patients. Search by name to find others.`
+                  : `${patientTotal} ${patientTotal === 1 ? 'patient' : 'patients'} available. Choosing one adds this package to their treatment plans.`}
+          </div>
+        </div>
 
         <label style={{ ...labelStyle, marginTop: '1rem' }}>
           Services {selected.length > 0 && <strong>({selected.length} selected)</strong>}
@@ -670,10 +765,14 @@ export default function PackageBuilder({ services, onSaved }) {
                 fontWeight: 600,
               }}
             >
-              {saving ? <><Loader size={15} style={{ animation: 'spin 1s linear infinite' }} /> Saving…</> : <><Save size={15} /> Save package</>}
+              {saving
+                ? <><Loader size={15} style={{ animation: 'spin 1s linear infinite' }} /> Saving…</>
+                : <><Save size={15} /> {selectedPatientId ? 'Save & assign' : 'Save package'}</>}
             </button>
             <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
-              Saved packages start as drafts — publish them from Active Packages to list them for customers.
+              {selectedPatientId
+                ? `This private package will be added to ${selectedPatientName}'s treatment plans.`
+                : 'Saved packages start as drafts — publish them from Packages you offer to list them for customers.'}
             </div>
           </>
         ) : (
@@ -798,14 +897,15 @@ export default function PackageBuilder({ services, onSaved }) {
                 </>
               ) : (
                 <>
-                  <Save size={15} /> Save package
+                  <Save size={15} /> {selectedPatientId ? 'Save & assign' : 'Save package'}
                 </>
               )}
             </button>
 
             <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
-              Saved packages start as drafts — publish them from Active Packages
-              to list them for customers.
+              {selectedPatientId
+                ? `This private package will be added to ${selectedPatientName}'s treatment plans.`
+                : 'Saved packages start as drafts — publish them from Packages you offer to list them for customers.'}
             </div>
           </>
         )}

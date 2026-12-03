@@ -1387,6 +1387,7 @@ const PAGE_ICON_BY_PATH = {
   "/wellness/inventory": Package,
   // Catalog
   "/wellness/services": Stethoscope,
+  "/wellness/packages": Package,
   "/wellness/service-categories": Layers,
   "/wellness/drugs": Stethoscope,
   "/wellness/memberships": Crown,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useContext, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchApi } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
 import { tenantLocale } from '../../utils/date';
@@ -37,14 +37,18 @@ export { displayStatus, hoursForVisits, isHolidayForColumn, AssignDoctorModal };
 
 export default function CalendarGrid() {
   const notify = useNotify();
+  const navigate = useNavigate();
   const { user } = useContext(AuthContext) || {};
   const { hasPermission } = usePermissions();
-  // Only patients book for themselves here — staff book through the visit
-  // modal. This said so already, but tested `role === 'USER'`, which is what
-  // every staff account carries (userType STAFF); doctors were shown the
-  // self-booking panel. userType is the stamp that actually separates them.
+  // Patients use the self-booking panel. Staff with booking-page access use
+  // the full booking form when they pick a calendar slot.
   const canBookAppointment =
     String(user?.userType || '').toUpperCase() === 'CUSTOMER' || user?.role === 'CUSTOMER';
+  const canUseAppointmentBookingPage =
+    canBookAppointment ||
+    user?.role === 'ADMIN' ||
+    user?.role === 'MANAGER' ||
+    hasPermission('book_appointment', 'write');
   // Assignment/reassignment of practitioners is gated on the appointments.assign
   // permission (or admin/manager). Doctors can see pending visits but cannot
   // assign them to other doctors.
@@ -95,10 +99,8 @@ export default function CalendarGrid() {
   const [selectedRoleKey, setSelectedRoleKey] = useState(ALL_ROLES_KEY);
   const [loading, setLoading] = useState(true);
   const [showAll, setShowAll] = useState(true);
-  // #270: empty-slot click opens a "New visit" modal seeded with the chosen
-  // (doctorId, hour). Booked visits are status='booked' which doesn't require
-  // serviceId or doctorId per visitPOST validators (#109), but we collect
-  // both up-front because that's how a receptionist actually books.
+  // The full booking page handles appointment creation. Keep the compact
+  // visit modal for staff who do not have the booking-page permission.
   const [newVisit, setNewVisit] = useState(null); // { columnId, hour } | null
   // Pending visit currently being assigned to a doctor — { id, visitDate, ... }.
   // Set when the user clicks "Assign doctor" on a pending chip.
@@ -526,6 +528,16 @@ export default function CalendarGrid() {
           onEmptyCellClick={(columnId, hour) => {
             if (isPastSlot(date, hour)) {
               notify.error('You cannot book an appointment in a past time slot.');
+              return;
+            }
+
+            if (canUseAppointmentBookingPage) {
+              const bookingParams = new URLSearchParams({
+                doctorId: String(columnId),
+                date: isoLocalDate(date),
+                time: `${String(hour).padStart(2, '0')}:00`,
+              });
+              navigate(`/wellness/book-appointment?${bookingParams.toString()}`);
               return;
             }
 

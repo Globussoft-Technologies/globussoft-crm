@@ -28,7 +28,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 vi.mock('../utils/api', () => ({
   fetchApi: vi.fn(),
@@ -44,6 +44,7 @@ vi.mock('../utils/notify', () => ({
 import { fetchApi } from '../utils/api';
 import { AuthContext } from '../App';
 import Calendar, { hoursForVisits, isHolidayForColumn } from '../pages/wellness/Calendar';
+import { isoLocalDate } from '../pages/wellness/calendar/constants';
 
 const today = new Date();
 const isoDay = today.toISOString().slice(0, 10);
@@ -93,6 +94,7 @@ function renderCalendar({ initialEntries, user = null } = {}) {
   const tree = (
     <MemoryRouter initialEntries={initialEntries || ['/wellness/calendar']}>
       <Calendar />
+      <LocationProbe />
     </MemoryRouter>
   );
   // Most specs render without an auth user; the self-booking gate needs one.
@@ -102,6 +104,11 @@ function renderCalendar({ initialEntries, user = null } = {}) {
       {tree}
     </AuthContext.Provider>
   );
+}
+
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="current-location">{location.pathname}{location.search}</output>;
 }
 
 describe('hoursForVisits() — #615 dynamic hour expansion', () => {
@@ -229,6 +236,30 @@ describe('<Calendar /> — #615 layout regressions', () => {
     const head = screen.getByText('Dr. Anjali Mukherjee').closest('[title]');
     expect(head).toBeTruthy();
     expect(head.getAttribute('title')).toMatch(/Dr\. Anjali Mukherjee/);
+  });
+});
+
+describe('<Calendar /> — booking page handoff', () => {
+  beforeEach(() => {
+    fetchApi.mockReset();
+  });
+
+  it('opens the booking page with the selected doctor, day and time', async () => {
+    setupFetch({ visits: [] });
+    const user = userEvent.setup();
+    const { container } = renderCalendar({ user: { id: 1, role: 'ADMIN', userType: 'STAFF' } });
+    await screen.findByText('Dr. Anjali Mukherjee');
+
+    await user.click(container.querySelector('[title^="Book "]'));
+
+    await waitFor(() => {
+      const location = screen.getByTestId('current-location').textContent;
+      expect(location.startsWith('/wellness/book-appointment?')).toBe(true);
+      const params = new URLSearchParams(location.split('?')[1]);
+      expect(params.get('doctorId')).toBe('5');
+      expect(params.get('date')).toBe(isoLocalDate(new Date()));
+      expect(params.get('time')).toBe('09:00');
+    });
   });
 });
 

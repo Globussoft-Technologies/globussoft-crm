@@ -414,7 +414,12 @@ router.get("/stats", async (req, res) => {
         ],
       };
     }
-    const deals = await prisma.deal.findMany({ where });
+    const deals = await prisma.deal.findMany({
+      where,
+      ...(tenant?.vertical === "generic"
+        ? { include: { contact: { select: { name: true } } } }
+        : {}),
+    });
     const reportingCurrency = String(req.query.currency || tenant?.defaultCurrency || 'USD').toUpperCase();
     const configuredCurrencies = await prisma.currency.findMany({ where: { tenantId: tid }, select: { code: true, exchangeRate: true } });
     const rates = Object.fromEntries(configuredCurrencies.map((currency) => [String(currency.code).toUpperCase(), Number(currency.exchangeRate)]));
@@ -477,6 +482,19 @@ router.get("/stats", async (req, res) => {
     });
     const byStage = Object.values(stageMap);
 
+    const topCustomers = tenant?.vertical === "generic" ? (() => {
+      const customerRevenue = new Map();
+      for (const deal of deals) {
+        const name = deal.contact?.name || "Unknown customer";
+        const amount = convertedAmount(deal);
+        if (amount !== null) customerRevenue.set(name, (customerRevenue.get(name) || 0) + amount);
+      }
+      return Array.from(customerRevenue.entries())
+        .map(([name, revenue]) => ({ name, revenue }))
+        .sort((a, b) => b.revenue - a.revenue || a.name.localeCompare(b.name))
+        .slice(0, 5);
+    })() : undefined;
+
     // Closed this month
     const now = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -490,6 +508,7 @@ router.get("/stats", async (req, res) => {
       avgDealSize,
       winRate,
       byStage,
+      ...(topCustomers ? { topCustomers } : {}),
       closedThisMonth,
       wonCount,
       wonValue,

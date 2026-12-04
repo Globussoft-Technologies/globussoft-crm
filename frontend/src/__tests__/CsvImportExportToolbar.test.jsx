@@ -1023,7 +1023,7 @@ describe("CsvImportExportToolbar", () => {
           isRequired: false,
         }),
       });
-      expect(screen.getByRole("combobox", { name: "CRM field for Department" })).toHaveValue("customer_department");
+      expect(screen.getByRole("combobox", { name: "CRM field for Department" })).toHaveValue("cf_customer_department");
     });
     expect(screen.queryByRole("button", { name: "Edit proposed CRM field Department" })).not.toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Customer department" })).toBeInTheDocument();
@@ -1101,7 +1101,7 @@ describe("CsvImportExportToolbar", () => {
 
     expect(await screen.findByText("Review the mapping of your fields")).toBeInTheDocument();
     expect(screen.queryByText("＋ UTM Term (new field)")).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "CRM field for UTM Term" })).toHaveValue("utm_term");
+    expect(screen.getByRole("combobox", { name: "CRM field for UTM Term" })).toHaveValue("cf_utm_term");
   });
 
   it("opens the existing-field list from the proposed field dropdown without opening the editor", async () => {
@@ -1163,7 +1163,7 @@ describe("CsvImportExportToolbar", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByRole("combobox", { name: "CRM field for Department" })).toHaveValue("department");
+      expect(screen.getByRole("combobox", { name: "CRM field for Department" })).toHaveValue("cf_department");
     });
     expect(screen.queryByRole("button", { name: "Edit proposed CRM field Department" })).not.toBeInTheDocument();
   });
@@ -1282,9 +1282,59 @@ describe("CsvImportExportToolbar", () => {
     const importOptions = fetchMock.mock.calls.find(([url]) => url === "/api/csv/contacts/import.csv")[1];
     expect(JSON.parse(importOptions.body.get("mapping"))).toEqual({
       name: "name",
-      Department: "department",
-      "Unnamed: 2": "unnamed_2",
+      Department: "cf_department",
+      "Unnamed: 2": "cf_unnamed_2",
     });
+  });
+
+  it("maps an existing Generic custom field with its cf_ storage identity", async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === "/api/lead-custom-fields") {
+        return Promise.resolve([
+          { id: 44, fieldKey: "department", label: "Department", fieldType: "text" },
+        ]);
+      }
+      return Promise.resolve({});
+    });
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ imported: 1, updated: 0, skipped: 0, errors: [], importedContacts: [] }),
+    });
+
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Contacts"
+        genericLeadWizard
+        skipMeta
+        mappingFields={[{ key: "name", fieldKey: "name", label: "Name", fieldType: "text" }]}
+        endpoints={{ import: "/api/csv/contacts/import.csv" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Import Contacts$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
+    const csv = "name,Department\nAsha Patel,Sales\n";
+    const file = new File([csv], "contacts.csv", { type: "text/csv" });
+    Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue(csv) });
+    fireEvent.change(screen.getByLabelText("Select CSV file"), { target: { files: [file] } });
+
+    const departmentCheckbox = await screen.findByRole("checkbox", { name: "Import Department" });
+    expect(departmentCheckbox).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Go to next page to see preview" }));
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      "/api/csv/contacts/import.csv",
+      expect.objectContaining({ method: "POST" }),
+    ));
+    const importOptions = fetchMock.mock.calls[0][1];
+    expect(JSON.parse(importOptions.body.get("mapping"))).toEqual({
+      name: "name",
+      Department: "cf_department",
+    });
+    expect(fetchApiMock.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
   });
 
   it.each(['csv', 'xlsx'])("uses all %s rows and preserves blank-column alignment when creating dropdown options", async (format) => {
@@ -1331,7 +1381,7 @@ describe("CsvImportExportToolbar", () => {
     }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/csv/contacts/import.csv', expect.anything()));
     const payload = fetchMock.mock.calls.find(([url]) => url === '/api/csv/contacts/import.csv')[1].body;
-    expect(JSON.parse(payload.get('mapping'))).toEqual({ name: 'name', 'Unnamed: 2': expect.any(String), Tier: 'tier' });
+    expect(JSON.parse(payload.get('mapping'))).toEqual({ name: 'name', 'Unnamed: 2': expect.any(String), Tier: 'cf_tier' });
   });
 
   it("explains when an XLSX has data in the first row instead of headers", async () => {

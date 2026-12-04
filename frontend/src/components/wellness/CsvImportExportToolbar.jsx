@@ -292,6 +292,11 @@ const getMappingFieldValue = (field) => {
     : field?.fieldKey || field?.key || field?.id;
 };
 
+const normalizeDynamicLeadField = (field) => {
+  if (!field || field.key || !field.fieldKey) return field;
+  return { ...field, key: `cf_${field.fieldKey}` };
+};
+
 const buildAvailableMappingFields = (mappingFields, dynamicLeadFields, includeAutomaticFields = false) => {
   const fields = [
     // Built-in tracking columns are system-populated and are not valid CSV
@@ -1318,6 +1323,10 @@ function ImportModal({
   const [showInlineStaffPassword, setShowInlineStaffPassword] = useState(false);
   const [inlineStaffSaving, setInlineStaffSaving] = useState(false);
   const [inlineStaffRoles, setInlineStaffRoles] = useState([]);
+  const [staffResolutionChoices, setStaffResolutionChoices] = useState({});
+  const [staffResolutionRef, setStaffResolutionRef] = useState("");
+  const [staffResolutionOpen, setStaffResolutionOpen] = useState(false);
+  const [staffResolutionDraft, setStaffResolutionDraft] = useState({ action: "assign", assignments: [] });
   const [inlineStaffDraft, setInlineStaffDraft] = useState({
     name: "",
     email: "",
@@ -1383,6 +1392,7 @@ function ImportModal({
     setMappingFieldTypes(types);
     setMappingWarnings(warnings);
     setChoosingAnotherProtectedField([]);
+    setMappingWarnings({});
     // Unmapped columns are opt-in: keep them visible for review, but do not
     // import them until the user maps them to a CRM field.
     if (genericLeadWizard) setExcludedHeaders(unmatched);
@@ -1414,6 +1424,7 @@ function ImportModal({
     setMappingSelections((current) => {
       const next = { ...current, [header]: value };
       conflictingHeaders.forEach((mappedHeader) => { delete next[mappedHeader]; });
+      if (!value) delete next[header];
       return next;
     });
     if (genericLeadWizard && value) {
@@ -1485,10 +1496,10 @@ function ImportModal({
           ...(optionFieldTypes.has(newFieldType) ? { options } : {}),
         }),
       });
-      const createdField = created?.field || created;
+      const createdField = normalizeDynamicLeadField(created?.field || created);
       setDynamicLeadFields((fields) => [...fields, createdField]);
       if (addingFieldFor) {
-        setMappingSelections((current) => ({ ...current, [addingFieldFor]: createdField.fieldKey || createdField.key || createdField.id }));
+        setMappingSelections((current) => ({ ...current, [addingFieldFor]: getMappingFieldValue(createdField) }));
         setMappingFieldTypes((current) => ({ ...current, [addingFieldFor]: normalizeFieldType(createdField.fieldType || newFieldType) }));
         if (getProtectedSystemImportField(addingFieldFor)) {
           setExcludedHeaders((current) => current.filter((header) => header !== addingFieldFor));
@@ -1519,7 +1530,10 @@ function ImportModal({
   useEffect(() => {
     if (!genericLeadWizard) return undefined;
     fetchApi("/api/lead-custom-fields", { silent: true })
-      .then((data) => setDynamicLeadFields(Array.isArray(data) ? data : (data?.fields || data?.customFields || [])))
+      .then((data) => {
+        const fields = Array.isArray(data) ? data : (data?.fields || data?.customFields || []);
+        setDynamicLeadFields(fields.map(normalizeDynamicLeadField));
+      })
       .catch(() => setDynamicLeadFields([]));
     return undefined;
   }, [genericLeadWizard]);
@@ -1557,11 +1571,38 @@ function ImportModal({
       updatedBy: findUnmatched(findIncludedHeader("updatedById")),
     };
   })();
+  const unmatchedSalesOwners = unmatchedStaffReferences.salesOwners;
   const unmatchedStaffMembers = [
     ...unmatchedStaffReferences.salesOwners,
     ...unmatchedStaffReferences.createdBy,
     ...unmatchedStaffReferences.updatedBy,
   ].filter((value, index, values) => values.indexOf(value) === index);
+  const salesOwnerHeader = previewHeaders.find((header) => (
+    !excludedHeaders.includes(header) && mappingSelections[header] === "assignedTo"
+  ));
+  const staffForReference = (value) => staffMembers.find((member) => (
+    [member.id, member.email, member.name]
+      .filter((item) => item !== null && item !== undefined && String(item).trim() !== "")
+      .some((item) => normalizeMappingIdentity(item) === normalizeMappingIdentity(value))
+  ));
+  const salesOwnerIssues = genericLeadWizard && salesOwnerHeader && staffLoaded
+    ? [...new Set(importRowsRef.current.map((row) => String(row?.[salesOwnerHeader] ?? "").trim()).filter(Boolean))]
+      .map((value) => ({ value, staff: staffForReference(value) }))
+      .filter(({ staff }) => !staff || staff.deactivatedAt)
+    : [];
+  const unresolvedSalesOwnerIssues = salesOwnerIssues.filter(({ value }) => !staffResolutionChoices[normalizeMappingIdentity(value)]);
+  const activeStaffMembers = staffMembers.filter((member) => !member.deactivatedAt);
+  const currentSalesOwnerIssue = unresolvedSalesOwnerIssues.find(({ value }) => normalizeMappingIdentity(value) === normalizeMappingIdentity(staffResolutionRef));
+  const currentSalesOwnerCount = currentSalesOwnerIssue && salesOwnerHeader
+    ? importRowsRef.current.filter((row) => normalizeMappingIdentity(row?.[salesOwnerHeader]) === normalizeMappingIdentity(currentSalesOwnerIssue.value)).length
+    : 0;
+  const assignmentTotal = staffResolutionDraft.assignments.reduce((total, assignment) => {
+    const count = Number(assignment.count);
+    return total + (Number.isInteger(count) && count > 0 ? count : 0);
+  }, 0);
+  const assignmentHasInvalidRows = staffResolutionDraft.assignments.some((assignment) => (
+    !assignment.userId || !Number.isInteger(Number(assignment.count)) || Number(assignment.count) <= 0
+  ));
   const missingStaffWarningTitle = unmatchedStaffReferences.salesOwners.length > 0
     && unmatchedStaffReferences.createdBy.length === 0
     && unmatchedStaffReferences.updatedBy.length === 0
@@ -1579,7 +1620,7 @@ function ImportModal({
   const openInlineStaffModal = async () => {
     setShowInlineStaffPassword(false);
     setInlineStaffDraft({
-      name: unmatchedStaffMembers[0] || "",
+      name: currentSalesOwnerIssue?.value || unmatchedSalesOwners[0] || "",
       email: "",
       password: "",
       jobTitle: "",
@@ -1598,6 +1639,67 @@ function ImportModal({
     } catch {
       setInlineStaffRoles([]);
     }
+  };
+
+  const openNextStaffResolution = () => {
+    const next = unresolvedSalesOwnerIssues[0];
+    const nextCount = next && salesOwnerHeader
+      ? importRowsRef.current.filter((row) => normalizeMappingIdentity(row?.[salesOwnerHeader]) === normalizeMappingIdentity(next.value)).length
+      : 0;
+    setStaffResolutionRef(next?.value || "");
+    setStaffResolutionOpen(Boolean(next));
+    setStaffResolutionDraft({
+      action: next?.staff?.deactivatedAt ? "keep" : "assign",
+      assignments: next ? [{ userId: activeStaffMembers[0]?.id ? String(activeStaffMembers[0].id) : "", count: nextCount || 1 }] : [],
+    });
+  };
+
+  const applyStaffResolution = () => {
+    if (!currentSalesOwnerIssue) return;
+    const key = normalizeMappingIdentity(currentSalesOwnerIssue.value);
+    if (staffResolutionDraft.action === "keep") {
+      setStaffResolutionChoices((current) => ({ ...current, [key]: { action: "keep" } }));
+      return;
+    }
+    const assignments = staffResolutionDraft.assignments
+      .filter((assignment) => assignment.userId && Number(assignment.count) > 0)
+      .map((assignment) => ({ userId: String(assignment.userId), count: Math.floor(Number(assignment.count)) }));
+    if (!assignments.length || assignments.reduce((total, assignment) => total + assignment.count, 0) !== currentSalesOwnerCount) {
+      notify.error(`Assign exactly ${currentSalesOwnerCount} lead(s) for ${currentSalesOwnerIssue.value}.`);
+      return;
+    }
+    setStaffResolutionChoices((current) => ({ ...current, [key]: { action: "assign", assignments } }));
+  };
+
+  const buildGenericImportRows = () => {
+    if (!genericLeadWizard || !salesOwnerHeader || !Object.keys(staffResolutionChoices).length) return importRowsRef.current;
+    const counters = {};
+    return importRowsRef.current.map((row) => {
+      const rawValue = String(row?.[salesOwnerHeader] ?? "").trim();
+      const choice = staffResolutionChoices[normalizeMappingIdentity(rawValue)];
+      if (!choice || choice.action !== "assign") return row;
+      const index = counters[normalizeMappingIdentity(rawValue)] || 0;
+      let cursor = 0;
+      let selected = choice.assignments[choice.assignments.length - 1];
+      for (const assignment of choice.assignments) {
+        cursor += assignment.count;
+        if (index < cursor) {
+          selected = assignment;
+          break;
+        }
+      }
+      counters[normalizeMappingIdentity(rawValue)] = index + 1;
+      return { ...row, [salesOwnerHeader]: selected.userId };
+    });
+  };
+
+  const buildGenericPreviewRows = () => {
+    const rows = buildGenericImportRows();
+    if (!genericLeadWizard || !salesOwnerHeader) return rows;
+    return rows.map((row) => {
+      const staff = staffMembers.find((member) => String(member.id) === String(row?.[salesOwnerHeader]));
+      return staff ? { ...row, [salesOwnerHeader]: staff.name || staff.email || row[salesOwnerHeader] } : row;
+    });
   };
 
   const saveInlineStaff = async () => {
@@ -1635,6 +1737,9 @@ function ImportModal({
       setShowInlineStaffModal(false);
       const staff = await fetchApi("/api/staff", { silent: true });
       setStaffMembers(Array.isArray(staff) ? staff : []);
+      setShowOwnerWarning(false);
+      setStaffResolutionRef("");
+      setStaffResolutionOpen(true);
     } catch (error) {
       if (!error.status) notify.error(error.message || "Failed to add staff member.");
     } finally {
@@ -1658,6 +1763,24 @@ function ImportModal({
       setShowOwnerWarning(false);
     }
   }, [showOwnerWarning, staffLoaded, unmatchedStaffMembers.length]);
+
+  useEffect(() => {
+    if (!staffResolutionOpen || !genericLeadWizard || !staffLoaded || !salesOwnerIssues.length) {
+      setStaffResolutionRef("");
+      return;
+    }
+    if (!staffResolutionRef || !unresolvedSalesOwnerIssues.some(({ value }) => normalizeMappingIdentity(value) === normalizeMappingIdentity(staffResolutionRef))) {
+      const next = unresolvedSalesOwnerIssues[0];
+      if (next) {
+        const count = importRowsRef.current.filter((row) => normalizeMappingIdentity(row?.[salesOwnerHeader]) === normalizeMappingIdentity(next.value)).length;
+        setStaffResolutionRef(next.value);
+        setStaffResolutionDraft({
+          action: next.staff?.deactivatedAt ? "keep" : "assign",
+          assignments: [{ userId: activeStaffMembers[0]?.id ? String(activeStaffMembers[0].id) : "", count }],
+        });
+      }
+    }
+  }, [staffResolutionOpen, genericLeadWizard, staffLoaded, salesOwnerIssues, unresolvedSalesOwnerIssues, staffResolutionRef, salesOwnerHeader, activeStaffMembers]);
 
   // The custom-field request and spreadsheet parsing run independently. If
   // the file is parsed first, rematch its still-unmapped headers as soon as
@@ -1757,6 +1880,11 @@ function ImportModal({
     setExcludedHeaders([]);
     setMappingSelections({});
     setMappingFieldTypes({});
+    setMappingWarnings({});
+    setStaffResolutionChoices({});
+    setStaffResolutionRef("");
+    setStaffResolutionOpen(false);
+    setStaffResolutionDraft({ action: "assign", assignments: [] });
     if (!f) return;
     if (genericLeadWizard) setWizardStep(3);
     // XLSX is binary - we don't ship a SheetJS bundle to the client just for
@@ -1821,6 +1949,10 @@ function ImportModal({
       setShowOwnerWarning(true);
       return;
     }
+    if (unresolvedSalesOwnerIssues.length) {
+      openNextStaffResolution();
+      return;
+    }
 
     if (genericLeadWizard) {
       const invalidHeaders = previewHeaders
@@ -1837,6 +1969,7 @@ function ImportModal({
       }
     }
 
+    if (genericLeadWizard) setPreviewRows(buildGenericPreviewRows().slice(0, 10));
     setWizardStep(4);
   };
 
@@ -1845,6 +1978,10 @@ function ImportModal({
 
     if (unmatchedStaffMembers.length) {
       setShowOwnerWarning(true);
+      return;
+    }
+    if (unresolvedSalesOwnerIssues.length) {
+      openNextStaffResolution();
       return;
     }
 
@@ -1940,7 +2077,7 @@ function ImportModal({
                 method: "POST",
                 body: JSON.stringify(payload),
               });
-              field = field?.field || field;
+              field = normalizeDynamicLeadField(field?.field || field);
               fieldsCreatedDuringImport.push(field);
             } catch (error) {
               // Another tab or a previous import may have created the same
@@ -1973,7 +2110,7 @@ function ImportModal({
       // Generic CRM uses the synchronous contacts endpoint. Split large demo
       // imports into bounded requests so one slow/invalid row cannot time out
       // the whole file or prevent later rows from being checked.
-      const genericRows = importRowsRef.current;
+      const genericRows = buildGenericImportRows();
       const genericChunkSize = 250;
       if (genericLeadWizard && genericRows.length > genericChunkSize) {
         const aggregate = {
@@ -2199,6 +2336,7 @@ function ImportModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="csv-import-title"
+      className={genericLeadWizard ? "generic-import-modal-backdrop" : undefined}
       style={{
         position: "fixed",
         inset: 0,
@@ -2293,6 +2431,64 @@ function ImportModal({
             >
               ×
             </button>
+          </div>
+        </div>
+      )}
+      {genericLeadWizard && staffResolutionOpen && currentSalesOwnerIssue && staffResolutionRef && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sales-owner-resolution-title"
+          style={{ position: "fixed", inset: 0, zIndex: 1250, display: "grid", placeItems: "center", padding: 16, background: "rgba(0, 0, 0, 0.45)" }}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <div style={{ width: "min(560px, 100%)", maxHeight: "90vh", overflowY: "auto", padding: "1.5rem", borderRadius: 14, background: "#fff", color: "var(--text-primary, #172033)", boxShadow: "0 20px 55px rgba(15, 23, 42, 0.3)" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+              <h2 id="sales-owner-resolution-title" style={{ margin: 0 }}>Resolve sales owner</h2>
+              <button type="button" aria-label="Close sales owner resolution" title="Close" onClick={() => { setStaffResolutionOpen(false); setStaffResolutionRef(""); }} style={{ border: 0, background: "transparent", color: "var(--text-secondary)", cursor: "pointer", padding: 4, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+                <X size={20} aria-hidden="true" />
+              </button>
+            </div>
+            <p style={{ margin: "0.6rem 0 1rem", color: "var(--text-secondary)" }}>
+              {currentSalesOwnerIssue.staff?.deactivatedAt
+                ? `${currentSalesOwnerIssue.value} is inactive. Choose whether to keep the imported leads under this staff member or reassign them.`
+                : `${currentSalesOwnerIssue.value} is not in Staff. Add this person or assign these ${currentSalesOwnerCount} lead(s) to active staff.`}
+            </p>
+            {currentSalesOwnerIssue.staff?.deactivatedAt && (
+              <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+                <button type="button" className="btn-secondary" aria-pressed={staffResolutionDraft.action === "keep"} onClick={() => setStaffResolutionDraft((current) => ({ ...current, action: "keep" }))} style={staffResolutionDraft.action === "keep" ? { background: "var(--primary-color, var(--accent-color))", color: "#fff", borderColor: "var(--primary-color, var(--accent-color))" } : undefined}>Keep in {currentSalesOwnerIssue.value}&apos;s name</button>
+                <button type="button" className="btn-secondary" aria-pressed={staffResolutionDraft.action === "assign"} onClick={() => setStaffResolutionDraft((current) => ({ ...current, action: "assign" }))} style={staffResolutionDraft.action === "assign" ? { background: "var(--primary-color, var(--accent-color))", color: "#fff", borderColor: "var(--primary-color, var(--accent-color))" } : undefined}>Reassign to active staff</button>
+              </div>
+            )}
+            {!currentSalesOwnerIssue.staff && (
+              <button type="button" className="btn-secondary" style={{ marginBottom: 14 }} onClick={() => { setStaffResolutionOpen(false); setStaffResolutionRef(""); openInlineStaffModal(); }}>
+                Add {currentSalesOwnerIssue.value} to Staff
+              </button>
+            )}
+            {staffResolutionDraft.action === "assign" && (
+              <div style={{ display: "grid", gap: 8 }}>
+                <strong>Distribute {currentSalesOwnerCount} lead(s)</strong>
+                {staffResolutionDraft.assignments.map((assignment, index) => (
+                  <div key={`${assignment.userId}-${index}`} style={{ display: "grid", gridTemplateColumns: "1fr 110px auto", gap: 8, alignItems: "center" }}>
+                    <select className="input-field" value={assignment.userId} onChange={(event) => setStaffResolutionDraft((current) => ({ ...current, assignments: current.assignments.map((item, itemIndex) => itemIndex === index ? { ...item, userId: event.target.value } : item) }))} aria-label={`Staff assignment ${index + 1}`}>
+                      <option value="">Select active staff</option>
+                      {activeStaffMembers.map((member) => <option key={member.id} value={member.id}>{member.name || member.email}</option>)}
+                    </select>
+                    <input className="input-field" type="number" min="1" step="1" max={currentSalesOwnerCount} value={assignment.count} onChange={(event) => setStaffResolutionDraft((current) => ({ ...current, assignments: current.assignments.map((item, itemIndex) => itemIndex === index ? { ...item, count: event.target.value.replace(/[^0-9]/g, "") } : item) }))} aria-label={`Lead count for assignment ${index + 1}`} />
+                    {staffResolutionDraft.assignments.length > 1 && <button type="button" className="btn-secondary" onClick={() => setStaffResolutionDraft((current) => ({ ...current, assignments: current.assignments.filter((_, itemIndex) => itemIndex !== index) }))}>Remove</button>}
+                  </div>
+                ))}
+                <button type="button" className="btn-secondary" onClick={() => setStaffResolutionDraft((current) => ({ ...current, assignments: [...current.assignments, { userId: "", count: 1 }] }))}>+ Add another active staff</button>
+                <small style={{ color: assignmentHasInvalidRows || assignmentTotal !== currentSalesOwnerCount ? "#b91c1c" : "var(--text-secondary)" }}>
+                  Assigned: {assignmentTotal} / {currentSalesOwnerCount} lead(s).
+                  {assignmentTotal !== currentSalesOwnerCount && " The total must match exactly."}
+                  {assignmentHasInvalidRows && " Select an active staff member for every row and use positive whole numbers."}
+                </small>
+              </div>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
+              <button type="button" className="btn-primary" disabled={staffResolutionDraft.action === "assign" && (assignmentHasInvalidRows || assignmentTotal !== currentSalesOwnerCount)} onClick={applyStaffResolution}>Assign</button>
+            </div>
           </div>
         </div>
       )}
@@ -2475,6 +2671,7 @@ function ImportModal({
                     <span
                       role="img"
                       aria-label={`Unmapped ${header}`}
+                      title={mappingWarnings[header] || undefined}
                       style={{ display: "inline-flex" }}
                     >
                       <AlertTriangle size={18} aria-hidden="true" style={{ color: "#d97706" }} />

@@ -392,16 +392,30 @@ const DANGEROUS_URL_RE =
 // Inline event handlers: onclick=…, onerror=…, onload=…, onmouseover=…
 const EVENT_HANDLER_RE = /\son\w+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
 
+function preservesTravelEmailTemplateBody(req) {
+  const path = String(req.path || "").replace(/\/+$/, "");
+  if (
+    req.method === "POST" &&
+    (
+      path === "/api/travel/email-automation/templates" ||
+      path === "/api/travel/email-automation/templates/preview-draft"
+    )
+  ) return true;
+  return req.method === "PUT" &&
+    /^\/api\/travel\/email-automation\/templates\/\d+$/.test(path);
+}
+
 function sanitizeBody(req, res, next) {
   if (req.body && typeof req.body === "object") {
-    sanitizeObject(req.body);
+    sanitizeObject(req.body, preservesTravelEmailTemplateBody(req));
   }
   next();
 }
 
-function sanitizeObject(obj) {
+function sanitizeObject(obj, preserveTemplateBody = false) {
   for (const key of Object.keys(obj)) {
     if (typeof obj[key] === "string") {
+      if (preserveTemplateBody && key === "body") continue;
       // Strip dangerous tags + event handlers + javascript: URLs, but preserve
       // raw text (incl. ampersands and angle-bracket tokens like "<budget>")
       // verbatim.

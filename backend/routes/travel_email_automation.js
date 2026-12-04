@@ -4,11 +4,14 @@ const express = require("express");
 const { verifyToken, verifyRole } = require("../middleware/auth");
 const { requireTravelTenant, VALID_SUB_BRANDS } = require("../middleware/travelGuards");
 const prisma = require("../lib/prisma");
-const { sanitizeText } = require("../lib/sanitizeJson");
+const { sanitizeText, sanitizeHtmlBody } = require("../lib/sanitizeJson");
 const automation = require("../lib/travelEmailAutomation");
 
 const router = express.Router();
 const admin = [verifyToken, requireTravelTenant, verifyRole(["ADMIN"] )];
+// Keep existing cancellation automations functional, but do not offer this
+// trigger for new templates until it is intentionally re-enabled.
+const HIDDEN_CATALOG_EVENT_KEYS = new Set(["trip.cancelled"]);
 
 function cleanBrand(value) {
   if (value === undefined || value === null || value === "" || value === "all") return null;
@@ -40,12 +43,14 @@ router.get("/catalog", ...admin, async (req, res) => {
       select: { eventKey: true },
     });
     const archivedKeys = new Set(archived.map((row) => row.eventKey));
-    const toCatalogItem = ([value, label, subject, body]) => ({ value, label, subject, body });
-    const essential = automation.ESSENTIAL_EVENTS.filter(([value]) => !archivedKeys.has(value)).map(toCatalogItem);
+    const toCatalogItem = ([value, label, subject, body]) => ({ value, label, subject, body: automation.defaultTemplateHtml(body) });
+    const essential = automation.ESSENTIAL_EVENTS
+      .filter(([value]) => !archivedKeys.has(value) && !HIDDEN_CATALOG_EVENT_KEYS.has(value))
+      .map(toCatalogItem);
     const optional = [
       ...automation.OPTIONAL_EVENTS,
       ...automation.ESSENTIAL_EVENTS.filter(([value]) => archivedKeys.has(value)),
-    ].map(toCatalogItem);
+    ].filter(([value]) => !HIDDEN_CATALOG_EVENT_KEYS.has(value)).map(toCatalogItem);
     res.json({ essential, optional, subBrands: VALID_SUB_BRANDS });
   } catch (_error) {
     res.status(500).json({ error: "Failed to load Travel email template catalog", code: "TRAVEL_EMAIL_CATALOG_FAILED" });
@@ -73,7 +78,7 @@ router.post("/templates", ...admin, async (req, res) => {
     const subBrand = cleanBrand(req.body.subBrand);
     const duplicate = await prisma.travelEmailTemplate.findFirst({ where: { tenantId: req.user.tenantId, eventKey: String(eventKey), subBrand, isArchived: false } });
     if (duplicate) return res.status(409).json({ error: "A Travel template already exists for this event and sub-brand. Edit it or choose another sub-brand.", code: "TRAVEL_TEMPLATE_DUPLICATE" });
-    const created = await prisma.travelEmailTemplate.create({ data: { tenantId: req.user.tenantId, eventKey: String(eventKey), subBrand, name: sanitizeText(name), subject: sanitizeText(subject), body: String(body), isActive: isActive === true, isDefault: false } });
+    const created = await prisma.travelEmailTemplate.create({ data: { tenantId: req.user.tenantId, eventKey: String(eventKey), subBrand, name: sanitizeText(name), subject: sanitizeText(subject), body: sanitizeHtmlBody(String(body)), isActive: isActive === true, isDefault: false } });
     res.status(201).json(created);
   } catch (error) { res.status(error.status || 500).json({ error: error.message || "Failed to create Travel email template", code: error.code || "TRAVEL_EMAIL_TEMPLATE_CREATE_FAILED" }); }
 });
@@ -86,7 +91,7 @@ router.put("/templates/:id", ...admin, async (req, res) => {
     const data = {};
     if (req.body.name !== undefined) data.name = sanitizeText(req.body.name);
     if (req.body.subject !== undefined) data.subject = sanitizeText(req.body.subject);
-    if (req.body.body !== undefined) data.body = String(req.body.body);
+    if (req.body.body !== undefined) data.body = sanitizeHtmlBody(String(req.body.body));
     if (req.body.isActive !== undefined) data.isActive = !!req.body.isActive;
     if (req.body.subBrand !== undefined) data.subBrand = cleanBrand(req.body.subBrand);
     const updated = await prisma.travelEmailTemplate.update({ where: { id }, data });
@@ -114,26 +119,28 @@ router.delete("/templates/:id", ...admin, async (req, res) => {
   }
 });
 
+router.post("/templates/preview-draft", ...admin, async (req, res) => {
+  try {
+    const preview = await automation.renderTravelEmailPreview({
+      tenantId: req.user.tenantId,
+      subBrand: cleanBrand(req.body.subBrand),
+      template: { subject: String(req.body.subject || ""), body: String(req.body.body || ""), eventKey: req.body.eventKey },
+    });
+    res.json(preview);
+  } catch (error) { res.status(error.status || 500).json({ error: error.message || "Failed to preview Travel email draft", code: error.code || "TRAVEL_EMAIL_DRAFT_PREVIEW_FAILED" }); }
+});
+
 router.get("/templates/:id/preview", ...admin, async (req, res) => {
   try {
     const id = cleanId(req.params.id, "template id");
     const template = await prisma.travelEmailTemplate.findFirst({ where: { id, tenantId: req.user.tenantId, isArchived: false } });
     if (!template) return res.status(404).json({ error: "Travel email template not found", code: "NOT_FOUND" });
-    const previewSubBrand = cleanBrand(req.query.subBrand) || template.subBrand;
-    const defaultLogoUrl = String(req.query.defaultLogoUrl || "");
-    if (defaultLogoUrl && !/^https?:\/\/[^\s]+$/i.test(defaultLogoUrl) && !/^\/[A-Za-z0-9._/-]+$/.test(defaultLogoUrl)) {
-      return res.status(400).json({ error: "Invalid default logo URL", code: "INVALID_LOGO_URL" });
-    }
-    const context = await automation.buildContext(req.user.tenantId, { subBrand: previewSubBrand, recipientEmail: "customer@example.com", recipientName: "Travel Customer", destination: "Your next adventure", signInLink: "/travel/portal" });
-    const renderedBody = automation.renderText(template.body, context);
-    const body = await automation.renderTravelEmailHtml({
+    const preview = await automation.renderTravelEmailPreview({
       tenantId: req.user.tenantId,
-      subBrand: previewSubBrand,
-      body: renderedBody,
-      tenantName: context.tenant?.name,
-      defaultLogoUrl,
+      subBrand: cleanBrand(req.query.subBrand) || template.subBrand,
+      template,
     });
-    res.json({ subject: automation.renderText(template.subject, context), body, eventKey: template.eventKey });
+    res.json(preview);
   } catch (error) { res.status(error.status || 500).json({ error: error.message || "Failed to preview Travel email template", code: "TRAVEL_EMAIL_TEMPLATE_PREVIEW_FAILED" }); }
 });
 

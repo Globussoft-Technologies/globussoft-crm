@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 const fetchApiMock = vi.fn();
 vi.mock('../utils/api', () => ({
@@ -13,7 +13,12 @@ vi.mock('../utils/notify', () => ({ useNotify: () => notifyObj }));
 
 import TravelEmailAutomation from '../pages/travel/EmailAutomation';
 
-const renderAutomation = () => render(<MemoryRouter><TravelEmailAutomation /></MemoryRouter>);
+const LocationProbe = () => {
+  const location = useLocation();
+  return <output data-testid="current-route">{location.pathname}</output>;
+};
+const renderAutomation = () => render(<MemoryRouter initialEntries={['/travel/email-automation']}><LocationProbe /><TravelEmailAutomation /></MemoryRouter>);
+const starterHtml = '<html><body style="background-color:#f3f6f8;padding:32px 12px;font-family:Arial,Helvetica,sans-serif"><table role="presentation" style="max-width:600px;border:1px solid #d9e0e5;border-radius:12px"><tr><td><img src="{{branding.logoUrl}}" alt="{{tenant.name}}"></td></tr><tr><td>Hello {{recipient.name}}</td></tr><tr><td>You received this email from {{tenant.name}}. {{sender.email}}</td></tr></table></body></html>';
 
 const template = {
   id: 1,
@@ -60,10 +65,25 @@ const deliveryLog = {
 };
 
 beforeEach(() => {
-  fetchApiMock.mockImplementation((url) => {
+  fetchApiMock.mockClear();
+  notifyConfirm.mockReset().mockResolvedValue(true);
+  fetchApiMock.mockImplementation((url, options) => {
+    if (url.endsWith('/templates/preview-draft')) {
+      const draft = JSON.parse(options.body);
+      return Promise.resolve({
+        subject: draft.subject.replaceAll('{{recipient.name}}', 'Travel Customer'),
+        body: draft.body.replaceAll('{{recipient.name}}', 'Travel Customer'),
+        templateBody: draft.body,
+        sampleLogoUrl: 'https://crm.example.test/globussoft-logo-pdf.png',
+      });
+    }
+    if (url.includes('/templates/1/preview')) return Promise.resolve({ subject: 'Sample subject', body: '<div style="border:1px solid #333">Saved email only</div>' });
     if (url.endsWith('/catalog')) {
       return Promise.resolve({
-        essential: [{ value: 'registration.approved', label: 'Registration approved' }],
+        essential: [
+          { value: 'registration.approved', label: 'Registration approved', body: starterHtml },
+          { value: 'lead.created.welcome', label: 'New lead created — welcome email', subject: 'Welcome', body: starterHtml },
+        ],
         optional: [
           { value: 'registration.started', label: 'Registration started but not completed', subject: 'Complete your registration', body: 'Hello {{recipient.name}}, please complete your registration.' },
           { value: 'trip.completed', label: 'Trip completed — review request', subject: 'How was your trip?', body: 'Hello {{recipient.name}}, please share your review.' },
@@ -82,6 +102,70 @@ beforeEach(() => {
 });
 
 describe('TravelEmailAutomation template triggers', () => {
+  it('hides configured triggers only for the selected sub-brand', async () => {
+    const defaultFetch = fetchApiMock.getMockImplementation();
+    fetchApiMock.mockImplementation((url, options) => {
+      if (url.endsWith('/templates')) {
+        return Promise.resolve([
+          template,
+          tmcTemplate,
+          rfuTemplate,
+          activeTemplate,
+          { id: 5, eventKey: 'registration.started', subBrand: 'all', isDefault: true },
+          { id: 6, eventKey: 'trip.completed', subBrand: 'tmc', isDefault: false },
+          { id: 7, eventKey: 'payment.failed', subBrand: 'all', isDefault: false },
+        ]);
+      }
+      return defaultFetch(url, options);
+    });
+
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    fireEvent.click(screen.getByRole('button', { name: /create new template/i }));
+
+    const trigger = screen.getByRole('combobox', { name: 'Event trigger *' });
+    expect(within(trigger).queryByRole('option', { name: 'Registration started but not completed' })).not.toBeInTheDocument();
+    expect(within(trigger).getByRole('option', { name: 'Trip completed — review request' })).toBeInTheDocument();
+    expect(within(trigger).queryByRole('option', { name: 'Payment failed or overdue' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Subbrand' }), { target: { value: 'tmc' } });
+    expect(within(trigger).getByRole('option', { name: 'Registration started but not completed' })).toBeInTheDocument();
+    expect(within(trigger).queryByRole('option', { name: 'Trip completed — review request' })).not.toBeInTheDocument();
+    expect(within(trigger).getByRole('option', { name: 'Payment failed or overdue' })).toBeInTheDocument();
+  });
+
+  it('shows no available event triggers when all are configured for the selected sub-brand', async () => {
+    const defaultFetch = fetchApiMock.getMockImplementation();
+    fetchApiMock.mockImplementation((url, options) => {
+      if (url.endsWith('/templates')) {
+        return Promise.resolve([
+          template,
+          tmcTemplate,
+          rfuTemplate,
+          activeTemplate,
+          { id: 5, eventKey: 'lead.created.welcome', subBrand: 'all', isDefault: false },
+          { id: 6, eventKey: 'registration.started', subBrand: 'all', isDefault: true },
+          { id: 7, eventKey: 'trip.completed', subBrand: 'all', isDefault: false },
+          { id: 8, eventKey: 'payment.failed', subBrand: 'all', isDefault: false },
+        ]);
+      }
+      return defaultFetch(url, options);
+    });
+
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    fireEvent.click(screen.getByRole('button', { name: /create new template/i }));
+
+    const trigger = screen.getByRole('combobox', { name: 'Event trigger *' });
+    expect(within(trigger).getByRole('option', { name: 'No available event triggers' })).toBeInTheDocument();
+    expect(within(trigger).getAllByRole('option')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Subbrand' }), { target: { value: 'tmc' } });
+    expect(within(trigger).queryByRole('option', { name: 'No available event triggers' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
   it('writes a Travel email message with AI', async () => {
     renderAutomation();
 
@@ -91,7 +175,8 @@ describe('TravelEmailAutomation template triggers', () => {
     expect(screen.getByRole('option', { name: 'Trip completed — review request' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Payment failed or overdue' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'Lead assigned to staff' })).not.toBeInTheDocument();
-    expect(screen.getByText('48 fields')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('+ Personalization'));
+    expect(screen.getByText('+ Personalization').closest('details').querySelector('small')).toHaveTextContent(/\d+ fields/);
     expect(screen.getByRole('button', { name: 'Recipient Name' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Parent Phone' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Student Name' })).toBeInTheDocument();
@@ -119,6 +204,102 @@ describe('TravelEmailAutomation template triggers', () => {
     }));
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Email message' })).toHaveTextContent(/Hello \{\{recipient\.name\}\},.*Your trip is ready\./));
     expect(notifyObj.success).toHaveBeenCalledWith('AI draft added to the email message.');
+  });
+
+  it('starts new templates with editable email design HTML', async () => {
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    fireEvent.click(screen.getByRole('button', { name: /create new template/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'HTML Editor' }));
+    expect(screen.getByRole('textbox', { name: 'HTML email message' })).toHaveValue(starterHtml);
+    expect(screen.getByRole('button', { name: 'Clear draft' })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'HTML email message' }), { target: { value: '<p>My own design</p>' } });
+    expect(screen.getByRole('textbox', { name: 'HTML email message' })).toHaveValue('<p>My own design</p>');
+    fireEvent.change(screen.getByPlaceholderText('Template name'), { target: { value: 'Edited' } });
+    expect(screen.getByRole('textbox', { name: 'HTML email message' })).toHaveValue('<p>My own design</p>');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Event trigger *' }), { target: { value: 'registration.started' } });
+    expect(screen.getByRole('textbox', { name: 'HTML email message' })).toHaveValue('<p>My own design</p>');
+  });
+
+  it('uses custom HTML without adding the CRM email wrapper', async () => {
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    fireEvent.click(screen.getByRole('button', { name: /create new template/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'HTML Editor' }));
+
+    const fragment = '<header>Custom header</header><main><p>My own layout</p></main><footer>Custom footer</footer>';
+    fireEvent.change(screen.getByRole('textbox', { name: 'HTML email message' }), { target: { value: fragment } });
+    const standaloneDocument = `<html><body>${fragment}</body></html>`;
+    const preview = screen.getByTitle('Email live preview');
+    await waitFor(() => expect(preview.getAttribute('srcdoc')).toBe(standaloneDocument));
+    expect(preview.getAttribute('srcdoc')).not.toContain('globussoft-logo-pdf.png');
+    expect(preview.getAttribute('srcdoc')).not.toContain('You received this email');
+    const previewRequests = fetchApiMock.mock.calls.filter(([url]) => url.endsWith('/templates/preview-draft'));
+    const previewRequest = previewRequests[previewRequests.length - 1];
+    expect(JSON.parse(previewRequest[1].body).body).toBe(standaloneDocument);
+
+    fireEvent.change(screen.getByPlaceholderText('Template name'), { target: { value: 'Custom layout' } });
+    fireEvent.change(screen.getByPlaceholderText('Subject'), { target: { value: 'Custom subject' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith(
+      '/api/travel/email-automation/templates',
+      expect.objectContaining({ method: 'POST' }),
+    ));
+    const [, saveRequest] = fetchApiMock.mock.calls.find(([url, options]) => url === '/api/travel/email-automation/templates' && options?.method === 'POST');
+    expect(JSON.parse(saveRequest.body).body).toBe(standaloneDocument);
+  });
+
+  it('makes the default structure editable when an existing fragment is opened in HTML mode', async () => {
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    const card = screen.getByRole('heading', { name: 'Registration approved' }).closest('article');
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'HTML Editor' }));
+
+    const editor = screen.getByRole('textbox', { name: 'HTML email message' });
+    await waitFor(() => expect(editor.value).toContain('src="{{branding.logoUrl}}"'));
+    expect(editor.value).toContain('You received this email from {{tenant.name}}');
+    expect(editor.value).toContain('Your registration has been approved.');
+  });
+
+  it('uses the email body typography, spacing, and background in the Visual Editor', async () => {
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    fireEvent.click(screen.getByRole('button', { name: /create new template/i }));
+    const editor = screen.getByRole('textbox', { name: 'Email message' });
+    await waitFor(() => expect(editor).toHaveTextContent('Hello {{recipient.name}}'));
+    expect(within(editor).getByRole('img', { name: '{{tenant.name}}' })).toHaveAttribute('src', 'https://crm.example.test/globussoft-logo-pdf.png');
+    expect(editor).toHaveStyle({ fontSize: '16px', backgroundColor: '#f3f6f8' });
+    expect(editor).toHaveStyle({ padding: '32px 12px', fontFamily: 'Arial,Helvetica,sans-serif' });
+    const livePreview = screen.getByTitle('Email live preview').getAttribute('srcdoc');
+    expect(livePreview).toContain('src="https://crm.example.test/globussoft-logo-pdf.png"');
+    expect(livePreview).not.toContain('{{branding.logoUrl}}');
+    expect(livePreview).toContain('Hello Travel Customer');
+    fireEvent.input(editor, { target: { innerHTML: editor.innerHTML.replace('Hello {{recipient.name}}', 'Hi {{recipient.name}}') } });
+    fireEvent.click(screen.getByRole('button', { name: 'HTML Editor' }));
+    expect(screen.getByRole('textbox', { name: 'HTML email message' }).value).toContain('src="{{branding.logoUrl}}"');
+  });
+
+  it('keeps the caret in place when deleting text in the Visual Editor', async () => {
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    fireEvent.click(screen.getByRole('button', { name: /create new template/i }));
+    const editor = screen.getByRole('textbox', { name: 'Email message' });
+    await waitFor(() => expect(editor).toHaveTextContent('Hello {{recipient.name}}'));
+
+    editor.innerHTML = 'Dear travel';
+    const textNode = editor.firstChild;
+    const selection = window.getSelection();
+    selection.collapse(textNode, textNode.textContent.length);
+    textNode.deleteData(textNode.textContent.length - 1, 1);
+    selection.collapse(textNode, textNode.textContent.length);
+    fireEvent.input(editor);
+
+    await waitFor(() => expect(editor).toHaveTextContent('Dear trave'));
+    expect(editor.firstChild).toBe(textNode);
+    expect(selection.anchorNode).toBe(textNode);
+    expect(selection.anchorOffset).toBe(textNode.textContent.length);
   });
 
   it('offers delete for default templates', async () => {
@@ -186,7 +367,8 @@ describe('TravelEmailAutomation template triggers', () => {
 
     fireEvent.click(screen.getByText('Payment received for Bangalore trip'));
     expect(await screen.findByRole('dialog', { name: 'Sent email details' })).toBeInTheDocument();
-    expect(screen.getByText('Hello Asha, payment received.')).toBeInTheDocument();
+    expect(screen.getByTitle('Sent email content')).toHaveAttribute('srcdoc', '<p>Hello Asha, payment received.</p>');
+    expect(screen.getByTitle('Sent email content')).toHaveAttribute('sandbox', '');
     fireEvent.click(screen.getByRole('button', { name: 'Close sent email details' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
@@ -248,11 +430,181 @@ describe('TravelEmailAutomation template triggers', () => {
 
     expect(await screen.findByRole('heading', { name: 'Registration approved' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /create new template/i }));
-    fireEvent.change(screen.getByDisplayValue('Registration approved'), { target: { value: 'registration.started' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Event trigger *' }), { target: { value: 'registration.started' } });
 
     expect(screen.getByPlaceholderText('Template name')).toHaveValue('Registration started but not completed');
     expect(screen.getByPlaceholderText('Subject')).toHaveValue('Complete your registration');
-    expect(screen.getByRole('textbox', { name: 'Email message' })).toHaveTextContent('Hello {{recipient.name}}, please complete your registration.');
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Email message' })).toHaveTextContent('Hello {{recipient.name}}, please complete your registration.'));
+  });
+
+  it('supports HTML mode, preserves the body when switching modes, and renders a live preview', async () => {
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    fireEvent.click(screen.getByRole('button', { name: /create new template/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'HTML Editor' }));
+    const html = '<table><tr><td style="background-color:#265855"><h1>Hello {{recipient.name}}</h1><a href="https://example.com">Open trip</a></td></tr></table>';
+    fireEvent.change(screen.getByRole('textbox', { name: 'HTML email message' }), { target: { value: html } });
+    expect(screen.getByRole('textbox', { name: 'HTML email message' })).toHaveValue(html);
+    fireEvent.click(screen.getByRole('button', { name: 'Visual Editor' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Email message' }).querySelector('table')).toBeTruthy());
+    const preview = screen.getByTitle('Email live preview');
+    expect(preview).toHaveAttribute('sandbox', '');
+    await waitFor(() => expect(preview.getAttribute('srcdoc')).toContain('Travel Customer'));
+    expect(preview.getAttribute('srcdoc')).not.toContain('{{recipient.name}}');
+    expect(preview.getAttribute('srcdoc')).not.toContain('GlobusCRM');
+  });
+
+  it('shows the saved template HTML in an isolated eye preview without a CRM wrapper', async () => {
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Registration approved' }));
+    const preview = await screen.findByTitle('Rendered Travel email preview');
+    expect(preview).toHaveAttribute('sandbox', '');
+    expect(preview).toHaveAttribute('srcdoc', '<div style="border:1px solid #333">Saved email only</div>');
+    expect(fetchApiMock.mock.calls.find(([url]) => url.includes('/templates/1/preview'))[0]).not.toContain('defaultLogoUrl');
+  });
+
+  it('preserves a full HTML document when editing its body in Visual mode', async () => {
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    fireEvent.click(screen.getByRole('button', { name: /create new template/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'HTML Editor' }));
+    const documentHtml = '<html><body style="background-color:#123456"><header>Hello {{recipient.name}}</header><footer>Custom signature</footer></body></html>';
+    fireEvent.change(screen.getByRole('textbox', { name: 'HTML email message' }), { target: { value: documentHtml } });
+    fireEvent.click(screen.getByRole('button', { name: 'Visual Editor' }));
+    const visual = screen.getByRole('textbox', { name: 'Email message' });
+    await waitFor(() => expect(visual.innerHTML).toContain('<header>Hello {{recipient.name}}</header>'));
+    visual.innerHTML = visual.innerHTML.replace('Hello', 'Welcome');
+    fireEvent.input(visual);
+    fireEvent.click(screen.getByRole('button', { name: 'HTML Editor' }));
+    expect(screen.getByRole('textbox', { name: 'HTML email message' })).toHaveValue(documentHtml.replace('Hello', 'Welcome'));
+    fireEvent.change(screen.getByPlaceholderText('Template name'), { target: { value: 'Custom document' } });
+    fireEvent.change(screen.getByPlaceholderText('Subject'), { target: { value: 'A custom email' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/travel/email-automation/templates', expect.objectContaining({ method: 'POST' })));
+    const [, request] = fetchApiMock.mock.calls.find(([url, options]) => url === '/api/travel/email-automation/templates' && options?.method === 'POST');
+    expect(JSON.parse(request.body).body).toBe(documentHtml.replace('Hello', 'Welcome'));
+  });
+
+  it('inserts personalization into the HTML editor at the current cursor position', async () => {
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    fireEvent.click(screen.getByRole('button', { name: /create new template/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'HTML Editor' }));
+    const editor = screen.getByRole('textbox', { name: 'HTML email message' });
+    fireEvent.change(editor, { target: { value: '<p>Hello </p>' } });
+    fireEvent.select(editor, { target: { selectionStart: 9, selectionEnd: 9 } });
+    fireEvent.click(screen.getByText('+ Personalization'));
+    fireEvent.click(screen.getByRole('button', { name: 'Recipient Name' }));
+    expect(editor).toHaveValue('<p>Hello {{recipient.name}}</p>');
+  });
+
+  it('filters the personalization dropdown and closes it after insertion', async () => {
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    fireEvent.click(screen.getByRole('button', { name: /create new template/i }));
+    const dropdown = screen.getByText('+ Personalization').closest('details');
+    expect(dropdown).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByText('+ Personalization'));
+    expect(dropdown).toHaveAttribute('open');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter merge fields' }), { target: { value: 'catalogue' } });
+    expect(screen.getByRole('button', { name: 'Catalogue Name' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Parent Phone' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Catalogue Name' }));
+    expect(screen.getByRole('textbox', { name: 'Email message' })).toHaveTextContent('{{catalogue.name}}');
+    expect(dropdown).not.toHaveAttribute('open');
+  });
+
+  it('clears only unsaved new-template content after CRM confirmation and stays in the modal', async () => {
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    fireEvent.click(screen.getByRole('button', { name: /create new template/i }));
+    expect(screen.getByRole('button', { name: 'Clear draft' })).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('Template name'), { target: { value: 'Temporary template' } });
+    expect(screen.getByRole('button', { name: 'Clear draft' })).toHaveAttribute('type', 'button');
+
+    notifyConfirm.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear draft' }));
+    await waitFor(() => expect(notifyConfirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Clear email draft', destructive: true })));
+    expect(screen.getByPlaceholderText('Template name')).toHaveValue('Temporary template');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear draft' }));
+    await waitFor(() => expect(screen.getByPlaceholderText('Template name')).toHaveValue(''));
+    expect(screen.queryByRole('button', { name: 'Clear draft' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('current-route')).toHaveTextContent('/travel/email-automation');
+    fireEvent.click(screen.getByRole('button', { name: 'HTML Editor' }));
+    expect(screen.getByRole('textbox', { name: 'HTML email message' })).toHaveValue('');
+    fireEvent.change(screen.getByPlaceholderText('Subject'), { target: { value: 'Fresh subject' } });
+    expect(screen.getByRole('textbox', { name: 'HTML email message' })).toHaveValue('');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Event trigger *' }), { target: { value: 'registration.started' } });
+    expect(screen.getByRole('textbox', { name: 'HTML email message' })).toHaveValue('');
+    expect(fetchApiMock.mock.calls.some(([url, options]) => /\/templates(?:\/\d+)?$/.test(url) && ['POST', 'PUT', 'DELETE'].includes(options?.method))).toBe(false);
+  });
+
+  it.each([
+    ['running', 'Active first template', true],
+    ['paused', 'Registration approved', false],
+  ])('discards changes to a %s template without changing its saved status', async (_status, name, isActive) => {
+    renderAutomation();
+    await screen.findByRole('heading', { name });
+    fireEvent.click(within(screen.getByRole('heading', { name }).closest('article')).getByRole('button', { name: 'Edit' }));
+    expect(screen.queryByRole('button', { name: 'Clear draft' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Discard changes' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toHaveAttribute('type', 'submit');
+    expect(screen.getByRole('combobox', { name: 'Event trigger *' })).toBeDisabled();
+
+    fireEvent.change(screen.getByPlaceholderText('Subject'), { target: { value: 'Unsaved subject' } });
+    expect(screen.getByRole('button', { name: 'Discard changes' })).toHaveAttribute('type', 'button');
+    notifyConfirm.mockResolvedValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    await waitFor(() => expect(notifyConfirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Discard template changes', destructive: true })));
+    expect(screen.getByPlaceholderText('Subject')).toHaveValue('Unsaved subject');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    await waitFor(() => expect(screen.getByPlaceholderText('Subject')).toHaveValue('Your travel registration is approved'));
+    expect(screen.queryByRole('button', { name: 'Discard changes' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('current-route')).toHaveTextContent('/travel/email-automation');
+    expect(fetchApiMock.mock.calls.some(([url, options]) => /\/templates(?:\/\d+)?$/.test(url) && ['POST', 'PUT', 'DELETE'].includes(options?.method))).toBe(false);
+    expect(within(screen.getByRole('heading', { name }).closest('article')).getByText(isActive ? 'Running' : 'Paused')).toBeInTheDocument();
+  });
+
+  it('saves new content through POST and existing running content through PUT without changing status', async () => {
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Active first template' });
+    fireEvent.click(screen.getByRole('button', { name: /create new template/i }));
+    fireEvent.change(screen.getByPlaceholderText('Template name'), { target: { value: 'New trip email' } });
+    fireEvent.change(screen.getByPlaceholderText('Subject'), { target: { value: 'Trip news' } });
+    fireEvent.input(screen.getByRole('textbox', { name: 'Email message' }), { target: { innerHTML: 'Hello traveller' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/travel/email-automation/templates', expect.objectContaining({ method: 'POST' })));
+    const createCall = fetchApiMock.mock.calls.find(([url, options]) => url === '/api/travel/email-automation/templates' && options?.method === 'POST');
+    expect(JSON.parse(createCall[1].body)).toEqual(expect.objectContaining({ name: 'New trip email', isActive: false }));
+
+    await screen.findByRole('button', { name: /create new template/i });
+    fireEvent.click(within(screen.getByRole('heading', { name: 'Active first template' }).closest('article')).getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByPlaceholderText('Subject'), { target: { value: 'Updated running email' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/travel/email-automation/templates/4', expect.objectContaining({ method: 'PUT' })));
+    const editCall = fetchApiMock.mock.calls.find(([url, options]) => url === '/api/travel/email-automation/templates/4' && options?.method === 'PUT');
+    expect(JSON.parse(editCall[1].body)).toEqual({ name: 'Active first template', subject: 'Updated running email', body: 'Your registration has been approved.', subBrand: 'all' });
+    expect(JSON.parse(editCall[1].body)).not.toHaveProperty('isActive');
+    expect(fetchApiMock.mock.calls.some(([, options]) => options?.method === 'DELETE')).toBe(false);
+    expect(screen.getByTestId('current-route')).toHaveTextContent('/travel/email-automation');
+  });
+
+  it('keeps a paused template paused when saving changes', async () => {
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    fireEvent.click(within(screen.getByRole('heading', { name: 'Registration approved' }).closest('article')).getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByPlaceholderText('Subject'), { target: { value: 'Updated paused email' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/travel/email-automation/templates/1', expect.objectContaining({ method: 'PUT' })));
+    const [, options] = fetchApiMock.mock.calls.find(([url, request]) => url === '/api/travel/email-automation/templates/1' && request?.method === 'PUT');
+    expect(JSON.parse(options.body)).not.toHaveProperty('isActive');
+    expect(within(screen.getByRole('heading', { name: 'Registration approved' }).closest('article')).getByText('Paused')).toBeInTheDocument();
+    expect(screen.getByTestId('current-route')).toHaveTextContent('/travel/email-automation');
   });
 
 

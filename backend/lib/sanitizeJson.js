@@ -86,15 +86,22 @@ function sanitizeText(input) {
 //     can't smuggle execution)
 //   - class on every tag (ESPs lean on classes for templated styling)
 const HTML_BODY_ALLOWED_TAGS = [
+  "html", "body",
+  "header", "main", "section", "article", "footer",
   "p", "br", "hr", "div", "span",
   "h1", "h2", "h3", "h4", "h5", "h6",
   "strong", "b", "em", "i", "u", "small", "sub", "sup", "mark",
   "ul", "ol", "li",
   "blockquote", "pre", "code",
   "a",
+  "button",
   "img",
-  "table", "thead", "tbody", "tr", "th", "td",
+  "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption", "colgroup", "col",
 ];
+
+// Email layouts rely on inline CSS. Keep common presentation values while
+// rejecting resource loaders and executable CSS constructs.
+const SAFE_EMAIL_CSS_VALUE = /^(?!.*(?:url\s*\(|expression\s*\(|@import|javascript:|behavior\s*:))[#\w\s(),.%+'"/-]+$/i;
 
 function sanitizeHtmlBody(input) {
   if (typeof input !== "string") return input;
@@ -104,7 +111,11 @@ function sanitizeHtmlBody(input) {
     allowedAttributes: {
       a: ["href", "name", "target", "rel", "title", "style", "class"],
       img: ["src", "alt", "title", "width", "height", "style", "class"],
-      "*": ["style", "class"],
+      table: ["role", "width", "border", "cellpadding", "cellspacing", "align", "bgcolor", "style", "class"],
+      td: ["role", "width", "height", "colspan", "rowspan", "align", "valign", "bgcolor", "style", "class"],
+      th: ["role", "width", "height", "colspan", "rowspan", "align", "valign", "bgcolor", "style", "class"],
+      button: ["type", "style", "class"],
+      "*": ["style", "class", "role", "align", "valign", "bgcolor"],
     },
     allowedSchemes: ["http", "https", "mailto", "tel"],
     allowedSchemesByTag: { img: ["http", "https", "data"] },
@@ -117,11 +128,30 @@ function sanitizeHtmlBody(input) {
         "font-weight": [/^(bold|bolder|lighter|normal|\d{3})$/i],
         "font-style": [/^(italic|normal)$/i],
         "text-decoration": [/^(underline|none|line-through)$/i],
-        margin: [/^\d+(\.\d+)?(px|pt|em|rem|%)?(\s+\d+(\.\d+)?(px|pt|em|rem|%)?){0,3}$/],
-        padding: [/^\d+(\.\d+)?(px|pt|em|rem|%)?(\s+\d+(\.\d+)?(px|pt|em|rem|%)?){0,3}$/],
-        width: [/^\d+(\.\d+)?(px|pt|em|rem|%)$/],
-        height: [/^\d+(\.\d+)?(px|pt|em|rem|%)$/],
-        border: [/^\d+px\s+(solid|dashed|dotted)\s+#?[0-9a-fA-F]+$/, /^none$/],
+        margin: [SAFE_EMAIL_CSS_VALUE],
+        padding: [SAFE_EMAIL_CSS_VALUE],
+        width: [SAFE_EMAIL_CSS_VALUE],
+        height: [SAFE_EMAIL_CSS_VALUE],
+        "min-width": [SAFE_EMAIL_CSS_VALUE],
+        "max-width": [SAFE_EMAIL_CSS_VALUE],
+        "min-height": [SAFE_EMAIL_CSS_VALUE],
+        "max-height": [SAFE_EMAIL_CSS_VALUE],
+        border: [SAFE_EMAIL_CSS_VALUE],
+        "border-top": [SAFE_EMAIL_CSS_VALUE],
+        "border-right": [SAFE_EMAIL_CSS_VALUE],
+        "border-bottom": [SAFE_EMAIL_CSS_VALUE],
+        "border-left": [SAFE_EMAIL_CSS_VALUE],
+        "border-radius": [SAFE_EMAIL_CSS_VALUE],
+        "box-shadow": [SAFE_EMAIL_CSS_VALUE],
+        background: [SAFE_EMAIL_CSS_VALUE],
+        "font-family": [SAFE_EMAIL_CSS_VALUE],
+        "line-height": [SAFE_EMAIL_CSS_VALUE],
+        "letter-spacing": [SAFE_EMAIL_CSS_VALUE],
+        "text-transform": [SAFE_EMAIL_CSS_VALUE],
+        "vertical-align": [SAFE_EMAIL_CSS_VALUE],
+        display: [SAFE_EMAIL_CSS_VALUE],
+        "border-collapse": [SAFE_EMAIL_CSS_VALUE],
+        "border-spacing": [SAFE_EMAIL_CSS_VALUE],
       },
     },
     transformTags: {

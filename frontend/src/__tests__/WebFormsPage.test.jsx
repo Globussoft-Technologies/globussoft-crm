@@ -1365,11 +1365,7 @@ describe('WebForms builder page', () => {
   test('leaving and reopening a form clears a stale saving state', async () => {
     renderPage();
     await openBuilder();
-    const regularFetch = fetchApiMock.getMockImplementation();
-    fetchApiMock.mockImplementation((url, opts) => {
-      if (url === '/api/forms/101' && opts?.method === 'PUT') return new Promise(() => {});
-      return regularFetch(url, opts);
-    });
+    holdFormUpdates();
     fetchApiMock.mockClear();
     vi.useFakeTimers();
 

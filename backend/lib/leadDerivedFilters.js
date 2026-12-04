@@ -52,7 +52,10 @@ async function matchingContactIds({ tenantId, status, assignedToId, namePart, tr
   if (trackingField) {
     const imported = importedTrackingExpression(trackingField);
     const submitted = submittedTrackingExpression(trackingField, 's');
-    const importedPresent = Prisma.sql`JSON_TYPE(${imported}) <> 'NULL'`;
+    // JSON_TYPE() returns SQL NULL when the path is missing, so a bare
+    // `<> 'NULL'` comparison becomes unknown instead of false. Keep the
+    // presence test two-valued so not_contains includes missing metadata.
+    const importedPresent = Prisma.sql`JSON_TYPE(${imported}) IS NOT NULL AND JSON_TYPE(${imported}) <> 'NULL'`;
     const submittedExists = (condition) => Prisma.sql`EXISTS (
       SELECT 1 FROM WebFormSubmission s
       WHERE s.contactId = c.id AND s.tenantId = c.tenantId AND ${condition(submitted)}

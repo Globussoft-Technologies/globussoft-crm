@@ -110,13 +110,22 @@ test.describe('GET /api/widgets/catalog', () => {
     expect(Array.isArray(body.catalog)).toBe(true);
     // Vertical-aware (2026-06-15): /api/widgets/catalog now returns
     // only the requesting tenant's vertical-relevant widgets.
-    // admin@globussoft.com is on the generic tenant, which only gets
-    // COMMON_WIDGETS (`quick-links`). Wellness / travel tenants would
-    // get their vertical-specific widgets plus the common core.
+    // admin@globussoft.com is on the generic tenant, which gets the
+    // configurable Enterprise Overview sections. Quick Links belongs to
+    // the /home surfaces used by wellness and travel tenants.
     expect(body.catalog.length).toBeGreaterThanOrEqual(1);
     expect(Array.isArray(body.categories)).toBe(true);
     const keys = body.catalog.map((/** @type {{key:string}} */ w) => w.key);
-    expect(keys).toContain('quick-links');
+    expect(keys).toEqual([
+      'generic-closed-revenue',
+      'generic-expected-revenue',
+      'generic-total-contacts',
+      'generic-conversion-rate',
+      'generic-total-deals',
+      'generic-deals-analytics',
+      'generic-recent-deals',
+    ]);
+    expect(keys).not.toContain('quick-links');
     // Wellness/travel-only widget keys are hidden from the generic tenant.
     expect(keys).not.toContain('today-appointments');
     expect(keys).not.toContain('travel-todays-departures');

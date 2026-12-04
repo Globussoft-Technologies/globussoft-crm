@@ -35,11 +35,11 @@ function deriveVisibleLabel({ countText, title, ariaLabel, showTotal }) {
   return showTotal ? `Total ${titleCased}` : titleCased;
 }
 
-const CountBadge = ({ count, className, style, title, ariaLabel, showTotal = true }) => {
+const CountBadge = ({ count, className, style, title, ariaLabel, label: explicitLabel, showTotal = true }) => {
   const numericCount = Number(count);
   const safeCount = Number.isFinite(numericCount) ? numericCount : 0;
   const countText = safeCount.toLocaleString();
-  const visibleLabel = deriveVisibleLabel({ countText, title, ariaLabel, showTotal });
+  const visibleLabel = explicitLabel ?? deriveVisibleLabel({ countText, title, ariaLabel, showTotal });
   const label = ariaLabel || (visibleLabel ? `${countText} ${visibleLabel}` : `${countText} total`);
 
   return (

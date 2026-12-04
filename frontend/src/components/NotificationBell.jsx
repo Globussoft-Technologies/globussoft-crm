@@ -321,8 +321,11 @@ const NotificationBell = () => {
                 }),
             width: isMobile ? "calc(100vw - 16px)" : 360,
             maxHeight: 460,
-            overflowY: "auto",
+            overflowY: tenantVertical === "generic" ? "hidden" : "auto",
             overflowX: "hidden",
+            ...(tenantVertical === "generic"
+              ? { display: "flex", flexDirection: "column" }
+              : {}),
             background: "var(--modal-bg)",
             border: "1px solid var(--border-color)",
             borderRadius: 12,
@@ -339,6 +342,7 @@ const NotificationBell = () => {
               display: "flex",
               justifyContent: "space-between",
               alignItems: "center",
+              ...(tenantVertical === "generic" ? { flex: "0 0 auto" } : {}),
             }}
           >
             <span
@@ -370,52 +374,64 @@ const NotificationBell = () => {
           </div>
 
           {/* Notification List */}
-          {notifications.length === 0 && !loading && !loadError ? (
-            <div
-              style={{
-                padding: "32px 16px",
-                textAlign: "center",
-                color: "var(--text-secondary)",
-                fontSize: 14,
-              }}
-            >
-              No notifications
-            </div>
-          ) : (
-            notifications.map((n) => (
+          <div
+            aria-label="Notification items"
+            style={tenantVertical === "generic"
+              ? {
+                  flex: "1 1 auto",
+                  minHeight: 0,
+                  overflowY: "auto",
+                  overflowX: "hidden",
+                }
+              : {}}
+          >
+            {notifications.length === 0 && !loading && !loadError ? (
               <div
-                className="travel-notification-row"
-                key={n.id}
-                title={`${n.title}\n${n.message}`}
-                onClick={() => {
-                  if (!n.isRead) markAsRead(n.id);
-                  const notificationLink = resolveNotificationLink(n, tenantVertical);
-                  if (notificationLink) {
-                    navigate(notificationLink);
-                    setOpen(false);
-                  }
-                }}
                 style={{
-                  padding: "12px 16px",
-                  borderBottom: "1px solid var(--border-color)",
-                  cursor: n.link ? "pointer" : "default",
-                  display: "flex",
-                  alignItems: "flex-start",
-                  gap: 10,
-                  background: n.isRead
-                    ? "transparent"
-                    : "rgba(59,130,246,0.06)",
-                  transition: "background 0.15s",
+                  padding: "32px 16px",
+                  textAlign: "center",
+                  color: "var(--text-secondary)",
+                  fontSize: 14,
                 }}
-                onMouseEnter={(e) =>
-                  (e.currentTarget.style.background = "rgba(255,255,255,0.04)")
-                }
-                onMouseLeave={(e) =>
-                  (e.currentTarget.style.background = n.isRead
-                    ? "transparent"
-                    : "rgba(59,130,246,0.06)")
-                }
               >
+                No notifications
+              </div>
+            ) : (
+              notifications.map((n) => {
+                const notificationLink = resolveNotificationLink(n, tenantVertical);
+                return (
+                <div
+                  className="travel-notification-row"
+                  key={n.id}
+                  title={`${n.title}\n${n.message}`}
+                  onClick={() => {
+                    if (!n.isRead) markAsRead(n.id);
+                    if (notificationLink) {
+                      navigate(notificationLink);
+                      setOpen(false);
+                    }
+                  }}
+                  style={{
+                    padding: "12px 16px",
+                    borderBottom: "1px solid var(--border-color)",
+                    cursor: notificationLink ? "pointer" : "default",
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: 10,
+                    background: n.isRead
+                      ? "transparent"
+                      : "rgba(59,130,246,0.06)",
+                    transition: "background 0.15s",
+                  }}
+                  onMouseEnter={(e) =>
+                    (e.currentTarget.style.background = "rgba(255,255,255,0.04)")
+                  }
+                  onMouseLeave={(e) =>
+                    (e.currentTarget.style.background = n.isRead
+                      ? "transparent"
+                      : "rgba(59,130,246,0.06)")
+                  }
+                >
                 {/* Priority indicator dot */}
                 <div style={{ paddingTop: 5, minWidth: 10 }}>
                   <div
@@ -470,8 +486,10 @@ const NotificationBell = () => {
                       color: "var(--text-secondary)",
                       lineHeight: 1.4,
                       overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
+                      display: "-webkit-box",
+                      WebkitBoxOrient: "vertical",
+                      WebkitLineClamp: 4,
+                      whiteSpace: "normal",
                     }}
                     title={n.message}
                   >
@@ -537,36 +555,39 @@ const NotificationBell = () => {
                     <X size={14} />
                   </button>
                 </div>
-              </div>
-            ))
-          )}
+                </div>
+              );
+            })
+            )}
 
-          {loading && (
-            <div role="status" style={{ padding: 12, textAlign: "center", color: "var(--text-secondary)" }}>
-              Loading notifications...
-            </div>
-          )}
-          {loadError && (
-            <div style={{ padding: 12, textAlign: "center" }}>
-              <button
-                type="button"
-                onClick={() => fetchNotifications(requestGeneration.current)}
-              >
-                Could not load notifications. Retry
-              </button>
-            </div>
-          )}
+            {loading && (
+              <div role="status" style={{ padding: 12, textAlign: "center", color: "var(--text-secondary)" }}>
+                Loading notifications...
+              </div>
+            )}
+            {loadError && (
+              <div style={{ padding: 12, textAlign: "center" }}>
+                <button
+                  type="button"
+                  onClick={() => fetchNotifications(requestGeneration.current)}
+                >
+                  Could not load notifications. Retry
+                </button>
+              </div>
+            )}
+          </div>
 
           {/* #853 — Footer "View all" link deep-links to the full
               NotificationsCenter inbox page (paginated history + filters).
               Hidden when the panel is empty since there's nothing to "view all
               of" yet. */}
-          {tenantVertical === "travel" && notifications.length > 0 && (
+          {(tenantVertical === "generic" || tenantVertical === "travel") && notifications.length > 0 && (
             <div
               style={{
                 borderTop: "1px solid var(--border-color)",
                 padding: "10px 16px",
                 textAlign: "center",
+                ...(tenantVertical === "generic" ? { flex: "0 0 auto" } : {}),
               }}
             >
               <button

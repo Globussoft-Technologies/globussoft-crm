@@ -6763,6 +6763,11 @@ const Leads = ({ initialListState = null } = {}) => {
             noteFieldIncluded = true;
             continue;
           }
+          // First/Last Name are virtual Generic CRM columns derived from the
+          // canonical Contact.name field. Their inputs keep editForm.name in
+          // sync above, so sending these virtual keys to Prisma makes the
+          // entire contact update fail with PrismaClientValidationError.
+          if (key === "firstName" || key === "lastName") continue;
           if (key === "tags") {
             payload.tags = normalizeLeadTags(
               String(editForm.tags || "").split(","),
@@ -7037,6 +7042,30 @@ const Leads = ({ initialListState = null } = {}) => {
     } finally {
       setBulkCampaignSaving(false);
       bulkWorking.current = false; setBulkProgress(null);
+    }
+  };
+
+  const handleBulkAddTags = async (tags) => {
+    if (selectedLeads.length === 0 || !Array.isArray(tags) || tags.length === 0 || bulkWorking.current) return;
+    bulkWorking.current = true;
+    setBulkProgress({ done: 0, total: selectedLeads.length });
+    try {
+      const result = await runLeadBatches(
+        '/api/contacts/bulk-add-tags',
+        'PUT',
+        selectedLeads,
+        { tags },
+        setBulkProgress,
+      );
+      notify.success(`Added tags to ${result.updated} lead${result.updated === 1 ? '' : 's'}`);
+      setSelectedLeads([]);
+      await fetchLeads({ background: true });
+    } catch (err) {
+      notify.error(err?.body?.error || err?.message || 'Failed to add tags to leads');
+      await fetchLeads({ background: true });
+    } finally {
+      bulkWorking.current = false;
+      setBulkProgress(null);
     }
   };
 
@@ -7398,6 +7427,39 @@ const Leads = ({ initialListState = null } = {}) => {
     selectLeadIds(filteredLeads.map((lead) => lead.id));
   };
 
+  const getExportLeadIds = async () => {
+    let visibleIds;
+    if (isGeneric) {
+      const ids = new Set();
+      let afterId = 0;
+      do {
+        const batch = await fetchApi(
+          `/api/contacts?status=Lead&fields=ids&afterId=${afterId}${leadFiltersQuery}`,
+          { silent: true },
+        );
+        if (!Array.isArray(batch?.ids) || (batch.nextAfterId !== null && !(batch.nextAfterId > afterId))) {
+          throw new Error("Unable to load the filtered leads for export.");
+        }
+        batch.ids.forEach((id) => ids.add(id));
+        afterId = batch.nextAfterId;
+      } while (afterId !== null);
+      visibleIds = [...ids];
+    } else {
+      visibleIds = filteredLeads.map((lead) => lead.id);
+    }
+
+    if (!selectedLeads.length) return visibleIds;
+    const selectedIds = new Set(selectedLeads.map(String));
+    return visibleIds.filter((id) => selectedIds.has(String(id)));
+  };
+
+  const getLeadExportBody = async (_format, selectedColumnKeys = []) => ({
+    leadIds: await getExportLeadIds(),
+    columns: tableColumnDefs
+      .filter((column) => column.key !== "actions" && selectedColumnKeys.includes(String(column.key)))
+      .map(({ key, label }) => ({ key, label })),
+  });
+
   const selectAllLeadResults = async () => {
     if (allResultsRequest.current || leadPagination.filtersQuery !== leadFiltersQuery) return;
     const controller = new AbortController();
@@ -7751,6 +7813,7 @@ const Leads = ({ initialListState = null } = {}) => {
       ...visibleLeadFilterFieldKeys,
       "email",
       "createdAt",
+      "webForm",
     ]);
     setAdvancedFilters((current) => {
       const next = current.filter((filter) => catalogFields.has(filter.field));
@@ -11452,6 +11515,8 @@ const Leads = ({ initialListState = null } = {}) => {
                 isGeneric ? genericLeadImportFields : []
               }
               compact
+              getExportBody={getLeadExportBody}
+              exportColumnOptions={tableColumnDefs.filter((column) => column.key !== "actions")}
               endpoints={{
                 export: "/api/csv/contacts/export.csv",
                 template: "/api/csv/contacts/template.csv",
@@ -11845,6 +11910,8 @@ const Leads = ({ initialListState = null } = {}) => {
           busy={Boolean(bulkProgress) || bulkCampaignSaving}
           staff={staff}
           campaigns={callifiedCampaigns}
+          tags={leadTagCatalog}
+          tagColors={leadTagColors}
           onClear={() => {
             allResultsRequest.current?.abort();
             allResultsRequest.current = null;
@@ -11857,6 +11924,9 @@ const Leads = ({ initialListState = null } = {}) => {
           onSchedule={() => setScheduleSelection([...selectedLeads])}
           onAssignStaff={handleBulkAssign}
           onAssignCampaign={handleBulkAssignCampaign}
+          onAddTags={handleBulkAddTags}
+          onCreateTag={handleCreateLeadTag}
+          onDeleteTag={(tag) => handleDeleteLeadTag(null, tag)}
           onDelete={handleBulkDelete}
         />
       )}
@@ -12096,6 +12166,7 @@ const Leads = ({ initialListState = null } = {}) => {
               promoteAddedSections={isGeneric}
               pinSelectedValues={isGeneric}
               preserveDraftsOnClose={isGeneric}
+              closeOnOutsideClick={!isGeneric}
               allowedFieldKeys={visibleLeadFilterFieldKeys}
               allowedFieldLabels={visibleLeadFilterFieldLabels}
               allowedFieldDefinitions={leadFilterFieldCatalog}

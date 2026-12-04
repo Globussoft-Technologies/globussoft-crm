@@ -731,6 +731,76 @@ describe('PUT /api/deals/:id — terminal-stage guard (#173)', () => {
     expect(prisma.deal.update).toHaveBeenCalledTimes(1);
   });
 
+  test('generic CRM expected-close updates record the exact new date in deal activity', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic', defaultCurrency: 'USD' });
+    prisma.deal.findFirst.mockResolvedValue({
+      id: 7, title: 'NewBusiness-36', stage: 'lead', amount: 100, tenantId: 1,
+      contactId: 42, expectedClose: null,
+    });
+    prisma.deal.update.mockResolvedValue({
+      id: 7, title: 'NewBusiness-36', stage: 'lead', amount: 100, currency: 'USD', tenantId: 1,
+      contactId: 42, expectedClose: new Date('2026-12-31T00:00:00.000Z'), contact: null, owner: null,
+    });
+
+    const res = await request(makeApp())
+      .put('/api/deals/7')
+      .send({ expectedClose: '2026-12-31' });
+
+    expect(res.status).toBe(200);
+    expect(prisma.activity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        type: 'Deal',
+        description: '[deal:7] Deal "NewBusiness-36" expected close updated to 2026-12-31',
+      }),
+    });
+  });
+
+  test('generic CRM expected-close removal records that the date was cleared', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic', defaultCurrency: 'USD' });
+    prisma.deal.findFirst.mockResolvedValue({
+      id: 7, title: 'NewBusiness-36', stage: 'lead', amount: 100, tenantId: 1,
+      contactId: 42, expectedClose: new Date('2026-12-31T00:00:00.000Z'),
+    });
+    prisma.deal.update.mockResolvedValue({
+      id: 7, title: 'NewBusiness-36', stage: 'lead', amount: 100, currency: 'USD', tenantId: 1,
+      contactId: 42, expectedClose: null, contact: null, owner: null,
+    });
+
+    const res = await request(makeApp())
+      .put('/api/deals/7')
+      .send({ expectedClose: null });
+
+    expect(res.status).toBe(200);
+    expect(prisma.activity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        description: '[deal:7] Deal "NewBusiness-36" expected close cleared',
+      }),
+    });
+  });
+
+  test('non-generic expected-close activity keeps the existing field-list wording', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'travel', defaultCurrency: 'INR' });
+    prisma.deal.findFirst.mockResolvedValue({
+      id: 8, title: 'Travel Deal', stage: 'lead', amount: 100, tenantId: 1,
+      contactId: 43, expectedClose: null,
+    });
+    prisma.deal.update.mockResolvedValue({
+      id: 8, title: 'Travel Deal', stage: 'lead', amount: 100, currency: 'INR', tenantId: 1,
+      contactId: 43, expectedClose: new Date('2026-12-31T00:00:00.000Z'), contact: null, owner: null,
+    });
+
+    const res = await request(makeApp())
+      .put('/api/deals/8')
+      .send({ expectedClose: '2026-12-31' });
+
+    expect(res.status).toBe(200);
+    expect(prisma.activity.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        description: '[deal:8] Deal "Travel Deal" updated: expectedClose',
+      }),
+    });
+  });
+
   test('won → lost transition → 422 INVALID_DEAL_TRANSITION (terminal-stage frozen)', async () => {
     prisma.deal.findFirst.mockResolvedValue({
       id: 7, title: 'Closed', stage: 'won', amount: 1000, tenantId: 1,

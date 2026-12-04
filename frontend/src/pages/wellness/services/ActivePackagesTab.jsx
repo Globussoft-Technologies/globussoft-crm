@@ -1,5 +1,23 @@
-import { useEffect, useState } from 'react';
-import { Package, Eye, EyeOff, Archive, RotateCcw, AlertTriangle, CalendarClock, ShoppingBag, Loader, CheckCircle2, CalendarPlus } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Package,
+  Search,
+  Eye,
+  EyeOff,
+  Archive,
+  RotateCcw,
+  AlertTriangle,
+  CalendarClock,
+  CalendarDays,
+  ShoppingBag,
+  Loader,
+  CheckCircle2,
+  CalendarPlus,
+  Pencil,
+  Save,
+  X,
+} from 'lucide-react';
 import { fetchApi } from '../../../utils/api';
 import { useNotify } from '../../../utils/notify';
 import { formatDate } from '../../../utils/date';
@@ -68,9 +86,8 @@ function toDateInput(value) {
  * has bought and is working through) — that is per-patient clinical data, this
  * is catalog config.
  *
- * Two surfaces render this: the "Packages you offer" section at the top of the
- * Active Packages tab (staff, mutable), and the customer-facing Packages tab
- * (`readOnly`).
+ * Two surfaces render this: the staff "Packages you offer" tab (mutable),
+ * and the customer-facing Packages tab (`readOnly`).
  *
  * `isActive` = offered at all. `isPublic` = listed on the customer catalog.
  * Both are toggled here, because "built but not yet published" is the normal
@@ -82,83 +99,178 @@ function toDateInput(value) {
 export default function ActivePackagesTab({ packages, loading, onChanged, readOnly = false, onBuy = null, buyingId = null, onRequestSession = null }) {
   const notify = useNotify();
   const [busyId, setBusyId] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [editingId, setEditingId] = useState(null);
+  const [editDraft, setEditDraft] = useState(null);
+  const dialogRef = useRef(null);
+  const editTriggerRef = useRef(null);
+  const sellByInputRef = useRef(null);
   // What the card should show while a toggle is in flight. Publishing is a PUT
   // plus the parent's refetch — roughly half a second — and a badge that only
   // flips at the end of that reads as a dead click, so the card shows the
   // outcome straight away and the request catches up behind it.
   const [optimistic, setOptimistic] = useState({});
-  // Sessions and discount are typed, not picked, so they are held as drafts and
-  // saved on blur — a PUT per keystroke would re-price the package on the way
-  // to a number the user has not finished typing.
-  const [terms, setTerms] = useState({});
   const minSellByDate = todayDateInput();
-
-  const termFor = (pkg) => terms[pkg.id] || {
-    sessions: String(pkg.sessions ?? ''),
-    discountPercent: String(pkg.discountPercent ?? 0),
-  };
-  const setTerm = (pkg, next) => setTerms((t) => ({ ...t, [pkg.id]: { ...termFor(pkg), ...next } }));
-  const clearTerm = (pkg) => setTerms((t) => {
-    const { [pkg.id]: _drop, ...rest } = t;
-    return rest;
-  });
-
-  // The split is drafted the same way, but keyed by service: a PUT per
-  // keystroke would re-price on the way to a number nobody finished typing.
-  const [splits, setSplits] = useState({});
-  const splitFor = (pkg) => splits[pkg.id] || { ...(pkg.serviceSessions || {}) };
-  const setSplit = (pkg, serviceId, value) =>
-    setSplits((d) => ({ ...d, [pkg.id]: { ...splitFor(pkg), [serviceId]: value } }));
-
-  /**
-   * Save one service's count.
-   *
-   * Sent as the whole map, never as a bare `sessions`: the API rejects that on
-   * a split package, and the map is what re-derives the total. Every service in
-   * the bundle must carry a count or the uncovered ones would price at zero.
-   */
-  const commitSplit = async (pkg, serviceId, raw) => {
-    const current = Number(pkg.serviceSessions?.[serviceId] ?? 0);
-    const n = Number(raw);
-    if (raw === '' || !Number.isInteger(n) || n < 1 || n > MAX_SESSIONS) {
-      notify.error(`Sessions must be a whole number between 1 and ${MAX_SESSIONS}`);
-      setSplit(pkg, serviceId, String(current));
-      return;
-    }
-    if (n === current) return;
-
-    const serviceSessions = {};
-    for (const svc of pkg.services) {
-      serviceSessions[svc.id] = svc.id === serviceId ? n : Number(pkg.serviceSessions?.[svc.id] ?? 0);
-    }
-    const total = Object.values(serviceSessions).reduce((sum, v) => sum + v, 0);
-    await patch(pkg, { serviceSessions }, `"${pkg.name}" now ${total} sessions`);
-    setSplits((d) => {
-      const { [pkg.id]: _drop, ...rest } = d;
-      return rest;
+  const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
+  const filteredPackages = useMemo(() => packages.filter((pkg) => {
+    if (!normalizedSearch) return true;
+    const searchableFields = [
+      pkg.name,
+      pkg.description,
+      ...(pkg.services || []).map((service) => service.name),
+    ];
+    return searchableFields
+      .filter((value) => value !== null && value !== undefined)
+      .some((value) => String(value).toLocaleLowerCase().includes(normalizedSearch));
+  }), [normalizedSearch, packages]);
+  const beginEdit = (pkg, trigger) => {
+    editTriggerRef.current = trigger;
+    setEditingId(pkg.id);
+    setEditDraft({
+      sessions: String(pkg.sessions ?? ''),
+      discountPercent: String(pkg.discountPercent ?? 0),
+      taxPercent: Number(pkg.taxPercent) || 0,
+      sellByDate: toDateInput(pkg.sellByDate),
+      serviceSessions: pkg.serviceSessions
+        ? Object.fromEntries(pkg.services.map((service) => [
+            service.id,
+            String(pkg.serviceSessions[service.id] ?? ''),
+          ]))
+        : null,
     });
   };
 
-  /**
-   * Save a typed number, or put the old one back.
-   *
-   * Editing sessions or discount re-prices the package at TODAY'S service
-   * prices — that is the documented behaviour of the API and the reason the
-   * note under these fields exists. Packages patients already bought keep the
-   * price they were sold at; only the catalog entry moves.
-   */
-  const commitNumber = async (pkg, field, raw, { min, max, label, suffix = '' }) => {
-    const current = Number(pkg[field] ?? 0);
-    const n = Number(raw);
-    if (raw === '' || !Number.isInteger(n) || n < min || n > max) {
-      notify.error(`${label} must be a whole number between ${min} and ${max}`);
-      setTerm(pkg, { [field]: String(current) });
+  const updateEditDraft = (changes) => {
+    setEditDraft((current) => current ? { ...current, ...changes } : current);
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setEditDraft(null);
+  };
+
+  const openSellByPicker = () => {
+    const input = sellByInputRef.current;
+    if (!input) return;
+    if (typeof input.showPicker === 'function') {
+      try {
+        input.showPicker();
+      } catch {
+        input.focus();
+        input.click();
+      }
+    } else {
+      input.focus();
+      input.click();
+    }
+  };
+
+  useEffect(() => {
+    if (editingId == null) {
+      editTriggerRef.current?.focus();
+      return undefined;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    dialogRef.current?.focus();
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setEditingId(null);
+        setEditDraft(null);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const focusable = dialogRef.current?.querySelectorAll(
+        'button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      );
+      if (!focusable?.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [editingId]);
+
+  const saveEdit = async (pkg) => {
+    if (!editDraft || editingId !== pkg.id) return;
+
+    const discount = Number(editDraft.discountPercent);
+    if (editDraft.discountPercent === '' || !Number.isInteger(discount) || discount < 0 || discount > 100) {
+      notify.error('Discount must be a whole number between 0 and 100');
+      updateEditDraft({ discountPercent: String(pkg.discountPercent ?? 0) });
       return;
     }
-    if (n === current) return;
-    await patch(pkg, { [field]: n }, `"${pkg.name}" now ${n}${suffix} ${label.toLowerCase()}`);
-    // Drop the draft so the field re-seeds from the freshly reloaded package.
-    clearTerm(pkg);
+
+    const body = {};
+    let splitTotal = 0;
+    if (editDraft.serviceSessions) {
+      const serviceSessions = {};
+      for (const service of pkg.services) {
+        const raw = editDraft.serviceSessions[service.id] ?? '';
+        const sessions = Number(raw);
+        if (raw === '' || !Number.isInteger(sessions) || sessions < 1 || sessions > MAX_SESSIONS) {
+          notify.error(`Sessions must be a whole number between 1 and ${MAX_SESSIONS}`);
+          updateEditDraft({
+            serviceSessions: {
+              ...editDraft.serviceSessions,
+              [service.id]: String(pkg.serviceSessions?.[service.id] ?? 1),
+            },
+          });
+          return;
+        }
+        serviceSessions[service.id] = sessions;
+        splitTotal += sessions;
+      }
+      const splitChanged = pkg.services.some((service) =>
+        serviceSessions[service.id] !== Number(pkg.serviceSessions?.[service.id] ?? 0),
+      );
+      if (splitChanged) body.serviceSessions = serviceSessions;
+    } else {
+      const sessions = Number(editDraft.sessions);
+      if (editDraft.sessions === '' || !Number.isInteger(sessions) || sessions < MIN_SESSIONS || sessions > MAX_SESSIONS) {
+        notify.error(`Sessions must be a whole number between ${MIN_SESSIONS} and ${MAX_SESSIONS}`);
+        updateEditDraft({ sessions: String(pkg.sessions ?? '') });
+        return;
+      }
+      if (sessions !== Number(pkg.sessions)) body.sessions = sessions;
+    }
+
+    if (discount !== Number(pkg.discountPercent ?? 0)) body.discountPercent = discount;
+    if (Number(editDraft.taxPercent) !== (Number(pkg.taxPercent) || 0)) {
+      body.taxPercent = Number(editDraft.taxPercent);
+    }
+    if (editDraft.sellByDate !== toDateInput(pkg.sellByDate)) {
+      if (isPastDateInput(editDraft.sellByDate, minSellByDate)) {
+        notify.error('Sell-by date cannot be in the past');
+        updateEditDraft({ sellByDate: toDateInput(pkg.sellByDate) });
+        return;
+      }
+      body.sellByDate = editDraft.sellByDate || null;
+    }
+
+    if (Object.keys(body).length === 0) {
+      cancelEdit();
+      return;
+    }
+
+    const successMessage = body.serviceSessions
+      ? `"${pkg.name}" now ${splitTotal} sessions`
+      : `"${pkg.name}" updated`;
+    if (await patch(pkg, body, successMessage)) cancelEdit();
   };
 
   // Drop an optimistic flag once the reloaded list actually carries it. Doing
@@ -187,7 +299,7 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
   const patch = async (pkg, body, successMessage, showAsIfDone = null) => {
     if (Object.prototype.hasOwnProperty.call(body, 'sellByDate') && isPastDateInput(body.sellByDate, minSellByDate)) {
       notify.error('Sell-by date cannot be in the past');
-      return;
+      return false;
     }
     setBusyId(pkg.id);
     if (showAsIfDone) {
@@ -200,10 +312,12 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
       });
       notify.success(successMessage);
       onChanged?.();
+      return true;
     } catch (err) {
       // The card is showing something that did not happen — put it back.
       forget(pkg.id);
       notify.error(err?.message || 'Could not update the package');
+      return false;
     } finally {
       setBusyId(null);
     }
@@ -255,12 +369,46 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
     );
   }
 
+  const editingPackage = !readOnly && editingId != null
+    ? packages.find((pkg) => pkg.id === editingId) || null
+    : null;
+  const editingBusy = editingPackage ? busyId === editingPackage.id : false;
+
   return (
+    <>
+    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem', marginBottom: '0.85rem' }}>
+      <label style={{ position: 'relative', flex: '1 1 280px', minWidth: 0 }}>
+        <span style={{ position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0 }}>
+          Search offered packages
+        </span>
+        <Search
+          size={16}
+          aria-hidden="true"
+          style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)', pointerEvents: 'none' }}
+        />
+        <input
+          type="search"
+          aria-label="Search offered packages"
+          placeholder="Search packages or included services…"
+          value={searchQuery}
+          onChange={(event) => setSearchQuery(event.target.value)}
+          style={{ width: '100%', minHeight: 40, boxSizing: 'border-box', padding: '0.55rem 0.75rem 0.55rem 2.25rem', border: '1px solid var(--border-color)', borderRadius: 9, background: 'var(--bg-color)', color: 'var(--text-primary)', fontSize: '0.82rem', outlineColor: 'var(--primary-color, var(--accent-color))' }}
+        />
+      </label>
+      <span role="status" aria-live="polite" style={{ flex: '1 0 auto', color: 'var(--text-secondary)', fontSize: '0.75rem', textAlign: 'right' }}>
+        {filteredPackages.length} {filteredPackages.length === 1 ? 'package' : 'packages'}
+      </span>
+    </div>
     <div
       data-testid="active-packages-list"
-      style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))', gap: '1rem' }}
+      style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 270px), 1fr))', gap: '0.8rem' }}
     >
-      {packages.map((pkg) => {
+      {filteredPackages.length === 0 ? (
+        <div style={{ gridColumn: '1 / -1', padding: '2rem 1rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+          <div style={{ color: 'var(--text-primary)', fontWeight: 600 }}>No matching packages</div>
+          <div style={{ marginTop: '0.3rem', fontSize: '0.82rem' }}>Try another package or service name.</div>
+        </div>
+      ) : filteredPackages.map((pkg) => {
         const busy = busyId === pkg.id;
         // What the card shows: the row as loaded, with an in-flight toggle
         // applied on top so the badge and the button label change on click.
@@ -271,18 +419,25 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
             className="glass"
             data-testid={`package-card-${pkg.id}`}
             style={{
-              padding: '1.1rem',
+              padding: '0.95rem',
               borderRadius: 12,
               display: 'flex',
               flexDirection: 'column',
-              gap: '0.5rem',
+              gap: '0.6rem',
               opacity: busy ? 0.72 : view.isActive ? 1 : 0.6,
               transition: 'opacity 180ms ease',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'flex-start' }}>
-              <div style={{ fontWeight: 600, minWidth: 0 }}>{pkg.name}</div>
-              <div style={{ display: 'flex', gap: '0.25rem', flexShrink: 0 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.6rem', alignItems: 'flex-start' }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 650, fontSize: '0.94rem', lineHeight: 1.35, color: 'var(--text-primary)' }}>{pkg.name}</div>
+                {pkg.description && (
+                  <div style={{ marginTop: '0.2rem', fontSize: '0.76rem', lineHeight: 1.4, color: 'var(--text-secondary)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                    {pkg.description}
+                  </div>
+                )}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '0.25rem', flexShrink: 0, maxWidth: '42%' }}>
                 {!view.isActive && <Badge tone="muted">Retired</Badge>}
                 {view.isActive && view.isPublic && <Badge tone="success">Live</Badge>}
                 {view.isActive && !view.isPublic && <Badge tone="warn">Draft</Badge>}
@@ -293,17 +448,13 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
               </div>
             </div>
 
-            {pkg.description && (
-              <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{pkg.description}</div>
-            )}
-
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
-              {pkg.services.map((s) => (
+              {pkg.services.slice(0, 3).map((s) => (
                 <span
                   key={s.id}
                   style={{
-                    fontSize: '0.7rem',
-                    padding: '0.15rem 0.45rem',
+                    fontSize: '0.68rem',
+                    padding: '0.15rem 0.4rem',
                     borderRadius: 999,
                     background: 'var(--subtle-bg-3)',
                     border: '1px solid var(--border-color)',
@@ -313,6 +464,11 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
                   {pkg.serviceSessions?.[s.id] ? ` × ${pkg.serviceSessions[s.id]}` : ''}
                 </span>
               ))}
+              {pkg.services.length > 3 && (
+                <span style={{ fontSize: '0.68rem', padding: '0.15rem 0.4rem', borderRadius: 999, color: 'var(--text-secondary)', background: 'var(--subtle-bg)' }}>
+                  +{pkg.services.length - 3} more
+                </span>
+              )}
             </div>
 
             {/* The stored price is a snapshot. If a bundled service has since
@@ -333,7 +489,7 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
               </div>
             )}
 
-            <div style={{ display: 'flex', gap: '0.75rem', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem 0.7rem', fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
               {/* `sessions` is the number of VISITS the patient books, which
                   is what the counter counts down. With services sharing a
                   sitting that is fewer than the treatment runs they cover, so
@@ -346,6 +502,7 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
                     } sessions`
                   : ''}
               </span>
+              {pkg.sessionMode === 'separate' && <span>One service per visit</span>}
               {pkg.discountPercent > 0 && <span>{pkg.discountPercent}% off</span>}
               {pkg.taxPercent > 0 && <span>+{pkg.taxPercent}% tax</span>}
             </div>
@@ -378,8 +535,8 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
               </div>
             )}
 
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem', marginTop: '0.15rem' }}>
-              <span style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--accent-color)' }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem', marginTop: '0.1rem', paddingTop: '0.55rem', borderTop: '1px solid var(--border-color)' }}>
+              <span style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--accent-color)' }}>
                 ₹{Math.round(pkg.price).toLocaleString('en-IN')}
               </span>
               {pkg.grossPrice > pkg.price && (
@@ -389,10 +546,6 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
               )}
             </div>
 
-            {/* A sell-by date could be set at build time but never changed,
-                so a package that ran past it had no way back onto the customer
-                catalog short of rebuilding it. Editable here, and clearing the
-                field puts it back on sale indefinitely. */}
             {/* What a buyer needs after paying: that it is theirs, how much
                 of it is left, and the date it stops being usable. Without this
                 the card looked identical before and after the purchase. */}
@@ -521,181 +674,18 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
               </button>
             )}
 
-            {/* The three numbers printed on the line above, made editable. Tax
-                is applied at checkout so changing it moves no stored figure;
-                sessions and discount re-price the package, which the note
-                below says out loud rather than letting the total shift
-                silently under whoever edited it. */}
-            {!readOnly && pkg.isActive && (
-              <div
-                data-testid={`package-terms-${pkg.id}`}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: '0.4rem',
-                  marginTop: '0.5rem',
-                  paddingTop: '0.5rem',
-                  borderTop: '1px solid var(--border-color)',
-                }}
-              >
-                {/* A package that prices per service has no single "sessions"
-                    to edit — the API refuses a bare one, because there is no
-                    honest way to spread 10 over a 1 + 7 split. So edit the
-                    split itself, which is what sets the total. */}
-                {pkg.serviceSessions ? (
-                  <div style={{ ...termFieldStyle, gridColumn: '1 / -1' }}>
-                    Sessions per service
-                    <span style={{ fontWeight: 400, color: 'var(--text-secondary)' }}>
-                      {' '}
-                      — {pkg.sessionMode === 'separate'
-                        ? 'one service per visit'
-                        : 'services share a visit'}
-                    </span>
-                    <div
-                      data-testid={`package-split-${pkg.id}`}
-                      style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.2rem' }}
-                    >
-                      {pkg.services.map((svc) => (
-                        <label
-                          key={svc.id}
-                          style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.7rem' }}
-                        >
-                          <span style={{ color: 'var(--text-secondary)' }}>{svc.name}</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={MAX_SESSIONS}
-                            step={1}
-                            value={splitFor(pkg)[svc.id] ?? ''}
-                            disabled={busy}
-                            data-testid={`package-split-${pkg.id}-${svc.id}`}
-                            onChange={(e) => setSplit(pkg, svc.id, e.target.value)}
-                            onBlur={(e) => commitSplit(pkg, svc.id, e.target.value)}
-                            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-                            style={{ ...termInputStyle, width: '3.2rem' }}
-                          />
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                <label style={termFieldStyle}>
-                  Sessions
-                  <input
-                    type="number"
-                    min={MIN_SESSIONS}
-                    max={MAX_SESSIONS}
-                    step={1}
-                    value={termFor(pkg).sessions}
-                    disabled={busy}
-                    data-testid={`package-sessions-${pkg.id}`}
-                    onChange={(e) => setTerm(pkg, { sessions: e.target.value })}
-                    onBlur={(e) => commitNumber(pkg, 'sessions', e.target.value, {
-                      min: MIN_SESSIONS, max: MAX_SESSIONS, label: 'Sessions',
-                    })}
-                    onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-                    style={termInputStyle}
-                  />
-                </label>
-                )}
-
-                <label style={termFieldStyle}>
-                  Discount %
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    step={1}
-                    value={termFor(pkg).discountPercent}
-                    disabled={busy}
-                    data-testid={`package-discount-${pkg.id}`}
-                    onChange={(e) => setTerm(pkg, { discountPercent: e.target.value })}
-                    onBlur={(e) => commitNumber(pkg, 'discountPercent', e.target.value, {
-                      min: 0, max: 100, label: 'Discount', suffix: '%',
-                    })}
-                    onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-                    style={termInputStyle}
-                  />
-                </label>
-
-                <div style={{ ...termFieldStyle, gridColumn: '1 / -1' }}>
-                  Tax
-                  <div data-testid={`package-tax-${pkg.id}`}>
-                    <SingleSelectDropdown
-                      value={Number(pkg.taxPercent) || 0}
-                      onChange={(v) => {
-                        if (Number(v) === (Number(pkg.taxPercent) || 0)) return;
-                        patch(
-                          pkg,
-                          { taxPercent: Number(v) },
-                          Number(v) === 0
-                            ? `"${pkg.name}" is now sold without tax`
-                            : `"${pkg.name}" now carries ${v}% tax`,
-                        );
-                      }}
-                      options={TAX_OPTIONS}
-                    />
-                  </div>
-                </div>
-
-                <p
-                  style={{
-                    gridColumn: '1 / -1',
-                    margin: 0,
-                    fontSize: '0.68rem',
-                    lineHeight: 1.45,
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  Changing sessions or discount re-prices this package at
-                  today&rsquo;s service prices. Packages already bought keep the price they
-                  were sold at.
-                </p>
-              </div>
-            )}
-
-            {!readOnly && pkg.isActive && (
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.4rem',
-                  fontSize: '0.72rem',
-                  color: 'var(--text-secondary)',
-                  marginTop: '0.35rem',
-                }}
-              >
-                Sell by
-                <input
-                  type="date"
-                  value={toDateInput(pkg.sellByDate)}
-                  min={minSellByDate}
-                  disabled={busy}
-                  data-testid={`package-sellby-${pkg.id}`}
-                  onChange={(e) => patch(
-                    pkg,
-                    { sellByDate: e.target.value || null },
-                    e.target.value
-                      ? `"${pkg.name}" sellable until ${e.target.value}`
-                      : `"${pkg.name}" has no sell-by date now`,
-                  )}
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    padding: '0.25rem 0.4rem',
-                    background: 'var(--subtle-bg-3)',
-                    border: '1px solid var(--border-color)',
-                    borderRadius: 6,
-                    color: 'var(--text-primary)',
-                    fontSize: '0.72rem',
-                    colorScheme: 'dark light',
-                  }}
-                />
-              </label>
-            )}
-
             {!readOnly && (
-              <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.1rem', flexWrap: 'wrap' }}>
+                {view.isActive && (
+                  <ActionBtn
+                    disabled={busy}
+                    onClick={(event) => beginEdit(pkg, event.currentTarget)}
+                    testId={`package-edit-${pkg.id}`}
+                    icon={<Pencil size={13} />}
+                  >
+                    Edit
+                  </ActionBtn>
+                )}
                 {view.isActive && (
                   <ActionBtn
                     disabled={busy}
@@ -736,25 +726,213 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
         );
       })}
     </div>
+    {editingPackage && editDraft && createPortal(
+      <div
+        data-testid={`package-edit-overlay-${editingPackage.id}`}
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) cancelEdit();
+        }}
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 1400,
+          display: 'grid',
+          placeItems: 'center',
+          padding: '1rem',
+          background: 'rgba(18, 22, 20, 0.54)',
+          backdropFilter: 'blur(3px)',
+        }}
+      >
+        <section
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={`package-edit-title-${editingPackage.id}`}
+          tabIndex={-1}
+          data-testid={`package-terms-${editingPackage.id}`}
+          style={{
+            width: 'min(100%, 540px)',
+            maxHeight: 'min(88vh, 760px)',
+            overflowY: 'auto',
+            padding: '1.25rem',
+            border: '1px solid var(--border-color)',
+            borderRadius: 14,
+            background: 'var(--surface-color, var(--subtle-bg))',
+            color: 'var(--text-primary)',
+            boxShadow: '0 24px 70px rgba(0,0,0,0.28)',
+            outline: 'none',
+          }}
+        >
+          <header style={{ display: 'flex', alignItems: 'flex-start', gap: '0.9rem', marginBottom: '1.1rem' }}>
+            <div style={{ minWidth: 0 }}>
+              <h2 id={`package-edit-title-${editingPackage.id}`} style={{ margin: 0, fontSize: '1.05rem', fontWeight: 650 }}>
+                Edit package settings
+              </h2>
+              <div style={{ marginTop: '0.2rem', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                {editingPackage.name}
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Close package editor"
+              disabled={editingBusy}
+              onClick={cancelEdit}
+              style={{ marginLeft: 'auto', flexShrink: 0, display: 'grid', placeItems: 'center', width: 32, height: 32, border: '1px solid var(--border-color)', borderRadius: 8, background: 'transparent', color: 'var(--text-secondary)', cursor: 'pointer' }}
+            >
+              <X size={16} />
+            </button>
+          </header>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.85rem' }}>
+            {editDraft.serviceSessions ? (
+              <div style={{ ...termFieldStyle, gridColumn: '1 / -1' }}>
+                Sessions per service
+                <span style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0, color: 'var(--text-secondary)' }}>
+                  {editingPackage.sessionMode === 'separate' ? 'Each service is its own visit.' : 'Services share a visit.'}
+                </span>
+                <div data-testid={`package-split-${editingPackage.id}`} style={{ display: 'grid', gap: '0.55rem', marginTop: '0.3rem' }}>
+                  {editingPackage.services.map((service) => (
+                    <label key={service.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 5rem', alignItems: 'center', gap: '0.65rem', textTransform: 'none', letterSpacing: 0 }}>
+                      <span style={{ color: 'var(--text-primary)', fontSize: '0.82rem' }}>{service.name}</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={MAX_SESSIONS}
+                        step={1}
+                        value={editDraft.serviceSessions[service.id] ?? ''}
+                        disabled={editingBusy}
+                        data-testid={`package-split-${editingPackage.id}-${service.id}`}
+                        onChange={(event) => updateEditDraft({
+                          serviceSessions: { ...editDraft.serviceSessions, [service.id]: event.target.value },
+                        })}
+                        style={termInputStyle}
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <label style={termFieldStyle}>
+                Visits
+                <input
+                  type="number"
+                  min={MIN_SESSIONS}
+                  max={MAX_SESSIONS}
+                  step={1}
+                  value={editDraft.sessions}
+                  disabled={editingBusy}
+                  data-testid={`package-sessions-${editingPackage.id}`}
+                  onChange={(event) => updateEditDraft({ sessions: event.target.value })}
+                  style={termInputStyle}
+                />
+              </label>
+            )}
+
+            <label style={termFieldStyle}>
+              Discount %
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step={1}
+                value={editDraft.discountPercent}
+                disabled={editingBusy}
+                data-testid={`package-discount-${editingPackage.id}`}
+                onChange={(event) => updateEditDraft({ discountPercent: event.target.value })}
+                style={termInputStyle}
+              />
+            </label>
+
+            <div style={termFieldStyle}>
+              Tax
+              <div data-testid={`package-tax-${editingPackage.id}`}>
+                <SingleSelectDropdown
+                  value={editDraft.taxPercent}
+                  onChange={(value) => updateEditDraft({ taxPercent: Number(value) })}
+                  options={TAX_OPTIONS}
+                  disabled={editingBusy}
+                  buttonStyle={{ height: 42, boxSizing: 'border-box', padding: '0.55rem 0.7rem', fontSize: '0.86rem' }}
+                />
+              </div>
+            </div>
+
+            <label style={{ ...termFieldStyle, gridColumn: '1 / -1' }}>
+              Sell by
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 42px', gap: '0.45rem' }}>
+                <input
+                  ref={sellByInputRef}
+                  type="date"
+                  value={editDraft.sellByDate}
+                  min={minSellByDate}
+                  disabled={editingBusy}
+                  aria-label="Sell-by date"
+                  data-testid={`package-sellby-${editingPackage.id}`}
+                  onChange={(event) => updateEditDraft({ sellByDate: event.target.value })}
+                  style={{ ...termInputStyle, colorScheme: 'dark light' }}
+                />
+                <button
+                  type="button"
+                  onClick={openSellByPicker}
+                  disabled={editingBusy}
+                  aria-label="Choose sell-by date"
+                  data-testid={`package-open-date-picker-${editingPackage.id}`}
+                  style={{ display: 'grid', placeItems: 'center', width: 42, height: 42, padding: 0, border: '1px solid var(--border-color)', borderRadius: 7, background: 'var(--surface-color, var(--subtle-bg-3))', color: 'var(--text-secondary)', cursor: editingBusy ? 'not-allowed' : 'pointer' }}
+                >
+                  <CalendarDays size={17} />
+                </button>
+              </div>
+            </label>
+          </div>
+
+          <p style={{ margin: '0.9rem 0', fontSize: '0.74rem', lineHeight: 1.5, color: 'var(--text-secondary)' }}>
+            Changing sessions or discount re-prices this package at today&rsquo;s service prices. Packages already bought keep the price they were sold at.
+          </p>
+          <footer style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.55rem', paddingTop: '0.85rem', borderTop: '1px solid var(--border-color)' }}>
+            <ActionBtn
+              disabled={editingBusy}
+              onClick={cancelEdit}
+              testId={`package-cancel-edit-${editingPackage.id}`}
+              icon={<X size={13} />}
+            >
+              Cancel
+            </ActionBtn>
+            <button
+              type="button"
+              onClick={() => saveEdit(editingPackage)}
+              disabled={editingBusy}
+              data-testid={`package-save-${editingPackage.id}`}
+              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', padding: '0.48rem 0.8rem', border: 0, borderRadius: 7, background: 'var(--primary-color, var(--accent-color))', color: '#fff', fontSize: '0.78rem', fontWeight: 600, cursor: editingBusy ? 'not-allowed' : 'pointer' }}
+            >
+              <Save size={14} /> {editingBusy ? 'Saving...' : 'Save changes'}
+            </button>
+          </footer>
+        </section>
+      </div>,
+      document.body,
+    )}
+    </>
   );
 }
 
 const termFieldStyle = {
   display: 'grid',
-  gap: '0.2rem',
-  fontSize: '0.68rem',
-  textTransform: 'uppercase',
-  letterSpacing: '0.04em',
+  gap: '0.35rem',
+  fontSize: '0.78rem',
+  fontWeight: 600,
+  textTransform: 'none',
+  letterSpacing: 0,
   color: 'var(--text-secondary)',
 };
 
 const termInputStyle = {
-  padding: '0.25rem 0.4rem',
+  minWidth: 0,
+  height: 42,
+  padding: '0.55rem 0.7rem',
   background: 'var(--subtle-bg-3)',
   border: '1px solid var(--border-color)',
   borderRadius: 6,
   color: 'var(--text-primary)',
-  fontSize: '0.75rem',
+  fontSize: '0.86rem',
   width: '100%',
   boxSizing: 'border-box',
 };

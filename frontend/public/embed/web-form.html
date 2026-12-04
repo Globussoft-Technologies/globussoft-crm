@@ -4252,7 +4252,9 @@
           if (
             value &&
             (field.sourceKey === "email" || valueControl.type === "email") &&
-            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+            (value.length > 254 ||
+              value.includes("..") ||
+              !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))
           )
             return "Enter a valid email address.";
 
@@ -5316,6 +5318,19 @@
             var json = await res.json().catch(function () {
               return {};
             });
+
+            if (json.code === "EMAIL_ALREADY_REGISTERED") {
+              var duplicateEmailMessage =
+                json.fields && json.fields.email
+                  ? json.fields.email
+                  : json.message ||
+                    json.error ||
+                    "This email has already been submitted. Please use a different email address.";
+              if (document.querySelector('[name="email"]'))
+                showFieldErrors({ email: duplicateEmailMessage });
+              else showInlineError(duplicateEmailMessage);
+              return;
+            }
 
             if (!res.ok) {
               var submitError = new Error(json.error || "Submit failed");

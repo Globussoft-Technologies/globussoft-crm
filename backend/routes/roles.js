@@ -490,6 +490,8 @@ router.get(
       //   • permissionCount         — raw DB row count
       //   • visiblePermissionCount  — count after vertical-catalog filter
       //                               (matches what the editor renders)
+      // Tenant-disabled page modules are excluded from that visible count
+      // while their stored grants remain in `unavailablePermissions`.
       // The table renders visiblePermissionCount as the badge with a
       // hover-title showing the raw count when the two differ, so the
       // admin can see "16 hidden by current catalog" without the
@@ -517,6 +519,7 @@ router.get(
           const unavailable = (role.permissions || []).filter((p) =>
             isVisible(p.module, p.action) && !isTenantAvailable(p.module),
           );
+          const availablePermissionCount = visible.length - unavailable.length;
           const { subBrandScopeJson, dataScope, ...roleClean } = role;
           delete roleClean.permissions;
           return {
@@ -529,7 +532,7 @@ router.get(
               ? customerUserCounts.get(role.tenantId)
               : role._count.userRoles,
             permissionCount: role.permissions.length,
-            visiblePermissionCount: visible.length,
+            visiblePermissionCount: availablePermissionCount,
             hiddenPermissionCount: role.permissions.length - visible.length,
             _count: undefined,
           };
@@ -773,6 +776,16 @@ router.post(
         return res.status(400).json({ error: subBrandScopeResult.error, code: "INVALID_SUB_BRAND_SCOPE" });
       }
       const tenantVertical = await getTenantVertical(req.user.tenantId);
+      if (
+        tenantVertical === "generic" &&
+        typeof description === "string" &&
+        description.length > 100
+      ) {
+        return res.status(400).json({
+          error: "Description must be 100 characters or fewer.",
+          code: "ROLE_DESCRIPTION_TOO_LONG",
+        });
+      }
       if (tenantVertical !== "travel" && subBrandScopeResult.value && subBrandScopeResult.value.length > 0) {
         return res.status(400).json({ error: "subBrandScope is only available for travel tenants" });
       }
@@ -1018,6 +1031,17 @@ router.put(
             ),
           });
         }
+      }
+
+      if (
+        role.tenant?.vertical === "generic" &&
+        typeof description === "string" &&
+        description.length > 100
+      ) {
+        return res.status(400).json({
+          error: "Description must be 100 characters or fewer.",
+          code: "ROLE_DESCRIPTION_TOO_LONG",
+        });
       }
 
       const nextKey = typeof key === "string" ? key.trim() : key === undefined ? role.key : key;

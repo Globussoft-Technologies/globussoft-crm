@@ -519,38 +519,41 @@ function requirePermission(module, action, opts = {}) {
   const allowCustomer =
     !!opts.allowCustomer || CUSTOMER_SAFE_PERMISSIONS.has(requiredPerm);
 
+  const denyWhenTenantPageIsDisabled = async (req, res) => {
+    if (!req.user?.tenantId) return false;
+
+    try {
+      const available = await isPermissionAvailableForTenant(
+        req.user.tenantId,
+        module,
+        action,
+        opts.availabilityPagePath
+          ? { pagePath: opts.availabilityPagePath }
+          : undefined,
+      );
+      if (available) return false;
+
+      res.status(403).json({
+        error: 'This page is unavailable for the current organization',
+        code: 'TENANT_PAGE_DISABLED',
+        permission: requiredPerm,
+      });
+      return true;
+    } catch (visibilityError) {
+      // Page visibility is an optional tenant setting. Preserve the granted
+      // RBAC result if that setting cannot be read so an outage does not take
+      // down every route protected by this middleware.
+      console.error('[requirePermission] tenant page visibility check failed:', visibilityError);
+      return false;
+    }
+  };
+
   return async (req, res, next) => {
     try {
-      // Tenant page availability is an upper bound over RBAC. Existing role
-      // grants remain stored so Super Admin can re-enable a page later, but a
-      // permission whose entire page surface is hidden must not authorize an
-      // API request in the meantime. If the optional visibility setting cannot
-      // be read, keep the pre-existing RBAC path authoritative so a transient
-      // feature-setting outage cannot take down the application.
-      if (req.user?.tenantId) {
-        try {
-          const available = await isPermissionAvailableForTenant(
-            req.user.tenantId,
-            module,
-            action,
-            opts.availabilityPagePath
-              ? { pagePath: opts.availabilityPagePath }
-              : undefined,
-          );
-          if (!available) {
-            return res.status(403).json({
-              error: 'This page is unavailable for the current organization',
-              code: 'TENANT_PAGE_DISABLED',
-              permission: requiredPerm,
-            });
-          }
-        } catch (visibilityError) {
-          console.error('[requirePermission] tenant page visibility check failed:', visibilityError);
-        }
-      }
-
-      // OWNER role short-circuit: unrestricted access across all tenants
+      // OWNER bypasses RBAC, but tenant-level page availability remains an
+      // upper bound for every user in the organization.
       if (req.user?.isOwner) {
+        if (await denyWhenTenantPageIsDisabled(req, res)) return;
         return next();
       }
 
@@ -615,17 +618,24 @@ function requirePermission(module, action, opts = {}) {
         throw err;
       }
 
-      // Check if user has the required permission
-      if (hasPermissionForRoute(userPermissions, module, action, permissionVertical)) {
-        return next();
+      // Resolve the caller's RBAC grant before consulting tenant-level page
+      // visibility. Otherwise a hidden page leaks organization configuration
+      // to callers who never had permission to use the feature and masks the
+      // canonical RBAC_DENIED response.
+      if (!hasPermissionForRoute(userPermissions, module, action, permissionVertical)) {
+        return res.status(403).json({
+          error: `Access denied: requires ${module}.${action}`,
+          code: 'RBAC_DENIED',
+          required: requiredPerm,
+        });
       }
 
-      // Permission denied
-      return res.status(403).json({
-        error: `Access denied: requires ${module}.${action}`,
-        code: 'RBAC_DENIED',
-        required: requiredPerm,
-      });
+      // Tenant page availability is an upper bound over an otherwise valid
+      // RBAC grant. Existing role grants remain stored so Super Admin can
+      // re-enable a page later.
+      if (await denyWhenTenantPageIsDisabled(req, res)) return;
+
+      return next();
     } catch (err) {
       console.error(`[requirePermission] middleware error:`, err);
       // Fail-open on unexpected errors (but still deny the request)

@@ -97,6 +97,15 @@ describe('<WebhookSigningCredential />', () => {
     notifyConfirm.mockResolvedValue(true);
   });
 
+  it('keeps the credential card visible while its permission-aware status loads', () => {
+    fetchApiMock.mockImplementation(() => new Promise(() => {}));
+
+    render(<WebhookSigningCredential />);
+
+    expect(screen.getByText('Webhook Signing Credential')).toBeInTheDocument();
+    expect(screen.getByText(/Checking credential access/i)).toBeInTheDocument();
+  });
+
   it('entitled + no credential: Generate signing secret button is ENABLED', async () => {
     fetchApiMock.mockImplementation(withCred(credNone(true)));
     render(<WebhookSigningCredential />);

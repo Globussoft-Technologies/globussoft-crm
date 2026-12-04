@@ -241,9 +241,16 @@ const PAGE_CATALOG = [
   {
     path: '/wellness/services',
     label: 'Service Catalog',
-    description: 'Service catalogue + packages',
+    description: 'Service catalogue for wellness treatments',
     category: 'Catalog',
     requiredPermissions: [{ module: 'services', action: 'read' }],
+  },
+  {
+    path: '/wellness/packages',
+    label: 'Packages',
+    description: 'Create packages, manage clinic offers, and track patient package progress',
+    category: 'Catalog',
+    requiredPermissions: [{ module: 'wellness_packages', action: 'read' }],
   },
   {
     path: '/wellness/service-categories',
@@ -674,11 +681,9 @@ const PAGE_CATALOG = [
     label: 'Book Appointment',
     description: 'Staff/patient appointment booking form',
     category: 'Appointments',
-    // Dedicated `book_appointment` module  split out from `appointments`
-    // so the booking surface is independently grantable. Telecallers /
-    // receptionists who book on behalf of patients get this; doctors
-    // (slots already assigned to them) and admins (don't book themselves)
-    // typically don't.
+    // Dedicated `book_appointment` module, split out from `appointments`,
+    // so the booking surface is independently grantable to appointment staff.
+    // Admins and managers can also book walk-ins on behalf of patients.
     requiredPermissions: [{ module: 'book_appointment', action: 'write' }],
   },
 
@@ -1546,7 +1551,7 @@ const PAGE_CATALOG = [
     description: 'Configure Generic CRM lead fields, groups, and table columns',
     category: 'Leads',
     vertical: 'generic',
-    requiredPermissions: [{ module: 'settings', action: 'manage' }],
+    requiredPermissions: [{ module: 'field_config', action: 'read' }],
   },
   {
     path: '/booking-pages',

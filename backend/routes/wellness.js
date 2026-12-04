@@ -117,6 +117,9 @@ const appointmentService = require("../services/appointmentService");
 // the second axis: allow lists like ["doctor","admin"] gate clinical writes,
 // ["admin","manager"] gates org-wide reports + catalog edits.
 const { verifyWellnessRole } = require("../middleware/wellnessRole");
+const { roleOrWellnessPermission } = require("../middleware/wellnessPermissionGate");
+const wellnessPageGate = (roles, module, action) =>
+  roleOrWellnessPermission(roles, [{ module, action }]);
 // #539: standard role-gate (orthogonal to verifyWellnessRole  checks the
 // generic role enum ADMIN/MANAGER/USER from the JWT, not the wellnessRole
 // axis). Used by DELETE /patients/:id and other admin-only operations
@@ -546,6 +549,24 @@ const phiWriteGate = verifyWellnessRole(
     deny: ["helper", "telecaller"],
   },
 );
+
+// Staff booking is a deliberately narrower surface than general patient
+// management. Admins/managers always pass; other staff need the page's
+// book_appointment.write grant. Patient portal sessions must never use this
+// gate, even if a future role assignment accidentally gives them that grant.
+const staffAppointmentBookingGate = verifyWellnessRole(
+  ["admin", "manager"],
+  { anyOfPermissions: [{ module: "book_appointment", action: "write" }] },
+);
+function requireStaffAppointmentBooking(req, res, next) {
+  if (isCustomerBookingSession(req.user)) {
+    return res.status(403).json({
+      error: "Only staff can book appointments for another patient",
+      code: "STAFF_BOOKING_ONLY",
+    });
+  }
+  return staffAppointmentBookingGate(req, res, next);
+}
 
 // `adminOrPerm(module, action)` is the canonical factory for admin-only
 // wellness routes that ALSO want to accept a specific RBAC permission
@@ -11053,7 +11074,10 @@ async function computeExpenseSummary(req) {
   };
 }
 
-const additionalReportReadGate = verifyWellnessRole(["admin", "manager"]);
+const additionalReportReadGate = verifyWellnessRole(["admin", "manager"], {
+  anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
+  deny: ["doctor", "professional", "helper", "telecaller"],
+});
 
 const ADDITIONAL_REPORT_DEFINITIONS = [
   {
@@ -11241,7 +11265,10 @@ router.get(
   // permission is held by the base "User" role (seed.js), which every
   // wellness clinical staffer (doctor/professional/helper/telecaller) has,
   // so a permission fallback would leak P&L/revenue data to them.
-  verifyWellnessRole(["admin", "manager"]),
+  verifyWellnessRole(["admin", "manager"], {
+    anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
+    deny: ["doctor", "professional", "helper", "telecaller"],
+  }),
   async (req, res) => {
     try {
       const result = await computePnlByService(req);
@@ -11257,8 +11284,12 @@ router.get(
 
 router.get(
   "/reports/per-professional",
-  // #207/#216 financial-leak fix  admin/manager only (see pnl-by-service).
-  verifyWellnessRole(["admin", "manager"]),
+  // #207/#216 financial-leak fix: built-in clinical/operational roles stay
+  // denied, while a non-denied custom role may use wellness_reports.read.
+  verifyWellnessRole(["admin", "manager"], {
+    anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
+    deny: ["doctor", "professional", "helper", "telecaller"],
+  }),
   async (req, res) => {
     try {
       const result = await computePerProfessional(req);
@@ -15557,11 +15588,14 @@ const DISPOSITION_STATUS = {
 };
 
 // #214: the queue is the telecaller's daily worklist. Telecaller, manager,
-// or admin only  clinical staff (doctor/professional/helper) shouldn't see
-// inbound lead pipeline.
+// admin, or a non-denied custom role with the exact page permission may use
+// it; clinical staff (doctor/professional/helper) must not see this pipeline.
 router.get(
   "/telecaller/queue",
-  verifyWellnessRole(["telecaller", "admin", "manager"]),
+  verifyWellnessRole(["telecaller", "admin", "manager"], {
+    anyOfPermissions: [{ module: "wellness_telecaller", action: "read" }],
+    deny: ["doctor", "professional", "helper"],
+  }),
   async (req, res) => {
     try {
       const leads = await prisma.contact.findMany({
@@ -15614,7 +15648,10 @@ router.get(
 
 router.post(
   "/telecaller/dispose",
-  verifyWellnessRole(["telecaller", "admin", "manager"]),
+  verifyWellnessRole(["telecaller", "admin", "manager"], {
+    anyOfPermissions: [{ module: "wellness_telecaller", action: "update" }],
+    deny: ["doctor", "professional", "helper"],
+  }),
   async (req, res) => {
     try {
       const { contactId, disposition, notes } = req.body || {};
@@ -17563,7 +17600,7 @@ router.post("/loyalty/:patientId/redeem", async (req, res) => {
   }
 });
 
-router.get("/referrals", requireManagerPlus, async (req, res) => {
+router.get("/referrals", wellnessPageGate(["ADMIN", "MANAGER"], "wellness_loyalty", "read"), async (req, res) => {
   try {
     const { status, limit = 100, offset = 0 } = req.query;
     const where = { tenantId: req.user.tenantId };
@@ -17668,7 +17705,7 @@ router.put("/referrals/:id/reward", requireManagerPlus, async (req, res) => {
 // Loyalty leaderboard  top patients by points earned this calendar month.
 router.get(
   "/loyalty/leaderboard/month",
-  requireManagerPlus,
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_loyalty", "read"),
   async (req, res) => {
     try {
       const monthStart = new Date(
@@ -18344,7 +18381,7 @@ router.post(
 // redeemable secret. The `code` column now stores a masked display value
 // ("ABCD****WXYZ"); we additionally select `codeLast4` for UI display
 // ("ending in WXYZ") and explicitly omit `codeHash`.
-router.get("/giftcards", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.get("/giftcards", wellnessPageGate(["ADMIN", "MANAGER"], "wellness_giftcards", "read"), async (req, res) => {
   try {
     const { status, limit = 100, offset = 0, issuedTo } = req.query;
     const where = tenantWhere(req);
@@ -18397,7 +18434,7 @@ router.get("/giftcards", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
 // who lose it must reissue.
 router.post(
   "/giftcards",
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_giftcards", "write"),
   async (req, res) => {
     try {
       const amount = Number(req.body.amount);
@@ -18574,7 +18611,7 @@ router.post(
 // Audited like every other GiftCard mutation so the change is recorded.
 router.patch(
   "/giftcards/:id",
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_giftcards", "update"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -19704,7 +19741,7 @@ router.post(
 // trail clearly distinguishes operator-applied from code-redeemed entries.
 router.post(
   "/giftcards/:id/apply",
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_giftcards", "update"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -19853,7 +19890,7 @@ function validateCouponBody(body) {
   return errors;
 }
 
-router.get("/coupons", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.get("/coupons", wellnessPageGate(["ADMIN", "MANAGER"], "wellness_coupons", "read"), async (req, res) => {
   try {
     const where = tenantWhere(req);
     if (req.query.isActive === "true") where.isActive = true;
@@ -19874,7 +19911,7 @@ router.get("/coupons", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
   }
 });
 
-router.post("/coupons", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.post("/coupons", wellnessPageGate(["ADMIN", "MANAGER"], "wellness_coupons", "write"), async (req, res) => {
   try {
     const errors = validateCouponBody(req.body);
     if (errors.length)
@@ -19935,7 +19972,7 @@ router.post("/coupons", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
 
 router.put(
   "/coupons/:id",
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_coupons", "update"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -20004,7 +20041,7 @@ router.put(
   },
 );
 
-router.delete("/coupons/:id", verifyRole(["ADMIN"]), async (req, res) => {
+router.delete("/coupons/:id", wellnessPageGate(["ADMIN"], "wellness_coupons", "delete"), async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const existing = await prisma.coupon.findFirst({
@@ -20147,7 +20184,7 @@ function validateCashbackRuleBody(body) {
 
 router.get(
   "/cashback-rules",
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_cashback_rules", "read"),
   async (req, res) => {
     try {
       const where = tenantWhere(req);
@@ -20167,7 +20204,7 @@ router.get(
 
 router.post(
   "/cashback-rules",
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_cashback_rules", "write"),
   async (req, res) => {
     try {
       const errors = validateCashbackRuleBody(req.body);
@@ -20212,7 +20249,7 @@ router.post(
 
 router.put(
   "/cashback-rules/:id",
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_cashback_rules", "update"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -20289,7 +20326,7 @@ router.put(
 
 router.delete(
   "/cashback-rules/:id",
-  verifyRole(["ADMIN"]),
+  wellnessPageGate(["ADMIN"], "wellness_cashback_rules", "delete"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -20787,13 +20824,18 @@ router.get("/doctors/:doctorId/time-slots", verifyToken, async (req, res) => {
 // patientId for another person; they always resolve to their own Patient
 // row, creating it on first book. This prevents staff bookings from being
 // silently attached to the logged-in admin's patient record.
+function isCustomerBookingSession(user) {
+  return String(user?.userType || "").toUpperCase() === "CUSTOMER"
+    || String(user?.role || "").toUpperCase() === "CUSTOMER";
+}
+
 async function resolveBookingPatient(req, tenantId) {
-  const { userId, role } = req.user;
+  const { userId } = req.user;
   const requestedPatientId = req.body.patientId
     ? parseInt(req.body.patientId, 10)
     : null;
 
-  if (requestedPatientId && role !== "CUSTOMER") {
+  if (requestedPatientId && !isCustomerBookingSession(req.user)) {
     const patient = await prisma.patient.findFirst({
       where: activePatientWhere({ id: requestedPatientId, tenantId }),
     });
@@ -20815,6 +20857,241 @@ async function resolveBookingPatient(req, tenantId) {
   return patient;
 }
 
+function guardExplicitPatientIdBooking(req, res, next) {
+  // Preserve customer self-booking. Their supplied patientId is ignored by
+  // resolveBookingPatient and they are always bound to their own profile.
+  if (!req.body?.patientId || isCustomerBookingSession(req.user)) {
+    return next();
+  }
+  return requireStaffAppointmentBooking(req, res, next);
+}
+
+router.get("/appointments/booking-patients", verifyToken, requireStaffAppointmentBooking, async (req, res) => {
+  try {
+    const query = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
+    if (query.length < 2) return res.json({ patients: [] });
+    const patients = await prisma.patient.findMany({
+      where: activePatientWhere({
+        tenantId: req.user.tenantId,
+        OR: [
+          { name: { contains: query } },
+          { phone: { contains: query } },
+          { email: { contains: query } },
+        ],
+      }),
+      select: { id: true, name: true, phone: true, email: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      take: 20,
+    });
+    if (patients.length > 0) {
+      writeAudit("Patient", "PII_DISCLOSED", null, req.user.userId, req.user.tenantId, {
+        action: "appointment_booking_patient_search",
+        resultCount: patients.length,
+        fields: ["name", "phone", "email"],
+      }).catch((auditErr) => {
+        console.warn("[wellness] appointment patient-search audit failed:", auditErr.message);
+      });
+    }
+    res.json({ patients });
+  } catch (err) {
+    console.error("[wellness] appointment patient search failed:", err.message);
+    res.status(500).json({ error: "Failed to search patients", code: "PATIENT_SEARCH_FAILED" });
+  }
+});
+
+router.post("/appointments/booking-patients", verifyToken, requireStaffAppointmentBooking, async (req, res) => {
+  try {
+    const inputErr = validatePatientInput(req.body || {}, { isUpdate: false });
+    if (inputErr) return res.status(inputErr.status).json(inputErr);
+    const name = req.body.name.trim();
+    const email = typeof req.body.email === "string" ? req.body.email.trim() || null : null;
+    const phone = typeof req.body.phone === "string" ? req.body.phone.trim() || null : null;
+    const { normalizePhone, toE164 } = require("../utils/deduplication");
+    const storedPhone = phone ? toE164(phone) || phone : null;
+    let matchingContact = null;
+    try {
+      const match = await findDuplicateContactFull({
+        email,
+        phone: storedPhone,
+        tenantId: req.user.tenantId,
+      });
+      matchingContact = match?.contact || null;
+    } catch (dedupErr) {
+      // A duplicate lookup failure must not prevent front-desk staff from
+      // registering a patient. The contact write still happens in the same
+      // transaction as the patient write below.
+      console.error("[wellness] walk-in contact deduplication failed:", dedupErr.message);
+    }
+    const { patient, contact, createdContact, updatedContactFields } = await prisma.$transaction(async (tx) => {
+      let linkedContact = matchingContact;
+      let updatedContactFields = [];
+      if (!linkedContact) {
+        linkedContact = await tx.contact.create({
+          data: {
+            name,
+            email,
+            phone: storedPhone,
+            status: "Lead",
+            source: "walk-in",
+            assignedToId: req.user.userId,
+            tenantId: req.user.tenantId,
+          },
+        });
+      } else if (linkedContact.status === "Lead") {
+        const missingContactDetails = {};
+        if (!linkedContact.name && name) missingContactDetails.name = name;
+        if (!linkedContact.email && email) missingContactDetails.email = email;
+        if (!linkedContact.phone && storedPhone) missingContactDetails.phone = storedPhone;
+        if (Object.keys(missingContactDetails).length > 0) {
+          linkedContact = await tx.contact.update({
+            where: { id: linkedContact.id, tenantId: req.user.tenantId },
+            data: missingContactDetails,
+          });
+          updatedContactFields = Object.keys(missingContactDetails);
+        }
+      }
+
+      const createdPatient = await tx.patient.create({
+        data: {
+          name,
+          email,
+          phone: storedPhone,
+          normalizedPhone: phone ? normalizePhone(phone) : null,
+          source: "walk-in",
+          contactId: linkedContact.id,
+          tenantId: req.user.tenantId,
+        },
+        select: { id: true, name: true, phone: true, email: true, contactId: true },
+      });
+      return {
+        patient: createdPatient,
+        contact: linkedContact,
+        createdContact: !matchingContact,
+        updatedContactFields,
+      };
+    });
+    if (createdContact) {
+      writeAudit("Contact", "CREATE", contact.id, req.user.userId, req.user.tenantId, {
+        source: "walk-in",
+        hasEmail: !!contact.email,
+        hasPhone: !!contact.phone,
+      }).catch((auditErr) => {
+        console.warn("[wellness] walk-in lead audit failed:", auditErr.message);
+      });
+    } else if (updatedContactFields.length > 0) {
+      writeAudit("Contact", "UPDATE", contact.id, req.user.userId, req.user.tenantId, {
+        source: "walk-in",
+        fields: updatedContactFields,
+      }).catch((auditErr) => {
+        console.warn("[wellness] walk-in lead update audit failed:", auditErr.message);
+      });
+    }
+    writeAudit("Patient", "CREATE", patient.id, req.user.userId, req.user.tenantId, {
+      source: "walk-in",
+      hasEmail: !!patient.email,
+      hasPhone: !!patient.phone,
+    }).catch((auditErr) => {
+      console.warn("[wellness] walk-in patient audit failed:", auditErr.message);
+    });
+    emitWellnessAutomationEvent("patient.created", { patientId: patient.id }, req.user.tenantId, req.io);
+    res.status(201).json(patient);
+  } catch (err) {
+    console.error("[wellness] walk-in patient create failed:", err.message);
+    const mapped = httpFromPrismaError(err);
+    if (mapped) return res.status(mapped.status).json(mapped);
+    res.status(500).json({ error: "Failed to create patient", code: "PATIENT_CREATE_FAILED" });
+  }
+});
+
+router.get("/appointments/booking-patients/:patientId/context", verifyToken, requireStaffAppointmentBooking, async (req, res) => {
+  try {
+    const patientIdText = String(req.params.patientId || "");
+    const patientId = Number(patientIdText);
+    if (!/^\d+$/.test(patientIdText) || !Number.isSafeInteger(patientId) || patientId < 1) {
+      return res.status(400).json({ error: "Invalid patient ID", code: "INVALID_PATIENT_ID" });
+    }
+    const tenantId = req.user.tenantId;
+    const patient = await prisma.patient.findFirst({
+      where: activePatientWhere({ id: patientId, tenantId }),
+      select: { id: true, name: true, email: true, phone: true },
+    });
+    if (!patient) return res.status(404).json({ error: "Patient not found", code: "PATIENT_NOT_FOUND" });
+
+    const now = new Date();
+    const [memberships, allPackages, visits] = await Promise.all([
+      prisma.membership.findMany({
+        where: { tenantId, patientId, status: "active", endDate: { gte: now } },
+        select: {
+          id: true,
+          endDate: true,
+          plan: { select: { name: true } },
+        },
+        orderBy: { endDate: "asc" },
+      }),
+      prisma.treatmentPlan.findMany({
+        where: { tenantId, patientId, status: "active" },
+        select: {
+          id: true,
+          name: true,
+          totalSessions: true,
+          completedSessions: true,
+          nextDueAt: true,
+          serviceId: true,
+          service: { select: { id: true, name: true } },
+          servicePackage: { select: { id: true, name: true } },
+        },
+        orderBy: { startedAt: "desc" },
+      }),
+      prisma.visit.findMany({
+        where: {
+          tenantId,
+          patientId,
+          status: { in: ["booked", "confirmed", "arrived", "in-treatment"] },
+          visitDate: { gte: now },
+        },
+        include: {
+          doctor: { select: { id: true, name: true } },
+          service: { select: { id: true, name: true } },
+        },
+        orderBy: { visitDate: "asc" },
+        take: 20,
+      }),
+    ]);
+    const packages = allPackages.filter((plan) => (
+      plan.completedSessions < plan.totalSessions
+      && (!plan.nextDueAt || new Date(plan.nextDueAt).getTime() >= now.getTime())
+    ));
+    writeAudit("Patient", "PII_DISCLOSED", patientId, req.user.userId, tenantId, {
+      action: "appointment_booking_patient_context",
+      fields: ["name", "phone", "email", "upcoming_appointments"],
+    }).catch((auditErr) => {
+      console.warn("[wellness] appointment patient-context audit failed:", auditErr.message);
+    });
+
+    res.json({
+      patient,
+      memberships: memberships.map((membership) => ({
+        id: membership.id,
+        planName: membership.plan?.name || "Membership",
+        endDate: membership.endDate,
+      })),
+      packages,
+      appointments: visits.map((visit) => ({
+        id: visit.id,
+        doctorName: visit.doctor?.name || "Pending assignment",
+        doctorAssigned: !!visit.doctorId,
+        serviceName: visit.service?.name || "General",
+        appointmentDate: visit.visitDate,
+        status: visit.status,
+        reason: visit.reason || null,
+      })),
+    });
+  } catch (err) {
+    console.error("[wellness] appointment patient context failed:", err.message);
+    res.status(500).json({ error: "Failed to load patient booking details", code: "PATIENT_CONTEXT_FAILED" });
+  }
+});
+
 // User appointment booking endpoint
 // Allows any authenticated user to book an appointment
 // Legacy CUSTOMER-session booking endpoint. Thin adapter around
@@ -20823,10 +21100,25 @@ async function resolveBookingPatient(req, tenantId) {
 // Patient resolution (create-on-first-book or explicit patientId for staff)
 // stays at the route layer because the CUSTOMER cohort's userpatient
 // mapping differs from the phone+OTP cohort's already-resolved req.patient.
-router.post("/appointments/book", verifyToken, async (req, res) => {
+async function createAppointmentBooking(req, res, { patientRequired = false } = {}) {
   try {
     const { userId, tenantId } = req.user;
-    const patient = await resolveBookingPatient(req, tenantId);
+    let patient;
+    if (patientRequired) {
+      const patientIdText = String(req.body?.patientId || "");
+      const requestedPatientId = Number(patientIdText);
+      if (!/^\d+$/.test(patientIdText) || !Number.isSafeInteger(requestedPatientId) || requestedPatientId < 1) {
+        return res.status(400).json({ error: "patientId is required", code: "PATIENT_REQUIRED" });
+      }
+      patient = await prisma.patient.findFirst({
+        where: activePatientWhere({ id: requestedPatientId, tenantId }),
+      });
+      if (!patient) {
+        return res.status(404).json({ error: "Patient not found", code: "PATIENT_NOT_FOUND" });
+      }
+    } else {
+      patient = await resolveBookingPatient(req, tenantId);
+    }
 
     const { visit } = await appointmentService.bookAppointment({
       tenantId,
@@ -20834,11 +21126,19 @@ router.post("/appointments/book", verifyToken, async (req, res) => {
       doctorId: req.body.doctorId,
       serviceId: req.body.serviceId,
       membershipId: req.body.membershipId,
+      treatmentPlanId: req.body.treatmentPlanId,
       appointmentDate: req.body.appointmentDate,
       appointmentTime: req.body.appointmentTime,
       reason: req.body.reason,
       bookingType: req.body.bookingType || "CLINIC_VISIT",
-      actor: { type: "user", id: userId },
+      actor: {
+        type: "user",
+        id: userId,
+        onBehalfOfPatient: patientRequired || (
+          !!req.body.patientId
+          && !isCustomerBookingSession(req.user)
+        ),
+      },
     });
 
     res.status(201).json({
@@ -20852,6 +21152,7 @@ router.post("/appointments/book", verifyToken, async (req, res) => {
         status: visit.status,
         reason: visit.reason,
         membershipId: visit.membershipId,
+        treatmentPlanId: visit.treatmentPlanId,
         doctorAssigned: !!visit.doctorId,
       },
     });
@@ -20867,7 +21168,18 @@ router.post("/appointments/book", verifyToken, async (req, res) => {
       code: "APPOINTMENT_BOOKING_FAILED",
     });
   }
-});
+}
+
+router.post("/appointments/book", verifyToken, guardExplicitPatientIdBooking, (req, res) =>
+  createAppointmentBooking(req, res),
+);
+
+router.post(
+  "/appointments/book-for-patient",
+  verifyToken,
+  requireStaffAppointmentBooking,
+  (req, res) => createAppointmentBooking(req, res, { patientRequired: true }),
+);
 
 // 
 // Pay-now booking flow: customer pays via Razorpay BEFORE the slot is
@@ -20885,7 +21197,7 @@ router.post("/appointments/book", verifyToken, async (req, res) => {
 const APPOINTMENT_GST_RATE = 0.18;
 const APPOINTMENT_CONVENIENCE_FEE = 49;
 
-router.post("/appointments/book-and-pay", verifyToken, async (req, res) => {
+router.post("/appointments/book-and-pay", verifyToken, guardExplicitPatientIdBooking, async (req, res) => {
   try {
     const crypto = require("crypto");
     const {
@@ -20893,7 +21205,7 @@ router.post("/appointments/book-and-pay", verifyToken, async (req, res) => {
       NOT_CONFIGURED_MESSAGE,
     } = require("../lib/tenantPaymentGateway");
 
-    const { userId, tenantId, role } = req.user;
+    const { userId, tenantId } = req.user;
     const {
       reason,
       doctorId,
@@ -20934,7 +21246,7 @@ router.post("/appointments/book-and-pay", verifyToken, async (req, res) => {
     let resolvedPatientId = null;
     let resolvedContactId = null;
     const requestedPatientId = patientId ? parseInt(patientId, 10) : null;
-    if (requestedPatientId && role !== "CUSTOMER") {
+    if (requestedPatientId && !isCustomerBookingSession(req.user)) {
       const patient = await prisma.patient.findFirst({
         where: activePatientWhere({ id: requestedPatientId, tenantId }),
       });

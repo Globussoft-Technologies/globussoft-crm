@@ -15,6 +15,7 @@ import prisma from '../../lib/prisma.js';
 if (!prisma.whatsAppConfig) prisma.whatsAppConfig = {};
 if (!prisma.whatsAppTemplate) prisma.whatsAppTemplate = {};
 prisma.whatsAppConfig.findFirst = vi.fn();
+prisma.whatsAppConfig.update = vi.fn();
 prisma.whatsAppTemplate.upsert = vi.fn();
 
 const provider = require('../../services/whatsappProvider');
@@ -25,6 +26,7 @@ const { syncTemplatesForTenant } = require('../../cron/whatsappTemplateSyncEngin
 beforeEach(() => {
   vi.clearAllMocks();
   prisma.whatsAppConfig.findFirst.mockReset();
+  prisma.whatsAppConfig.update.mockReset().mockResolvedValue({});
   prisma.whatsAppTemplate.upsert.mockReset();
   provider.listTemplates.mockReset();
 });
@@ -137,6 +139,10 @@ describe('syncTemplatesForTenant', () => {
     expect(data.metaTemplateId).toBe('tpl_meta_id_1');
     expect(data.qualityScore).toBe('HIGH');
     expect(data.lastSyncedAt).toBeInstanceOf(Date);
+    expect(prisma.whatsAppConfig.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId_provider: { tenantId: 7, provider: 'meta_cloud' } },
+      data: { settings: expect.stringContaining('templateSync') },
+    }));
   });
 
   test('REJECTED status maps through unchanged', async () => {

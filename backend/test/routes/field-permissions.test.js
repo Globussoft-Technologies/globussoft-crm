@@ -99,6 +99,8 @@ prisma.fieldPermission = {
 // stub the surface so any incidental call returns "not revoked".
 prisma.revokedToken = prisma.revokedToken || {};
 prisma.revokedToken.findUnique = vi.fn().mockResolvedValue(null);
+prisma.tenant = prisma.tenant || {};
+prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'wellness' });
 
 import express from 'express';
 import request from 'supertest';
@@ -122,6 +124,7 @@ function makeBearer({ userId = 7, tenantId = 1, role = 'ADMIN' } = {}) {
 // "cache invalidated on every write" (#464). See cron-learnings 2026-05-24
 // ~01:43 UTC for the canonical pattern.
 const fieldFilterModule = requireCJS('../../middleware/fieldFilter');
+const permissionModule = requireCJS('../../middleware/requirePermission');
 const clearFieldFilterCacheMock = vi.fn();
 fieldFilterModule.clearCache = clearFieldFilterCacheMock;
 
@@ -146,6 +149,16 @@ beforeEach(() => {
 // ── GET /entities — registry of supported entities + fields ─────────
 
 describe('GET /entities — registry', () => {
+  test('accepts wellness_field_permissions.read for a custom Wellness role', async () => {
+    const permissions = vi.spyOn(permissionModule, 'getUserPermissions')
+      .mockResolvedValue(new Set(['wellness_field_permissions.read']));
+    const res = await request(makeApp())
+      .get('/api/field-permissions/entities')
+      .set('Authorization', makeBearer({ role: 'USER' }));
+    expect(res.status).toBe(200);
+    permissions.mockRestore();
+  });
+
   test('returns generic + wellness modules with their field lists', async () => {
     const res = await request(makeApp())
       .get('/api/field-permissions/entities')

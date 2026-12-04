@@ -4,6 +4,7 @@ import SalesTeams from "../pages/SalesTeams";
 
 const fetchApiMock = vi.fn();
 const notifyMock = {
+  confirm: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
   info: vi.fn(),
@@ -39,6 +40,8 @@ const TEAM = {
 describe("<SalesTeams />", () => {
   beforeEach(() => {
     fetchApiMock.mockReset();
+    notifyMock.confirm.mockReset();
+    notifyMock.confirm.mockResolvedValue(true);
     notifyMock.error.mockReset();
     notifyMock.success.mockReset();
     notifyMock.info.mockReset();
@@ -53,6 +56,7 @@ describe("<SalesTeams />", () => {
 
     render(<SalesTeams />);
 
+    expect(screen.getByTestId("sales-teams-page")).not.toHaveClass("sales-teams-page--generic");
     expect(fetchApiMock).toHaveBeenCalledWith("/api/sales-teams", { silent: true });
     expect(await screen.findByRole("button", { name: TEAM.name })).toBeInTheDocument();
     expect(screen.getByText("Jordan Manager")).toBeInTheDocument();
@@ -76,6 +80,7 @@ describe("<SalesTeams />", () => {
 
     render(<SalesTeams />);
 
+    expect(screen.getByTestId("sales-teams-page")).toHaveClass("sales-teams-page--generic");
     for (const heading of ["Team name", "Team manager", "Members", "Created date", "Actions"]) {
       expect(await screen.findByRole("columnheader", { name: heading })).toBeInTheDocument();
     }
@@ -157,8 +162,22 @@ describe("<SalesTeams />", () => {
 
     const managerSelect = await screen.findByRole("combobox", { name: "Team manager" });
     const memberSelect = screen.getByRole("combobox", { name: "Select a member to add" });
+    const dialog = screen.getByRole("dialog", { name: "Create team" });
+    const editor = dialog.querySelector(".sales-teams-editor");
+    const editorBody = dialog.querySelector(".sales-teams-editor-body");
+    expect(editor).toHaveStyle({
+      display: "grid",
+      gridTemplateRows: "auto minmax(0, 1fr) auto",
+      overflow: "hidden",
+    });
+    expect(editorBody).toHaveStyle({ minHeight: "0", overflowY: "auto" });
     expect(managerSelect).toBeInTheDocument();
     expect(memberSelect).toBeInTheDocument();
+    expect(memberSelect).toHaveAttribute("aria-required", "true");
+    const memberLabel = within(dialog).getByText("Team members *");
+    expect(memberLabel.tagName).toBe("LABEL");
+    expect(memberLabel).toHaveAttribute("for", "sales-team-member-select");
+    expect(memberLabel).toHaveStyle({ fontWeight: "600" });
     expect(within(managerSelect).getByRole("option", { name: "Jordan Manager (MANAGER)" })).toBeInTheDocument();
     expect(within(memberSelect).getByRole("option", { name: "Ava Sales (USER)" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Description" })).toBeInTheDocument();
@@ -166,6 +185,9 @@ describe("<SalesTeams />", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Team name/ }), { target: { value: "Bangalore Sales Team" } });
     fireEvent.change(screen.getByRole("combobox", { name: "Team manager" }), { target: { value: "3" } });
     fireEvent.change(screen.getByRole("combobox", { name: "Select a member to add" }), { target: { value: "1" } });
+    expect(dialog.querySelector(".sales-teams-selected-members--generic")).toHaveStyle({
+      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+    });
     fireEvent.change(screen.getByRole("textbox", { name: "Description" }), { target: { value: "Supports customers" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
@@ -173,6 +195,25 @@ describe("<SalesTeams />", () => {
       const post = fetchApiMock.mock.calls.find(([url, options]) => url === "/api/sales-teams" && options?.method === "POST");
       expect(JSON.parse(post[1].body)).toEqual({ name: "Bangalore Sales Team", description: "Supports customers", status: "Active", territoryMode: "individual", territoryId: null, managerId: 3, memberIds: [1] });
     });
+  });
+
+  it("requires at least one team member in Generic CRM", async () => {
+    document.body.dataset.vertical = "generic";
+    fetchApiMock.mockImplementation((url, options = {}) => {
+      if (url === "/api/staff?fields=summary") return Promise.resolve(STAFF);
+      if (url === "/api/territories?fields=summary") return Promise.resolve([]);
+      if (url === "/api/sales-teams" && options.method === "POST") return Promise.resolve({});
+      return Promise.resolve([]);
+    });
+
+    render(<SalesTeams />);
+    await screen.findByText("No teams found.");
+    fireEvent.click(screen.getByRole("button", { name: /create team/i }));
+    fireEvent.change(await screen.findByRole("textbox", { name: /Team name/ }), { target: { value: "Required members" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(notifyMock.error).toHaveBeenCalledWith("Select at least one team member");
+    expect(fetchApiMock.mock.calls.some(([url, options]) => url === "/api/sales-teams" && options?.method === "POST")).toBe(false);
   });
 
   it("opens the Generic CRM Team Details modal from the view action", async () => {
@@ -183,7 +224,13 @@ describe("<SalesTeams />", () => {
     fireEvent.click(await screen.findByRole("button", { name: `View ${TEAM.name}` }));
 
     const details = await screen.findByRole("dialog", { name: "Team details" });
-    expect(within(details).getByRole("heading", { name: "North America Sales" })).toBeInTheDocument();
+    expect(within(details).getByRole("heading", { name: "Team: North America Sales" })).toBeInTheDocument();
+    expect(details.querySelector(".sales-team-details-modal")).toHaveStyle({
+      display: "grid",
+      gridTemplateRows: "auto minmax(0, 1fr) auto",
+      overflow: "hidden",
+    });
+    expect(details.querySelector(".sales-team-details-body")).toHaveStyle({ minHeight: "0", overflowY: "auto" });
     expect(within(details).getByText("Team manager")).toBeInTheDocument();
     expect(within(details).getByText("1 total")).toBeInTheDocument();
     expect(within(details).queryByText("Shared reports")).not.toBeInTheDocument();
@@ -204,7 +251,18 @@ describe("<SalesTeams />", () => {
 
     render(<SalesTeams />);
     fireEvent.click(await screen.findByRole("button", { name: `Edit ${TEAM.name}` }));
-    const details = await screen.findByRole("dialog", { name: "Team details" });
+    const details = await screen.findByRole("dialog", { name: "Edit team" });
+    expect(within(details).getByRole("heading", { name: "Edit team" })).toBeInTheDocument();
+    expect(within(details).getByText("Team name *")).toBeInTheDocument();
+    const body = details.querySelector(".sales-team-details-body--editing");
+    const description = within(details).getByRole("textbox", { name: "Description" });
+    const territory = within(details).getByRole("combobox", { name: "Territory assignment mode" });
+    const manager = within(details).getByRole("combobox", { name: "Team manager" });
+    const members = within(details).getByRole("combobox", { name: "Add team member" });
+    expect(body).toContainElement(description);
+    expect(description.compareDocumentPosition(territory) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(territory.compareDocumentPosition(manager) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(manager.compareDocumentPosition(members) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.change(within(details).getByRole("textbox", { name: "Team name" }), { target: { value: "Updated Sales" } });
     fireEvent.click(within(details).getByRole("button", { name: "Save changes" }));
 
@@ -257,8 +315,28 @@ describe("<SalesTeams />", () => {
 
     fireEvent.click(screen.getByRole("button", { name: `Delete ${TEAM.name}` }));
 
+    await waitFor(() => expect(notifyMock.confirm).toHaveBeenCalledWith({
+      title: "Delete team",
+      message: `Are you sure you want to delete "${TEAM.name}"? This action cannot be undone.`,
+      confirmText: "Delete",
+      destructive: true,
+    }));
     await waitFor(() => expect(screen.getByText("No teams found.")).toBeInTheDocument());
     expect(notifyMock.success).toHaveBeenCalledWith("Team deleted");
+  });
+
+  it("keeps the team when deletion is cancelled", async () => {
+    notifyMock.confirm.mockResolvedValue(false);
+    fetchApiMock.mockResolvedValue([TEAM]);
+
+    render(<SalesTeams />);
+    await screen.findByRole("button", { name: TEAM.name });
+    fireEvent.click(screen.getByRole("button", { name: `Delete ${TEAM.name}` }));
+
+    await waitFor(() => expect(notifyMock.confirm).toHaveBeenCalled());
+    expect(fetchApiMock.mock.calls.some(([url, options]) => url === "/api/sales-teams/7" && options?.method === "DELETE")).toBe(false);
+    expect(screen.getByRole("button", { name: TEAM.name })).toBeInTheDocument();
+    expect(notifyMock.success).not.toHaveBeenCalled();
   });
 
   it("notifies when the initial team load fails", async () => {

@@ -2749,7 +2749,13 @@ router.get("/filter-values/:field", async (req, res) => {
 });
 
 // Generic CRM tag catalog. Contact ↔ tag membership continues to use the
-router.delete("/tags", async (req, res) => {
+router.delete(
+  "/tags",
+  (req, res, next) => {
+    if (!isGenericCrmRequest(req)) return next();
+    return requirePermission("leads", "update")(req, res, next);
+  },
+  async (req, res) => {
 // existing Contact.tagsJson field; the tenant setting stores shared names and
 // colors so every contact renders the same tag color after a reload.
   try {
@@ -2789,7 +2795,7 @@ router.delete("/tags", async (req, res) => {
     const rows = await prisma.contact.findMany({
       where: {
         tenantId,
-        deletedAt: null,
+        ...(!isGenericCrmRequest(req) ? { deletedAt: null } : {}),
         ...statusWhere,
         tagsJson: { not: null },
       },
@@ -2830,7 +2836,8 @@ router.delete("/tags", async (req, res) => {
   } catch (_err) {
     return res.status(500).json({ error: "Failed to delete tag" });
   }
-});
+  },
+);
 
 // Generic CRM tag catalog. Contact/tag membership continues to use the
 // existing Contact.tagsJson field; the tenant setting stores shared names and
@@ -3593,6 +3600,94 @@ router.put(
     res.status(500).json({ error: "Failed to bulk assign campaign" });
   }
 });
+
+// Generic CRM only: append saved tags to multiple leads without replacing
+// any tag already stored on an individual lead. Keep this literal route
+// before /:id so Express never treats "bulk-add-tags" as a contact id.
+router.put(
+  "/bulk-add-tags",
+  requirePermission("leads", "update"),
+  async (req, res) => {
+    try {
+      if (!(await requireGenericContactTags(req, res))) return;
+
+      const { contactIds } = req.body;
+      if (!Array.isArray(contactIds) || contactIds.length === 0) {
+        return res.status(400).json({
+          error: "No valid contact IDs provided",
+          code: "INVALID_CONTACT_IDS",
+        });
+      }
+      const ids = [
+        ...new Set(contactIds.map((id) => parseInt(id)).filter(Number.isFinite)),
+      ];
+      if (ids.length === 0) {
+        return res.status(400).json({
+          error: "No valid contact IDs provided",
+          code: "INVALID_CONTACT_IDS",
+        });
+      }
+
+      const tagsResult = normalizeContactTagsInput(req.body.tags);
+      if (tagsResult.error) {
+        return res.status(tagsResult.error.status).json(tagsResult.error);
+      }
+      if (!tagsResult.hasValue || tagsResult.tags.length === 0) {
+        return res.status(400).json({
+          error: "At least one tag is required",
+          code: "TAGS_REQUIRED",
+        });
+      }
+
+      const viewAllLeads = await canViewAllLeads(req);
+      const rows = await prisma.contact.findMany({
+        where: {
+          id: { in: ids },
+          tenantId: req.user.tenantId,
+          ...(!viewAllLeads ? { assignedToId: req.user.userId } : {}),
+        },
+        select: { id: true, tagsJson: true },
+      });
+
+      const updates = rows.map((row) => {
+        const currentTags = parseContactTags(row.tagsJson);
+        const seen = new Set(currentTags.map((tag) => tag.toLowerCase()));
+        const appended = tagsResult.tags.filter((tag) => {
+          const key = tag.toLowerCase();
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        return { row, nextTags: [...currentTags, ...appended], changed: appended.length > 0 };
+      });
+
+      if (updates.some(({ nextTags }) => nextTags.length > CONTACT_TAG_LIMIT)) {
+        return res.status(400).json({
+          error: `A contact can have at most ${CONTACT_TAG_LIMIT} tags`,
+          code: "TOO_MANY_TAGS",
+        });
+      }
+
+      const changed = updates.filter((update) => update.changed);
+      await require("../lib/boundedWork").mapBounded(changed, 4, ({ row, nextTags }) =>
+        prisma.contact.update({
+          where: { id: row.id },
+          data: {
+            tagsJson: JSON.stringify(nextTags),
+            updatedById: req.user.userId,
+          },
+        }),
+      );
+
+      return res.json({ updated: changed.length, unchanged: updates.length - changed.length });
+    } catch (_err) {
+      return res.status(500).json({
+        error: "Failed to add tags to leads",
+        code: "BULK_ADD_TAGS_FAILED",
+      });
+    }
+  },
+);
 
 // Bulk hard-delete multiple contacts (must stay before /:id routes).
 router.delete(

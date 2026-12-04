@@ -1,13 +1,17 @@
 const express = require("express");
 const router = express.Router();
 const prisma = require("../lib/prisma");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrGenericPermission } = require("../middleware/genericRolePermissionGate");
 const { writeAudit, diffFields } = require("../lib/audit");
 const { DEFAULT_PIPELINE_STAGES } = require("../lib/defaultPipeline");
 // #527 (CRIT-02 hardening): admin-config writes are admin-only. GET routes
 // stay open to all authenticated tenant members (USERs need to see the
 // pipeline list to file deals against it).
-const adminOnly = [verifyToken, verifyRole(["ADMIN"])];
+const genericPipelineWriteOrAdmin = [
+  verifyToken,
+  roleOrGenericPermission(["ADMIN"], "pipeline", "write"),
+];
 
 function isGenericCrm(req) {
   return req.user?.vertical !== "wellness" && req.user?.vertical !== "travel";
@@ -222,7 +226,7 @@ router.get("/", verifyToken, async (req, res) => {
 });
 
 // ── POST / ─ create new pipeline ─────────────────────────────────
-router.post("/", ...adminOnly, async (req, res) => {
+router.post("/", ...genericPipelineWriteOrAdmin, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const { name, description, isDefault, stages: rawStages } = req.body || {};
@@ -345,7 +349,7 @@ router.post("/", ...adminOnly, async (req, res) => {
 // Generic CRM always has one usable default pipeline. This explicit mutation
 // endpoint lets the Pipelines page repair legacy tenants that have no default
 // without making the read-only GET route write data.
-router.post("/ensure-default", ...adminOnly, async (req, res) => {
+router.post("/ensure-default", ...genericPipelineWriteOrAdmin, async (req, res) => {
   try {
     if (!isGenericCrm(req)) {
       return res.status(400).json({
@@ -476,7 +480,7 @@ router.get("/stats", verifyToken, async (req, res) => {
 });
 
 // ── PUT /:id ─ update name/description ───────────────────────────
-router.put("/:id", ...adminOnly, async (req, res) => {
+router.put("/:id", ...genericPipelineWriteOrAdmin, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const id = parseInt(req.params.id, 10);
@@ -519,7 +523,7 @@ router.put("/:id", ...adminOnly, async (req, res) => {
 });
 
 // ── DELETE /:id ─ delete pipeline (no default, no deals) ─────────
-router.delete("/:id", ...adminOnly, async (req, res) => {
+router.delete("/:id", ...genericPipelineWriteOrAdmin, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const id = parseInt(req.params.id, 10);
@@ -560,7 +564,7 @@ router.delete("/:id", ...adminOnly, async (req, res) => {
 });
 
 // ── POST /:id/set-default ─ atomically swap default ──────────────
-router.post("/:id/set-default", ...adminOnly, async (req, res) => {
+router.post("/:id/set-default", ...genericPipelineWriteOrAdmin, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const id = parseInt(req.params.id, 10);
@@ -583,7 +587,7 @@ router.post("/:id/set-default", ...adminOnly, async (req, res) => {
   }
 });
 
-router.post("/:id/remove-default", ...adminOnly, async (req, res) => {
+router.post("/:id/remove-default", ...genericPipelineWriteOrAdmin, async (req, res) => {
   try {
     if (isGenericCrm(req)) {
       return res.status(400).json({ error: "Generic CRM must always have a default pipeline", code: "DEFAULT_PIPELINE_REQUIRED" });

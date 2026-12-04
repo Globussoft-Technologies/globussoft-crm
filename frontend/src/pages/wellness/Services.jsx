@@ -1,35 +1,23 @@
 import { useCallback, useEffect, useRef, useState, useContext } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Sparkles,
   Plus,
   Package,
-  Layers,
 } from 'lucide-react';
 import { fetchApi } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
 import { usePermissions } from '../../hooks/usePermissions';
 import { AuthContext } from '../../App';
-// Issue #816: Reusable CSV import/export toolbar for the Catalog + Packages tabs.
+// Issue #816: Reusable CSV import/export toolbar for the service catalog.
 import CsvImportExportToolbar from '../../components/wellness/CsvImportExportToolbar';
 import PageHeader, { DashboardBackLink } from '../../components/PageHeader';
 import TabBtn from './services/TabBtn';
 import CatalogTab from './services/CatalogTab';
-import PackageBuilder from './services/PackageBuilder';
-import ActiveTreatmentsTab from './services/ActiveTreatmentsTab';
 import ActivePackagesTab from './services/ActivePackagesTab';
 import usePackageCheckout from './services/usePackageCheckout';
 import RequestSessionModal from './services/RequestSessionModal';
-import SessionRequestsPanel from './services/SessionRequestsPanel';
 import ServiceDetailModal from './services/ServiceDetailModal';
-import TreatmentDetailModal from './services/TreatmentDetailModal';
-
-const sectionHeading = {
-  fontSize: '0.95rem',
-  fontWeight: 600,
-  color: 'var(--text-primary)',
-  marginBottom: '0.75rem',
-};
 
 const SERVICE_PAGE_SIZE = 24;
 
@@ -40,21 +28,19 @@ export default function Services() {
   const { hasPermission, isReady: permsReady, userType } = usePermissions();
   const { user, tenant } = useContext(AuthContext) || {};
   const canManageServices = permsReady && hasPermission('services', 'write');
-  // USER / CUSTOMER get a customer-facing catalog: Active Packages
-  // (per-patient clinical data) is hidden. Admin / Manager are untouched.
+  // Customers keep the service catalog's package storefront. Staff manage
+  // package offers and patient progress from the dedicated Packages page.
   // A real customer is stamped `userType: 'CUSTOMER'` — the same test
   // GET /api/wellness/packages uses to decide what it hands back. Reading
   // `role === 'USER'` as "customer" swept in every doctor, nurse, telecaller
   // and receptionist, because staff are role USER / userType STAFF: they were
   // shown the customer catalog, complete with a Buy button.
   const isCustomer = userType === 'CUSTOMER' || user?.role === 'CUSTOMER';
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  // The saved-bundles tab was folded away and treatment plans took its name,
-  // so a bookmark still pointing at ?tab=activepackages lands on the renamed
-  // tab instead of rendering nothing.
   const requestedTab = searchParams.get('tab') || 'catalog';
-  const initialTab = requestedTab === 'activepackages' ? 'activetreatments' : requestedTab;
-  const [tab, setTab] = useState(initialTab); // catalog | packages | activetreatments
+  const legacyPackageTab = ['packages', 'activepackages', 'activetreatments'].includes(requestedTab);
+  const [tab, setTab] = useState(isCustomer && requestedTab === 'packages' ? 'packages' : 'catalog');
   const [services, setServices] = useState([]);
   const [serviceTotal, setServiceTotal] = useState(0);
   const [servicePage, setServicePage] = useState(1);
@@ -64,7 +50,6 @@ export default function Services() {
   const [loadingMoreServices, setLoadingMoreServices] = useState(false);
   const serviceRequestRef = useRef({ sequence: 0, loadingPage: null });
   const serviceSearchTimerRef = useRef(null);
-  const [packageServiceOptions, setPackageServiceOptions] = useState([]);
   const [categories, setCategories] = useState([]);
   const [categorySearch, setCategorySearch] = useState('');
   const [categoryPage, setCategoryPage] = useState(0);
@@ -72,14 +57,12 @@ export default function Services() {
   const categoryRequestRef = useRef(0);
   const categoryLoadingRef = useRef(false);
   const categorySearchTimerRef = useRef(null);
-  const [treatments, setTreatments] = useState([]);
   const [packages, setPackages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [categoriesLoading, setCategoriesLoading] = useState(false);
-  const [treatmentsLoading, setTreatmentsLoading] = useState(false);
   const [packagesLoading, setPackagesLoading] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
-  const [selectedTreatment, setSelectedTreatment] = useState(null);
+  const [sessionRequestPkg, setSessionRequestPkg] = useState(null);
   const [selectedService, setSelectedService] = useState(null);
   // When the modal's "Edit" button fires, we close the modal AND tell the
   // matching ServiceCard to flip into edit mode. The card watches this id
@@ -89,16 +72,11 @@ export default function Services() {
   // #115: basePrice starts blank (not 0) so the placeholder shows and the
   // validity gate rejects submit until the user enters ≥ ₹1.
   const [form, setForm] = useState({ name: '', categoryIds: [], ticketTier: 'medium', basePrice: '', durationMin: 60, targetRadiusKm: 30, description: '', imageUrl: '', tax: '', isTaxIncluded: false });
-  // Customer checkout. A purchase becomes a treatment plan on the patient's
-  // record, so the list is reloaded to reflect anything that changed.
+  // Customer package checkout stays available in the customer-facing catalog.
   const { buy, buyingId } = usePackageCheckout({
     onPurchased: () => loadPackages({ quiet: true }),
     clinicName: tenant?.name || 'Wellness',
   });
-  // Which owned package the customer is asking for a session from.
-  const [sessionRequestPkg, setSessionRequestPkg] = useState(null);
-  // Practitioners the clinic can hand a requested session to.
-  const [doctors, setDoctors] = useState([]);
 
   const load = useCallback(({ page = 1, append = false } = {}) => {
     const requestState = serviceRequestRef.current;
@@ -183,25 +161,15 @@ export default function Services() {
     serviceSearchTimerRef.current = setTimeout(() => setServiceQuery(q.trim()), 250);
   };
 
-  const loadTreatments = ({ quiet = false } = {}) => {
-    // Same rule as loadPackages: pausing or cancelling a patient's package
-    // should replace the card in place, not blank the whole list first.
-    if (!quiet) setTreatmentsLoading(true);
-    fetchApi('/api/wellness/activetreatment').then(res => setTreatments(res.data || [])).catch(() => setTreatments([])).finally(() => setTreatmentsLoading(false));
-  };
-
   useEffect(() => { load(); }, [load]);
   useEffect(() => () => {
     clearTimeout(categorySearchTimerRef.current);
     clearTimeout(serviceSearchTimerRef.current);
   }, []);
+
   // Customers only ever see published packages; the backend enforces that
   // too, so a crafted request cannot pull drafts.
   const loadPackages = ({ quiet = false } = {}) => {
-    // A refresh that follows a publish / retire / edit keeps the cards on
-    // screen: `quiet` skips the loading flag, so the list is replaced in place
-    // when the new data lands. Swapping the whole grid for "Loading packages…"
-    // on every toggle is what made publishing feel like a page reload.
     if (!quiet) setPackagesLoading(true);
     fetchApi('/api/wellness/packages')
       .then((res) => setPackages(Array.isArray(res?.packages) ? res.packages : []))
@@ -210,53 +178,16 @@ export default function Services() {
   };
 
   useEffect(() => {
-    if (isCustomer || tab !== 'activetreatments') return undefined;
-    let cancelled = false;
-    fetchApi('/api/staff', { silent: true })
-      .then((res) => {
-        if (cancelled) return;
-        const all = Array.isArray(res) ? res : [];
-        setDoctors(all.filter((u) => u.wellnessRole === 'doctor' || u.primaryRole?.key === 'DOCTOR'));
-      })
-      .catch(() => setDoctors([]));
-    return () => { cancelled = true; };
+    if (isCustomer && tab === 'packages') loadPackages();
   }, [tab, isCustomer]);
 
+  // Older staff bookmarks now open the dedicated Packages page. Customer
+  // package browsing remains on the service catalog route.
   useEffect(() => {
-    if (tab === 'activetreatments') {
-      loadTreatments();
-      // Bundles saved on the Packages tab surface here too, so staff have
-      // somewhere to publish or retire what they just built.
-      if (!isCustomer) loadPackages();
-    }
-    // Loaded for anyone who sees the list rather than the builder: customers,
-    // and staff without services.write.
-    if (tab === 'packages' && (isCustomer || !canManageServices)) {
-      loadPackages();
-    }
-  }, [tab, isCustomer, canManageServices]);
-
-  useEffect(() => {
-    if (tab !== 'packages' || !canManageServices) return;
-    fetchApi('/api/wellness/services')
-      .then((rows) => setPackageServiceOptions(Array.isArray(rows) ? rows : []))
-      .catch(() => setPackageServiceOptions([]));
-  }, [tab, canManageServices]);
-  // A customer deep-linking to an internal tab has it hidden — fall back
-  // to the catalog so they never see a blank page. `packages` is NOT in this
-  // list any more: customers now get a read-only Packages tab of their own.
-  useEffect(() => {
-    if (isCustomer && tab === 'activetreatments') {
-      setTab('catalog');
-    }
-  }, [isCustomer, tab]);
-
-  // A bundle built on the Packages tab is a catalog offering; a treatment
-  // plan is one a patient has bought and is working through. Both are
-  // "packages" to this clinic, so they share a tab — but only when there is a
-  // bundle to show, otherwise the extra headings are noise.
-  const hasBundles = !isCustomer && packages.length > 0;
-
+    if (isCustomer || !legacyPackageTab) return;
+    const packageTab = requestedTab === 'packages' ? 'create' : 'patients';
+    navigate(`/wellness/packages?tab=${packageTab}`, { replace: true });
+  }, [isCustomer, legacyPackageTab, navigate, requestedTab]);
   const submit = async (e) => {
     e.preventDefault();
     try {
@@ -306,35 +237,21 @@ export default function Services() {
             </button>
           </>
         )}
-        {tab === 'packages' && canManageServices && (
-          /* Issue #816: packages CSV. */
-          <CsvImportExportToolbar entity="packages" label="Packages" formats={['csv', 'xlsx']} />
-        )}
       </PageHeader>
 
-      {/* Tabs */}
-      <div
-        style={{
-          display: 'flex',
-          gap: '0.5rem',
-          marginBottom: '1.5rem',
-          borderBottom: '1px solid rgba(255,255,255,0.06)',
-        }}
-      >
-        <TabBtn active={tab === 'catalog'} onClick={() => setTab('catalog')} icon={Sparkles} label="Catalog" />
-        {/* Packages is now BOTH surfaces: the builder for staff, and a
-            read-only list of published packages for customers. */}
-        <TabBtn active={tab === 'packages'} onClick={() => setTab('packages')} icon={Package} label="Packages" />
-        {/* "Active Packages" is what this clinic calls a plan a patient has
-            bought and is working through — the tab is backed by TreatmentPlan
-            rows, which are per-patient clinical data, so it stays hidden for
-            USER/CUSTOMER. The internal tab key is still `activetreatments`;
-            only the label changed. */}
-        {!isCustomer && (
-          <TabBtn active={tab === 'activetreatments'} onClick={() => setTab('activetreatments')} icon={Layers} label="Active Packages" />
-        )}
-      </div>
-
+      {isCustomer && (
+        <div
+          style={{
+            display: 'flex',
+            gap: '0.5rem',
+            marginBottom: '1.5rem',
+            borderBottom: '1px solid rgba(255,255,255,0.06)',
+          }}
+        >
+          <TabBtn active={tab === 'catalog'} onClick={() => setTab('catalog')} icon={Sparkles} label="Catalog" />
+          <TabBtn active={tab === 'packages'} onClick={() => setTab('packages')} icon={Package} label="Packages" />
+        </div>
+      )}
       {tab === 'catalog' && (
         <CatalogTab
           services={services}
@@ -365,61 +282,14 @@ export default function Services() {
         />
       )}
 
-      {/* Three audiences, not two. A patient buys; someone who can manage the
-          catalog builds; everyone else on staff — a doctor, say — may look at
-          what the clinic sells without being offered a purchase they should
-          not be making from a staff account. */}
-      {tab === 'packages' && (
-        isCustomer ? (
-          <ActivePackagesTab
-            packages={packages}
-            loading={packagesLoading}
-            readOnly
-            onBuy={buy}
-            buyingId={buyingId}
-            onRequestSession={setSessionRequestPkg}
-          />
-        ) : canManageServices ? (
-          <PackageBuilder services={packageServiceOptions} onSaved={() => loadPackages()} />
-        ) : (
-          <ActivePackagesTab packages={packages} loading={packagesLoading} readOnly />
-        )
-      )}
-
-      {tab === 'activetreatments' && !isCustomer && (
-        <>
-          {/* Answering these is time-sensitive — a patient is waiting on a
-              reply — so the queue sits above the catalog admin below it. */}
-          <SessionRequestsPanel
-            doctors={doctors}
-            onHandled={() => { loadTreatments({ quiet: true }); loadPackages({ quiet: true }); }}
-          />
-          {hasBundles && (
-            <section style={{ marginBottom: '1.75rem' }}>
-              <h2 style={sectionHeading}>Packages you offer</h2>
-              <ActivePackagesTab
-                packages={packages}
-                loading={packagesLoading}
-                onChanged={() => loadPackages({ quiet: true })}
-                readOnly={!canManageServices}
-              />
-            </section>
-          )}
-          {hasBundles && <h2 style={sectionHeading}>Patient packages in progress</h2>}
-          <ActiveTreatmentsTab
-            treatments={treatments}
-            loading={treatmentsLoading}
-            onChanged={() => loadTreatments({ quiet: true })}
-            onSelectTreatment={setSelectedTreatment}
-          />
-        </>
-      )}
-
-      {selectedTreatment && (
-        <TreatmentDetailModal
-          treatment={selectedTreatment}
-          onClose={() => setSelectedTreatment(null)}
-          onChanged={() => { loadTreatments({ quiet: true }); setSelectedTreatment(null); }}
+      {tab === 'packages' && isCustomer && (
+        <ActivePackagesTab
+          packages={packages}
+          loading={packagesLoading}
+          readOnly
+          onBuy={buy}
+          buyingId={buyingId}
+          onRequestSession={setSessionRequestPkg}
         />
       )}
 
@@ -430,7 +300,6 @@ export default function Services() {
           onRequested={loadPackages}
         />
       )}
-
       {selectedService && (
         <ServiceDetailModal
           service={selectedService}

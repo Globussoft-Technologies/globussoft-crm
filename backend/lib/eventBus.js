@@ -14,6 +14,10 @@ const { sendEmail } = require("./emailSender");
 
 const bus = new EventEmitter();
 bus.setMaxListeners(100);
+for (const eventName of ['contact.created', 'contact.updated']) {
+  bus.on(eventName, ({ payload, tenantId }) => require('./telegramAlerts').processEvent(eventName, payload, tenantId)
+    .catch(() => console.warn('[TelegramAlerts] Lead alert processing failed')));
+}
 let genericCampaignEventSequence = 0;
 
 // Wellness WhatsApp reminders use the tenant's Meta credentials and approved

@@ -79,6 +79,7 @@ export default function FilterPanel({
   allowedValueOptions = null,
   panelClassName = "",
   additionalDefaultFieldKeys = null,
+  closeOnOutsideClick = true,
 }) {
   const isSingleFieldMode = Boolean(fieldKey);
   const isFreshsalesLayout = layoutVariant === "freshsales";
@@ -110,6 +111,7 @@ export default function FilterPanel({
   const freshsalesFieldPickerRequestedRef = useRef(false);
   const freshsalesDefaultsSeededRef = useRef(false);
   const valueRequestSequenceRef = useRef({});
+  const valueCacheOpenRef = useRef(false);
   const allowedFieldKeySet = useMemo(
     () =>
       Array.isArray(allowedFieldKeys) ? new Set(allowedFieldKeys) : null,
@@ -449,6 +451,7 @@ export default function FilterPanel({
   useEffect(() => {
     if (!open) return undefined;
     const onDoc = (e) => {
+      if (!closeOnOutsideClick) return;
       const insideWrap = wrapRef.current && wrapRef.current.contains(e.target);
       const insidePanel =
         panelRef.current && panelRef.current.contains(e.target);
@@ -467,7 +470,7 @@ export default function FilterPanel({
       document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open, closePanel]);
+  }, [open, closeOnOutsideClick, closePanel]);
 
   // Refetches on EVERY open — not just once per component lifetime. Both
   // the field list (has-data / has-custom-field gating) and each field's
@@ -480,9 +483,18 @@ export default function FilterPanel({
   // for the rest of the session. `valuesByField` is cleared on every open
   // for the same reason, so a stale per-field value list can't linger.
   useEffect(() => {
-    if (!open || isSingleFieldMode) return;
+    if (!open || isSingleFieldMode) {
+      if (!open) valueCacheOpenRef.current = false;
+      return;
+    }
+    const isNewOpenCycle = !valueCacheOpenRef.current;
+    valueCacheOpenRef.current = true;
     setFieldsLoading(true);
-    setValuesByField({});
+    // Clear stale values once when the drawer opens. Field-catalog props can
+    // legitimately refresh while the drawer remains open (for example after
+    // the Generic CRM column catalogue loads). Clearing on those rerenders
+    // made already-loaded Source/Status options disappear until reopen.
+    if (isNewOpenCycle) setValuesByField({});
     fetchApi(fieldsUrl, { silent: true })
       .then((data) => {
         const availableFields = (Array.isArray(data?.fields) ? data.fields : [])

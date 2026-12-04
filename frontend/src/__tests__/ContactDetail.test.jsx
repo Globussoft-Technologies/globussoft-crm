@@ -1176,6 +1176,48 @@ describe('ContactDetail — current profile contract', () => {
     expect(notifyObj.success).toHaveBeenCalledWith('Note updated.');
   });
 
+  it('stores a Generic CRM ampersand once instead of double-encoding it', async () => {
+    const note = {
+      id: 83,
+      type: 'Note',
+      description: 'Original note',
+      createdAt: '2026-10-21T06:00:00.000Z',
+      contactId: 42,
+      userId: 7,
+    };
+    const baseFetch = makeFetchImpl({
+      activities: { kind: 'ok', data: { data: [note], total: 1, page: 1, limit: 5, totalPages: 1 } },
+    });
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/contacts/42/activities/83' && opts?.method === 'PATCH') {
+        return Promise.resolve({ ...note, description: 'done &amp; dusted' });
+      }
+      return baseFetch(url, opts);
+    });
+    renderPage({ vertical: 'generic' });
+    const profile = await getProfile();
+
+    fireEvent.click(await profile.findByRole('button', { name: 'Edit note Original note' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit note' });
+    const editor = within(dialog).getByRole('textbox', { name: 'Note content' });
+    await waitFor(() => expect(editor).toHaveTextContent('Original note'));
+    editor.innerHTML = 'done &amp; dusted';
+    fireEvent.input(editor);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith(
+      '/api/contacts/42/activities/83',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({
+          description: 'done &amp; dusted',
+          richDescriptionBase64: 'ZG9uZSAmYW1wOyBkdXN0ZWQ=',
+        }),
+      }),
+    ));
+    expect(await profile.findByText('done & dusted')).toBeInTheDocument();
+  });
+
   it('deletes a Generic CRM note after confirmation', async () => {
     const removableNote = {
       id: 82,

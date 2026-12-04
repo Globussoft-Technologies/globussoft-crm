@@ -1,5 +1,9 @@
 const { PrismaClient } = require('@prisma/client');
 const { encrypt, decrypt, isEncrypted } = require('./fieldEncryption');
+const {
+  automaticBellPushSuppressed,
+  enqueueBellPush,
+} = require('./bellNotificationPush');
 
 // Singleton pattern — single PrismaClient across the app
 // Fixes "Too many connections" errors from each route creating its own client
@@ -132,11 +136,19 @@ function buildClient() {
         // immediately see plaintext (matches read-side behaviour)
         async create({ model, args, query }) {
           const r = await query(encryptArgs(model, args));
+          if (model === 'Notification' && !automaticBellPushSuppressed()) {
+            enqueueBellPush({ ...args.data, ...r }, base);
+          }
           return decryptResult(model, r);
         },
         async createMany({ model, args, query }) {
           // createMany returns { count }, no record to decrypt
-          return query(encryptArgs(model, args));
+          const encryptedArgs = encryptArgs(model, args);
+          const r = await query(encryptedArgs);
+          if (model === 'Notification' && r?.count > 0 && !automaticBellPushSuppressed()) {
+            enqueueBellPush(encryptedArgs.data, base);
+          }
+          return r;
         },
         async update({ model, args, query }) {
           const r = await query(encryptArgs(model, args));

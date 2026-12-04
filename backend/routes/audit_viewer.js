@@ -1,5 +1,7 @@
 const router = require('express').Router();
-const { verifyToken, verifyRole } = require('../middleware/auth');
+const { verifyToken } = require('../middleware/auth');
+const { roleOrWellnessPermission } = require('../middleware/wellnessPermissionGate');
+const { roleOrGenericPermission } = require('../middleware/genericRolePermissionGate');
 const { formatInTenantTZ } = require('../lib/datetime');
 // #665: shared inverted-date-range guard. Pre-this, ?from=2026-05-01&to=2026-04-01
 // silently returned an empty audit list because the where-clause built `gte
@@ -28,7 +30,16 @@ function isDeleteAction(action) {
 // `adminOnly` flag hid the link, RoleGuard redirected MANAGER on /audit-log,
 // and the toast wording said "System Admin Required". Backend now matches
 // the rest of the surfaces — single consistent role contract across verticals.
-router.use(verifyToken, verifyRole(["ADMIN"]));
+const genericAuditReader = roleOrGenericPermission(["ADMIN"], "audit", "read");
+const wellnessAuditReader = roleOrWellnessPermission(
+  ["ADMIN"],
+  [{ module: "wellness_audit_log", action: "read" }],
+);
+
+router.use(verifyToken, (req, res, next) => {
+  if (req.user?.vertical === "generic") return genericAuditReader(req, res, next);
+  return wellnessAuditReader(req, res, next);
+});
 
 // #387 callsite-sweep (2026-05-07): audit rows ship with a UTC `createdAt`
 // timestamp. Reviewers reading the trail need the local-time-of-action

@@ -301,6 +301,21 @@ describe('<PlotPayouts />', () => {
     await waitFor(() => expect(fetchApi).toHaveBeenCalledWith('/api/commissions/plots/30/rules', expect.objectContaining({ method: 'PUT', body: expect.stringContaining('Sales team commission') })));
   });
 
+  it('blocks commission saves when a selected plot has no valid price', async () => {
+    fetchApi.mockResolvedValue({
+      ...workspace,
+      plots: [{ id: 31, name: 'Unpriced Plot', plotNumber: 'U-1', price: null, availability: 'AVAILABLE' }],
+    });
+    renderPage();
+    fireEvent.click(await screen.findByTestId('create-commission-rule'));
+    fireEvent.click(await screen.findByTestId('commission-plot-select'));
+    fireEvent.click(screen.getAllByLabelText(/Unpriced Plot/).find((element) => element.tagName === 'INPUT'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save rules for 1 plot' }));
+
+    expect(await screen.findByText('Set a valid price for Unpriced Plot before saving commission rules.')).toBeInTheDocument();
+    expect(fetchApi).not.toHaveBeenCalledWith('/api/commissions/plots/31/rules', expect.anything());
+  });
+
   it('asks before moving a staff member from one rule to another', async () => {
     renderPage();
     fireEvent.click(await screen.findByTestId('create-commission-rule'));

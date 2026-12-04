@@ -72,6 +72,7 @@ import {
   canUseGenericSidebarPage,
   getGenericAccessByPath,
   getGenericSidebarPages,
+  isTenantPageHidden,
   mergePagesByPath,
 } from "../utils/sidebarSearch";
 import { fetchApi } from "../utils/api";
@@ -789,6 +790,8 @@ export default function Omnibar() {
   const [isFocused, setIsFocused] = useState(false);
   const [pagesIndex, setPagesIndex] = useState([]);
   const [hiddenPagePaths, setHiddenPagePaths] = useState([]);
+  const [isPageVisibilityRefreshing, setIsPageVisibilityRefreshing] = useState(true);
+  const [visibilityRevision, setVisibilityRevision] = useState(0);
   const [activeIndex, setActiveIndex] = useState(-1);
   const { query, setQuery, clearQuery } = useSearchQuery();
 
@@ -796,6 +799,8 @@ export default function Omnibar() {
   const containerRef = useRef(null);
   const optionRefs = useRef([]);
   const searchRequestIdRef = useRef(0);
+  const pageIndexRequestIdRef = useRef(0);
+  const pageVisibilityRefreshRef = useRef(true);
   const navigate = useNavigate();
   const { user, tenant } = useContext(AuthContext) || {};
   const { activeSubBrand } = useActiveSubBrand();
@@ -810,40 +815,90 @@ export default function Omnibar() {
   // endpoint feeds the wellness sidebar, so the cache is shared.
   useEffect(() => {
     let cancelled = false;
-    fetchApi("/api/pages/me", { silent: true })
-      .then((res) => {
-        if (cancelled) return;
-        setPagesIndex(Array.isArray(res) ? res : (Array.isArray(res?.pages) ? res.pages : []));
-        setHiddenPagePaths(Array.isArray(res?.hiddenPaths) ? res.hiddenPaths : []);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setPagesIndex([]);
-      });
-    const onInvalidate = () => {
+    pageVisibilityRefreshRef.current = true;
+    setIsPageVisibilityRefreshing(true);
+    setPagesIndex([]);
+    setHiddenPagePaths([]);
+    setResults({});
+    setSearchError(false);
+    setIsLoading(false);
+    searchRequestIdRef.current += 1;
+    const refresh = () => {
+      const requestId = ++pageIndexRequestIdRef.current;
       fetchApi("/api/pages/me", { silent: true })
         .then((res) => {
+          if (cancelled || requestId !== pageIndexRequestIdRef.current) return;
           setPagesIndex(Array.isArray(res) ? res : (Array.isArray(res?.pages) ? res.pages : []));
           setHiddenPagePaths(Array.isArray(res?.hiddenPaths) ? res.hiddenPaths : []);
+          if (pageVisibilityRefreshRef.current) {
+            pageVisibilityRefreshRef.current = false;
+            setIsPageVisibilityRefreshing(false);
+            setVisibilityRevision((revision) => revision + 1);
+          }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (cancelled || requestId !== pageIndexRequestIdRef.current) return;
+          setPagesIndex([]);
+          setHiddenPagePaths([]);
+          // Fail closed: without the authoritative tenant visibility list,
+          // do not show page or record matches that could point to a hidden page.
+          setSearchError(true);
+          setIsLoading(false);
+        });
     };
+    const onInvalidate = (event) => {
+      const changedTenantId = event?.detail?.tenantId;
+      const changedTenantIds = event?.detail?.tenantIds;
+      if (changedTenantId != null && tenant?.id != null
+        && String(changedTenantId) !== String(tenant.id)) return;
+      if (Array.isArray(changedTenantIds) && tenant?.id != null
+        && !changedTenantIds.some((id) => String(id) === String(tenant.id))) return;
+      pageVisibilityRefreshRef.current = true;
+      setIsPageVisibilityRefreshing(true);
+      setPagesIndex([]);
+      setHiddenPagePaths([]);
+      setResults({});
+      setSearchError(false);
+      setIsLoading(false);
+      searchRequestIdRef.current += 1;
+      refresh();
+    };
+    const onStorage = (event) => {
+      if (event.key !== "globuscrm:tenant-page-visibility-updated") return;
+      let detail = {};
+      try { detail = JSON.parse(event.newValue || "{}"); } catch { /* refresh anyway */ }
+      onInvalidate({ detail });
+    };
+    refresh();
     window.addEventListener("sidebar:pages-changed", onInvalidate);
+    window.addEventListener("tenant:page-visibility-changed", onInvalidate);
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", onInvalidate);
     return () => {
       cancelled = true;
+      pageIndexRequestIdRef.current += 1;
       window.removeEventListener("sidebar:pages-changed", onInvalidate);
+      window.removeEventListener("tenant:page-visibility-changed", onInvalidate);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", onInvalidate);
     };
-  }, []);
+  }, [tenant?.id, tenant?.vertical]);
 
   // Generic Pages are queried server-side as the user types. This keeps the
   // API's permission-filtered page catalog as the search source while the
   // existing local merge remains available for Generic sidebar-only links.
   useEffect(() => {
-    if (tenant?.vertical !== "generic" || query.trim().length < 2) return undefined;
+    if (
+      tenant?.vertical !== "generic"
+      || query.trim().length < 2
+      || isPageVisibilityRefreshing
+    ) return undefined;
     let cancelled = false;
+    const requestId = ++pageIndexRequestIdRef.current;
     fetchApi(`/api/pages/me?q=${encodeURIComponent(query.trim())}`, { silent: true })
       .then((res) => {
-        if (!cancelled && (Array.isArray(res) || Array.isArray(res?.pages))) {
+        if (!cancelled && requestId === pageIndexRequestIdRef.current
+          && (Array.isArray(res) || Array.isArray(res?.pages))) {
           setPagesIndex(Array.isArray(res) ? res : res.pages);
           setHiddenPagePaths(Array.isArray(res?.hiddenPaths) ? res.hiddenPaths : []);
         }
@@ -852,7 +907,7 @@ export default function Omnibar() {
     return () => {
       cancelled = true;
     };
-  }, [query, tenant?.vertical]);
+  }, [query, tenant?.vertical, visibilityRevision, isPageVisibilityRefreshing]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -907,6 +962,12 @@ export default function Omnibar() {
   useEffect(() => {
     const requestId = ++searchRequestIdRef.current;
     const normalizedQuery = query.trim();
+    if (isPageVisibilityRefreshing) {
+      setResults({});
+      setSearchError(false);
+      setIsLoading(false);
+      return undefined;
+    }
     if (tenant?.vertical === "travel" && normalizedQuery.length >= 2) {
       // Do not display record matches from the previous query while the new
       // request is waiting for the debounce/network.
@@ -945,7 +1006,7 @@ export default function Omnibar() {
     };
     const debounce = setTimeout(fetchOmni, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(debounce);
-  }, [query, tenant?.vertical, activeSubBrand]);
+  }, [query, tenant?.vertical, activeSubBrand, isPageVisibilityRefreshing]);
 
   // Client-side page match. The catalog is small (~70 entries) so a linear
   // scan + sort per keystroke is cheap. Keep every matching sidebar page in
@@ -953,6 +1014,7 @@ export default function Omnibar() {
   // hide valid destinations.
   const visiblePagesIndex = useMemo(
     () => {
+      if (isPageVisibilityRefreshing) return [];
       const genericSidebarPages =
         tenant?.vertical === "generic" || !tenant?.vertical
           ? getGenericSidebarPages({
@@ -1000,6 +1062,7 @@ export default function Omnibar() {
       isManager,
       permissionsReady,
       hasPermission,
+      isPageVisibilityRefreshing,
     ],
   );
 
@@ -1028,6 +1091,16 @@ export default function Omnibar() {
   const resultSet = useMemo(
     () => {
       const merged = { pages: pageMatches, ...results };
+      if (isPageVisibilityRefreshing) return { pages: [] };
+      const whatsappPagePath = tenant?.vertical === "wellness"
+        ? "/wellness/whatsapp"
+        : tenant?.vertical === "generic"
+          ? "/whatsapp"
+          : null;
+      if (whatsappPagePath && isTenantPageHidden(whatsappPagePath, hiddenPagePaths)) {
+        merged.whatsappMessages = [];
+        merged.genericWhatsAppMessages = [];
+      }
       if (tenant?.vertical === "generic") {
         const visiblePaths = new Set(visiblePagesIndex.map((page) => page.path));
         for (const [key, path] of Object.entries(GENERIC_RESULT_PAGE_PATHS)) {
@@ -1038,7 +1111,14 @@ export default function Omnibar() {
       if (tenant?.vertical === "generic" || !tenant?.vertical) merged.estimates = [];
       return merged;
     },
-    [pageMatches, results, tenant?.vertical, visiblePagesIndex],
+    [
+      pageMatches,
+      results,
+      tenant?.vertical,
+      visiblePagesIndex,
+      hiddenPagePaths,
+      isPageVisibilityRefreshing,
+    ],
   );
 
   // Generic CRM prioritizes lead matches because lead lookup is the primary

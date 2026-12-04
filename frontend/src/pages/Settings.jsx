@@ -73,7 +73,7 @@ function LandingSitesSettingsCard() {
   const [config, setConfig] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    fetchApi('/api/landing-sites/config')
+    fetchApi('/api/landing-sites/config', { silent: true })
       .then(setConfig)
       .catch((err) => setError(err?.message || 'Could not load landing-site configuration.'));
   }, []);
@@ -139,14 +139,20 @@ export default function Settings() {
     .filter((key) => key.startsWith("settings_sections."))
     .map((key) => key.slice("settings_sections.".length));
   const hasSectionConfiguration = configuredSettingsSurfaces.length > 0;
+  // Once a role has nested Settings configuration, that list is authoritative
+  // in every vertical. The role may still need settings.manage for save APIs,
+  // but that broad action must not make unselected sections visible again.
+  const hasExplicitSectionConfiguration = hasSectionConfiguration;
   const hasFullSettingsWorkspace = isOwner
-    || canManageSettings
-    || (canViewTenantSettings && !hasSectionConfiguration);
+    || (!hasExplicitSectionConfiguration && (
+      canManageSettings
+      || (canViewTenantSettings && !hasSectionConfiguration)
+    ));
   const allowedSettingsSurfaces = hasFullSettingsWorkspace ? null : [
     ...configuredSettingsSurfaces,
-    ...(canUseNotificationSettings ? ["notification_settings"] : []),
-    ...(canViewNotificationsInbox ? ["notifications_inbox"] : []),
-    ...(canSeeRecoverySection ? ["role_recovery"] : []),
+    ...(!hasExplicitSectionConfiguration && canUseNotificationSettings ? ["notification_settings"] : []),
+    ...(!hasExplicitSectionConfiguration && canViewNotificationsInbox ? ["notifications_inbox"] : []),
+    ...(!hasExplicitSectionConfiguration && canSeeRecoverySection ? ["role_recovery"] : []),
   ];
   const canUseGeneralSurface = hasFullSettingsWorkspace || configuredSettingsSurfaces.includes("general");
   const canUseBrandingSurface = hasFullSettingsWorkspace || configuredSettingsSurfaces.includes("branding");
@@ -315,12 +321,12 @@ export default function Settings() {
 
   useEffect(() => {
     if (canUseGeneralSurface) {
-      fetchApi("/api/tenant-settings/travel.externalReviewUrl")
+      fetchApi("/api/tenant-settings/travel.externalReviewUrl", { silent: true })
         .then((res) => setExternalReviewUrl(res?.value || ""))
         .catch(() => {
           /* tenant setting may not be reachable */
         });
-      fetchApi("/api/tenants/current")
+      fetchApi("/api/tenants/current", { silent: true })
         .then((res) => {
           setTenantState(res);
           if (setTenant) setTenant(res);
@@ -332,7 +338,7 @@ export default function Settings() {
     // Branding lives under /api/wellness/branding (works for any tenant — only the
     // sidebar conditionally surfaces it on wellness verticals today).
     if (canUseBrandingSurface) {
-      fetchApi("/api/wellness/branding")
+      fetchApi("/api/wellness/branding", { silent: true })
         .then((res) =>
           setBranding({
             logoUrl: res.logoUrl || null,
@@ -346,7 +352,7 @@ export default function Settings() {
     }
     // Fetch AdsGPT login configuration
     if (canUseIntegrationsSurface) {
-      fetchApi("/api/integrations/adsgpt/config")
+      fetchApi("/api/integrations/adsgpt/config", { silent: true })
         .then((res) => {
           setAdsgptLogin(res.adsgptLogin || "");
           setAdsgptConnection({ ready: typeof res.configured === "boolean" ? res.configured : Boolean(res.adsgptLogin?.trim()), loading: false });
@@ -364,14 +370,14 @@ export default function Settings() {
     // pre-filled. Sensitive values (API key, email, password, webhook secret) are
     // not restored into the form to avoid accidentally exposing them via the eye
     // toggle; the API key field shows a masked sentinel when a key is saved.
-    fetchApi("/api/integrations/callified/config")
+    fetchApi("/api/integrations/callified/config", { silent: true })
       .then((config) => {
         setCallifiedStatusKnown(typeof config?.isActive === "boolean");
         if (config) {
           setCallifiedConnected(!!config.isActive);
           setCallifiedUpdatedAt(config.updatedAt || null);
           const savedBaseUrl = config.isActive ? config.baseUrl?.trim() : "";
-          setCallifiedBaseUrl(savedBaseUrl || (isGenericVertical ? DEFAULT_CALLIFIED_BASE_URL : ""));
+          setCallifiedBaseUrl(savedBaseUrl || DEFAULT_CALLIFIED_BASE_URL);
           setCallifiedApiKey(config.apiKey || "");
           // Do not pre-fill email/password/webhookSecret from the DB; keep them blank.
         }
@@ -424,7 +430,7 @@ export default function Settings() {
   // tenant-wide default kit, which the Branding card above already covers).
   const loadBrandKits = () => {
     setBrandKitsLoading(true);
-    fetchApi("/api/brand-kits?isActive=true")
+    fetchApi("/api/brand-kits?isActive=true", { silent: true })
       .then((res) => setBrandKits(Array.isArray(res?.brandKits) ? res.brandKits : []))
       .catch(() => setBrandKits([]))
       .finally(() => setBrandKitsLoading(false));
@@ -1044,21 +1050,26 @@ export default function Settings() {
 
   const handleConnectSimpleCallified = async (e) => {
     e.preventDefault();
-    if (!callifiedApiKey || callifiedApiKey.length < 10 || callifiedApiKey === MASKED_CALLIFIED_KEY) {
+    const hasNewApiKey = callifiedApiKey && callifiedApiKey.length >= 10 && callifiedApiKey !== MASKED_CALLIFIED_KEY;
+    if (!hasNewApiKey && !callifiedConnected) {
       setCallifiedMsg("Please enter a valid Callified API key");
       return;
     }
     setCallifiedSaving(true);
     setCallifiedMsg("");
     try {
-      await fetchApi("/api/integrations/connect", {
-        method: "POST",
-        body: JSON.stringify({ provider: "callified", token: callifiedApiKey }),
+      await fetchApi("/api/integrations/callified/config", {
+        method: "PUT",
+        body: JSON.stringify({
+          apiKey: callifiedApiKey,
+          baseUrl: callifiedBaseUrl,
+        }),
       });
       notify.success("Callified connected successfully");
       setCallifiedConnected(true);
+      setCallifiedStatusKnown(true);
       setCallifiedUpdatedAt(new Date().toISOString());
-      setCallifiedApiKey(MASKED_CALLIFIED_KEY);
+      if (hasNewApiKey) setCallifiedApiKey(MASKED_CALLIFIED_KEY);
       setCallifiedDirty(false);
       setCallifiedMsg("✓ Connected to Callified");
     } catch (err) {
@@ -2389,8 +2400,12 @@ export default function Settings() {
                   gap: "0.75rem",
                 }}
               >
+                <label htmlFor="wellness-callified-api-key" style={{ fontSize: "0.875rem", color: "var(--text-secondary)" }}>
+                  API Key
+                </label>
                 <div style={{ position: "relative", flex: 1, minWidth: 0 }}>
                   <input
+                    id="wellness-callified-api-key"
                     type={callifiedShowKey && !isCallifiedKeyMasked ? "text" : "password"}
                     className="input-field"
                     placeholder={isCallifiedKeyMasked ? "API key is saved" : "ck_..."}
@@ -2423,6 +2438,19 @@ export default function Settings() {
                     </button>
                   )}
                 </div>
+
+                <label htmlFor="wellness-callified-base-url" style={{ fontSize: "0.875rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+                  Base URL
+                </label>
+                <input
+                  id="wellness-callified-base-url"
+                  type="text"
+                  className="input-field"
+                  placeholder={DEFAULT_CALLIFIED_BASE_URL}
+                  value={callifiedBaseUrl}
+                  onChange={(e) => { setCallifiedBaseUrl(e.target.value); setCallifiedDirty(true); }}
+                  disabled={callifiedSaving}
+                />
 
                 <div style={{ display: "flex", gap: "0.75rem", alignItems: "center", marginTop: "0.5rem" }}>
                   <button
@@ -2519,8 +2547,8 @@ export default function Settings() {
           )}
 
           {/* Webhook Signing Credential — per-tenant HMAC secret for outbound
-              webhooks (GlobusPhone lead-sync). Self-contained admin component;
-              ADMIN-only + subscription-gated server-side. */}
+              webhooks (GlobusPhone lead-sync). Permission-aware and
+              subscription-gated server-side. */}
           <SettingsSection section="developer" surface="api_webhooks"><WebhookSigningCredential portalDialogs={hasSettingsWorkspace} /></SettingsSection>
 
           {/* External Lead Domains — partner origins allowed to embed lead

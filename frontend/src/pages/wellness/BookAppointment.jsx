@@ -7,6 +7,7 @@ import { loadRazorpaySdk } from "../../utils/razorpay";
 import { AuthContext } from "../../App";
 import PageHeader from "../../components/PageHeader";
 import SearchableSelect from "../../components/ui/SearchableSelect";
+import { usePermissions } from "../../hooks/usePermissions";
 
 // Half-hour slots from 09:00 to 19:00 — used when the patient hasn't picked a
 // preferred doctor. Once a doctor IS chosen we use that doctor's actual
@@ -119,7 +120,31 @@ function filterPastSlots(slots, date) {
 export default function BookAppointment() {
   const notify = useNotify();
   const navigate = useNavigate();
-  const { user } = useContext(AuthContext); // eslint-disable-line no-unused-vars
+  const { user } = useContext(AuthContext);
+  const {
+    hasPermission,
+    isOwner,
+    isReady: permissionsReady,
+    userType: permissionUserType,
+  } = usePermissions();
+  const currentUserType = String(permissionUserType || user?.userType || "").toUpperCase();
+  const userRole = String(user?.role || "").toUpperCase();
+  const isStaffBooking = currentUserType !== "CUSTOMER"
+    && userRole !== "CUSTOMER"
+    && (
+      currentUserType === "STAFF"
+      || currentUserType === "OWNER"
+      || isOwner
+      || hasPermission("book_appointment", "write")
+      || userRole === "ADMIN"
+      || userRole === "MANAGER"
+    );
+  const canStaffBookForPatient = isStaffBooking && (
+    isOwner
+    || userRole === "ADMIN"
+    || userRole === "MANAGER"
+    || hasPermission("book_appointment", "write")
+  );
   // #service-catalog "Book service" deep-link: ?serviceId=<id> pre-selects the
   // service the user tapped in the catalog. They fill in the rest (date/time/
   // doctor) as usual.
@@ -128,7 +153,17 @@ export default function BookAppointment() {
   const [doctors, setDoctors] = useState([]);
   const [services, setServices] = useState([]);
   const [memberships, setMemberships] = useState([]);
+  const [treatmentPlans, setTreatmentPlans] = useState([]);
   const [myAppointments, setMyAppointments] = useState([]);
+  const [patientAppointments, setPatientAppointments] = useState([]);
+  const [selectedPatient, setSelectedPatient] = useState(null);
+  const [patientSearch, setPatientSearch] = useState("");
+  const [patientResults, setPatientResults] = useState([]);
+  const [patientSearchLoading, setPatientSearchLoading] = useState(false);
+  const [patientContextLoading, setPatientContextLoading] = useState(false);
+  const [showAddPatient, setShowAddPatient] = useState(false);
+  const [newPatient, setNewPatient] = useState({ name: "", phone: "", email: "" });
+  const [creatingPatient, setCreatingPatient] = useState(false);
   const [availableSlots, setAvailableSlots] = useState(() =>
     filterPastSlots(GENERIC_SLOTS, todayLocalDate()),
   );
@@ -138,6 +173,7 @@ export default function BookAppointment() {
   const [doctorsLoading, setDoctorsLoading] = useState(false);
   const doctorFetchId = useRef(0);
   const slotFetchId = useRef(0);
+  const patientContextFetchId = useRef(0);
   const pageRef = useRef(null);
 
   // Payment choice — 'later' (default, no payment now) or 'now' (Razorpay
@@ -152,18 +188,23 @@ export default function BookAppointment() {
   const SHOW_PAYMENT_BLOCK = false;
 
   // Read URL params synchronously for initial form values. Used by the
-  // Dr. Haror's marketing-site → CRM redirect handoff:
+  // service-catalog and calendar-to-booking handoffs:
   //   ?serviceId=<id>  — pre-selects the service dropdown. Set in initial
   //                       state so the <select> auto-selects the matching
   //                       option the moment services finish loading.
+  //   ?doctorId=<id>   — pre-selects the doctor chosen on the calendar.
   //   ?date=YYYY-MM-DD — pre-selects the appointment date
   //   ?time=HH:mm      — pre-selects the time slot
   // `reason` is intentionally NOT taken from the URL — notes can be long /
   // medical and shouldn't leak via browser history or referrer headers. The
   // user types it on this page directly.
   const urlServiceId = searchParams.get("serviceId") || "";
+  const urlDoctorId = searchParams.get("doctorId") || "";
   const urlDate = searchParams.get("date");
   const urlTime = searchParams.get("time");
+  const initialDoctorId = /^\d+$/.test(urlDoctorId) && Number.isSafeInteger(Number(urlDoctorId))
+    ? urlDoctorId
+    : "";
   const contactId = searchParams.get("contactId");
   const patientId = searchParams.get("patientId");
   const returnTo = searchParams.get("returnTo");
@@ -177,22 +218,87 @@ export default function BookAppointment() {
   // Remove once the marketing-site → CRM flow is stable in production.
   if (typeof window !== "undefined") {
     console.warn(
-      `[BookAppointment handoff] serviceId="${urlServiceId}" date="${urlDate}" time="${urlTime}" — full search: ${window.location.search}`,
+      `[BookAppointment handoff] doctorId="${initialDoctorId}" serviceId="${urlServiceId}" date="${urlDate}" time="${urlTime}" — full search: ${window.location.search}`,
     );
   }
 
   const [formData, setFormData] = useState({
     reason: "",
-    doctorId: "",
+    doctorId: initialDoctorId,
     serviceId: urlServiceId,
     membershipId: "",
     appointmentDate: initialDate,
     appointmentTime: initialTime,
+    treatmentPlanId: "",
   });
+
+  const loadStaffPatientContext = useCallback(async (patient) => {
+    if (!patient?.id) return;
+    const requestId = ++patientContextFetchId.current;
+    setPatientContextLoading(true);
+    try {
+      const context = await fetchApi(
+        `/api/wellness/appointments/booking-patients/${patient.id}/context`,
+      );
+      if (requestId !== patientContextFetchId.current) return;
+      setSelectedPatient(context.patient || patient);
+      setMemberships(Array.isArray(context.memberships) ? context.memberships : []);
+      setTreatmentPlans(Array.isArray(context.packages) ? context.packages : []);
+      setPatientAppointments(Array.isArray(context.appointments) ? context.appointments : []);
+      setFormData((current) => ({ ...current, membershipId: "", treatmentPlanId: "" }));
+    } catch (err) {
+      if (requestId === patientContextFetchId.current) {
+        setMemberships([]);
+        setTreatmentPlans([]);
+        setPatientAppointments([]);
+        notify.error(err.message || "Failed to load patient booking details");
+      }
+    } finally {
+      if (requestId === patientContextFetchId.current) setPatientContextLoading(false);
+    }
+  }, [notify]);
 
   useEffect(() => {
     loadData();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!isStaffBooking || !canStaffBookForPatient || !patientId || selectedPatient) return;
+    const parsedId = Number(patientId);
+    if (Number.isInteger(parsedId) && parsedId > 0) {
+      loadStaffPatientContext({ id: parsedId });
+    }
+  }, [isStaffBooking, canStaffBookForPatient, patientId, selectedPatient, loadStaffPatientContext]);
+
+  useEffect(() => {
+    const query = patientSearch.trim();
+    if (!isStaffBooking || !canStaffBookForPatient || selectedPatient || query.length < 2) {
+      setPatientResults([]);
+      setPatientSearchLoading(false);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setPatientSearchLoading(true);
+      try {
+        const result = await fetchApi(
+          `/api/wellness/appointments/booking-patients?q=${encodeURIComponent(query)}`,
+        );
+        if (!cancelled) setPatientResults(Array.isArray(result?.patients) ? result.patients : []);
+      } catch (err) {
+        if (!cancelled) {
+          setPatientResults([]);
+          notify.error(err.message || "Failed to search patients");
+        }
+      } finally {
+        if (!cancelled) setPatientSearchLoading(false);
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [patientSearch, selectedPatient, isStaffBooking, canStaffBookForPatient, notify]);
 
   // The shared <main> can retain a scroll position from a taller page. In
   // Chrome that position can keep its scrollHeight larger than this page's
@@ -219,7 +325,7 @@ export default function BookAppointment() {
       main.removeEventListener("scroll", clampMainScroll);
       window.removeEventListener("resize", clampMainScroll);
     };
-  }, [loading, myAppointments.length]);
+  }, [loading, myAppointments.length, patientAppointments.length]);
 
   const refreshDoctors = useCallback(async (date, serviceId) => {
     const requestId = ++doctorFetchId.current;
@@ -251,6 +357,7 @@ export default function BookAppointment() {
   useEffect(() => () => {
     doctorFetchId.current += 1;
     slotFetchId.current += 1;
+    patientContextFetchId.current += 1;
   }, []);
 
   // Diagnostic: log when services arrive so we can confirm whether the URL
@@ -274,8 +381,8 @@ export default function BookAppointment() {
       const [servicesData, appointmentsData, membershipsData] =
         await Promise.all([
           fetchApi("/api/wellness/services").catch(() => []),
-          fetchApi("/api/wellness/appointments/my").catch(() => []),
-          fetchApi("/api/wellness/appointments/my-memberships").catch(() => []),
+          isStaffBooking ? Promise.resolve([]) : fetchApi("/api/wellness/appointments/my").catch(() => []),
+          isStaffBooking ? Promise.resolve([]) : fetchApi("/api/wellness/appointments/my-memberships").catch(() => []),
         ]);
 
       setServices(
@@ -286,12 +393,61 @@ export default function BookAppointment() {
       setMyAppointments(
         Array.isArray(appointmentsData) ? appointmentsData : [],
       );
-      setMemberships(Array.isArray(membershipsData) ? membershipsData : []);
+      if (!isStaffBooking) {
+        setMemberships(Array.isArray(membershipsData) ? membershipsData : []);
+      }
     } catch (err) {
       console.error("Failed to load data:", err);
       notify.error("Failed to load appointment data");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const chooseStaffPatient = (patient) => {
+    setPatientSearch("");
+    setPatientResults([]);
+    setSelectedPatient(patient);
+    setMemberships([]);
+    setTreatmentPlans([]);
+    setPatientAppointments([]);
+    setFormData((current) => ({ ...current, membershipId: "", treatmentPlanId: "" }));
+    loadStaffPatientContext(patient);
+  };
+
+  const clearStaffPatient = () => {
+    patientContextFetchId.current += 1;
+    setSelectedPatient(null);
+    setPatientSearch("");
+    setPatientResults([]);
+    setMemberships([]);
+    setTreatmentPlans([]);
+    setPatientAppointments([]);
+    setPatientContextLoading(false);
+    setFormData((current) => ({ ...current, membershipId: "", treatmentPlanId: "" }));
+  };
+
+  const handleCreateWalkInPatient = async () => {
+    if (!newPatient.name.trim() || creatingPatient) return;
+    setCreatingPatient(true);
+    try {
+      const patient = await fetchApi("/api/wellness/appointments/booking-patients", {
+        method: "POST",
+        body: JSON.stringify({
+          name: newPatient.name.trim(),
+          phone: newPatient.phone.trim() || undefined,
+          email: newPatient.email.trim() || undefined,
+          source: "walk-in",
+        }),
+      });
+      setShowAddPatient(false);
+      setNewPatient({ name: "", phone: "", email: "" });
+      notify.success("Patient added");
+      chooseStaffPatient(patient);
+    } catch (err) {
+      notify.error(err.message || "Failed to add patient");
+    } finally {
+      setCreatingPatient(false);
     }
   };
 
@@ -320,7 +476,7 @@ export default function BookAppointment() {
     }
   };
 
-  const loadTimeSlots = async (doctorId, date, serviceId = formData.serviceId) => {
+  const loadTimeSlots = async (doctorId, date, serviceId = formData.serviceId, preserveSlot = "") => {
     const requestId = ++slotFetchId.current;
     try {
       setSlotsLoading(true);
@@ -329,7 +485,12 @@ export default function BookAppointment() {
       const slotsData = await fetchApi(`/api/wellness/doctors/${doctorId}/time-slots?${params.toString()}`);
       if (requestId !== slotFetchId.current) return;
       if (slotsData.available && Array.isArray(slotsData.slots)) {
-        setAvailableSlots(filterPastSlots(slotsData.slots, date));
+        const slots = filterPastSlots(slotsData.slots, date);
+        if (preserveSlot && !slots.includes(preserveSlot)) {
+          slots.push(preserveSlot);
+          slots.sort();
+        }
+        setAvailableSlots(slots);
       } else {
         setAvailableSlots([]);
         if (!slotsData.available) {
@@ -345,6 +506,15 @@ export default function BookAppointment() {
       if (requestId === slotFetchId.current) setSlotsLoading(false);
     }
   };
+
+  // Calendar booking handoffs arrive with the doctor/date/time already chosen.
+  // Load that doctor's real slot list while keeping the requested time selected.
+  useEffect(() => {
+    if (!initialDoctorId) return;
+    loadTimeSlots(initialDoctorId, initialDate, urlServiceId, initialTime);
+    // These values describe the one-time URL handoff for this page mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleDoctorChange = async (doctorId) => {
     setFormData({ ...formData, doctorId, appointmentTime: "" });
@@ -364,15 +534,18 @@ export default function BookAppointment() {
   // ── Combobox options ────────────────────────────────────────────────
   // Both catalogues grow with the tenant (this clinic ships ~300 services
   // and ~20 practitioners), so the dropdowns are searchable comboboxes
-  // rather than native <select>s. The empty-value row stays first so
-  // "no preference" / "no service" is still one click away.
+  // rather than native <select>s. The empty-value row stays first so customers
+  // can request no preference and staff can leave a booking unassigned.
   //
   // `keywords` carries text that is searchable but not shown in the label:
   // the doctor's specialty and their raw (un-prefixed) name, so typing
   // "derma" or "arjun" both land on Dr. ARJUN KUMAR.
   const doctorOptions = useMemo(
     () => [
-      { value: "", label: "— No preference (admin will assign) —" },
+      {
+        value: "",
+        label: isStaffBooking ? "— Leave unassigned —" : "— No preference (admin will assign) —",
+      },
       ...doctors.map((doc) => {
         const name = (doc.name || "").trim();
         const isDoctor = (doc.wellnessRole || "").toLowerCase() === "doctor";
@@ -392,7 +565,7 @@ export default function BookAppointment() {
         };
       }),
     ],
-    [doctors],
+    [doctors, isStaffBooking],
   );
 
   const serviceOptions = useMemo(
@@ -431,12 +604,14 @@ export default function BookAppointment() {
       doctorId: "",
       serviceId: "",
       membershipId: "",
+      treatmentPlanId: "",
       appointmentDate: todayLocalDate(),
       appointmentTime: "",
     });
     setAvailableSlots(filterPastSlots(GENERIC_SLOTS, todayLocalDate()));
     setPaymentChoice("later");
-    loadData();
+    if (isStaffBooking && selectedPatient) loadStaffPatientContext(selectedPatient);
+    else loadData();
   };
 
   const finishBooking = () => {
@@ -449,6 +624,10 @@ export default function BookAppointment() {
 
   const handleBookAppointment = async (e) => {
     e.preventDefault();
+    if (isStaffBooking && !selectedPatient) {
+      notify.error("Select a patient before booking");
+      return;
+    }
     if (!formData.reason.trim()) {
       notify.error("Please describe the reason for your appointment");
       return;
@@ -566,7 +745,11 @@ export default function BookAppointment() {
 
     // ───── Pay-after-service flow (existing) ─────
     try {
-      const result = await fetchApi("/api/wellness/appointments/book", {
+      const result = await fetchApi(
+        isStaffBooking
+          ? "/api/wellness/appointments/book-for-patient"
+          : "/api/wellness/appointments/book",
+        {
         method: "POST",
         body: JSON.stringify({
           reason: formData.reason.trim(),
@@ -575,11 +758,17 @@ export default function BookAppointment() {
           membershipId: formData.membershipId
             ? parseInt(formData.membershipId)
             : null,
-          ...(patientId ? { patientId: parseInt(patientId) } : {}),
+          ...(isStaffBooking && selectedPatient
+            ? { patientId: Number(selectedPatient.id) }
+            : patientId ? { patientId: parseInt(patientId) } : {}),
+          ...(isStaffBooking && formData.treatmentPlanId
+            ? { treatmentPlanId: Number(formData.treatmentPlanId) }
+            : {}),
           appointmentDate: formData.appointmentDate,
           appointmentTime: formData.appointmentTime,
         }),
-      });
+        },
+      );
 
       if (result.success) {
         const apt = result.appointment;
@@ -619,10 +808,20 @@ export default function BookAppointment() {
     }
   };
 
+  const appointmentsToShow = isStaffBooking ? patientAppointments : myAppointments;
+
   if (loading) {
     return (
       <div style={{ padding: "2rem", textAlign: "center" }}>
         <div style={{ color: "var(--text-secondary)" }}>Loading...</div>
+      </div>
+    );
+  }
+
+  if (isStaffBooking && permissionsReady && !canStaffBookForPatient) {
+    return (
+      <div role="alert" style={{ padding: "2rem", color: "var(--text-secondary)" }}>
+        You do not have permission to book appointments for patients.
       </div>
     );
   }
@@ -632,7 +831,9 @@ export default function BookAppointment() {
       <PageHeader
         icon={Calendar}
         title="Book an Appointment"
-        description="Schedule a consultation with our healthcare professionals"
+        description={isStaffBooking
+          ? "Schedule an appointment for an existing or walk-in patient"
+          : "Schedule a consultation with our healthcare professionals"}
       />
 
       <div
@@ -668,6 +869,136 @@ export default function BookAppointment() {
             onSubmit={handleBookAppointment}
             style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}
           >
+            {isStaffBooking && (
+              <div>
+                <label
+                  htmlFor="staff-booking-patient-search"
+                  style={{
+                    fontSize: "0.85rem",
+                    fontWeight: 500,
+                    color: "var(--text-primary)",
+                    display: "block",
+                    marginBottom: "0.5rem",
+                  }}
+                >
+                  Patient *
+                </label>
+                {selectedPatient ? (
+                  <div
+                    data-testid="booking-selected-patient"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "0.75rem",
+                      padding: "0.7rem",
+                      border: "1px solid var(--border-color)",
+                      borderRadius: 8,
+                      background: "var(--subtle-bg)",
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600 }}>{selectedPatient.name}</div>
+                      <div style={{ color: "var(--text-secondary)", fontSize: "0.8rem" }}>
+                        {[selectedPatient.phone, selectedPatient.email].filter(Boolean).join(" · ") || "No contact details"}
+                      </div>
+                    </div>
+                    <button type="button" onClick={clearStaffPatient} style={{ ...FIELD_STYLE, width: "auto", cursor: "pointer" }}>
+                      Change
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <input
+                      id="staff-booking-patient-search"
+                      type="search"
+                      role="combobox"
+                      aria-label="Search patients"
+                      aria-autocomplete="list"
+                      aria-expanded={patientResults.length > 0}
+                      aria-controls="staff-booking-patient-results"
+                      value={patientSearch}
+                      onChange={(event) => setPatientSearch(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") event.preventDefault();
+                      }}
+                      placeholder="Search by patient name, phone, or email"
+                      style={FIELD_STYLE}
+                    />
+                    {patientSearchLoading && (
+                      <div role="status" style={{ marginTop: "0.4rem", fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+                        Searching patients…
+                      </div>
+                    )}
+                    {patientResults.length > 0 && (
+                      <div
+                        id="staff-booking-patient-results"
+                        role="listbox"
+                        aria-label="Patient search results"
+                        style={{
+                          marginTop: "0.35rem",
+                          border: "1px solid var(--border-color)",
+                          borderRadius: 8,
+                          overflow: "hidden",
+                        }}
+                      >
+                        {patientResults.map((patient) => (
+                          <button
+                            key={patient.id}
+                            type="button"
+                            role="option"
+                            aria-selected="false"
+                            onClick={() => chooseStaffPatient(patient)}
+                            style={{
+                              width: "100%",
+                              display: "block",
+                              textAlign: "left",
+                              padding: "0.65rem 0.75rem",
+                              border: 0,
+                              borderBottom: "1px solid var(--border-color)",
+                              background: "var(--surface-color)",
+                              color: "var(--text-primary)",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <span style={{ display: "block", fontWeight: 600 }}>{patient.name}</span>
+                            <span style={{ display: "block", fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+                              {[patient.phone, patient.email].filter(Boolean).join(" · ") || "No contact details"}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {patientSearch.trim().length >= 2 && !patientSearchLoading && patientResults.length === 0 && (
+                      <div style={{ marginTop: "0.4rem", fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+                        No matching patient found. Add them as a walk-in patient below.
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowAddPatient(true)}
+                      style={{
+                        marginTop: "0.6rem",
+                        padding: "0.5rem 0.75rem",
+                        border: "1px solid var(--border-color)",
+                        borderRadius: 8,
+                        background: "transparent",
+                        color: "var(--text-primary)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Add walk-in patient
+                    </button>
+                  </>
+                )}
+                {patientContextLoading && (
+                  <div role="status" style={{ marginTop: "0.4rem", fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+                    Loading patient memberships and packages…
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Reason — required. Triage-critical when doctor is left blank. */}
             <div>
               <label
@@ -699,8 +1030,8 @@ export default function BookAppointment() {
               />
             </div>
 
-            {/* Doctor Selection — optional. Empty value means "any doctor"; admin will
-                assign based on the reason + specialty + availability. */}
+            {/* Customers may state a doctor preference; staff can assign one
+                directly or leave the booking open for later assignment. */}
             <div>
               <label
                 style={{
@@ -711,22 +1042,28 @@ export default function BookAppointment() {
                   marginBottom: "0.5rem",
                 }}
               >
-                Preferred Doctor (Optional)
+                {isStaffBooking ? "Assign Doctor (Optional)" : "Preferred Doctor (Optional)"}
               </label>
               <SearchableSelect
                 value={formData.doctorId}
                 onChange={handleDoctorChange}
                 onOpen={() => refreshDoctors(formData.appointmentDate, formData.serviceId)}
                 options={doctorOptions}
-                placeholder="Search doctors, or leave blank for no preference"
+                placeholder={isStaffBooking ? "Search doctors to assign" : "Search doctors, or leave blank for no preference"}
                 emptyLabel={doctorsLoading ? "Loading doctors…" : "No doctor matches that search"}
-                ariaLabel="Preferred doctor"
+                ariaLabel={isStaffBooking ? "Assign doctor" : "Preferred doctor"}
                 minPopoverHeight={0}
               />
               {!doctorsLoading && doctors.length > 0 && doctors.every((doctor) => !doctor.available) && (
                 <div style={INFO_CALLOUT_STYLE}>No doctors have available slots on this date. Choose another date or leave the doctor unselected.</div>
               )}
-              {!formData.doctorId && (
+              {!formData.doctorId && isStaffBooking && (
+                <div style={INFO_CALLOUT_STYLE}>
+                  <Info size={13} style={{ marginTop: 2, flexShrink: 0 }} />
+                  <span>Select a doctor to assign this appointment now, or leave it unassigned for later.</span>
+                </div>
+              )}
+              {!formData.doctorId && !isStaffBooking && (
                 <div style={INFO_CALLOUT_STYLE}>
                   <Info size={13} style={{ marginTop: 2, flexShrink: 0 }} />
                   <span>
@@ -764,6 +1101,58 @@ export default function BookAppointment() {
               />
             </div>
 
+            {isStaffBooking && (
+              <div>
+                <label
+                  htmlFor="appointment-package"
+                  style={{
+                    fontSize: "0.85rem",
+                    fontWeight: 500,
+                    color: "var(--text-primary)",
+                    display: "block",
+                    marginBottom: "0.5rem",
+                  }}
+                >
+                  Package (Optional)
+                </label>
+                <select
+                  id="appointment-package"
+                  aria-label="Package"
+                  value={formData.treatmentPlanId}
+                  onChange={(event) => {
+                    const treatmentPlanId = event.target.value;
+                    const plan = treatmentPlans.find((item) => String(item.id) === treatmentPlanId);
+                    const serviceId = treatmentPlanId && plan?.serviceId
+                      ? String(plan.serviceId)
+                      : formData.serviceId;
+                    setFormData({
+                      ...formData,
+                      treatmentPlanId,
+                      serviceId,
+                      membershipId: treatmentPlanId ? "" : formData.membershipId,
+                      appointmentTime: serviceId !== formData.serviceId ? "" : formData.appointmentTime,
+                    });
+                    if (formData.doctorId && serviceId !== formData.serviceId) {
+                      loadTimeSlots(formData.doctorId, formData.appointmentDate, serviceId);
+                    }
+                  }}
+                  disabled={treatmentPlans.length === 0}
+                  style={{ ...FIELD_STYLE, opacity: treatmentPlans.length === 0 ? 0.6 : 1 }}
+                >
+                  <option value="">{treatmentPlans.length === 0 ? "— No available packages —" : "— None —"}</option>
+                  {treatmentPlans.map((plan) => {
+                    const remaining = Math.max(0, Number(plan.totalSessions) - Number(plan.completedSessions));
+                    const name = plan.name || plan.servicePackage?.name || "Package";
+                    return (
+                      <option key={plan.id} value={plan.id}>
+                        {name} · {remaining} session{remaining === 1 ? "" : "s"} left{plan.service?.name ? ` · ${plan.service.name}` : ""}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
+
             {/* Membership — optional. Loaded from /appointments/my-memberships, which
                 returns only active+unexpired rows for the current patient. */}
             <div>
@@ -799,15 +1188,20 @@ export default function BookAppointment() {
                 </Link>
               </div>
               <select
+                aria-label="Membership"
                 value={formData.membershipId}
                 onChange={(e) =>
-                  setFormData({ ...formData, membershipId: e.target.value })
+                  setFormData({
+                    ...formData,
+                    membershipId: e.target.value,
+                    treatmentPlanId: e.target.value ? "" : formData.treatmentPlanId,
+                  })
                 }
-                disabled={memberships.length === 0}
+                disabled={memberships.length === 0 || (isStaffBooking && !!formData.treatmentPlanId)}
                 style={{
                   ...FIELD_STYLE,
-                  opacity: memberships.length === 0 ? 0.6 : 1,
-                  cursor: memberships.length === 0 ? "not-allowed" : "pointer",
+                  opacity: memberships.length === 0 || (isStaffBooking && !!formData.treatmentPlanId) ? 0.6 : 1,
+                  cursor: memberships.length === 0 || (isStaffBooking && !!formData.treatmentPlanId) ? "not-allowed" : "pointer",
                 }}
               >
                 <option value="">
@@ -1060,7 +1454,12 @@ export default function BookAppointment() {
               const canSubmit =
                 !submitting &&
                 formData.reason.trim() &&
-                formData.appointmentTime;
+                formData.appointmentTime &&
+                (!isStaffBooking || (
+                  canStaffBookForPatient
+                  && selectedPatient
+                  && !patientContextLoading
+                ));
               const payNowLabel = paymentBreakdown
                 ? `Pay ₹${paymentBreakdown.total.toLocaleString("en-IN")} & Confirm`
                 : "Confirm Appointment";
@@ -1121,10 +1520,22 @@ export default function BookAppointment() {
               gap: "0.5rem",
             }}
           >
-            <Clock size={20} /> My Appointments
+            <Clock size={20} /> {isStaffBooking
+              ? selectedPatient ? `${selectedPatient.name}'s Appointments` : "Patient Appointments"
+              : "My Appointments"}
           </h2>
 
-          {myAppointments.length === 0 ? (
+          {isStaffBooking && !selectedPatient ? (
+            <div data-testid="book-appointment-empty-state" style={{ ...EMPTY_STATE_STYLE }}>
+              <Calendar size={32} style={{ opacity: 0.5, margin: "0 auto 1rem" }} />
+              <p>Select a patient to view their appointments</p>
+              <p style={{ fontSize: "0.85rem", marginTop: "0.5rem" }}>
+                Search for an existing patient or add a walk-in patient.
+              </p>
+            </div>
+          ) : patientContextLoading ? (
+            <div role="status" style={{ ...EMPTY_STATE_STYLE }}>Loading patient appointments…</div>
+          ) : appointmentsToShow.length === 0 ? (
             <div
               data-testid="book-appointment-empty-state"
               style={{
@@ -1135,9 +1546,11 @@ export default function BookAppointment() {
                 size={32}
                 style={{ opacity: 0.5, margin: "0 auto 1rem" }}
               />
-              <p>No appointments booked yet</p>
+              <p>{isStaffBooking ? "No upcoming appointments for this patient" : "No appointments booked yet"}</p>
               <p style={{ fontSize: "0.85rem", marginTop: "0.5rem" }}>
-                Schedule your first appointment using the form on the left
+                {isStaffBooking
+                  ? "Schedule an appointment for this patient using the form on the left"
+                  : "Schedule your first appointment using the form on the left"}
               </p>
             </div>
           ) : (
@@ -1164,7 +1577,7 @@ export default function BookAppointment() {
                 scrollbarGutter: "stable",
               }}
             >
-              {myAppointments.map((apt) => (
+              {appointmentsToShow.map((apt) => (
                 <div
                   key={apt.id}
                   data-testid={`book-appointment-item-${apt.id}`}
@@ -1236,7 +1649,7 @@ export default function BookAppointment() {
                       {apt.status}
                     </div>
                   </div>
-                  {apt.status === "booked" && (
+                  {!isStaffBooking && apt.status === "booked" && (
                     <button
                       onClick={() => handleCancelAppointment(apt.id)}
                       style={{
@@ -1260,6 +1673,74 @@ export default function BookAppointment() {
           )}
         </div>
       </div>
+      {showAddPatient && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="walk-in-patient-title"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 10000,
+            background: "var(--overlay-bg, rgba(0,0,0,0.55))",
+            display: "grid",
+            placeItems: "center",
+            padding: "1rem",
+          }}
+        >
+          <div className="card" style={{ width: "min(480px, 100%)", padding: "1.25rem", display: "grid", gap: "0.8rem" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h2 id="walk-in-patient-title" style={{ margin: 0, fontSize: "1.1rem" }}>Add walk-in patient</h2>
+              <button type="button" aria-label="Close add patient" onClick={() => setShowAddPatient(false)} style={{ ...FIELD_STYLE, width: "auto", cursor: "pointer" }}>Close</button>
+            </div>
+            <label style={{ display: "grid", gap: "0.35rem", fontSize: "0.85rem" }}>
+              Patient name *
+              <input
+                autoFocus
+                aria-label="Patient name"
+                value={newPatient.name}
+                onChange={(event) => setNewPatient({ ...newPatient, name: event.target.value })}
+                maxLength={191}
+                required
+                style={FIELD_STYLE}
+              />
+            </label>
+            <label style={{ display: "grid", gap: "0.35rem", fontSize: "0.85rem" }}>
+              Phone *
+              <input
+                aria-label="Patient phone"
+                type="tel"
+                required
+                value={newPatient.phone}
+                onChange={(event) => setNewPatient({ ...newPatient, phone: event.target.value })}
+                style={FIELD_STYLE}
+              />
+            </label>
+            <label style={{ display: "grid", gap: "0.35rem", fontSize: "0.85rem" }}>
+              Email (optional)
+              <input
+                aria-label="Patient email"
+                type="email"
+                value={newPatient.email}
+                onChange={(event) => setNewPatient({ ...newPatient, email: event.target.value })}
+                style={FIELD_STYLE}
+              />
+            </label>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+              <button type="button" onClick={() => setShowAddPatient(false)} style={{ ...FIELD_STYLE, width: "auto", cursor: "pointer" }}>Cancel</button>
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={!newPatient.name.trim() || !newPatient.phone.trim() || creatingPatient}
+                onClick={handleCreateWalkInPatient}
+                style={{ width: "auto", cursor: creatingPatient ? "wait" : "pointer" }}
+              >
+                {creatingPatient ? "Saving…" : "Save patient"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

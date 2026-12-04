@@ -160,6 +160,166 @@ beforeEach(() => {
 });
 
 describe('role key editing', () => {
+  it('shows the same Generic CRM permission count in the role row and editor', async () => {
+    const role = {
+      ...ADMIN_ROLE,
+      visiblePermissionCount: 2,
+      permissions: [
+        { module: 'roles', action: 'read' },
+        { module: 'contacts', action: 'read' },
+      ],
+    };
+    const catalog = {
+      catalog: { roles: ['read'], contacts: ['read'] },
+      modules: [
+        { module: 'roles', actions: ['read'] },
+        { module: 'contacts', actions: ['read'] },
+      ],
+      domains: [
+        { domain: 'CRM Core', modules: [{ module: 'contacts', actions: ['read'] }] },
+        { domain: 'Admin & Platform', modules: [{ module: 'roles', actions: ['read'] }] },
+      ],
+      vertical: 'generic',
+    };
+
+    renderPage([role], { '/api/roles/catalog': catalog }, 'generic');
+
+    const permissionsButton = await screen.findByRole('button', { name: /View permissions for Administrator/i });
+    await waitFor(() => expect(permissionsButton).toHaveTextContent('1'));
+    fireEvent.click(permissionsButton);
+    expect(await screen.findByRole('button', { name: 'Selected (1)' })).toBeInTheDocument();
+  });
+
+  it('keeps long Generic CRM role descriptions inside the existing role column', async () => {
+    const longDescription = 'A'.repeat(100);
+    renderPage([{ ...ADMIN_ROLE, description: longDescription }], {
+      '/api/roles/catalog': { ...CATALOG, vertical: 'generic' },
+    }, 'generic');
+
+    const description = await screen.findByText(longDescription);
+    const roleCell = description.closest('td');
+
+    expect(roleCell).toHaveStyle({ width: '38%', maxWidth: '0' });
+    expect(description).toHaveStyle({
+      whiteSpace: 'normal',
+      overflowWrap: 'anywhere',
+      wordBreak: 'break-word',
+    });
+  });
+
+  it('caps Generic CRM role descriptions at 100 characters and warns immediately', async () => {
+    renderPage([], {
+      '/api/roles/catalog': { ...CATALOG, vertical: 'generic' },
+    }, 'generic');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'New role' }));
+    const dialog = screen.getByRole('dialog', { name: 'Create a new role' });
+    const description = within(dialog).getByPlaceholderText('What this role is for');
+
+    fireEvent.change(description, { target: { value: 'A'.repeat(101) } });
+
+    expect(description).toHaveValue('A'.repeat(100));
+    expect(within(dialog).getByText('You cannot enter more than 100 characters.')).toHaveAttribute(
+      'role',
+      'alert',
+    );
+    expect(fetchApiMock).not.toHaveBeenCalledWith('/api/roles', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('caps edited Generic CRM role descriptions and clears the warning after correction', async () => {
+    renderPage([{ ...ADMIN_ROLE, name: 'Billing Department' }], {
+      '/api/roles/catalog': { ...CATALOG, vertical: 'generic' },
+    }, 'generic');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Billing Department' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit role: Billing Department' });
+    const description = dialog.querySelector('textarea');
+
+    fireEvent.change(description, { target: { value: 'B'.repeat(101) } });
+    expect(description).toHaveValue('B'.repeat(100));
+    expect(within(dialog).getByText('You cannot enter more than 100 characters.')).toBeInTheDocument();
+
+    fireEvent.change(description, { target: { value: 'Corrected description' } });
+    expect(within(dialog).queryByText('You cannot enter more than 100 characters.')).toBeNull();
+  });
+
+  it('leaves the role-description limit off non-Generic CRM forms', async () => {
+    renderPage([], {}, 'travel');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'New role' }));
+    const dialog = screen.getByRole('dialog', { name: 'Create a new role' });
+    const description = within(dialog).getByPlaceholderText('What this role is for');
+    fireEvent.change(description, { target: { value: 'A'.repeat(101) } });
+    expect(description).toHaveValue('A'.repeat(101));
+    expect(within(dialog).queryByText('You cannot enter more than 100 characters.')).toBeNull();
+  });
+
+  it('keeps at least one Generic CRM dashboard widget in the role layout', async () => {
+    renderPage([ADMIN_ROLE], {
+      '/api/widgets/catalog': {
+        catalog: [{
+          key: 'generic-total-deals',
+          title: 'Total Deals',
+          description: 'Total deals visible to the signed-in role.',
+          category: 'Dashboard KPIs',
+        }],
+      },
+      [`/api/roles/${ADMIN_ROLE.id}/widgets`]: {
+        widgets: [{
+          widgetKey: 'generic-total-deals',
+          position: 10,
+          isEnabled: true,
+        }],
+      },
+    }, 'generic');
+
+    fireEvent.click(await screen.findByRole('button', { name: /Widgets/i }));
+    const dialog = await screen.findByRole('dialog', { name: /Dashboard widgets: Administrator/i });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      'You cannot remove all widgets. At least one widget must remain.',
+    );
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(within(dialog).getByText('Total Deals')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Shown on \/dashboard \(1\)/i)).toBeInTheDocument();
+  });
+
+  it('shows Staff and Customer details in an icon tooltip for generic CRM only', async () => {
+    renderPage([], {
+      '/api/roles/catalog': { ...CATALOG, vertical: 'generic' },
+    }, 'generic');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'New role' }));
+    const helpIcon = screen.getByRole('button', { name: 'Explain staff and customer user types' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    fireEvent.mouseEnter(helpIcon.parentElement);
+    const tooltip = screen.getByRole('tooltip');
+    expect(tooltip).toHaveTextContent(/Staff: Internal employees who work in the CRM/i);
+    expect(tooltip).toHaveTextContent(/Customer: External users with a login account/i);
+    expect(tooltip).toHaveStyle({
+      position: 'absolute',
+      background: 'var(--popover-bg, #fff)',
+      opacity: '1',
+    });
+
+    fireEvent.mouseLeave(helpIcon.parentElement);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+
+    fireEvent.focus(helpIcon);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    fireEvent.blur(helpIcon);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    renderPage([], {}, 'travel');
+    fireEvent.click((await screen.findAllByRole('button', { name: 'New role' })).at(-1));
+    expect(screen.getByRole('option', { name: 'Staff' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Customer' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Explain staff and customer user types' })).toBeNull();
+  });
+
   it('suggests a key from the new role name until the key is edited', async () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'New role' }));
@@ -249,6 +409,63 @@ describe('role key editing', () => {
     expect(screen.queryByRole('dialog', { name: 'Permissions: Receptionist' })).toBeNull();
   });
 
+  it('keeps generic role actions in a fixed footer outside the scrollable form body', async () => {
+    renderPage([], {
+      '/api/roles/catalog': { ...CATALOG, vertical: 'generic' },
+    }, 'generic');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'New role' }));
+    const dialog = screen.getByRole('dialog', { name: 'Create a new role' });
+    const body = dialog.querySelector('[data-modal-region="body"]');
+    const footer = dialog.querySelector('[data-modal-region="footer"]');
+
+    expect(body).toHaveStyle({ overflowY: 'auto', minHeight: '0' });
+    expect(footer).toHaveStyle({ flexShrink: '0' });
+    expect(body).toContainElement(within(dialog).getByPlaceholderText('e.g. Receptionist'));
+    expect(footer).toContainElement(within(dialog).getByRole('button', { name: 'Create role' }));
+    expect(body).not.toContainElement(within(dialog).getByRole('button', { name: 'Create role' }));
+  });
+
+  it('keeps Generic CRM edit-role actions fixed outside the scrollable form body', async () => {
+    renderPage([{ ...ADMIN_ROLE, name: 'Client' }], {
+      '/api/roles/catalog': { ...CATALOG, vertical: 'generic' },
+    }, 'generic');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Client' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit role: Client' });
+    const body = dialog.querySelector('[data-modal-region="body"]');
+    const footer = dialog.querySelector('[data-modal-region="footer"]');
+    const saveButton = within(dialog).getByRole('button', { name: 'Save changes' });
+
+    expect(body).toHaveStyle({ overflowY: 'auto', minHeight: '0' });
+    expect(body).toContainElement(within(dialog).getByDisplayValue('Client'));
+    expect(footer).toHaveStyle({ flexShrink: '0' });
+    expect(footer).toContainElement(saveButton);
+    expect(body).not.toContainElement(saveButton);
+    expect(saveButton).toHaveAttribute('form', 'edit-role-form');
+  });
+
+  it('keeps Generic CRM lead visibility actions fixed while its data scrolls', async () => {
+    renderPage([ADMIN_ROLE], {
+      '/api/roles/catalog': { ...CATALOG, vertical: 'generic' },
+      '/api/roles/lead-visibility': { visibility: 'closed' },
+    }, 'generic');
+
+    fireEvent.click(await screen.findByRole('button', { name: /Lead visibility:/i }));
+    const dialog = screen.getByRole('dialog', { name: 'Lead visibility' });
+    const body = dialog.querySelector('[data-modal-region="body"]');
+    const footer = dialog.querySelector('[data-modal-region="footer"]');
+    const options = within(dialog).getByRole('radiogroup', { name: 'Lead visibility bucket' });
+    const saveButton = within(dialog).getByRole('button', { name: 'Save visibility' });
+
+    expect(body).toHaveStyle({ overflowY: 'auto', minHeight: '0' });
+    expect(body).toContainElement(options);
+    expect(footer).toHaveStyle({ flexShrink: '0' });
+    expect(footer).toContainElement(saveButton);
+    expect(body).not.toContainElement(saveButton);
+    expect(saveButton).toHaveAttribute('form', 'lead-visibility-form');
+  });
+
   it('allows correcting the key of an unassigned custom role', async () => {
     renderPage([{ ...ADMIN_ROLE, id: 44, key: 'BROKER', name: 'broker', isSystem: false, userCount: 0 }]);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit broker' }));
@@ -312,7 +529,7 @@ describe('permission review', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: /Changed \(2\)/i }));
     expect(within(dialog).getByText('Contacts')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: /Collapse all/i }));
-    expect(within(dialog).queryByRole('checkbox')).toBeNull();
+    expect(within(dialog).queryByRole('checkbox', { name: 'Read all modules for CRM Core' })).toBeNull();
   });
 });
 
@@ -1009,6 +1226,54 @@ describe('tenant page visibility in the permission matrix', () => {
     },
   );
 
+  it.each(['generic', 'wellness', 'travel'])(
+    'bulk-selects each standard action across non-admin modules only for %s CRM',
+    async (vertical) => {
+      const businessModules = [
+        { module: 'deals', actions: ['read', 'write', 'update', 'delete', 'export'] },
+        { module: 'leads', actions: ['read', 'write', 'update', 'delete'] },
+        { module: 'reports', actions: ['read', 'export'] },
+      ];
+      const adminModule = { module: 'roles', actions: ['read', 'write', 'update', 'delete', 'manage'] };
+      const catalog = {
+        ...CATALOG,
+        vertical,
+        catalog: Object.fromEntries(
+          [...businessModules, adminModule].map(({ module, actions }) => [module, actions]),
+        ),
+        modules: [...businessModules, adminModule],
+        domains: [
+          { domain: 'CRM Core', modules: businessModules },
+          { domain: 'Admin & Platform', modules: [adminModule] },
+        ],
+      };
+      const role = { ...ADMIN_ROLE, permissions: [] };
+
+      renderPage([role], { '/api/roles/catalog': catalog }, vertical);
+      fireEvent.click(await screen.findByRole('button', { name: /View permissions for Administrator/i }));
+      const dialog = await screen.findByRole('dialog', { name: /Permissions: Administrator/i });
+      expect(within(dialog).getByRole('heading', {
+        name: `All non-admin modules · ${businessModules.length} modules`,
+      })).toBeInTheDocument();
+
+      for (const action of ['read', 'write', 'update', 'delete']) {
+        const actionName = `${action[0].toUpperCase()}${action.slice(1)} all non-admin modules`;
+        const actionToggle = within(dialog).getByRole('checkbox', { name: actionName });
+        fireEvent.click(actionToggle);
+
+        businessModules.forEach(({ module, actions }) => {
+          const checkbox = dialog.querySelector(`[aria-describedby="perm-desc-${module}-${action}"]`);
+          if (actions.includes(action)) expect(checkbox).toBeChecked();
+          else expect(checkbox).toBeNull();
+        });
+        expect(dialog.querySelector(`[aria-describedby="perm-desc-roles-${action}"]`)).not.toBeChecked();
+        expect(dialog.querySelector('[aria-describedby="perm-desc-deals-export"]')).not.toBeChecked();
+
+        fireEvent.click(actionToggle);
+      }
+    },
+  );
+
   it('keeps the global bulk action non-admin-only for the Admin role too', async () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: /View permissions for Administrator/i }));
@@ -1070,6 +1335,50 @@ describe('tenant page visibility in the permission matrix', () => {
     });
     expect(domainToggle).not.toBeChecked();
   });
+
+  it.each(['generic', 'wellness', 'travel'])(
+    'bulk-selects read, write, update, and delete independently within a category for %s CRM',
+    async (vertical) => {
+      const crmModules = [
+        { module: 'deals', actions: ['read', 'write', 'update', 'delete', 'export'] },
+        { module: 'leads', actions: ['read', 'write', 'update', 'delete'] },
+        { module: 'reports', actions: ['read', 'export'] },
+      ];
+      const catalog = {
+        ...CATALOG,
+        vertical,
+        catalog: Object.fromEntries(crmModules.map(({ module, actions }) => [module, actions])),
+        modules: crmModules,
+        domains: [{ domain: 'CRM Core', modules: crmModules }],
+      };
+      const role = { ...ADMIN_ROLE, permissions: [] };
+
+      renderPage([role], { '/api/roles/catalog': catalog }, vertical);
+      fireEvent.click(await screen.findByRole('button', { name: /View permissions for Administrator/i }));
+      const dialog = await screen.findByRole('dialog', { name: /Permissions: Administrator/i });
+
+      for (const action of ['read', 'write', 'update', 'delete']) {
+        const actionToggle = within(dialog).getByRole('checkbox', {
+          name: `${action[0].toUpperCase()}${action.slice(1)} all modules for CRM Core`,
+        });
+        fireEvent.click(actionToggle);
+
+        crmModules.forEach(({ module, actions }) => {
+          const checkbox = dialog.querySelector(`[aria-describedby="perm-desc-${module}-${action}"]`);
+          if (actions.includes(action)) expect(checkbox).toBeChecked();
+          else expect(checkbox).toBeNull();
+        });
+        expect(dialog.querySelector('[aria-describedby="perm-desc-deals-export"]')).not.toBeChecked();
+
+        fireEvent.click(actionToggle);
+        crmModules
+          .filter(({ actions }) => actions.includes(action))
+          .forEach(({ module }) => {
+            expect(dialog.querySelector(`[aria-describedby="perm-desc-${module}-${action}"]`)).not.toBeChecked();
+          });
+      }
+    },
+  );
 
   it.each(['generic', 'wellness', 'travel'])(
     'shows the prior module-level Select all control in %s CRM',

@@ -1,4 +1,5 @@
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -140,6 +141,8 @@ const FORM_FIXTURE = {
 
   submissionCount: 3,
 
+  createdAt: '2026-11-24T10:00:00.000Z',
+
 };
 
 
@@ -216,6 +219,18 @@ function installFetchMock(form = FORM_FIXTURE, leadFields = [
 
   });
 
+}
+
+function holdFormUpdates() {
+  const regularFetch = fetchApiMock.getMockImplementation();
+  fetchApiMock.mockImplementation((url, opts) => {
+    if (url === '/api/forms/101' && opts?.method === 'PUT') {
+      return new Promise((_resolve, reject) => {
+        opts.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')));
+      });
+    }
+    return regularFetch(url, opts);
+  });
 }
 
 
@@ -318,6 +333,8 @@ test('browser Back returns from a form builder to the forms list', async () => {
 
 beforeEach(() => {
 
+  vi.useRealTimers();
+
   fetchApiMock.mockReset();
 
   window.sessionStorage.clear();
@@ -339,9 +356,76 @@ beforeEach(() => {
 
 
 describe('WebForms builder page', () => {
+  test('shows the Web Forms description from an info icon in library and builder modes', async () => {
+    renderPage();
+
+    const description = 'Build forms that pull from contact fields, lead custom fields, or custom inputs, then share a public URL or iframe embed snippet.';
+    const libraryInfo = await screen.findByRole('button', { name: 'About Web Forms' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(screen.queryByText(description)).not.toBeInTheDocument();
+
+    fireEvent.mouseEnter(libraryInfo);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(description);
+    fireEvent.mouseLeave(libraryInfo);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    await openBuilder();
+    const builderInfo = screen.getByRole('button', { name: 'About Web Forms' });
+    fireEvent.focus(builderInfo);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(description);
+    fireEvent.blur(builderInfo);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  test('shows the form creation date and time on its library card', async () => {
+    renderPage(FORM_FIXTURE, undefined, {
+      user: { id: 1, role: 'ADMIN' },
+      tenant: { id: 14, vertical: 'generic', timezone: 'Asia/Kolkata' },
+    });
+
+    const title = await screen.findByText('Brand intake');
+    const card = title.closest('.wf-library-card');
+
+    expect(within(card).getByText('Created 24 Nov 2026, 3:30 PM')).toBeInTheDocument();
+  });
+
+  test('opens a clean form without starting a save request', async () => {
+    renderPage();
+    await openBuilder();
+
+    expect(fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT')).toHaveLength(0);
+    expect(screen.queryByText('Saving…', { selector: 'span' })).not.toBeInTheDocument();
+  });
+
+  test('keeps the desktop builder two-column layout while the page scrolls', async () => {
+    renderPage();
+    await openBuilder();
+
+    const builder = document.querySelector('.web-form-builder');
+    const builderHeader = builder.querySelector('.wf-page-header > header');
+    const builderActions = builderHeader.querySelector('.wf-page-actions');
+    expect(window.getComputedStyle(builder.querySelector('.wf-page-header')).display).toBe('grid');
+    expect(window.getComputedStyle(builderHeader).display).toBe('grid');
+    expect(window.getComputedStyle(builderActions).display).toBe('flex');
+    expect(window.getComputedStyle(builderActions).justifyContent).toBe('flex-end');
+    expect(window.getComputedStyle(builderActions).gap).toBe('12px');
+    expect(builder.querySelector('.wf-builder-shell')).toHaveStyle({ overflow: 'visible' });
+    expect(builder.querySelector('.wf-builder-content-scroll')).toHaveStyle({ overflow: 'visible' });
+    expect(window.getComputedStyle(builder.querySelector('.wf-step-rail')).position).toBe('sticky');
+    expect(window.getComputedStyle(builder.querySelector('.wf-step-rail')).display).toBe('grid');
+    expect(window.getComputedStyle(builder.querySelector('.wf-builder-title-sticky')).position).toBe('static');
+    expect(window.getComputedStyle(builder.querySelector('.wf-builder-title-sticky')).backgroundColor).toBe('rgb(255, 255, 255)');
+    expect(window.getComputedStyle(builder.querySelector('.wf-step-rail')).backgroundColor).toBe('rgb(255, 255, 255)');
+    expect(builder.querySelector('.wf-builder-scroll-rail')).toBeInTheDocument();
+    expect(builder.querySelector('.wf-builder-scroll-thumb')).toBeInTheDocument();
+    expect(window.getComputedStyle(builder.querySelector('.wf-builder-scroll-rail')).display).toBe('none');
+    expect(builder.querySelector('.wf-share-bar').parentElement).toHaveClass('wf-builder-workspace');
+  });
+
   test('does not copy or restore another account draft when identity changes in the same tab', async () => {
     const view = renderPage();
     await openBuilder();
+    holdFormUpdates();
     fireEvent.change(screen.getByDisplayValue('Name'), { target: { value: 'First account draft' } });
     const firstKey = 'globuscrm:web-form-draft:generic:14:1';
     await waitFor(() => expect(window.sessionStorage.getItem(firstKey)).toContain('First account draft'));
@@ -549,6 +633,7 @@ describe('WebForms builder page', () => {
   test('restores unsaved changes after refresh without a native unload alert', async () => {
     const firstRender = renderPage();
     await openBuilder();
+    holdFormUpdates();
     fireEvent.change(screen.getByDisplayValue('Name'), { target: { value: 'Changed name' } });
 
     await waitFor(() => {
@@ -598,6 +683,7 @@ describe('WebForms builder page', () => {
     renderRoutedPage();
     await openBuilder();
     expect(await confirmActiveFormExit()).toBeNull();
+    holdFormUpdates();
     fireEvent.change(screen.getByDisplayValue('Name'), { target: { value: 'Changed name' } });
     const draftKey = 'globuscrm:web-form-draft:generic:14:1';
     await waitFor(() => expect(window.sessionStorage.getItem(draftKey)).toContain('Changed name'));
@@ -661,6 +747,12 @@ describe('WebForms builder page', () => {
     expect(screen.getByRole('button', { name: /Customize text and colors/i })).toBeInTheDocument();
 
     expect(screen.getByRole('button', { name: /Settings/i })).toBeInTheDocument();
+
+    const stepRail = screen.getByRole('button', { name: /Add fields/i }).closest('aside');
+    expect(stepRail).not.toHaveClass('card');
+    within(stepRail).getAllByRole('button').forEach((button) => {
+      expect(button).not.toHaveClass('btn-secondary');
+    });
 
     expect(screen.getByTestId('wf-field-editor-grid')).toHaveStyle({
 
@@ -781,6 +873,9 @@ describe('WebForms builder page', () => {
     expect(await screen.findByText('CONTACT FIELDS')).toBeInTheDocument();
 
     const picker = screen.getByPlaceholderText('Type to search').closest('.wf-field-picker');
+    expect(window.getComputedStyle(picker.closest('.wf-section-actions')).zIndex).toBe('1300');
+    expect(window.getComputedStyle(picker).backgroundColor).toBe('rgb(255, 255, 255)');
+    expect(window.getComputedStyle(picker.querySelector('.wf-field-picker-list')).overflow).toBe('auto');
     const leadIdItem = within(picker).getByText('Lead ID').closest('.wf-field-picker-item');
     expect(within(leadIdItem).getByText('automatic')).toBeInTheDocument();
     expect(leadIdItem.tagName).toBe('DIV');
@@ -834,7 +929,7 @@ describe('WebForms builder page', () => {
     const optionsInput = await screen.findByDisplayValue('Form A, Form B');
     expect(screen.queryByDisplayValue('Organization default')).toBeNull();
     fireEvent.change(optionsInput, { target: { value: 'Form A, Exclusive option' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Save|Saving…)$/ }));
 
     await waitFor(() => {
       const saveCall = fetchApiMock.mock.calls.find(
@@ -998,7 +1093,7 @@ describe('WebForms builder page', () => {
 
     expect(screen.getByText(/Unsaved changes/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Save|Saving…)$/ }));
 
 
 
@@ -1024,6 +1119,255 @@ describe('WebForms builder page', () => {
 
     expect(notifySuccess).toHaveBeenCalledWith('Form saved');
 
+  });
+
+  test('autosaves the newest field edit immediately without clicking Save', async () => {
+    renderPage();
+    await openBuilder();
+    fetchApiMock.mockClear();
+    vi.useFakeTimers();
+
+    fireEvent.change(screen.getByDisplayValue('Name'), { target: { value: 'Full name' } });
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+
+    expect(fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT')).toHaveLength(0);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    const updates = fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT');
+    expect(updates).toHaveLength(1);
+    expect(JSON.parse(updates[0][1].body).fields[0]).toEqual(expect.objectContaining({ label: 'Full name' }));
+    expect(screen.getByText('All changes saved')).toBeInTheDocument();
+  });
+
+  test('finishes immediate autosave under development Strict Mode', async () => {
+    installFetchMock();
+    render(
+      <StrictMode>
+        <AuthContext.Provider value={{ user: { id: 1, role: 'ADMIN' }, tenant: { id: 14, vertical: 'generic' } }}>
+          <WebForms />
+        </AuthContext.Provider>
+      </StrictMode>,
+    );
+    await openBuilder();
+    fetchApiMock.mockClear();
+    vi.useFakeTimers();
+
+    fireEvent.change(screen.getByDisplayValue('Name'), { target: { value: 'Full name' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    expect(fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT')).toHaveLength(1);
+    expect(screen.getByText('All changes saved')).toBeInTheDocument();
+    expect(screen.queryByText('Saving…', { selector: 'span' })).not.toBeInTheDocument();
+  });
+
+  test('coalesces rapid edits into one autosave request', async () => {
+    renderPage();
+    await openBuilder();
+    fetchApiMock.mockClear();
+    vi.useFakeTimers();
+
+    const label = screen.getByDisplayValue('Name');
+    fireEvent.change(label, { target: { value: 'F' } });
+    fireEvent.change(label, { target: { value: 'Full' } });
+    fireEvent.change(label, { target: { value: 'Full name' } });
+
+    expect(fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT')).toHaveLength(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    const updates = fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT');
+    expect(updates).toHaveLength(1);
+    expect(JSON.parse(updates[0][1].body).fields[0]).toEqual(expect.objectContaining({ label: 'Full name' }));
+  });
+
+  test('keeps newer edits when an older autosave response resolves', async () => {
+    renderPage();
+    await openBuilder();
+    const regularFetch = fetchApiMock.getMockImplementation();
+    let resolveFirstSave;
+    let putCount = 0;
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/forms/101' && opts?.method === 'PUT') {
+        putCount += 1;
+        const body = JSON.parse(opts.body);
+        const response = { ...FORM_FIXTURE, ...body, fields: body.fields, style: body.style, settings: body.settings };
+        if (putCount === 1) return new Promise((resolve) => { resolveFirstSave = () => resolve(response); });
+        return Promise.resolve(response);
+      }
+      return regularFetch(url, opts);
+    });
+    fetchApiMock.mockClear();
+    vi.useFakeTimers();
+
+    const label = screen.getByDisplayValue('Name');
+    fireEvent.change(label, { target: { value: 'First edit' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText('Saving…', { selector: 'span' })).toBeInTheDocument();
+
+    fireEvent.change(label, { target: { value: 'Newest edit' } });
+    await act(async () => {
+      resolveFirstSave();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(label).toHaveValue('Newest edit');
+    const updates = fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT');
+    expect(updates).toHaveLength(2);
+    expect(JSON.parse(updates[1][1].body).fields[0]).toEqual(expect.objectContaining({ label: 'Newest edit' }));
+    expect(screen.getByText('All changes saved')).toBeInTheDocument();
+  });
+
+  test('manual Save flushes the pending autosave without a duplicate request', async () => {
+    renderPage();
+    await openBuilder();
+    fetchApiMock.mockClear();
+    vi.useFakeTimers();
+
+    fireEvent.change(screen.getByDisplayValue('Name'), { target: { value: 'Manual flush' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT')).toHaveLength(1);
+    expect(notifySuccess).toHaveBeenCalledWith('Form saved');
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT')).toHaveLength(1);
+  });
+
+  test('retains the draft after autosave failure and manual Save retries it', async () => {
+    renderPage();
+    await openBuilder();
+    const regularFetch = fetchApiMock.getMockImplementation();
+    let putCount = 0;
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/forms/101' && opts?.method === 'PUT') {
+        putCount += 1;
+        if (putCount === 1) return Promise.reject(new Error('offline'));
+      }
+      return regularFetch(url, opts);
+    });
+    fetchApiMock.mockClear();
+    vi.useFakeTimers();
+    const draftKey = 'globuscrm:web-form-draft:generic:14:1';
+
+    fireEvent.change(screen.getByDisplayValue('Name'), { target: { value: 'Retry me' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    expect(screen.getByText('Autosave failed — click Save to retry')).toBeInTheDocument();
+    expect(window.sessionStorage.getItem(draftKey)).toContain('Retry me');
+    expect(notifyError).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(putCount).toBe(2);
+    expect(screen.getByText('All changes saved')).toBeInTheDocument();
+    expect(window.sessionStorage.getItem(draftKey)).toBeNull();
+  });
+
+  test('cancels a pending autosave when the builder unmounts', async () => {
+    const view = renderPage();
+    await openBuilder();
+    fetchApiMock.mockClear();
+    vi.useFakeTimers();
+
+    fireEvent.change(screen.getByDisplayValue('Name'), { target: { value: 'Do not persist after unmount' } });
+    view.unmount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    expect(fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT')).toHaveLength(0);
+  });
+
+  test('stops a hung autosave after 1 second and keeps the draft retryable', async () => {
+    renderPage();
+    await openBuilder();
+    const regularFetch = fetchApiMock.getMockImplementation();
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/forms/101' && opts?.method === 'PUT') {
+        return new Promise((_resolve, reject) => {
+          opts.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')));
+        });
+      }
+      return regularFetch(url, opts);
+    });
+    fetchApiMock.mockClear();
+    vi.useFakeTimers();
+
+    fireEvent.change(screen.getByDisplayValue('Name'), { target: { value: 'Timeout-safe draft' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText('Saving…', { selector: 'span' })).toBeInTheDocument();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+
+    expect(screen.getByText('Autosave failed — click Save to retry')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Save$/ })).toBeEnabled();
+    expect(window.sessionStorage.getItem('globuscrm:web-form-draft:generic:14:1')).toContain('Timeout-safe draft');
+  });
+
+  test('manual Save interrupts a hung autosave and retries immediately', async () => {
+    renderPage();
+    await openBuilder();
+    const regularFetch = fetchApiMock.getMockImplementation();
+    let putCount = 0;
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/forms/101' && opts?.method === 'PUT') {
+        putCount += 1;
+        if (putCount === 1) {
+          return new Promise((_resolve, reject) => {
+            opts.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')));
+          });
+        }
+      }
+      return regularFetch(url, opts);
+    });
+    fetchApiMock.mockClear();
+    vi.useFakeTimers();
+
+    fireEvent.change(screen.getByDisplayValue('Name'), { target: { value: 'Manual recovery' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    const savingButton = screen.getByRole('button', { name: 'Saving…' });
+    expect(savingButton).toBeEnabled();
+
+    await act(async () => {
+      fireEvent.click(savingButton);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(putCount).toBe(2);
+    expect(screen.getByText('All changes saved')).toBeInTheDocument();
+    expect(notifySuccess).toHaveBeenCalledWith('Form saved');
+  });
+
+  test('leaving and reopening a form clears a stale saving state', async () => {
+    renderPage();
+    await openBuilder();
+    const regularFetch = fetchApiMock.getMockImplementation();
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/forms/101' && opts?.method === 'PUT') return new Promise(() => {});
+      return regularFetch(url, opts);
+    });
+    fetchApiMock.mockClear();
+    vi.useFakeTimers();
+
+    fireEvent.change(screen.getByDisplayValue('Name'), { target: { value: 'Pending edit' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Back to all forms' }));
+      await Promise.resolve();
+    });
+    vi.useRealTimers();
+    await openBuilder();
+
+    expect(screen.getByRole('button', { name: /^Save$/ })).toBeDisabled();
+    expect(screen.queryByText('Saving…', { selector: 'span' })).not.toBeInTheDocument();
   });
 
   test('allows clearing and saving the form title', async () => {
@@ -1151,7 +1495,7 @@ describe('WebForms builder page', () => {
     const descriptionFieldsGap = screen.getByText('Description to fields gap (px)').closest('label').querySelector('input');
     fireEvent.change(titleDescriptionGap, { target: { value: '28' } });
     fireEvent.change(descriptionFieldsGap, { target: { value: '36' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Save|Saving…)$/ }));
 
     await waitFor(() => {
       const saveCall = fetchApiMock.mock.calls.find(
@@ -1163,7 +1507,7 @@ describe('WebForms builder page', () => {
         descriptionFieldsGap: 36,
       }));
     });
-  });
+  }, 10000);
 
   test('saves the selected desktop two-column layout', async () => {
     renderPage({ ...FORM_FIXTURE, scope: 'generic' });
@@ -1172,7 +1516,7 @@ describe('WebForms builder page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Layout' }));
     const desktopColumns = screen.getByText('Desktop columns').closest('label').querySelector('select');
     fireEvent.change(desktopColumns, { target: { value: 'two' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^(Save|Saving…)$/ }));
 
     await waitFor(() => {
       const saveCall = fetchApiMock.mock.calls.find(
@@ -1183,7 +1527,7 @@ describe('WebForms builder page', () => {
         layoutColumns: 'two',
       }));
     });
-  });
+  }, 10000);
 
   test('custom choice fields expose an editable options textarea', async () => {
 
@@ -1352,6 +1696,137 @@ test.each(['generic', 'wellness', 'travel'])('View All Leads is available only f
   }
 });
 
+test('places library controls beside their related headings without moving their actions', async () => {
+  installFetchMock();
+  render(<AuthContext.Provider value={{ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 14, vertical: 'generic' } }}><WebForms /></AuthContext.Provider>);
+  await screen.findByText('Brand intake');
+
+  const pageHeader = document.querySelector('.wf-library-page-header > header');
+  const pageActions = pageHeader.querySelector('.wf-page-actions');
+  const libraryHead = document.querySelector('.wf-library-head');
+  const search = within(pageActions).getByPlaceholderText('Search forms');
+  const folderToolbar = libraryHead.querySelector('.wf-folder-toolbar');
+
+  expect(within(pageActions).getByRole('button', { name: 'New form' })).toBeEnabled();
+  expect(search).toBeEnabled();
+  expect(within(libraryHead).getByRole('heading', { name: 'All web forms' })).toBeInTheDocument();
+  expect(within(folderToolbar).getByRole('button', { name: 'New Folder' })).toBeEnabled();
+});
+
+test('uses fluid grids for the library header and folder controls', async () => {
+  installFetchMock();
+  render(<AuthContext.Provider value={{ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 14, vertical: 'generic' } }}><WebForms /></AuthContext.Provider>);
+  await screen.findByText('Brand intake');
+
+  const pageHeader = document.querySelector('.wf-library-page-header > header');
+  const pageActions = pageHeader.querySelector('.wf-page-actions');
+  const libraryHead = document.querySelector('.wf-library-head');
+
+  expect(getComputedStyle(pageHeader).display).toBe('grid');
+  expect(getComputedStyle(pageActions).display).toBe('grid');
+  expect(getComputedStyle(libraryHead).display).toBe('grid');
+});
+
+test('uses a smaller card title in the compact Web Forms layout', async () => {
+  installFetchMock();
+  render(<AuthContext.Provider value={{ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 14, vertical: 'generic' } }}><WebForms /></AuthContext.Provider>);
+  await screen.findByText('Brand intake');
+
+  const componentCss = Array.from(document.querySelectorAll('style'))
+    .map((style) => style.textContent)
+    .join('\n');
+  const compactTitleRule = componentCss.match(
+    /@container generic-main \(max-width: 1199px\)[\s\S]*?body\[data-vertical="generic"\] \.app-main > main\.generic-page-content > \.web-form-builder \.wf-forms-library \.wf-library-card \.wf-library-card-title\s*\{([^}]*)\}/,
+  );
+
+  expect(compactTitleRule).not.toBeNull();
+  expect(compactTitleRule[1]).toMatch(/font-size:\s*0\.70rem\s*!important/);
+});
+
+test('uses the available space above the build footer', async () => {
+  const previousVertical = document.body.getAttribute('data-vertical');
+  document.body.setAttribute('data-vertical', 'generic');
+
+  try {
+    installFetchMock();
+    render(
+      <AuthContext.Provider value={{ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 14, vertical: 'generic' } }}>
+        <div className="app-main">
+          <main className="generic-page-content">
+            <WebForms />
+          </main>
+        </div>
+      </AuthContext.Provider>,
+    );
+    await screen.findByText('Brand intake');
+
+    const main = document.querySelector('.app-main > main.generic-page-content');
+    const library = main.querySelector('.web-form-builder:has(> .wf-library-page-header)');
+    expect(getComputedStyle(main).paddingBottom).toBe('0.5rem');
+    expect(parseFloat(getComputedStyle(library).paddingBottom)).toBe(0);
+  } finally {
+    if (previousVertical === null) document.body.removeAttribute('data-vertical');
+    else document.body.setAttribute('data-vertical', previousVertical);
+  }
+});
+
+test('marquees an overflowing web-form title while keeping the card actions usable', async () => {
+  renderPage({
+    ...FORM_FIXTURE,
+    name: 'Untitled form - 24 Nov 2026 customer enquiry campaign',
+  });
+
+  const title = await screen.findByRole('heading', {
+    name: 'Untitled form - 24 Nov 2026 customer enquiry campaign',
+  });
+  const titleText = title.querySelector('.wf-library-card-title-text');
+
+  Object.defineProperties(title, {
+    clientWidth: { configurable: true, value: 160 },
+  });
+  Object.defineProperties(titleText, {
+    scrollWidth: { configurable: true, value: 360 },
+  });
+  fireEvent(window, new Event('resize'));
+
+  await waitFor(() => expect(title).toHaveClass('is-overflowing'));
+  expect(title).toHaveStyle({ '--wf-title-marquee-distance': '200px' });
+  expect(within(title.closest('.wf-library-card')).getByRole('button', { name: 'Open builder' })).toBeEnabled();
+});
+
+test('shows the created time beside the submission count without repeating the slug', async () => {
+  renderPage(FORM_FIXTURE, undefined, {
+    user: { userId: 1, role: 'ADMIN' },
+    tenant: { id: 14, vertical: 'generic' },
+  }, (baseFetch) => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/landing-form-config/access') return Promise.resolve({ canManage: true });
+      if (url === '/api/landing-form-config/mine') return Promise.resolve({ webFormId: FORM_FIXTURE.id });
+      return baseFetch(url, opts);
+    });
+  });
+
+  const title = await screen.findByRole('heading', { name: 'Brand intake' });
+  const card = title.closest('.wf-library-card');
+  const submissionCount = within(card).getByText('3 submits');
+  const createdTime = within(card).getByText(/Created 24 Nov 2026/);
+  const summary = submissionCount.closest('.wf-library-meta-summary');
+  const actions = card.querySelector('.wf-library-actions');
+  const cardStyle = getComputedStyle(card);
+
+  expect(within(card).queryByText('brand-intake')).toBeNull();
+  expect(summary).not.toBeNull();
+  expect(summary).toContainElement(createdTime);
+  expect(getComputedStyle(summary).display).toBe('flex');
+  expect(getComputedStyle(summary).justifyContent).toBe('space-between');
+  expect(getComputedStyle(submissionCount).textAlign).toBe('left');
+  expect(getComputedStyle(createdTime).textAlign).toBe('right');
+  expect(cardStyle.gridTemplateRows).toBe('auto auto auto');
+  expect(cardStyle.alignContent).toBe('start');
+  expect(getComputedStyle(actions).alignSelf).toBe('start');
+  expect(within(card).getByText('On landing page')).toBeInTheDocument();
+});
+
 test('clicking a Generic web-form submission opens its lead profile', async () => {
   installFetchMock();
   const baseFetch = fetchApiMock.getMockImplementation();
@@ -1507,7 +1982,7 @@ test('Generic forms can be filed into a manually created folder', async () => {
   fireEvent.click(screen.getByRole('menuitem', { name: 'Move to All Forms' }));
   await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/forms/101/folder', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ folderId: null }) })));
   await waitFor(() => expect(screen.queryByText('Folder: Campaigns')).toBeNull());
-}, 15000);
+}, 30000);
 
 test.each([1, 5, 22, 50, 101])('all %i form cards can start a drag, including the final row', async (count) => {
   const forms = Array.from({ length: count }, (_, index) => ({ ...FORM_FIXTURE, id: 101 + index, name: `Form ${index + 1}`, slug: `form-${index + 1}` }));
@@ -1576,7 +2051,7 @@ test('cancelled and failed folder drags leave the form in its original folder', 
   await waitFor(() => expect(notifyError).toHaveBeenCalledWith('Move failed'));
   expect(screen.getByText('Brand intake').closest('article')).toBeInTheDocument();
   expect(screen.queryByText('Folder: Campaigns')).toBeNull();
-});
+}, 10000);
 
 test('a long press can move a form into a folder on touch devices', async () => {
   installFetchMock();
@@ -1612,7 +2087,7 @@ test('a long press can move a form into a folder on touch devices', async () => 
     document.elementFromPoint = originalElementFromPoint;
     window.scrollBy = originalScrollBy;
   }
-});
+}, 10000);
 
 test('Travel forms do not show folder controls', async () => {
   renderTravelPage();

@@ -641,13 +641,17 @@ export default function PlotPayouts() {
   const saveRules = async (event) => {
     event.preventDefault();
     if (!selectedPlots.length) return notify.error('Select at least one plot before saving commission rules.');
+    const unpricedPlot = selectedPlots.find((plot) => !Number.isFinite(Number(plot.price)) || Number(plot.price) <= 0);
+    if (unpricedPlot) return notify.error(`Set a valid price for ${unpricedPlot.name || `plot #${unpricedPlot.id}`} before saving commission rules.`);
     if (!rules.length) return notify.error('Add at least one commission rule.');
     if (rules.some((rule) => rule.ratePercent === '' || rule.ratePercent === null || rule.ratePercent === undefined || !Number.isFinite(Number(rule.ratePercent)))) return notify.error('Enter a valid commission rate for every rule.');
     if (rules.some((rule) => !rule.applyToAllStaff && !rule.staffUserIds.length)) return notify.error('Select staff for every rule, or choose All active staff.');
     setSaving(true);
     try {
       const body = JSON.stringify({ markupType, markupValue: Number(markupValue || 0), rules: rules.map((rule) => ({ name: rule.name, commissionBasis: rule.commissionBasis, ratePercent: Number(rule.ratePercent || 0), applyToAllStaff: rule.applyToAllStaff, staffUserIds: rule.staffUserIds })) });
-      await Promise.all(selectedPlots.map((plot) => fetchApi(`/api/commissions/plots/${plot.id}/rules`, { method: 'PUT', body })));
+      for (const plot of selectedPlots) {
+        await fetchApi(`/api/commissions/plots/${plot.id}/rules`, { method: 'PUT', body });
+      }
       notify.success(`Commission rules saved for ${selectedPlots.length} plot${selectedPlots.length === 1 ? '' : 's'}.`);
       await load();
       setRulesView('list');

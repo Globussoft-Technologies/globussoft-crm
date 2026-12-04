@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext, useRef } from 'react';
+import React, { useState, useEffect, useContext, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
@@ -166,6 +166,7 @@ const EMPTY_FORM = {
   status: 'Pending',
   priority: 'Medium',
   type: '',
+  sourceDiagnosticId: '',
   outcome: '',
   dueDate: '',
   completedAt: '',
@@ -184,6 +185,11 @@ export default function Tasks() {
   const navigate = useNavigate();
   const { hasPermission, isReady: permsReady } = usePermissions();
   const [tasks, setTasks] = useState([]);
+  const [activePage, setActivePage] = useState(1);
+  const [completedPage, setCompletedPage] = useState(1);
+  const [activeTotal, setActiveTotal] = useState(0);
+  const [completedTotal, setCompletedTotal] = useState(0);
+  const TASKS_PAGE_SIZE = 8;
   const [staff, setStaff] = useState([]);
   const [tenantRoles, setTenantRoles] = useState([]);
   const [taskContacts, setTaskContacts] = useState([]);
@@ -191,6 +197,7 @@ export default function Tasks() {
   const [taskContactSearch, setTaskContactSearch] = useState('');
   const [allTags, setAllTags] = useState([]);
   const [newTask, setNewTask] = useState(EMPTY_FORM);
+  const [taskContext, setTaskContext] = useState(null);
   const travelTaskReturnToRef = useRef('');
   const [showTagPicker, setShowTagPicker] = useState(false);
   const tagAnchorRef = useRef(null);
@@ -267,7 +274,9 @@ export default function Tasks() {
   });
   const [taskRulesSaving, setTaskRulesSaving] = useState(false);
 
-  useEffect(() => { loadData(); }, []);
+  // Pagination changes re-query both server-side lists.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { loadData(); }, [activePage, completedPage]);
 
   // Deep link: `/tasks?create=1&type=Site%20Visit` opens the create drawer with
   // the type pre-selected. The Lead Reports "Meetings & Visits" report links
@@ -280,11 +289,27 @@ export default function Tasks() {
     if (searchParams.get('create') !== '1') return;
     const requestedType = searchParams.get('type') || '';
     const requestedContactId = isTravel ? searchParams.get('contactId') || '' : '';
+    const requestedDiagnosticId = isTravel ? searchParams.get('diagnosticId') || '' : '';
+    const requestedContactName = isTravel ? searchParams.get('contactName') || '' : '';
     if (isTravel) travelTaskReturnToRef.current = searchParams.get('returnTo') || '';
+    if (requestedContactId) {
+      setTaskContext({
+        contactId: requestedContactId,
+        contactName: requestedContactName || `Contact #${requestedContactId}`,
+        diagnosticId: requestedDiagnosticId,
+      });
+    }
     setNewTask((prev) => ({
       ...prev,
       type: ALLOWED_DEEPLINK_TYPES.includes(requestedType) ? requestedType : '',
       ...(requestedContactId ? { contactId: requestedContactId } : {}),
+      ...(requestedDiagnosticId ? { sourceDiagnosticId: requestedDiagnosticId } : {}),
+      ...(requestedDiagnosticId && !prev.title
+        ? { title: `Follow up on Diagnostic #${requestedDiagnosticId}` }
+        : {}),
+      ...(requestedDiagnosticId && !prev.description
+        ? { description: `Advisor outreach required for ${requestedContactName || `Contact #${requestedContactId}`} after Diagnostic #${requestedDiagnosticId}.` }
+        : {}),
     }));
     setCreating(true);
     const next = new URLSearchParams(searchParams);
@@ -292,6 +317,8 @@ export default function Tasks() {
     next.delete('type');
     if (isTravel) {
       next.delete('contactId');
+      next.delete('diagnosticId');
+      next.delete('contactName');
       next.delete('returnTo');
     }
     setSearchParams(next, { replace: true });
@@ -383,11 +410,34 @@ export default function Tasks() {
 
   const loadData = async () => {
     try {
+      const [activeResponse, completedResponse] = await Promise.all([
+        fetchApi(`/api/tasks?fields=queue&section=active&page=${activePage}&limit=${TASKS_PAGE_SIZE}`),
+        fetchApi(`/api/tasks?fields=queue&section=completed&page=${completedPage}&limit=${TASKS_PAGE_SIZE}`),
+      ]);
+      if (activeResponse?.tasks && completedResponse?.tasks) {
+        setTasks([...activeResponse.tasks, ...completedResponse.tasks]);
+        setActiveTotal(Number(activeResponse.total) || 0);
+        setCompletedTotal(Number(completedResponse.total) || 0);
+        return;
+      }
+      // Compatibility fallback for older deployments while they roll forward.
       const t = await fetchApi('/api/tasks');
       setTasks(Array.isArray(t) ? t : []);
     } catch (err) {
       console.error(err);
     }
+  };
+
+  const Pager = ({ page, total, onChange, label }) => {
+    const totalPages = Math.max(1, Math.ceil(total / TASKS_PAGE_SIZE));
+    if (totalPages <= 1) return null;
+    return (
+      <div role="navigation" aria-label={`${label} pagination`} style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 14 }}>
+        <span style={{ color: 'var(--text-secondary)', fontSize: '0.78rem' }}>Page {page} of {totalPages}</span>
+        <button type="button" className="btn-secondary" disabled={page <= 1} onClick={() => onChange(page - 1)}>Previous</button>
+        <button type="button" className="btn-secondary" disabled={page >= totalPages} onClick={() => onChange(page + 1)}>Next</button>
+      </div>
+    );
   };
 
   const openTaskRules = async () => {
@@ -487,12 +537,14 @@ export default function Tasks() {
 
   const openCreate = () => {
     setNewTask(EMPTY_FORM);
+    setTaskContext(null);
     setShowTagPicker(false);
     setCreating(true);
   };
 
   const closeCreate = () => {
     setCreating(false);
+    setTaskContext(null);
     setShowTagPicker(false);
     const returnTo = travelTaskReturnToRef.current;
     travelTaskReturnToRef.current = '';
@@ -523,12 +575,16 @@ export default function Tasks() {
         // prefix so no schema migration is needed.
         notes: encodeNotes(newTask.tagIds, newTask.description, newTask.resolutionNote),
         contactId: newTask.contactId || undefined,
+        // Explicit reminder context lets the backend resolve the matching
+        // diagnostic notification only after this task is created.
+        sourceDiagnosticId: newTask.sourceDiagnosticId || undefined,
         // Backend reads `targetUserId` → Task.userId (stripDangerous deletes a
         // raw `userId` from the body). Only send when an assignee was picked.
         targetUserId: newTask.assignedToId || undefined,
       };
       const created = await fetchApi('/api/tasks', { method: 'POST', body: JSON.stringify(payload) });
       setNewTask(EMPTY_FORM);
+      setTaskContext(null);
       setCreating(false);
       setShowTagPicker(false);
       if (isTravel) {
@@ -641,7 +697,7 @@ export default function Tasks() {
   const assigneeName = (task) => task?.user?.name || task?.user?.email || 'Unassigned';
   const canResolveTask = (task) => canUpdateTasks || (task?.userId && Number(task.userId) === Number(currentUserId));
 
-  const openTaskDetails = (task) => {
+  const openTaskDetails = useCallback((task) => {
     const decoded = decodeNotes(task.notes);
     const normalizedStatus = isTravel && task.status === 'In Progress' ? 'In Process' : (task.status || 'Pending');
     setSelectedTask(task);
@@ -659,7 +715,21 @@ export default function Tasks() {
       description: decoded.description,
       resolutionNote: decoded.resolutionNote,
     });
-  };
+  }, [isTravel]);
+
+  useEffect(() => {
+    if (!searchParams.has('taskId')) return;
+    const requestedTaskId = Number(searchParams.get('taskId'));
+    if (!Number.isFinite(requestedTaskId)) return;
+
+    const requestedTask = tasks.find((task) => Number(task.id) === requestedTaskId);
+    if (!requestedTask) return;
+
+    openTaskDetails(requestedTask);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('taskId');
+    setSearchParams(nextParams, { replace: true });
+  }, [openTaskDetails, searchParams, setSearchParams, tasks]);
 
   const closeTaskDetails = () => {
     setSelectedTask(null);
@@ -1239,6 +1309,7 @@ export default function Tasks() {
               );
             })}
           </div>
+          <Pager page={activePage} total={activeTotal || allActiveTasks.length} onChange={setActivePage} label="Active Priority Queue" />
         </div>
 
         {/* Completed Log */}
@@ -1275,6 +1346,7 @@ export default function Tasks() {
               );
             })}
           </div>
+          <Pager page={completedPage} total={completedTotal || allCompletedTasks.length} onChange={setCompletedPage} label="Completed Log" />
         </div>}
 
         {isGeneric && showTaskHistory && (
@@ -1327,6 +1399,7 @@ export default function Tasks() {
                   );
                 })}
               </div>
+              <Pager page={completedPage} total={completedTotal || allCompletedTasks.length} onChange={setCompletedPage} label="Completed Log" />
             </div>
           </div>
         )}
@@ -1701,6 +1774,28 @@ export default function Tasks() {
                 borderRadius: 8, color: 'var(--text-primary)', outline: 'none',
               }}
             />
+
+            {isTravel && taskContext?.contactId && (
+              <div
+                style={{
+                  display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))',
+                  gap: '0.65rem', padding: '0.75rem', borderRadius: 8,
+                  background: 'rgba(59,130,246,0.07)', border: '1px solid rgba(59,130,246,0.22)',
+                }}
+                aria-label="Related task context"
+              >
+                <div>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 700 }}>Related customer</div>
+                  <div style={{ marginTop: 3, fontSize: '0.85rem', fontWeight: 600 }}>{taskContext.contactName} <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>(#{taskContext.contactId})</span></div>
+                </div>
+                {taskContext.diagnosticId && (
+                  <div>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 700 }}>Related diagnostic</div>
+                    <div style={{ marginTop: 3, fontSize: '0.85rem', fontWeight: 600 }}>#{taskContext.diagnosticId}</div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Status + Priority — two equal columns, label left of select */}
             <div style={{ display: 'grid', gridTemplateColumns: isGeneric ? '1fr' : '1fr 1fr', gap: '0.75rem' }}>

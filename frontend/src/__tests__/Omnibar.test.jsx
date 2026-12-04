@@ -59,6 +59,7 @@ vi.mock('../utils/api', () => ({
           { path: '/settings', label: 'Settings', description: 'Tenant settings + integrations', category: 'Admin' },
           { path: '/wellness/patients', label: 'Patients', description: 'Patient directory + clinical records', category: 'Clinical' },
           { path: '/wellness/invoices', label: 'Invoices', description: 'Invoice ledger + payment links', category: 'Finance' },
+          { path: '/wellness/packages', label: 'Packages', description: 'Create packages and track patient package progress', category: 'Catalog' },
         ],
       });
     }
@@ -115,6 +116,7 @@ describe('Omnibar (inline top-bar)', () => {
           { path: '/settings', label: 'Settings', description: 'Tenant settings + integrations', category: 'Admin' },
           { path: '/wellness/patients', label: 'Patients', description: 'Patient directory + clinical records', category: 'Clinical' },
           { path: '/wellness/invoices', label: 'Invoices', description: 'Invoice ledger + payment links', category: 'Finance' },
+          { path: '/wellness/packages', label: 'Packages', description: 'Create packages and track patient package progress', category: 'Catalog' },
         ],
       });
       }
@@ -217,6 +219,75 @@ describe('Omnibar (inline top-bar)', () => {
       expect(settingsRow).toBeInTheDocument();
       expect(within(settingsRow).getByText(/^Settings$/i)).toBeInTheDocument();
       expect(settingsRow.querySelector('mark')).toBeNull();
+    });
+  });
+
+  it('finds and opens the Wellness Packages page from global search', async () => {
+    await renderOmnibarWithAuth({
+      user: { userId: 1, role: 'ADMIN' },
+      token: 'tk',
+      tenant: { vertical: 'wellness' },
+      loading: false,
+    });
+    const input = screen.getByPlaceholderText(PLACEHOLDER);
+    input.focus();
+    fireEvent.change(input, { target: { value: 'packages' } });
+
+    expect(await screen.findByText(/^Pages$/i, {}, { timeout: 2000 })).toBeInTheDocument();
+    const row = await screen.findByRole('option', { name: /^Packages\b/i }, { timeout: 2000 });
+    expect(row).toBeInTheDocument();
+    fireEvent.click(row);
+    expect(navigateMock).toHaveBeenCalledWith('/wellness/packages');
+  });
+
+  it('removes Wellness WhatsApp pages and message results when page visibility is disabled', async () => {
+    let hiddenPaths = [];
+    fetchApi.mockImplementation((url) => {
+      if (url.startsWith('/api/pages/me')) {
+        return Promise.resolve({
+          pages: [{ path: '/wellness/whatsapp', label: 'WhatsApp', category: 'Communication' }],
+          hiddenPaths,
+        });
+      }
+      if (url.startsWith('/api/search')) {
+        return Promise.resolve({
+          whatsappMessages: [{ id: 901, phoneNumber: '+918217362089', body: 'Hi', direction: 'OUTBOUND' }],
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    await renderOmnibarWithAuth({
+      user: { userId: 1, role: 'ADMIN' },
+      token: 'tk',
+      tenant: { id: 23, vertical: 'wellness' },
+      loading: false,
+    });
+    const input = screen.getByPlaceholderText(PLACEHOLDER);
+    input.focus();
+    fireEvent.change(input, { target: { value: 'whatsapp' } });
+
+    const pageRowId = 'omnibar-option-pages-/wellness/whatsapp';
+    await waitFor(() => expect(document.getElementById(pageRowId)).toBeInTheDocument());
+    expect(await screen.findByRole('option', { name: /\+918217362089/i }, { timeout: 2000 })).toBeInTheDocument();
+    const searchCallsBeforeVisibilityChange = fetchApi.mock.calls.filter(
+      ([url]) => typeof url === 'string' && url.startsWith('/api/search'),
+    ).length;
+
+    hiddenPaths = ['/wellness/whatsapp'];
+    act(() => {
+      window.dispatchEvent(new CustomEvent('tenant:page-visibility-changed', { detail: { tenantId: 23 } }));
+    });
+
+    await waitFor(() => {
+      expect(fetchApi).toHaveBeenCalledWith('/api/pages/me', { silent: true });
+      expect(fetchApi.mock.calls.filter(
+        ([url]) => typeof url === 'string' && url.startsWith('/api/search'),
+      ).length).toBeGreaterThan(searchCallsBeforeVisibilityChange);
+    }, { timeout: 2000 });
+    await waitFor(() => {
+      expect(document.getElementById(pageRowId)).not.toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: /\+918217362089/i })).not.toBeInTheDocument();
     });
   });
 

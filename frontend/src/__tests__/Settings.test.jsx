@@ -297,6 +297,57 @@ describe("<Settings /> — page shell + representative card pin", () => {
     ].includes(url))).toBe(false);
   });
 
+  it("shows API & webhooks and loads its credential for a role with that Settings section grant", async () => {
+    const tenant = { ...baseTenant, vertical: "generic" };
+    fetchApiMock.mockImplementation(buildDefaultFetch({ tenant }));
+    renderSettings({
+      authValue: {
+        tenant,
+        user: {
+          role: "USER",
+          permissions: ["settings.read", "settings_sections.api_webhooks"],
+        },
+        setTenant: vi.fn(),
+      },
+    });
+
+    expect(await screen.findByRole("button", { name: "API & webhooks" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "General" })).not.toBeInTheDocument();
+    expect(fetchApiMock.mock.calls.some(([url]) => url === "/api/settings/webhook-credential")).toBe(true);
+  });
+
+  it.each(["generic", "travel", "wellness"])("uses explicit %s Settings sections even when the role also has settings.manage", async (vertical) => {
+    const tenant = { ...baseTenant, vertical };
+    fetchApiMock.mockImplementation(buildDefaultFetch({ tenant }));
+    renderSettings({
+      authValue: {
+        tenant,
+        user: {
+          role: "USER",
+          permissions: [
+            "settings.read",
+            "settings.manage",
+            "roles.read",
+            "notification_settings.read",
+            ...(vertical === "generic" ? ["settings_sections.product_tours"] : []),
+            "settings_sections.appearance",
+            "settings_sections.notification_settings",
+            "settings_sections.members",
+          ],
+        },
+        setTenant: vi.fn(),
+      },
+    });
+
+    const nav = await screen.findByRole("navigation", { name: "Settings sections" });
+    expect(within(nav).getByRole("button", { name: vertical === "generic" ? "Appearance & tours" : "Appearance" })).toBeInTheDocument();
+    expect(within(nav).getByRole("button", { name: "Notifications" })).toBeInTheDocument();
+    expect(within(nav).getByRole("button", { name: "Members" })).toBeInTheDocument();
+    for (const hiddenSection of ["General", "Branding", "Role recovery", "Integrations", "AI & generation", "Forms & tracking", "API & webhooks", "Website hosting", "Consent templates", "Clinical role types"]) {
+      expect(within(nav).queryByRole("button", { name: hiddenSection })).not.toBeInTheDocument();
+    }
+  });
+
   it("preserves Wellness consent drafts and clinical role save payloads in their own sections", async () => {
     const tenant = { ...baseTenant, vertical: "wellness" };
     const defaults = buildDefaultFetch({ tenant });
@@ -746,6 +797,77 @@ describe("<Settings /> — page shell + representative card pin", () => {
     expect(email.closest("form")).toHaveAttribute("autocomplete", "off");
   });
 
+  it("defaults the Wellness Callified base URL and saves an edited URL with the API key", async () => {
+    const wellnessTenant = { ...baseTenant, vertical: "wellness" };
+    const defaults = buildDefaultFetch({ tenant: wellnessTenant });
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === "/api/integrations/callified/config" && !opts?.method) {
+        return Promise.resolve({ isActive: false, baseUrl: "https://app.callified.ai" });
+      }
+      return defaults(url, opts);
+    });
+
+    renderSettings({ authValue: { tenant: wellnessTenant, user: { role: "ADMIN" }, setTenant: vi.fn() } });
+    fireEvent.click(screen.getByRole("button", { name: "Integrations", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: /Callified.*Manage integration/i }));
+
+    const apiKey = await screen.findByLabelText("API Key");
+    const baseUrl = screen.getByLabelText("Base URL");
+    expect(baseUrl).toHaveValue("https://app.callified.ai");
+    expect(baseUrl).toHaveAttribute("placeholder", "https://app.callified.ai");
+
+    fireEvent.change(apiKey, { target: { value: "ck_wellness_example_key" } });
+    fireEvent.change(baseUrl, { target: { value: "https://clinic.callified.example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect to Callified" }));
+
+    await waitFor(() => {
+      const saved = fetchApiMock.mock.calls.find(
+        ([url, options]) => url === "/api/integrations/callified/config" && options?.method === "PUT",
+      );
+      expect(saved).toBeDefined();
+      expect(JSON.parse(saved[1].body)).toEqual({
+        apiKey: "ck_wellness_example_key",
+        baseUrl: "https://clinic.callified.example.com",
+      });
+    });
+    expect(fetchApiMock.mock.calls.some(([url]) => url === "/api/integrations/connect")).toBe(false);
+  });
+
+  it("lets a connected Wellness Callified account save a base URL change without replacing its API key", async () => {
+    const wellnessTenant = { ...baseTenant, vertical: "wellness" };
+    const defaults = buildDefaultFetch({ tenant: wellnessTenant });
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === "/api/integrations/callified/config" && !opts?.method) {
+        return Promise.resolve({
+          isActive: true,
+          apiKey: "••••••••••••••••",
+          baseUrl: "https://old.clinic.callified.example.com",
+        });
+      }
+      return defaults(url, opts);
+    });
+
+    renderSettings({ authValue: { tenant: wellnessTenant, user: { role: "ADMIN" }, setTenant: vi.fn() } });
+    fireEvent.click(screen.getByRole("button", { name: "Integrations", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: /Callified.*Manage integration/i }));
+
+    const baseUrl = await screen.findByLabelText("Base URL");
+    expect(baseUrl).toHaveValue("https://old.clinic.callified.example.com");
+    fireEvent.change(baseUrl, { target: { value: "https://new.clinic.callified.example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect to Callified" }));
+
+    await waitFor(() => {
+      const saved = fetchApiMock.mock.calls.find(
+        ([url, options]) => url === "/api/integrations/callified/config" && options?.method === "PUT",
+      );
+      expect(saved).toBeDefined();
+      expect(JSON.parse(saved[1].body)).toEqual({
+        apiKey: "••••••••••••••••",
+        baseUrl: "https://new.clinic.callified.example.com",
+      });
+    });
+  });
+
   it("preserves all five Generic Callified inputs and their save payload after section changes", async () => {
     renderSettings({ authValue: { tenant: baseTenant, user: { role: "ADMIN" }, setTenant: vi.fn() } });
     await screen.findByDisplayValue("Acme Corp");
@@ -773,7 +895,7 @@ describe("<Settings /> — page shell + representative card pin", () => {
   it("omits blank masked fallback credentials when updating another Callified field", async () => {
     const defaultFetch = buildDefaultFetch();
     fetchApiMock.mockImplementation((url, opts) => {
-      if (url === "/api/integrations/callified/config" && !opts) {
+      if (url === "/api/integrations/callified/config" && (!opts || opts?.silent)) {
         return Promise.resolve({
           isActive: true,
           apiKey: "••••••••••••••••",

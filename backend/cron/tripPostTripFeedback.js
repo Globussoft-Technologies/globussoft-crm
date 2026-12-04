@@ -27,6 +27,35 @@ const { resolveForSubBrand } = require("../lib/subBrandConfig");
 // const watiClient = require("../services/watiClient"); // legacy Wati REST (disabled)
 const watiClient = require("../services/whatsappWebClient");
 
+// Trip dates are date-only values stored at UTC midnight. The operational
+// status changes on the India calendar day, including the full return day.
+function tripDayBoundaries(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(now);
+  const value = (type) => parts.find((part) => part.type === type).value;
+  const today = new Date(`${value("year")}-${value("month")}-${value("day")}T00:00:00.000Z`);
+  return { today, tomorrow: new Date(today.getTime() + 86_400_000) };
+}
+
+async function syncTmcTripStatuses({ tenantId, now = new Date() } = {}) {
+  const { today, tomorrow } = tripDayBoundaries(now);
+  const scope = tenantId == null ? {} : { tenantId };
+  // Cancelled trips are intentionally excluded from every transition.
+  await prisma.tmcTrip.updateMany({
+    where: { ...scope, status: { in: ["confirmed", "in-trip"] }, returnDate: { lt: today } },
+    data: { status: "completed" },
+  });
+  await prisma.tmcTrip.updateMany({
+    where: { ...scope, status: { in: ["confirmed", "completed"] }, departDate: { lt: tomorrow }, returnDate: { gte: today } },
+    data: { status: "in-trip" },
+  });
+  await prisma.tmcTrip.updateMany({
+    where: { ...scope, status: { in: ["in-trip", "completed"] }, departDate: { gte: tomorrow } },
+    data: { status: "confirmed" },
+  });
+}
+
 const WINDOW_FLOOR_DAYS = 7;
 const WINDOW_CEILING_HOURS = 24;
 const PORTAL_BASE = process.env.PUBLIC_BASE_URL || "https://crm.globusdemos.com";
@@ -169,6 +198,14 @@ async function runPostTripFeedbackForAllTravelTenants() {
 }
 
 function initTripPostTripFeedbackCron() {
+  cronRegistry.register({
+    name: "tmcTripStatus",
+    description: "Advance TMC trip status from departure and return dates",
+    defaultSchedule: "7 0 * * *",
+    cronOptions: { timezone: "Asia/Kolkata" },
+    tickFn: syncTmcTripStatuses,
+    runImmediately: true,
+  }).catch((error) => console.error("[tmcTripStatus] cron registration failed:", error.message));
   // 06:13 IST — matches the PRD §6.3 "daily 06:00 IST" specification approximately.
   cronRegistry.register({
     name: "tripPostTripFeedback",
@@ -180,6 +217,8 @@ function initTripPostTripFeedbackCron() {
 
 module.exports = {
   initTripPostTripFeedbackCron,
+  tripDayBoundaries,
+  syncTmcTripStatuses,
   runPostTripFeedbackForTenant,
   runPostTripFeedbackForAllTravelTenants,
 };

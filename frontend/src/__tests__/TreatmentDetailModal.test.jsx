@@ -10,9 +10,8 @@
  *      to the scrolling content column instead of the viewport, so clicking a
  *      card near the bottom of the page opened the dialog somewhere else.
  *
- *   2. There is no "Mark complete". A package closes when its last session is
- *      delivered; a button that declares 0/4 complete only ever ends a package
- *      the customer paid for and has not used.
+ *   2. Services have explicit treatment statuses; the package progress bar is
+ *      weighted by each service's session allocation and status.
  */
 
 import React from 'react';
@@ -41,6 +40,12 @@ const PLAN = {
   startedAt: '2026-08-27T00:00:00.000Z',
   nextDueAt: '2027-08-27T00:00:00.000Z',
   patient: { id: 5, name: 'Sourav Adak' },
+  serviceStatuses: { 10: 'active', 11: 'in_treatment' },
+  packageServices: [
+    { id: 10, name: 'Hair Botox', category: 'Hair', sessions: 2, status: 'active' },
+    { id: 11, name: 'PRP Therapy', category: 'Skin', sessions: 2, status: 'in_treatment' },
+  ],
+  serviceProgress: { completedUnits: 1, totalUnits: 4, percent: 25 },
 };
 
 beforeEach(() => {
@@ -60,11 +65,53 @@ describe('<TreatmentDetailModal />', () => {
     expect(screen.getByText('1 Year plan')).toBeInTheDocument();
   });
 
-  it('offers no way to declare a package complete', async () => {
+  it('does not offer a package-level completion shortcut', async () => {
     render(<TreatmentDetailModal treatment={PLAN} onClose={vi.fn()} onChanged={vi.fn()} />);
 
     expect(screen.queryByRole('button', { name: /mark complete/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/Closes itself once the last session is completed/i)).toBeInTheDocument();
+    expect(screen.getByText(/in treatment counts as halfway; completed counts fully/i)).toBeInTheDocument();
+  });
+
+  it('lists each package service with its current status and session allocation', () => {
+    render(<TreatmentDetailModal treatment={PLAN} onClose={vi.fn()} onChanged={vi.fn()} />);
+
+    expect(screen.getByRole('dialog', { name: '1 Year plan' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Patient profile' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Package summary' })).toBeInTheDocument();
+    expect(screen.getByTestId('treatment-service-10')).toHaveTextContent('Hair Botox');
+    expect(screen.getByTestId('treatment-service-10')).toHaveTextContent('2 sessions');
+    expect(screen.getByTestId('treatment-service-status-10')).toHaveValue('active');
+    expect(screen.getByTestId('treatment-service-status-11')).toHaveValue('in_treatment');
+    expect(screen.getByText('Service progress')).toBeInTheDocument();
+    expect(screen.getByText('1 of 4 weighted sessions')).toBeInTheDocument();
+    expect(screen.getByText('25%')).toBeInTheDocument();
+  });
+
+  it('updates one service status and refreshes weighted package progress', async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    const updatedPlan = {
+      ...PLAN,
+      serviceStatuses: { 10: 'completed', 11: 'in_treatment' },
+      packageServices: [
+        { ...PLAN.packageServices[0], status: 'completed' },
+        PLAN.packageServices[1],
+      ],
+      serviceProgress: { completedUnits: 3, totalUnits: 4, percent: 75 },
+    };
+    fetchApiMock.mockResolvedValue({ success: true, data: updatedPlan });
+    render(<TreatmentDetailModal treatment={PLAN} onClose={vi.fn()} onChanged={onChanged} />);
+
+    await user.selectOptions(screen.getByTestId('treatment-service-status-10'), 'completed');
+
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledOnce());
+    expect(fetchApiMock.mock.calls[0][0]).toBe('/api/wellness/treatment-plans/1436');
+    expect(JSON.parse(fetchApiMock.mock.calls[0][1].body)).toEqual({
+      serviceStatuses: { 10: 'completed', 11: 'in_treatment' },
+    });
+    expect(await screen.findByText('3 of 4 weighted sessions')).toBeInTheDocument();
+    expect(screen.getByText('75%')).toBeInTheDocument();
+    expect(onChanged).toHaveBeenCalledWith(updatedPlan);
   });
 
   it('still allows pausing and cancelling', async () => {
@@ -91,7 +138,7 @@ describe('<TreatmentDetailModal />', () => {
       />
     );
 
-    expect(screen.getByText(/closed\. Resume it if that was a mistake/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /resume package/i })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /resume/i }));
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledOnce());
@@ -106,7 +153,7 @@ describe('<TreatmentDetailModal />', () => {
     await user.click(screen.getByText('1 Year plan'));
     expect(onClose).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: '×' }));
+    await user.click(screen.getByRole('button', { name: 'Close package details' }));
     expect(onClose).toHaveBeenCalled();
     expect(fetchApiMock).not.toHaveBeenCalled();
   });

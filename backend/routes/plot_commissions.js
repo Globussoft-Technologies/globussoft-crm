@@ -1,14 +1,17 @@
 const express = require("express");
 const { verifyRole } = require("../middleware/auth");
+const { roleOrGenericPermission } = require("../middleware/genericRolePermissionGate");
 const { writeAudit } = require("../lib/audit");
 const { basisPointsAmount, rupeesToPaise, serializeMoneyObject } = require("../lib/plotPayoutEngine");
 const { lockBooking, successfulPaymentTotal, reconcilePlotBookingPaymentWithClient } = require("../lib/plotBookingPayments");
 const { syncPlotBookingInvoice } = require("../lib/plotBookingInvoice");
 const { applyPlotCommissionRule } = require("../lib/genericPlotCommission");
+const { withPrismaTransactionRetry } = require("../lib/prismaTransactionRetry");
 const prisma = require("../lib/prisma");
 
 const router = express.Router();
 const financeOnly = verifyRole(["ADMIN", "MANAGER"]);
+const commissionReader = roleOrGenericPermission(["ADMIN", "MANAGER"], "commissions", "read");
 
 const VALID_MARKUP_TYPES = new Set(["PERCENT", "FIXED"]);
 const VALID_BASES = new Set(["COLLECTED_AMOUNT", "MARKUP_AMOUNT", "ACTUAL_AMOUNT"]);
@@ -270,7 +273,7 @@ async function loadRecords(tenantId, options = null) {
   return { ...loaded, plans: plans.map((plan) => publicPlan(plan, loaded.staff)), records: serializeMoneyObject(records) };
 }
 
-router.get("/workspace", financeOnly, async (req, res) => {
+router.get("/workspace", commissionReader, async (req, res) => {
   try {
     return res.json(await loadRecords(req.user.tenantId));
   } catch (error) {
@@ -278,7 +281,7 @@ router.get("/workspace", financeOnly, async (req, res) => {
   }
 });
 
-router.get("/records", financeOnly, async (req, res) => {
+router.get("/records", commissionReader, async (req, res) => {
   try {
     const workspace = await loadRecords(req.user.tenantId);
     const records = req.query.plotSiteId ? workspace.records.filter((record) => String(record.plot.id) === String(req.query.plotSiteId)) : workspace.records;
@@ -468,7 +471,7 @@ router.put("/plots/:plotSiteId/rules", financeOnly, async (req, res) => {
     const markup = normalizeMarkup(req.body || {}, basePricePaise);
     const staffById = new Map(staff.map((member) => [member.id, member]));
     const rules = normalizeRules(req.body?.rules || [], staffById);
-    const plan = await prisma.$transaction(async (tx) => {
+    const plan = await withPrismaTransactionRetry(() => prisma.$transaction(async (tx) => {
       const saved = await tx.plotCommissionPlan.upsert({
         where: { tenantId_plotSiteId: { tenantId, plotSiteId } },
         create: { tenantId, plotSiteId, basePricePaise, markupType: markup.markupType, markupBp: markup.markupBp, markupPaise: markup.markupPaise, targetPricePaise: markup.targetPricePaise, createdByUserId: req.user.userId },
@@ -479,11 +482,12 @@ router.put("/plots/:plotSiteId/rules", financeOnly, async (req, res) => {
         await tx.plotCommissionRule.create({ data: { tenantId, planId: saved.id, name: rule.name, commissionBasis: rule.commissionBasis, rateBp: rule.rateBp, applyToAllStaff: rule.applyToAllStaff, staffUserIdsJson: rule.applyToAllStaff ? null : JSON.stringify(rule.staffUserIds), isActive: true, createdByUserId: req.user.userId } });
       }
       return tx.plotCommissionPlan.findFirst({ where: { id: saved.id, tenantId }, include: { rules: { where: { isActive: true }, orderBy: { id: "asc" } } } });
-    });
+    }));
     await applyPlotCommissionRule(prisma, tenantId, plotSiteId, plan);
     await writeAudit("PlotCommissionPlan", "UPSERT", plan.id, req.user.userId, tenantId, { plotSiteId, ruleCount: rules.length, targetPricePaise: String(markup.targetPricePaise) });
     return res.json({ plan: publicPlan(plan, staff) });
   } catch (error) {
+    if (error?.code === "P2034") return jsonError(res, 409, "Commission rules changed concurrently. Please try saving again.", "COMMISSION_RULES_CONFLICT");
     return jsonError(res, error.status || 400, error.message, error.code || "COMMISSION_RULES_SAVE_FAILED", error.conflicts ? { conflicts: error.conflicts } : {});
   }
 });

@@ -1062,18 +1062,14 @@ describe('DiagnosticBuilder — Travel diagnostic-bank authoring (PRD §4 Q13 / 
     expect(archivedListCalls.length).toBe(0);
   });
 
-  // ─── Notifications tab (2026-08-28) — NOT sub-brand-gated, unlike ──────
-  // Recommendation Settings, since every sub-brand's diagnostics can have
-  // configured recipients.
-
-  it('Notifications tab is visible for every sub-brand and renders the panel', async () => {
+  it('does not show Notifications in Diagnostic Settings for any sub-brand', async () => {
     fetchApiMock.mockImplementation(makeWeightsFetch());
     renderPage();
-    expect(screen.getByRole('tab', { name: /Notifications/i })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: /Notifications/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /RFU \(Umrah\)/i }));
-    expect(screen.getByRole('tab', { name: /Notifications/i })).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: /Notifications/i }));
-    expect(await screen.findByRole('heading', { name: /Notifications/i })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: /Notifications/i })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /Notifications/i })).toBeNull();
+    expect(fetchApiMock.mock.calls.some(([url]) => String(url).includes('/notification-settings'))).toBe(false);
   });
 
   // ─── Embed Forms tab (2026-09-08 overhaul) — now the standalone

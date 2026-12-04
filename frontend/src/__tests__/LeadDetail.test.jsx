@@ -31,7 +31,7 @@ const TRIP = {
   _count: { participants: 32 },
 };
 
-function makeFetchImpl({ contact = CONTACT, trips = [TRIP], quotes = [], itineraries = [], activities = [], tripInstalments = null, participants = [] } = {}) {
+function makeFetchImpl({ contact = CONTACT, trips = [TRIP], quotes = [], itineraries = [], activities = [], emails = [], tripInstalments = null, participants = [] } = {}) {
   return (url, options = {}) => {
     if (typeof url !== "string") return Promise.resolve({});
     if (url === "/api/contacts/77" && options.method === "PUT") {
@@ -44,6 +44,7 @@ function makeFetchImpl({ contact = CONTACT, trips = [TRIP], quotes = [], itinera
     if (url.startsWith("/api/travel/quotes?")) return Promise.resolve({ quotes });
     if (url.startsWith("/api/travel/itineraries?")) return Promise.resolve({ itineraries });
     if (url.startsWith("/api/contacts/77/activities?")) return Promise.resolve({ data: activities });
+    if (url.startsWith("/api/email/messages?")) return Promise.resolve({ messages: emails });
     if (url === "/api/contacts/77/activities") return Promise.resolve({});
     return Promise.resolve({});
   };
@@ -244,6 +245,22 @@ describe("LeadDetail", () => {
     expect(screen.getByText(/Quote Q-12/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Activity" }));
     expect(screen.getByText(/School follow-up/)).toBeTruthy();
+  });
+
+  it("opens the email body from an email activity", async () => {
+    fetchApiMock.mockImplementation(makeFetchImpl({
+      emails: [{ id: 44, subject: "Your travel learning diagnostic report is ready", body: "<p>Your report is ready.</p>", from: "travel@example.com", to: CONTACT.email, createdAt: "2026-12-02T10:40:00.000Z" }],
+    }));
+    renderPage();
+    await screen.findByRole("heading", { name: "Sharada School Trust" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Activity" }));
+    fireEvent.click(await screen.findByRole("button", { name: "View" }));
+
+    expect(screen.getByRole("dialog", { name: "Your travel learning diagnostic report is ready" })).toBeTruthy();
+    expect(screen.getByTitle("Email content")).toHaveAttribute("srcdoc", expect.stringContaining("Your report is ready."));
+    fireEvent.click(screen.getByRole("button", { name: "Close email preview" }));
+    expect(screen.queryByRole("dialog", { name: "Your travel learning diagnostic report is ready" })).toBeNull();
   });
 
   it("posts a note from the Notes tab", async () => {

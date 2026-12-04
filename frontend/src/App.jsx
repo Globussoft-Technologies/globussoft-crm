@@ -166,6 +166,7 @@ const SuperAdminPageVisibility = lazy(
 );
 const SuperAdminLandingForm = lazy(() => import("./pages/superadmin/SuperAdminLandingForm"));
 const SuperAdminGenericChatKnowledge = lazy(() => import("./pages/superadmin/SuperAdminGenericChatKnowledge"));
+const SuperAdminTelegram = lazy(() => import("./pages/superadmin/SuperAdminTelegram"));
 const SuperAdminRevenue = lazy(
   () => import("./pages/superadmin/SuperAdminRevenue"),
 );
@@ -281,6 +282,7 @@ const Dashboards = lazy(() => import("./pages/Dashboards"));
 const CustomReports = lazy(() => import("./pages/CustomReports"));
 const BookingPages = lazy(() => import("./pages/BookingPages"));
 const WebForms = lazy(() => import("./pages/WebForms"));
+const TelegramAlerts = lazy(() => import("./pages/TelegramAlerts"));
 const Signatures = lazy(() => import("./pages/Signatures"));
 const KnowledgeBase = lazy(() => import("./pages/KnowledgeBase"));
 const Currencies = lazy(() => import("./pages/Currencies"));
@@ -662,6 +664,7 @@ const WellnessPatientDetail = lazy(
   () => import("./pages/wellness/PatientDetail"),
 );
 const WellnessServices = lazy(() => import("./pages/wellness/Services"));
+const WellnessPackages = lazy(() => import("./pages/wellness/Packages"));
 const WellnessLocations = lazy(() => import("./pages/wellness/Locations"));
 const WellnessMemberships = lazy(() => import("./pages/wellness/Memberships"));
 // Unified CSV import / export hub  single dropdown picks the entity then
@@ -914,6 +917,18 @@ function GenericOnly({ children }) {
     return <Navigate to="/travel/pipeline" replace />;
   }
   return children;
+}
+
+function GenericPermissionOrLegacyRole({ path, allow, message, children }) {
+  const { tenant } = useContext(AuthContext);
+  if (!tenant?.vertical || tenant.vertical === "generic") {
+    return (
+      <GenericAccessGuard path={path} message={message}>
+        {children}
+      </GenericAccessGuard>
+    );
+  }
+  return <RoleGuard allow={allow} message={message}>{children}</RoleGuard>;
 }
 
 function GenericOrWellnessOnly({ children }) {
@@ -1761,6 +1776,7 @@ export default function App() {
                     <Route path="page-visibility" element={<SuperAdminPageVisibility />} />
                     <Route path="landing-form" element={<SuperAdminLandingForm />} />
                     <Route path="generic-chat-knowledge" element={<SuperAdminGenericChatKnowledge />} />
+                    <Route path="telegram" element={<SuperAdminTelegram />} />
                     <Route path="revenue" element={<SuperAdminRevenue />} />
                   </Route>
                   {/* Travel customer portal — end-user (Contact) login + dashboard
@@ -1991,6 +2007,14 @@ export default function App() {
                         element={
                           <WellnessOnly>
                             <WellnessServices />
+                          </WellnessOnly>
+                        }
+                      />
+                      <Route
+                        path="wellness/packages"
+                        element={
+                          <WellnessOnly>
+                            <WellnessPackages />
                           </WellnessOnly>
                         }
                       />
@@ -3013,12 +3037,13 @@ export default function App() {
                       <Route
                         path="sales-teams"
                         element={
-                          <RoleGuard
-                            requiredPermission={{ module: "staff", action: "manage" }}
-                            feature="Teams"
+                          <GenericPermissionOrLegacyRole
+                            path="/sales-teams"
+                            allow={["ADMIN", "MANAGER"]}
+                            message="Teams permission is required."
                           >
                             <SalesTeams />
-                          </RoleGuard>
+                          </GenericPermissionOrLegacyRole>
                         }
                       />
                       <Route
@@ -3106,14 +3131,11 @@ export default function App() {
                       <Route
                         path="field-config"
                         element={
-                          <RoleGuard
-                            allow={["ADMIN"]}
-                            message="Field Config requires admin access."
-                          >
-                            <GenericOnly>
+                          <GenericOnly>
+                            <GenericAccessGuard path="/field-config" message="Field Config permission is required.">
                               <FieldConfig />
-                            </GenericOnly>
-                          </RoleGuard>
+                            </GenericAccessGuard>
+                          </GenericOnly>
                         }
                       />
                       <Route
@@ -3195,6 +3217,7 @@ export default function App() {
                       />
                                             <Route path="widgets" element={<Navigate to="/forms" replace />} />
                       <Route path="forms" element={<GenericOnly><WebForms /></GenericOnly>} />
+                      <Route path="telegram-alerts" element={<GenericOnly><TelegramAlerts /></GenericOnly>} />
                       <Route path="travel/forms" element={<TravelOnly><WebForms scope="travel" /></TravelOnly>} />
                       <Route
                         path="travel/meeting-forms"
@@ -3366,14 +3389,9 @@ export default function App() {
                           </GenericOnly>
                         }
                       />
-                      <Route
-                        path="revenue-goals"
-                        element={
-                          <GenericAccessGuard path="/revenue-goals" message="Revenue Goals requires staff access.">
-                            <RevenueGoals />
-                          </GenericAccessGuard>
-                        }
-                      />
+                      {/* The outer GenericAccessGuard handles Generic CRM permissions;
+                          Layout's PageAccessGuard applies the vertical-specific grant. */}
+                      <Route path="revenue-goals" element={<RevenueGoals />} />
                       {/* Generic CRM Lead Routing page intentionally disabled;
                           retain its route for other verticals. */}
                       <Route
@@ -3385,9 +3403,9 @@ export default function App() {
                         path="pickup-plot-inventory"
                         element={
                           <GenericOnly>
-                            <RoleGuard allow={["ADMIN"]} message="Pickup and plot inventory requires admin access.">
+                            <GenericAccessGuard path="/pickup-plot-inventory">
                               <PickupPlotInventory />
-                            </RoleGuard>
+                            </GenericAccessGuard>
                           </GenericOnly>
                         }
                       />
@@ -3395,9 +3413,9 @@ export default function App() {
                         path="pickup-inventory"
                         element={
                           <GenericOnly>
-                            <RoleGuard allow={["ADMIN"]} message="Pickup inventory requires admin access.">
+                            <GenericAccessGuard path="/pickup-inventory">
                               <PickupInventory />
-                            </RoleGuard>
+                            </GenericAccessGuard>
                           </GenericOnly>
                         }
                       />
@@ -3405,9 +3423,9 @@ export default function App() {
                         path="transport-persons"
                         element={
                           <GenericOnly>
-                            <RoleGuard allow={["ADMIN"]} message="Transport persons requires admin access.">
+                            <GenericAccessGuard path="/transport-persons">
                               <TransportPersons />
-                            </RoleGuard>
+                            </GenericAccessGuard>
                           </GenericOnly>
                         }
                       />
@@ -3415,9 +3433,9 @@ export default function App() {
                         path="plot-brokers"
                         element={
                           <GenericOnly>
-                            <RoleGuard allow={["ADMIN"]} message="Sales Executives requires admin access.">
+                            <GenericAccessGuard path="/plot-brokers">
                               <PlotBrokers />
-                            </RoleGuard>
+                            </GenericAccessGuard>
                           </GenericOnly>
                         }
                       />
@@ -3425,9 +3443,9 @@ export default function App() {
                         path="billing-persons"
                         element={
                           <GenericOnly>
-                            <RoleGuard allow={["ADMIN"]} message="Billing persons requires admin access.">
+                            <GenericAccessGuard path="/billing-persons">
                               <BillingPersons />
-                            </RoleGuard>
+                            </GenericAccessGuard>
                           </GenericOnly>
                         }
                       />
@@ -3435,9 +3453,9 @@ export default function App() {
                         path="pickup-customers"
                         element={
                           <GenericOnly>
-                            <RoleGuard requiredPermission={{ module: "billing_workspace", action: "read" }}>
+                            <GenericAccessGuard path="/pickup-customers">
                               <PickupCustomers />
-                            </RoleGuard>
+                            </GenericAccessGuard>
                           </GenericOnly>
                         }
                       />
@@ -3445,9 +3463,9 @@ export default function App() {
                         path="commissions"
                         element={
                           <GenericOnly>
-                            <RoleGuard allow={["ADMIN", "MANAGER"]} message="Commissions requires Finance or manager access.">
+                            <GenericAccessGuard path="/commissions" message="Commissions permission is required.">
                               <PlotPayouts />
-                            </RoleGuard>
+                            </GenericAccessGuard>
                           </GenericOnly>
                         }
                       />
@@ -3456,23 +3474,23 @@ export default function App() {
                         path="plot-payouts"
                         element={
                           <GenericOnly>
-                            <RoleGuard allow={["ADMIN", "MANAGER"]} message="Commissions requires Finance or manager access.">
+                            <GenericAccessGuard path="/commissions" message="Commissions permission is required.">
                               <PlotPayouts />
-                            </RoleGuard>
+                            </GenericAccessGuard>
                           </GenericOnly>
                         }
                       />
                       <Route
                         path="pickup-work-assignments"
-                        element={<GenericOnly><RoleGuard allow={["ADMIN"]}><PickupPlotWorkAssignments /></RoleGuard></GenericOnly>}
+                        element={<GenericOnly><GenericAccessGuard path="/pickup-work-assignments"><PickupPlotWorkAssignments /></GenericAccessGuard></GenericOnly>}
                       />
                       <Route
                         path="transport-workspace"
                         element={
                           <GenericOnly>
-                            <RoleGuard requiredPermission={{ module: "transport_workspace", action: "read" }}>
+                            <GenericAccessGuard path="/transport-workspace">
                               <TransportDriverWorkspace />
-                            </RoleGuard>
+                            </GenericAccessGuard>
                           </GenericOnly>
                         }
                       />
@@ -3480,9 +3498,9 @@ export default function App() {
                         path="sales-workspace"
                         element={
                           <GenericOnly>
-                            <RoleGuard requiredPermission={{ module: "broker_workspace", action: "read" }}>
+                            <GenericAccessGuard path="/sales-workspace">
                               <BrokerCustomerWorkspace />
-                            </RoleGuard>
+                            </GenericAccessGuard>
                           </GenericOnly>
                         }
                       />

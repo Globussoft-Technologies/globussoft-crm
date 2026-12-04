@@ -42,10 +42,11 @@ function renderPage(tenant = { id: 1, vertical: 'generic' }) {
 }
 
 describe('<DataImportExport />', () => {
-  it('uses generic contacts endpoints for a generic tenant', () => {
+  it('offers only Contacts and uses its CSV endpoints for a generic tenant', () => {
     renderPage();
 
     expect(screen.getByRole('heading', { name: /Import \/ Export Data/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('option')).toHaveLength(1);
     expect(screen.getByRole('option', { name: 'Contacts' })).toBeInTheDocument();
     expect(screen.getByTestId('toolbar')).toHaveTextContent('Contacts');
     expect(screen.getByTestId('toolbar')).toHaveAttribute('data-entity', 'contacts');

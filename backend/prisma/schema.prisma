@@ -4135,7 +4135,7 @@ model DistributionLine {
   updatedAt               DateTime  @updatedAt
   tenant                  Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  @@unique([tenantId, paymentReceiptId, partyType, payoutPartnerId, kind])
+  @@unique([tenantId, paymentReceiptId, partyType, payoutPartnerId, kind], map: "DistributionLine_receipt_party_partner_kind_key")
   @@index([tenantId, plotBookingId, status, createdAt])
   @@index([tenantId, payoutPartnerId, status])
 }
@@ -5993,6 +5993,10 @@ model TreatmentPlan {
   /// patients paid for.
   servicePackageId Int?
   servicePackage   ServicePackage? @relation(fields: [servicePackageId], references: [id], onDelete: SetNull)
+
+  /// JSON map of included service ids to their treatment state. The package
+  /// list and session counts remain a priced snapshot on ServicePackage.
+  serviceStatuses String? @db.Text
 
   tenantId Int    @default(1)
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)

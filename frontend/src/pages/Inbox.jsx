@@ -1220,12 +1220,13 @@ export default function Inbox({
                 <div className={`inbox-search${isGeneric ? " inbox-search--generic" : ""}`} style={{ display: "flex", alignItems: "center", gap: "0.6rem", flex: "0 1 320px", marginLeft: "auto", order: 2, padding: "0.55rem 0.75rem", border: "1px solid var(--border-color)", borderRadius: "8px", background: "var(--subtle-bg-2)" }}>
                   <Search size={18} color="var(--text-secondary)" />
                   <input
+                    className="inbox-search-input"
                     type="search"
                     aria-label="Search mail"
                     placeholder="Search mail"
                     value={inboxSearch}
                     onChange={(event) => setInboxSearch(event.target.value)}
-                    style={{ width: "100%", minWidth: 0, border: "none", outline: "none", background: "transparent", color: "var(--text-primary)", fontSize: "0.9rem" }}
+                    style={{ width: "100%", minWidth: 0, border: 0, outline: 0, boxShadow: "none", borderRadius: 0, appearance: "none", WebkitAppearance: "none", background: "transparent", color: "var(--text-primary)", fontSize: "0.9rem" }}
                   />
                 </div>
               {!showMeet && (
@@ -1607,24 +1608,18 @@ export default function Inbox({
                           key={entry.key || `${entry.email}-${index}`}
                           role="option"
                           aria-label={entry.email}
-                          className="compose-recipient-suggestion"
+                          className="compose-recipient-option"
                           onMouseDown={(event) => {
                             event.preventDefault();
                             handleRecipientSelect(entry);
                           }}
-                          style={{ borderBottom: index === visibleRecipientSuggestions.length - 1
-                            ? "none"
-                            : "1px solid var(--border-color)" }}
                         >
-                          <span className="compose-recipient-suggestion__avatar" aria-hidden="true">
-                            {(entry.name || entry.email).trim().charAt(0).toUpperCase()}
-                          </span>
-                          <span className="compose-recipient-suggestion__details">
-                            <span className="compose-recipient-suggestion__name">
+                          <span className="compose-recipient-option__details">
+                            <span className="compose-recipient-option__name">
                               {entry.name || entry.email}
                             </span>
                             {entry.name && (
-                              <span className="compose-recipient-suggestion__email">{entry.email}</span>
+                              <span className="compose-recipient-option__email">{entry.email}</span>
                             )}
                           </span>
                         </button>

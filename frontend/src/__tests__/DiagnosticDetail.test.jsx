@@ -138,7 +138,7 @@ beforeEach(() => {
   notifyObj.info.mockReset();
 });
 
-function makeFetchImpl(diagnostic, { compareResponse, shareResponse } = {}) {
+function makeFetchImpl(diagnostic, { compareResponse, shareResponse, existingTasks = [] } = {}) {
   return (url, opts) => {
     if (url === '/api/travel/diagnostics/42' && (!opts || opts.method === undefined || opts.method === 'GET')) {
       return Promise.resolve(diagnostic);
@@ -160,12 +160,15 @@ function makeFetchImpl(diagnostic, { compareResponse, shareResponse } = {}) {
         channel: 'email+whatsapp',
       });
     }
+    if (url === '/api/tasks?contactId=100&limit=500' && (!opts || !opts.method || opts.method === 'GET')) {
+      return Promise.resolve(existingTasks);
+    }
   };
 }
 
-function renderPage({ role = 'ADMIN' } = {}) {
+function renderPage({ role = 'ADMIN', initialEntry = '/travel/diagnostics/42' } = {}) {
   return render(
-    <MemoryRouter initialEntries={['/travel/diagnostics/42']}>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <AuthContext.Provider
         value={{
           user: { userId: 1, role },
@@ -182,6 +185,75 @@ function renderPage({ role = 'ADMIN' } = {}) {
     </MemoryRouter>,
   );
 }
+
+describe('DiagnosticDetail — outreach reminder task action', () => {
+  it('shows a contact-aware Create task link only when opened from the outreach reminder', async () => {
+    const diagnostic = {
+      ...DIAGNOSTIC_NO_BRIEF,
+      contact: { id: 100, name: 'Asha Verma', email: 'asha@example.com' },
+    };
+    fetchApiMock.mockImplementation(makeFetchImpl(diagnostic));
+    renderPage({ initialEntry: '/travel/diagnostics/42?source=advisor-outreach-reminder' });
+
+    const createTask = await screen.findByRole('link', { name: 'Create task' });
+    expect(createTask).toHaveAttribute(
+      'href',
+      '/tasks?create=1&type=Follow%20Up&contactId=100&diagnosticId=42&contactName=Asha%20Verma&returnTo=%2Ftravel%2Fdiagnostics%2F42%3Fsource%3Dadvisor-outreach-reminder',
+    );
+    expect(screen.getByText('No advisor outreach recorded')).toBeInTheDocument();
+  });
+
+  it('does not show Create task on a normal diagnostic visit', async () => {
+    fetchApiMock.mockImplementation(makeFetchImpl(DIAGNOSTIC_NO_BRIEF));
+    renderPage();
+    await screen.findByRole('heading', { name: /Diagnostic #42/i });
+    expect(screen.queryByRole('link', { name: 'Create task' })).toBeNull();
+  });
+
+  it('hides Create task when a persisted post-diagnostic task already exists', async () => {
+    const diagnostic = {
+      ...DIAGNOSTIC_NO_BRIEF,
+      contact: { id: 100, name: 'Asha Verma', email: 'asha@example.com' },
+    };
+    fetchApiMock.mockImplementation(makeFetchImpl(diagnostic, {
+      existingTasks: [{
+        id: 901,
+        contactId: 100,
+        title: 'Follow up on Diagnostic #42',
+        createdAt: '2026-05-22T09:05:00.000Z',
+      }],
+    }));
+    renderPage({ initialEntry: '/travel/diagnostics/42?source=advisor-outreach-reminder' });
+
+    expect(await screen.findByText('Follow-up task already exists')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Create task' })).toBeNull();
+    expect(fetchApiMock).toHaveBeenCalledWith('/api/tasks?contactId=100&limit=500', { silent: true });
+  });
+});
+
+describe('DiagnosticDetail — diagnostics report sharing', () => {
+  it('shares the diagnostics PDF link instead of the TMC readiness page', async () => {
+    const pdfUrl = 'http://localhost:3000/api/uploads/diagnostics/diag-42-0123456789abcdef0123456789abcdef.pdf';
+    fetchApiMock.mockImplementation(makeFetchImpl({
+      ...DIAGNOSTIC_NO_BRIEF,
+      contact: { id: 100, name: 'Asha Verma', email: 'asha@example.com' },
+    }, {
+      shareResponse: { shareUrl: pdfUrl, channel: 'email' },
+    }));
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Share report' }));
+    expect(screen.getByRole('region', { name: 'Share diagnostics report' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send share' }));
+
+    await waitFor(() => expect(screen.getByText(pdfUrl)).toBeInTheDocument());
+    expect(notifyObj.success).toHaveBeenCalledWith('Diagnostics report shared via email');
+    const shareCall = fetchApiMock.mock.calls.find(
+      ([url, options]) => url === '/api/travel/diagnostics/42/share' && options?.method === 'POST',
+    );
+    expect(JSON.parse(shareCall[1].body)).toMatchObject({ channel: 'email', email: 'asha@example.com' });
+  });
+});
 
 // Retired UI coverage for panels intentionally removed from this workflow.
 describe.skip('DiagnosticDetail  retired advisor brief UI', () => {

@@ -181,6 +181,7 @@ describe('GET / — list notifications', () => {
     expect(res.status).toBe(200);
     expect(res.body.notifications).toHaveLength(2);
     expect(res.body.total).toBe(2);
+    expect(res.body.overallTotal).toBe(2);
     expect(res.body.page).toBe(1);
     expect(res.body.limit).toBe(10);
     expect(res.body.pages).toBe(1);
@@ -205,9 +206,30 @@ describe('GET / — list notifications', () => {
     expect(res.status).toBe(200);
     expect(res.body.notifications).toHaveLength(1);
     expect(res.body.total).toBe(180);
+    expect(res.body.overallTotal).toBe(180);
     expect(res.body.unreadTotal).toBe(137);
     expect(prisma.notification.count).toHaveBeenCalledWith({
       where: { userId: 7, tenantId: 1, isRead: false },
+    });
+  });
+
+  test('returns the overall notification total alongside a filtered total', async () => {
+    prisma.notification.findMany.mockResolvedValue([{ id: 1, entityType: 'Lead' }]);
+    prisma.notification.count.mockImplementation(({ where }) => {
+      if (where.isRead === false) return Promise.resolve(137);
+      if (where.entityType) return Promise.resolve(3);
+      return Promise.resolve(279);
+    });
+
+    const res = await request(makeApp())
+      .get('/api/notifications?notificationType=lead')
+      .set('Authorization', makeBearer({ userId: 7, tenantId: 1 }));
+
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(3);
+    expect(res.body.overallTotal).toBe(279);
+    expect(prisma.notification.count).toHaveBeenCalledWith({
+      where: { userId: 7, tenantId: 1 },
     });
   });
 
@@ -841,7 +863,7 @@ describe('GET /preferences', () => {
     expect(res.status).toBe(200);
     expect(res.body.categoryToggles.deal).toBe(true);
     expect(res.body.channels.db).toBe(true);
-    expect(res.body.channels.push).toBe(false);
+    expect(res.body.channels.push).toBe(true);
     expect(res.body.quietHoursStart).toBeNull();
     expect(res.body.quietHoursEnd).toBeNull();
     expect(res.body.timezone).toBeNull();

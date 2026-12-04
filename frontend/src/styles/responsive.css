@@ -2418,6 +2418,22 @@ html[data-theme="dark"][data-vertical="travel"] .travel-content-frame .diagnosti
   min-width: 0;
 }
 
+.inbox-search:focus-within {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color, var(--accent-color)) 24%, transparent);
+}
+
+.inbox-search .inbox-search-input,
+.inbox-search .inbox-search-input:focus,
+.inbox-search .inbox-search-input:focus-visible {
+  -webkit-appearance: none;
+  appearance: none;
+  border: 0 !important;
+  border-radius: 0;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
 /* Travel pages already sit inside the shared content frame. The inbox's
  * original outer padding created a second inset, making the card narrower
  * than the previous layout. Keep the frame as the sole horizontal boundary. */
@@ -3469,6 +3485,10 @@ html[data-theme="dark"][data-vertical="travel"] .travel-content-frame .diagnosti
     max-height: calc(100dvh - 2rem);
     padding: 1rem !important;
   }
+
+  .sales-teams-selected-members--generic {
+    grid-template-columns: 1fr !important;
+  }
 }
 
 @media (max-width: 600px) {
@@ -3660,7 +3680,7 @@ html[data-theme="dark"][data-vertical="travel"] .travel-content-frame .diagnosti
   }
 }
 
-/* Wellness Team Members is a five-column table. Keep the action buttons from
+/* Wellness Team Members is a seven-column table. Keep the action buttons from
  * becoming the table's intrinsic width as the viewport narrows. */
 @media (max-width: 900px) {
   .staff-team-card {
@@ -3688,17 +3708,6 @@ html[data-theme="dark"][data-vertical="travel"] .travel-content-frame .diagnosti
     overflow: hidden;
     text-overflow: ellipsis;
   }
-
-  .staff-wellness-table th:nth-child(1),
-  .staff-wellness-table td:nth-child(1) { width: 14%; }
-  .staff-wellness-table th:nth-child(2),
-  .staff-wellness-table td:nth-child(2) { width: 28%; }
-  .staff-wellness-table th:nth-child(3),
-  .staff-wellness-table td:nth-child(3) { width: 17%; }
-  .staff-wellness-table th:nth-child(4),
-  .staff-wellness-table td:nth-child(4) { width: 14%; }
-  .staff-wellness-table th:nth-child(5),
-  .staff-wellness-table td:nth-child(5) { width: 27%; }
 
   .staff-wellness-table td:last-child {
     white-space: normal;

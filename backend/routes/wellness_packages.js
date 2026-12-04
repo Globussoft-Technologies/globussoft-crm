@@ -46,6 +46,32 @@ const adminGate = verifyWellnessRole(
   { anyOfPermissions: [{ module: "services", action: "write" }] },
 );
 
+// An optional patient assignment creates a clinical TreatmentPlan as well as
+// commercial package config. Keep that path behind the same PHI-write posture
+// as POST /wellness/treatment-plans; services.write alone is not enough.
+const patientPlanWriteGate = verifyWellnessRole(
+  ["clinical", "doctor", "professional", "admin", "manager"],
+  {
+    anyOfPermissions: [
+      { module: "patients", action: "write" },
+      { module: "appointments", action: "write" },
+      { module: "book_appointment", action: "write" },
+      { module: "waitlist", action: "write" },
+      { module: "calendar", action: "write" },
+      { module: "visits", action: "write" },
+      { module: "prescriptions", action: "write" },
+      { module: "consents", action: "write" },
+    ],
+    deny: ["helper", "telecaller"],
+  },
+);
+
+function requirePatientWriteForAssignment(req, res, next) {
+  const patientId = req.body?.patientId;
+  if (patientId === undefined || patientId === null || patientId === "") return next();
+  return patientPlanWriteGate(req, res, next);
+}
+
 // Handling a session request is scheduling work, not catalog config, so it
 // takes the same gate as the rest of the appointment book rather than the
 // admin-only gate that guards package pricing.
@@ -740,12 +766,33 @@ router.get("/packages", verifyToken, async (req, res) => {
 
 /**
  * POST /api/wellness/packages
- * Body: { name, serviceIds[], sessions, discountPercent, description?, isActive?, isPublic? }
+ * Body: { name, serviceIds[], sessions, discountPercent, patientId?, description?, isActive?, isPublic? }
+ * When patientId is present, the package and its active TreatmentPlan are
+ * created together so a designed package cannot be saved without assignment.
  */
-router.post("/packages", adminGate, async (req, res) => {
+router.post("/packages", adminGate, requirePatientWriteForAssignment, async (req, res) => {
   try {
     const { error, data } = normalizePackageBody(req.body || {});
     if (error) return res.status(error.status).json(error.body);
+
+    let patientId = null;
+    if (req.body?.patientId !== undefined && req.body.patientId !== null && req.body.patientId !== "") {
+      const parsedPatientId = Number(req.body.patientId);
+      if (!Number.isSafeInteger(parsedPatientId) || parsedPatientId < 1) {
+        return res.status(400).json({
+          error: "patientId must be a positive integer",
+          code: "INVALID_PATIENT_ID",
+        });
+      }
+      const patient = await prisma.patient.findFirst({
+        where: tenantWhere(req, { id: parsedPatientId, deletedAt: null }),
+        select: { id: true },
+      });
+      if (!patient) {
+        return res.status(404).json({ error: "Patient not found", code: "PATIENT_NOT_FOUND" });
+      }
+      patientId = patient.id;
+    }
 
     const priced = await priceFromServices(
       req.user.tenantId,
@@ -756,25 +803,55 @@ router.post("/packages", adminGate, async (req, res) => {
     );
     if (priced.error) return res.status(priced.error.status).json(priced.error.body);
 
-    const created = await prisma.servicePackage.create({
-      data: {
-        name: data.name,
-        description: data.description ?? null,
-        serviceIds: JSON.stringify(data.serviceIds),
-        serviceSessions: data.serviceSessions ? JSON.stringify(data.serviceSessions) : null,
-        sessionMode: data.sessionMode || "combined",
-        sessions: data.sessions,
-        discountPercent: data.discountPercent,
-        grossPrice: priced.grossPrice,
-        price: priced.price,
-        taxPercent: data.taxPercent ?? 0,
-        validityDays: data.validityDays ?? null,
-        sellByDate: data.sellByDate ?? null,
-        isActive: data.isActive ?? true,
-        isPublic: data.isPublic ?? false,
-        tenantId: req.user.tenantId,
-        createdBy: req.user.userId,
-      },
+    const { created, assignedTreatmentPlan } = await prisma.$transaction(async (tx) => {
+      const packageRow = await tx.servicePackage.create({
+        data: {
+          name: data.name,
+          description: data.description ?? null,
+          serviceIds: JSON.stringify(data.serviceIds),
+          serviceSessions: data.serviceSessions ? JSON.stringify(data.serviceSessions) : null,
+          sessionMode: data.sessionMode || "combined",
+          sessions: data.sessions,
+          discountPercent: data.discountPercent,
+          grossPrice: priced.grossPrice,
+          price: priced.price,
+          taxPercent: data.taxPercent ?? 0,
+          validityDays: data.validityDays ?? null,
+          sellByDate: data.sellByDate ?? null,
+          isActive: data.isActive ?? true,
+          isPublic: data.isPublic ?? false,
+          tenantId: req.user.tenantId,
+          createdBy: req.user.userId,
+        },
+      });
+
+      if (!patientId) return { created: packageRow, assignedTreatmentPlan: null };
+
+      const startedAt = new Date();
+      const nextDueAt = data.validityDays
+        ? new Date(startedAt.getTime() + data.validityDays * 24 * 60 * 60 * 1000)
+        : null;
+      const serviceStatuses = Object.fromEntries(
+        data.serviceIds.map((serviceId) => [String(serviceId), "active"]),
+      );
+      const plan = await tx.treatmentPlan.create({
+        data: {
+          name: data.name,
+          totalSessions: data.sessions,
+          completedSessions: 0,
+          startedAt,
+          nextDueAt,
+          status: "active",
+          totalPrice: priced.price + Math.round((priced.price * (data.taxPercent ?? 0)) / 100),
+          patientId,
+          serviceId: data.serviceIds[0] ?? null,
+          servicePackageId: packageRow.id,
+          serviceStatuses: sanitizeJsonForStringColumn(serviceStatuses),
+          tenantId: req.user.tenantId,
+        },
+        select: { id: true, patientId: true, name: true, totalSessions: true, totalPrice: true },
+      });
+      return { created: packageRow, assignedTreatmentPlan: plan };
     });
 
     await writeAudit("ServicePackage", "CREATE", created.id, req.user.userId, req.user.tenantId, {
@@ -784,8 +861,47 @@ router.post("/packages", adminGate, async (req, res) => {
       price: created.price,
     });
 
+    if (assignedTreatmentPlan) {
+      await writeAudit(
+        "TreatmentPlan",
+        "CREATE",
+        assignedTreatmentPlan.id,
+        req.user.userId,
+        req.user.tenantId,
+        {
+          patientId: assignedTreatmentPlan.patientId,
+          servicePackageId: created.id,
+          name: assignedTreatmentPlan.name,
+          totalSessions: assignedTreatmentPlan.totalSessions,
+          totalPrice: assignedTreatmentPlan.totalPrice,
+        },
+      );
+      try {
+        const { emitEvent } = require("../lib/eventBus");
+        emitEvent(
+          "treatment.started",
+          {
+            treatmentPlanId: assignedTreatmentPlan.id,
+            patientId: assignedTreatmentPlan.patientId,
+            serviceId: data.serviceIds[0] ?? null,
+            name: assignedTreatmentPlan.name,
+            totalSessions: assignedTreatmentPlan.totalSessions,
+          },
+          req.user.tenantId,
+          req.io,
+        );
+      } catch (_e) {
+        /* event bus optional */
+      }
+    }
+
     const [decorated] = await decorate(req.user.tenantId, [created]);
-    res.status(201).json(decorated);
+    res.status(201).json({
+      ...decorated,
+      assignedTreatmentPlan: assignedTreatmentPlan
+        ? { id: assignedTreatmentPlan.id, patientId: assignedTreatmentPlan.patientId }
+        : null,
+    });
   } catch (e) {
     console.error("[wellness-packages] create error:", e.message);
     res.status(500).json({ error: "Failed to create package", code: "PACKAGE_CREATE_FAILED" });

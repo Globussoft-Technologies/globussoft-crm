@@ -7,6 +7,13 @@ function leadDisplayName(contact) {
   return contact.name || contact.email || contact.phone || `Lead #${contact.id}`;
 }
 
+function formatNotificationTimestamp(value) {
+  if (!value) return "timestamp unavailable";
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return "timestamp unavailable";
+  return `${date.toISOString().slice(0, 19).replace("T", " ")} UTC`;
+}
+
 async function notifyAdminsOfNewLead({ tenantId, contact, io }) {
   if (!tenantId || !contact?.id || contact.status !== "Lead") return [];
 
@@ -44,6 +51,55 @@ async function notifyAdminsOfNewLead({ tenantId, contact, io }) {
     return results;
   } catch (err) {
     console.error("[leadNotifications] admin lead notification failed:", err && err.message);
+    return [];
+  }
+}
+
+async function notifyAdminsOfRepeatedWebFormSubmission({ tenantId, contact, form, submittedAt, io }) {
+  if (!tenantId || !contact?.id) return [];
+
+  try {
+    const admins = await prisma.user.findMany({
+      where: {
+        tenantId,
+        OR: [
+          { role: "ADMIN" },
+          { userType: "OWNER" },
+        ],
+        deactivatedAt: null,
+      },
+      select: { id: true },
+    });
+
+    const displayName = leadDisplayName(contact);
+    const contactEmail = contact.email ? ` (${contact.email})` : "";
+    const formName = String(form?.name || "a web form").trim();
+    const registeredAt = formatNotificationTimestamp(contact.createdAt);
+    const resubmittedAt = formatNotificationTimestamp(submittedAt);
+    const message = `${displayName}${contactEmail} submitted ${formName} again. First registered: ${registeredAt}. Repeat submission: ${resubmittedAt}. Please contact them.`;
+    const results = [];
+
+    for (const admin of admins) {
+      results.push(await notify({
+        userId: admin.id,
+        tenantId,
+        title: "Repeat web form submission",
+        message,
+        type: "warning",
+        category: "lead",
+        priority: "high",
+        link: "/leads",
+        entityType: "lead",
+        entityId: contact.id,
+        // Each submitted form is a separate follow-up opportunity.
+        dedupWindowHours: 0,
+        channels: ["db", "socket"],
+        io,
+      }));
+    }
+    return results;
+  } catch (err) {
+    console.error("[leadNotifications] repeat web-form notification failed:", err && err.message);
     return [];
   }
 }
@@ -157,4 +213,5 @@ module.exports = {
   normalizeEmbedOrigin,
   notifyAdminsOfBlockedLeadOrigin,
   notifyAdminsOfNewLead,
+  notifyAdminsOfRepeatedWebFormSubmission,
 };

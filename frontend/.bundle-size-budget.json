@@ -1,6 +1,8 @@
 {
   "//": "Bundle-size budget (CI-6 in TODOS.md). Chunks matched by glob pattern against dist/assets/. Each entry's `maxKB` is the hard cap — exceed it and CI fails with a per-chunk diff. The `comment` field is for humans + grep, not enforced.",
   "//pr1714": "Wellness WhatsApp automation and template workspaces add lazy route code and scoped styles; measured entry 355.2 KB, total JS 11390.9 KB and CSS 1077.7 KB. No new dependency added.",
+  "//telegram-alerts": "2026-12-03: Generic Telegram Alerts and Super Admin Telegram Configuration add two lazy chunks totaling 12.4 KB without new dependencies. Measured aggregate JS 11456.5 KB; increase the total JS cap by 15 KB. Existing per-chunk caps remain unchanged.",
+  "//telegram-theme-css": "2026-12-03: Telegram cards, channel-code panels and Super Admin bot forms add scoped light/dark styles. PR #1723 CI run 47136593437 measures total CSS 1106.5 KB versus the local Windows build at 1104.6 KB. Increase the CSS total cap by 5 KB to cover the feature styles and platform output difference; per-chunk limits remain unchanged.",
   "//generated-on": "2026-05-02 — initial baseline + 30-50% headroom for organic growth",
   "//baseline": {
     "vendor-charts": "415 KB",
@@ -75,7 +77,8 @@
   ],
 
   "totals": {
-    "all-js-maxKB": 11450,
+    "all-js-maxKB": 11550,
+    "//pr1720-generic-workflows-js": "11450 -> 11550 KB: permission-aware Generic CRM Web Forms, reporting, RBAC, notifications, and import workflows add intentional code across existing lazy feature chunks without a new runtime dependency. The original PR measured 11460.9 KB in Linux CI and 11466.7 KB on Node 24 Windows; after rebasing over the Telegram and duplicate/export feature merges, the Windows production build measures 11508.6 KB. Retain 41.4 KB against the combined measurement while preserving every per-chunk and CSS cap.",
     "//pr1710-travel-wellness-workflows-js": "11275 -> 11350 KB: PR #1710 adds TMC trip filtering and column controls, Wellness attendance regularization and WhatsApp setup, searchable invoice selections, and permission controls. The Node 24 Windows production build measures 11306.5 KB; retain 43.5 KB aggregate headroom while preserving every per-chunk cap.",
     "//pipeline-conflict-repair": "11300 KB: restores CI headroom after the Generic CRM pipeline/stage UI reconciliation; no new runtime dependency or per-chunk budget increase.",
     "//generic-rich-notes-leads-js": "11200 -> 11275 KB: commit 13cd9a13 expands Generic CRM rich-note transport/rendering, contact and deal profile actions, lead communication workflows, and phone validation without adding a runtime dependency. The Node 24 Windows production build measures 11239.5 KB; retain 35.5 KB of aggregate headroom while preserving every entry, vendor, and feature-chunk cap.",
@@ -124,7 +127,8 @@
     "//previous-total-bump-3": "7950→8150 on 2026-09-15: PR #1441 adds lazy-loaded contact/deal profile workflows and the standalone email composer, bringing total JS to 8027.5 KB. No new runtime dependency was added; this preserves 122.5 KB headroom while retaining per-chunk limits.",
     "//previous-total-bump-2": "7850→7950 on 2026-09-10: PR #1432 added the lazy-loaded TMC teacher and parent portal screens, bringing total JS to 7885.4 KB. The feature adds no new dependency; this restores 64.6 KB of total-budget headroom while retaining the existing per-chunk limits.",
     "//previous-total-bump": "7800→7850 on 2026-09-04: PR #1404 added the wellness patient-signature workflow and pushed total JS to 7803.4 KB. This small increase restored 46.6 KB headroom; no new dependency was introduced.",
-    "all-css-maxKB": 1100,
+    "all-css-maxKB": 1110,
+    "//pr1719-css-budget": "Dedicated wellness package views, attendance regularization dialog, and responsive refinements measure 1100.3 KB of aggregate CSS in the production build. Raise the cap by 5 KB while retaining a small reviewable margin.",
     "//pr1711-landing-pages-css": "PR #1711 adds styles for the Travel CRM landing page cards, date filter, tooltips, and draft generator. The production build measured 1034.0 KB of CSS in CI, leaving 6 KB of headroom.",
     "//generic-rich-notes-leads-css": "1000 -> 1020 KB: commit 13cd9a13 adds scoped Generic CRM contact-profile, lead-workflow, and responsive action styles. The Node 24 Windows production build measures 1005.9 KB; retain 14.1 KB of aggregate headroom with no CSS framework or duplicate global stylesheet added.",
     "//generic-crm-navigation-leads-css": "990 -> 1000 KB: commit 15716222 adds intentional, scoped Generic CRM navigation, lead-management, reporting, marketing-sequence, webhook, and role-configuration styles, bringing the Node 24 production build to 990.9 KB CSS. The import and dependency review found no duplicate global stylesheet or new CSS framework; retain 9.1 KB of reviewable headroom without changing JavaScript or per-chunk caps.",

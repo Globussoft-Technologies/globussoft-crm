@@ -79,10 +79,16 @@ function formatCreatedAt(value) {
   return Number.isNaN(date.getTime()) ? 'Date unavailable' : date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-function TemplateStatus({ status }) {
+function TemplateStatus({ status, requiresMetaSync, missingFromCurrentAccountSync }) {
   const config = STATUS[String(status || '').toUpperCase()] || STATUS.PENDING;
   const Icon = config.Icon;
-  return <span className={`wa-tpl-status ${config.className}`}><Icon size={13} />{config.label}</span>;
+  return (
+    <div className="wa-tpl-status-stack">
+      <span className={`wa-tpl-status ${config.className}`}><Icon size={13} />{config.label}</span>
+      {requiresMetaSync && <span className="wa-tpl-status sync-required" title="This approval has not been confirmed for the active WhatsApp Business account."><RefreshCw size={12} />Sync required</span>}
+      {missingFromCurrentAccountSync && <span className="wa-tpl-status sync-required" title="Meta did not return this template in the latest sync for the active WhatsApp Business account."><X size={12} />Not in latest sync</span>}
+    </div>
+  );
 }
 
 function OrganizationLabel({ template, campaigns }) {
@@ -250,7 +256,9 @@ function WellnessWhatsAppTemplates() {
 
   const counts = useMemo(() => ({
     total: templates.length,
-    approved: templates.filter((item) => String(item.status).toUpperCase() === 'APPROVED').length,
+    approved: templates.filter((item) => String(item.status).toUpperCase() === 'APPROVED' && item.isAvailableForCurrentAccount === true).length,
+    needsSync: templates.filter((item) => item.requiresMetaSync === true).length,
+    missingFromAccount: templates.filter((item) => item.missingFromCurrentAccountSync === true).length,
     review: templates.filter((item) => ['PENDING', 'IN_APPEAL'].includes(String(item.status).toUpperCase())).length,
   }), [templates]);
 
@@ -394,6 +402,11 @@ function WellnessWhatsAppTemplates() {
 
       <div className="wa-tpl-guidance"><span><Info size={16} /></span><p>Templates are reviewed by Meta before use outside the 24-hour customer service window. Use <code>{'{{1}}'}</code>, <code>{'{{2}}'}</code>, and later placeholders for message details.</p></div>
 
+      {(counts.needsSync > 0 || counts.missingFromAccount > 0) && <div className="wa-tpl-account-sync" role="status"><div>
+        {counts.needsSync > 0 && <><strong>{counts.needsSync} saved {counts.needsSync === 1 ? 'approval needs' : 'approvals need'} verification</strong><p>These templates were saved before the active Meta account was configured. Sync from Meta to confirm their names, languages, and approval status before sending.</p></>}
+        {counts.missingFromAccount > 0 && <><strong>{counts.missingFromAccount} approved {counts.missingFromAccount === 1 ? 'template was' : 'templates were'} not returned by the active Meta account</strong><p>Confirm that the exact template name and language are approved in this WABA. Only templates returned by the latest sync can be sent.</p></>}
+      </div>{counts.needsSync > 0 && <button type="button" className="wa-tpl-secondary-button" onClick={syncFromMeta} disabled={syncing}><RefreshCw size={15} className={syncing ? 'wa-tpl-spin' : ''} />{syncing ? 'Syncing…' : 'Sync from Meta'}</button>}</div>}
+
       <section className="wa-tpl-metrics" aria-label="Template summary">
         <div><span className="wa-tpl-metric-icon"><FileText size={16} /></span><span><strong>{counts.total}</strong><small>Total templates</small></span></div>
         <div><span className="wa-tpl-metric-icon approved"><CheckCircle2 size={16} /></span><span><strong>{counts.approved}</strong><small>Approved</small></span></div>
@@ -429,7 +442,7 @@ function WellnessWhatsAppTemplates() {
                 <div className="wa-tpl-purpose-cell"><span className={`wa-tpl-purpose ${String(template.purpose || 'UNCLASSIFIED').toLowerCase()}`}>{String(template.purpose || 'UNCLASSIFIED') === 'UNCLASSIFIED' ? 'Unassigned' : String(template.purpose).toLowerCase() === 'automation' ? 'Automation' : 'Campaign'}</span></div>
                 <div className="wa-tpl-category-cell"><OrganizationLabel template={template} campaigns={campaigns} /></div>
                 <div className="wa-tpl-message-cell"><span>{LANGUAGES.find((language) => language.code === template.language)?.label || template.language || 'English'}</span><small>{String(template.body || '').replace(/\s+/g, ' ').slice(0, 76)}{String(template.body || '').length > 76 ? '…' : ''}</small></div>
-                <div className="wa-tpl-status-cell"><TemplateStatus status={template.status} /></div>
+                <div className="wa-tpl-status-cell"><TemplateStatus status={template.status} requiresMetaSync={template.requiresMetaSync} missingFromCurrentAccountSync={template.missingFromCurrentAccountSync} /></div>
                 <div className="wa-tpl-actions-cell">
                   <button type="button" onClick={() => editOrganization(template)} aria-label={`Edit category for ${template.name}`} title="Change purpose or category"><Pencil size={15} /></button>
                   <button type="button" className="delete" onClick={() => deleteTemplate(template)} aria-label={`Delete ${template.name}`} title="Delete template"><Trash2 size={15} /></button>

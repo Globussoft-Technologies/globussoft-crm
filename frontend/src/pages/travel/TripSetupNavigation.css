@@ -1,4 +1,4 @@
-﻿.ts-detail {container-type:inline-size}
+.ts-detail {container-type:inline-size}
 /* Reserve real scrollable space inside the trip, independently of shell padding rules. */
 body:has(.ts-float) .ts-detail::after {
   content:"";
@@ -14,7 +14,7 @@ body:has(.ts-float) .landing-builder {
 }
 .ts-trip-header {
   display:grid;
-  grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) auto;
+  grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;
   align-items:center;
   gap:8px clamp(16px,2vw,32px);
 }
@@ -61,7 +61,7 @@ body:has(.ts-float) .landing-builder {
 .ts-ui button {font:inherit;color:inherit;cursor:pointer;background:transparent;border:0;border-radius:12px}
 .ts-ui button:disabled {opacity:.45;cursor:default}
 .ts-ui button:focus-visible {outline:2px solid #4b57d9;outline-offset:1px}
-.ts-header {background:transparent;color:var(--text-primary,#14142b);padding:4px 0;flex:1;max-width:600px;min-width:0}
+.ts-header {background:transparent;color:var(--text-primary,#14142b);padding:4px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"summary meter" "steps meter";gap:6px 16px;max-width:760px;min-width:0}
 .ts-header .ts-summary small {color:var(--text-secondary,#5b5b73)}
 /* The Travel shell sizes ordinary buttons for one line. Setup steps need
    room for both the marker and its label, including when the label wraps. */
@@ -74,13 +74,17 @@ body:has(.ts-float) .landing-builder {
 }
 .ts-header .ts-dot {flex:0 0 30px;aspect-ratio:1}
 .ts-header .ts-dots button:not(:last-child)::after {top:20px;transform:translateY(-50%)}
-.ts-summary,.ts-float,.ts-controls,.ts-trigger,.ts-menu button,.ts-summary>span {display:flex;align-items:center}
-.ts-summary {justify-content:space-between;font-size:13px;margin-bottom:6px}
+.ts-float,.ts-controls,.ts-trigger,.ts-menu button,.ts-meter {display:flex;align-items:center}
+.ts-summary {grid-area:summary;font-size:13px}
+.ts-header .ts-dots {grid-area:steps}
+.ts-meter {grid-area:meter;align-self:center;justify-self:end;font-size:14px;font-weight:600}
 .ts-ui small {display:block;color:#5b5b73;font-size:12px}
 .ts-summary small {display:inline;font:500 13px Outfit,sans-serif}
-.ts-summary>span,.ts-float>b {gap:6px;font-variant-numeric:tabular-nums}
-.ts-summary i,.ts-strip {display:block;width:96px;height:6px;border-radius:8px;background:#e9e9f2;overflow:hidden}
-.ts-summary i b,.ts-strip b {display:block;height:100%;background:#12b76a;transition:width .25s}
+.ts-meter,.ts-float>b {gap:6px;font-variant-numeric:tabular-nums}
+.ts-meter i,.ts-strip {display:block;width:96px;height:6px;border-radius:8px;background:#e9e9f2;overflow:hidden}
+.ts-meter i b,.ts-strip b {display:block;height:100%;background:#12b76a;transition:width .25s}
+.ts-meter i {width:clamp(48px,5vw,88px);height:8px;border-radius:999px}
+.ts-meter i b {border-radius:inherit}
 .ts-dots {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));isolation:isolate}
 .ts-ui .ts-dots button {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:4px;font-size:12px!important;font-weight:600;padding:5px 1px!important;white-space:normal!important;height:auto!important;max-height:none!important;min-height:48px;line-height:1.25}
 .ts-dots button:is(:hover,[aria-current=step]) {background:#f1f2ff}
@@ -130,6 +134,9 @@ body:not(:has(.ts-float)) .landing-builder {--tmc-builder-nav-space:0px}
   .ts-trip-header {grid-template-columns:minmax(0,1fr) auto;row-gap:12px}
   .ts-trip-header .ts-header {grid-column:1/-1;grid-row:3;max-width:none}
 }
+@container (max-width:600px) {
+  .ts-header {grid-template-areas:'summary meter' 'steps steps';column-gap:8px}
+}
 @container (max-width:480px) {
   .ts-trip-header {column-gap:8px}
   .ts-back {grid-column:1;grid-row:1}
@@ -139,7 +146,7 @@ body:not(:has(.ts-float)) .landing-builder {--tmc-builder-nav-space:0px}
   .ts-header .ts-dots button:nth-child(3)::after {display:none}
   .travel-trip-detail-tabs {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr))}
 }
-@media(max-width:840px){.ts-float{flex-wrap:wrap;gap:4px}.ts-switch{flex:1 0 100%;max-width:none}.ts-controls{border:0;padding:0}.ts-summary i{width:48px}}
+@media(max-width:840px){.ts-float{flex-wrap:wrap;gap:4px}.ts-switch{flex:1 0 100%;max-width:none}.ts-controls{border:0;padding:0}.ts-meter i{width:48px}}
 @media (max-width:600px) {
   .ts-float {
     left:0; right:0; margin-inline:auto; transform:none;
@@ -208,7 +215,7 @@ body:not(:has(.ts-float)) .landing-builder {--tmc-builder-nav-space:0px}
   border-color: #c59a4a;
   color: #ffdc88;
 }
-[data-theme="dark"] .ts-summary i,
+[data-theme="dark"] .ts-meter i,
 [data-theme="dark"] .ts-strip,
 [data-theme="dark"] .ts-segments i[data-done=false],
 [data-theme="dark"] .ts-dots button[data-done=false]::after { background: var(--ts-track); }

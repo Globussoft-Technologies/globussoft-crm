@@ -29,7 +29,6 @@ const watiClient = require("../services/whatsappWebClient");
 const STALL_WINDOW_MIN = 30;
 const STALL_LOOKBACK_HOURS = 24; // don't escalate diagnostics older than 24h — the alert is
                                   // about "fresh-and-stalled," not "ancient backlog"
-const PORTAL_BASE = process.env.PUBLIC_BASE_URL || "https://crm.globusdemos.com";
 
 /**
  * @param {number} tenantId
@@ -58,6 +57,15 @@ async function runDiagnosticAlertsForTenant(tenantId) {
   });
 
   if (diagnostics.length === 0) return { alerted: 0, skipped: 0 };
+
+  const contactIds = [...new Set(diagnostics.map((diag) => diag.contactId).filter(Boolean))];
+  const contacts = contactIds.length
+    ? await prisma.contact.findMany({
+        where: { tenantId, id: { in: contactIds } },
+        select: { id: true, name: true },
+      })
+    : [];
+  const contactNames = new Map(contacts.map((contact) => [contact.id, contact.name]));
 
   // One tenant row read per pass for the Q9 cut-over plumbing — the
   // wabaId is logged at escalation time so operators can see which
@@ -140,11 +148,13 @@ async function runDiagnosticAlertsForTenant(tenantId) {
     }
 
     const elapsedMin = Math.round((now - new Date(diag.createdAt).getTime()) / 60000);
-    const title = `Diagnostic stalled: ${diag.subBrand.toUpperCase()} ${diag.classificationLabel || diag.recommendedTier || "tier"}`;
+    const contactName = contactNames.get(diag.contactId) || `Contact #${diag.contactId}`;
+    const submittedAt = new Date(diag.createdAt).toISOString();
+    const title = `Reminder: No advisor outreach — ${diag.subBrand.toUpperCase()} ${diag.classificationLabel || diag.recommendedTier || "tier"}`;
     const message =
-      `Diagnostic #${diag.id} (${diag.subBrand}) for contact ${diag.contactId} submitted ${elapsedMin}m ago — ` +
-      `no advisor outreach logged yet. Tier: ${diag.recommendedTier || "—"}. ` +
-      `Open ${PORTAL_BASE}/travel/diagnostics`;
+      `${contactName} submitted Diagnostic #${diag.id} (${diag.subBrand}) at ${submittedAt}. ` +
+      `No advisor outreach has been logged after ${elapsedMin} minutes. ` +
+      `Tier: ${diag.recommendedTier || "—"}.`;
     if (!recipient) {
       // No user to address this alert to — log + skip. Re-tick will retry
       // once a user is seeded for the tenant.
@@ -165,6 +175,7 @@ async function runDiagnosticAlertsForTenant(tenantId) {
           priority: "high",
           entityType: "TravelDiagnostic",
           entityId: diag.id,
+          link: `/travel/diagnostics/${diag.id}?source=advisor-outreach-reminder`,
         },
       });
       const cfg = resolveForSubBrand(tenant, diag.subBrand);

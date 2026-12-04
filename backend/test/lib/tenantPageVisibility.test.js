@@ -19,6 +19,17 @@ afterEach(() => {
 });
 
 describe('tenant page visibility normalization', () => {
+  it('keeps API-gated Pickup & Plot pages enabled in the seeded demo profile', () => {
+    const hiddenPaths = visibility.getSeededGenericDemoHiddenPaths();
+    const pickupAndPlotPaths = visibility.GENERIC_SIDEBAR_PRESENTATION
+      .filter((page) => page.category === 'Pickup & Plot')
+      .map((page) => page.path);
+
+    expect(hiddenPaths).toContain('/commissions');
+    expect(hiddenPaths).not.toContain('/quotes');
+    for (const path of pickupAndPlotPaths) expect(hiddenPaths).not.toContain(path);
+  });
+
   it('keeps only valid vertical pages and never hides the safe /home fallback', () => {
     expect(visibility.normalizeHiddenPaths([
       '/wellness/patients',
@@ -201,10 +212,36 @@ describe('tenant page visibility normalization', () => {
 });
 
 describe('tenant page visibility resolution', () => {
-  it('defaults to all pages enabled when no setting exists', async () => {
+  it('defaults optional Generic CRM workspaces to hidden when no setting exists', async () => {
     const result = await visibility.getTenantPageVisibility(77, { vertical: 'generic' });
-    expect(result.hiddenPaths).toEqual([]);
+    expect(result.hiddenPaths).toEqual([...visibility.GENERIC_DEFAULT_HIDDEN_PAGE_PATHS].sort());
     expect(prisma.tenantSetting.findUnique).toHaveBeenCalledOnce();
+  });
+
+  it('keeps Wellness and Travel pages enabled by default', async () => {
+    for (const vertical of ['wellness', 'travel']) {
+      visibility.clearTenantPageVisibilityCache(77);
+      const result = await visibility.getTenantPageVisibility(77, { vertical });
+      expect(result.hiddenPaths).toEqual([]);
+    }
+  });
+
+  it('adds Generic defaults to legacy settings but preserves explicit v2 re-enabling', async () => {
+    prisma.tenantSetting.findUnique.mockResolvedValueOnce({
+      value: JSON.stringify({ version: 1, hiddenPaths: ['/marketing'] }),
+    });
+    const legacy = await visibility.getTenantPageVisibility(77, { vertical: 'generic' });
+    expect(legacy.hiddenPaths).toEqual([
+      ...visibility.GENERIC_DEFAULT_HIDDEN_PAGE_PATHS,
+      '/marketing',
+    ].sort());
+
+    visibility.clearTenantPageVisibilityCache(77);
+    prisma.tenantSetting.findUnique.mockResolvedValueOnce({
+      value: JSON.stringify({ version: 2, hiddenPaths: ['/marketing'] }),
+    });
+    const explicit = await visibility.getTenantPageVisibility(77, { vertical: 'generic' });
+    expect(explicit.hiddenPaths).toEqual(['/marketing']);
   });
 
   it('parses hidden paths and filters page and permission catalogs', async () => {
@@ -352,10 +389,12 @@ describe('tenant page visibility resolution', () => {
       [],
     );
 
-    expect(WELLNESS_SIDEBAR_PERMISSION_SPECS).toHaveLength(79);
-    expect(pages).toHaveLength(79);
-    expect(new Set(pages.map((page) => page.path)).size).toBe(79);
-    expect(new Set(targetModules).size).toBe(79);
+    expect(WELLNESS_SIDEBAR_PERMISSION_SPECS).toHaveLength(80);
+    expect(pages).toHaveLength(80);
+    expect(new Set(pages.map((page) => page.path)).size).toBe(80);
+    expect(new Set(targetModules).size).toBe(80);
+    expect(pages.find((page) => page.path === '/wellness/packages'))
+      .toMatchObject({ requiredPermissions: [{ module: 'wellness_packages', action: 'read' }] });
     expect(pages.some((page) => page.path === '/converted-leads')).toBe(false);
     expect(new Set(Object.keys(filtered))).toEqual(new Set([...targetModules, 'settings_sections']));
     expect(filtered.settings_sections).toContain('clinical_role_types');
@@ -388,6 +427,7 @@ describe('tenant page visibility resolution', () => {
     const permissions = new Set([
       'wellness_home.read',
       'wellness_patients.read',
+      'wellness_packages.read',
       'notification_settings.read',
       'notifications.read',
     ]);
@@ -399,6 +439,7 @@ describe('tenant page visibility resolution', () => {
 
     expect(paths).toContain('/home');
     expect(paths).toContain('/wellness/patients');
+    expect(paths).toContain('/wellness/packages');
     expect(paths).toContain('/notification-settings');
     expect(paths).toContain('/notifications');
     expect(paths).not.toContain('/dashboard');
@@ -415,7 +456,7 @@ describe('tenant page visibility resolution', () => {
       { isOwner: true },
     );
     expect(pages).toEqual(visibility.getTenantPageVisibilityCatalog('wellness'));
-    expect(pages).toHaveLength(79);
+    expect(pages).toHaveLength(80);
   });
 
   it('removes only the matching Wellness permission module when its page is hidden', () => {
@@ -428,6 +469,7 @@ describe('tenant page visibility resolution', () => {
 
     expect(filtered.wellness_service_categories).toBeUndefined();
     expect(filtered.wellness_services).toBeDefined();
+    expect(filtered.wellness_packages).toBeDefined();
     expect(filtered.wellness_memberships).toBeDefined();
   });
 

@@ -99,11 +99,14 @@ import prisma from '../../lib/prisma.js';
 // top-level `require('../lib/prisma')` resolves at import time.
 prisma.task = {
   findMany: vi.fn(),
+  count: vi.fn(),
   findFirst: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
   delete: vi.fn(),
 };
+prisma.notification = prisma.notification || {};
+prisma.notification.deleteMany = vi.fn();
 prisma.user = {
   findFirst: vi.fn().mockResolvedValue({ id: 42 }),
   findUnique: vi.fn().mockResolvedValue({ deactivatedAt: null, sessionVersion: 0, userType: 'STAFF' }),
@@ -178,10 +181,12 @@ function makeApp() {
 
 beforeEach(() => {
   prisma.task.findMany.mockReset();
+  prisma.task.count.mockReset().mockResolvedValue(0);
   prisma.task.findFirst.mockReset();
   prisma.task.create.mockReset();
   prisma.task.update.mockReset();
   prisma.task.delete.mockReset();
+  prisma.notification.deleteMany.mockReset().mockResolvedValue({ count: 0 });
   prisma.auditLog.create.mockReset().mockResolvedValue({});
   prisma.tenant.findUnique.mockReset().mockResolvedValue({ vertical: "generic" });
   emitEventMock.mockReset();
@@ -252,6 +257,25 @@ describe('GET / — list', () => {
     expect(args.where.dueDate).toEqual({ lt: expect.any(Date) });
   });
 
+  test('Travel ADMIN lists all tenant tasks for assignment oversight', async () => {
+    prisma.task.findMany.mockResolvedValue([]);
+    await request(makeApp())
+      .get('/api/tasks')
+      .set('Authorization', makeBearer({ userId: 7, role: 'ADMIN', vertical: 'travel' }));
+    const args = prisma.task.findMany.mock.calls[0][0];
+    expect(args.where.tenantId).toBe(1);
+    expect(args.where.userId).toBeUndefined();
+  });
+
+  test('Travel USER lists only tasks assigned to the caller', async () => {
+    prisma.task.findMany.mockResolvedValue([]);
+    await request(makeApp())
+      .get('/api/tasks')
+      .set('Authorization', makeBearer({ userId: 7, role: 'USER', vertical: 'travel' }));
+    const args = prisma.task.findMany.mock.calls[0][0];
+    expect(args.where).toMatchObject({ tenantId: 1, userId: 7 });
+  });
+
   test('?mine=true for USER role filters to userId=caller only', async () => {
     prisma.task.findMany.mockResolvedValue([]);
     await request(makeApp())
@@ -307,6 +331,23 @@ describe('GET / — list', () => {
       .set('Authorization', makeBearer());
     const args = prisma.task.findMany.mock.calls[0][0];
     expect(args.take).toBe(500);
+  });
+
+  test('?fields=queue returns only page fields and pagination metadata', async () => {
+    prisma.task.count.mockResolvedValue(17);
+    prisma.task.findMany.mockResolvedValue([
+      { id: 3, title: 'Call school', notes: 'Confirm seats', status: 'Pending', priority: 'High', dueDate: null, user: { name: 'Asha Agent' }, contact: { name: 'DPS', email: 'school@example.com' } },
+    ]);
+    const res = await request(makeApp())
+      .get('/api/tasks?fields=queue&section=active&page=2&limit=8')
+      .set('Authorization', makeBearer({ tenantId: 1 }));
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ total: 17, page: 2, limit: 8, totalPages: 3 });
+    expect(res.body.tasks[0]).toMatchObject({ title: 'Call school', notes: 'Confirm seats', user: { name: 'Asha Agent' } });
+    const args = prisma.task.findMany.mock.calls[0][0];
+    expect(args.skip).toBe(8);
+    expect(args.take).toBe(8);
+    expect(args.select.user).toEqual({ select: { name: true } });
   });
 
   test('sorts results by priority (Critical first, Low last) in memory', async () => {
@@ -428,6 +469,48 @@ describe('GET /?fields=summary — slim-shape opt-in (#920 slice 4)', () => {
 // ── POST / — create with validation, assignee fallback, audit ────────
 
 describe('POST / — create', () => {
+  test('deletes the matching diagnostic reminder after creating a travel follow-up task', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'travel' });
+    prisma.task.create.mockResolvedValue({
+      id: 103, title: 'Follow up on Diagnostic #83', tenantId: 1, userId: 42,
+      priority: 'Medium', status: 'Pending', type: 'Follow Up', contactId: 2249,
+    });
+
+    const res = await request(makeApp())
+      .post('/api/tasks')
+      .set('Authorization', makeBearer({ tenantId: 1, vertical: 'travel' }))
+      .send({
+        title: 'Follow up on Diagnostic #83',
+        type: 'Follow Up',
+        contactId: 2249,
+        targetUserId: 42,
+        sourceDiagnosticId: 83,
+      });
+
+    expect(res.status).toBe(201);
+    expect(prisma.notification.deleteMany).toHaveBeenCalledWith({
+      where: {
+        tenantId: 1,
+        entityType: 'TravelDiagnostic',
+        entityId: 83,
+        type: 'warning',
+      },
+    });
+  });
+
+  test('rejects an invalid source diagnostic id before creating a task', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'travel' });
+    const res = await request(makeApp())
+      .post('/api/tasks')
+      .set('Authorization', makeBearer({ vertical: 'travel' }))
+      .send({ title: 'Follow up', sourceDiagnosticId: '83x' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INVALID_SOURCE_DIAGNOSTIC_ID');
+    expect(prisma.task.create).not.toHaveBeenCalled();
+    expect(prisma.notification.deleteMany).not.toHaveBeenCalled();
+  });
+
   test('rejects missing title with 400', async () => {
     const res = await request(makeApp())
       .post('/api/tasks')

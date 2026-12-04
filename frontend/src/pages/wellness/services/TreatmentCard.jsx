@@ -7,7 +7,11 @@ import { iconBtn, statusColor } from './shared';
 export default function TreatmentCard({ treatment, onChanged, onSelect }) {
   const notify = useNotify();
   const statusLabel = treatment.status ? treatment.status.charAt(0).toUpperCase() + treatment.status.slice(1) : 'Active';
-  const progressPercent = treatment.totalSessions > 0 ? Math.round((treatment.completedSessions / treatment.totalSessions) * 100) : 0;
+  const progressPercent = Number.isFinite(treatment.serviceProgress?.percent)
+    ? treatment.serviceProgress.percent
+    : treatment.totalSessions > 0
+      ? Math.round((treatment.completedSessions / treatment.totalSessions) * 100)
+      : 0;
   const nextDueDate = treatment.nextDueAt ? formatDate(treatment.nextDueAt) : 'Not scheduled';
   const startDate = formatDate(treatment.startedAt);
   const statusBadgeStyle = {
@@ -77,14 +81,16 @@ export default function TreatmentCard({ treatment, onChanged, onSelect }) {
       </div>
       <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
         <span><IndianRupee size={12} style={{ verticalAlign: 'middle' }} /> {treatment.totalPrice?.toLocaleString('en-IN') || '0'}</span>
-        <span><Clock size={12} style={{ verticalAlign: 'middle' }} /> {treatment.completedSessions}/{treatment.totalSessions} sessions</span>
+        <span><Clock size={12} style={{ verticalAlign: 'middle' }} /> {treatment.completedSessions}/{treatment.totalSessions} visits</span>
         <span><MapPin size={12} style={{ verticalAlign: 'middle' }} /> Due: {nextDueDate}</span>
       </div>
 
       {/* Progress bar */}
       <div style={{ marginTop: '0.75rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-          <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>Progress</span>
+          <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+            {treatment.packageServices?.length ? 'Service progress' : 'Progress'}
+          </span>
           <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontWeight: 600 }}>{progressPercent}%</span>
         </div>
         <div style={{ background: 'rgba(255,255,255,0.05)', borderRadius: 4, height: '6px', overflow: 'hidden' }}>

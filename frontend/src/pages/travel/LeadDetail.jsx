@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Edit3, PenLine, Plus, StickyNote, Trash2, X } from "lucide-react";
+import { ArrowLeft, Edit3, Eye, PenLine, Plus, StickyNote, Trash2, X } from "lucide-react";
 import { fetchApi } from "../../utils/api";
 import { useNotify } from "../../utils/notify";
 import EditContactModal from "../../components/EditContactModal";
@@ -25,7 +25,7 @@ const tripIsAssignedTeacher = (trip, contactId) => {
 export default function LeadDetail() {
   const { contactId } = useParams(); const location = useLocation(); const navigate = useNavigate();
   const notify = useNotify();
-  const [contact, setContact] = useState(null); const [contactError, setContactError] = useState(""); const [trips, setTrips] = useState([]); const [quotes, setQuotes] = useState([]); const [itineraries, setItineraries] = useState([]); const [activities, setActivities] = useState([]); const [paidAmounts, setPaidAmounts] = useState({}); const [tab, setTab] = useState("Trips"); const [editing, setEditing] = useState(false); const [note, setNote] = useState(""); const [editingNoteId, setEditingNoteId] = useState(null); const [terminalStage, setTerminalStage] = useState(""); const [terminalReason, setTerminalReason] = useState(""); const [terminalError, setTerminalError] = useState(""); const [savingStage, setSavingStage] = useState(false);
+  const [contact, setContact] = useState(null); const [contactError, setContactError] = useState(""); const [trips, setTrips] = useState([]); const [quotes, setQuotes] = useState([]); const [itineraries, setItineraries] = useState([]); const [activities, setActivities] = useState([]); const [channelActivities, setChannelActivities] = useState([]); const [activityFilter, setActivityFilter] = useState("all"); const [activitySummary, setActivitySummary] = useState(null); const [paidAmounts, setPaidAmounts] = useState({}); const [tab, setTab] = useState("Trips"); const [editing, setEditing] = useState(false); const [note, setNote] = useState(""); const [editingNoteId, setEditingNoteId] = useState(null); const [selectedEmail, setSelectedEmail] = useState(null); const [terminalStage, setTerminalStage] = useState(""); const [terminalReason, setTerminalReason] = useState(""); const [terminalError, setTerminalError] = useState(""); const [savingStage, setSavingStage] = useState(false);
   const noteInputRef = useRef(null);
   const leadsReturnTo = location.search ? `/leads${location.search}` : "/leads";
   const backTo = location.state?.returnTo || location.state?.backTo || leadsReturnTo; const backLabel = location.state?.backLabel || "Back to Leads";
@@ -37,12 +37,16 @@ export default function LeadDetail() {
 
     const load = async () => {
       try {
-        const [contactData, tripData, quoteData, itineraryData, activityData] = await Promise.all([
+        const [contactData, tripData, quoteData, itineraryData, activityData, emailData, whatsappData, deliveryData, summaryData] = await Promise.all([
           fetchApi("/api/contacts/" + contactId),
           fetchApi("/api/travel/trips?contactId=" + contactId + "&limit=100&includeQuoteTrips=true").catch(() => ({ trips: [] })),
           fetchApi("/api/travel/quotes?contactId=" + contactId + "&limit=100").catch(() => ({ quotes: [] })),
           fetchApi("/api/travel/itineraries?contactId=" + contactId + "&limit=100").catch(() => ({ itineraries: [] })),
           fetchApi("/api/contacts/" + contactId + "/activities?limit=100").catch(() => ({ data: [] })),
+          fetchApi(`/api/email/messages?contactId=${contactId}`, { silent: true }).catch(() => ({ messages: [] })),
+          fetchApi(`/api/whatsapp/messages?contactId=${contactId}`, { silent: true }).catch(() => ({ messages: [] })),
+          fetchApi(`/api/travel/email-automation/delivery-logs?contactId=${contactId}&page=1&limit=100`, { silent: true }).catch(() => ({ logs: [] })),
+          fetchApi(`/api/contacts/${contactId}/activity-summary`, { silent: true }).catch(() => null),
         ]);
         if (!mounted) return;
 
@@ -82,6 +86,26 @@ export default function LeadDetail() {
         setQuotes(Array.isArray(quoteData?.quotes) ? quoteData.quotes : []);
         setItineraries(itineraryRows);
         setActivities(Array.isArray(activityData?.data) ? activityData.data : []);
+        const emails = Array.isArray(emailData?.messages) ? emailData.messages : (Array.isArray(emailData) ? emailData : []);
+        const whatsapp = Array.isArray(whatsappData?.messages) ? whatsappData.messages : (Array.isArray(whatsappData) ? whatsappData : []);
+        const deliveries = Array.isArray(deliveryData?.logs) ? deliveryData.logs : [];
+        const inboxEmailData = contactData?.email
+          ? await fetchApi(`/api/communications/inbox?q=${encodeURIComponent(contactData.email)}&page=1&limit=100`, { silent: true }).catch(() => ({ emails: [] }))
+          : { emails: [] };
+        const inboxEmails = Array.isArray(inboxEmailData?.emails) ? inboxEmailData.emails : (Array.isArray(inboxEmailData) ? inboxEmailData : []);
+        const knownEmailIds = new Set(emails.map((item) => String(item.id)));
+        const matchedInboxEmails = inboxEmails.filter((item) => {
+          if (knownEmailIds.has(String(item.id))) return false;
+          const email = String(contactData.email).toLowerCase();
+          return String(item.contactId) === String(contactId) || [item.from, item.to].some((address) => String(address || "").toLowerCase().includes(email));
+        });
+        setChannelActivities([
+          ...emails.map((item) => ({ id: `email-${item.id}`, channel: "email", type: "E-mail activity", description: item.subject || item.body || "Inbox email", createdAt: item.createdAt, user: item.user, email: item })),
+          ...matchedInboxEmails.map((item) => ({ id: `inbox-email-${item.id}`, channel: "email", type: "E-mail activity", description: item.subject || item.body || "Email interaction", createdAt: item.createdAt, user: item.user, email: item })),
+          ...deliveries.map((item) => ({ id: `delivery-${item.id}`, channel: "email", type: "E-mail activity", description: item.subject || "Email sent", createdAt: item.sentAt || item.createdAt, user: null, status: item.status, email: { ...item, body: item.bodyHtml } })),
+          ...whatsapp.map((item) => ({ id: `whatsapp-${item.id}`, channel: "whatsapp", type: "WhatsApp activity", description: item.body || "WhatsApp interaction", createdAt: item.createdAt, user: item.user })),
+        ]);
+        setActivitySummary(summaryData);
         setPaidAmounts(Object.fromEntries([...paidEntries.filter(Boolean), ...itineraryEntries]));
       } catch (error) {
         if (!mounted) return;
@@ -128,6 +152,9 @@ export default function LeadDetail() {
   }))), [quotes, itineraries, paidAmounts]);
   const displayTrips = useMemo(() => [...allTrips, ...otherTrips], [allTrips, otherTrips]);
   const notes = activities.filter((activity) => activity.type === "Note");
+  const allActivities = useMemo(() => [...channelActivities, ...activities.map((activity) => ({ ...activity, channel: "sales", type: activity.type || "Sales activity" }))].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)), [activities, channelActivities]);
+  const visibleActivities = activityFilter === "all" ? allActivities : allActivities.filter((activity) => activity.channel === activityFilter);
+  const localActivitySummary = useMemo(() => activitySummary?.summary || `This lead has ${channelActivities.filter((item) => item.channel === "email").length} email interaction(s), ${channelActivities.filter((item) => item.channel === "whatsapp").length} WhatsApp interaction(s), and ${activities.length} sales activit${activities.length === 1 ? "y" : "ies"}.`, [activities.length, activitySummary, channelActivities]);
   const totalValue = allTrips.reduce((sum, trip) => sum + (Number(trip.value) || 0), 0); const activeTrip = allTrips.find((trip) => !["completed", "cancelled"].includes(String(trip.status).toLowerCase())) || allTrips[0];
   const updateStage = async (stage, reason = "") => {
     const updated = await fetchApi("/api/contacts/" + contact.id, {
@@ -196,6 +223,7 @@ export default function LeadDetail() {
     await fetchApi(`/api/contacts/${contact.id}/activities/${activity.id}`, { method: "DELETE" });
     setActivities((current) => current.filter((item) => item.id !== activity.id));
   };
+  const openEmail = (activity) => setSelectedEmail(activity.email);
   if (contactError) return <div className="travel-lead-detail-page"><div className="travel-lead-error" role="alert"><strong>{contactError}</strong><Link to={backTo}>Back to Leads</Link></div></div>;
   if (!contact) return <div className="travel-lead-detail-loading" role="status">Loading lead…</div>;
   const initials = String(contact.name || "?").split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase(); const stageIndex = STAGES.findIndex((stage) => stage.toLowerCase() === String(contact.status || "Lead").toLowerCase());
@@ -209,11 +237,14 @@ export default function LeadDetail() {
         {tab === "Trips" && <><TripHero trip={activeTrip} onViewTrip={() => navigate(`/travel/trips/${activeTrip.id}`, { state: { backTo: `/travel/leads/${contactId}`, backLabel: "Back to Lead" } })} /><section className="travel-lead-trips"><h2>All trips</h2><div className="travel-lead-table-wrap"><table><thead><tr>{["Trip", "Destination", "Dates", "Type", "Value", "Paid amount", "Status"].map((name) => <th key={name}>{name}</th>)}</tr></thead><tbody>{displayTrips.length ? displayTrips.map((trip) => <tr key={trip.id}><td><strong>{trip.idLabel}</strong></td><td>{trip.destination || ""}</td><td>{formatDate(trip.startDate)} {trip.endDate ? `${ARROW} ${formatDate(trip.endDate)}` : ""}</td><td>{trip.type}</td><td>{formatMoney(trip.value, trip.currency)}</td><td>{formatMoney(trip.paidAmount, trip.currency)}</td><td>{formatStatus(trip.status)}</td></tr>) : <tr><td colSpan="7">No travel trips linked to this contact.</td></tr>}</tbody></table></div></section></>}
         {tab === "Quotes" && quotes.map((quote) => <div className="travel-lead-empty-row" key={quote.id}>Quote Q-{quote.id} — {formatMoney(quote.totalAmount, quote.currency)} — {formatStatus(quote.status)}</div>)}
         {tab === "Activity" && <section className="travel-lead-activity-list" aria-label="Activity history">
-          {activities.map((activity) => <article className="travel-lead-activity-row" key={activity.id}>
+          <section className="travel-lead-card travel-lead-activity-summary"><div className="travel-lead-activity-summary-heading"><strong>AI activity summary</strong><span>Cross-channel engagement</span></div><p>{localActivitySummary}</p>{activitySummary?.counts && <div className="travel-lead-activity-counts"><span>Email <strong>{activitySummary.counts.email}</strong></span><span>WhatsApp <strong>{activitySummary.counts.whatsapp}</strong></span><span>Sales <strong>{activitySummary.counts.sales}</strong></span></div>}</section>
+          <nav className="travel-lead-activity-filters" aria-label="Activity filters">{[["all", "All activity"], ["email", "E-mail activity"], ["whatsapp", "WhatsApp activity"], ["sales", "Sales activity"]].map(([key, label]) => <button type="button" className={activityFilter === key ? "is-active" : ""} key={key} onClick={() => setActivityFilter(key)}>{label}</button>)}</nav>
+          {visibleActivities.map((activity) => <article className="travel-lead-activity-row" key={activity.id}>
             <div><strong>{activity.type}</strong><span>{activity.description || ""}</span></div>
             <div className="travel-lead-activity-meta"><strong>{activity.user?.name || activity.user?.email || "System"}</strong><time dateTime={activity.createdAt}>{formatDateTime(activity.createdAt)}</time></div>
+            {activity.channel === "email" && activity.email && <button className="travel-lead-activity-view" type="button" aria-label="View" title="View email" onClick={() => openEmail(activity)}><Eye size={14} aria-hidden="true" /></button>}
           </article>)}
-          {!activities.length && <div className="travel-lead-empty-row">No activity yet.</div>}
+          {!visibleActivities.length && <div className="travel-lead-empty-row">No activity yet.</div>}
         </section>}
         {tab === "Notes" && <section className="travel-lead-notes" aria-label="Notes">
           <div className="travel-lead-note-composer">
@@ -235,6 +266,7 @@ export default function LeadDetail() {
         </section>}
       </main></div>
     {editing && <EditContactModal contact={contact} customFieldDefs={[]} onClose={() => setEditing(false)} onSaved={(updated) => { setContact((current) => ({ ...current, ...updated })); setEditing(false); }} />}
+    {selectedEmail && <EmailPreview email={selectedEmail} onClose={() => setSelectedEmail(null)} />}
     {terminalStage && <div className="travel-lead-status-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !savingStage) setTerminalStage(""); }}>
       <section className="travel-lead-status-dialog" role="dialog" aria-modal="true" aria-labelledby="terminal-status-title">
         <button className="travel-lead-status-close" type="button" aria-label="Close" disabled={savingStage} onClick={() => setTerminalStage("")}><X size={18} /></button>
@@ -246,6 +278,16 @@ export default function LeadDetail() {
         <div className="travel-lead-status-actions"><button className="travel-lead-button" type="button" disabled={savingStage} onClick={() => setTerminalStage("")}>Cancel</button><button className="travel-lead-button travel-lead-button-primary" type="button" disabled={savingStage} onClick={confirmTerminalStage}>{savingStage ? "Updating..." : `Mark as ${terminalStage}`}</button></div>
       </section>
     </div>}
+  </div>;
+}
+
+function EmailPreview({ email, onClose }) {
+  const body = email.bodyHtml || email.body || "";
+  return <div className="travel-lead-email-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="travel-lead-email-dialog" role="dialog" aria-modal="true" aria-labelledby="email-preview-title">
+      <div className="travel-lead-email-header"><div><h2 id="email-preview-title">{email.subject || "Email"}</h2><div className="travel-lead-email-details">{(email.from || email.senderEmail) && <span>From: {email.from || email.senderEmail}</span>}{(email.to || email.recipientEmail) && <span>To: {email.to || email.recipientEmail}</span>}</div></div><button type="button" className="travel-lead-status-close" aria-label="Close email preview" onClick={onClose}><X size={18} /></button></div>
+      {body ? <iframe className="travel-lead-email-frame" title="Email content" sandbox="" srcDoc={`<!doctype html><html><head><meta name="color-scheme" content="light dark"><style>body{font-family:Arial,sans-serif;color:#1f2937;line-height:1.5;padding:18px;margin:0;overflow-wrap:anywhere}img{max-width:100%;height:auto}</style></head><body>${body}</body></html>`} /> : <p className="travel-lead-email-empty">Email content is not available for this activity.</p>}
+    </section>
   </div>;
 }
 

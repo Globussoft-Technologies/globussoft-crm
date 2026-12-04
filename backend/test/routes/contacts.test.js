@@ -2234,6 +2234,92 @@ describe('PUT /api/contacts/bulk-assign-campaign', () => {
   });
 });
 
+describe('PUT /api/contacts/bulk-add-tags', () => {
+  test('appends tags case-insensitively while preserving existing tags and tenant scope', async () => {
+    prisma.contact.findMany.mockResolvedValueOnce([
+      { id: 9001, tagsJson: JSON.stringify(['Existing', 'VIP']) },
+      { id: 9002, tagsJson: null },
+    ]);
+    prisma.contact.update
+      .mockResolvedValueOnce({ id: 9001 })
+      .mockResolvedValueOnce({ id: 9002 });
+
+    const res = await request(makeApp())
+      .put('/api/contacts/bulk-add-tags')
+      .send({ contactIds: [9001, '9002'], tags: ['vip', 'Strategic'] });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ updated: 2, unchanged: 0 });
+    expect(prisma.contact.findMany).toHaveBeenCalledWith({
+      where: { id: { in: [9001, 9002] }, tenantId: TENANT_ID },
+      select: { id: true, tagsJson: true },
+    });
+    expect(prisma.contact.update).toHaveBeenNthCalledWith(1, {
+      where: { id: 9001 },
+      data: { tagsJson: JSON.stringify(['Existing', 'VIP', 'Strategic']), updatedById: USER_ID },
+    });
+    expect(prisma.contact.update).toHaveBeenNthCalledWith(2, {
+      where: { id: 9002 },
+      data: { tagsJson: JSON.stringify(['vip', 'Strategic']), updatedById: USER_ID },
+    });
+  });
+
+  test('is idempotent when every requested tag already exists', async () => {
+    prisma.contact.findMany.mockResolvedValueOnce([
+      { id: 9001, tagsJson: JSON.stringify(['VIP', 'Strategic']) },
+    ]);
+
+    const res = await request(makeApp())
+      .put('/api/contacts/bulk-add-tags')
+      .send({ contactIds: [9001], tags: ['vip', 'strategic'] });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ updated: 0, unchanged: 1 });
+    expect(prisma.contact.update).not.toHaveBeenCalled();
+  });
+
+  test('rejects non-generic tenants before reading contacts', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'wellness' });
+
+    const res = await request(makeApp({ vertical: 'wellness' }))
+      .put('/api/contacts/bulk-add-tags')
+      .send({ contactIds: [9001], tags: ['VIP'] });
+
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: 'Contact tag catalog not found' });
+    expect(prisma.contact.findMany).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [{ contactIds: [], tags: ['VIP'] }, 'INVALID_CONTACT_IDS'],
+    [{ contactIds: [9001], tags: [] }, 'TAGS_REQUIRED'],
+    [{ contactIds: [9001], tags: [42] }, 'INVALID_TAGS'],
+    [{ contactIds: [9001], tags: ['x'.repeat(101)] }, 'TAG_TOO_LONG'],
+  ])('rejects invalid bulk tag input %#', async (body, code) => {
+    const res = await request(makeApp())
+      .put('/api/contacts/bulk-add-tags')
+      .send(body);
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe(code);
+    expect(prisma.contact.findMany).not.toHaveBeenCalled();
+  });
+
+  test('rejects the whole batch when appending would exceed the per-contact tag limit', async () => {
+    prisma.contact.findMany.mockResolvedValueOnce([
+      { id: 9001, tagsJson: JSON.stringify(Array.from({ length: 50 }, (_, index) => `Tag ${index}`)) },
+    ]);
+
+    const res = await request(makeApp())
+      .put('/api/contacts/bulk-add-tags')
+      .send({ contactIds: [9001], tags: ['Overflow'] });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('TOO_MANY_TAGS');
+    expect(prisma.contact.update).not.toHaveBeenCalled();
+  });
+});
+
 describe('DELETE /api/contacts/bulk-delete', () => {
   test('hard-deletes only tenant-scoped contacts and returns the deleted count', async () => {
     prisma.contact.findMany.mockResolvedValueOnce([{ id: 9001 }, { id: 9002 }]);
@@ -2329,7 +2415,6 @@ describe('DELETE /api/contacts/tags', () => {
     expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
         tenantId: TENANT_ID,
-        deletedAt: null,
         tagsJson: { not: null },
       },
       select: { id: true, tagsJson: true },

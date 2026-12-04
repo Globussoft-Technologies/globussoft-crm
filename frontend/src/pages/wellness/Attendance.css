@@ -18,6 +18,10 @@
   gap: 1rem;
 }
 
+.attendance-overview-grid[hidden] {
+  display: none;
+}
+
 .attendance-page-header,
 .attendance-today-heading,
 .attendance-panel-header {
@@ -597,6 +601,29 @@
   min-width: 0;
 }
 
+.attendance-regularization-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 11000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(20, 24, 28, 0.48);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.attendance-regularization-modal-backdrop .attendance-regularization-panel {
+  box-sizing: border-box;
+  width: min(640px, 100%);
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  background: var(--surface-color, #fff);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.22);
+}
+
 .attendance-history-panel .attendance-panel-header {
   align-items: center;
 }
@@ -920,7 +947,13 @@
 
   .attendance-view-tabs button {
     flex: 1;
+    min-width: 0;
+    gap: 0.35rem;
     padding-inline: 0.5rem;
+    font-size: 0.74rem;
+    line-height: 1.25;
+    text-align: center;
+    white-space: normal;
   }
 
   .attendance-panel-header {

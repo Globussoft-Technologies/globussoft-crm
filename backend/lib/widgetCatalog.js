@@ -455,7 +455,11 @@ const TRAVEL_WIDGETS = [
 // ─────────────────────────────────────────────────────────────────────
 const WIDGET_CATALOG_WELLNESS = [...WELLNESS_WIDGETS, ...COMMON_WIDGETS];
 const WIDGET_CATALOG_TRAVEL = [...TRAVEL_WIDGETS, ...COMMON_WIDGETS];
-const WIDGET_CATALOG_GENERIC = [...GENERIC_WIDGETS, ...COMMON_WIDGETS];
+// Generic CRM uses the purpose-built Enterprise Overview cards on
+// /dashboard. The shared Quick Links launcher belongs to the /home surfaces
+// used by the wellness and travel verticals, so it is intentionally omitted
+// from the Generic CRM configurator and effective layout.
+const WIDGET_CATALOG_GENERIC = [...GENERIC_WIDGETS];
 
 // Union — the validation surface. isValidWidgetKey accepts ANY entry
 // regardless of vertical so legacy RoleWidget rows (e.g. a travel
@@ -490,7 +494,7 @@ function getCatalog() {
  * Returns the widget catalogue filtered to the given tenant vertical.
  *   • vertical === 'wellness' → WELLNESS_WIDGETS + COMMON_WIDGETS
  *   • vertical === 'travel'   → TRAVEL_WIDGETS   + COMMON_WIDGETS
- *   • vertical === 'generic'  → GENERIC_WIDGETS  + COMMON_WIDGETS
+ *   • vertical === 'generic'  → GENERIC_WIDGETS only
  *   • anything else (null / unknown) → COMMON_WIDGETS only
  * Used by GET /api/widgets/catalog so the Roles → Widgets configurator
  * on a travel tenant doesn't show wellness clinical widgets and vice

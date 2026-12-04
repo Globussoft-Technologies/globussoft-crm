@@ -1,3 +1,4 @@
+import SearchableSelect from '../ui/SearchableSelect';
 import { WANDERLUX_FONT_STYLES } from '../../utils/landingFontStyles';
 import { createThemeDraft } from './ThemePaletteEditor';
 
@@ -7,10 +8,12 @@ const THEME_DEFAULT = '__theme_default__';
 const THEME_DEFAULT_SERIF = "'Cormorant Garamond', Georgia, serif";
 const THEME_DEFAULT_SANS = "'Inter', system-ui, sans-serif";
 
+const fontOptions = WANDERLUX_FONT_STYLES.map(({ id, label }) => ({ value: id, label }));
+
 const FONT_STYLE_OPTIONS = [
-  { id: THEME_DEFAULT, label: 'Original typography' },
-  { id: KEEP_CURRENT, label: 'Keep current saved typography' },
-  ...WANDERLUX_FONT_STYLES,
+  { value: THEME_DEFAULT, label: 'Original typography' },
+  { value: KEEP_CURRENT, label: 'Keep current saved typography' },
+  ...fontOptions,
 ];
 
 const FONT_STYLE_IDS = new Set(WANDERLUX_FONT_STYLES.map((fontStyle) => fontStyle.id));
@@ -43,6 +46,12 @@ export default function WanderluxTypographyEditor({ theme, sections = [], onChan
   const pageStyleId = safeStyleId(draft.fontStyleId, hasCustomSavedFonts ? KEEP_CURRENT : THEME_DEFAULT);
   const pageStyleLabel = getFontStyle(pageStyleId)?.label || (pageStyleId === THEME_DEFAULT ? 'Original typography' : null);
   const inheritedOptionLabel = pageStyleLabel || 'Use page default';
+
+  const sectionOptions = [
+    { value: KEEP_CURRENT, label: inheritedOptionLabel },
+    ...(pageStyleLabel ? [{ value: RESET_TO_DEFAULT, label: 'Use page default' }] : []),
+    ...fontOptions,
+  ];
 
   const updateTheme = (nextTheme) => {
     if (disabled || typeof onChange !== 'function') return;
@@ -103,18 +112,18 @@ export default function WanderluxTypographyEditor({ theme, sections = [], onChan
         style={{ display: 'grid', gap: '0.35rem', marginTop: '0.8rem', fontSize: '0.78rem', color: 'var(--text-primary)', fontWeight: 600 }}
       >
         Font style for entire page
-        <select
+        <SearchableSelect
           id="wanderlux-page-font-style"
-          aria-label="Font style for entire page"
+          ariaLabel="Font style for entire page"
           value={pageStyleId}
-          onChange={(event) => setPageStyle(event.target.value)}
+          onChange={setPageStyle}
           disabled={disabled}
-          style={{ ...inputStyle, boxSizing: 'border-box', minWidth: 0, fontWeight: 500 }}
-        >
-          {FONT_STYLE_OPTIONS.map((fontStyle) => (
-            <option key={fontStyle.id} value={fontStyle.id}>{fontStyle.label}</option>
-          ))}
-        </select>
+          options={FONT_STYLE_OPTIONS}
+          allowClear={false}
+          minPopoverHeight={0}
+          placeholder="Search fonts…"
+          style={inputStyle}
+        />
       </label>
       <div style={{ marginTop: '0.35rem', fontSize: '0.74rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
         {fontStyleDescription(pageStyleId)}
@@ -146,20 +155,18 @@ export default function WanderluxTypographyEditor({ theme, sections = [], onChan
                 style={{ display: 'grid', gap: '0.3rem', minWidth: 0, fontSize: '0.74rem', color: 'var(--text-primary)', fontWeight: 600 }}
               >
                 <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{section.label}</span>
-                <select
+                <SearchableSelect
                   id={`wanderlux-section-font-${section.key}`}
-                  aria-label={`${section.label} font style`}
+                  ariaLabel={`${section.label} font style`}
                   value={selectedSectionStyle}
-                  onChange={(event) => setSectionStyle(section.key, event.target.value)}
+                  onChange={value => setSectionStyle(section.key, value)}
                   disabled={disabled}
-                  style={{ ...inputStyle, boxSizing: 'border-box', minWidth: 0, fontSize: '0.78rem', fontWeight: 500 }}
-                >
-                  <option value={KEEP_CURRENT}>{inheritedOptionLabel}</option>
-                  {pageStyleLabel && <option value={RESET_TO_DEFAULT}>Use page default</option>}
-                  {WANDERLUX_FONT_STYLES.map((fontStyle) => (
-                    <option key={fontStyle.id} value={fontStyle.id}>{fontStyle.label}</option>
-                  ))}
-                </select>
+                  options={sectionOptions}
+                  allowClear={false}
+                  minPopoverHeight={0}
+                  placeholder="Search fonts…"
+                  style={inputStyle}
+                />
               </label>
             );
           })}
@@ -170,6 +177,9 @@ export default function WanderluxTypographyEditor({ theme, sections = [], onChan
 }
 
 const inputStyle = {
+  minWidth: 0,
+  boxSizing: 'border-box',
+  fontWeight: 500,
   width: '100%',
   padding: '0.55rem 0.7rem',
   background: 'var(--bg-color)',

@@ -92,8 +92,8 @@ beforeEach(() => {
   prisma.brandKit.findFirst.mockReset().mockResolvedValue(null);
   sendTenantEmail.mockReset().mockResolvedValue({ sent: true, source: 'tenant' });
   prisma.notificationPreference.findUnique.mockReset();
-  // PR #710 (#702) — DEFAULT_PREFERENCES has `channels.email = false` and
-  // `channels.push = false` (sensible opt-in defaults). Most of the legacy
+  // DEFAULT_PREFERENCES keeps email opt-in while Browser Push defaults on.
+  // Most of the legacy
   // tests in this file pre-date that and assert the SendGrid + push paths
   // ALWAYS run when the caller specifies channels=['email'] etc. To preserve
   // the test intent (route-mechanics validation, not opt-in policy), the
@@ -642,7 +642,7 @@ describe('lib/notificationService — notify: preference gates', () => {
   });
 
   test('no prefs row + DEFAULT_PREFERENCES applied (email is opt-in, defaults to disabled)', async () => {
-    // SUT line 26-27: DEFAULT_PREFERENCES.channels.email = false, push = false.
+    // DEFAULT_PREFERENCES.channels.email remains false.
     // When prisma returns null (no row), the helper falls back to defaults and
     // caller's `channels: ['db','email']` gets email filtered out.
     prisma.notificationPreference.findUnique.mockResolvedValueOnce(null);
@@ -661,6 +661,7 @@ describe('lib/notificationService — notify: preference gates', () => {
     const out = await notify({ userId: 1, tenantId: 1, title: 'T', message: 'M', type: 'deal' });
     expect(out).toEqual(NOTIF_ROW);
     expect(prisma.notification.create).toHaveBeenCalled();
+    expect(pushService.sendToUser).toHaveBeenCalled();
   });
 });
 
@@ -697,6 +698,15 @@ describe('lib/notificationService — notify: deduplication', () => {
     // entityId without entityType → no findFirst call (both required at line 178).
     await notify({ userId: 1, tenantId: 1, title: 'T', message: 'M', entityId: 99 });
     expect(prisma.notification.findFirst).not.toHaveBeenCalled();
+  });
+
+  test('skips dedup query when dedupWindowHours is zero', async () => {
+    await notify({
+      userId: 1, tenantId: 1, title: 'T', message: 'M',
+      type: 'warning', entityType: 'lead', entityId: 99, dedupWindowHours: 0,
+    });
+    expect(prisma.notification.findFirst).not.toHaveBeenCalled();
+    expect(prisma.notification.create).toHaveBeenCalled();
   });
 
   test('dedup window default is 24h (windowStart ≈ now - 24h)', async () => {

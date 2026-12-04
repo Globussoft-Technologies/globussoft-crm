@@ -303,7 +303,11 @@ router.get("/leaderboard", async (req, res) => {
 router.get("/detailed/:type", async (req, res) => {
   try {
     const { type } = req.params;
-    const { startDate, endDate, ownerId, status, limit = '100', page, offset } = req.query;
+    const {
+      startDate, endDate, ownerId, status, stage, owner, contact, source,
+      assignedTo, direction, agent, category, submittedBy,
+      limit = '100', page, offset,
+    } = req.query;
     const _tenantId = req.user.tenantId;
     const dateErr = validateDateRange(startDate, endDate);
     if (dateErr) return res.status(dateErr.status).json(dateErr);
@@ -324,12 +328,20 @@ router.get("/detailed/:type", async (req, res) => {
     if (type === 'deals') {
       where = { ...baseWhere };
       if (ownerId) where.ownerId = parseInt(ownerId);
-      if (status) where.stage = status;
+      if (stage || status) where.stage = String(stage || status).trim();
+      if (owner) where.owner = { name: { contains: String(owner).trim() } };
+      if (contact) where.contact = { name: { contains: String(contact).trim() } };
       include = { contact: { select: { name: true, email: true } }, owner: { select: { name: true, email: true } } };
       countModel = prisma.deal; findModel = prisma.deal;
     } else if (type === 'contacts') {
       where = { ...baseWhere };
+      // Generic CRM's detailed Leads report must use the same live-record
+      // scope as the Leads page; otherwise soft-deleted contacts inflate the
+      // report total and can reappear in its rows.
+      if ((req.user.vertical || 'generic') === 'generic') where.deletedAt = null;
       if (status) where.status = status;
+      if (source) where.source = String(source).trim();
+      if (assignedTo) where.assignedTo = { name: { contains: String(assignedTo).trim() } };
       include = { assignedTo: { select: { name: true, email: true } } };
       countModel = prisma.contact; findModel = prisma.contact;
     } else if (type === 'tasks') {
@@ -341,18 +353,23 @@ router.get("/detailed/:type", async (req, res) => {
     } else if (type === 'calls') {
       where = { ...baseWhere };
       if (ownerId) where.userId = parseInt(ownerId);
+      if (direction) where.direction = String(direction).trim();
+      if (agent) where.user = { name: { contains: String(agent).trim() } };
       include = { user: { select: { name: true, email: true } }, contact: { select: { name: true } } };
       countModel = prisma.callLog; findModel = prisma.callLog;
     } else if (type === 'invoices') {
       // #117: filter on issuedDate for invoices (the model has no createdAt).
       where = buildWhere(req, startDate, endDate, {}, 'issuedDate');
       if (status) where.status = status;
+      if (contact) where.contact = { name: { contains: String(contact).trim() } };
       orderBy = [{ issuedDate: 'desc' }, { id: 'desc' }];
       include = { contact: { select: { name: true, email: true } } };
       countModel = prisma.invoice; findModel = prisma.invoice;
     } else if (type === 'expenses') {
       where = { ...baseWhere };
       if (status) where.status = status;
+      if (category) where.category = String(category).trim();
+      if (submittedBy) where.user = { name: { contains: String(submittedBy).trim() } };
       include = { user: { select: { name: true, email: true } } };
       countModel = prisma.expense; findModel = prisma.expense;
     } else {
@@ -383,6 +400,7 @@ router.get("/export-csv", async (req, res) => {
     const { startDate, endDate, type } = req.query;
     const exportFormat = String(req.query.format || "csv").toLowerCase();
     const tenantId = req.user.tenantId;
+    const isGeneric = (req.user.vertical || "generic") === "generic";
     const baseWhere = buildWhere(req, startDate, endDate);
 
     if (type) {
@@ -402,12 +420,13 @@ router.get("/export-csv", async (req, res) => {
         rows = data.map(d => [d.title, d.amount, d.stage, d.probability, d.owner?.name || '', d.contact?.name || '', d.expectedClose || '', d.createdAt]);
       } else if (type === 'contacts') {
         const where = { ...baseWhere };
+        if (isGeneric) where.deletedAt = null;
         if (status) where.status = status;
         const data = await prisma.contact.findMany({
           where, orderBy: { createdAt: 'desc' },
           include: { assignedTo: { select: { name: true } } }
         });
-        headers = ['Name', 'Email', 'Company', 'Status', 'Source', 'AI Score', 'Assigned To', 'Created'];
+        headers = ['Name', 'Email', 'Company', 'Status', 'Source', 'AI Score', isGeneric ? 'Sales Owner' : 'Assigned To', 'Created'];
         rows = data.map(d => [d.name, d.email, d.company || '', d.status, d.source || '', d.aiScore, d.assignedTo?.name || '', d.createdAt]);
       } else if (type === 'calls') {
         const where = { ...baseWhere };
@@ -457,11 +476,21 @@ router.get("/export-csv", async (req, res) => {
 
       if (exportFormat === "xlsx") {
         const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+        if (type === 'contacts' && isGeneric) {
+          const createdColumnIndex = headers.indexOf('Created');
+          worksheet['!cols'] = [];
+          worksheet['!cols'][createdColumnIndex] = { wch: 14 };
+          for (let rowIndex = 1; rowIndex <= rows.length; rowIndex += 1) {
+            const createdCell = worksheet[XLSX.utils.encode_cell({ r: rowIndex, c: createdColumnIndex })];
+            if (createdCell) createdCell.z = 'yyyy-mm-dd';
+          }
+        }
         const workbook = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(workbook, worksheet, "Report");
         const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
         res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        res.setHeader("Content-Disposition", `attachment; filename=${type}-report.xlsx`);
+        const exportName = type === 'contacts' && isGeneric ? 'leads' : type;
+        res.setHeader("Content-Disposition", `attachment; filename=${exportName}-report.xlsx`);
         return res.send(buffer);
       }
 
@@ -471,7 +500,8 @@ router.get("/export-csv", async (req, res) => {
       });
 
       res.setHeader("Content-Type", "text/csv");
-      res.setHeader("Content-Disposition", `attachment; filename=${type}-report.csv`);
+      const exportName = type === 'contacts' && isGeneric ? 'leads' : type;
+      res.setHeader("Content-Disposition", `attachment; filename=${exportName}-report.csv`);
       return res.send(csv);
     }
 
@@ -558,6 +588,7 @@ router.get("/export-pdf", async (req, res) => {
     const { startDate, endDate, metric = "revenue", groupBy = "stage" } = req.query;
     const type = req.query.type || (req.query.metric ? "chart" : "deals");
     const tenantId = req.user.tenantId;
+    const isGeneric = (req.user.vertical || "generic") === "generic";
     const baseWhere = buildWhere(req, startDate, endDate);
 
     // #286/#330: tenant-aware currency on report PDF — wellness/INR shows ₹.
@@ -639,20 +670,22 @@ router.get("/export-pdf", async (req, res) => {
       ], rows, { startY: doc.y });
     } else if (type === 'contacts') {
       const contacts = await prisma.contact.findMany({
-        where: baseWhere, orderBy: { createdAt: 'desc' }, take: 200,
+        where: { tenantId, ...baseWhere, ...(isGeneric ? { deletedAt: null } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
         include: { assignedTo: { select: { name: true } } }
       });
-      doc.fontSize(14).fillColor('#000').text(`Contacts Report (${contacts.length} records)`, { underline: true });
+      doc.fontSize(14).fillColor('#000').text(`${isGeneric ? 'Leads' : 'Contacts'} Report (${contacts.length} records)`, { underline: true });
       doc.moveDown(0.5);
       const rows = contacts.map((c) => [
         c.name || '—', c.email || '—', c.status || '—', c.source || '—', c.assignedTo?.name || '—',
+        ...(isGeneric ? [c.createdAt ? new Date(c.createdAt).toLocaleDateString(locale) : '—'] : []),
       ]);
       drawReportTable(doc, [
-        { header: 'Name', width: 110 },
-        { header: 'Email', width: 150 },
-        { header: 'Status', width: 70 },
-        { header: 'Source', width: 70 },
-        { header: 'Assigned To', width: 95 },
+        { header: 'Name', width: isGeneric ? 95 : 110 },
+        { header: 'Email', width: isGeneric ? 120 : 150 },
+        { header: 'Status', width: isGeneric ? 60 : 70 },
+        { header: 'Source', width: isGeneric ? 55 : 70 },
+        { header: isGeneric ? 'Sales Owner' : 'Assigned To', width: isGeneric ? 90 : 95 },
+        ...(isGeneric ? [{ header: 'Created', width: 75 }] : []),
       ], rows, { startY: doc.y });
     } else if (type === 'tasks') {
       const tasks = await prisma.task.findMany({
@@ -742,7 +775,8 @@ router.get("/export-pdf", async (req, res) => {
     const pdfBuffer = await pdfBufferPromise;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Length', String(pdfBuffer.length));
-    res.setHeader('Content-Disposition', `attachment; filename=${type}-report.pdf`);
+    const exportName = type === 'contacts' && isGeneric ? 'leads' : type;
+    res.setHeader('Content-Disposition', `attachment; filename=${exportName}-report.pdf`);
     return res.send(pdfBuffer);
   } catch (err) {
     console.error("[PDF Export Error]:", err);

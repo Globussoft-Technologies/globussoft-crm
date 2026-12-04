@@ -192,6 +192,7 @@ async function bookAppointment({
   doctorId = null,
   serviceId = null,
   membershipId = null,
+  treatmentPlanId = null,
   appointmentDate,
   appointmentTime,
   reason,
@@ -214,6 +215,39 @@ async function bookAppointment({
     throw new AppointmentError({ status: 400, code: 'INVALID_DATE', message: 'Invalid appointment date' });
   }
 
+  let resolvedTreatmentPlanId = null;
+  let resolvedServiceId = serviceId ? parseInt(serviceId, 10) : null;
+  if (treatmentPlanId && membershipId) {
+    throw new AppointmentError({
+      status: 400,
+      code: 'MULTIPLE_BOOKING_BENEFITS',
+      message: 'Select either a package or a membership for this appointment',
+    });
+  }
+  if (treatmentPlanId != null && treatmentPlanId !== '') {
+    const planId = parseInt(treatmentPlanId, 10);
+    if (Number.isNaN(planId)) {
+      throw new AppointmentError({ status: 400, code: 'INVALID_PACKAGE', message: 'Invalid package' });
+    }
+    const plan = await prisma.treatmentPlan.findFirst({
+      where: { id: planId, tenantId, patientId },
+    });
+    if (!plan) {
+      throw new AppointmentError({ status: 404, code: 'PACKAGE_NOT_FOUND', message: 'Package not found for this patient' });
+    }
+    if (plan.status !== 'active' || plan.completedSessions >= plan.totalSessions) {
+      throw new AppointmentError({ status: 409, code: 'PACKAGE_UNAVAILABLE', message: 'Selected package has no available sessions' });
+    }
+    if (plan.nextDueAt && new Date(plan.nextDueAt).getTime() < Date.now()) {
+      throw new AppointmentError({ status: 409, code: 'PACKAGE_EXPIRED', message: 'Selected package has expired' });
+    }
+    if (plan.serviceId && resolvedServiceId && Number(plan.serviceId) !== resolvedServiceId) {
+      throw new AppointmentError({ status: 400, code: 'PACKAGE_SERVICE_MISMATCH', message: 'Selected service does not match this package' });
+    }
+    resolvedTreatmentPlanId = plan.id;
+    if (!resolvedServiceId && plan.serviceId) resolvedServiceId = plan.serviceId;
+  }
+
   const parsedDoctorId = doctorId ? parseInt(doctorId, 10) : null;
   if (parsedDoctorId) {
     const leave = await findApprovedLeave({ tenantId, doctorId: parsedDoctorId, visitDate });
@@ -231,7 +265,7 @@ async function bookAppointment({
     // UI filtering (greyed-out slots) is a courtesy, not a guarantee: two
     // patients can load the same slot list and both submit. This server-side
     // check is what actually makes double-booking impossible.
-    const durationMin = await resolveServiceDuration(serviceId);
+    const durationMin = await resolveServiceDuration(resolvedServiceId);
     const clash = await findSlotConflict({
       tenantId,
       doctorId: parsedDoctorId,
@@ -266,8 +300,9 @@ async function bookAppointment({
       tenantId,
       patientId,
       doctorId: parsedDoctorId,
-      serviceId: serviceId ? parseInt(serviceId, 10) : null,
+      serviceId: resolvedServiceId,
       membershipId: resolvedMembershipId,
+      treatmentPlanId: resolvedTreatmentPlanId,
       visitDate,
       status: 'booked',
       bookingType,
@@ -281,7 +316,11 @@ async function bookAppointment({
     patientId,
     doctorId: parsedDoctorId,
     visitDate: visitDate.toISOString(),
-    action: actor && actor.type === 'patient' ? 'Patient self-booked appointment' : 'User self-booked appointment',
+    action: actor && actor.type === 'patient'
+      ? 'Patient self-booked appointment'
+      : actor?.onBehalfOfPatient
+        ? 'Staff booked appointment for patient'
+        : 'User self-booked appointment',
   }, auditOpts(actor));
 
   // Every supported appointment-booking API converges here, including both

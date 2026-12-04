@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useLayoutEffect, useContext, useRef } from "react";
+import React, {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useContext,
+  useRef,
+} from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { createPortal } from "react-dom";
 import { fetchApi } from "../utils/api";
@@ -22,10 +28,14 @@ import {
   EyeOff,
 } from "lucide-react";
 import { AuthContext } from "../App";
+import { DashboardBackLink } from "../components/PageHeader";
 import { usePermissions } from "../hooks/usePermissions";
 import { useActiveSubBrand } from "../utils/subBrand";
 import { formatDate } from "../utils/date";
-import { sanitizeGenericCrmPhoneInput, validateGenericCrmPhone } from "../utils/genericCrmPhoneValidation";
+import {
+  sanitizeGenericCrmPhoneInput,
+  validateGenericCrmPhone,
+} from "../utils/genericCrmPhoneValidation";
 import {
   defaultSubBrandFor,
   SUB_BRAND_IDS,
@@ -33,6 +43,20 @@ import {
 } from "../utils/travelSubBrand";
 
 const STAFF_PAGE_SIZE = 12;
+// The generic directory has a taller header and four KPI cards above its
+// table. Keep its independently scrollable row viewport short enough to fit
+// inside a laptop-height workspace without introducing a second page scroll.
+// Wellness and travel use different page chrome and retain their existing cap.
+const GENERIC_STAFF_TABLE_MAX_HEIGHT = "min(52dvh, 480px)";
+const WELLNESS_STAFF_COLUMN_WIDTHS = [
+  "15%",
+  "26%",
+  "15%",
+  "13%",
+  "8%",
+  "13%",
+  "10%",
+];
 
 function parseSubBrandAccessValue(value) {
   if (value === null || value === undefined || value === "") return [];
@@ -308,6 +332,7 @@ function GenericStaffActionsMenu({
   onEdit,
   onToggle,
   onReset,
+  showResendInvite,
   onInvite,
   onDelete,
   onPermissions,
@@ -322,11 +347,20 @@ function GenericStaffActionsMenu({
     const menu = menuRef.current.getBoundingClientRect();
     const availableBelow = window.innerHeight - anchor.bottom - gap - margin;
     const availableAbove = anchor.top - gap - margin;
-    const openAbove = menu.height > availableBelow && availableAbove > availableBelow;
-    const top = openAbove ? anchor.top - menu.height - gap : anchor.bottom + gap;
+    const openAbove =
+      menu.height > availableBelow && availableAbove > availableBelow;
+    const top = openAbove
+      ? anchor.top - menu.height - gap
+      : anchor.bottom + gap;
     setMenuPosition({
-      top: Math.max(margin, Math.min(top, window.innerHeight - menu.height - margin)),
-      left: Math.max(margin, Math.min(anchor.left, window.innerWidth - menu.width - margin)),
+      top: Math.max(
+        margin,
+        Math.min(top, window.innerHeight - menu.height - margin),
+      ),
+      left: Math.max(
+        margin,
+        Math.min(anchor.left, window.innerWidth - menu.width - margin),
+      ),
     });
   }, [anchor]);
 
@@ -378,10 +412,18 @@ function GenericStaffActionsMenu({
               type="button"
               onClick={() => run(() => onToggle(member))}
               data-testid={`staff-action-deactivate-${member.id}`}
-              title={member.deactivatedAt ? "Reactivate user" : "Deactivate user"}
-              style={actionButtonStyle(member.deactivatedAt ? "reactivate" : "deactivate")}
+              title={
+                member.deactivatedAt ? "Reactivate user" : "Deactivate user"
+              }
+              style={actionButtonStyle(
+                member.deactivatedAt ? "reactivate" : "deactivate",
+              )}
             >
-              {member.deactivatedAt ? <UserCheck size={13} /> : <UserX size={13} />}
+              {member.deactivatedAt ? (
+                <UserCheck size={13} />
+              ) : (
+                <UserX size={13} />
+              )}
               {member.deactivatedAt ? "Reactivate" : "Deactivate"}
             </button>
           )}
@@ -394,19 +436,23 @@ function GenericStaffActionsMenu({
           >
             <Key size={13} /> Reset Password
           </button>
-          <button
-            type="button"
-            onClick={() => run(() => onInvite(member))}
-            data-testid={`staff-action-resend-invite-${member.id}`}
-            title="Re-send the original invite email"
-            style={actionButtonStyle("invite")}
-          >
-            <MailPlus size={13} /> Resend Invite
-          </button>
+          {showResendInvite && (
+            <button
+              type="button"
+              onClick={() => run(() => onInvite(member))}
+              data-testid={`staff-action-resend-invite-${member.id}`}
+              title="Re-send the original invite email"
+              style={actionButtonStyle("invite")}
+            >
+              <MailPlus size={13} /> Resend Invite
+            </button>
+          )}
           {member.role !== "ADMIN" && (
             <button
               type="button"
-              onClick={() => run(() => onDelete(member.id, member.name || member.email))}
+              onClick={() =>
+                run(() => onDelete(member.id, member.name || member.email))
+              }
               data-testid={`staff-action-delete-${member.id}`}
               title="Delete user"
               style={actionButtonStyle("delete")}
@@ -657,9 +703,45 @@ export default function Staff() {
   const [searchParams, setSearchParams] = useSearchParams();
   const highlightedStaffId = searchParams.get("highlight") || "";
   const [staff, setStaff] = useState([]);
-  const [staffColumnWidths, setStaffColumnWidths] = useState(() => { try { const saved = JSON.parse(localStorage.getItem("generic-crm-staff-column-widths") || "null"); return Array.isArray(saved) && saved.length === 10 ? saved.map((width) => Math.max(60, Number(width) || 60)) : [220, 260, 190, 150, 150, 170, 150, 180, 150, 260]; } catch { return [220, 260, 190, 150, 150, 170, 150, 180, 150, 260]; } });
-  const resizeStaffColumn = (index, event) => { event.preventDefault(); event.stopPropagation(); const startX = event.clientX; const startWidth = staffColumnWidths[index]; const move = (moveEvent) => setStaffColumnWidths((widths) => widths.map((width, i) => i === index ? Math.max(60, startWidth + moveEvent.clientX - startX) : width)); const stop = () => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", stop); }; window.addEventListener("mousemove", move); window.addEventListener("mouseup", stop); };
-  useEffect(() => { if (!isTravel && !isWellness) localStorage.setItem("generic-crm-staff-column-widths", JSON.stringify(staffColumnWidths)); }, [staffColumnWidths, isTravel, isWellness]);
+  const [staffColumnWidths, setStaffColumnWidths] = useState(() => {
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem("generic-crm-staff-column-widths") || "null",
+      );
+      return Array.isArray(saved) && saved.length === 10
+        ? saved.map((width) => Math.max(60, Number(width) || 60))
+        : [220, 260, 190, 150, 150, 170, 150, 180, 150, 260];
+    } catch {
+      return [220, 260, 190, 150, 150, 170, 150, 180, 150, 260];
+    }
+  });
+  const resizeStaffColumn = (index, event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startWidth = staffColumnWidths[index];
+    const move = (moveEvent) =>
+      setStaffColumnWidths((widths) =>
+        widths.map((width, i) =>
+          i === index
+            ? Math.max(60, startWidth + moveEvent.clientX - startX)
+            : width,
+        ),
+      );
+    const stop = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", stop);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", stop);
+  };
+  useEffect(() => {
+    if (!isTravel && !isWellness)
+      localStorage.setItem(
+        "generic-crm-staff-column-widths",
+        JSON.stringify(staffColumnWidths),
+      );
+  }, [staffColumnWidths, isTravel, isWellness]);
   const [salesTeams, setSalesTeams] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState(null);
@@ -736,7 +818,7 @@ export default function Staff() {
 
   const loadSalesTeams = async () => {
     try {
-      const data = await fetchApi("/api/sales-teams");
+      const data = await fetchApi("/api/sales-teams", { silent: true });
       setSalesTeams(Array.isArray(data) ? data : []);
     } catch {
       setSalesTeams([]);
@@ -779,7 +861,11 @@ export default function Staff() {
     if (openGenericActions === null) return undefined;
     const closeMenu = (event) => {
       const target = event.target;
-      if (target?.closest?.("[data-staff-action-trigger], [data-staff-generic-actions]")) {
+      if (
+        target?.closest?.(
+          "[data-staff-action-trigger], [data-staff-generic-actions]",
+        )
+      ) {
         return;
       }
       setOpenGenericActions(null);
@@ -802,7 +888,7 @@ export default function Staff() {
   const loadCommissionProfiles = async () => {
     if (!canManageStaff) return;
     try {
-      const data = await fetchApi("/api/staff/commission-profiles");
+      const data = await fetchApi("/api/staff/commission-profiles", { silent: true });
       setCommissionProfiles(
         Array.isArray(data) ? data.filter((p) => p.isActive !== false) : [],
       );
@@ -835,7 +921,7 @@ export default function Staff() {
   const loadAvailableRoles = async () => {
     if (!canManageStaff) return;
     try {
-      const res = await fetchApi("/api/roles");
+      const res = await fetchApi("/api/roles", { silent: true });
       const all = Array.isArray(res?.roles) ? res.roles : [];
       const staffOnly = all.filter(
         (r) => (!r.userType || r.userType === "STAFF") && r.isActive !== false,
@@ -898,24 +984,29 @@ export default function Staff() {
       // shared Travel/Wellness availability behavior.
       const directory = await fetchApi("/api/staff");
       const availabilityById = new Map(
-        (Array.isArray(data) ? data : []).map((member) => [String(member.id), member]),
+        (Array.isArray(data) ? data : []).map((member) => [
+          String(member.id),
+          member,
+        ]),
       );
-      const merged = (Array.isArray(directory) ? directory : []).map((member) => {
-        const current = availabilityById.get(String(member.id));
-        if (current) {
-          return { ...current, inactive: Boolean(member.deactivatedAt) };
-        }
-        return {
-          id: member.id,
-          name: member.name,
-          email: member.email,
-          role: member.role,
-          primaryRole: member.primaryRole || null,
-          available: false,
-          inactive: true,
-          leave: null,
-        };
-      });
+      const merged = (Array.isArray(directory) ? directory : []).map(
+        (member) => {
+          const current = availabilityById.get(String(member.id));
+          if (current) {
+            return { ...current, inactive: Boolean(member.deactivatedAt) };
+          }
+          return {
+            id: member.id,
+            name: member.name,
+            email: member.email,
+            role: member.role,
+            primaryRole: member.primaryRole || null,
+            available: false,
+            inactive: true,
+            leave: null,
+          };
+        },
+      );
       setAvailability(merged);
     } catch (err) {
       console.error("Failed to load availability:", err);
@@ -937,11 +1028,20 @@ export default function Staff() {
       workNumber: member.workNumber || "",
       mobileNumber: member.phone || "",
       monthlySalary: member.monthlySalary ?? "",
-      dateOfJoining: member.dateOfJoining ? String(member.dateOfJoining).slice(0, 10) : "",
+      dateOfJoining: member.dateOfJoining
+        ? String(member.dateOfJoining).slice(0, 10)
+        : "",
       reportingTo: member.reportingToId ? String(member.reportingToId) : "",
-      teams: member.teamMemberships?.[0]?.team?.id ? String(member.teamMemberships[0].team.id) : "",
-      teamIds: (member.teamMemberships || []).map((membership) => membership.team?.id).filter(Boolean).map(String),
-      pipeline: member.defaultPipelineId ? String(member.defaultPipelineId) : "Default Pipeline",
+      teams: member.teamMemberships?.[0]?.team?.id
+        ? String(member.teamMemberships[0].team.id)
+        : "",
+      teamIds: (member.teamMemberships || [])
+        .map((membership) => membership.team?.id)
+        .filter(Boolean)
+        .map(String),
+      pipeline: member.defaultPipelineId
+        ? String(member.defaultPipelineId)
+        : "Default Pipeline",
       // PRD Gap §1.5 — current commission-profile assignment (null = unassigned).
       commissionProfileId:
         member.commissionProfileId == null
@@ -1030,18 +1130,28 @@ export default function Staff() {
         body: JSON.stringify({
           name: editing.name,
           email: editing.email,
-          ...( !isTravel && !isWellness ? {
-            jobTitle: editing.jobTitle,
-            workNumber: editing.workNumber,
-            mobileNumber: editing.mobileNumber,
-            reportingToId: editing.reportingTo || null,
-            defaultPipelineId: editing.pipeline === "Default Pipeline" ? null : editing.pipeline,
-          } : {}),
-          ...(isWellness ? {
-            mobileNumber: editing.mobileNumber,
-            monthlySalary: editing.monthlySalary === "" ? null : Number(editing.monthlySalary),
-            dateOfJoining: editing.dateOfJoining || null,
-          } : {}),
+          ...(!isTravel && !isWellness
+            ? {
+                jobTitle: editing.jobTitle,
+                workNumber: editing.workNumber,
+                mobileNumber: editing.mobileNumber,
+                reportingToId: editing.reportingTo || null,
+                defaultPipelineId:
+                  editing.pipeline === "Default Pipeline"
+                    ? null
+                    : editing.pipeline,
+              }
+            : {}),
+          ...(isWellness
+            ? {
+                mobileNumber: editing.mobileNumber,
+                monthlySalary:
+                  editing.monthlySalary === ""
+                    ? null
+                    : Number(editing.monthlySalary),
+                dateOfJoining: editing.dateOfJoining || null,
+              }
+            : {}),
           role: accessTier,
           wellnessRole,
           // Travel-only: empty array means unrestricted / all sub-brands.
@@ -1060,17 +1170,30 @@ export default function Staff() {
         }),
       });
       if (!isTravel && !isWellness) {
-        const previousTeamIds = Array.isArray(editing.teamIds) ? editing.teamIds.map(String) : [];
+        const previousTeamIds = Array.isArray(editing.teamIds)
+          ? editing.teamIds.map(String)
+          : [];
         const nextTeamId = editing.teams ? String(editing.teams) : "";
-        const affectedTeamIds = [...new Set([...previousTeamIds, ...(nextTeamId ? [nextTeamId] : [])])];
+        const affectedTeamIds = [
+          ...new Set([...previousTeamIds, ...(nextTeamId ? [nextTeamId] : [])]),
+        ];
         for (const teamId of affectedTeamIds) {
           const team = salesTeams.find((item) => String(item.id) === teamId);
           if (!team) continue;
-          const existingMemberIds = (team.members || []).map((member) => member.userId || member.user?.id).filter(Boolean).map(Number);
-          const memberIds = nextTeamId === teamId
-            ? [...new Set([...existingMemberIds, Number(editing.id)])]
-            : existingMemberIds.filter((memberId) => memberId !== Number(editing.id));
-          await fetchApi(`/api/sales-teams/${team.id}`, { method: "PUT", body: JSON.stringify({ name: team.name, memberIds }) });
+          const existingMemberIds = (team.members || [])
+            .map((member) => member.userId || member.user?.id)
+            .filter(Boolean)
+            .map(Number);
+          const memberIds =
+            nextTeamId === teamId
+              ? [...new Set([...existingMemberIds, Number(editing.id)])]
+              : existingMemberIds.filter(
+                  (memberId) => memberId !== Number(editing.id),
+                );
+          await fetchApi(`/api/sales-teams/${team.id}`, {
+            method: "PUT",
+            body: JSON.stringify({ name: team.name, memberIds }),
+          });
         }
       }
       notify.success("Staff member updated.");
@@ -1138,12 +1261,18 @@ export default function Staff() {
         notify.error("Mobile number is required.");
         return;
       }
-      const workNumberError = validateGenericCrmPhone(creating.workNumber, "Work number");
+      const workNumberError = validateGenericCrmPhone(
+        creating.workNumber,
+        "Work number",
+      );
       if (workNumberError) {
         notify.error(workNumberError);
         return;
       }
-      const mobileNumberError = validateGenericCrmPhone(creating.mobileNumber, "Mobile number");
+      const mobileNumberError = validateGenericCrmPhone(
+        creating.mobileNumber,
+        "Mobile number",
+      );
       if (mobileNumberError) {
         notify.error(mobileNumberError);
         return;
@@ -1186,18 +1315,28 @@ export default function Staff() {
           email,
           password,
           role: accessTier,
-          ...( !isTravel && !isWellness ? {
-            jobTitle: creating.jobTitle,
-            workNumber: creating.workNumber,
-            mobileNumber: creating.mobileNumber,
-            reportingToId: creating.reportingTo,
-            defaultPipelineId: creating.pipeline === "Default Pipeline" ? null : creating.pipeline,
-          } : {}),
-          ...(isWellness ? {
-            mobileNumber: creating.mobileNumber,
-            monthlySalary: creating.monthlySalary === "" ? null : Number(creating.monthlySalary),
-            dateOfJoining: creating.dateOfJoining || null,
-          } : {}),
+          ...(!isTravel && !isWellness
+            ? {
+                jobTitle: creating.jobTitle,
+                workNumber: creating.workNumber,
+                mobileNumber: creating.mobileNumber,
+                reportingToId: creating.reportingTo,
+                defaultPipelineId:
+                  creating.pipeline === "Default Pipeline"
+                    ? null
+                    : creating.pipeline,
+              }
+            : {}),
+          ...(isWellness
+            ? {
+                mobileNumber: creating.mobileNumber,
+                monthlySalary:
+                  creating.monthlySalary === ""
+                    ? null
+                    : Number(creating.monthlySalary),
+                dateOfJoining: creating.dateOfJoining || null,
+              }
+            : {}),
           wellnessRole,
           // Travel-only: empty array means unrestricted / all sub-brands.
           subBrandAccess: isTravel
@@ -1209,8 +1348,22 @@ export default function Staff() {
         }),
       });
       if (!isTravel && !isWellness && creating.teams && created?.id) {
-        const team = salesTeams.find((item) => String(item.id) === String(creating.teams));
-        if (team) await fetchApi(`/api/sales-teams/${team.id}`, { method: "PUT", body: JSON.stringify({ name: team.name, memberIds: [...new Set([...(team.members || []).map((member) => member.userId), created.id])] }) });
+        const team = salesTeams.find(
+          (item) => String(item.id) === String(creating.teams),
+        );
+        if (team)
+          await fetchApi(`/api/sales-teams/${team.id}`, {
+            method: "PUT",
+            body: JSON.stringify({
+              name: team.name,
+              memberIds: [
+                ...new Set([
+                  ...(team.members || []).map((member) => member.userId),
+                  created.id,
+                ]),
+              ],
+            }),
+          });
       }
       notify.success(`${name} added to the team.`);
       setCreating(null);
@@ -1383,26 +1536,34 @@ export default function Staff() {
   };
   const managerCount = staff.filter((s) => s.role === "MANAGER").length;
   const userCount = staff.filter((s) => s.role === "USER").length;
-  const genericStatCardStyle = isGeneric ? {
-    flex: "1 1 0",
-    minWidth: "150px",
-    minHeight: "112px",
-    padding: "1rem 1.1rem",
-    borderRadius: "12px",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    flexDirection: "column",
-    boxShadow: "0 6px 18px rgba(15, 23, 42, 0.05)",
-    textAlign: "left",
-    fontSize: "1rem",
-    fontWeight: 400,
-    cursor: "default",
-    opacity: 1,
-  } : {};
+  const genericStatCardStyle = isGeneric
+    ? {
+        flex: "1 1 0",
+        minWidth: "150px",
+        minHeight: "112px",
+        padding: "1rem 1.1rem",
+        borderRadius: "12px",
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        flexDirection: "column",
+        boxShadow: "0 6px 18px rgba(15, 23, 42, 0.05)",
+        textAlign: "left",
+        fontSize: "1rem",
+        fontWeight: 400,
+        cursor: "pointer",
+        opacity: 1,
+      }
+    : {};
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredStaff = staff.filter((s) => {
-    if (filter && s.role !== filter) return false;
+    if (filter) {
+      const matchesRole =
+        s.role === filter ||
+        s.primaryRole?.key === filter ||
+        String(s.primaryRole?.id || "") === String(filter);
+      if (!matchesRole) return false;
+    }
     if (statusFilter === "active" && s.deactivatedAt) return false;
     if (statusFilter === "inactive" && !s.deactivatedAt) return false;
     if (wellnessRoleFilter && s.wellnessRole !== wellnessRoleFilter)
@@ -1420,12 +1581,13 @@ export default function Staff() {
     [filteredStaff.length],
   );
   const visibleStaff = filteredStaff.slice(0, visibleStaffCount);
-  const activeGenericMember =
-    !isTravel
-      ? visibleStaff.find((member) => member.id === openGenericActions)
-      : null;
+  const activeGenericMember = !isTravel
+    ? visibleStaff.find((member) => member.id === openGenericActions)
+    : null;
   const highlightedStaffIndex = highlightedStaffId
-    ? filteredStaff.findIndex((member) => String(member.id) === highlightedStaffId)
+    ? filteredStaff.findIndex(
+        (member) => String(member.id) === highlightedStaffId,
+      )
     : -1;
   useEffect(() => {
     if (!highlightedStaffId || loading || highlightedStaffIndex < 0) return;
@@ -1483,7 +1645,13 @@ export default function Staff() {
 
   return (
     <div
-      className={isTravel ? "travel-admin-page travel-staff-page" : isWellness ? "wellness-staff-page staff-directory-page" : "staff-directory-page"}
+      className={
+        isTravel
+          ? "travel-admin-page travel-staff-page"
+          : isWellness
+            ? "wellness-staff-page staff-directory-page"
+            : "staff-directory-page"
+      }
       style={{
         padding: "2rem",
         height: "100%",
@@ -1494,6 +1662,7 @@ export default function Staff() {
         animation: "fadeIn 0.5s ease-out",
       }}
     >
+      <DashboardBackLink />
       <header
         style={{
           marginBottom: "2rem",
@@ -1521,7 +1690,10 @@ export default function Staff() {
           </p>
         </div>
         {isGeneric && canManageStaff && (
-          <div className="staff-directory-availability-toggle" style={{ marginLeft: "auto", marginRight: "0.25rem" }}>
+          <div
+            className="staff-directory-availability-toggle"
+            style={{ marginLeft: "auto", marginRight: "0.25rem" }}
+          >
             <button
               onClick={() => setShowAvailability(!showAvailability)}
               style={{
@@ -1581,10 +1753,18 @@ export default function Staff() {
       {/* Stats bar */}
       {staff.length > 0 && (
         <div
-          className={isGeneric ? "tasks-summary-cards staff-directory-stats" : isTravel ? "travel-staff-stats" : "staff-directory-stats"}
+          className={
+            isGeneric
+              ? "tasks-summary-cards staff-directory-stats"
+              : isTravel
+                ? "travel-staff-stats"
+                : "staff-directory-stats"
+          }
           style={{
             display: isGeneric ? "grid" : "flex",
-            gridTemplateColumns: isGeneric ? "repeat(4, minmax(0, 1fr))" : undefined,
+            gridTemplateColumns: isGeneric
+              ? "repeat(4, minmax(0, 1fr))"
+              : undefined,
             gap: "0.75rem",
             marginBottom: "1.75rem",
             flexWrap: isGeneric ? undefined : "wrap",
@@ -1592,10 +1772,13 @@ export default function Staff() {
           }}
         >
           <button
-            className={isGeneric ? "tasks-summary-card tasks-summary-card--all" : undefined}
-            onClick={!isGeneric ? () => setFilter(filter === "ADMIN" ? null : "ADMIN") : undefined}
-            disabled={isGeneric}
-            aria-disabled={isGeneric}
+            className={
+              isGeneric
+                ? "tasks-summary-card tasks-summary-card--all"
+                : undefined
+            }
+            onClick={() => setFilter(filter === "ADMIN" ? null : "ADMIN")}
+            aria-pressed={filter === "ADMIN"}
             style={{
               padding: "0.4rem 1rem",
               borderRadius: "999px",
@@ -1607,30 +1790,47 @@ export default function Staff() {
               color: "#a855f7",
               fontSize: "0.8rem",
               fontWeight: "600",
-              border: isGeneric ? "1px solid rgba(99,102,241,0.35)" : "1px solid rgba(168,85,247,0.3)",
+              border: isGeneric
+                ? "1px solid rgba(99,102,241,0.35)"
+                : "1px solid rgba(168,85,247,0.3)",
               display: "flex",
               alignItems: "center",
               gap: "0.3rem",
               cursor: "pointer",
               transition: "all 0.2s",
               ...genericStatCardStyle,
+              ...(isGeneric && filter === "ADMIN"
+                ? {
+                    boxShadow:
+                      "0 0 0 3px rgba(99,102,241,0.18), 0 8px 22px rgba(15,23,42,0.1)",
+                  }
+                : {}),
             }}
           >
             {isGeneric ? (
               <>
                 <span className="tasks-summary-card__label">ADMINS</span>
-                <strong style={{ fontSize: "1.65rem", lineHeight: 1 }}>{adminCount}</strong>
-                <span className="tasks-summary-card__hint">Team administrators</span>
+                <strong style={{ fontSize: "1.65rem", lineHeight: 1 }}>
+                  {adminCount}
+                </strong>
+                <span className="tasks-summary-card__hint">
+                  Team administrators
+                </span>
               </>
             ) : (
-              <><Shield size={12} /> {adminCount} Admins</>
+              <>
+                <Shield size={12} /> {adminCount} Admins
+              </>
             )}
           </button>
           <button
-            className={isGeneric ? "tasks-summary-card tasks-summary-card--progress" : undefined}
-            onClick={!isGeneric ? () => setFilter(filter === "MANAGER" ? null : "MANAGER") : undefined}
-            disabled={isGeneric}
-            aria-disabled={isGeneric}
+            className={
+              isGeneric
+                ? "tasks-summary-card tasks-summary-card--progress"
+                : undefined
+            }
+            onClick={() => setFilter(filter === "MANAGER" ? null : "MANAGER")}
+            aria-pressed={filter === "MANAGER"}
             style={{
               padding: "0.4rem 1rem",
               borderRadius: "999px",
@@ -1642,17 +1842,27 @@ export default function Staff() {
               color: "#3b82f6",
               fontSize: "0.8rem",
               fontWeight: "600",
-              border: isGeneric ? "1px solid rgba(14,165,233,0.35)" : "1px solid rgba(59,130,246,0.3)",
+              border: isGeneric
+                ? "1px solid rgba(14,165,233,0.35)"
+                : "1px solid rgba(59,130,246,0.3)",
               cursor: "pointer",
               transition: "all 0.2s",
               display: "flex",
               ...genericStatCardStyle,
+              ...(isGeneric && filter === "MANAGER"
+                ? {
+                    boxShadow:
+                      "0 0 0 3px rgba(14,165,233,0.18), 0 8px 22px rgba(15,23,42,0.1)",
+                  }
+                : {}),
             }}
           >
             {isGeneric ? (
               <>
                 <span className="tasks-summary-card__label">MANAGERS</span>
-                <strong style={{ fontSize: "1.65rem", lineHeight: 1 }}>{managerCount}</strong>
+                <strong style={{ fontSize: "1.65rem", lineHeight: 1 }}>
+                  {managerCount}
+                </strong>
                 <span className="tasks-summary-card__hint">Team managers</span>
               </>
             ) : (
@@ -1660,33 +1870,48 @@ export default function Staff() {
             )}
           </button>
           <button
-            className={isGeneric ? "tasks-summary-card tasks-summary-card--completed" : undefined}
-            onClick={!isGeneric ? () => setFilter(filter === "USER" ? null : "USER") : undefined}
-            disabled={isGeneric}
-            aria-disabled={isGeneric}
+            className={
+              isGeneric
+                ? "tasks-summary-card tasks-summary-card--completed"
+                : undefined
+            }
+            onClick={() => setFilter(filter === "USER" ? null : "USER")}
+            aria-pressed={filter === "USER"}
             style={{
               padding: "0.4rem 1rem",
               borderRadius: "999px",
               background: isGeneric
                 ? "linear-gradient(135deg, rgba(16,185,129,0.07), var(--surface-color, #fff))"
-                : filter === "USER" ? "var(--subtle-bg-3)" : "var(--subtle-bg-4)",
+                : filter === "USER"
+                  ? "var(--subtle-bg-3)"
+                  : "var(--subtle-bg-4)",
               color:
                 filter === "USER"
                   ? "var(--text-primary)"
                   : "var(--text-secondary)",
               fontSize: "0.8rem",
               fontWeight: "600",
-              border: isGeneric ? "1px solid rgba(16,185,129,0.35)" : "1px solid var(--border-color)",
+              border: isGeneric
+                ? "1px solid rgba(16,185,129,0.35)"
+                : "1px solid var(--border-color)",
               cursor: "pointer",
               transition: "all 0.2s",
               display: "flex",
               ...genericStatCardStyle,
+              ...(isGeneric && filter === "USER"
+                ? {
+                    boxShadow:
+                      "0 0 0 3px rgba(16,185,129,0.18), 0 8px 22px rgba(15,23,42,0.1)",
+                  }
+                : {}),
             }}
           >
             {isGeneric ? (
               <>
                 <span className="tasks-summary-card__label">USERS</span>
-                <strong style={{ fontSize: "1.65rem", lineHeight: 1 }}>{userCount}</strong>
+                <strong style={{ fontSize: "1.65rem", lineHeight: 1 }}>
+                  {userCount}
+                </strong>
                 <span className="tasks-summary-card__hint">Team members</span>
               </>
             ) : (
@@ -1695,15 +1920,16 @@ export default function Staff() {
           </button>
           <button
             className={isGeneric ? "tasks-summary-card" : undefined}
-            onClick={!isGeneric ? () => setFilter(null) : undefined}
-            disabled={isGeneric}
-            aria-disabled={isGeneric}
+            onClick={() => setFilter(null)}
+            aria-pressed={!filter}
             style={{
               padding: "0.4rem 1rem",
               borderRadius: "999px",
               background: isGeneric
                 ? "var(--surface-color, #fff)"
-                : !filter ? "var(--subtle-bg-3)" : "var(--subtle-bg-4)",
+                : !filter
+                  ? "var(--subtle-bg-3)"
+                  : "var(--subtle-bg-4)",
               color: !filter ? "var(--text-primary)" : "var(--text-secondary)",
               fontSize: "0.8rem",
               fontWeight: "600",
@@ -1712,13 +1938,23 @@ export default function Staff() {
               transition: "all 0.2s",
               display: "flex",
               ...genericStatCardStyle,
+              ...(isGeneric && !filter
+                ? {
+                    boxShadow:
+                      "0 0 0 3px color-mix(in srgb, var(--text-secondary) 14%, transparent), 0 8px 22px rgba(15,23,42,0.1)",
+                  }
+                : {}),
             }}
           >
             {isGeneric ? (
               <>
                 <span className="tasks-summary-card__label">TOTAL STAFF</span>
-                <strong style={{ fontSize: "1.65rem", lineHeight: 1 }}>{staff.length}</strong>
-                <span className="tasks-summary-card__hint">All team members</span>
+                <strong style={{ fontSize: "1.65rem", lineHeight: 1 }}>
+                  {staff.length}
+                </strong>
+                <span className="tasks-summary-card__hint">
+                  All team members
+                </span>
               </>
             ) : (
               <>{staff.length} total</>
@@ -1727,7 +1963,11 @@ export default function Staff() {
           {/* Availability toggle - only for ADMIN/MANAGER */}
           {canManageStaff && !isGeneric && (
             <div
-              className={isTravel ? "travel-staff-availability-toggle" : "staff-directory-availability-toggle"}
+              className={
+                isTravel
+                  ? "travel-staff-availability-toggle"
+                  : "staff-directory-availability-toggle"
+              }
               style={{ marginLeft: "auto" }}
             >
               <button
@@ -1761,7 +2001,8 @@ export default function Staff() {
           aria-modal="true"
           aria-label="Staff Availability"
           onClick={(event) => {
-            if (event.target === event.currentTarget) setShowAvailability(false);
+            if (event.target === event.currentTarget)
+              setShowAvailability(false);
           }}
           style={{
             position: isGeneric ? "fixed" : "static",
@@ -1772,7 +2013,9 @@ export default function Staff() {
             justifyContent: isGeneric ? "center" : undefined,
             padding: isGeneric ? "1rem" : 0,
             marginBottom: isGeneric ? 0 : "2rem",
-            background: isGeneric ? "var(--overlay-bg, rgba(0, 0, 0, 0.6))" : "transparent",
+            background: isGeneric
+              ? "var(--overlay-bg, rgba(0, 0, 0, 0.6))"
+              : "transparent",
             backdropFilter: isGeneric ? "blur(3px)" : undefined,
           }}
         >
@@ -1787,272 +2030,285 @@ export default function Staff() {
               margin: isGeneric ? 0 : undefined,
               marginBottom: isGeneric ? 0 : "2rem",
               position: isGeneric ? "relative" : undefined,
-              background: isGeneric ? "var(--modal-bg, var(--surface-color))" : "var(--subtle-bg-1)",
+              background: isGeneric
+                ? "var(--modal-bg, var(--surface-color))"
+                : "var(--subtle-bg-1)",
               color: isGeneric ? "var(--text-primary)" : undefined,
               border: isGeneric ? "1px solid var(--border-color)" : undefined,
-              boxShadow: isGeneric ? "0 20px 60px rgba(0, 0, 0, 0.28)" : undefined,
+              boxShadow: isGeneric
+                ? "0 20px 60px rgba(0, 0, 0, 0.28)"
+                : undefined,
             }}
           >
-          <div
-            className="staff-availability-header"
-            style={{
-              display: "flex",
-              flexDirection: isGeneric ? "column" : undefined,
-              justifyContent: "space-between",
-              alignItems: isGeneric ? "stretch" : "center",
-              gap: isGeneric ? "0.75rem" : undefined,
-              marginBottom: "1rem",
-            }}
-          >
-            <h3 style={{ fontSize: "1rem", fontWeight: "600" }}>
-              Staff Availability
-            </h3>
-            {isGeneric && <button
-              type="button"
-              aria-label="Close staff availability"
-              onClick={() => setShowAvailability(false)}
-              style={{
-                position: "absolute",
-                top: "1rem",
-                right: "1rem",
-                padding: "0.2rem 0.55rem",
-                borderRadius: "6px",
-                border: "1px solid var(--border-color)",
-                background: "var(--subtle-bg-2)",
-                cursor: "pointer",
-                fontSize: "1.1rem",
-                lineHeight: 1.2,
-              }}
-            >
-              ×
-            </button>}
-            {!isGeneric && <div
-              className="staff-availability-date-controls"
-              style={{
-                display: "flex",
-                justifyContent: "flex-end",
-                gap: "0.5rem",
-                alignItems: "center",
-                flexWrap: isGeneric ? "wrap" : undefined,
-              }}
-            >
-              <button
-                className="staff-availability-prev"
-                onClick={() =>
-                  setAvailDate(new Date(availDate.getTime() - 86400000))
-                }
-                style={{
-                  padding: "0.3rem 0.6rem",
-                  borderRadius: "4px",
-                  border: "1px solid var(--border-color)",
-                  background: "var(--subtle-bg-2)",
-                  cursor: "pointer",
-                  fontSize: "0.8rem",
-                }}
-              >
-                ← Prev
-              </button>
-              <span
-                className="staff-availability-date"
-                style={{
-                  fontSize: "0.85rem",
-                  fontWeight: "500",
-                  minWidth: "120px",
-                  textAlign: "center",
-                }}
-              >
-                {availDate.toLocaleDateString("en-US", {
-                  weekday: "short",
-                  month: "short",
-                  day: "numeric",
-                })}
-              </span>
-              <button
-                className="staff-availability-next"
-                onClick={() =>
-                  setAvailDate(new Date(availDate.getTime() + 86400000))
-                }
-                style={{
-                  padding: "0.3rem 0.6rem",
-                  borderRadius: "4px",
-                  border: "1px solid var(--border-color)",
-                  background: "var(--subtle-bg-2)",
-                  cursor: "pointer",
-                  fontSize: "0.8rem",
-                }}
-              >
-                Next →
-              </button>
-              <button
-                className="staff-availability-today"
-                onClick={() => setAvailDate(new Date())}
-                style={{
-                  padding: "0.3rem 0.6rem",
-                  borderRadius: "4px",
-                  border: "1px solid var(--border-color)",
-                  background: "var(--subtle-bg-2)",
-                  cursor: "pointer",
-                  fontSize: "0.75rem",
-                }}
-              >
-                Today
-              </button>
-            </div>}
-          </div>
-
-          {/* Summary bar */}
-          {!availLoading && availability.length > 0 && (
             <div
-              className="staff-availability-summary"
+              className="staff-availability-header"
               style={{
                 display: "flex",
-                gap: "2rem",
-                marginBottom: "1.25rem",
-                padding: "0.75rem 0",
-                borderBottom: "1px solid var(--border-color)",
+                flexDirection: isGeneric ? "column" : undefined,
+                justifyContent: "space-between",
+                alignItems: isGeneric ? "stretch" : "center",
+                gap: isGeneric ? "0.75rem" : undefined,
+                marginBottom: "1rem",
               }}
             >
-              <div style={{ fontSize: "0.85rem" }}>
-                <span style={{ color: "var(--text-secondary)" }}>
-                  Available:{" "}
-                </span>
-                <span style={{ fontWeight: "600", color: "#22c55e" }}>
-                  {availability.filter((a) => a.available).length}
-                </span>
-              </div>
-              <div style={{ fontSize: "0.85rem" }}>
-                <span style={{ color: "var(--text-secondary)" }}>
-                  On Leave:{" "}
-                </span>
-                <span style={{ fontWeight: "600", color: "#ef4444" }}>
-                  {availability.filter((a) => !a.available).length}
-                </span>
-              </div>
+              <h3 style={{ fontSize: "1rem", fontWeight: "600" }}>
+                Staff Availability
+              </h3>
               {isGeneric && (
-                <div style={{ fontSize: "0.85rem" }}>
-                  <span style={{ color: "var(--text-secondary)" }}>
-                    Total Staff:{" "}
+                <button
+                  type="button"
+                  aria-label="Close staff availability"
+                  onClick={() => setShowAvailability(false)}
+                  style={{
+                    position: "absolute",
+                    top: "1rem",
+                    right: "1rem",
+                    padding: "0.2rem 0.55rem",
+                    borderRadius: "6px",
+                    border: "1px solid var(--border-color)",
+                    background: "var(--subtle-bg-2)",
+                    cursor: "pointer",
+                    fontSize: "1.1rem",
+                    lineHeight: 1.2,
+                  }}
+                >
+                  ×
+                </button>
+              )}
+              {!isGeneric && (
+                <div
+                  className="staff-availability-date-controls"
+                  style={{
+                    display: "flex",
+                    justifyContent: "flex-end",
+                    gap: "0.5rem",
+                    alignItems: "center",
+                    flexWrap: isGeneric ? "wrap" : undefined,
+                  }}
+                >
+                  <button
+                    className="staff-availability-prev"
+                    onClick={() =>
+                      setAvailDate(new Date(availDate.getTime() - 86400000))
+                    }
+                    style={{
+                      padding: "0.3rem 0.6rem",
+                      borderRadius: "4px",
+                      border: "1px solid var(--border-color)",
+                      background: "var(--subtle-bg-2)",
+                      cursor: "pointer",
+                      fontSize: "0.8rem",
+                    }}
+                  >
+                    ← Prev
+                  </button>
+                  <span
+                    className="staff-availability-date"
+                    style={{
+                      fontSize: "0.85rem",
+                      fontWeight: "500",
+                      minWidth: "120px",
+                      textAlign: "center",
+                    }}
+                  >
+                    {availDate.toLocaleDateString("en-US", {
+                      weekday: "short",
+                      month: "short",
+                      day: "numeric",
+                    })}
                   </span>
-                  <span style={{ fontWeight: "600", color: "var(--text-primary)" }}>
-                    {availability.length}
-                  </span>
+                  <button
+                    className="staff-availability-next"
+                    onClick={() =>
+                      setAvailDate(new Date(availDate.getTime() + 86400000))
+                    }
+                    style={{
+                      padding: "0.3rem 0.6rem",
+                      borderRadius: "4px",
+                      border: "1px solid var(--border-color)",
+                      background: "var(--subtle-bg-2)",
+                      cursor: "pointer",
+                      fontSize: "0.8rem",
+                    }}
+                  >
+                    Next →
+                  </button>
+                  <button
+                    className="staff-availability-today"
+                    onClick={() => setAvailDate(new Date())}
+                    style={{
+                      padding: "0.3rem 0.6rem",
+                      borderRadius: "4px",
+                      border: "1px solid var(--border-color)",
+                      background: "var(--subtle-bg-2)",
+                      cursor: "pointer",
+                      fontSize: "0.75rem",
+                    }}
+                  >
+                    Today
+                  </button>
                 </div>
               )}
             </div>
-          )}
 
-          {/* Staff availability list */}
-          {availLoading ? (
-            <p
-              style={{
-                color: "var(--text-secondary)",
-                textAlign: "center",
-                padding: "1rem",
-              }}
-            >
-              Loading availability...
-            </p>
-          ) : availability.length === 0 ? (
-            <p
-              style={{
-                color: "var(--text-secondary)",
-                textAlign: "center",
-                padding: "1rem",
-              }}
-            >
-              No staff data available.
-            </p>
-          ) : (
-            <div
-              className="staff-availability-cards"
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))",
-                gap: "1rem",
-              }}
-            >
-              {availability.map((member) => (
-                <div
-                  key={member.id}
-                  style={{
-                    padding: "0.75rem",
-                    borderRadius: "6px",
-                    background: member.available
-                      ? "rgba(34,197,94,0.08)"
-                      : "rgba(239,68,68,0.08)",
-                    border: `1px solid ${member.available ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.2)"}`,
-                    transition: "all 0.2s",
-                  }}
-                >
+            {/* Summary bar */}
+            {!availLoading && availability.length > 0 && (
+              <div
+                className="staff-availability-summary"
+                style={{
+                  display: "flex",
+                  gap: "2rem",
+                  marginBottom: "1.25rem",
+                  padding: "0.75rem 0",
+                  borderBottom: "1px solid var(--border-color)",
+                }}
+              >
+                <div style={{ fontSize: "0.85rem" }}>
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    Available:{" "}
+                  </span>
+                  <span style={{ fontWeight: "600", color: "#22c55e" }}>
+                    {availability.filter((a) => a.available).length}
+                  </span>
+                </div>
+                <div style={{ fontSize: "0.85rem" }}>
+                  <span style={{ color: "var(--text-secondary)" }}>
+                    On Leave:{" "}
+                  </span>
+                  <span style={{ fontWeight: "600", color: "#ef4444" }}>
+                    {availability.filter((a) => !a.available).length}
+                  </span>
+                </div>
+                {isGeneric && (
+                  <div style={{ fontSize: "0.85rem" }}>
+                    <span style={{ color: "var(--text-secondary)" }}>
+                      Total Staff:{" "}
+                    </span>
+                    <span
+                      style={{
+                        fontWeight: "600",
+                        color: "var(--text-primary)",
+                      }}
+                    >
+                      {availability.length}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Staff availability list */}
+            {availLoading ? (
+              <p
+                style={{
+                  color: "var(--text-secondary)",
+                  textAlign: "center",
+                  padding: "1rem",
+                }}
+              >
+                Loading availability...
+              </p>
+            ) : availability.length === 0 ? (
+              <p
+                style={{
+                  color: "var(--text-secondary)",
+                  textAlign: "center",
+                  padding: "1rem",
+                }}
+              >
+                No staff data available.
+              </p>
+            ) : (
+              <div
+                className="staff-availability-cards"
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))",
+                  gap: "1rem",
+                }}
+              >
+                {availability.map((member) => (
                   <div
+                    key={member.id}
                     style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "start",
+                      padding: "0.75rem",
+                      borderRadius: "6px",
+                      background: member.available
+                        ? "rgba(34,197,94,0.08)"
+                        : "rgba(239,68,68,0.08)",
+                      border: `1px solid ${member.available ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.2)"}`,
+                      transition: "all 0.2s",
                     }}
                   >
-                    <div>
-                      <div
-                        style={{
-                          fontWeight: "500",
-                          fontSize: "0.85rem",
-                          marginBottom: "0.25rem",
-                        }}
-                      >
-                        {member.name || "—"}
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "start",
+                      }}
+                    >
+                      <div>
+                        <div
+                          style={{
+                            fontWeight: "500",
+                            fontSize: "0.85rem",
+                            marginBottom: "0.25rem",
+                          }}
+                        >
+                          {member.name || "—"}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: "0.75rem",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
+                          {displayRole(member)}
+                        </div>
                       </div>
                       <div
                         style={{
-                          fontSize: "0.75rem",
+                          padding: "0.2rem 0.5rem",
+                          borderRadius: "4px",
+                          fontSize: "0.7rem",
+                          fontWeight: "600",
+                          background: member.available
+                            ? "rgba(34,197,94,0.2)"
+                            : "rgba(239,68,68,0.2)",
+                          color: member.available ? "#22c55e" : "#ef4444",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {member.available ? "● Available" : "✕ On Leave"}
+                      </div>
+                    </div>
+                    {!member.available && member.leave && (
+                      <div
+                        style={{
+                          marginTop: "0.5rem",
+                          fontSize: "0.7rem",
                           color: "var(--text-secondary)",
                         }}
                       >
-                        {displayRole(member)}
+                        <div>{member.leave.leaveType}</div>
+                        <div>
+                          {new Date(member.leave.startDate).toLocaleDateString(
+                            "en-US",
+                            { month: "short", day: "numeric" },
+                          )}
+                          {" – "}
+                          {new Date(member.leave.endDate).toLocaleDateString(
+                            "en-US",
+                            { month: "short", day: "numeric" },
+                          )}
+                        </div>
                       </div>
-                    </div>
-                    <div
-                      style={{
-                        padding: "0.2rem 0.5rem",
-                        borderRadius: "4px",
-                        fontSize: "0.7rem",
-                        fontWeight: "600",
-                        background: member.available
-                          ? "rgba(34,197,94,0.2)"
-                          : "rgba(239,68,68,0.2)",
-                        color: member.available ? "#22c55e" : "#ef4444",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {member.available ? "● Available" : "✕ On Leave"}
-                    </div>
+                    )}
                   </div>
-                  {!member.available && member.leave && (
-                    <div
-                      style={{
-                        marginTop: "0.5rem",
-                        fontSize: "0.7rem",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      <div>{member.leave.leaveType}</div>
-                      <div>
-                        {new Date(member.leave.startDate).toLocaleDateString(
-                          "en-US",
-                          { month: "short", day: "numeric" },
-                        )}
-                        {" – "}
-                        {new Date(member.leave.endDate).toLocaleDateString(
-                          "en-US",
-                          { month: "short", day: "numeric" },
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -2062,7 +2318,11 @@ export default function Staff() {
         style={{
           padding: "clamp(0.75rem, 2vw, 2rem)",
           minWidth: isTravel ? 0 : undefined,
-          overflow: isTravel ? "hidden" : undefined,
+          // The generic Filter panel is anchored inside this card. When a
+          // role filter leaves only a few rows, the card becomes shorter than
+          // the panel; allow the panel to extend beyond the card instead of
+          // inheriting the global .card { overflow: hidden } clipping.
+          overflow: isTravel ? "hidden" : isGeneric ? "visible" : undefined,
         }}
       >
         <div
@@ -2090,7 +2350,9 @@ export default function Staff() {
           </h3>
           {staff.length > 0 && (
             <div
-              className={isTravel ? "travel-staff-controls" : "staff-team-controls"}
+              className={
+                isTravel ? "travel-staff-controls" : "staff-team-controls"
+              }
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -2100,7 +2362,9 @@ export default function Staff() {
             >
               {/* Inline search — name + email, case-insensitive substring match. */}
               <div
-                className={isTravel ? "travel-staff-search" : "staff-team-search"}
+                className={
+                  isTravel ? "travel-staff-search" : "staff-team-search"
+                }
                 style={{ position: "relative", width: 260 }}
               >
                 <Search
@@ -2140,7 +2404,11 @@ export default function Staff() {
                   table beyond the inline search. */}
               <div
                 ref={filterPanelRef}
-                className={isTravel ? "travel-staff-filter-anchor" : "staff-team-filter-anchor"}
+                className={
+                  isTravel
+                    ? "travel-staff-filter-anchor"
+                    : "staff-team-filter-anchor"
+                }
                 style={{ position: "relative" }}
               >
                 <button
@@ -2196,7 +2464,11 @@ export default function Staff() {
                 {filterOpen && (
                   <div
                     data-testid="staff-filter-panel"
-                    className={isTravel ? "travel-staff-filter-panel" : "staff-team-filter-panel"}
+                    className={
+                      isTravel
+                        ? "travel-staff-filter-panel"
+                        : "staff-team-filter-panel"
+                    }
                     style={{
                       position: "absolute",
                       top: "calc(100% + 0.4rem)",
@@ -2242,9 +2514,11 @@ export default function Staff() {
                           }}
                         >
                           <option value="">All roles</option>
-                          <option value="ADMIN">Admin</option>
-                          <option value="MANAGER">Manager</option>
-                          <option value="USER">User</option>
+                          {availableRoles.map((role) => (
+                            <option key={role.id} value={role.key || role.id}>
+                              {role.name || role.key}
+                            </option>
+                          ))}
                         </select>
                       </label>
                     )}
@@ -2395,42 +2669,92 @@ export default function Staff() {
           </p>
         ) : (
           <div
-            className={isTravel ? "travel-staff-table-scroll" : isWellness ? "staff-team-table-scroll" : "staff-team-table-scroll staff-team-table-scroll--generic"}
+            className={
+              isTravel
+                ? "travel-staff-table-scroll"
+                : isWellness
+                  ? "staff-team-table-scroll"
+                  : "staff-team-table-scroll staff-team-table-scroll--generic"
+            }
             role="region"
             aria-label="Team members table"
             tabIndex={0}
             onScroll={handleStaffTableScroll}
-            style={isTravel || isWellness ? {
-              width: "100%",
-              minWidth: 0,
-              maxHeight: filteredStaff.length > STAFF_PAGE_SIZE ? "min(60dvh, 560px)" : "none",
-              // The row window advances when this container scrolls, so it
-              // must have a bounded height whenever more rows are available.
-              overflowY: isTravel || isWellness ? "auto" : "visible",
-              overflowX: "hidden",
-            } : {
-              width: "100%",
-              minWidth: 0,
-              maxHeight: filteredStaff.length > STAFF_PAGE_SIZE ? "min(60dvh, 560px)" : "none",
-              overflowX: "auto",
-              overflowY: filteredStaff.length > STAFF_PAGE_SIZE ? "auto" : "clip",
-              overscrollBehavior: "contain",
-            }}
+            style={
+              isTravel || isWellness
+                ? {
+                    width: "100%",
+                    minWidth: 0,
+                    maxHeight:
+                      filteredStaff.length > STAFF_PAGE_SIZE
+                        ? "min(60dvh, 560px)"
+                        : "none",
+                    // The row window advances when this container scrolls, so it
+                    // must have a bounded height whenever more rows are available.
+                    overflowY: isTravel || isWellness ? "auto" : "visible",
+                    overflowX: "hidden",
+                  }
+                : {
+                    width: "100%",
+                    minWidth: 0,
+                    maxHeight:
+                      filteredStaff.length > STAFF_PAGE_SIZE
+                        ? GENERIC_STAFF_TABLE_MAX_HEIGHT
+                        : "none",
+                    overflowX: "auto",
+                    overflowY:
+                      filteredStaff.length > STAFF_PAGE_SIZE ? "auto" : "clip",
+                    overscrollBehavior: "contain",
+                  }
+            }
           >
-            {!isTravel && !isWellness && <style>{genericStaffTableStyles}</style>}
+            {!isTravel && !isWellness && (
+              <style>{genericStaffTableStyles}</style>
+            )}
             <table
-              className={isWellness ? "staff-wellness-table" : !isTravel ? "staff-generic-resizable-table" : undefined}
+              className={
+                isWellness
+                  ? "staff-wellness-table"
+                  : !isTravel
+                    ? "staff-generic-resizable-table"
+                    : undefined
+              }
               style={{
                 width: "100%",
                 minWidth: !isTravel && !isWellness ? 1000 : undefined,
-                tableLayout: isWellness || (!isTravel && !isWellness) ? "fixed" : undefined,
+                tableLayout:
+                  isWellness || (!isTravel && !isWellness)
+                    ? "fixed"
+                    : undefined,
                 borderCollapse: "collapse",
                 fontSize: "0.875rem",
               }}
             >
               <thead>
                 <tr style={{ borderBottom: "1px solid var(--border-color)" }}>
-                  {( !isTravel && !isWellness ? ["User", "Email", "Reporting manager", "Role", "Territories", "Teams", "Joined", "Actions"] : isWellness ? ["Name", "Email", "Phone", "Role", "Salary", "Joined", "Actions"] : ["Name", "Email", "Role", "Joined", "Actions"] ).map((h, index) => (
+                  {(!isTravel && !isWellness
+                    ? [
+                        "User",
+                        "Email",
+                        "Reporting manager",
+                        "Role",
+                        "Territories",
+                        "Teams",
+                        "Joined",
+                        "Actions",
+                      ]
+                    : isWellness
+                      ? [
+                          "Name",
+                          "Email",
+                          "Phone",
+                          "Role",
+                          "Salary",
+                          "Joined",
+                          "Actions",
+                        ]
+                      : ["Name", "Email", "Role", "Joined", "Actions"]
+                  ).map((h, index) => (
                     <th
                       key={h}
                       style={{
@@ -2445,12 +2769,36 @@ export default function Staff() {
                         top: 0,
                         zIndex: 2,
                         background: "var(--bg-color)",
-                        width: !isTravel && !isWellness ? staffColumnWidths[index] : undefined,
+                        width: isWellness
+                          ? WELLNESS_STAFF_COLUMN_WIDTHS[index]
+                          : !isTravel
+                            ? staffColumnWidths[index]
+                            : undefined,
                         minWidth: !isTravel && !isWellness ? 60 : undefined,
                       }}
                     >
                       {h}
-                      {!isTravel && !isWellness && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${h} column`} title={`Drag to resize ${h}`} onMouseDown={(event) => resizeStaffColumn(index, event)} style={{ position: "absolute", top: 0, right: 0, width: 8, height: "100%", cursor: "col-resize", touchAction: "none", borderRight: "2px solid var(--border-color)" }} />}
+                      {!isTravel && !isWellness && (
+                        <span
+                          role="separator"
+                          aria-orientation="vertical"
+                          aria-label={`Resize ${h} column`}
+                          title={`Drag to resize ${h}`}
+                          onMouseDown={(event) =>
+                            resizeStaffColumn(index, event)
+                          }
+                          style={{
+                            position: "absolute",
+                            top: 0,
+                            right: 0,
+                            width: 8,
+                            height: "100%",
+                            cursor: "col-resize",
+                            touchAction: "none",
+                            borderRight: "2px solid var(--border-color)",
+                          }}
+                        />
+                      )}
                     </th>
                   ))}
                 </tr>
@@ -2459,8 +2807,16 @@ export default function Staff() {
                 {visibleStaff.map((member) => (
                   <tr
                     key={member.id}
-                    ref={String(member.id) === highlightedStaffId ? highlightedRowRef : undefined}
-                    onClick={String(member.id) === highlightedStaffId ? clearHighlightedStaff : undefined}
+                    ref={
+                      String(member.id) === highlightedStaffId
+                        ? highlightedRowRef
+                        : undefined
+                    }
+                    onClick={
+                      String(member.id) === highlightedStaffId
+                        ? clearHighlightedStaff
+                        : undefined
+                    }
                     style={{
                       borderBottom: "1px solid var(--border-color)",
                       transition: "0.15s",
@@ -2473,17 +2829,23 @@ export default function Staff() {
                           ? "inset 4px 0 0 var(--primary-color)"
                           : "none",
                     }}
-                    onMouseEnter={(e) =>
-                      (e.currentTarget.style.background =
-                        String(member.id) === highlightedStaffId
-                          ? "color-mix(in srgb, var(--primary-color) 14%, transparent)"
-                          : "var(--subtle-bg-2)")
+                    onMouseEnter={
+                      isGeneric
+                        ? undefined
+                        : (e) =>
+                            (e.currentTarget.style.background =
+                              String(member.id) === highlightedStaffId
+                                ? "color-mix(in srgb, var(--primary-color) 14%, transparent)"
+                                : "var(--subtle-bg-2)")
                     }
-                    onMouseLeave={(e) =>
-                      (e.currentTarget.style.background =
-                        String(member.id) === highlightedStaffId
-                          ? "color-mix(in srgb, var(--primary-color) 10%, transparent)"
-                          : "transparent")
+                    onMouseLeave={
+                      isGeneric
+                        ? undefined
+                        : (e) =>
+                            (e.currentTarget.style.background =
+                              String(member.id) === highlightedStaffId
+                                ? "color-mix(in srgb, var(--primary-color) 10%, transparent)"
+                                : "transparent")
                     }
                   >
                     <td
@@ -2491,31 +2853,88 @@ export default function Staff() {
                       style={{
                         padding: "0.75rem 0.5rem",
                         fontWeight:
-                          String(member.id) === highlightedStaffId ? "700" : "500",
+                          String(member.id) === highlightedStaffId
+                            ? "700"
+                            : "500",
                       }}
                     >
                       {member.name || "—"}
                     </td>
                     <td
-                      data-label={!isTravel && !isWellness ? "Email" : undefined}
+                      data-label={
+                        !isTravel && !isWellness ? "Email" : undefined
+                      }
                       style={{
                         padding: "0.75rem 0.5rem",
                         color: "var(--text-secondary)",
+                        ...(isWellness
+                          ? {
+                              minWidth: 0,
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }
+                          : {}),
                       }}
+                      title={isWellness ? member.email : undefined}
                     >
                       {member.email}
                     </td>
                     {isWellness && (
-                      <td style={{ padding: "0.75rem 0.5rem", color: "var(--text-secondary)" }}>
+                      <td
+                        style={{
+                          padding: "0.75rem 0.5rem",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
                         {member.phone || "—"}
                       </td>
                     )}
                     {!isTravel && !isWellness && (
                       <>
-                        <td data-label="Reporting manager" style={{ padding: "0.75rem 0.5rem", color: "var(--text-secondary)" }}>{staff.find((manager) => String(manager.id) === String(member.reportingToId))?.name || "--"}</td>
-                        <td data-label="Role" style={{ padding: "0.75rem 0.5rem" }}>{member.primaryRole?.name || member.role || "--"}</td>
-                        <td data-label="Territories" style={{ padding: "0.75rem 0.5rem", color: "var(--text-secondary)" }}>{member.territories?.map((territory) => territory.name).filter(Boolean).join(", ") || "--"}</td>
-                        <td data-label="Teams" style={{ padding: "0.75rem 0.5rem", color: "var(--text-secondary)" }}>{member.teamMemberships?.map((membership) => membership.team?.name).filter(Boolean).join(", ") || "--"}</td>
+                        <td
+                          data-label="Reporting manager"
+                          style={{
+                            padding: "0.75rem 0.5rem",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
+                          {staff.find(
+                            (manager) =>
+                              String(manager.id) ===
+                              String(member.reportingToId),
+                          )?.name || "--"}
+                        </td>
+                        <td
+                          data-label="Role"
+                          style={{ padding: "0.75rem 0.5rem" }}
+                        >
+                          {member.primaryRole?.name || member.role || "--"}
+                        </td>
+                        <td
+                          data-label="Territories"
+                          style={{
+                            padding: "0.75rem 0.5rem",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
+                          {member.territories
+                            ?.map((territory) => territory.name)
+                            .filter(Boolean)
+                            .join(", ") || "--"}
+                        </td>
+                        <td
+                          data-label="Teams"
+                          style={{
+                            padding: "0.75rem 0.5rem",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
+                          {member.teamMemberships
+                            ?.map((membership) => membership.team?.name)
+                            .filter(Boolean)
+                            .join(", ") || "--"}
+                        </td>
                       </>
                     )}
                     {(isTravel || isWellness) && (
@@ -2524,19 +2943,39 @@ export default function Staff() {
                       </td>
                     )}
                     {isWellness && (
-                      <td style={{ padding: "0.75rem 0.5rem", color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
-                        {member.monthlySalary == null ? "—" : "₹" + Number(member.monthlySalary).toLocaleString("en-IN")}
+                      <td
+                        style={{
+                          padding: "0.75rem 0.5rem",
+                          color: "var(--text-secondary)",
+                          whiteSpace: "nowrap",
+                          minWidth: 0,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {member.monthlySalary == null
+                          ? "—"
+                          : "₹" +
+                            Number(member.monthlySalary).toLocaleString(
+                              "en-IN",
+                            )}
                       </td>
                     )}
                     <td
-                      data-label={!isTravel && !isWellness ? "Joined" : undefined}
+                      data-label={
+                        !isTravel && !isWellness ? "Joined" : undefined
+                      }
                       style={{
                         padding: "0.75rem 0.5rem",
                         color: "var(--text-secondary)",
                         whiteSpace: "nowrap",
                       }}
                     >
-                      {formatDate(isWellness ? member.dateOfJoining || member.createdAt : member.createdAt)}
+                      {formatDate(
+                        isWellness
+                          ? member.dateOfJoining || member.createdAt
+                          : member.createdAt,
+                      )}
                       {member.deactivatedAt && (
                         <div
                           data-testid="staff-inactive-badge"
@@ -2557,8 +2996,13 @@ export default function Staff() {
                       )}
                     </td>
                     <td
-                      data-label={!isTravel && !isWellness ? "Actions" : undefined}
-                      style={{ padding: "0.75rem 0.5rem", position: "relative" }}
+                      data-label={
+                        !isTravel && !isWellness ? "Actions" : undefined
+                      }
+                      style={{
+                        padding: "0.75rem 0.5rem",
+                        position: "relative",
+                      }}
                       data-testid={`staff-actions-${member.id}`}
                     >
                       {canManageStaff || canViewPermissions ? (
@@ -2567,7 +3011,8 @@ export default function Staff() {
                             <button
                               type="button"
                               onClick={(event) => {
-                                const rect = event.currentTarget.getBoundingClientRect();
+                                const rect =
+                                  event.currentTarget.getBoundingClientRect();
                                 if (openGenericActions === member.id) {
                                   setOpenGenericActions(null);
                                   setGenericActionsAnchor(null);
@@ -2596,122 +3041,125 @@ export default function Staff() {
                                 size={13}
                                 aria-hidden="true"
                                 style={{
-                                  transform: openGenericActions === member.id ? "rotate(180deg)" : "none",
+                                  transform:
+                                    openGenericActions === member.id
+                                      ? "rotate(180deg)"
+                                      : "none",
                                   transition: "transform 0.15s ease",
                                 }}
                               />
                             </button>
                           )}
-                        {isTravel && (
-                        <div
-                          style={{
-                            display: "flex",
-                            gap: "0.3rem",
-                            flexWrap: "wrap",
-                          }}
-                        >
-                          {canManageStaff && (
-                            <>
-                              <button
-                                onClick={() => {
-                                  setOpenGenericActions(null);
-                                  setGenericActionsAnchor(null);
-                                  openEdit(member);
-                                }}
-                                data-testid={`staff-action-edit-${member.id}`}
-                                title="Edit user"
-                                style={actionButtonStyle("edit")}
-                              >
-                                <Edit3 size={13} /> Edit
-                              </button>
-                              {member.role !== "ADMIN" && (
-                                <button
-                                  onClick={() => {
-                                    setOpenGenericActions(null);
-                                    setGenericActionsAnchor(null);
-                                    toggleActive(member);
-                                  }}
-                                  data-testid={`staff-action-deactivate-${member.id}`}
-                                  title={
-                                    member.deactivatedAt
-                                      ? "Reactivate user"
-                                      : "Deactivate user"
-                                  }
-                                  style={actionButtonStyle(
-                                    member.deactivatedAt
-                                      ? "reactivate"
-                                      : "deactivate",
-                                  )}
-                                >
-                                  {member.deactivatedAt ? (
-                                    <UserCheck size={13} />
-                                  ) : (
-                                    <UserX size={13} />
-                                  )}
-                                  {member.deactivatedAt
-                                    ? "Reactivate"
-                                    : "Deactivate"}
-                                </button>
-                              )}
-                              <button
-                                onClick={() => {
-                                  setOpenGenericActions(null);
-                                  setGenericActionsAnchor(null);
-                                  resetPassword(member);
-                                }}
-                                data-testid={`staff-action-reset-password-${member.id}`}
-                                title="Send password reset link"
-                                style={actionButtonStyle("reset")}
-                              >
-                                <Key size={13} /> Reset Password
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setOpenGenericActions(null);
-                                  setGenericActionsAnchor(null);
-                                  resendInvite(member);
-                                }}
-                                data-testid={`staff-action-resend-invite-${member.id}`}
-                                title="Re-send the original invite email"
-                                style={actionButtonStyle("invite")}
-                              >
-                                <MailPlus size={13} /> Resend Invite
-                              </button>
-                              {member.role !== "ADMIN" && (
-                                <button
-                                  onClick={() => {
-                                    setOpenGenericActions(null);
-                                    setGenericActionsAnchor(null);
-                                    deleteUser(
-                                      member.id,
-                                      member.name || member.email,
-                                    );
-                                  }}
-                                  data-testid={`staff-action-delete-${member.id}`}
-                                  title="Delete user"
-                                  style={actionButtonStyle("delete")}
-                                >
-                                  <Trash2 size={13} /> Delete
-                                </button>
-                              )}
-                            </>
-                          )}
-                          {canViewPermissions && (
-                            <button
-                              onClick={() => {
-                                setOpenGenericActions(null);
-                                setGenericActionsAnchor(null);
-                                navigate(`/staff/${member.id}/permissions`);
+                          {isTravel && (
+                            <div
+                              style={{
+                                display: "flex",
+                                gap: "0.3rem",
+                                flexWrap: "wrap",
                               }}
-                              data-testid={`staff-action-permissions-${member.id}`}
-                              title="View effective permissions for this user"
-                              style={actionButtonStyle("permissions")}
                             >
-                              <ShieldCheck size={13} /> Permissions
-                            </button>
+                              {canManageStaff && (
+                                <>
+                                  <button
+                                    onClick={() => {
+                                      setOpenGenericActions(null);
+                                      setGenericActionsAnchor(null);
+                                      openEdit(member);
+                                    }}
+                                    data-testid={`staff-action-edit-${member.id}`}
+                                    title="Edit user"
+                                    style={actionButtonStyle("edit")}
+                                  >
+                                    <Edit3 size={13} /> Edit
+                                  </button>
+                                  {member.role !== "ADMIN" && (
+                                    <button
+                                      onClick={() => {
+                                        setOpenGenericActions(null);
+                                        setGenericActionsAnchor(null);
+                                        toggleActive(member);
+                                      }}
+                                      data-testid={`staff-action-deactivate-${member.id}`}
+                                      title={
+                                        member.deactivatedAt
+                                          ? "Reactivate user"
+                                          : "Deactivate user"
+                                      }
+                                      style={actionButtonStyle(
+                                        member.deactivatedAt
+                                          ? "reactivate"
+                                          : "deactivate",
+                                      )}
+                                    >
+                                      {member.deactivatedAt ? (
+                                        <UserCheck size={13} />
+                                      ) : (
+                                        <UserX size={13} />
+                                      )}
+                                      {member.deactivatedAt
+                                        ? "Reactivate"
+                                        : "Deactivate"}
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => {
+                                      setOpenGenericActions(null);
+                                      setGenericActionsAnchor(null);
+                                      resetPassword(member);
+                                    }}
+                                    data-testid={`staff-action-reset-password-${member.id}`}
+                                    title="Send password reset link"
+                                    style={actionButtonStyle("reset")}
+                                  >
+                                    <Key size={13} /> Reset Password
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setOpenGenericActions(null);
+                                      setGenericActionsAnchor(null);
+                                      resendInvite(member);
+                                    }}
+                                    data-testid={`staff-action-resend-invite-${member.id}`}
+                                    title="Re-send the original invite email"
+                                    style={actionButtonStyle("invite")}
+                                  >
+                                    <MailPlus size={13} /> Resend Invite
+                                  </button>
+                                  {member.role !== "ADMIN" && (
+                                    <button
+                                      onClick={() => {
+                                        setOpenGenericActions(null);
+                                        setGenericActionsAnchor(null);
+                                        deleteUser(
+                                          member.id,
+                                          member.name || member.email,
+                                        );
+                                      }}
+                                      data-testid={`staff-action-delete-${member.id}`}
+                                      title="Delete user"
+                                      style={actionButtonStyle("delete")}
+                                    >
+                                      <Trash2 size={13} /> Delete
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                              {canViewPermissions && (
+                                <button
+                                  onClick={() => {
+                                    setOpenGenericActions(null);
+                                    setGenericActionsAnchor(null);
+                                    navigate(`/staff/${member.id}/permissions`);
+                                  }}
+                                  data-testid={`staff-action-permissions-${member.id}`}
+                                  title="View effective permissions for this user"
+                                  style={actionButtonStyle("permissions")}
+                                >
+                                  <ShieldCheck size={13} /> Permissions
+                                </button>
+                              )}
+                            </div>
                           )}
-                        </div>
-                        )}
                         </>
                       ) : (
                         <span
@@ -2747,9 +3195,12 @@ export default function Staff() {
             onEdit={openEdit}
             onToggle={toggleActive}
             onReset={resetPassword}
+            showResendInvite={!isGeneric}
             onInvite={resendInvite}
             onDelete={deleteUser}
-            onPermissions={(member) => navigate(`/staff/${member.id}/permissions`)}
+            onPermissions={(member) =>
+              navigate(`/staff/${member.id}/permissions`)
+            }
           />,
           document.body,
         )}
@@ -2758,328 +3209,551 @@ export default function Staff() {
           same overlay/card chrome. On success the new user can log in with
           the chosen email + password; their role decides the dashboard
           variant rendered on first nav to /dashboard. */}
-      {creating && typeof document !== "undefined" && createPortal(
-        <div
-          data-testid="staff-create-modal"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setCreating(null);
-          }}
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.5)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            overflow: "hidden",
-            zIndex: 1000,
-            padding: "1rem",
-            boxSizing: "border-box",
-          }}
-        >
+      {creating &&
+        typeof document !== "undefined" &&
+        createPortal(
           <div
-            className="card"
+            data-testid="staff-create-modal"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setCreating(null);
+            }}
             style={{
-              width: "min(720px, 100%)",
-              maxHeight: "calc(100vh - 2rem)",
-              overflowY: "auto",
-              padding: "2rem 2.25rem",
-              borderRadius: 16,
+              position: "fixed",
+              inset: 0,
+              background: "rgba(0,0,0,0.5)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              overflow: "hidden",
+              zIndex: 1000,
+              padding: "1rem",
               boxSizing: "border-box",
-              boxShadow: "0 16px 36px rgba(15, 23, 42, 0.18)",
             }}
           >
             <div
+              className={`card staff-create-card${isGeneric ? " staff-create-card--generic" : ""}`}
               style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: "0.25rem",
+                width: "min(720px, 100%)",
+                maxHeight: "calc(100vh - 2rem)",
+                overflowY: "auto",
+                padding: "2rem 2.25rem",
+                borderRadius: 16,
+                boxSizing: "border-box",
+                background: isGeneric ? "var(--modal-bg, #fff)" : undefined,
+                opacity: isGeneric ? 1 : undefined,
+                backdropFilter: isGeneric ? "none" : undefined,
+                WebkitBackdropFilter: isGeneric ? "none" : undefined,
+                boxShadow: "0 16px 36px rgba(15, 23, 42, 0.18)",
               }}
             >
-              <h3
+              <div
                 style={{
-                  margin: 0,
-                  fontSize: "1.1rem",
-                  fontWeight: 600,
                   display: "flex",
+                  justifyContent: "space-between",
                   alignItems: "center",
-                  gap: "0.5rem",
+                  marginBottom: "0.25rem",
                 }}
               >
-                <UserPlus
-                  size={18}
-                  color="var(--primary-color, var(--accent-color))"
-                />{" "}
-                Add staff member
-              </h3>
-              <button
-                onClick={() => setCreating(null)}
-                aria-label="Close"
+                <h3
+                  style={{
+                    margin: 0,
+                    fontSize: "1.1rem",
+                    fontWeight: 600,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.5rem",
+                  }}
+                >
+                  <UserPlus
+                    size={18}
+                    color="var(--primary-color, var(--accent-color))"
+                  />{" "}
+                  Add staff member
+                </h3>
+                <button
+                  onClick={() => setCreating(null)}
+                  aria-label="Close"
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "var(--text-secondary)",
+                    cursor: "pointer",
+                  }}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <p
                 style={{
-                  background: "transparent",
-                  border: "none",
+                  margin: "0 0 1rem",
+                  fontSize: "0.8rem",
                   color: "var(--text-secondary)",
-                  cursor: "pointer",
                 }}
               >
-                <X size={18} />
-              </button>
-            </div>
-            <p
-              style={{
-                margin: "0 0 1rem",
-                fontSize: "0.8rem",
-                color: "var(--text-secondary)",
-              }}
-            >
-              The new member will be added to your organization and can sign in
-              immediately with the credentials below.
-            </p>
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "0.75rem",
-              }}
-            >
-              <label
-                style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
+                The new member will be added to your organization and can sign
+                in immediately with the credentials below.
+              </p>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.75rem",
+                }}
               >
-                Working name{isGeneric && <span style={{ color: '#ef4444' }}> *</span>}
-                <input
-                  type="text"
-                  required={isGeneric}
-                  className="input-field"
-                  value={creating.name}
-                  onChange={(e) =>
-                    setCreating({ ...creating, name: e.target.value })
-                  }
-                  placeholder={
-                    isTravel
-                      ? "e.g. Aisha Khan"
-                      : isWellness
-                        ? "e.g. Dr. Priyambada"
-                        : "e.g. Jane Smith"
-                  }
-                  data-testid="staff-create-name"
-                  autoFocus
-                  style={{ width: "100%", marginTop: "0.25rem" }}
-                />
-              </label>
-              <label
-                style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
-              >
-                Work email{isGeneric && <span style={{ color: '#ef4444' }}> *</span>}{" "}
-                <span
-                  style={{ color: "var(--text-secondary)", fontWeight: 400 }}
+                <label
+                  style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
                 >
-                  (not a personal address)
-                </span>
-                <input
-                  type="email"
-                  required={isGeneric}
-                  className="input-field"
-                  value={creating.email}
-                  onChange={(e) =>
-                    setCreating({ ...creating, email: e.target.value })
-                  }
-                  placeholder={
-                    isTravel
-                      ? "name@youragency.com"
-                      : isWellness
-                        ? "name@yourclinic.com"
-                        : "name@yourcompany.com"
-                  }
-                  data-testid="staff-create-email"
-                  style={{ width: "100%", marginTop: "0.25rem" }}
-                />
-              </label>
-              <label
-                style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
-              >
-                Temporary password{isGeneric && <span style={{ color: '#ef4444' }}> *</span>}{" "}
-                <span
-                  style={{ color: "var(--text-secondary)", fontWeight: 400 }}
-                >
-                  (min 6 characters)
-                </span>
-                <div style={{ position: "relative", marginTop: "0.25rem" }}>
+                  Working name
+                  {isGeneric && <span style={{ color: "#ef4444" }}> *</span>}
                   <input
-                    type={showCreatePassword ? "text" : "password"}
+                    type="text"
                     required={isGeneric}
                     className="input-field"
-                    value={creating.password}
+                    value={creating.name}
                     onChange={(e) =>
-                      setCreating({ ...creating, password: e.target.value })
+                      setCreating({ ...creating, name: e.target.value })
                     }
-                    placeholder="Share securely with the new staff member"
-                    data-testid="staff-create-password"
-                    autoComplete="new-password"
-                    name="staff-temporary-password"
-                    inputMode="text"
-                    spellCheck={false}
-                    data-lpignore="true"
-                    data-1p-ignore="true"
-                    data-form-type="other"
-                    style={{ width: "100%", paddingRight: "2.5rem" }}
+                    placeholder={
+                      isTravel
+                        ? "e.g. Aisha Khan"
+                        : isWellness
+                          ? "e.g. Dr. Priyambada"
+                          : "e.g. Jane Smith"
+                    }
+                    data-testid="staff-create-name"
+                    autoFocus
+                    style={{ width: "100%", marginTop: "0.25rem" }}
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowCreatePassword((value) => !value)}
-                    aria-label={
-                      showCreatePassword
-                        ? "Hide temporary password"
-                        : "Show temporary password"
-                    }
-                    title={
-                      showCreatePassword ? "Hide password" : "Show password"
-                    }
-                    style={{
-                      position: "absolute",
-                      right: "0.65rem",
-                      top: "50%",
-                      transform: "translateY(-50%)",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      width: 28,
-                      height: 28,
-                      border: "none",
-                      background: "transparent",
-                      color: "var(--text-secondary)",
-                      cursor: "pointer",
-                      padding: 0,
-                    }}
+                </label>
+                <label
+                  style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
+                >
+                  Work email
+                  {isGeneric && (
+                    <span style={{ color: "#ef4444" }}> *</span>
+                  )}{" "}
+                  <span
+                    style={{ color: "var(--text-secondary)", fontWeight: 400 }}
                   >
-                    {showCreatePassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-              </label>
-              {!isTravel && !isWellness && (<> <label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Job title<input className="input-field" value={creating.jobTitle} onChange={(e) => setCreating({ ...creating, jobTitle: e.target.value })} placeholder="e.g. SDR" /></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Work number<input className="input-field" inputMode="tel" pattern="[+0-9\s().-]+" aria-label="Work number" value={creating.workNumber} onChange={(e) => setCreating({ ...creating, workNumber: sanitizeGenericCrmPhoneInput(e.target.value) })} onBlur={() => { const error = validateGenericCrmPhone(creating.workNumber, "Work number"); if (error) notify.error(error); }} placeholder="Staff official contact number" /></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Mobile number{isGeneric && <span style={{ color: '#ef4444' }}> *</span>}<input className="input-field" required={isGeneric} inputMode="tel" pattern="[+0-9\s().-]+" aria-label="Mobile number" value={creating.mobileNumber} onChange={(e) => setCreating({ ...creating, mobileNumber: sanitizeGenericCrmPhoneInput(e.target.value) })} onBlur={() => { const error = validateGenericCrmPhone(creating.mobileNumber, "Mobile number"); if (error) notify.error(error); }} placeholder="Staff personal mobile number" /></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Reporting to<select className="input-field" value={creating.reportingTo} onChange={(e) => setCreating({ ...creating, reportingTo: e.target.value })}><option value="">Click to select</option>{staff.filter((member) => member.role === "MANAGER" || member.role === "ADMIN").map((member) => <option key={member.id} value={member.id}>{member.name || member.email}</option>)}</select></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Teams<select className="input-field" value={creating.teams} onChange={(e) => setCreating({ ...creating, teams: e.target.value })}><option value="">Click to select</option>{salesTeams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label></>)}
-              {isWellness && (
-                <>
-                  <label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Mobile number<input className="input-field" type="tel" inputMode="tel" value={creating.mobileNumber} onChange={(e) => setCreating({ ...creating, mobileNumber: e.target.value })} placeholder="Staff contact number" /></label>
-                  <label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Monthly salary (₹)<input className="input-field" type="number" min="0" step="0.01" value={creating.monthlySalary} onChange={(e) => setCreating({ ...creating, monthlySalary: e.target.value })} placeholder="Optional" /></label>
-                  <label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Joining date<input className="input-field" type="date" value={creating.dateOfJoining} onChange={(e) => setCreating({ ...creating, dateOfJoining: e.target.value })} /></label>
-                </>
-              )}
-              {/* Single Role dropdown — replaces the prior 3-way split
+                    (not a personal address)
+                  </span>
+                  <input
+                    type="email"
+                    required={isGeneric}
+                    className="input-field"
+                    value={creating.email}
+                    onChange={(e) =>
+                      setCreating({ ...creating, email: e.target.value })
+                    }
+                    placeholder={
+                      isTravel
+                        ? "name@youragency.com"
+                        : isWellness
+                          ? "name@yourclinic.com"
+                          : "name@yourcompany.com"
+                    }
+                    data-testid="staff-create-email"
+                    style={{ width: "100%", marginTop: "0.25rem" }}
+                  />
+                </label>
+                <label
+                  style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
+                >
+                  Temporary password
+                  {isGeneric && (
+                    <span style={{ color: "#ef4444" }}> *</span>
+                  )}{" "}
+                  <span
+                    style={{ color: "var(--text-secondary)", fontWeight: 400 }}
+                  >
+                    (min 6 characters)
+                  </span>
+                  <div style={{ position: "relative", marginTop: "0.25rem" }}>
+                    <input
+                      type={showCreatePassword ? "text" : "password"}
+                      required={isGeneric}
+                      className="input-field"
+                      value={creating.password}
+                      onChange={(e) =>
+                        setCreating({ ...creating, password: e.target.value })
+                      }
+                      placeholder="Share securely with the new staff member"
+                      data-testid="staff-create-password"
+                      autoComplete="new-password"
+                      name="staff-temporary-password"
+                      inputMode="text"
+                      spellCheck={false}
+                      data-lpignore="true"
+                      data-1p-ignore="true"
+                      data-form-type="other"
+                      style={{ width: "100%", paddingRight: "2.5rem" }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCreatePassword((value) => !value)}
+                      aria-label={
+                        showCreatePassword
+                          ? "Hide temporary password"
+                          : "Show temporary password"
+                      }
+                      title={
+                        showCreatePassword ? "Hide password" : "Show password"
+                      }
+                      style={{
+                        position: "absolute",
+                        right: "0.65rem",
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        width: 28,
+                        height: 28,
+                        border: "none",
+                        background: "transparent",
+                        color: "var(--text-secondary)",
+                        cursor: "pointer",
+                        padding: 0,
+                      }}
+                    >
+                      {showCreatePassword ? (
+                        <EyeOff size={16} />
+                      ) : (
+                        <Eye size={16} />
+                      )}
+                    </button>
+                  </div>
+                </label>
+                {!isTravel && !isWellness && (
+                  <>
+                    {" "}
+                    <label
+                      style={{
+                        fontSize: "0.8rem",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      Job title
+                      <input
+                        className="input-field"
+                        value={creating.jobTitle}
+                        onChange={(e) =>
+                          setCreating({ ...creating, jobTitle: e.target.value })
+                        }
+                        placeholder="e.g. SDR"
+                      />
+                    </label>
+                    <label
+                      style={{
+                        fontSize: "0.8rem",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      Work number
+                      <input
+                        className="input-field"
+                        inputMode="tel"
+                        pattern="[+0-9\s().-]+"
+                        aria-label="Work number"
+                        value={creating.workNumber}
+                        onChange={(e) =>
+                          setCreating({
+                            ...creating,
+                            workNumber: sanitizeGenericCrmPhoneInput(
+                              e.target.value,
+                            ),
+                          })
+                        }
+                        onBlur={() => {
+                          const error = validateGenericCrmPhone(
+                            creating.workNumber,
+                            "Work number",
+                          );
+                          if (error) notify.error(error);
+                        }}
+                        placeholder="Staff official contact number"
+                      />
+                    </label>
+                    <label
+                      style={{
+                        fontSize: "0.8rem",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      Mobile number
+                      {isGeneric && (
+                        <span style={{ color: "#ef4444" }}> *</span>
+                      )}
+                      <input
+                        className="input-field"
+                        required={isGeneric}
+                        inputMode="tel"
+                        pattern="[+0-9\s().-]+"
+                        aria-label="Mobile number"
+                        value={creating.mobileNumber}
+                        onChange={(e) =>
+                          setCreating({
+                            ...creating,
+                            mobileNumber: sanitizeGenericCrmPhoneInput(
+                              e.target.value,
+                            ),
+                          })
+                        }
+                        onBlur={() => {
+                          const error = validateGenericCrmPhone(
+                            creating.mobileNumber,
+                            "Mobile number",
+                          );
+                          if (error) notify.error(error);
+                        }}
+                        placeholder="Staff personal mobile number"
+                      />
+                    </label>
+                    <label
+                      style={{
+                        fontSize: "0.8rem",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      Reporting to
+                      <select
+                        className="input-field"
+                        value={creating.reportingTo}
+                        onChange={(e) =>
+                          setCreating({
+                            ...creating,
+                            reportingTo: e.target.value,
+                          })
+                        }
+                      >
+                        <option value="">Click to select</option>
+                        {staff
+                          .filter(
+                            (member) =>
+                              member.role === "MANAGER" ||
+                              member.role === "ADMIN",
+                          )
+                          .map((member) => (
+                            <option key={member.id} value={member.id}>
+                              {member.name || member.email}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <label
+                      style={{
+                        fontSize: "0.8rem",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      Teams
+                      <select
+                        className="input-field"
+                        value={creating.teams}
+                        onChange={(e) =>
+                          setCreating({ ...creating, teams: e.target.value })
+                        }
+                      >
+                        <option value="">Click to select</option>
+                        {salesTeams.map((team) => (
+                          <option key={team.id} value={team.id}>
+                            {team.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </>
+                )}
+                {isWellness && (
+                  <>
+                    <label
+                      style={{
+                        fontSize: "0.8rem",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      Mobile number
+                      <input
+                        className="input-field"
+                        type="tel"
+                        inputMode="tel"
+                        value={creating.mobileNumber}
+                        onChange={(e) =>
+                          setCreating({
+                            ...creating,
+                            mobileNumber: e.target.value,
+                          })
+                        }
+                        placeholder="Staff contact number"
+                      />
+                    </label>
+                    <label
+                      style={{
+                        fontSize: "0.8rem",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      Monthly salary (₹)
+                      <input
+                        className="input-field"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={creating.monthlySalary}
+                        onChange={(e) =>
+                          setCreating({
+                            ...creating,
+                            monthlySalary: e.target.value,
+                          })
+                        }
+                        placeholder="Optional"
+                      />
+                    </label>
+                    <label
+                      style={{
+                        fontSize: "0.8rem",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      Joining date
+                      <input
+                        className="input-field"
+                        type="date"
+                        value={creating.dateOfJoining}
+                        onChange={(e) =>
+                          setCreating({
+                            ...creating,
+                            dateOfJoining: e.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                  </>
+                )}
+                {/* Single Role dropdown — replaces the prior 3-way split
                   (access tier + job role + wellness role). The picked RBAC
                   role's key drives all three values via saveCreate's
                   deriveAccessTier + deriveWellnessRole helpers, so admins
                   see one decision instead of three. Uses the upward-opening
                   RoleSelect so the menu doesn't clip past the modal edge. */}
-              <label
-                style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
-              >
-                Role{isGeneric && <span style={{ color: '#ef4444' }}> *</span>}
-                <RoleSelect
-                  value={creating.rbacRoleId}
-                  onChange={handleCreateRoleChange}
-                  options={availableRoles}
-                  required={isGeneric}
-                  testId="staff-create-role"
-                />
-              </label>
-              {isWellness && wellnessRoleTypes.length > 0 && (
                 <label
                   style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
                 >
-                  Wellness role{" "}
-                  <span style={{ fontWeight: 400 }}>
-                    (controls booking dropdown visibility)
-                  </span>
-                  <select
-                    className="input-field"
-                    value={creating.wellnessRole}
-                    onChange={(e) =>
-                      setCreating({
-                        ...creating,
-                        wellnessRole: e.target.value,
-                        wellnessRoleTouched: true,
-                      })
-                    }
-                    data-testid="staff-create-wellness-role"
-                    style={{ width: "100%", marginTop: "0.25rem" }}
-                  >
-                    <option value="">— None —</option>
-                    {wellnessRoleTypes.map((r) => (
-                      <option key={r.id} value={r.key}>
-                        {r.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {isTravel && (
-                <label
-                  style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
-                >
-                  Sub-brand access
-                  <SubBrandAccessPicker
-                    value={creating.subBrandAccess || []}
-                    onChange={(next) =>
-                      setCreating({ ...creating, subBrandAccess: next })
-                    }
+                  Role
+                  {isGeneric && <span style={{ color: "#ef4444" }}> *</span>}
+                  <RoleSelect
+                    value={creating.rbacRoleId}
+                    onChange={handleCreateRoleChange}
+                    options={availableRoles}
+                    required={isGeneric}
+                    testId="staff-create-role"
                   />
                 </label>
-              )}
-            </div>
-            <div
-              style={{
-                display: "flex",
-                gap: "0.5rem",
-                justifyContent: "flex-end",
-                marginTop: "1.25rem",
-              }}
-            >
-              <button
-                onClick={() => setCreating(null)}
-                disabled={savingCreate}
-                style={{
-                  background: "transparent",
-                  color: "var(--text-secondary)",
-                  border: "1px solid var(--border-color)",
-                  borderRadius: "6px",
-                  padding: "0.4rem 0.9rem",
-                  cursor: "pointer",
-                  fontSize: "0.85rem",
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={saveCreate}
-                disabled={savingCreate}
-                data-testid="staff-create-save"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.4rem",
-                  background: "var(--primary-color, var(--accent-color))",
-                  color: "#fff",
-                  border: "1px solid var(--primary-color, var(--accent-color))",
-                  borderRadius: "6px",
-                  padding: "0.4rem 0.9rem",
-                  cursor: savingCreate ? "wait" : "pointer",
-                  fontSize: "0.85rem",
-                  fontWeight: 600,
-                }}
-              >
-                {savingCreate ? (
-                  "Adding…"
-                ) : (
-                  <>
-                    <UserPlus size={14} /> Add staff member
-                  </>
+                {isWellness && wellnessRoleTypes.length > 0 && (
+                  <label
+                    style={{
+                      fontSize: "0.8rem",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Wellness role{" "}
+                    <span style={{ fontWeight: 400 }}>
+                      (controls booking dropdown visibility)
+                    </span>
+                    <select
+                      className="input-field"
+                      value={creating.wellnessRole}
+                      onChange={(e) =>
+                        setCreating({
+                          ...creating,
+                          wellnessRole: e.target.value,
+                          wellnessRoleTouched: true,
+                        })
+                      }
+                      data-testid="staff-create-wellness-role"
+                      style={{ width: "100%", marginTop: "0.25rem" }}
+                    >
+                      <option value="">— None —</option>
+                      {wellnessRoleTypes.map((r) => (
+                        <option key={r.id} value={r.key}>
+                          {r.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 )}
-              </button>
+                {isTravel && (
+                  <label
+                    style={{
+                      fontSize: "0.8rem",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Sub-brand access
+                    <SubBrandAccessPicker
+                      value={creating.subBrandAccess || []}
+                      onChange={(next) =>
+                        setCreating({ ...creating, subBrandAccess: next })
+                      }
+                    />
+                  </label>
+                )}
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  gap: "0.5rem",
+                  justifyContent: "flex-end",
+                  marginTop: "1.25rem",
+                }}
+              >
+                <button
+                  onClick={() => setCreating(null)}
+                  disabled={savingCreate}
+                  style={{
+                    background: "transparent",
+                    color: "var(--text-secondary)",
+                    border: "1px solid var(--border-color)",
+                    borderRadius: "6px",
+                    padding: "0.4rem 0.9rem",
+                    cursor: "pointer",
+                    fontSize: "0.85rem",
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={saveCreate}
+                  disabled={savingCreate}
+                  data-testid="staff-create-save"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.4rem",
+                    background: "var(--primary-color, var(--accent-color))",
+                    color: "#fff",
+                    border:
+                      "1px solid var(--primary-color, var(--accent-color))",
+                    borderRadius: "6px",
+                    padding: "0.4rem 0.9rem",
+                    cursor: savingCreate ? "wait" : "pointer",
+                    fontSize: "0.85rem",
+                    fontWeight: 600,
+                  }}
+                >
+                  {savingCreate ? (
+                    "Adding…"
+                  ) : (
+                    <>
+                      <UserPlus size={14} /> Add staff member
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
-          </div>
-        </div>,
-        document.body,
-      )}
+          </div>,
+          document.body,
+        )}
 
       {/* Reset-password modal. Keeps the existing email reset-link flow and
           adds a direct password-set path for admins who need immediate access. */}
@@ -3101,7 +3775,7 @@ export default function Staff() {
           }}
         >
           <div
-            className="card"
+            className={isGeneric ? "staff-reset-card--generic" : "card"}
             style={{ width: "100%", maxWidth: 460, padding: "1.5rem" }}
           >
             <div
@@ -3259,7 +3933,7 @@ export default function Staff() {
           }}
         >
           <div
-            className="card"
+            className={`card${isGeneric ? " staff-edit-card--generic" : ""}`}
             style={{ width: "100%", maxWidth: 460, padding: "1.5rem" }}
           >
             <div
@@ -3297,9 +3971,16 @@ export default function Staff() {
                 style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
               >
                 Name
+                {isGeneric && (
+                  <span aria-hidden="true" style={{ color: "#ef4444" }}>
+                    {" "}
+                    *
+                  </span>
+                )}
                 <input
                   type="text"
                   className="input-field"
+                  required={isGeneric}
                   value={editing.name}
                   onChange={(e) =>
                     setEditing({ ...editing, name: e.target.value })
@@ -3311,9 +3992,16 @@ export default function Staff() {
                 style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
               >
                 Email
+                {isGeneric && (
+                  <span aria-hidden="true" style={{ color: "#ef4444" }}>
+                    {" "}
+                    *
+                  </span>
+                )}
                 <input
                   type="email"
                   className="input-field"
+                  required={isGeneric}
                   value={editing.email}
                   onChange={(e) =>
                     setEditing({ ...editing, email: e.target.value })
@@ -3321,12 +4009,167 @@ export default function Staff() {
                   style={{ width: "100%", marginTop: "0.25rem" }}
                 />
               </label>
-              {!isTravel && !isWellness && (<><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Job title<input className="input-field" value={editing.jobTitle} onChange={(e) => setEditing({ ...editing, jobTitle: e.target.value })} /></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Work number<input className="input-field" value={editing.workNumber} onChange={(e) => setEditing({ ...editing, workNumber: e.target.value })} /></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Mobile number<input className="input-field" value={editing.mobileNumber} onChange={(e) => setEditing({ ...editing, mobileNumber: e.target.value })} /></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Reporting to<select className="input-field" value={editing.reportingTo} onChange={(e) => setEditing({ ...editing, reportingTo: e.target.value })}><option value="">Click to select</option>{staff.filter((member) => member.id !== editing.id && (member.role === "MANAGER" || member.role === "ADMIN")).map((member) => <option key={member.id} value={member.id}>{member.name || member.email}</option>)}</select></label><label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Teams<select className="input-field" value={editing.teams} onChange={(e) => setEditing({ ...editing, teams: e.target.value })}><option value="">Click to select</option>{salesTeams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label></>)}
+              {!isTravel && !isWellness && (
+                <>
+                  <label
+                    style={{
+                      fontSize: "0.8rem",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Job title
+                    <input
+                      className="input-field"
+                      value={editing.jobTitle}
+                      onChange={(e) =>
+                        setEditing({ ...editing, jobTitle: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label
+                    style={{
+                      fontSize: "0.8rem",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Work number
+                    <input
+                      className="input-field"
+                      value={editing.workNumber}
+                      onChange={(e) =>
+                        setEditing({ ...editing, workNumber: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label
+                    style={{
+                      fontSize: "0.8rem",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Mobile number
+                    <input
+                      className="input-field"
+                      value={editing.mobileNumber}
+                      onChange={(e) =>
+                        setEditing({ ...editing, mobileNumber: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label
+                    style={{
+                      fontSize: "0.8rem",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Reporting to
+                    <select
+                      className="input-field"
+                      value={editing.reportingTo}
+                      onChange={(e) =>
+                        setEditing({ ...editing, reportingTo: e.target.value })
+                      }
+                    >
+                      <option value="">Click to select</option>
+                      {staff
+                        .filter(
+                          (member) =>
+                            member.id !== editing.id &&
+                            (member.role === "MANAGER" ||
+                              member.role === "ADMIN"),
+                        )
+                        .map((member) => (
+                          <option key={member.id} value={member.id}>
+                            {member.name || member.email}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label
+                    style={{
+                      fontSize: "0.8rem",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Teams
+                    <select
+                      className="input-field"
+                      value={editing.teams}
+                      onChange={(e) =>
+                        setEditing({ ...editing, teams: e.target.value })
+                      }
+                    >
+                      <option value="">Click to select</option>
+                      {salesTeams.map((team) => (
+                        <option key={team.id} value={team.id}>
+                          {team.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </>
+              )}
               {isWellness && (
                 <>
-                  <label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Mobile number<input className="input-field" type="tel" inputMode="tel" value={editing.mobileNumber} onChange={(e) => setEditing({ ...editing, mobileNumber: e.target.value })} placeholder="Staff contact number" /></label>
-                  <label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Monthly salary (₹)<input className="input-field" type="number" min="0" step="0.01" value={editing.monthlySalary} onChange={(e) => setEditing({ ...editing, monthlySalary: e.target.value })} placeholder="Optional" /></label>
-                  <label style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>Joining date<input className="input-field" type="date" value={editing.dateOfJoining} onChange={(e) => setEditing({ ...editing, dateOfJoining: e.target.value })} /></label>
+                  <label
+                    style={{
+                      fontSize: "0.8rem",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Mobile number
+                    <input
+                      className="input-field"
+                      type="tel"
+                      inputMode="tel"
+                      value={editing.mobileNumber}
+                      onChange={(e) =>
+                        setEditing({ ...editing, mobileNumber: e.target.value })
+                      }
+                      placeholder="Staff contact number"
+                    />
+                  </label>
+                  <label
+                    style={{
+                      fontSize: "0.8rem",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Monthly salary (₹)
+                    <input
+                      className="input-field"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={editing.monthlySalary}
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          monthlySalary: e.target.value,
+                        })
+                      }
+                      placeholder="Optional"
+                    />
+                  </label>
+                  <label
+                    style={{
+                      fontSize: "0.8rem",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Joining date
+                    <input
+                      className="input-field"
+                      type="date"
+                      value={editing.dateOfJoining}
+                      onChange={(e) =>
+                        setEditing({
+                          ...editing,
+                          dateOfJoining: e.target.value,
+                        })
+                      }
+                    />
+                  </label>
                 </>
               )}
               {/* Single Role dropdown — replaces Access tier + Job role +
@@ -3338,6 +4181,12 @@ export default function Staff() {
                 style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
               >
                 Role
+                {isGeneric && (
+                  <span aria-hidden="true" style={{ color: "#ef4444" }}>
+                    {" "}
+                    *
+                  </span>
+                )}
                 <RoleSelect
                   value={editing.rbacRoleId}
                   onChange={handleEditRoleChange}
@@ -3498,12 +4347,3 @@ export default function Staff() {
     </div>
   );
 }
-
-
-
-
-
-
-
-
-

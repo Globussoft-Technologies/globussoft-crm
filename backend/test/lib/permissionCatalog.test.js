@@ -79,6 +79,12 @@ describe('PERMISSION_CATALOG shape', () => {
 });
 
 describe('isValidPermission (union surface)', () => {
+  it('accepts Generic CRM WhatsApp write permission when Wellness exposes read-only WhatsApp', () => {
+    expect(getCatalogForVertical('generic').whatsapp).toContain('write');
+    expect(getCatalogForVertical('wellness').whatsapp).toEqual(['read']);
+    expect(isValidPermission('whatsapp', 'write')).toBe(true);
+  });
+
   it('accepts cross-vertical permissions regardless of tenant', () => {
     // The validation surface is intentionally the union — a wellness perm
     // must remain valid even on a travel tenant so a stale RolePermission

@@ -519,8 +519,12 @@ describe('<TripDetail /> — Overview tab', () => {
     const teacherMenu = await screen.findByRole('group', { name: 'Available TMC teachers' });
     expect(teacherMenu.parentElement).toContainElement(trigger);
     expect(teacherMenu.parentElement).toContainElement(teacherMenu);
-    expect(teacherMenu).toHaveStyle({ maxHeight: '240px', overflowY: 'auto' });
-    expect(teacherMenu.style.position).toBe('');
+    expect(teacherMenu).toHaveStyle({
+      maxHeight: '240px',
+      overflowY: 'auto',
+      background: 'var(--popover-bg, var(--surface-color, #fff))',
+    });
+    expect(teacherMenu).toHaveStyle({ position: 'absolute', top: 'calc(100% + 6px)', left: '0px' });
     expect(screen.getByRole('button', { name: 'Generate parent link' })).toBeEnabled();
     const landingPagesLink = screen.getByRole('link', { name: 'Go to Landing Pages' });
     expect(landingPagesLink).toHaveAttribute('href', '/landing-pages');

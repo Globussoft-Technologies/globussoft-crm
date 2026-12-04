@@ -6,22 +6,49 @@ import { anchorDropdown, estimateDropdownHeight, DROPDOWN_MAX_HEIGHT } from './s
 // Single-select variant of MultiSelectDropdown — same portal anchoring + theme
 // vars so light/dark and wellness/generic all render consistently. Replaces the
 // native <select> which leaks browser-default chrome on the ticket-tier field.
-export default function SingleSelectDropdown({ value, onChange, options }) {
+export default function SingleSelectDropdown({
+  value,
+  onChange,
+  options,
+  buttonStyle = {},
+  disabled = false,
+  search,
+  onSearch,
+  searchLabel = 'Search options',
+  searchPlaceholder = 'Search…',
+  emptyMessage = 'No options match your search',
+  alwaysVisibleValues = [],
+  buttonTestId,
+  buttonAriaLabel,
+}) {
   const [isOpen, setIsOpen] = useState(false);
   const [menuRect, setMenuRect] = useState({ openUp: false, top: 0, bottom: 0, left: 0, width: 0, maxHeight: DROPDOWN_MAX_HEIGHT });
   const buttonRef = useRef(null);
 
   const selected = options.find((o) => o.value === value);
   const selectedLabel = selected ? selected.label : '';
+  const normalizedSearch = String(search || '').trim().toLocaleLowerCase();
+  const persistentOptions = normalizedSearch
+    ? options.filter((option) => alwaysVisibleValues.includes(option.value))
+    : [];
+  const matchingOptions = normalizedSearch
+    ? options.filter((option) => (
+      !alwaysVisibleValues.includes(option.value)
+      && option.label.toLocaleLowerCase().includes(normalizedSearch)
+    ))
+    : options;
+  const visibleOptions = normalizedSearch
+    ? [...persistentOptions, ...matchingOptions]
+    : options;
 
   const updateRect = useCallback(() => {
     if (!buttonRef.current) return;
     // Pass the menu's own appetite so a short list is not treated as if it
     // needed the full 340px and flipped over the trigger for no reason.
     setMenuRect(anchorDropdown(buttonRef.current, {
-      desiredHeight: estimateDropdownHeight(options.length),
+      desiredHeight: onSearch ? DROPDOWN_MAX_HEIGHT : estimateDropdownHeight(options.length),
     }));
-  }, [options.length]);
+  }, [onSearch, options.length]);
 
   const handleOpen = () => {
     updateRect();
@@ -55,6 +82,12 @@ export default function SingleSelectDropdown({ value, onChange, options }) {
         ref={buttonRef}
         type="button"
         onClick={handleOpen}
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-controls={buttonTestId ? `${buttonTestId}-options` : undefined}
+        aria-label={buttonAriaLabel}
+        data-testid={buttonTestId}
         style={{
           width: '100%',
           padding: '0.6rem 0.75rem',
@@ -67,9 +100,11 @@ export default function SingleSelectDropdown({ value, onChange, options }) {
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          cursor: 'pointer',
+          cursor: disabled ? 'not-allowed' : 'pointer',
+          opacity: disabled ? 0.65 : 1,
           fontSize: '0.9rem',
           transition: 'border-color 0.2s, background 0.2s',
+          ...buttonStyle,
         }}
       >
         <span style={{ textAlign: 'left', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -85,7 +120,7 @@ export default function SingleSelectDropdown({ value, onChange, options }) {
             onClick={() => setIsOpen(false)}
           />
           <div
-            role="listbox"
+            data-testid={buttonTestId ? `${buttonTestId}-menu` : undefined}
             style={{
               position: 'fixed',
               // Upward menus are pinned by their bottom edge so they hug the
@@ -93,6 +128,7 @@ export default function SingleSelectDropdown({ value, onChange, options }) {
               ...(menuRect.openUp ? { bottom: menuRect.bottom } : { top: menuRect.top }),
               left: menuRect.left,
               width: menuRect.width,
+              ...(onSearch ? { height: menuRect.maxHeight } : {}),
               maxHeight: menuRect.maxHeight,
               background: 'var(--bg-color)',
               border: '1px solid var(--border-color)',
@@ -104,38 +140,77 @@ export default function SingleSelectDropdown({ value, onChange, options }) {
               flexDirection: 'column',
             }}
           >
-            <div style={{ overflowY: 'auto', overflowX: 'hidden', flex: 1 }}>
-              {options.map((opt, idx) => {
-                const isSelected = opt.value === value;
-                return (
-                  <div
-                    key={opt.value}
-                    role="option"
-                    aria-selected={isSelected}
-                    onClick={() => { onChange(opt.value); setIsOpen(false); }}
-                    style={{
-                      padding: '0.65rem 1rem',
-                      cursor: 'pointer',
-                      borderBottom: idx < options.length - 1 ? '1px solid var(--border-light, var(--border-color))' : 'none',
-                      transition: 'background 0.15s ease',
-                      backgroundColor: isSelected ? 'var(--subtle-bg-3, var(--accent-bg))' : 'transparent',
-                      fontSize: '0.9rem',
-                      color: 'var(--text-primary)',
-                      fontWeight: isSelected ? 500 : 400,
-                    }}
-                    onMouseEnter={(e) => {
-                      if (!isSelected) {
-                        e.currentTarget.style.backgroundColor = 'var(--hover-bg, var(--subtle-bg))';
-                      }
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.backgroundColor = isSelected ? 'var(--subtle-bg-3, var(--accent-bg))' : 'transparent';
-                    }}
-                  >
-                    {opt.label}
+            {onSearch && (
+              <input
+                type="search"
+                aria-label={searchLabel}
+                placeholder={searchPlaceholder}
+                autoFocus
+                value={search || ''}
+                onChange={(event) => onSearch(event.target.value)}
+                style={{
+                  display: 'block',
+                  flex: '0 0 auto',
+                  width: 'calc(100% - 1rem)',
+                  boxSizing: 'border-box',
+                  padding: '0.65rem',
+                  margin: '0.5rem',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 6,
+                  background: 'var(--surface-color)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+            )}
+            <div
+              role="listbox"
+              id={buttonTestId ? `${buttonTestId}-options` : undefined}
+              aria-label={searchLabel.replace(/^Search /i, '')}
+              style={{ overflowY: 'auto', overflowX: 'hidden', flex: '1 1 auto', minHeight: 0 }}
+            >
+              {visibleOptions.length === 0 ? (
+                <div style={{ padding: '1rem', color: 'var(--text-secondary)', textAlign: 'center', fontSize: '0.85rem' }}>
+                  {emptyMessage}
+                </div>
+              ) : <>
+                {visibleOptions.map((opt, idx) => {
+                  const isSelected = opt.value === value;
+                  return (
+                    <div
+                      key={opt.value}
+                      role="option"
+                      aria-selected={isSelected}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => { onChange(opt.value); setIsOpen(false); }}
+                      style={{
+                        padding: '0.65rem 1rem',
+                        cursor: 'pointer',
+                        borderBottom: idx < visibleOptions.length - 1 ? '1px solid var(--border-light, var(--border-color))' : 'none',
+                        transition: 'background 0.15s ease',
+                        backgroundColor: isSelected ? 'var(--subtle-bg-3, var(--accent-bg))' : 'transparent',
+                        fontSize: '0.9rem',
+                        color: 'var(--text-primary)',
+                        fontWeight: isSelected ? 500 : 400,
+                      }}
+                      onMouseEnter={(e) => {
+                        if (!isSelected) {
+                          e.currentTarget.style.backgroundColor = 'var(--hover-bg, var(--subtle-bg))';
+                        }
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.backgroundColor = isSelected ? 'var(--subtle-bg-3, var(--accent-bg))' : 'transparent';
+                      }}
+                    >
+                      {opt.label}
+                    </div>
+                  );
+                })}
+                {normalizedSearch && matchingOptions.length === 0 && (
+                  <div style={{ padding: '0.75rem', color: 'var(--text-secondary)', textAlign: 'center', fontSize: '0.8rem' }}>
+                    {emptyMessage}
                   </div>
-                );
-              })}
+                )}
+              </>}
             </div>
           </div>
         </>,

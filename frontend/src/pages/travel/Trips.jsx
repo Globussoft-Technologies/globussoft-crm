@@ -31,6 +31,7 @@ import {
   GripVertical,
   Link2,
   Settings2,
+  AlertTriangle,
 } from "lucide-react";
 import { AuthContext } from "../../App";
 import { fetchApi } from "../../utils/api";
@@ -166,6 +167,28 @@ function localDateKey(value = new Date()) {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
 
+function getTripDateWarnings({ tripCode, departDate, returnDate } = {}) {
+  const warnings = [];
+  const codeMatch = String(tripCode || "").match(/(?:^|[-_\s])((?:19|20)\d{2})(?=$|[-_\s])/);
+  const codeYear = codeMatch ? Number(codeMatch[1]) : null;
+  const depart = new Date(departDate);
+  const returned = new Date(returnDate);
+  const departYear = Number.isNaN(depart.getTime()) ? null : depart.getUTCFullYear();
+  let durationDays = null;
+  if (!Number.isNaN(depart.getTime()) && !Number.isNaN(returned.getTime())) {
+    const departDay = Date.UTC(depart.getUTCFullYear(), depart.getUTCMonth(), depart.getUTCDate());
+    const returnDay = Date.UTC(returned.getUTCFullYear(), returned.getUTCMonth(), returned.getUTCDate());
+    if (returnDay >= departDay) durationDays = Math.floor((returnDay - departDay) / 86400000) + 1;
+  }
+  if (codeYear && departYear && codeYear !== departYear) {
+    warnings.push(`Trip code year ${codeYear} does not match departure year ${departYear}.`);
+  }
+  if (durationDays > 15) {
+    warnings.push(`Trip runs for ${durationDays} days, which is over the 15-day review threshold.`);
+  }
+  return { codeYear, departYear, durationDays, warnings };
+}
+
 function dateInputValue(value) {
   if (!value) return "";
   const date = new Date(value);
@@ -181,7 +204,6 @@ const EMPTY_FORM = {
   departDate: "",
   returnDate: "",
   tripType: "international",
-  status: "confirmed",
   familyParentId: "",
 };
 
@@ -622,6 +644,8 @@ export default function Trips() {
   const [loadedColumnPreferencesKey, setLoadedColumnPreferencesKey] = useState(columnPreferencesStorageKey);
   const [draggedColumnKey, setDraggedColumnKey] = useState(null);
   const [dropTargetColumnKey, setDropTargetColumnKey] = useState(null);
+  const [columnSettingsOpen, setColumnSettingsOpen] = useState(false);
+  const [columnSettingsMenuPosition, setColumnSettingsMenuPosition] = useState(null);
   const reqIdRef = useRef(0);
   const columnResizeRef = useRef(null);
   const tripsTableRef = useRef(null);
@@ -648,6 +672,44 @@ export default function Trips() {
     () => orderedTripColumns.reduce((width, column) => width + columnWidths[column.key], 0),
     [columnWidths, orderedTripColumns],
   );
+
+  useEffect(() => {
+    const details = columnSettingsRef.current;
+    if (!columnSettingsOpen || !details?.open) {
+      setColumnSettingsMenuPosition(null);
+      return undefined;
+    }
+    const updateMenuPosition = () => {
+      const trigger = details.querySelector("summary");
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const margin = 12;
+      const width = Math.min(340, window.innerWidth - margin * 2);
+      const left = Math.min(
+        Math.max(margin, rect.right - width),
+        window.innerWidth - width - margin,
+      );
+      const below = window.innerHeight - rect.bottom - margin;
+      const above = rect.top - margin;
+      const openBelow = below >= 220 || below >= above;
+      const maxHeight = Math.max(160, Math.min(440, openBelow ? below : above));
+      setColumnSettingsMenuPosition({
+        position: "fixed",
+        left,
+        top: openBelow ? rect.bottom + 8 : margin,
+        width,
+        maxWidth: width,
+        maxHeight,
+      });
+    };
+    updateMenuPosition();
+    window.addEventListener("resize", updateMenuPosition);
+    window.addEventListener("scroll", updateMenuPosition, true);
+    return () => {
+      window.removeEventListener("resize", updateMenuPosition);
+      window.removeEventListener("scroll", updateMenuPosition, true);
+    };
+  }, [columnSettingsOpen]);
 
   useEffect(() => {
     if (loadedColumnPreferencesKey === columnPreferencesStorageKey) return;
@@ -981,13 +1043,16 @@ export default function Trips() {
 
   const openVariantCreate = (trip) => {
     setVariantSource(trip);
+    const sourceTripCode = String(trip.tripCode || "").trim();
+    const nextVariantNumber = Number(trip._count?.familyVariants || 0) + 1;
     setForm({
       ...EMPTY_FORM,
+      tripCode: sourceTripCode ? `${sourceTripCode}-${nextVariantNumber}` : "",
       destination: trip.destination || "",
+      schoolName: trip.schoolName || "",
       departDate: dateInputValue(trip.departDate),
       returnDate: dateInputValue(trip.returnDate),
       tripType: trip.tripType || "international",
-      status: trip.status || "confirmed",
       familyParentId: String(trip.familyParent?.id || trip.id),
     });
     setCreating(true);
@@ -1039,6 +1104,16 @@ export default function Trips() {
       notify.error("Return date must be on or after depart date.");
       return;
     }
+    const dateAudit = getTripDateWarnings(form);
+    if (dateAudit.durationDays > 15) {
+      const confirmed = await notify.confirm({
+        title: "Trip duration exceeds the review threshold",
+        message: `This trip is scheduled for ${dateAudit.durationDays} days, which exceeds the 15-day review threshold. Are you sure you want to proceed?`,
+        confirmText: "Yes, proceed",
+        cancelText: "Cancel",
+      });
+      if (!confirmed) return;
+    }
     setSaving(true);
     try {
       const body = {
@@ -1047,7 +1122,7 @@ export default function Trips() {
         schoolName: form.schoolName.trim(),
         departDate: form.departDate,
         returnDate: form.returnDate,
-        status: form.status,
+        status: "confirmed",
         tripType: form.tripType,
         ...(form.familyParentId ? { familyParentId: Number(form.familyParentId) } : {}),
         ...(form.contactId ? { schoolContactId: Number(form.contactId) } : {}),
@@ -1113,6 +1188,24 @@ export default function Trips() {
   useEffect(() => {
     load({ reset: true });
   }, [load, reloadTick]);
+
+  useEffect(() => {
+    const indiaDay = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    let shownDay = indiaDay();
+    const refreshOnNewDay = () => {
+      if (document.hidden) return;
+      const currentDay = indiaDay();
+      if (currentDay === shownDay) return;
+      shownDay = currentDay;
+      load();
+    };
+    const timer = window.setInterval(refreshOnNewDay, 60_000);
+    document.addEventListener("visibilitychange", refreshOnNewDay);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshOnNewDay);
+    };
+  }, [load]);
 
   useEffect(() => {
     if (total > 0 && page > pageCount) {
@@ -1349,11 +1442,33 @@ export default function Trips() {
             }}
           >
             <Luggage size={28} aria-hidden /> TMC Trips
-            <CountBadge
-              count={total}
-              title={`${total.toLocaleString()} ${total === 1 ? "trip" : "trips"}`}
-              showTotal={!hasActiveFilters}
-            />
+            {loading ? (
+              <span
+                role="status"
+                aria-label="Loading trip count"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  minWidth: 30,
+                  minHeight: 30,
+                  padding: "0 10px",
+                  borderRadius: 999,
+                  background: "var(--page-header-count-bg, rgba(18, 38, 71, 0.08))",
+                  color: "var(--text-secondary)",
+                  fontSize: 14,
+                  fontWeight: 700,
+                }}
+              >
+                …
+              </span>
+            ) : (
+              <CountBadge
+                count={total}
+                title={`${total.toLocaleString()} ${total === 1 ? "trip" : "trips"}`}
+                showTotal={!hasActiveFilters}
+              />
+            )}
           </h1>
           <p style={{ color: "var(--text-secondary)", marginTop: 0 }}>
             School educational trips. Operational view per trip — participants,
@@ -1468,7 +1583,12 @@ export default function Trips() {
         >
           Refresh
         </button>
-        <details ref={columnSettingsRef} style={{ position: "relative", zIndex: 40, marginLeft: "auto" }}>
+        <details
+          className="travel-trips-column-settings"
+          ref={columnSettingsRef}
+          onToggle={(event) => setColumnSettingsOpen(event.currentTarget.open)}
+          style={{ position: "relative", zIndex: 40, marginLeft: "auto" }}
+        >
           <summary
             role="button"
             aria-label="Column settings"
@@ -1503,6 +1623,7 @@ export default function Trips() {
               background: "var(--modal-bg, var(--surface-color))",
               color: "var(--text-primary)",
               boxShadow: "0 10px 28px rgba(15, 23, 42, 0.18)",
+              ...(columnSettingsMenuPosition || {}),
             }}
           >
             <strong style={{ display: "block", fontSize: 14 }}>Trip table columns</strong>
@@ -1919,9 +2040,7 @@ export default function Trips() {
             <TopScrollSync
               forceScrollbar
               hideTopBar
-              hideBottomHorizontalScrollbar
-              bottomBarLeadingWidth={columnWidths.tripCode}
-              scrollWidth={tripsTableWidth - columnWidths.tripCode}
+              scrollWidth={tripsTableWidth}
               verticalOverflow="auto"
               contentClassName="travel-trips-table-viewport"
             >
@@ -2361,6 +2480,25 @@ export default function Trips() {
                   maxLength={200}
                 />
               </label>
+              <label style={fieldLabel}>
+                Trip type
+                <select
+                  value={form.tripType}
+                  onChange={(e) => {
+                    const tripType = e.target.value;
+                    setForm({
+                      ...form,
+                      tripType,
+                      ...(tripType === "day_trip" ? { returnDate: form.departDate } : {}),
+                    });
+                  }}
+                  style={inputStyle}
+                >
+                  <option value="international">International</option>
+                  <option value="domestic">Domestic</option>
+                  <option value="day_trip">Day trip</option>
+                </select>
+              </label>
               <div className="travel-trip-date-row" style={{ display: "flex", gap: 8 }}>
                 <label style={{ ...fieldLabel, flex: 1 }}>
                   Depart date
@@ -2368,9 +2506,14 @@ export default function Trips() {
                     required
                     type="date"
                     value={form.departDate}
-                    onChange={(e) =>
-                      setForm({ ...form, departDate: e.target.value })
-                    }
+                    onChange={(e) => {
+                      const departDate = e.target.value;
+                      setForm({
+                        ...form,
+                        departDate,
+                        ...(form.tripType === "day_trip" ? { returnDate: departDate } : {}),
+                      });
+                    }}
                     style={inputStyle}
                     min={today}
                     onClick={openNativeDatePicker}
@@ -2390,6 +2533,7 @@ export default function Trips() {
                     }
                     style={inputStyle}
                     min={form.departDate || today}
+                    disabled={form.tripType === "day_trip"}
                     onClick={openNativeDatePicker}
                     onKeyDown={handlePickerOnlyDateKeyDown}
                     onPaste={(event) => event.preventDefault()}
@@ -2397,28 +2541,18 @@ export default function Trips() {
                   />
                 </label>
               </div>
-              <label style={fieldLabel}>
-                Trip type
-                <select value={form.tripType} onChange={(e) => setForm({ ...form, tripType: e.target.value })} style={inputStyle}>
-                  <option value="international">International</option>
-                  <option value="domestic">Domestic</option>
-                  <option value="day_trip">Day trip</option>
-                </select>
-              </label>
-              <label style={fieldLabel}>
-                Status
-                <select
-                  value={form.status}
-                  onChange={(e) => setForm({ ...form, status: e.target.value })}
-                  style={inputStyle}
-                >
-                  {STATUSES.filter((s) => s.value).map((s) => (
-                    <option key={s.value} value={s.value}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {(() => {
+                const dateAudit = getTripDateWarnings(form);
+                const nonDurationWarnings = dateAudit.warnings.filter(
+                  (warning) => !warning.startsWith("Trip runs for "),
+                );
+                return nonDurationWarnings.length > 0 ? (
+                  <div role="alert" style={{ display: "flex", gap: 7, alignItems: "flex-start", color: "#92400e", background: "#fffbeb", border: "1px solid #fcd34d", borderRadius: 7, padding: "8px 10px", fontSize: 12, lineHeight: 1.4 }}>
+                    <AlertTriangle size={15} aria-hidden style={{ flexShrink: 0, marginTop: 1 }} />
+                    <span>{nonDurationWarnings.join(" ")}</span>
+                  </div>
+                ) : null;
+              })()}
             </div>
             <div
               style={{

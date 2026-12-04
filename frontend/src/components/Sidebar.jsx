@@ -1387,6 +1387,7 @@ const PAGE_ICON_BY_PATH = {
   "/wellness/inventory": Package,
   // Catalog
   "/wellness/services": Stethoscope,
+  "/wellness/packages": Package,
   "/wellness/service-categories": Layers,
   "/wellness/drugs": Stethoscope,
   "/wellness/memberships": Crown,
@@ -2868,6 +2869,7 @@ function renderGenericNav({
         <Link to="/forms" icon={Code} label="Web Forms" requiredPermission={{ module: "web_forms", action: "read" }} />
         <Link to="/landing-sites" icon={PanelTop} label="Landing Sites" requiredPermission={{ module: "marketing", action: "read" }} />
         <Link to="/marketing" icon={Send} label="Marketing Campaign" managerOnly requiredPermission={{ module: "marketing", action: "read" }} />
+        {isAdmin && <Link to="/telegram-alerts" icon={Send} label="Telegram Alerts" adminOnly />}
         {/* Generic CRM: the legacy Sequences page is hidden from navigation.
             The route remains available so existing direct links keep working. */}
         {/* <Link to="/sequences" icon={Network} label="Sequences" managerOnly requiredPermission={{ module: "marketing", action: "read" }} /> */}

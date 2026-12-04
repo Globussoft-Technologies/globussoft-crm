@@ -74,8 +74,8 @@ export default function OrganizationAiSettingsCard() {
     setLoading(true);
     try {
       const [providerRes, statusRes] = await Promise.all([
-        fetchApi("/api/ai-provider-management/providers"),
-        fetchApi("/api/ai-provider-management/status"),
+        fetchApi("/api/ai-provider-management/providers", { silent: true }),
+        fetchApi("/api/ai-provider-management/status", { silent: true }),
       ]);
       const loadedProviders = Array.isArray(providerRes?.providers) ? providerRes.providers : [];
       setProviders(loadedProviders);

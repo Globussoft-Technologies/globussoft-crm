@@ -3224,11 +3224,11 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
   transition: 0.5s;
 }
 
-.card:hover::before {
+.card:not(.notifications-center-list):hover::before {
   left: 150%;
 }
 
-.card:hover {
+.card:not(.notifications-center-list):hover {
   transform: translateY(-4px);
   box-shadow: 0 12px 25px rgba(0, 0, 0, 0.4);
   border-color: rgba(255, 255, 255, 0.15);
@@ -3244,6 +3244,163 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
 .landing-sites-page--generic .card:hover::before {
   left: -100%;
   transition: none;
+}
+
+/* Generic Staff Directory is a fixed data workspace, not an interactive
+   card. Keep the table shell stationary and suppress the global card shimmer
+   so hovering rows or controls does not lift the whole table. */
+body[data-vertical="generic"] .staff-directory-page .staff-team-card:hover {
+  transform: none;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+  border-color: var(--border-color);
+}
+
+body[data-vertical="generic"] .staff-directory-page .staff-team-card:hover::before {
+  left: -100%;
+  transition: none;
+}
+
+/* The generic Add Staff dialog is an opaque form surface. It is portalled to
+   <body>, so give it its own stationary-card override instead of relying on
+   the Staff page ancestor selector used by the table card above. */
+.staff-create-card--generic {
+  background: var(--modal-bg, #fff) !important;
+  opacity: 1 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.staff-create-card--generic:hover {
+  transform: none;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18);
+  border-color: var(--border-color);
+}
+
+.staff-create-card--generic::before,
+.staff-create-card--generic:hover::before {
+  display: none;
+  content: none;
+}
+
+/* Generic Edit Staff is an opaque, stationary form surface. */
+.staff-edit-card--generic {
+  background: var(--modal-bg, #fff) !important;
+  opacity: 1 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.staff-edit-card--generic:hover {
+  transform: none;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18);
+  border-color: var(--border-color);
+}
+
+.staff-edit-card--generic::before,
+.staff-edit-card--generic:hover::before {
+  display: none;
+  content: none;
+}
+
+/* Generic Reset Password uses the same opaque, stationary modal treatment. */
+.staff-reset-card--generic {
+  background: var(--modal-bg, #fff) !important;
+  color: var(--text-primary);
+  opacity: 1 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border-color) !important;
+  border-radius: 16px;
+  transform: none !important;
+  transition: none !important;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18) !important;
+  border-color: var(--border-color) !important;
+}
+
+.staff-reset-card--generic:hover {
+  transform: none !important;
+  transition: none !important;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18) !important;
+  border-color: var(--border-color) !important;
+}
+
+.staff-reset-card--generic::before,
+.staff-reset-card--generic:hover::before {
+  display: none;
+  content: none;
+}
+
+/* Generic Territory editor is a fixed, opaque modal surface; only its form
+   body scrolls, and it never inherits the global card hover animation. */
+.territories-modal--generic {
+  position: relative;
+  overflow: hidden !important;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.28);
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+}
+
+.territories-modal--generic:hover {
+  transform: none !important;
+  transition: none !important;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.28);
+  border-color: var(--border-color);
+}
+
+.territories-modal--generic::before,
+.territories-modal--generic:hover::before {
+  display: none;
+  content: none;
+}
+
+/* Generic Territories cards are static data surfaces. Suppress the shared
+   card lift and shimmer without changing any controls inside them. */
+.territories-page--generic > .card:hover {
+  transform: none !important;
+  transition: none !important;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+  border-color: var(--border-color);
+}
+
+.territories-page--generic > .card::before,
+.territories-page--generic > .card:hover::before {
+  display: none;
+  content: none;
+}
+
+.territory-assignment-modal--generic {
+  position: relative;
+  overflow: hidden !important;
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.28);
+}
+
+.territory-assignment-modal--generic:hover,
+.territory-assignment-staff-row--generic:hover {
+  transform: none !important;
+  transition: none !important;
+  filter: none !important;
+  opacity: 1 !important;
+}
+
+.territory-assignment-staff-row--generic {
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.territory-assignment-modal--generic::before,
+.territory-assignment-modal--generic:hover::before {
+  display: none;
+  content: none;
 }
 
 /* Generic CRM Email, SMS and WhatsApp template/sequence cards stay still on
@@ -3460,67 +3617,68 @@ main[data-testid="staff-work-assignment-page"] .pickup-plot-work-search {
 }
 
 .compose-recipient-suggestions {
+  padding: 2px 0;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
-.compose-recipient-suggestion {
+.compose-recipient-option {
   width: 100%;
   min-width: 0;
+  height: auto;
+  min-height: 62px;
+  box-sizing: border-box;
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.65rem 0.8rem;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 12px 14px;
   border: 0;
+  border-bottom: 1px solid var(--border-color);
   text-align: left;
   background: transparent;
   color: var(--text-primary);
   transition: background-color 0.15s ease;
 }
 
-.compose-recipient-suggestion:hover,
-.compose-recipient-suggestion:focus-visible {
+.compose-recipient-option:hover,
+.compose-recipient-option:focus-visible {
   outline: none;
   background: var(--surface-hover);
 }
 
-.compose-recipient-suggestion__avatar {
-  width: 2rem;
-  height: 2rem;
-  flex: 0 0 2rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--accent-bg);
-  color: var(--accent-color);
-  font-size: 0.8rem;
-  font-weight: 700;
+.compose-recipient-option:last-child {
+  border-bottom: 0;
 }
 
-.compose-recipient-suggestion__details {
+.compose-recipient-option__details {
+  width: 100%;
   min-width: 0;
-  display: grid;
-  gap: 0.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.compose-recipient-suggestion__name,
-.compose-recipient-suggestion__email {
+.compose-recipient-option__name,
+.compose-recipient-option__email {
+  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.compose-recipient-suggestion__name {
+.compose-recipient-option__name {
   font-size: 0.88rem;
-  font-weight: 600;
-  line-height: 1.25;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
-.compose-recipient-suggestion__email {
+.compose-recipient-option__email {
   color: var(--text-secondary);
   font-size: 0.78rem;
-  line-height: 1.25;
+  line-height: 1.4;
 }
 
 /* Generic CRM Win/Loss date controls. Keep this scoped to the page so
@@ -4631,6 +4789,13 @@ body[data-vertical="travel"]
   overflow: hidden;
 }
 
+/* Let the mobile Columns popover escape the page viewport while it is open;
+   the table keeps its own scrolling containers once the menu is closed. */
+.app-main > main:has(.travel-trips-column-settings[open]),
+.travel-content-frame:has(.travel-trips-column-settings[open]) {
+  overflow: visible !important;
+}
+
 .travel-trips-page__header,
 .travel-trips-page__filters {
   flex: 0 0 auto;
@@ -4661,6 +4826,17 @@ body[data-vertical="travel"]
 @media (max-width: 899px) {
   .travel-content-frame > * {
     max-width: none !important;
+  }
+
+  /* Keep the Trips columns menu inside the viewport on narrow screens. */
+  .travel-trips-column-settings {
+    position: static !important;
+  }
+
+  .travel-trips-column-settings > [role="group"] {
+    right: 12px !important;
+    width: min(340px, calc(100% - 24px)) !important;
+    max-width: calc(100% - 24px) !important;
   }
 }
 
@@ -4999,14 +5175,73 @@ table.stable-table td {
    the desktop table inside its card so long names/member lists cannot create
    an empty horizontal scroll tail after the last action column. Narrow
    screens opt back into a bounded 760px table viewport below. */
-.sales-teams-page > .card::before {
+.sales-teams-page--generic > .card::before,
+.sales-teams-page--generic .sales-team-details-modal::before,
+.sales-teams-page--generic .sales-teams-editor::before {
   display: none;
 }
 
-.sales-teams-page > .card:hover {
+.sales-teams-page--generic > .card:hover,
+.sales-teams-page--generic .sales-team-details-modal:hover,
+.sales-teams-page--generic .sales-teams-editor:hover {
   transform: none;
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
   border-color: var(--border-color);
+}
+
+.sales-team-details-body--editing > section:last-of-type > div:first-child > h3::after {
+  content: " *";
+}
+
+/* Keep read-only Generic CRM team-detail labels visually consistent while
+   leaving values, member names and status text at their existing sizes. */
+.sales-teams-page--generic .sales-team-details-body:not(.sales-team-details-body--editing) > div:first-child small,
+.sales-teams-page--generic .sales-team-details-body:not(.sales-team-details-body--editing) > section > h3,
+.sales-teams-page--generic .sales-team-details-body:not(.sales-team-details-body--editing) > section > div:first-child > h3,
+.sales-teams-page--generic .sales-team-details-body:not(.sales-team-details-body--editing) > section > div:first-child > div:first-child > strong {
+  font-size: var(--generic-ui-h3, 16px) !important;
+  font-weight: 500 !important;
+  line-height: 1.2;
+}
+
+/* Edit Team uses one label scale across ordinary fields, the territory block
+   and the members section. */
+.sales-teams-page--generic .sales-team-details-body--editing > label,
+.sales-teams-page--generic .sales-team-details-body--editing > section > label,
+.sales-teams-page--generic .sales-team-details-body--editing > section > div:first-child > h3,
+.sales-teams-page--generic .sales-team-details-body--editing > section > div:first-child > div:first-child > strong {
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  line-height: 1.2;
+}
+
+/* Keep the existing member controls and handlers intact while presenting the
+   add-member row before the current-member cards. */
+.sales-teams-page--generic .sales-team-details-body--editing > section:last-of-type {
+  display: flex;
+  flex-direction: column;
+}
+
+.sales-teams-page--generic .sales-team-details-body--editing > section:last-of-type > div:first-child {
+  order: 1;
+}
+
+.sales-teams-page--generic .sales-team-details-body--editing > section:last-of-type > div:last-child {
+  order: 2;
+  margin-top: 0 !important;
+  margin-bottom: 8px;
+}
+
+.sales-teams-page--generic .sales-team-details-body--editing > section:last-of-type > div:nth-child(2) {
+  order: 3;
+}
+
+body[data-vertical="generic"] .app-main > main.generic-page-content
+  .sales-teams-page--generic .sales-team-details-body--editing
+  > section:last-of-type > div:first-child > h3 {
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  line-height: 1.2 !important;
 }
 
 .sales-teams-table {
@@ -8914,7 +9149,7 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
 /* Keep the separate Generic Reports scrollbar in a narrow right-side rail. */
 body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
   grid-template-columns: minmax(0, 1fr) 8px !important;
-  column-gap: 0.25rem !important;
+  column-gap: 0 !important;
 }
 
 body[data-vertical="generic"] main.generic-page-content .reports-page__generic-scrollbar {
@@ -12635,11 +12870,11 @@ body[data-vertical="generic"]
   scrollbar-gutter: stable;
 }
 
-body[data-vertical="generic"] .agent-reports-table thead th {
+body[data-vertical="generic"] .agent-reports-table-head th {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--table-header-bg, var(--popover-bg, var(--surface-color)));
+  background: var(--popover-bg, #ffffff);
 }
 
 /* Generic CRM Developer Ecosystem keeps the live-activity panel and its
@@ -13175,13 +13410,93 @@ body[data-vertical="generic"] .developer-api-data-scroll {
   display: grid;
   padding-top: 10px;
 }
-.travel-lead-activity-row {
+.travel-lead-activity-summary {
+  margin-top: 16px;
+  padding: 14px 16px;
+  background: color-mix(in srgb, var(--accent-color) 4%, var(--surface-color));
+}
+.travel-lead-activity-summary-heading {
   display: flex;
-  align-items: flex-start;
+  align-items: baseline;
   justify-content: space-between;
+  gap: 12px;
+}
+.travel-lead-activity-summary-heading strong {
+  font-size: 14px;
+}
+.travel-lead-activity-summary-heading span {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.travel-lead-activity-summary p {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.travel-lead-activity-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.travel-lead-activity-counts span {
+  padding: 5px 9px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.travel-lead-activity-counts strong {
+  margin-left: 4px;
+  color: var(--text-primary);
+}
+.travel-lead-activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-color);
+}
+.travel-lead-activity-filters button {
+  padding: 7px 11px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--surface-color);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.travel-lead-activity-filters button.is-active {
+  border-color: #5045e8;
+  background: color-mix(in srgb, #5045e8 10%, var(--surface-color));
+  color: #5045e8;
+}
+.travel-lead-activity-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(170px, 230px) auto;
+  align-items: flex-start;
   gap: 18px;
   padding: 15px 4px;
   border-bottom: 1px solid var(--border-light);
+}
+.travel-lead-activity-view {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: var(--surface-color);
+  color: var(--primary-color, var(--accent-color));
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
 }
 .travel-lead-activity-row > div:first-child,
 .travel-lead-activity-meta {
@@ -13195,9 +13510,22 @@ body[data-vertical="generic"] .developer-api-data-scroll {
   font-size: 12px;
 }
 .travel-lead-activity-meta {
-  flex: 0 0 auto;
   text-align: right;
   font-size: 12px;
+}
+@media (max-width: 640px) {
+  .travel-lead-activity-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .travel-lead-activity-meta {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    text-align: left;
+  }
+  .travel-lead-activity-view {
+    grid-column: 2;
+    grid-row: 1;
+  }
 }
 .travel-lead-status-backdrop {
   position: fixed;
@@ -13208,6 +13536,38 @@ body[data-vertical="generic"] .developer-api-data-scroll {
   padding: 20px;
   background: rgba(15, 23, 42, 0.55);
 }
+.travel-lead-email-backdrop {
+  position: fixed;
+  z-index: 1250;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.55);
+}
+.travel-lead-email-dialog {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(100%, 760px);
+  height: min(86vh, 680px);
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: 15px;
+  background: var(--modal-bg, #fff);
+  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.25);
+}
+.travel-lead-email-header {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--border-color);
+}
+.travel-lead-email-header h2 { margin: 0 0 8px; font-size: 17px; }
+.travel-lead-email-details { display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--text-secondary); font-size: 12px; }
+.travel-lead-email-frame { width: 100%; height: 100%; border: 0; background: #fff; }
+.travel-lead-email-empty { padding: 24px; color: var(--text-secondary); }
 .travel-lead-status-dialog {
   position: relative;
   width: min(100%, 460px);

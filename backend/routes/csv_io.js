@@ -457,6 +457,146 @@ const CONTACT_EXPORT_COLS = [
   { key: "createdAt", header: "createdAt", render: (r) => r.createdAt ? new Date(r.createdAt).toISOString() : "" },
 ];
 
+const LEAD_EXPORT_COLUMN_KEYS = new Set([
+  "id", "name", "email", "phone", "whatsappPhone", "company", "aiScore", "source",
+  "webForm", "medium", "location", "pickupLocation", "plotAssign", "overallPickupStatus",
+  "tags", "assignedTo", "createdAt", "createdBy", "updatedBy", "campaign", "callStatus",
+  "callifiedAi", "callifiedScore", "status", "lifecycleStage", "title", "firstName", "lastName", "website",
+  "linkedin", "industry", "companySize", "subBrand", "note", "stateCode", "lastUpdated",
+  "firstTouchSource", "lastTouchSource", "pageUrl", "pageTitle", "pageSource", "referrerUrl",
+  "landingPageUrl", "currentDomain", "formName", "utm_source", "utm_medium", "utm_campaign",
+  "utm_id", "utm_term", "utm_content", "gclid", "gbraid", "wbraid", "fbclid", "fbc", "fbp",
+  "campaign_id", "adset_id", "ad_id", "campaign_name", "adset_name", "ad_name", "placement",
+  "site_source_name", "submittedAt", "browser", "operatingSystem", "deviceType",
+  "treatmentOfInterest", "birthDate", "anniversary", "gst", "billingStateCode", "amount",
+]);
+
+const LEAD_TRACKING_COLUMN_KEYS = new Set([
+  "pageUrl", "pageTitle", "pageSource", "referrerUrl", "landingPageUrl", "currentDomain",
+  "formName", "location", "utm_source", "utm_medium", "utm_campaign", "utm_id", "utm_term",
+  "utm_content", "gclid", "gbraid", "wbraid", "fbclid", "fbc", "fbp", "campaign_id",
+  "adset_id", "ad_id", "campaign_name", "adset_name", "ad_name", "placement", "site_source_name",
+  "submittedAt", "browser", "operatingSystem", "deviceType",
+]);
+
+function leadExportTrackingMetadata(contact) {
+  let metadata = {};
+  try {
+    const raw = contact.webFormSubmissions?.[0]?.payloadJson;
+    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+    metadata = parsed?._meta?.tracking || {};
+  } catch {
+    metadata = {};
+  }
+  const touchpoint = contact.touchpoints?.[0];
+  if (!touchpoint) return metadata;
+  return {
+    ...metadata,
+    utm_source: metadata.utm_source || touchpoint.source || "",
+    utm_medium: metadata.utm_medium || touchpoint.medium || "",
+    utm_campaign: metadata.utm_campaign || touchpoint.utmCampaign || "",
+    utm_term: metadata.utm_term || touchpoint.utmTerm || "",
+    utm_content: metadata.utm_content || touchpoint.utmContent || "",
+    landingPageUrl: metadata.landingPageUrl || metadata.landing_page || touchpoint.landingPage || "",
+    referrerUrl: metadata.referrerUrl || metadata.referrer || "",
+  };
+}
+
+function renderLeadExportValue(contact, key) {
+  const nameParts = String(contact.name || "").trim().split(/\s+/).filter(Boolean);
+  if (key === "firstName") return nameParts[0] || "";
+  if (key === "lastName") return nameParts.slice(1).join(" ");
+  if (key === "lifecycleStage") return contact.lifecycleStageKey || "";
+  if (key === "lastUpdated") return contact.updatedAt || "";
+  if (key === "assignedTo") return contact.assignedTo?.name || contact.assignedTo?.email || "";
+  if (key === "createdBy") return contact.createdBy?.name || contact.createdBy?.email || contact.createdById || "";
+  if (key === "updatedBy") return contact.updatedBy?.name || contact.updatedBy?.email || contact.updatedById || "";
+  if (key === "webForm") {
+    return contact.webFormSubmissions?.[0]?.webForm?.name ||
+      (["website-form", "Landing Page"].includes(contact.source) ? "Landing Page" : "");
+  }
+  if (key === "source") {
+    return contact.source || (contact.webFormSubmissions?.length ? "website-form" : "") || contact.firstTouchSource || "Organic";
+  }
+  if (key === "tags") {
+    try {
+      const tags = typeof contact.tagsJson === "string" ? JSON.parse(contact.tagsJson) : contact.tagsJson;
+      return Array.isArray(tags) ? tags.join(", ") : "";
+    } catch {
+      return "";
+    }
+  }
+  if (LEAD_TRACKING_COLUMN_KEYS.has(key)) {
+    const metadata = leadExportTrackingMetadata(contact);
+    return metadata[key] || (key === "submittedAt" ? contact.webFormSubmissions?.[0]?.submittedAt : "") || "";
+  }
+  if (key === "campaign") return contact.callifiedCampaign?.name || contact.callifiedCampaignId || "";
+  if (key === "callStatus") return contact.callifiedLeadStatus || "New";
+  if (key === "callifiedAi") return contact.callifiedAiCount ?? "";
+  if (key === "callifiedScore") return contact.callifiedScore ?? "";
+  if (key === "pickupLocation") return contact.customerPickups?.[0]?.pickupAddress || contact.pickupLocation || "";
+  if (key === "plotAssign") return contact.plotAssign || "";
+  if (key === "overallPickupStatus") return contact.overallPickupStatus || "";
+  if (!LEAD_EXPORT_COLUMN_KEYS.has(key)) return "";
+  return contact[key] ?? "";
+}
+
+function latestCallifiedExportScore(notes) {
+  try {
+    const parsed = JSON.parse(notes || "{}");
+    const transcripts = Array.isArray(parsed.transcripts) ? parsed.transcripts : [];
+    const reviews = (Array.isArray(parsed.reviews) ? parsed.reviews : [])
+      .filter((review) => review && !review.error && typeof review.quality_score === "number");
+    const reviewByTranscript = new Map();
+    for (const review of reviews) {
+      if (!reviewByTranscript.has(review.transcript_id)) {
+        reviewByTranscript.set(review.transcript_id, review);
+      }
+    }
+    const latestTranscript = transcripts
+      .filter((transcript) => transcript?.created_at)
+      .sort((left, right) => new Date(right.created_at) - new Date(left.created_at))
+      .find((transcript) => reviewByTranscript.has(transcript.id));
+    const review = latestTranscript
+      ? reviewByTranscript.get(latestTranscript.id)
+      : reviews[0];
+    return review ? Math.round(Number(review.quality_score)) : "";
+  } catch {
+    return "";
+  }
+}
+
+async function buildRequestedLeadExportColumns(req, requestedColumns) {
+  const customFieldKeys = requestedColumns
+    .map((column) => String(column.key))
+    .filter((key) => key.startsWith("cf_"))
+    .map((key) => key.slice(3));
+  const customDefinitions = customFieldKeys.length
+    ? await prisma.leadCustomFieldDefinition.findMany({
+        where: { tenantId: req.user.tenantId, fieldKey: { in: [...new Set(customFieldKeys)] } },
+      })
+    : [];
+  const customByKey = new Map(customDefinitions.map((field) => [field.fieldKey, field]));
+  const columns = [];
+  for (const column of requestedColumns) {
+    const key = String(column.key);
+    const customKey = key.startsWith("cf_") ? key.slice(3) : null;
+    const customField = customKey ? customByKey.get(customKey) : null;
+    if (!LEAD_EXPORT_COLUMN_KEYS.has(key) && !customField) {
+      return { error: `Unknown Leads export column: ${key}` };
+    }
+    const header = customField?.label || String(column.label).trim();
+    columns.push({
+      key,
+      header: sanitizeCellForExport(header.slice(0, 120)),
+      render: customField
+        ? (contact) => contact.customFields?.[customField.fieldKey] ?? ""
+        : (contact) => renderLeadExportValue(contact, key),
+    });
+  }
+  return { columns, customDefinitions };
+}
+
 const CONTACT_IMPORT_COLS = [
   { key: "name", header: "name" },
   { key: "email", header: "email" },
@@ -886,31 +1026,170 @@ router.get("/contacts", CONTACT_READ, async (req, res) => {
   });
 });
 
-router.get("/contacts/export.csv", CONTACT_EXPORT, async (req, res) => {
+async function exportContacts(req, res, requestedLeadIds = null) {
   try {
+    const requestedColumnResult = Array.isArray(req.body?.columns)
+      ? await buildRequestedLeadExportColumns(req, req.body.columns)
+      : null;
+    if (requestedColumnResult?.error) {
+      return res.status(400).json({ error: requestedColumnResult.error, code: "INVALID_EXPORT_COLUMNS" });
+    }
+    const where = tenantWhere(req, { deletedAt: null });
+    if (requestedLeadIds !== null) where.id = { in: requestedLeadIds };
     const contacts = await prisma.contact.findMany({
-      where: tenantWhere(req, { deletedAt: null }),
+      where,
       orderBy: { createdAt: "desc" },
-      take: 10000,
-      include: {
+      ...(requestedLeadIds === null ? { take: 10000 } : {}),
+      include: requestedColumnResult ? {
+        assignedTo: { select: { id: true, name: true, email: true } },
+        createdBy: { select: { id: true, name: true, email: true } },
+        updatedBy: { select: { id: true, name: true, email: true } },
+        webFormSubmissions: {
+          select: { payloadJson: true, submittedAt: true, webForm: { select: { name: true } } },
+          orderBy: { submittedAt: "desc" },
+          take: 1,
+        },
+        touchpoints: {
+          select: { source: true, medium: true, utmCampaign: true, utmTerm: true, utmContent: true, landingPage: true },
+          orderBy: { timestamp: "desc" },
+          take: 1,
+        },
+        customerPickups: { select: { pickupAddress: true }, where: { tenantId: req.user.tenantId }, take: 1 },
+      } : {
         assignedTo: { select: { id: true, name: true, email: true } },
       },
     });
-    const filtered = contacts.filter((contact) => matchesContactExportFilter(contact, req));
+    const filtered = requestedLeadIds === null
+      ? contacts.filter((contact) => matchesContactExportFilter(contact, req))
+      : contacts;
+    let exportRows = filtered;
+    if (requestedColumnResult?.customDefinitions.length && filtered.length) {
+      const definitions = requestedColumnResult.customDefinitions;
+      const values = await prisma.leadCustomFieldValue.findMany({
+        where: {
+          tenantId: req.user.tenantId,
+          contactId: { in: filtered.map((contact) => contact.id) },
+          fieldId: { in: definitions.map((field) => field.id) },
+        },
+      });
+      const definitionsById = new Map(definitions.map((definition) => [definition.id, definition]));
+      const valuesByContact = new Map();
+      for (const value of values) {
+        const definition = definitionsById.get(value.fieldId);
+        if (!definition) continue;
+        let fieldValue = value.valueText;
+        if (definition.fieldType === "number") fieldValue = value.valueNumber;
+        else if (definition.fieldType === "date") fieldValue = value.valueDate;
+        else if (definition.fieldType === "checkbox") fieldValue = value.valueBool;
+        else if (definition.fieldType === "multiselect") {
+          try { fieldValue = value.valueText ? JSON.parse(value.valueText).join(", ") : ""; } catch { fieldValue = value.valueText || ""; }
+        }
+        if (definition.fieldType === "date" && fieldValue instanceof Date) {
+          fieldValue = fieldValue.toISOString().slice(0, 10);
+        }
+        const fieldsForContact = valuesByContact.get(value.contactId) || {};
+        fieldsForContact[definition.fieldKey] = fieldValue;
+        valuesByContact.set(value.contactId, fieldsForContact);
+      }
+      exportRows = filtered.map((contact) => ({
+        ...contact,
+        customFields: valuesByContact.get(contact.id) || {},
+      }));
+    }
+    const selectedColumnKeys = new Set((requestedColumnResult?.columns || []).map((column) => column.key));
+    const contactIds = exportRows.map((contact) => contact.id);
+    if (contactIds.length && (selectedColumnKeys.has("callifiedAi") || selectedColumnKeys.has("callifiedScore"))) {
+      const [counts, latestLogs] = await Promise.all([
+        selectedColumnKeys.has("callifiedAi")
+          ? prisma.callLog.groupBy({
+              by: ["contactId"],
+              where: { tenantId: req.user.tenantId, contactId: { in: contactIds }, provider: "callified" },
+              _count: { contactId: true },
+            })
+          : Promise.resolve([]),
+        selectedColumnKeys.has("callifiedScore")
+          ? prisma.callLog.findMany({
+              where: { tenantId: req.user.tenantId, contactId: { in: contactIds }, provider: "callified" },
+              orderBy: { createdAt: "desc" },
+              select: { contactId: true, notes: true },
+            })
+          : Promise.resolve([]),
+      ]);
+      const callCountByContact = new Map(counts.map((row) => [row.contactId, row._count.contactId]));
+      const scoreByContact = new Map();
+      for (const log of latestLogs) {
+        if (!scoreByContact.has(log.contactId)) {
+          scoreByContact.set(log.contactId, latestCallifiedExportScore(log.notes));
+        }
+      }
+      exportRows = exportRows.map((contact) => ({
+        ...contact,
+        ...(selectedColumnKeys.has("callifiedAi") ? { callifiedAiCount: callCountByContact.get(contact.id) || 0 } : {}),
+        ...(selectedColumnKeys.has("callifiedScore") ? { callifiedScore: scoreByContact.get(contact.id) ?? "" } : {}),
+      }));
+    }
+    const columns = requestedColumnResult?.columns || CONTACT_EXPORT_COLS;
     const format = resolveExportFormat(req);
     const stamp = new Date().toISOString().slice(0, 10);
     if (format === "xlsx") {
-      const buf = toXlsxBuffer(CONTACT_EXPORT_COLS.map((c) => c.header), filtered, "Contacts Export");
+      const xlsxRows = exportRows.map((row) => (
+        columns.map((column) => {
+          const value = column.render ? column.render(row) : row[column.key];
+          return sanitizeCellForExport(value);
+        })
+      ));
+      const buf = toXlsxBuffer(columns.map((c) => c.header), xlsxRows, "Contacts Export");
       setXlsxDownloadHeaders(res, `contacts-export-${stamp}.xlsx`);
       return res.send(buf);
     }
-    const csv = serializeRows(CONTACT_EXPORT_COLS, filtered);
+    const csv = serializeRows(columns, exportRows);
     setCsvDownloadHeaders(res, `contacts-export-${stamp}.csv`);
     return res.send(csv);
   } catch (e) {
     console.error("[csv] contacts export error:", e.message);
-    res.status(500).json({ error: "Failed to export contacts" });
+    return res.status(500).json({ error: "Failed to export contacts" });
   }
+}
+
+router.get("/contacts/export.csv", CONTACT_EXPORT, async (req, res) => {
+  return exportContacts(req, res);
+});
+
+router.post("/contacts/export.csv", CONTACT_EXPORT, async (req, res) => {
+  const leadIds = req.body?.leadIds;
+  const columns = req.body?.columns;
+  const isValidLeadId = (id) => {
+    if (typeof id === "number") return Number.isSafeInteger(id) && id > 0;
+    if (typeof id !== "string" || !/^\d+$/.test(id)) return false;
+    const numericId = Number(id);
+    return Number.isSafeInteger(numericId) && numericId > 0;
+  };
+  if (!Array.isArray(leadIds) || leadIds.length > 10000 || leadIds.some((id) => !isValidLeadId(id))) {
+    return res.status(400).json({
+      error: "leadIds must be an array of up to 10000 positive integer IDs",
+      code: "INVALID_EXPORT_LEAD_IDS",
+    });
+  }
+  if (
+    !Array.isArray(columns) ||
+    columns.length < 1 ||
+    columns.length > 500 ||
+    columns.some((column) => (
+      !column ||
+      typeof column.key !== "string" ||
+      !/^[A-Za-z][A-Za-z0-9_]*$/.test(column.key) ||
+      typeof column.label !== "string" ||
+      !column.label.trim() ||
+      column.label.length > 200
+    )) ||
+    new Set(columns.map((column) => column.key)).size !== columns.length
+  ) {
+    return res.status(400).json({
+      error: "columns must contain between 1 and 500 valid column selections",
+      code: "INVALID_EXPORT_COLUMNS",
+    });
+  }
+  return exportContacts(req, res, [...new Set(leadIds.map(Number))]);
 });
 
 router.get("/contacts/template.csv", CONTACT_READ, async (req, res) => {

@@ -26,6 +26,8 @@ const TEMPLATES = [
     purposeCategoryName: 'Service reminder',
     body: 'Hello {{1}}, it is time for your next service.',
     status: 'APPROVED',
+    isAvailableForCurrentAccount: true,
+    requiresMetaSync: false,
     createdAt: '2026-11-20T10:00:00.000Z',
   },
 ];
@@ -59,6 +61,24 @@ beforeEach(() => {
 });
 
 describe('Wellness WhatsApp template library', () => {
+  it('marks saved approvals that need verification against the active Meta account', async () => {
+    fetchApiMock.mockImplementation(async (url) => {
+      if (url === '/api/whatsapp/templates') return [{
+        ...TEMPLATES[0],
+        isAvailableForCurrentAccount: false,
+        requiresMetaSync: true,
+      }];
+      if (url === '/api/marketing/campaigns?channel=WHATSAPP') return CAMPAIGNS;
+      throw new Error(`Unexpected API request ${url}`);
+    });
+
+    renderWellnessPage();
+
+    expect(await screen.findByText('Sync required')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/saved approval needs verification/i);
+    expect(screen.getByText(/sync from meta to confirm their names, languages, and approval status/i)).toBeInTheDocument();
+  });
+
   it('loads campaign categories dynamically and shows template purpose separately from Meta status', async () => {
     setupApi();
     renderWellnessPage();

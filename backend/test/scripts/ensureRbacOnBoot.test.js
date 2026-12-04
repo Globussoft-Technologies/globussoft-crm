@@ -199,7 +199,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(allGrants).toContain('settings_sections.notification_settings');
     expect(allGrants).toContain('notification_settings.read');
     expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(4);
-    expect(mockPrisma.roleWidget.create).toHaveBeenCalledTimes(8);
+    expect(mockPrisma.roleWidget.create).toHaveBeenCalledTimes(7);
   });
 
   test('generic widget migration fills missing widgets once and preserves existing rows', async () => {
@@ -222,7 +222,6 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',
-      'quick-links',
     ]);
     expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(4);
   });
@@ -313,6 +312,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('wellness_owner_dashboard.read');
     expect(grants).toContain('wellness_recommendations.read');
     expect(grants).toContain('wellness_services.read');
+    expect(grants).toContain('wellness_packages.read');
     expect(grants).toContain('wellness_service_categories.read');
     expect(grants).toContain('wellness_memberships.read');
     expect(grants).toContain('wellness_adsgpt.read');

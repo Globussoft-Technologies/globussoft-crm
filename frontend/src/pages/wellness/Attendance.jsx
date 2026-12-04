@@ -9,6 +9,7 @@
 // and generic verticals); the route is mounted at /wellness/attendance for
 // the wellness sidebar but the page itself doesn't gate on tenant.vertical.
 import { useEffect, useState, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import { Clock, LogIn, LogOut, Calendar, Users, Upload, ClipboardCheck, Check, X, Pencil } from 'lucide-react';
 import { fetchApi } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
@@ -136,6 +137,7 @@ export default function Attendance() {
   const { user, tenant } = useContext(AuthContext) || {};
   const isManager = user?.role === 'ADMIN' || user?.role === 'MANAGER';
   const isWellnessTenant = tenant?.vertical === 'wellness';
+  const canReviewRegularization = isWellnessTenant && user?.role === 'ADMIN';
   const [attendanceView, setAttendanceView] = useState('mine');
 
   const [history, setHistory] = useState([]);
@@ -329,6 +331,15 @@ export default function Attendance() {
     setRegularizationOpen(true);
   };
 
+  useEffect(() => {
+    if (!regularizationOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setRegularizationOpen(false);
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [regularizationOpen]);
+
   const onSubmitRegularization = async (event) => {
     event.preventDefault();
     setRegularizationBusy(true);
@@ -361,7 +372,23 @@ export default function Attendance() {
         </div>
       </header>
 
-      <div className="attendance-overview-grid">
+      {isManager && (
+        <div className="attendance-view-tabs" role="tablist" aria-label="Attendance views">
+          <button id="attendance-tab-mine" type="button" role="tab" aria-selected={attendanceView === 'mine'} aria-controls="attendance-panel-mine" onClick={() => setAttendanceView('mine')}>
+            <Calendar size={16} aria-hidden="true" /> My attendance
+          </button>
+          <button id="attendance-tab-team" type="button" role="tab" aria-selected={attendanceView === 'team'} aria-controls="attendance-panel-team" onClick={() => setAttendanceView('team')}>
+            <Users size={16} aria-hidden="true" /> All Staff
+          </button>
+          {canReviewRegularization && (
+            <button id="attendance-tab-regularization" type="button" role="tab" aria-selected={attendanceView === 'regularization'} aria-controls="attendance-panel-regularization" onClick={() => setAttendanceView('regularization')}>
+              <ClipboardCheck size={16} aria-hidden="true" /> Attendance Regularisation
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="attendance-overview-grid" hidden={canReviewRegularization && attendanceView === 'regularization'}>
       {/* Today's punch card */}
       <section className="attendance-today-card" aria-labelledby="attendance-today-title">
         <div className="attendance-today-heading">
@@ -438,17 +465,6 @@ export default function Attendance() {
       </section>
       </div>
 
-      {/* My attendance history */}
-      {isManager && (
-        <div className="attendance-view-tabs" role="tablist" aria-label="Attendance views">
-          <button id="attendance-tab-mine" type="button" role="tab" aria-selected={attendanceView === 'mine'} aria-controls="attendance-panel-mine" onClick={() => setAttendanceView('mine')}>
-            <Calendar size={16} aria-hidden="true" /> My attendance
-          </button>
-          <button id="attendance-tab-team" type="button" role="tab" aria-selected={attendanceView === 'team'} aria-controls="attendance-panel-team" onClick={() => setAttendanceView('team')}>
-            <Users size={16} aria-hidden="true" /> All Staff
-          </button>
-        </div>
-      )}
       <section
         id="attendance-panel-mine"
         className="attendance-tab-panel"
@@ -477,11 +493,6 @@ export default function Attendance() {
               <h2><Calendar size={19} aria-hidden="true" /> Attendance History</h2>
               <p>{dateFilter.preset === 'last30' ? 'My Last 30 Days' : 'Selected attendance period'}</p>
             </div>
-            {!loading && isWellnessTenant && history.length > 0 && (
-              <button type="button" className="attendance-secondary-button" aria-expanded={regularizationOpen} onClick={() => openRegularization()}>
-                <Pencil size={15} aria-hidden="true" /> Request correction
-              </button>
-            )}
           </div>
         {loading ? (
           <div className="attendance-empty-state" role="status">Loading&hellip;</div>
@@ -521,7 +532,7 @@ export default function Attendance() {
                         <button
                           type="button"
                           className="attendance-row-correction-button"
-                          aria-label={`Request correction for ${fmtDate(r.date)}`}
+                          aria-label={`Edit attendance for ${fmtDate(r.date)}`}
                           onClick={() => openRegularization(r)}
                         >
                           <Pencil size={14} aria-hidden="true" /> Edit
@@ -537,67 +548,75 @@ export default function Attendance() {
         )}
         </section>
 
-        {isWellnessTenant && regularizationOpen && (
-          <section className="attendance-panel attendance-regularization-panel" aria-labelledby="attendance-regularization-title">
-            <div className="attendance-panel-header">
-              <div>
-                <h2 id="attendance-regularization-title"><ClipboardCheck size={19} aria-hidden="true" /> Request Attendance Regularization</h2>
-                <p>Enter times in your clinic attendance timezone. Request a correction for a missed or incorrect punch; for an overnight shift, choose the next day for check-out.</p>
+        {isWellnessTenant && regularizationOpen && createPortal(
+          <div
+            className="attendance-regularization-modal-backdrop"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setRegularizationOpen(false);
+            }}
+          >
+            <section className="attendance-panel attendance-regularization-panel" role="dialog" aria-modal="true" aria-labelledby="attendance-regularization-title">
+              <div className="attendance-panel-header">
+                <div>
+                  <h2 id="attendance-regularization-title"><ClipboardCheck size={19} aria-hidden="true" /> Request Attendance Regularization</h2>
+                  <p>Enter times in your clinic attendance timezone. Request a correction for a missed or incorrect punch; for an overnight shift, choose the next day for check-out.</p>
+                </div>
+                <button type="button" className="attendance-regularization-close" aria-label="Close correction form" onClick={() => setRegularizationOpen(false)}>
+                  <X size={17} aria-hidden="true" />
+                </button>
               </div>
-              <button type="button" className="attendance-regularization-close" aria-label="Close correction form" onClick={() => setRegularizationOpen(false)}>
-                <X size={17} aria-hidden="true" />
-              </button>
-            </div>
-            <form className="attendance-regularization-form" onSubmit={onSubmitRegularization}>
-              <label>
-                <span>Date <b>*</b></span>
-                <input
-                  aria-label="Regularization date"
-                  type="date"
-                  max={todayKey}
-                  required
-                  value={regularizationForm.date}
-                  onChange={(event) => setRegularizationForm((current) => ({ ...current, date: event.target.value }))}
-                />
-              </label>
-              <label>
-                <span>Reason <b>*</b></span>
-                <input
-                  aria-label="Regularization reason"
-                  type="text"
-                  maxLength={500}
-                  placeholder="e.g. Forgot to check out"
-                  required
-                  value={regularizationForm.reason}
-                  onChange={(event) => setRegularizationForm((current) => ({ ...current, reason: event.target.value }))}
-                />
-              </label>
-              <label>
-                <span>Requested Check In <b>*</b></span>
-                <input
-                  aria-label="Requested Check In"
-                  type="datetime-local"
-                  required
-                  value={regularizationForm.requestedCheckInAt}
-                  onChange={(event) => setRegularizationForm((current) => ({ ...current, requestedCheckInAt: event.target.value }))}
-                />
-              </label>
-              <label>
-                <span>Requested Check Out <b>*</b></span>
-                <input
-                  aria-label="Requested Check Out"
-                  type="datetime-local"
-                  required
-                  value={regularizationForm.requestedCheckOutAt}
-                  onChange={(event) => setRegularizationForm((current) => ({ ...current, requestedCheckOutAt: event.target.value }))}
-                />
-              </label>
-              <button type="submit" className="attendance-regularization-submit" disabled={regularizationBusy}>
-                <ClipboardCheck size={16} aria-hidden="true" />
-                {regularizationBusy ? 'Submitting…' : 'Submit Request'}
-              </button>
-            </form>
-          </section>
+              <form className="attendance-regularization-form" onSubmit={onSubmitRegularization}>
+                <label>
+                  <span>Date <b>*</b></span>
+                  <input
+                    aria-label="Regularization date"
+                    type="date"
+                    max={todayKey}
+                    required
+                    value={regularizationForm.date}
+                    onChange={(event) => setRegularizationForm((current) => ({ ...current, date: event.target.value }))}
+                  />
+                </label>
+                <label>
+                  <span>Reason <b>*</b></span>
+                  <input
+                    aria-label="Regularization reason"
+                    type="text"
+                    maxLength={500}
+                    placeholder="e.g. Forgot to check out"
+                    required
+                    value={regularizationForm.reason}
+                    onChange={(event) => setRegularizationForm((current) => ({ ...current, reason: event.target.value }))}
+                  />
+                </label>
+                <label>
+                  <span>Requested Check In <b>*</b></span>
+                  <input
+                    aria-label="Requested Check In"
+                    type="datetime-local"
+                    required
+                    value={regularizationForm.requestedCheckInAt}
+                    onChange={(event) => setRegularizationForm((current) => ({ ...current, requestedCheckInAt: event.target.value }))}
+                  />
+                </label>
+                <label>
+                  <span>Requested Check Out <b>*</b></span>
+                  <input
+                    aria-label="Requested Check Out"
+                    type="datetime-local"
+                    required
+                    value={regularizationForm.requestedCheckOutAt}
+                    onChange={(event) => setRegularizationForm((current) => ({ ...current, requestedCheckOutAt: event.target.value }))}
+                  />
+                </label>
+                <button type="submit" className="attendance-regularization-submit" disabled={regularizationBusy}>
+                  <ClipboardCheck size={16} aria-hidden="true" />
+                  {regularizationBusy ? 'Submitting…' : 'Submit Request'}
+                </button>
+              </form>
+            </section>
+          </div>,
+          document.body
         )}
         {isWellnessTenant && regularizationRequests.length > 0 && (
           <section className="attendance-panel attendance-regularization-history" aria-labelledby="attendance-regularization-history-title" aria-live="polite">
@@ -639,14 +658,24 @@ export default function Attendance() {
           aria-labelledby="attendance-tab-team"
           hidden={attendanceView !== 'team'}
         >
-          <ManagerStaffSnapshot showRegularization={isWellnessTenant && user?.role === 'ADMIN'} attendanceTimezone={attendanceTimezone} />
+          <ManagerStaffSnapshot attendanceTimezone={attendanceTimezone} />
+        </div>
+      )}
+      {canReviewRegularization && (
+        <div
+          id="attendance-panel-regularization"
+          role="tabpanel"
+          aria-labelledby="attendance-tab-regularization"
+          hidden={attendanceView !== 'regularization'}
+        >
+          {attendanceView === 'regularization' && <RegularizationInbox attendanceTimezone={attendanceTimezone} />}
         </div>
       )}
     </div>
   );
 }
 
-function ManagerStaffSnapshot({ showRegularization = false, attendanceTimezone = '' }) {
+function ManagerStaffSnapshot({ attendanceTimezone = '' }) {
   const notify = useNotify();
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -810,7 +839,6 @@ function ManagerStaffSnapshot({ showRegularization = false, attendanceTimezone =
         </div>
       )}
     </section>
-    {showRegularization && <RegularizationInbox attendanceTimezone={attendanceTimezone} />}
     </div>
   );
 }

@@ -187,9 +187,9 @@ function fillGenericRequiredFields({ type = 'Task', includeType = true } = {}) {
 
 // Travel-vertical render: wraps in the real AuthContext.Provider so
 // tenant.vertical === 'travel' lights up the "Assign to (staff)" dropdown.
-function renderTravelTasks() {
+function renderTravelTasks(initialEntry = '/tasks') {
   return render(
-    <MemoryRouter initialEntries={['/tasks']}>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <AuthContext.Provider value={{ user: { id: 1, role: 'ADMIN' }, tenant: { id: 1, vertical: 'travel' } }}>
         <Tasks />
       </AuthContext.Provider>
@@ -250,6 +250,15 @@ describe('<Tasks /> — page surface', () => {
       expect(taskCall).toBeTruthy();
       expect(staffCall).toBeTruthy();
     });
+  });
+
+  it('opens the matching task details from a taskId deep link', async () => {
+    renderTasks('/tasks?taskId=5');
+
+    expect(await screen.findByText('Task details')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Completed onboarding' })).toBeInTheDocument();
+    expect(screen.getByText('Walkthrough completed and access confirmed.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
   });
 
   it('Active queue renders only non-Completed tasks, sorted by priority order', async () => {
@@ -598,6 +607,31 @@ describe('<Tasks /> — travel "Assign to (staff)" dropdown', () => {
       const body = JSON.parse(post[1].body);
       expect(body.targetUserId).toBe('201');
       expect(body.assignedToId).toBeUndefined();
+    });
+  });
+
+  it('shows and persists diagnostic context from an outreach-reminder task link', async () => {
+    renderTravelTasks('/tasks?create=1&type=Follow%20Up&contactId=2249&diagnosticId=83&contactName=Delulu');
+    await screen.findByRole('heading', { name: /Agent Task Queue/i });
+
+    expect(screen.getByLabelText('Related task context')).toHaveTextContent('Related customer');
+    expect(screen.getByLabelText('Related task context')).toHaveTextContent('Delulu (#2249)');
+    expect(screen.getByLabelText('Related task context')).toHaveTextContent('Related diagnostic');
+    expect(screen.getByLabelText('Related task context')).toHaveTextContent('#83');
+    expect(document.getElementById('task-title-input')).toHaveValue('Follow up on Diagnostic #83');
+    expect(screen.getByPlaceholderText('Write description or notes here...')).toHaveValue(
+      'Advisor outreach required for Delulu after Diagnostic #83.',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => {
+      const post = fetchApiMock.mock.calls.find(([url, options]) => url === '/api/tasks' && options?.method === 'POST');
+      expect(post).toBeTruthy();
+      const body = JSON.parse(post[1].body);
+      expect(body.contactId).toBe('2249');
+      expect(body.sourceDiagnosticId).toBe('83');
+      expect(body.title).toBe('Follow up on Diagnostic #83');
+      expect(body.notes).toContain('Advisor outreach required for Delulu after Diagnostic #83.');
     });
   });
 });

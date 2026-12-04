@@ -27,6 +27,8 @@ export default function NewMessageModal() {
     templateParams,
     setTemplateParams,
     templates,
+    templatesRequireMetaSync = false,
+    templatesMissingFromCurrentAccountSync = false,
     contactOptions,
     pickerOpen,
     setPickerOpen,
@@ -250,7 +252,11 @@ export default function NewMessageModal() {
               </select>
               {templates.length === 0 && (
                 <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                  No approved templates yet. <Link to={tplPath} style={{ color: 'var(--primary-color, #25D366)' }}>Create one</Link> first.
+                  {templatesMissingFromCurrentAccountSync
+                    ? <>Meta did not return these template names in the latest sync. Confirm the exact name and language are approved in the active WABA. <Link to={tplPath} style={{ color: 'var(--primary-color, #25D366)' }}>Review templates</Link>.</>
+                    : templatesRequireMetaSync
+                      ? <>Saved approvals need to be synced with the active Meta account. <Link to={tplPath} style={{ color: 'var(--primary-color, #25D366)' }}>Sync from Meta</Link>.</>
+                    : <>No approved templates yet. <Link to={tplPath} style={{ color: 'var(--primary-color, #25D366)' }}>Create one</Link> first.</>}
                 </span>
               )}
             </label>

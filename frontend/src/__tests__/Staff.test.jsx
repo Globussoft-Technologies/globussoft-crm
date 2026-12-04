@@ -208,6 +208,22 @@ describe('<Staff /> — row action buttons (#618)', () => {
     expect(screen.getByTestId('staff-edit-modal')).toBeInTheDocument();
   });
 
+  it('uses an opaque stationary Generic CRM edit card and marks required fields', async () => {
+    renderStaff('ADMIN', {}, 'generic');
+    await waitFor(() => expect(screen.getByText('Dr. Harsh Kumar')).toBeInTheDocument());
+
+    clickStaffAction('edit', 2);
+    const modal = await screen.findByTestId('staff-edit-modal');
+    expect(modal.querySelector('.staff-edit-card--generic')).toBeInTheDocument();
+    expect(within(modal).getByRole('textbox', { name: 'Name' })).toBeRequired();
+    expect(within(modal).getByRole('textbox', { name: 'Email' })).toBeRequired();
+
+    const labels = [...modal.querySelectorAll('label')].map((label) => label.textContent.trim());
+    expect(labels.some((label) => label.startsWith('Name *'))).toBe(true);
+    expect(labels.some((label) => label.startsWith('Email *'))).toBe(true);
+    expect(labels.some((label) => label.startsWith('Role *'))).toBe(true);
+  });
+
   it.each(['generic', 'wellness'])('uses one visible shared actions menu for %s staff rows', async (vertical) => {
     renderStaff('ADMIN', {}, vertical);
     await waitFor(() => expect(screen.getByText('Dr. Harsh Kumar')).toBeInTheDocument());
@@ -219,6 +235,34 @@ describe('<Staff /> — row action buttons (#618)', () => {
     fireEvent.click(screen.getByTestId('staff-action-more-2'));
     expect(screen.getByRole('menu', { name: 'Actions for Dr. Harsh Kumar' })).toBeInTheDocument();
     expect(screen.queryByRole('menu', { name: 'Actions for Rishu Agarwal' })).not.toBeInTheDocument();
+  });
+
+  it('hides Resend Invite only from Generic CRM staff actions', async () => {
+    const genericView = renderStaff('ADMIN', {}, 'generic');
+    await waitFor(() => expect(screen.getByText('Dr. Harsh Kumar')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('staff-action-more-2'));
+    expect(screen.queryByTestId('staff-action-resend-invite-2')).not.toBeInTheDocument();
+
+    genericView.unmount();
+    renderStaff('ADMIN', {}, 'wellness');
+    await waitFor(() => expect(screen.getByText('Dr. Harsh Kumar')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('staff-action-more-2'));
+    expect(screen.getByTestId('staff-action-resend-invite-2')).toBeInTheDocument();
+  });
+
+  it('populates the Generic CRM role filter from the live role catalog', async () => {
+    renderStaff('ADMIN', {}, 'generic');
+    await waitFor(() => expect(screen.getByText('Dr. Harsh Kumar')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /Filter/i }));
+
+    const roleFilter = await screen.findByTestId('staff-role-filter');
+    for (const roleName of ['Admin', 'Manager', 'User', 'Doctor', 'Professional', 'Helper']) {
+      expect(within(roleFilter).getByRole('option', { name: roleName })).toBeInTheDocument();
+    }
+
+    fireEvent.change(roleFilter, { target: { value: 'doctor' } });
+    expect(screen.getByText('Dr. Harsh Kumar')).toBeInTheDocument();
+    expect(screen.queryByText('Rishu Agarwal')).not.toBeInTheDocument();
   });
 
   it('opens the generic actions menu above a bottom row and below a top row', async () => {
@@ -249,6 +293,15 @@ describe('<Staff /> — row action buttons (#618)', () => {
     } finally {
       rectSpy.mockRestore();
     }
+  });
+
+  it('does not apply a row hover background in the generic staff table', async () => {
+    renderStaff('ADMIN', {}, 'generic');
+    const row = (await screen.findByText('Rishu Agarwal')).closest('tr');
+
+    expect(row).toHaveStyle({ background: 'transparent' });
+    fireEvent.mouseEnter(row);
+    expect(row).toHaveStyle({ background: 'transparent' });
   });
 
   it('expands the visible slice and scrolls a highlighted row into view even near the bottom', async () => {
@@ -352,6 +405,28 @@ describe('<Staff /> — list rendering + stats bar', () => {
     expect(screen.getByText('aman@enhancedwellness.in')).toBeInTheDocument();
   });
 
+  it('gives the Wellness email column room and keeps long emails inside their cell', async () => {
+    const longEmail = 'aakankshakumarithakur@enhancedwellnessclinic.com';
+    const rows = [{
+      ...STAFF_ROWS[0],
+      id: 10,
+      name: 'Aakanksha Kumar Thakur',
+      email: longEmail,
+      monthlySalary: 65000,
+    }];
+    renderStaff('ADMIN', {}, 'wellness', '/staff', rows);
+
+    const emailCell = await screen.findByText(longEmail);
+    expect(screen.getByRole('columnheader', { name: 'Email' })).toHaveStyle({ width: '26%' });
+    expect(screen.getByRole('columnheader', { name: 'Salary' })).toHaveStyle({ width: '8%' });
+    expect(emailCell.closest('td')).toHaveStyle({
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+      whiteSpace: 'nowrap',
+    });
+    expect(emailCell.closest('td')).toHaveAttribute('title', longEmail);
+  });
+
   it.each(['wellness', 'generic', 'travel'])('scrolls the %s staff list to reveal later rows', async (vertical) => {
     const rows = Array.from({ length: 20 }, (_, index) => ({
       id: index + 1,
@@ -369,7 +444,9 @@ describe('<Staff /> — list rendering + stats bar', () => {
 
     const scrollContainer = screen.getByRole('table').parentElement;
     expect(scrollContainer).toHaveStyle({ overflowY: 'auto' });
-    expect(scrollContainer).toHaveStyle({ maxHeight: 'min(60dvh, 560px)' });
+    expect(scrollContainer).toHaveStyle({
+      maxHeight: vertical === 'generic' ? 'min(52dvh, 480px)' : 'min(60dvh, 560px)',
+    });
     Object.defineProperties(scrollContainer, {
       scrollTop: { configurable: true, value: 300 },
       scrollHeight: { configurable: true, value: 600 },
@@ -403,6 +480,35 @@ describe('<Staff /> — list rendering + stats bar', () => {
     expect(screen.getByText('Priya Pro')).toBeInTheDocument();
     expect(screen.getByText('Inactive Aman')).toBeInTheDocument();
   });
+
+  it('filters Generic CRM staff from the stat cards and clears with Total Staff', async () => {
+    renderStaff('ADMIN', {}, 'generic');
+    await waitFor(() => expect(screen.getByText('Rishu Agarwal')).toBeInTheDocument());
+
+    const adminsCard = screen.getByText('ADMINS').closest('button');
+    const usersCard = screen.getByText('USERS').closest('button');
+    const totalCard = screen.getByText('TOTAL STAFF').closest('button');
+
+    expect(totalCard).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(adminsCard);
+    expect(adminsCard).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Rishu Agarwal')).toBeInTheDocument();
+    expect(screen.queryByText('Dr. Harsh Kumar')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('staff-filter-button'));
+    expect(screen.getByTestId('staff-filter-panel')).toBeVisible();
+    expect(screen.getByText('Team Members').closest('.staff-team-card')).toHaveStyle({ overflow: 'visible' });
+
+    fireEvent.click(usersCard);
+    expect(usersCard).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Rishu Agarwal')).not.toBeInTheDocument();
+    expect(screen.getByText('Dr. Harsh Kumar')).toBeInTheDocument();
+
+    fireEvent.click(totalCard);
+    expect(totalCard).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Rishu Agarwal')).toBeInTheDocument();
+    expect(screen.getByText('Dr. Harsh Kumar')).toBeInTheDocument();
+  });
 });
 
 describe('<Staff /> — Invite modal (#891)', () => {
@@ -425,6 +531,12 @@ describe('<Staff /> — Invite modal (#891)', () => {
 
     fireEvent.click(screen.getByTestId('staff-add-button'));
     const createModal = await screen.findByTestId('staff-create-modal');
+    const createCard = createModal.querySelector('.staff-create-card--generic');
+    expect(createCard).toHaveStyle({
+      background: 'var(--modal-bg, #fff)',
+      opacity: '1',
+      backdropFilter: 'none',
+    });
     expect(within(createModal).queryByText(/^Pipeline$/i)).not.toBeInTheDocument();
   });
 
@@ -663,6 +775,15 @@ describe('<Staff /> - Travel sub-brand access in edit modal', () => {
 describe('<Staff /> — Reset password (POST /api/staff/:id/reset-password)', () => {
   beforeEach(() => {
     fetchApiMock.mockReset();
+  });
+
+  it('uses an opaque stationary reset card in Generic CRM', async () => {
+    renderStaff('ADMIN', {}, 'generic');
+    await waitFor(() => expect(screen.getByText('Dr. Harsh Kumar')).toBeInTheDocument());
+
+    clickStaffAction('reset-password', 2);
+    const modal = await screen.findByTestId('staff-reset-modal');
+    expect(modal.querySelector('.staff-reset-card--generic')).toBeInTheDocument();
   });
 
   it('clicking Reset Password opens the modal and POSTs the reset link', async () => {

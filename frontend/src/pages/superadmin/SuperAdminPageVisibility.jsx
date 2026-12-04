@@ -1,30 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Building2, Check, Eye, EyeOff, RefreshCw, Save, Search, ShieldCheck, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Eye, RefreshCw, Search, ShieldCheck, X } from "lucide-react";
 import { superAdminFetch } from "../../utils/superAdminApi";
 import "./super-admin.css";
 
-const surfaceStyle = {
-  border: "1px solid var(--border-color, rgba(148,163,184,0.25))",
-  borderRadius: 14,
-  background: "var(--surface-color, rgba(255,255,255,0.04))",
-};
-
 const REQUIRED_PAGE_PATHS = new Set(["/home", "/dashboard", "/wellness", "/travel"]);
+const UI_HIDDEN_PAGE_PATHS = new Set(["/home", "/notification-settings", "/notifications"]);
 const GENERIC_UI_HIDDEN_PAGE_PATHS = new Set([
-  "/contacts", "/workflows", "/sequences", "/web-visitors",
-  "/ab-tests", "/chatbots", "/social", "/playbooks", "/sla", "/contracts",
-  "/admin/csp-violations", "/admin/status", "/commission-profiles",
-  "/commission-data", "/channels", "/industry-templates",
+  "/contacts", "/workflows", "/sequences", "/web-visitors", "/ab-tests", "/chatbots",
+  "/social", "/playbooks", "/sla", "/contracts", "/admin/csp-violations", "/admin/status",
+  "/commission-profiles", "/commission-data", "/channels", "/industry-templates",
   "/signatures", "/document-templates", "/projects",
 ]);
 
-function buildQuery(params) {
-  const query = new URLSearchParams();
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value != null && value !== "") query.set(key, String(value));
-  });
-  const text = query.toString();
-  return text ? `?${text}` : "";
+function visibleCatalog(result) {
+  const pages = Array.isArray(result?.pages) ? result.pages : [];
+  return pages.filter((page) => (
+    !UI_HIDDEN_PAGE_PATHS.has(page.path)
+    && (result?.vertical !== "generic" || !GENERIC_UI_HIDDEN_PAGE_PATHS.has(page.path))
+  ));
 }
 
 function verticalLabel(vertical) {
@@ -33,277 +26,277 @@ function verticalLabel(vertical) {
   return "Generic CRM";
 }
 
-function groupPages(pages) {
-  return pages.reduce((groups, page) => {
-    const category = page.category || "Other";
-    if (!groups[category]) groups[category] = [];
-    groups[category].push(page);
-    return groups;
-  }, {});
-}
-
 export default function SuperAdminPageVisibility() {
   const [tenants, setTenants] = useState([]);
-  const [tenantId, setTenantId] = useState("");
-  const [visibility, setVisibility] = useState(null);
-  const [hiddenPaths, setHiddenPaths] = useState(new Set());
+  const [visibilityByTenant, setVisibilityByTenant] = useState({});
+  const [hiddenPathsByTenant, setHiddenPathsByTenant] = useState({});
+  const [dirtyTenantIds, setDirtyTenantIds] = useState(new Set());
+  const [verticalFilter, setVerticalFilter] = useState("generic");
+  const [moduleVisibilityFilter, setModuleVisibilityFilter] = useState("all");
   const [search, setSearch] = useState("");
-  const [loadingTenants, setLoadingTenants] = useState(true);
-  const [loadingVisibility, setLoadingVisibility] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
-  const selectedTenantRef = useRef(tenantId);
-  selectedTenantRef.current = tenantId;
-  const visibilityRequest = useRef(0);
+  const requestSequence = useRef(0);
 
-  const loadTenants = async () => {
-    setLoadingTenants(true);
-    try {
-      const result = await superAdminFetch(`/tenant-management/tenants${buildQuery({ search: "" })}`);
-      const rows = Array.isArray(result?.tenants) ? result.tenants : [];
-      setTenants(rows);
-      setTenantId((current) => current || (rows[0] ? String(rows[0].tenantId) : ""));
-    } catch (err) {
-      setMessage(err.message || "Failed to load organizations.");
-    } finally {
-      setLoadingTenants(false);
-    }
-  };
-
-  const loadVisibility = async (nextTenantId = tenantId) => {
-    const requestId = ++visibilityRequest.current;
-    if (!nextTenantId) {
-      setVisibility(null);
-      setHiddenPaths(new Set());
-      return;
-    }
-    setLoadingVisibility(true);
-    setVisibility(null);
-    setHiddenPaths(new Set());
+  const loadMatrix = useCallback(async () => {
+    const requestId = ++requestSequence.current;
+    setLoading(true);
     setMessage("");
     try {
-      const result = await superAdminFetch(`/tenant-management/tenants/${nextTenantId}/page-visibility`);
-      if (requestId !== visibilityRequest.current || String(nextTenantId) !== String(selectedTenantRef.current)) return;
-      setVisibility(result);
-      setHiddenPaths(new Set(Array.isArray(result?.hiddenPaths) ? result.hiddenPaths : []));
-    } catch (err) {
-      if (requestId !== visibilityRequest.current || String(nextTenantId) !== String(selectedTenantRef.current)) return;
-      setMessage(err.message || "Failed to load page visibility.");
-      setVisibility(null);
-      setHiddenPaths(new Set());
-    } finally {
-      if (requestId === visibilityRequest.current && String(nextTenantId) === String(selectedTenantRef.current)) setLoadingVisibility(false);
-    }
-  };
+      const result = await superAdminFetch("/tenant-management/tenants");
+      const rows = Array.isArray(result?.tenants) ? result.tenants : [];
+      const responses = await Promise.allSettled(rows.map((tenant) => (
+        superAdminFetch(`/tenant-management/tenants/${tenant.tenantId}/page-visibility`)
+      )));
+      if (requestId !== requestSequence.current) return;
 
-  useEffect(() => {
-    loadTenants();
+      const nextVisibility = {};
+      const nextHiddenPaths = {};
+      let failedCount = 0;
+      responses.forEach((response, index) => {
+        const id = String(rows[index].tenantId);
+        if (response.status === "fulfilled") {
+          nextVisibility[id] = response.value;
+          nextHiddenPaths[id] = new Set(Array.isArray(response.value?.hiddenPaths) ? response.value.hiddenPaths : []);
+        } else {
+          failedCount += 1;
+        }
+      });
+      setTenants(rows);
+      setVisibilityByTenant(nextVisibility);
+      setHiddenPathsByTenant(nextHiddenPaths);
+      setDirtyTenantIds(new Set());
+      if (failedCount) setMessage(`Could not load page visibility for ${failedCount} organization${failedCount === 1 ? "" : "s"}.`);
+    } catch (error) {
+      if (requestId === requestSequence.current) setMessage(error.message || "Failed to load organizations.");
+    } finally {
+      if (requestId === requestSequence.current) setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    loadVisibility();
-    return () => { visibilityRequest.current += 1; };
-    // The selected tenant is the only dependency; the initial load chooses it
-    // asynchronously from the organization overview response.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tenantId]);
+    loadMatrix();
+    return () => { requestSequence.current += 1; };
+  }, [loadMatrix]);
 
-  const pages = useMemo(
-    () => {
-      const catalog = Array.isArray(visibility?.pages) ? visibility.pages : [];
-      if (visibility?.vertical !== "generic") return catalog;
-      return catalog.filter((page) => !GENERIC_UI_HIDDEN_PAGE_PATHS.has(page.path));
-    },
-    [visibility?.pages, visibility?.vertical],
+  const filteredTenants = useMemo(
+    () => tenants.filter((tenant) => tenant.vertical === verticalFilter),
+    [tenants, verticalFilter],
   );
-  const filteredPages = useMemo(() => {
+
+  const moduleColumns = useMemo(() => {
     const term = search.trim().toLowerCase();
-    if (!term) return pages;
-    return pages.filter((page) => [page.label, page.description, page.category, page.path]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase()
-      .includes(term));
-  }, [pages, search]);
-  const groups = useMemo(() => groupPages(filteredPages), [filteredPages]);
-  const enabledCount = pages.filter((page) => !hiddenPaths.has(page.path)).length;
-  const selectedTenant = tenants.find((tenant) => String(tenant.tenantId) === String(tenantId));
-
-  const togglePage = (path) => {
-    setHiddenPaths((current) => {
-      const next = new Set(current);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
+    const byPath = new Map();
+    filteredTenants.forEach((tenant) => {
+      visibleCatalog(visibilityByTenant[String(tenant.tenantId)]).forEach((page) => {
+        if (!byPath.has(page.path)) byPath.set(page.path, page);
+      });
     });
-  };
+    return Array.from(byPath.values()).filter((page) => {
+      const matchesSearch = !term || [page.label, page.path, page.category, page.description]
+        .filter(Boolean).join(" ").toLowerCase().includes(term);
+      if (!matchesSearch || moduleVisibilityFilter === "all") return matchesSearch;
 
-  const toggleGroup = (groupPagesList) => {
-    const configurablePages = groupPagesList.filter((page) => !REQUIRED_PAGE_PATHS.has(page.path));
-    const allEnabled = configurablePages.every((page) => !hiddenPaths.has(page.path));
-    setHiddenPaths((current) => {
-      const next = new Set(current);
-      configurablePages.forEach((page) => {
-        if (allEnabled) next.add(page.path);
-        else next.delete(page.path);
+      let hasChecked = false;
+      let hasUnchecked = false;
+      filteredTenants.forEach((tenant) => {
+        const id = String(tenant.tenantId);
+        const available = visibleCatalog(visibilityByTenant[id]).some((item) => item.path === page.path);
+        if (!available) return;
+        if ((hiddenPathsByTenant[id] || new Set()).has(page.path)) hasUnchecked = true;
+        else hasChecked = true;
+      });
+      return moduleVisibilityFilter === "checked" ? hasChecked : hasUnchecked;
+    });
+  }, [filteredTenants, hiddenPathsByTenant, moduleVisibilityFilter, search, visibilityByTenant]);
+
+  const availablePathsByTenant = useMemo(() => {
+    const result = {};
+    filteredTenants.forEach((tenant) => {
+      result[String(tenant.tenantId)] = new Set(
+        visibleCatalog(visibilityByTenant[String(tenant.tenantId)]).map((page) => page.path),
+      );
+    });
+    return result;
+  }, [filteredTenants, visibilityByTenant]);
+
+  const toggleModuleForAll = (path) => {
+    if (REQUIRED_PAGE_PATHS.has(path)) return;
+    const eligibleIds = filteredTenants
+      .map((tenant) => String(tenant.tenantId))
+      .filter((id) => availablePathsByTenant[id]?.has(path));
+    const allChecked = eligibleIds.length > 0
+      && eligibleIds.every((id) => !(hiddenPathsByTenant[id] || new Set()).has(path));
+    const changedIds = eligibleIds.filter((id) => (
+      (hiddenPathsByTenant[id] || new Set()).has(path) !== allChecked
+    ));
+
+    setHiddenPathsByTenant((current) => {
+      const next = { ...current };
+      eligibleIds.forEach((id) => {
+        const paths = new Set(current[id] || []);
+        if (allChecked) paths.add(path);
+        else paths.delete(path);
+        next[id] = paths;
       });
       return next;
     });
+    if (changedIds.length) {
+      setDirtyTenantIds((current) => {
+        const next = new Set(current);
+        changedIds.forEach((id) => next.add(id));
+        return next;
+      });
+    }
+  };
+
+  const togglePage = (tenantId, path) => {
+    const id = String(tenantId);
+    setHiddenPathsByTenant((current) => {
+      const nextPaths = new Set(current[id] || []);
+      if (nextPaths.has(path)) nextPaths.delete(path);
+      else nextPaths.add(path);
+      return { ...current, [id]: nextPaths };
+    });
+    setDirtyTenantIds((current) => new Set(current).add(id));
   };
 
   const save = async () => {
-    if (!tenantId || saving || loadingVisibility || String(visibility?.tenant?.id) !== String(tenantId)) return;
-    const savedTenantId = tenantId;
+    if (saving || dirtyTenantIds.size === 0) return;
+    const ids = Array.from(dirtyTenantIds);
     setSaving(true);
     setMessage("");
     try {
-      await superAdminFetch(`/tenant-management/tenants/${tenantId}/page-visibility`, {
-        method: "PUT",
-        body: JSON.stringify({ hiddenPaths: Array.from(hiddenPaths) }),
+      await Promise.all(ids.map((id) => superAdminFetch(
+        `/tenant-management/tenants/${id}/page-visibility`,
+        { method: "PUT", body: JSON.stringify({ hiddenPaths: Array.from(hiddenPathsByTenant[id] || []) }) },
+      )));
+      setDirtyTenantIds(new Set());
+      setMessage(`Page visibility updated for ${ids.length} organization${ids.length === 1 ? "" : "s"}.`);
+      ids.forEach((tenantId) => {
+        window.dispatchEvent(new CustomEvent("sidebar:pages-changed", { detail: { tenantId } }));
+        window.dispatchEvent(new CustomEvent("tenant:page-visibility-changed", { detail: { tenantId } }));
       });
-      if (String(selectedTenantRef.current) !== String(savedTenantId)) return;
-      setMessage(`Page visibility updated for ${visibility?.tenant?.name || selectedTenant?.organization || "the organization"}.`);
-      await loadVisibility(tenantId);
-      // The regular CRM session listens for this event when this screen is
-      // embedded in the same browser context; a fresh login also gets the
-      // server-filtered catalog automatically.
-      window.dispatchEvent(new CustomEvent("sidebar:pages-changed", { detail: { tenantId } }));
-      window.dispatchEvent(new CustomEvent("tenant:page-visibility-changed", { detail: { tenantId } }));
       try {
-        localStorage.setItem("globuscrm:tenant-page-visibility-updated", JSON.stringify({ tenantId, at: Date.now() }));
+        localStorage.setItem("globuscrm:tenant-page-visibility-updated", JSON.stringify({ tenantIds: ids, at: Date.now() }));
       } catch {
-        // Storage is optional; the in-window event above is sufficient.
+        // Cross-tab storage notification is optional; in-window events still fire.
       }
-    } catch (err) {
-      setMessage(err.message || "Failed to save page visibility.");
+    } catch (error) {
+      setMessage(error.message || "Failed to save page visibility.");
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="super-admin-page-visibility">
+    <div className="super-admin-page-visibility page-visibility-matrix-page">
       <header className="super-admin-page-visibility__title-row">
         <div>
-          <h1 className="super-admin-page-visibility__title">
-            <Eye size={23} color="var(--accent-color, #8aa8ff)" /> Organization Page Visibility
-          </h1>
+          <h1 className="super-admin-page-visibility__title"><Eye size={22} aria-hidden="true" /> Organization Page Visibility</h1>
           <p className="super-admin-page-visibility__description">
             Choose which CRM pages each organization can use. Hidden pages are removed from navigation, global page search, and tenant role-permission mapping for every user in that organization.
           </p>
         </div>
-        <button type="button" className="btn-secondary super-admin-page-visibility__refresh" onClick={() => { loadTenants(); if (tenantId) loadVisibility(tenantId); }} disabled={loadingTenants || loadingVisibility}>
-          <RefreshCw size={14} /> Refresh
+        <button type="button" className="super-admin-page-visibility__refresh" onClick={loadMatrix} disabled={loading || saving} aria-label="Refresh page visibility" title="Refresh">
+          <RefreshCw size={16} />
         </button>
       </header>
 
-      {message && (
-        <div className="super-admin-page-visibility__message" style={{ ...surfaceStyle, color: /failed|error/i.test(message) ? "#fca5a5" : "#86efac" }} role="status">
-          {message}
-        </div>
-      )}
+      {message && <div className={`super-admin-page-visibility__message ${/failed|could not|error/i.test(message) ? "is-error" : "is-success"}`} role="status">{message}</div>}
 
-      <section className="super-admin-page-visibility__controls" style={surfaceStyle}>
-        <label className="super-admin-page-visibility__organization">
-          <span>Organization</span>
-          <span className="super-admin-page-visibility__select-wrap">
-            <Building2 size={17} color="var(--accent-color, #8aa8ff)" aria-hidden="true" />
-            <select className="input-field" value={tenantId} onChange={(event) => setTenantId(event.target.value)} disabled={saving || loadingTenants || !tenants.length}>
-              {!tenants.length && <option value="">No organizations found</option>}
-              {tenants.map((tenant) => <option key={tenant.tenantId} value={tenant.tenantId}>{tenant.organization} · {verticalLabel(tenant.vertical)}</option>)}
+      <section className="page-visibility-matrix-shell" aria-label="Organization page visibility matrix">
+        <div className="page-visibility-matrix-toolbar">
+          <label>
+            <span>Filter by vertical</span>
+            <select aria-label="Filter organizations by vertical" value={verticalFilter} onChange={(event) => setVerticalFilter(event.target.value)}>
+              <option value="generic">Generic CRM</option>
+              <option value="wellness">Wellness</option>
+              <option value="travel">Travel</option>
             </select>
-          </span>
-        </label>
-        <div className="super-admin-page-visibility__summary">
-          <div className="super-admin-page-visibility__count">
-            {visibility ? <><strong>{enabledCount}</strong> of {pages.length} pages enabled for {visibility.tenant?.name || selectedTenant?.organization}.</> : "Select an organization to configure its pages."}
+          </label>
+          <label>
+            <span>Module visibility</span>
+            <select aria-label="Filter modules by visibility" value={moduleVisibilityFilter} onChange={(event) => setModuleVisibilityFilter(event.target.value)}>
+              <option value="all">All modules</option>
+              <option value="checked">Checked modules</option>
+              <option value="unchecked">Unchecked modules</option>
+            </select>
+          </label>
+          <div className="page-visibility-matrix-toolbar__summary"><strong>{filteredTenants.length}</strong> organizations · <strong>{moduleColumns.length}</strong> modules</div>
+          <div className="super-admin-page-visibility__search-control">
+            <Search size={15} aria-hidden="true" />
+            <input aria-label="Search modules" placeholder="Search modules..." value={search} onChange={(event) => setSearch(event.target.value)} />
+            {search && <button type="button" className="super-admin-page-visibility__clear-search" onClick={() => setSearch("")} aria-label="Clear module search"><X size={15} /></button>}
           </div>
-          <button type="button" className="btn-primary super-admin-page-visibility__save" onClick={save} disabled={!visibility || String(visibility?.tenant?.id) !== String(tenantId) || loadingVisibility || saving}>
-            <Save size={14} /> {saving ? "Saving..." : "Save visibility"}
-          </button>
         </div>
-      </section>
 
-      {visibility && (
-        <section className="super-admin-page-visibility__catalog" style={surfaceStyle}>
-          <div className="super-admin-page-visibility__search-toolbar">
-            <div className="super-admin-page-visibility__search-copy">
-              <strong>Find pages</strong>
-              <span>{search.trim() ? `${filteredPages.length} matching ${filteredPages.length === 1 ? "page" : "pages"}` : `${pages.length} available pages`}</span>
-            </div>
-            <div className="super-admin-page-visibility__search-control">
-              <Search size={16} aria-hidden="true" />
-              <input
-                className="input-field"
-                aria-label="Search pages by name, path, or category"
-                placeholder="Search by name, path, or category"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              {search && (
-                <button type="button" className="super-admin-page-visibility__clear-search" onClick={() => setSearch("")} aria-label="Clear page search" title="Clear search">
-                  <X size={15} />
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="super-admin-page-visibility__catalog-scroll">
-          {loadingVisibility ? <div style={{ color: "var(--text-secondary)" }}>Loading page catalog...</div> : Object.keys(groups).length === 0 ? <div style={{ color: "var(--text-secondary)" }}>No pages match this search.</div> : Object.entries(groups).map(([category, categoryPages]) => {
-            const allEnabled = categoryPages.every((page) => !hiddenPaths.has(page.path));
-            return (
-              <div key={category} style={{ display: "grid", gap: "0.55rem" }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}>
-                  <h2 style={{ margin: 0, fontSize: "0.95rem" }}>{category}</h2>
-                  <button type="button" className="btn-secondary" onClick={() => toggleGroup(categoryPages)} style={{ fontSize: "0.75rem", padding: "0.35rem 0.55rem" }}>
-                    {allEnabled ? "Hide all" : "Enable all"}
-                  </button>
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: "0.55rem" }}>
-                  {categoryPages.map((page) => {
-                    const enabled = !hiddenPaths.has(page.path);
-                    const required = REQUIRED_PAGE_PATHS.has(page.path);
+        <div className="page-visibility-matrix-scroll">
+          {loading ? <div className="super-admin-page-visibility__empty">Loading page visibility...</div> : filteredTenants.length === 0 ? <div className="super-admin-page-visibility__empty">No organizations match this vertical.</div> : (
+            <table className="page-visibility-matrix">
+              <thead>
+                <tr>
+                  <th scope="col" className="page-visibility-matrix__organization-heading">Organization</th>
+                  {moduleColumns.map((page) => {
+                    const availableIds = filteredTenants
+                      .map((tenant) => String(tenant.tenantId))
+                      .filter((id) => availablePathsByTenant[id]?.has(page.path));
+                    const allChecked = availableIds.length > 0
+                      && availableIds.every((id) => !(hiddenPathsByTenant[id] || new Set()).has(page.path));
                     return (
-                      <button
-                        type="button"
-                        key={page.path}
-                        onClick={() => { if (!required) togglePage(page.path); }}
-                        disabled={required}
-                        aria-pressed={enabled}
-                        title={required ? "A landing page is required as a safe fallback." : page.description}
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "auto 1fr auto",
-                          gap: "0.7rem",
-                          alignItems: "center",
-                          textAlign: "left",
-                          padding: "0.75rem",
-                          borderRadius: 10,
-                          border: `1px solid ${enabled ? "rgba(34,197,94,0.45)" : "var(--border-color, rgba(148,163,184,0.3))"}`,
-                          background: enabled ? "rgba(34,197,94,0.08)" : "rgba(148,163,184,0.06)",
-                          color: "var(--text-primary)",
-                          cursor: required ? "not-allowed" : "pointer",
-                          opacity: required ? 0.75 : 1,
-                        }}
-                      >
-                        <span aria-hidden="true" style={{ width: 28, height: 28, borderRadius: 8, display: "grid", placeItems: "center", background: enabled ? "rgba(34,197,94,0.16)" : "rgba(148,163,184,0.13)" }}>
-                          {enabled ? <Check size={15} color="#4ade80" /> : <EyeOff size={15} color="var(--text-secondary)" />}
-                        </span>
-                        <span style={{ minWidth: 0 }}>
-                          <strong style={{ display: "block", fontSize: "0.84rem" }}>{page.label}</strong>
-                          <small style={{ display: "block", color: "var(--text-secondary)", marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{page.path}</small>
-                        </span>
-                        {required ? <ShieldCheck size={15} color="var(--text-secondary)" aria-label="Required fallback page" /> : enabled ? <Eye size={15} color="#4ade80" /> : <EyeOff size={15} color="var(--text-secondary)" />}
-                      </button>
+                      <th scope="col" key={page.path} title={`${page.label} · ${page.path}`}>
+                        <label className="page-visibility-matrix__module-heading">
+                          <input
+                            type="checkbox"
+                            checked={allChecked}
+                            disabled={saving || REQUIRED_PAGE_PATHS.has(page.path) || availableIds.length === 0}
+                            onChange={() => toggleModuleForAll(page.path)}
+                            aria-label={`Toggle ${page.label} for all organizations`}
+                          />
+                          <span><strong>{page.label}</strong><small>{page.path}</small></span>
+                        </label>
+                      </th>
                     );
                   })}
-                </div>
-              </div>
-            );
-          })}
-          </div>
-        </section>
-      )}
+                </tr>
+              </thead>
+              <tbody>
+                {filteredTenants.map((tenant) => {
+                  const id = String(tenant.tenantId);
+                  const availablePaths = availablePathsByTenant[id] || new Set();
+                  const hiddenPaths = hiddenPathsByTenant[id] || new Set();
+                  return (
+                    <tr key={id}>
+                      <th scope="row" className="page-visibility-matrix__organization-cell"><strong>{tenant.organization}</strong><small>{verticalLabel(tenant.vertical)}</small></th>
+                      {moduleColumns.map((page) => {
+                        const available = availablePaths.has(page.path);
+                        const required = available && REQUIRED_PAGE_PATHS.has(page.path);
+                        const checked = available && !hiddenPaths.has(page.path);
+                        return (
+                          <td key={page.path} className={!available ? "is-unavailable" : checked ? "is-enabled" : "is-hidden"}>
+                            {available ? (
+                              <label title={required ? "Required landing page" : `${checked ? "Hide" : "Show"} ${page.label} for ${tenant.organization}`}>
+                                <input type="checkbox" checked={checked} disabled={required || saving} onChange={() => togglePage(id, page.path)} aria-label={`${tenant.organization} ${page.label} visibility`} />
+                                {required && <ShieldCheck size={14} aria-label="Required fallback page" />}
+                              </label>
+                            ) : <span aria-label={`${page.label} unavailable`}>—</span>}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        <footer className="page-visibility-matrix-footer">
+          <span>{dirtyTenantIds.size ? `${dirtyTenantIds.size} organization${dirtyTenantIds.size === 1 ? "" : "s"} changed` : "No unsaved changes"}</span>
+          <button type="button" onClick={save} disabled={loading || saving || dirtyTenantIds.size === 0}>{saving ? "Saving..." : "Save Visibility"}</button>
+        </footer>
+      </section>
     </div>
   );
 }

@@ -194,12 +194,14 @@ router.get("/delivery-logs", ...admin, async (req, res) => {
     const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
     const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 15));
     const where = { tenantId: req.user.tenantId };
+    const contactId = Number.parseInt(req.query.contactId, 10);
+    if (Number.isInteger(contactId) && contactId > 0) where.contactId = contactId;
     const [logs, total] = await Promise.all([
       prisma.travelEmailDeliveryLog.findMany({
         where,
         select: {
           id: true, templateId: true, contactId: true, eventKey: true, recipientEmail: true,
-          subject: true, status: true, provider: true, errorMessage: true, sentAt: true, createdAt: true,
+          subject: true, bodyHtml: true, status: true, provider: true, errorMessage: true, sentAt: true, createdAt: true,
         },
         orderBy: { createdAt: "desc" },
         skip: (page - 1) * limit,

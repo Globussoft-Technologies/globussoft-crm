@@ -16,12 +16,13 @@
  * What this file pins
  * ───────────────────
  *   1. List: returns { success, count, data } envelope, scoped to tenantId,
- *      includes patient + service, orderBy id desc (no createdAt on model).
+ *      includes patient + package services + weighted service progress.
  *   2. List: 401 when req.user has no tenantId (no silent tenantId=1 leak).
  *   3. Update: happy path returns 200 + updated row + writes #179 audit with
  *      fromStatus / toStatus / patientId in the details blob.
  *   4. Update: 401 when req.user has no tenantId.
- *   5. Update: 400 when status missing from body.
+ *   5. Update: accepts per-service statuses, validates package membership,
+ *      and derives weighted progress.
  *   6. Update: 404 when the id belongs to another tenant (cross-tenant
  *      isolation — findFirst must scope by both id AND tenantId).
  *   7. Update: parses string id param to int for the Prisma where clause.
@@ -32,12 +33,8 @@
  *
  * Source bugs surfaced during authoring
  * ─────────────────────────────────────
- *   None — the controller's contract is internally consistent. The
- *   schema's missing `createdAt` is noted in a TODO comment in the SUT
- *   itself (orderBy id desc as proxy); not a bug, just a future
- *   migration. Body does not validate against a status enum — any
- *   string is accepted and stored. That's intentional per PRD §11
- *   (status taxonomy lives in the frontend Service catalog editor).
+ *   The legacy plan-level status continues to accept existing callers'
+ *   values; per-service statuses use a validated allow-list.
  */
 
 import { describe, test, expect, beforeEach, vi } from 'vitest';
@@ -50,6 +47,8 @@ prisma.treatmentPlan = prisma.treatmentPlan || {};
 prisma.treatmentPlan.findMany = vi.fn();
 prisma.treatmentPlan.findFirst = vi.fn();
 prisma.treatmentPlan.update = vi.fn();
+prisma.service = prisma.service || {};
+prisma.service.findMany = vi.fn();
 
 // Patch the audit helper on the shared module.exports surface so the
 // controller's `writeAudit(...)` closure-binding picks up the mock. The
@@ -84,6 +83,7 @@ beforeEach(() => {
   prisma.treatmentPlan.findMany.mockReset();
   prisma.treatmentPlan.findFirst.mockReset();
   prisma.treatmentPlan.update.mockReset();
+  prisma.service.findMany.mockReset();
   writeAuditMock.mockReset();
   writeAuditMock.mockResolvedValue(undefined);
 });
@@ -91,10 +91,10 @@ beforeEach(() => {
 describe('treatmentPlanController.getAllTreatmentPlans', () => {
   test('returns { success, count, data } envelope scoped to tenantId', async () => {
     const rows = [
-      { id: 11, tenantId, patientId: 100, status: 'IN_PROGRESS',
+      { id: 11, tenantId, patientId: 100, status: 'active', totalSessions: 4, completedSessions: 1,
         patient: { id: 100, name: 'Asha Patel' },
         service: { id: 5, name: 'Hair Botox' } },
-      { id: 10, tenantId, patientId: 101, status: 'PLANNED',
+      { id: 10, tenantId, patientId: 101, status: 'active', totalSessions: 6, completedSessions: 0,
         patient: { id: 101, name: 'Rohan Kumar' },
         service: { id: 6, name: 'PRP Therapy' } },
     ];
@@ -106,14 +106,61 @@ describe('treatmentPlanController.getAllTreatmentPlans', () => {
     expect(res.statusCode).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.count).toBe(2);
-    expect(res.body.data).toEqual(rows);
+    expect(res.body.data).toEqual([
+      {
+        ...rows[0],
+        packageServices: [{ id: 5, name: 'Hair Botox', category: null, sessions: 4, status: 'in_treatment' }],
+        serviceStatuses: { 5: 'in_treatment' },
+        serviceProgress: { completedUnits: 2, totalUnits: 4, percent: 50 },
+      },
+      {
+        ...rows[1],
+        packageServices: [{ id: 6, name: 'PRP Therapy', category: null, sessions: 6, status: 'active' }],
+        serviceStatuses: { 6: 'active' },
+        serviceProgress: { completedUnits: 0, totalUnits: 6, percent: 0 },
+      },
+    ]);
 
     // findMany must be tenant-scoped, include patient + service, and order
     // id desc (the SUT's documented proxy for createdAt-desc).
     const call = prisma.treatmentPlan.findMany.mock.calls[0][0];
     expect(call.where.tenantId).toBe(tenantId);
-    expect(call.include).toEqual({ patient: true, service: true });
+    expect(call.include).toEqual({
+      patient: true,
+      service: true,
+      servicePackage: { select: { id: true, serviceIds: true, serviceSessions: true, sessions: true } },
+    });
     expect(call.orderBy).toEqual({ id: 'desc' });
+  });
+
+  test('adds bundled services and weights service progress by included sessions', async () => {
+    const plan = {
+      id: 12,
+      tenantId,
+      patientId: 100,
+      status: 'active',
+      totalSessions: 2,
+      completedSessions: 0,
+      serviceStatuses: JSON.stringify({ 5: 'completed', 6: 'in_treatment' }),
+      patient: { id: 100, name: 'Asha Patel' },
+      service: { id: 5, name: 'Hair Botox', category: 'Hair' },
+      servicePackage: { id: 3, serviceIds: '[5,6]', serviceSessions: '{"5":2,"6":1}', sessions: 2 },
+    };
+    prisma.treatmentPlan.findMany.mockResolvedValue([plan]);
+    prisma.service.findMany.mockResolvedValue([{ id: 6, name: 'PRP Therapy', category: 'Skin' }]);
+
+    const { req, res } = makeReqRes();
+    await getAllTreatmentPlans(req, res);
+
+    expect(res.body.data[0].packageServices).toEqual([
+      { id: 5, name: 'Hair Botox', category: 'Hair', sessions: 2, status: 'completed' },
+      { id: 6, name: 'PRP Therapy', category: 'Skin', sessions: 1, status: 'in_treatment' },
+    ]);
+    expect(res.body.data[0].serviceProgress).toEqual({ completedUnits: 2.5, totalUnits: 3, percent: 83 });
+    expect(prisma.service.findMany).toHaveBeenCalledWith({
+      where: { tenantId, id: { in: [6] } },
+      select: { id: true, name: true, category: true },
+    });
   });
 
   test('401 + { error: "no tenant" } when req.user has no tenantId', async () => {
@@ -159,7 +206,7 @@ describe('treatmentPlanController.updateTreatmentPlan', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(res.body.data).toEqual(planAfter);
+    expect(res.body.data).toMatchObject(planAfter);
 
     // #179 audit MUST be called with TreatmentPlan / UPDATE / id / userId /
     // tenantId and the from→to status delta in details.
@@ -200,7 +247,7 @@ describe('treatmentPlanController.updateTreatmentPlan', () => {
     await updateTreatmentPlan(req, res);
 
     expect(res.statusCode).toBe(400);
-    expect(res.body).toEqual({ error: 'Status required' });
+    expect(res.body).toEqual({ error: 'Status or service statuses required' });
     expect(prisma.treatmentPlan.findFirst).not.toHaveBeenCalled();
     expect(prisma.treatmentPlan.update).not.toHaveBeenCalled();
   });
@@ -248,6 +295,100 @@ describe('treatmentPlanController.updateTreatmentPlan', () => {
     expect(prisma.treatmentPlan.update.mock.calls[0][0].where.id).toBe(11);
   });
 
+  test('saves per-service statuses and returns weighted progress', async () => {
+    const planBefore = {
+      id: 21,
+      tenantId,
+      patientId: 100,
+      status: 'active',
+      totalSessions: 2,
+      completedSessions: 0,
+      serviceId: 10,
+      servicePackage: { id: 9, serviceIds: '[10,11]', serviceSessions: '{"10":2,"11":1}', sessions: 2 },
+    };
+    const serviceStatuses = { 10: 'completed', 11: 'in_treatment' };
+    const planAfter = {
+      ...planBefore,
+      serviceStatuses: JSON.stringify(serviceStatuses),
+      patient: { id: 100, name: 'Asha Patel' },
+      service: { id: 10, name: 'Hair Botox', category: 'Hair' },
+    };
+    prisma.treatmentPlan.findFirst.mockResolvedValue(planBefore);
+    prisma.treatmentPlan.update.mockResolvedValue(planAfter);
+    prisma.service.findMany.mockResolvedValue([{ id: 11, name: 'PRP Therapy', category: 'Skin' }]);
+
+    const { req, res } = makeReqRes({
+      params: { id: '21' },
+      body: { serviceStatuses },
+    });
+    await updateTreatmentPlan(req, res);
+
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(prisma.treatmentPlan.update.mock.calls[0][0].data.serviceStatuses)).toEqual(serviceStatuses);
+    expect(prisma.treatmentPlan.update.mock.calls[0][0].data.status).toBeUndefined();
+    expect(res.body.data.serviceProgress).toEqual({ completedUnits: 2.5, totalUnits: 3, percent: 83 });
+    expect(writeAuditMock).toHaveBeenCalledWith(
+      'TreatmentPlan',
+      'UPDATE',
+      21,
+      userId,
+      tenantId,
+      { patientId: 100, serviceStatuses },
+    );
+  });
+
+  test('marks a plan completed when every package service is completed', async () => {
+    const planBefore = {
+      id: 22,
+      tenantId,
+      patientId: 100,
+      status: 'active',
+      servicePackage: { id: 9, serviceIds: '[10,11]', serviceSessions: null, sessions: 2 },
+    };
+    const planAfter = {
+      ...planBefore,
+      status: 'completed',
+      serviceStatuses: JSON.stringify({ 10: 'completed', 11: 'completed' }),
+      patient: { id: 100 },
+      service: null,
+    };
+    prisma.treatmentPlan.findFirst.mockResolvedValue(planBefore);
+    prisma.treatmentPlan.update.mockResolvedValue(planAfter);
+    prisma.service.findMany.mockResolvedValue([
+      { id: 10, name: 'Hair Botox', category: 'Hair' },
+      { id: 11, name: 'PRP Therapy', category: 'Skin' },
+    ]);
+
+    const { req, res } = makeReqRes({
+      params: { id: '22' },
+      body: { serviceStatuses: { 10: 'completed', 11: 'completed' } },
+    });
+    await updateTreatmentPlan(req, res);
+
+    expect(prisma.treatmentPlan.update.mock.calls[0][0].data.status).toBe('completed');
+    expect(res.body.data.serviceProgress.percent).toBe(100);
+  });
+
+  test('rejects service statuses outside the package service list', async () => {
+    prisma.treatmentPlan.findFirst.mockResolvedValue({
+      id: 23,
+      tenantId,
+      patientId: 100,
+      status: 'active',
+      servicePackage: { id: 9, serviceIds: '[10,11]', serviceSessions: null, sessions: 2 },
+    });
+
+    const { req, res } = makeReqRes({
+      params: { id: '23' },
+      body: { serviceStatuses: { 10: 'active', 99: 'completed' } },
+    });
+    await updateTreatmentPlan(req, res);
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body.code).toBe('INVALID_SERVICE_STATUSES');
+    expect(prisma.treatmentPlan.update).not.toHaveBeenCalled();
+  });
+
   test('audit-write failure is swallowed; client still gets 200 + data', async () => {
     const planBefore = { id: 11, tenantId, patientId: 100, status: 'PLANNED' };
     const planAfter = { ...planBefore, status: 'CANCELLED',
@@ -267,7 +408,7 @@ describe('treatmentPlanController.updateTreatmentPlan', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.success).toBe(true);
-    expect(res.body.data).toEqual(planAfter);
+    expect(res.body.data).toMatchObject(planAfter);
     expect(warnSpy).toHaveBeenCalled();
 
     warnSpy.mockRestore();

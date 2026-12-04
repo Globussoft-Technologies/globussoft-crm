@@ -49,9 +49,15 @@ test('draft preview renders only sanitized template HTML with sample merge value
   expect(starter).toContain('You received this email from {{tenant.name}}');
 
   const body = '<html><body style="background-color:#123456"><img src="{{branding.logoUrl}}" alt="{{tenant.name}}" onerror="alert(1)"><header>Hi {{recipient.name}}</header><footer>Our own footer</footer><script>alert(1)</script></body></html>';
-  const unauthenticated = await request.post(`${API}/templates/preview-draft`, {
-    data: { subject: 'Hello {{recipient.name}}', body, subBrand: 'tmc' },
-  });
+  const anonymousRequest = await apiRequest.newContext({ storageState: { cookies: [], origins: [] } });
+  let unauthenticated;
+  try {
+    unauthenticated = await anonymousRequest.post(`${API}/templates/preview-draft`, {
+      data: { subject: 'Hello {{recipient.name}}', body, subBrand: 'tmc' },
+    });
+  } finally {
+    await anonymousRequest.dispose();
+  }
   expect([401, 403]).toContain(unauthenticated.status());
 
   const response = await request.post(`${API}/templates/preview-draft`, {

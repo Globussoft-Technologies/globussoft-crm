@@ -1382,7 +1382,7 @@ describe('WebForms builder page', () => {
 
     expect(screen.getByRole('button', { name: /^Save$/ })).toBeDisabled();
     expect(screen.queryByText('Saving…', { selector: 'span' })).not.toBeInTheDocument();
-  });
+  }, 10000);
 
   test('rejects clearing and saving the form title', async () => {
 

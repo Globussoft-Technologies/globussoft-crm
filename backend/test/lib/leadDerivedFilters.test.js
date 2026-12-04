@@ -30,6 +30,7 @@ describe('derived Lead filters', () => {
     const query = prisma.$queryRaw.mock.calls[0][0];
     expect(query.sql).toContain("JSON_TYPE(");
     expect(query.sql).toContain("IS NOT NULL");
+    expect(query.sql).toContain("NOT (JSON_TYPE(");
   });
   test('tracking value options include Generic CRM imported snapshots without a web-form submission', async () => {
     await distinctValues({ tenantId: 14, trackingField: 'utm_source' });

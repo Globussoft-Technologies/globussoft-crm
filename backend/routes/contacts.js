@@ -3147,6 +3147,26 @@ router.get("/:id", async (req, res) => {
             take: 1,
           },
         } : {}),
+        // CSV imports persist attribution as Touchpoints (the Leads list also
+        // reads this latest row). Return the same projection to the detail
+        // drawer so imported UTM/ad fields are not lost on navigation.
+        ...(isGenericCrmRequest(req) ? {
+          touchpoints: {
+            select: {
+              id: true,
+              source: true,
+              medium: true,
+              utmCampaign: true,
+              utmTerm: true,
+              utmContent: true,
+              url: true,
+              landingPage: true,
+              timestamp: true,
+            },
+            orderBy: { timestamp: "desc" },
+            take: 1,
+          },
+        } : {}),
       },
     });
     if (!contact) return res.status(404).json({ error: "Contact not found" });

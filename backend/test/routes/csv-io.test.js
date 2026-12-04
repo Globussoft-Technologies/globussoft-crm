@@ -1155,6 +1155,31 @@ describe('POST /api/csv/contacts/import.csv with XLSX', () => {
     }));
   });
 
+  test('allows Generic CRM imports to retain an inactive assigned staff member', async () => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 112 });
+    prisma.user.findFirst.mockResolvedValue({ id: 23, deactivatedAt: new Date('2026-11-30T00:00:00.000Z') });
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({ 'Sales owner': 'assignedTo' }))
+      .attach(
+        'file',
+        Buffer.from('name,email,Sales owner\nInactive owner lead,inactive-owner@example.com,Tejeshwini S\n'),
+        { filename: 'inactive-owner.csv', contentType: 'text/csv' },
+      );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
+    expect(prisma.user.findFirst).toHaveBeenCalledWith({
+      where: { tenantId: 1, OR: [{ email: 'Tejeshwini S' }, { name: 'Tejeshwini S' }] },
+      select: { id: true },
+    });
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ assignedToId: 23 }),
+    }));
+  });
+
   test('does not change Generic lead timestamps during re-import', async () => {
     const existingUpdatedAt = new Date('2026-04-20T12:00:00.000Z');
     prisma.contact.findFirst.mockResolvedValue({ id: 110, deletedAt: null, updatedAt: existingUpdatedAt });

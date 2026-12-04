@@ -856,7 +856,6 @@ async function resolveImportedAssigneeId(rawValue, tenantId) {
   const numericId = /^\d+$/.test(value) ? Number(value) : null;
   const where = {
     tenantId,
-    deactivatedAt: null,
     OR: [
       ...(numericId ? [{ id: numericId }] : []),
       { email: value },
@@ -1366,7 +1365,7 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
             if (!assignedToId) {
               recordImportError(
                 "assignedTo",
-                `sales owner not found: ${String(assigneeRaw).trim()}`,
+                `sales owner not found or inactive: ${String(assigneeRaw).trim()}`,
                 assigneeRaw,
               );
               continue;

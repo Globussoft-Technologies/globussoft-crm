@@ -75,6 +75,117 @@ describe("CsvImportExportToolbar", () => {
     expect(screen.getByRole('menuitem', { name: 'Excel (XLSX)' })).toBeInTheDocument();
   });
 
+  it("posts resolved lead IDs when the caller scopes an export", async () => {
+    const getExportBody = vi.fn().mockResolvedValue({
+      leadIds: [12, 18],
+      columns: [{ key: "cf_referral_source", label: "Referral Source" }],
+    });
+    fetchMock.mockResolvedValue({
+      ok: true,
+      blob: async () => new Blob(["id,name\n12,Selected Lead\n"]),
+    });
+
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Leads"
+        combinedMenu
+        formats={["csv", "xlsx"]}
+        getExportBody={getExportBody}
+        exportColumnOptions={[
+          { key: "name", label: "Name" },
+          { key: "cf_referral_source", label: "Referral Source" },
+        ]}
+        endpoints={{ export: "/api/csv/contacts/export.csv" }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Import & export" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Export leads" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "CSV" }));
+    expect(await screen.findByRole("dialog", { name: "Choose export columns" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Name" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      "/api/csv/contacts/export.csv?format=csv",
+      expect.objectContaining({
+        method: "POST",
+        headers: {
+          Authorization: "Bearer test-token",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          leadIds: [12, 18],
+          columns: [{ key: "cf_referral_source", label: "Referral Source" }],
+        }),
+      }),
+    ));
+    expect(getExportBody).toHaveBeenCalledWith("csv", ["cf_referral_source"]);
+  });
+
+  it("lets users select every available Leads column", async () => {
+    const getExportBody = vi.fn().mockResolvedValue({
+      leadIds: [12],
+      columns: [{ key: "name", label: "Name" }, { key: "email", label: "Email" }],
+    });
+    fetchMock.mockResolvedValue({ ok: true, blob: async () => new Blob(["ok"]) });
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Leads"
+        combinedMenu
+        formats={["csv", "xlsx"]}
+        getExportBody={getExportBody}
+        exportColumnOptions={[{ key: "name", label: "Name" }, { key: "email", label: "Email" }]}
+        endpoints={{ export: "/api/csv/contacts/export.csv" }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Import & export" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Export leads" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "CSV" }));
+    await screen.findByRole("dialog", { name: "Choose export columns" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Name" }));
+    expect(screen.getByRole("checkbox", { name: "Select all columns" })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all columns" }));
+    expect(screen.getByRole("checkbox", { name: "Name" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Email" })).toBeChecked();
+  });
+
+  it("searches export columns without losing selections and keeps select-all scoped to the full list", async () => {
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Leads"
+        combinedMenu
+        formats={["csv", "xlsx"]}
+        getExportBody={vi.fn().mockResolvedValue({ leadIds: [12], columns: [] })}
+        exportColumnOptions={[
+          { key: "name", label: "Name" },
+          { key: "email", label: "Email" },
+          { key: "cf_referral_source", label: "Referral Source" },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Import & export" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Export leads" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "CSV" }));
+    await screen.findByRole("dialog", { name: "Choose export columns" });
+
+    const search = screen.getByRole("searchbox", { name: "Search export columns" });
+    fireEvent.change(search, { target: { value: "referral" } });
+    expect(screen.getByRole("checkbox", { name: "Referral Source" })).toBeChecked();
+    expect(screen.queryByRole("checkbox", { name: "Name" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Referral Source" }));
+
+    fireEvent.change(search, { target: { value: "no matching column" } });
+    expect(screen.getByText("No columns match your search.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all columns" }));
+    fireEvent.change(search, { target: { value: "" } });
+    expect(screen.getByRole("checkbox", { name: "Name" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Email" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Referral Source" })).toBeChecked();
+  });
+
   it("shows the newest Generic CRM import from backend history instead of session storage", async () => {
     window.sessionStorage.setItem("generic-crm-latest-import", JSON.stringify({
       fileName: "stale-local.csv",

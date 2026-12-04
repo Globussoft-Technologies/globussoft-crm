@@ -25,6 +25,7 @@ vi.mock('../components/wellness/CsvImportExportToolbar', () => ({
         data-entity={props.entity}
         data-label={props.label || ''}
         data-formats={JSON.stringify(props.formats || [])}
+        data-columns={JSON.stringify(props.exportColumnOptions || [])}
         data-export={props.endpoints?.export || ''}
         data-template={props.endpoints?.template || ''}
         data-import={props.endpoints?.import || ''}
@@ -88,6 +89,85 @@ describe('<Leads /> import/export toolbar wiring', () => {
       template: '/api/csv/contacts/template.csv',
       meta: '/api/csv/contacts',
       import: '/api/csv/contacts/import.csv',
+    });
+    expect(props.getExportBody).toEqual(expect.any(Function));
+    expect(props.exportColumnOptions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'name', label: 'Name' }),
+    ]));
+  });
+
+  it('resolves export IDs from the same filtered leads query', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (typeof url === 'string' && url.startsWith('/api/contacts?status=Lead&fields=ids&afterId=0')) {
+        return Promise.resolve({ ids: [41, 42], nextAfterId: null });
+      }
+      if (opts?.method === 'POST') return Promise.resolve({ id: 1 });
+      if (typeof url === 'string' && url.startsWith('/api/contacts?status=Lead')) return Promise.resolve([]);
+      if (url === '/api/staff' && !opts) return Promise.resolve([]);
+      if (url === '/api/integrations/callified/config' && !opts) return Promise.resolve({ isActive: false });
+      if (url === '/api/callified/campaigns/with-lead-counts' && !opts) return Promise.resolve({ campaigns: [] });
+      if (typeof url === 'string' && url.startsWith('/api/callified/leads/call-summary') && !opts) {
+        return Promise.resolve({ summaries: {} });
+      }
+      return Promise.resolve([]);
+    });
+
+    renderLeads();
+    await waitFor(() => expect(toolbarSpy).toHaveBeenCalled());
+
+    const props = toolbarSpy.mock.calls.at(-1)[0];
+    await expect(props.getExportBody('csv', ['name'])).resolves.toMatchObject({
+      leadIds: [41, 42],
+      columns: [expect.objectContaining({ key: 'name', label: 'Name' })],
+    });
+    expect(fetchApiMock).toHaveBeenCalledWith(
+      expect.stringMatching(/^\/api\/contacts\?status=Lead&fields=ids&afterId=0.*includeCrmStatuses=true/),
+      { silent: true },
+    );
+  });
+
+  it('offers the tenant custom fields that are present in the Leads table', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/lead-custom-fields') {
+        return Promise.resolve([
+          { id: 9, fieldKey: 'referral_source', label: 'Referral Source', fieldType: 'text' },
+        ]);
+      }
+      if (url === '/api/table-column-prefs/leads') {
+        return Promise.resolve({
+          visible: ['name', 'cf_referral_source', 'actions'],
+          availableColumns: [
+            { key: 'name', label: 'Name', lockedVisible: true },
+            { key: 'cf_referral_source', label: 'Referral Source' },
+            { key: 'actions', label: 'Actions', lockedVisible: true },
+          ],
+        });
+      }
+      if (typeof url === 'string' && url.startsWith('/api/contacts?status=Lead&fields=ids&afterId=0')) {
+        return Promise.resolve({ ids: [41], nextAfterId: null });
+      }
+      if (typeof url === 'string' && url.startsWith('/api/contacts?status=Lead')) return Promise.resolve([]);
+      if (url === '/api/staff' && !opts) return Promise.resolve([]);
+      if (url === '/api/integrations/callified/config' && !opts) return Promise.resolve({ isActive: false });
+      if (url === '/api/callified/campaigns/with-lead-counts' && !opts) return Promise.resolve({ campaigns: [] });
+      if (typeof url === 'string' && url.startsWith('/api/callified/leads/call-summary') && !opts) {
+        return Promise.resolve({ summaries: {} });
+      }
+      return Promise.resolve([]);
+    });
+
+    renderLeads();
+    await waitFor(() => {
+      const props = toolbarSpy.mock.calls.at(-1)?.[0];
+      expect(props?.exportColumnOptions).toEqual(expect.arrayContaining([
+        expect.objectContaining({ key: 'cf_referral_source', label: 'Referral Source' }),
+      ]));
+    });
+
+    const props = toolbarSpy.mock.calls.at(-1)[0];
+    await expect(props.getExportBody('csv', ['cf_referral_source'])).resolves.toMatchObject({
+      leadIds: [41],
+      columns: [{ key: 'cf_referral_source', label: 'Referral Source' }],
     });
   });
 

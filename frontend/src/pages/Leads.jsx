@@ -7398,6 +7398,39 @@ const Leads = ({ initialListState = null } = {}) => {
     selectLeadIds(filteredLeads.map((lead) => lead.id));
   };
 
+  const getExportLeadIds = async () => {
+    let visibleIds;
+    if (isGeneric) {
+      const ids = new Set();
+      let afterId = 0;
+      do {
+        const batch = await fetchApi(
+          `/api/contacts?status=Lead&fields=ids&afterId=${afterId}${leadFiltersQuery}`,
+          { silent: true },
+        );
+        if (!Array.isArray(batch?.ids) || (batch.nextAfterId !== null && !(batch.nextAfterId > afterId))) {
+          throw new Error("Unable to load the filtered leads for export.");
+        }
+        batch.ids.forEach((id) => ids.add(id));
+        afterId = batch.nextAfterId;
+      } while (afterId !== null);
+      visibleIds = [...ids];
+    } else {
+      visibleIds = filteredLeads.map((lead) => lead.id);
+    }
+
+    if (!selectedLeads.length) return visibleIds;
+    const selectedIds = new Set(selectedLeads.map(String));
+    return visibleIds.filter((id) => selectedIds.has(String(id)));
+  };
+
+  const getLeadExportBody = async (_format, selectedColumnKeys = []) => ({
+    leadIds: await getExportLeadIds(),
+    columns: tableColumnDefs
+      .filter((column) => column.key !== "actions" && selectedColumnKeys.includes(String(column.key)))
+      .map(({ key, label }) => ({ key, label })),
+  });
+
   const selectAllLeadResults = async () => {
     if (allResultsRequest.current || leadPagination.filtersQuery !== leadFiltersQuery) return;
     const controller = new AbortController();
@@ -11452,6 +11485,8 @@ const Leads = ({ initialListState = null } = {}) => {
                 isGeneric ? genericLeadImportFields : []
               }
               compact
+              getExportBody={getLeadExportBody}
+              exportColumnOptions={tableColumnDefs.filter((column) => column.key !== "actions")}
               endpoints={{
                 export: "/api/csv/contacts/export.csv",
                 template: "/api/csv/contacts/template.csv",

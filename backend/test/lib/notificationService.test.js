@@ -700,6 +700,15 @@ describe('lib/notificationService — notify: deduplication', () => {
     expect(prisma.notification.findFirst).not.toHaveBeenCalled();
   });
 
+  test('skips dedup query when dedupWindowHours is zero', async () => {
+    await notify({
+      userId: 1, tenantId: 1, title: 'T', message: 'M',
+      type: 'warning', entityType: 'lead', entityId: 99, dedupWindowHours: 0,
+    });
+    expect(prisma.notification.findFirst).not.toHaveBeenCalled();
+    expect(prisma.notification.create).toHaveBeenCalled();
+  });
+
   test('dedup window default is 24h (windowStart ≈ now - 24h)', async () => {
     prisma.notification.findFirst.mockResolvedValueOnce(null);
     const before = Date.now();

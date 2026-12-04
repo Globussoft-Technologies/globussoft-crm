@@ -91,6 +91,10 @@ prisma.contact = {
   update: vi.fn(),
   upsert: vi.fn(),
 };
+prisma.callLog = {
+  findMany: vi.fn(),
+  groupBy: vi.fn(),
+};
 prisma.activity = {
   findFirst: vi.fn(),
   create: vi.fn(),
@@ -174,6 +178,8 @@ beforeEach(() => {
   prisma.contact.create.mockReset();
   prisma.contact.update.mockReset();
   prisma.contact.upsert.mockReset();
+  prisma.callLog.findMany.mockReset().mockResolvedValue([]);
+  prisma.callLog.groupBy.mockReset().mockResolvedValue([]);
   prisma.activity.findFirst.mockReset().mockResolvedValue(null);
   prisma.activity.create.mockReset().mockResolvedValue({ id: 1 });
   prisma.service.findMany.mockReset();
@@ -393,6 +399,136 @@ describe('GET /api/csv/contacts/export.csv', () => {
     expect(prisma.contact.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ tenantId: 1, deletedAt: null }) }),
     );
+  });
+
+  test('exports only the submitted lead IDs and selected tenant custom columns', async () => {
+    prisma.contact.findMany.mockResolvedValue([
+      {
+        id: 12,
+        name: 'Selected Lead',
+        email: 'selected@example.com',
+        status: 'Lead',
+        createdAt: new Date('2026-07-23T08:00:00.000Z'),
+      },
+    ]);
+    prisma.leadCustomFieldDefinition.findMany.mockResolvedValue([
+      { id: 9, fieldKey: 'referral_source', label: 'Referral Source', fieldType: 'text' },
+    ]);
+    prisma.leadCustomFieldValue.findMany.mockResolvedValue([
+      { contactId: 12, fieldId: 9, valueText: 'Trade show' },
+    ]);
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/export.csv?format=csv')
+      .send({
+        leadIds: [12],
+        columns: [
+          { key: 'name', label: 'Name' },
+          { key: 'cf_referral_source', label: 'Referral Source' },
+        ],
+      })
+      .buffer(true)
+      .parse(bufferParser);
+
+    expect(res.status).toBe(200);
+    expect(res.body.toString('utf8')).toContain('Name,Referral Source');
+    expect(res.body.toString('utf8')).toContain('Selected Lead,Trade show');
+    expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: 1, deletedAt: null, id: { in: [12] } },
+    }));
+    expect(prisma.leadCustomFieldDefinition.findMany).toHaveBeenCalledWith({
+      where: { tenantId: 1, fieldKey: { in: ['referral_source'] } },
+    });
+    expect(prisma.leadCustomFieldValue.findMany).toHaveBeenCalledWith({
+      where: { tenantId: 1, contactId: { in: [12] }, fieldId: { in: [9] } },
+    });
+  });
+
+  test('writes selected built-in and custom values into XLSX cells', async () => {
+    prisma.contact.findMany.mockResolvedValue([
+      { id: 12, name: 'Selected Lead', email: 'selected@example.com', createdAt: new Date('2026-07-23T08:00:00.000Z') },
+    ]);
+    prisma.leadCustomFieldDefinition.findMany.mockResolvedValue([
+      { id: 9, fieldKey: 'referral_source', label: 'Referral Source', fieldType: 'text' },
+    ]);
+    prisma.leadCustomFieldValue.findMany.mockResolvedValue([
+      { contactId: 12, fieldId: 9, valueText: 'Trade show' },
+    ]);
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/export.csv?format=xlsx')
+      .send({
+        leadIds: [12],
+        columns: [
+          { key: 'name', label: 'Name' },
+          { key: 'email', label: 'Email' },
+          { key: 'cf_referral_source', label: 'Referral Source' },
+        ],
+      })
+      .buffer(true)
+      .parse(bufferParser);
+
+    expect(res.status).toBe(200);
+    const workbook = XLSX.read(res.body, { type: 'buffer' });
+    expect(XLSX.utils.sheet_to_json(workbook.Sheets['Contacts Export'], { header: 1 })).toEqual([
+      ['Name', 'Email', 'Referral Source'],
+      ['Selected Lead', 'selected@example.com', 'Trade show'],
+    ]);
+  });
+
+  test('rejects malformed lead ID export scopes', async () => {
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/export.csv')
+      .send({ leadIds: ['not-an-id'], columns: [{ key: 'name', label: 'Name' }] });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INVALID_EXPORT_LEAD_IDS');
+    expect(prisma.contact.findMany).not.toHaveBeenCalled();
+  });
+
+  test('does not export a custom column that is not defined for the tenant', async () => {
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/export.csv')
+      .send({
+        leadIds: [12],
+        columns: [{ key: 'cf_other_tenant_field', label: 'Other tenant field' }],
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INVALID_EXPORT_COLUMNS');
+    expect(prisma.contact.findMany).not.toHaveBeenCalled();
+  });
+
+  test('includes Callified call counts and the latest score when those columns are selected', async () => {
+    prisma.contact.findMany.mockResolvedValue([
+      { id: 12, name: 'Selected Lead', createdAt: new Date('2026-07-23T08:00:00.000Z') },
+    ]);
+    prisma.callLog.groupBy.mockResolvedValue([
+      { contactId: 12, _count: { contactId: 3 } },
+    ]);
+    prisma.callLog.findMany.mockResolvedValue([
+      { contactId: 12, notes: JSON.stringify({ reviews: [{ quality_score: 5 }] }) },
+      { contactId: 12, notes: JSON.stringify({ reviews: [{ quality_score: 2 }] }) },
+    ]);
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/export.csv')
+      .send({
+        leadIds: [12],
+        columns: [
+          { key: 'callifiedAi', label: 'Callified AI call' },
+          { key: 'callifiedScore', label: 'Callified Score' },
+        ],
+      })
+      .buffer(true)
+      .parse(bufferParser);
+
+    expect(res.status).toBe(200);
+    expect(res.body.toString('utf8')).toContain('Callified AI call,Callified Score');
+    expect(res.body.toString('utf8')).toContain('3,5');
+    expect(prisma.callLog.groupBy).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: 1, contactId: { in: [12] }, provider: 'callified' },
+    }));
   });
 
   test('generic USER is still rejected by the standard ADMIN/MANAGER CSV gate', async () => {

@@ -26,6 +26,7 @@ const {
   isEmbedOriginAllowed,
   normalizeEmbedOrigin,
   notifyAdminsOfBlockedLeadOrigin,
+  notifyAdminsOfRepeatedWebFormSubmission,
 } = leadNotifications;
 
 describe('lib/leadNotifications', () => {
@@ -102,6 +103,50 @@ describe('lib/leadNotifications', () => {
         message: expect.stringContaining('https://blocked.example.com'),
       }),
     );
+    expect(result).toHaveLength(2);
+  });
+
+  test('notifyAdminsOfRepeatedWebFormSubmission includes original and repeat timestamps', async () => {
+    prisma.user.findMany.mockResolvedValue([{ id: 11 }, { id: 22 }]);
+    notifyMock.mockResolvedValue({ id: 99 });
+
+    const result = await notifyAdminsOfRepeatedWebFormSubmission({
+      tenantId: 7,
+      contact: {
+        id: 31,
+        name: 'Monica Example',
+        email: 'monica@example.com',
+        createdAt: new Date('2026-11-17T05:04:00.000Z'),
+      },
+      form: { name: 'Contact Us' },
+      submittedAt: new Date('2026-12-04T06:55:00.000Z'),
+    });
+
+    expect(prisma.user.findMany).toHaveBeenCalledWith({
+      where: {
+        tenantId: 7,
+        OR: [{ role: 'ADMIN' }, { userType: 'OWNER' }],
+        deactivatedAt: null,
+      },
+      select: { id: true },
+    });
+    expect(notifyMock).toHaveBeenCalledTimes(2);
+    expect(notifyMock).toHaveBeenCalledWith(expect.objectContaining({
+      userId: 11,
+      tenantId: 7,
+      title: 'Repeat web form submission',
+      message: expect.stringContaining('First registered: 2026-11-17 05:04:00 UTC'),
+      type: 'warning',
+      category: 'lead',
+      priority: 'high',
+      link: '/leads',
+      entityType: 'lead',
+      entityId: 31,
+      dedupWindowHours: 0,
+      channels: ['db', 'socket'],
+    }));
+    expect(notifyMock.mock.calls[0][0].message).toContain('Repeat submission: 2026-12-04 06:55:00 UTC');
+    expect(notifyMock.mock.calls[0][0].message).toContain('Please contact them.');
     expect(result).toHaveLength(2);
   });
 });

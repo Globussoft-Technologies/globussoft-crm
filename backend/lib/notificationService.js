@@ -203,7 +203,7 @@ async function sendNotificationEmail(tenantId, to, subject, body, emailHtml, lin
  * @param {string} [opts.category]   - Notification category for preference filtering (deal, task, ticket, lead, approval, leave, expense)
  * @param {string} [opts.emailHtml]  - Optional email-only HTML body; in-app content remains `message`
  * @param {number} [opts.entityId]   - ID of the entity
- * @param {number} [opts.dedupWindowHours=24] - Hours to look back for dedup
+ * @param {number} [opts.dedupWindowHours=24] - Hours to look back for dedup; 0 disables deduplication
  * @param {string[]} [opts.channels] - Delivery channels: db, socket, push, email (push is added when the user has enabled Browser Push and the caller requests db/socket)
  * @param {Object} [opts.io]         - Socket.io server instance
  * @returns {Promise<Object|null>}   - The created Notification record or null if deduped/blocked by prefs
@@ -270,8 +270,10 @@ async function notify({ userId, tenantId, title, message, type, priority, link, 
   // leaving an unwanted row in the in-app bell.
   if (activeChannels.length === 0) return null;
 
-  // Deduplication check: look for duplicate within window
-  if (entityId && entityType) {
+  // Deduplication check: look for duplicate within window. A zero-length
+  // window explicitly disables deduplication for event-style notifications
+  // where every occurrence needs its own bell entry.
+  if (entityId && entityType && dedupWindowHours > 0) {
     const windowStart = new Date(Date.now() - dedupWindowHours * 60 * 60 * 1000);
     const existing = await prisma.notification.findFirst({
       where: {

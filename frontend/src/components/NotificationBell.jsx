@@ -471,8 +471,10 @@ const NotificationBell = () => {
                       color: "var(--text-secondary)",
                       lineHeight: 1.4,
                       overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
+                      display: "-webkit-box",
+                      WebkitBoxOrient: "vertical",
+                      WebkitLineClamp: 4,
+                      whiteSpace: "normal",
                     }}
                     title={n.message}
                   >

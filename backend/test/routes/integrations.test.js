@@ -557,6 +557,30 @@ describe('PUT /api/integrations/callified/config — cached JWT invalidation', (
     expect(upsert.update.isActive).toBe(true);
   });
 
+  test('a masked API key preserves the saved key when Wellness updates only the base URL', async () => {
+    prisma.integration.findUnique.mockResolvedValue({
+      token: 'existing-callified-api-key',
+      settings: JSON.stringify({ baseUrl: 'https://old.clinic.callified.example.com' }),
+    });
+    prisma.integration.upsert.mockResolvedValue({
+      isActive: true,
+      updatedAt: new Date('2026-09-29T10:00:00Z'),
+    });
+
+    const res = await request(makeApp({ tenantId: 73 }))
+      .put('/api/integrations/callified/config')
+      .send({
+        apiKey: '•'.repeat(16),
+        baseUrl: 'https://new.clinic.callified.example.com',
+      });
+
+    expect(res.status).toBe(200);
+    const upsert = prisma.integration.upsert.mock.calls[0][0];
+    expect(upsert.update.token).toBe('existing-callified-api-key');
+    expect(JSON.parse(upsert.update.settings).baseUrl)
+      .toBe('https://new.clinic.callified.example.com');
+  });
+
   test('successful credential update clears the current tenant token cache', async () => {
     prisma.integration.findUnique.mockResolvedValue(null);
     prisma.integration.upsert.mockResolvedValue({

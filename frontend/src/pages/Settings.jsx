@@ -371,7 +371,7 @@ export default function Settings() {
           setCallifiedConnected(!!config.isActive);
           setCallifiedUpdatedAt(config.updatedAt || null);
           const savedBaseUrl = config.isActive ? config.baseUrl?.trim() : "";
-          setCallifiedBaseUrl(savedBaseUrl || (isGenericVertical ? DEFAULT_CALLIFIED_BASE_URL : ""));
+          setCallifiedBaseUrl(savedBaseUrl || DEFAULT_CALLIFIED_BASE_URL);
           setCallifiedApiKey(config.apiKey || "");
           // Do not pre-fill email/password/webhookSecret from the DB; keep them blank.
         }
@@ -1044,21 +1044,26 @@ export default function Settings() {
 
   const handleConnectSimpleCallified = async (e) => {
     e.preventDefault();
-    if (!callifiedApiKey || callifiedApiKey.length < 10 || callifiedApiKey === MASKED_CALLIFIED_KEY) {
+    const hasNewApiKey = callifiedApiKey && callifiedApiKey.length >= 10 && callifiedApiKey !== MASKED_CALLIFIED_KEY;
+    if (!hasNewApiKey && !callifiedConnected) {
       setCallifiedMsg("Please enter a valid Callified API key");
       return;
     }
     setCallifiedSaving(true);
     setCallifiedMsg("");
     try {
-      await fetchApi("/api/integrations/connect", {
-        method: "POST",
-        body: JSON.stringify({ provider: "callified", token: callifiedApiKey }),
+      await fetchApi("/api/integrations/callified/config", {
+        method: "PUT",
+        body: JSON.stringify({
+          apiKey: callifiedApiKey,
+          baseUrl: callifiedBaseUrl,
+        }),
       });
       notify.success("Callified connected successfully");
       setCallifiedConnected(true);
+      setCallifiedStatusKnown(true);
       setCallifiedUpdatedAt(new Date().toISOString());
-      setCallifiedApiKey(MASKED_CALLIFIED_KEY);
+      if (hasNewApiKey) setCallifiedApiKey(MASKED_CALLIFIED_KEY);
       setCallifiedDirty(false);
       setCallifiedMsg("✓ Connected to Callified");
     } catch (err) {
@@ -2389,8 +2394,12 @@ export default function Settings() {
                   gap: "0.75rem",
                 }}
               >
+                <label htmlFor="wellness-callified-api-key" style={{ fontSize: "0.875rem", color: "var(--text-secondary)" }}>
+                  API Key
+                </label>
                 <div style={{ position: "relative", flex: 1, minWidth: 0 }}>
                   <input
+                    id="wellness-callified-api-key"
                     type={callifiedShowKey && !isCallifiedKeyMasked ? "text" : "password"}
                     className="input-field"
                     placeholder={isCallifiedKeyMasked ? "API key is saved" : "ck_..."}
@@ -2423,6 +2432,19 @@ export default function Settings() {
                     </button>
                   )}
                 </div>
+
+                <label htmlFor="wellness-callified-base-url" style={{ fontSize: "0.875rem", color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+                  Base URL
+                </label>
+                <input
+                  id="wellness-callified-base-url"
+                  type="text"
+                  className="input-field"
+                  placeholder={DEFAULT_CALLIFIED_BASE_URL}
+                  value={callifiedBaseUrl}
+                  onChange={(e) => { setCallifiedBaseUrl(e.target.value); setCallifiedDirty(true); }}
+                  disabled={callifiedSaving}
+                />
 
                 <div style={{ display: "flex", gap: "0.75rem", alignItems: "center", marginTop: "0.5rem" }}>
                   <button

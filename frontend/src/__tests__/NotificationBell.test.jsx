@@ -172,6 +172,34 @@ describe('<NotificationBell />', () => {
     expect(screen.getByText('Task overdue')).toBeInTheDocument();
   });
 
+  it('shows the registration timestamp and follow-up message for a repeat web-form submission', async () => {
+    const user = userEvent.setup();
+    const message = 'Monica Example (monica@example.com) submitted Contact Us again. First registered: 2026-11-17 05:04:00 UTC. Repeat submission: 2026-12-04 06:55:00 UTC. Please contact them.';
+    fetchApi
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({
+        notifications: [{
+          id: 31,
+          title: 'Repeat web form submission',
+          message,
+          type: 'warning',
+          priority: 'high',
+          entityType: 'lead',
+          entityId: 31,
+          isRead: false,
+          createdAt: '2026-12-04T06:55:00.000Z',
+          link: '/leads',
+        }],
+      });
+
+    renderWithAuth(<NotificationBell />);
+    await user.click(await screen.findByRole('button', { name: /notifications/i }));
+
+    expect(await screen.findByText('Repeat web form submission')).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.getByText(message)).toHaveStyle({ whiteSpace: 'normal' });
+  });
+
   it('mark-all-read fires PUT /api/notifications/read-all and clears the badge', async () => {
     const user = userEvent.setup();
     fetchApi

@@ -25,7 +25,7 @@ import { formatDateTime } from '../../utils/date';
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Upload, Download, X, FileText, AlertTriangle, CheckCircle2, ChevronDown, Eye, EyeOff } from "lucide-react";
+import { Upload, Download, X, FileText, AlertTriangle, CheckCircle2, ChevronDown, Eye, EyeOff, Search } from "lucide-react";
 import { fetchApi, getAuthToken } from "../../utils/api";
 import { useNotify } from "../../utils/notify";
 import { sanitizeGenericCrmPhoneInput, validateGenericCrmPhone } from "../../utils/genericCrmPhoneValidation";
@@ -505,11 +505,17 @@ export default function CsvImportExportToolbar({
   genericCrm = false,
   mappingFields = [],
   combinedMenu = false,
+  getExportBody = null,
+  exportColumnOptions = [],
 }) {
   const notify = useNotify();
   const [exporting, setExporting] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportColumnDialogOpen, setExportColumnDialogOpen] = useState(false);
+  const [pendingExportFormat, setPendingExportFormat] = useState("csv");
+  const [selectedExportColumnKeys, setSelectedExportColumnKeys] = useState([]);
+  const [exportColumnSearch, setExportColumnSearch] = useState("");
   const [importMenuOpen, setImportMenuOpen] = useState(false);
   const [exportMenuPos, setExportMenuPos] = useState(null);
   const [importMenuPos, setImportMenuPos] = useState(null);
@@ -727,17 +733,26 @@ export default function CsvImportExportToolbar({
     </button>
   );
 
-  const doExport = async (format = "csv") => {
+  const doExport = async (format = "csv", columnKeys = null) => {
     setExporting(true);
     setExportMenuOpen(false);
     setExportMenuPos(null);
+    setExportColumnDialogOpen(false);
     try {
       const qs = formats.length > 1 ? buildQueryString({ format }) : buildQueryString();
       const url = `${exportUrl}${qs}`;
       const token = getAuthToken();
-      const res = await fetch(url, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
+      const headers = token ? { Authorization: `Bearer ${token}` } : {};
+      const exportBody = typeof getExportBody === "function"
+        ? await getExportBody(format, columnKeys)
+        : null;
+      const res = await fetch(url, exportBody === null || exportBody === undefined
+        ? { headers }
+        : {
+            method: "POST",
+            headers: { ...headers, "Content-Type": "application/json" },
+            body: JSON.stringify(exportBody),
+          });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         notify.error(body.error || `Export failed (${res.status})`);
@@ -758,6 +773,37 @@ export default function CsvImportExportToolbar({
     } finally {
       setExporting(false);
     }
+  };
+
+  const requestExport = (format = "csv") => {
+    const columns = Array.isArray(exportColumnOptions)
+      ? exportColumnOptions.filter((column) => column?.key && column?.label && column.key !== "actions")
+      : [];
+    if (typeof getExportBody !== "function" || columns.length === 0) {
+      void doExport(format);
+      return;
+    }
+    setPendingExportFormat(format);
+    setSelectedExportColumnKeys(columns.map((column) => String(column.key)));
+    setExportColumnSearch("");
+    setExportMenuOpen(false);
+    setExportMenuPos(null);
+    setExportColumnDialogOpen(true);
+  };
+
+  const exportableColumnOptions = Array.isArray(exportColumnOptions)
+    ? exportColumnOptions.filter((column) => column?.key && column?.label && column.key !== "actions")
+    : [];
+  const allExportColumnsSelected = exportableColumnOptions.length > 0 &&
+    selectedExportColumnKeys.length === exportableColumnOptions.length;
+  const normalizedExportColumnSearch = exportColumnSearch.trim().toLowerCase();
+  const visibleExportColumnOptions = normalizedExportColumnSearch
+    ? exportableColumnOptions.filter((column) => String(column.label).toLowerCase().includes(normalizedExportColumnSearch))
+    : exportableColumnOptions;
+  const toggleExportColumn = (key) => {
+    setSelectedExportColumnKeys((current) => current.includes(key)
+      ? current.filter((currentKey) => currentKey !== key)
+      : [...current, key]);
   };
 
   // Close the export dropdown on outside click.
@@ -879,7 +925,7 @@ export default function CsvImportExportToolbar({
         ) : showExport ? (
           <button
             type="button"
-            onClick={() => doExport("csv")}
+            onClick={() => requestExport("csv")}
             disabled={exporting}
             aria-label={`Export ${displayLabel} as CSV`}
             style={toolbarButtonStyle}
@@ -920,12 +966,95 @@ export default function CsvImportExportToolbar({
               key={f}
               type="button"
               role="menuitem"
-              onClick={() => doExport(f)}
+              onClick={() => requestExport(f)}
               style={dropdownItemStyle}
             >
               {FORMAT_META[f].label || f.toUpperCase()}
             </button>
           ))}
+        </div>,
+        document.body,
+      )}
+
+      {exportColumnDialogOpen && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="export-columns-title"
+          style={{ position: "fixed", inset: 0, zIndex: 1300, background: "rgba(15, 23, 42, 0.58)", backdropFilter: "blur(6px)", display: "grid", placeItems: "center", padding: 16 }}
+          onClick={() => setExportColumnDialogOpen(false)}
+        >
+          <div
+            style={{ width: "min(520px, 100%)", maxHeight: "min(760px, calc(100vh - 32px))", display: "flex", flexDirection: "column", overflow: "hidden", border: "1px solid var(--border-color)", borderRadius: 12, background: "var(--modal-bg, #fff)", boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", color: "var(--text-primary)" }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, padding: 20, borderBottom: "1px solid var(--border-color)" }}>
+              <div>
+                <h2 id="export-columns-title" style={{ margin: 0, fontSize: "1.1rem" }}>Choose export columns</h2>
+                <p style={{ margin: "0.35rem 0 0", color: "var(--text-secondary)", fontSize: "0.85rem" }}>
+                  Select the Leads table columns to include in {FORMAT_META[pendingExportFormat]?.label || pendingExportFormat.toUpperCase()}.
+                </p>
+              </div>
+              <button type="button" className="btn-secondary" aria-label="Close export column chooser" onClick={() => setExportColumnDialogOpen(false)} style={{ padding: "0.3rem 0.55rem" }}>×</button>
+            </div>
+            <div style={{ padding: "12px 20px", borderBottom: "1px solid var(--border-color)" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 10, fontWeight: 650, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={allExportColumnsSelected}
+                  onChange={() => setSelectedExportColumnKeys(allExportColumnsSelected ? [] : exportableColumnOptions.map((column) => String(column.key)))}
+                  aria-label="Select all columns"
+                />
+                Select all columns
+              </label>
+            </div>
+            <div style={{ padding: "12px 20px 4px" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, border: "1px solid var(--border-color)", borderRadius: 8, padding: "0 10px", minHeight: 38 }}>
+                <Search size={16} aria-hidden="true" style={{ color: "var(--text-secondary)", flexShrink: 0 }} />
+                <input
+                  type="search"
+                  value={exportColumnSearch}
+                  onChange={(event) => setExportColumnSearch(event.target.value)}
+                  placeholder="Search columns..."
+                  aria-label="Search export columns"
+                  style={{ width: "100%", minWidth: 0, border: 0, outline: 0, background: "transparent", color: "var(--text-primary)", font: "inherit" }}
+                />
+              </label>
+            </div>
+            <div style={{ overflowY: "auto", padding: "8px 20px", display: "grid", gap: 2 }}>
+              {visibleExportColumnOptions.length === 0 && (
+                <span style={{ padding: "12px 0", color: "var(--text-secondary)", fontSize: "0.88rem" }}>No columns match your search.</span>
+              )}
+              {visibleExportColumnOptions.map((column) => {
+                const key = String(column.key);
+                return (
+                  <label key={key} style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 38, cursor: "pointer", fontSize: "0.9rem" }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedExportColumnKeys.includes(key)}
+                      onChange={() => toggleExportColumn(key)}
+                      aria-label={column.label}
+                    />
+                    <span>{column.label}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "14px 20px", borderTop: "1px solid var(--border-color)" }}>
+              <span style={{ color: "var(--text-secondary)", fontSize: "0.82rem" }}>{selectedExportColumnKeys.length} of {exportableColumnOptions.length} columns selected</span>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button type="button" className="btn-secondary" onClick={() => setExportColumnDialogOpen(false)}>Cancel</button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={selectedExportColumnKeys.length === 0 || exporting}
+                  onClick={() => void doExport(pendingExportFormat, selectedExportColumnKeys)}
+                >
+                  {exporting ? "Exporting..." : `Export ${FORMAT_META[pendingExportFormat]?.ext?.toUpperCase() || pendingExportFormat.toUpperCase()}`}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>,
         document.body,
       )}

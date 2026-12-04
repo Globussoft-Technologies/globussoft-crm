@@ -14,12 +14,12 @@ const { sendGenericWebFormWhatsApp } = require("../lib/genericWebFormWhatsApp");
 const { resolveProviderConfig, sendSms } = require("../services/smsProvider");
 const { normalizeGenericCrmPhone, normalizeGenericCrmPhone: normalizeGenericPhone } = require("../lib/phoneFormatting");
 const axios = require("axios");
-const { DEFAULT_PERSONAL_DOMAINS, cleanDomains, validateEmail } = require("../lib/webFormEmailValidation");
+const { DEFAULT_PERSONAL_DOMAINS, cleanDomains, validSyntax, validateEmail } = require("../lib/webFormEmailValidation");
 const { sanitizeCustomCss } = require("../lib/webFormCustomCss");
 const { createSelectionToken, selectionUrl } = require("../lib/genericPickupPlotSelection");
 const { genericLeadNotificationCategory, ensureGenericLeadNotificationTemplates } = require("../lib/genericLeadEmailTemplates");
 const { getFrontendUrlFromRequest } = require("../lib/requestOrigin");
-const { notifyAdminsOfNewLead } = require("../lib/leadNotifications");
+const { notifyAdminsOfNewLead, notifyAdminsOfRepeatedWebFormSubmission } = require("../lib/leadNotifications");
 
 const router = express.Router();
 
@@ -2008,7 +2008,7 @@ router.post("/public/:slug/submit", uploadAnyOrReject, async (req, res) => {
     // Keep this at the API boundary so browser-side validation cannot be
     // bypassed by direct form submissions.
     const nameValue = String(contactData.name || "").trim();
-    const emailValue = String(contactData.email || "").trim();
+    const emailValue = String(contactData.email || "").trim().toLowerCase();
     const phoneValue = String(contactData.phone || "").trim();
     const whatsappSameAsPhone = isTruthyValue("checkbox", body.whatsappSameAsPhone);
     const whatsappPhoneValue = String(body.whatsappPhone || "").trim();
@@ -2025,7 +2025,7 @@ router.post("/public/:slug/submit", uploadAnyOrReject, async (req, res) => {
     if (emailValue && supportsAdvancedFeatures) {
       const emailResult = await validateEmail(emailValue, settings);
       if (!emailResult.valid) fieldErrors.email = emailResult.message;
-    } else if (emailValue && (emailValue.length > 254 || !/^[^@\s]+@[^@\s]+\.[^\s]+$/.test(emailValue))) {
+    } else if (emailValue && !validSyntax(emailValue)) {
       fieldErrors.email = "Enter a valid email address";
     }
     if (phoneValue && supportsAdvancedFeatures) {
@@ -2073,6 +2073,8 @@ router.post("/public/:slug/submit", uploadAnyOrReject, async (req, res) => {
       const details = Object.entries(fieldErrors).map(([field, message]) => `${field[0].toUpperCase()}${field.slice(1)}: ${message}`).join("\n");
       return res.status(400).json({ error: details, code: "INVALID_CONTACT_FIELDS", fields: fieldErrors });
     }
+
+    if (emailValue) contactData.email = emailValue;
 
     if (contactData.email === "") contactData.email = null;
 
@@ -2143,12 +2145,33 @@ router.post("/public/:slug/submit", uploadAnyOrReject, async (req, res) => {
     let contact = null;
     let createdNewContact = false;
 
+    const rejectRepeatedEmail = async () => {
+      const submittedAt = new Date();
+      const message = "This email has already been submitted. Please use a different email address.";
+      await notifyAdminsOfRepeatedWebFormSubmission({
+        tenantId: form.tenantId,
+        contact,
+        form,
+        submittedAt,
+        io: req.io,
+      });
+      return res.status(409).json({
+        success: false,
+        duplicate: true,
+        code: "EMAIL_ALREADY_REGISTERED",
+        error: message,
+        message,
+        fields: { email: message },
+      });
+    };
+
     submitStage = "find_existing_contact";
 
     if (contactData.email) {
       contact = await prisma.contact.findFirst({
         where: { tenantId: form.tenantId, email: contactData.email },
       });
+      if (contact) return rejectRepeatedEmail();
     }
 
     // Backfill Callified campaign on existing leads when a form re-submission
@@ -2177,6 +2200,7 @@ router.post("/public/:slug/submit", uploadAnyOrReject, async (req, res) => {
           contact = await prisma.contact.findFirst({
             where: { tenantId: form.tenantId, email: contactData.email },
           });
+          if (contact) return rejectRepeatedEmail();
         }
 
         if (!contact) throw err;

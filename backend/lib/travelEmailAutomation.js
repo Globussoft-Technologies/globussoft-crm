@@ -54,7 +54,12 @@ function defaultTemplateHtml(content) {
 
 function normalizeTravelTemplateBody(body) {
   const source = String(body || "");
-  return /<html\b/i.test(source) ? source : defaultTemplateHtml(source);
+  if (/<html\b/i.test(source)) return source;
+  // Custom templates may be complete fragments (for example a branded
+  // `<div>` or `<table>`). Keep those layouts intact; only plain text and the
+  // legacy line-break-only defaults need the editable starter shell.
+  if (/<(?:div|p|table|section|article|header|main|footer|h[1-6]|ul|ol)\b/i.test(source)) return source;
+  return defaultTemplateHtml(source);
 }
 
 const DEFAULT_EVENTS = Object.freeze([...ESSENTIAL_EVENTS, ...OPTIONAL_EVENTS]
@@ -146,7 +151,7 @@ function getPath(value, path) {
 }
 
 function absoluteEmailLogoUrl(value) {
-  const base = String(process.env.FRONTEND_URL || "https://crm.globusdemos.com").replace(/\/+$/, "");
+  const base = String(process.env.FRONTEND_URL || process.env.PUBLIC_BASE_URL || "http://localhost:5173").replace(/\/+$/, "");
   const candidate = String(value || "/globussoft-logo-pdf.png").trim().replace(/^\/uploads\//, "/api/uploads/");
   try {
     const url = new URL(/^https?:\/\//i.test(candidate) ? candidate : `${base}/${candidate.replace(/^\/+/, "")}`);

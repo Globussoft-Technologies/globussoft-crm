@@ -3044,6 +3044,12 @@ router.delete("/me/account", verifyToken, async (req, res) => {
         });
         await tx.user.delete({ where: { id: user.id } });
         return count;
+      }, {
+        // The reciprocal-deletion race intentionally makes one request wait
+        // for the other tenant lock. Do not let Prisma's short interactive
+        // transaction defaults turn that expected wait into a dropped request.
+        maxWait: 10000,
+        timeout: 30000,
       });
     } else {
       await prisma.user.delete({ where: { id: user.id } });
@@ -3085,7 +3091,7 @@ router.delete("/me/account", verifyToken, async (req, res) => {
     });
   } catch (err) {
     console.error("[auth/me/account] delete error:", err && err.message);
-    if (err.code === "SUCCESSOR_ADMIN_INVALID") {
+    if (err.code === "SUCCESSOR_ADMIN_INVALID" || err.code === "P2025" || err.code === "P2034" || err.code === "P2028") {
       return res.status(409).json({ error: err.message, code: err.code });
     }
     res.status(500).json({ error: "Failed to delete account" });

@@ -1,5 +1,5 @@
 // @ts-check
-const { test, expect } = require('@playwright/test');
+const { test, expect, request: apiRequest } = require('@playwright/test');
 
 test.describe.configure({ mode: 'serial' });
 
@@ -13,11 +13,20 @@ let cleanupTemplateId;
 const auth = () => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
 
 test.beforeAll(async ({ request }) => {
-  const response = await request.post(`${BASE_URL}/api/auth/login`, {
-    data: { email: 'yasin@travelstall.in', password: 'password123' },
-  });
-  expect(response.ok()).toBeTruthy();
-  token = (await response.json()).token;
+  // Keep the login cookie out of the shared request fixture. Several tests
+  // intentionally make anonymous calls and authenticate only via the
+  // explicit Authorization header; sharing the login context makes those
+  // calls silently authenticated through the HttpOnly cookie fallback.
+  const loginRequest = await apiRequest.newContext();
+  try {
+    const response = await loginRequest.post(`${BASE_URL}/api/auth/login`, {
+      data: { email: 'yasin@travelstall.in', password: 'password123' },
+    });
+    expect(response.ok()).toBeTruthy();
+    token = (await response.json()).token;
+  } finally {
+    await loginRequest.dispose();
+  }
 });
 
 test.afterAll(async ({ request }) => {

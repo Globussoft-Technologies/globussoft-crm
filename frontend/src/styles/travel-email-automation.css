@@ -67,7 +67,6 @@
 .travel-template-grid > article,
 .travel-automation-block,
 .travel-sequence-row,
-.travel-rich-editor,
 .travel-personalization-fields button,
 .travel-modal-card,
 .travel-modal-card:not(.travel-template-editor),
@@ -331,7 +330,7 @@
 .travel-email-preview-header { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:16px; }
 .travel-email-preview-header small { color:var(--text-secondary); font-size:.75rem; text-transform:uppercase; letter-spacing:.08em; }
 .travel-email-preview-header h2 { margin:4px 0 0 !important; font-size:1.1rem !important; }
-.travel-email-preview-frame { display:block; box-sizing:border-box; width:100%; max-width:100%; height:min(620px, 68vh); min-height:360px; border:1px solid var(--border-color); border-radius:10px; overflow:hidden; background:#f3f6f8; }
+.travel-email-preview-frame { display:block; box-sizing:border-box; width:100%; max-width:100%; height:min(620px, 68vh); min-height:360px; border:0; overflow:hidden; }
 .travel-email-preview-card > footer { display:flex; justify-content:flex-end; margin-top:16px; }
 .travel-delete-template-dialog { width:min(440px, calc(100vw - 40px)) !important; max-height:none !important; overflow:hidden !important; }
 .travel-delete-template-dialog h2 { margin:0 0 8px; font-size:1.1rem; }
@@ -341,6 +340,116 @@
 @media (max-width:480px) {
   .travel-email-preview-card { width:calc(100vw - 24px) !important; max-width:calc(100vw - 24px) !important; padding:16px !important; }
   .travel-email-preview-frame { overflow-x:hidden; }
+}
+
+/* Keep the modal chrome outside the scrolling viewport. Scrolling the form
+   itself allowed the first fields to paint through the sticky header's gap. */
+.travel-modal:has(.travel-template-editor) { align-items: center; }
+.travel-template-editor { overflow: hidden !important; }
+.travel-template-editor-header,
+.travel-template-editor-footer {
+  position: relative;
+  z-index: 2;
+  background: var(--modal-bg, var(--surface-color, #fff));
+}
+.travel-template-editor-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 16px 20px;
+  scrollbar-gutter: stable;
+}
+.travel-template-editor-fields { display: grid; gap: 16px; padding-bottom: 20px; }
+.travel-template-editor-fields .travel-template-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.travel-template-editor-layout {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 16px;
+  min-height: 0;
+  overflow: visible;
+  border-top: 1px solid var(--border-color);
+  padding: 20px 0 0;
+}
+.travel-template-editor-main,
+.travel-template-preview {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+  scrollbar-gutter: auto;
+}
+.travel-template-editor-main { align-content: start; padding-right: 0; }
+.travel-editor-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  gap: 8px;
+}
+.travel-personalization-dropdown { position: relative; flex: none; }
+.travel-personalization-dropdown summary { list-style: none; cursor: pointer; border: 1px solid var(--border-color); border-radius: 8px; padding: 7px 10px; color: var(--primary-color, var(--accent-color)); font-size: .76rem; font-weight: 700; white-space: nowrap; }
+.travel-personalization-dropdown summary::-webkit-details-marker { display: none; }
+.travel-personalization-menu { position: absolute; z-index: 10; top: calc(100% + 6px); right: 0; box-sizing: border-box; width: min(320px, calc(100vw - 48px)); padding: 12px; border: 1px solid var(--border-color); border-radius: 10px; background: var(--modal-bg, var(--surface-color, #fff)); box-shadow: 0 12px 32px rgba(15,23,42,.2); }
+.travel-personalization-menu label { display: block; margin-bottom: 7px; font-size: .76rem; font-weight: 700; }
+.travel-personalization-menu small { display: block; margin-top: 7px; color: var(--text-secondary); font-size: .72rem; }
+.travel-personalization-menu .travel-personalization-fields { max-height: 220px; overflow-y: auto; }
+.travel-editor-mode-tabs,
+.travel-editor-mobile-tabs,
+.travel-preview-controls { display: flex; gap: 4px; }
+.travel-editor-mode-tabs { border-bottom: 1px solid var(--border-color); }
+.travel-editor-mode-tabs button,
+.travel-editor-mobile-tabs button,
+.travel-preview-controls button { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-secondary); padding: 7px 10px; cursor: pointer; font-weight: 700; font-size: .76rem; }
+.travel-editor-mode-tabs button.active,
+.travel-editor-mobile-tabs button.active,
+.travel-preview-controls button.active { color: var(--primary-color, var(--accent-color)); border-bottom-color: var(--primary-color, var(--accent-color)); }
+.travel-template-editor .travel-editor-toolbar { flex-wrap: nowrap; }
+.travel-template-editor .travel-editor-toolbar button { flex: 0 0 auto; }
+.travel-template-editor-main > .travel-rich-editor,
+.travel-template-editor-main > .travel-html-editor {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 360px;
+  max-height: none;
+  overflow: visible;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--surface-color, #fff);
+  color: var(--text-primary);
+  outline: none;
+}
+.travel-template-editor-main > .travel-html-editor { overflow: hidden; }
+.travel-html-editor { resize: none; font: .78rem/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; }
+.travel-template-preview { display: flex; flex-direction: column; gap: 10px; padding-left: 0; min-height: 0; height: 100%; overflow: hidden; }
+.travel-preview-heading { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.travel-preview-heading strong, .travel-preview-heading small { display: block; }
+.travel-preview-heading small { margin-top: 4px; color: var(--text-secondary); font-size: .73rem; overflow-wrap: anywhere; }
+.travel-preview-canvas { flex: 1 1 auto; min-height: 0; display: flex; justify-content: center; overflow: hidden; }
+.travel-preview-canvas iframe { width: 100%; height: 100%; min-height: 0; border: 0; }
+.travel-preview-canvas.mobile iframe { width: 375px; max-width: 100%; }
+.travel-editor-mobile-tabs { display: none; }
+.travel-template-preview .travel-preview-controls { flex: 0 0 auto; }
+
+@media (max-width: 760px) {
+  .travel-template-editor-content { padding: 12px 14px; }
+  .travel-template-editor-layout { display: block; overflow: visible; padding: 16px 0 0; }
+  .travel-template-editor-main, .travel-template-preview { max-height: none; overflow: visible; }
+  .travel-template-preview { border-left: 0; padding: 16px 0 0; height: auto; }
+  .travel-preview-canvas { flex: none; min-height: 360px; }
+  .travel-preview-canvas iframe { height: 360px; }
+  .travel-editor-mobile-tabs { display: flex; padding: 6px 14px 0; border-top: 1px solid var(--border-color); }
+  .travel-template-editor-main.mobile-hidden, .travel-template-preview.mobile-hidden { display: none; }
+}
+@media (max-width: 500px) {
+  .travel-template-editor-fields .travel-template-fields { grid-template-columns: minmax(0, 1fr); }
+  .travel-template-editor .travel-editor-toolbar { flex-wrap: wrap; }
+  .travel-template-editor .travel-editor-toolbar .travel-ai-write { flex-basis: auto; }
 }
 
 /* Template cards: status under the title, content in the middle, and stable

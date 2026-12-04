@@ -1,5 +1,5 @@
 // @ts-check
-const { test, expect } = require('@playwright/test');
+const { test, expect, request: apiRequest } = require('@playwright/test');
 
 test.describe.configure({ mode: 'serial' });
 
@@ -13,11 +13,20 @@ let cleanupTemplateId;
 const auth = () => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
 
 test.beforeAll(async ({ request }) => {
-  const response = await request.post(`${BASE_URL}/api/auth/login`, {
-    data: { email: 'yasin@travelstall.in', password: 'password123' },
-  });
-  expect(response.ok()).toBeTruthy();
-  token = (await response.json()).token;
+  // Keep the login cookie out of the shared request fixture. Several tests
+  // intentionally make anonymous calls and authenticate only via the
+  // explicit Authorization header; sharing the login context makes those
+  // calls silently authenticated through the HttpOnly cookie fallback.
+  const loginRequest = await apiRequest.newContext();
+  try {
+    const response = await loginRequest.post(`${BASE_URL}/api/auth/login`, {
+      data: { email: 'yasin@travelstall.in', password: 'password123' },
+    });
+    expect(response.ok()).toBeTruthy();
+    token = (await response.json()).token;
+  } finally {
+    await loginRequest.dispose();
+  }
 });
 
 test.afterAll(async ({ request }) => {
@@ -29,6 +38,42 @@ test.afterAll(async ({ request }) => {
 test('DELETE /templates/:id requires authentication', async ({ request }) => {
   const response = await request.delete(`${API}/templates/99999999`);
   expect([401, 403]).toContain(response.status());
+});
+
+test('draft preview renders only sanitized template HTML with sample merge values', async ({ request }) => {
+  const catalogResponse = await request.get(`${API}/catalog`, { headers: auth() });
+  expect(catalogResponse.ok()).toBeTruthy();
+  const catalog = await catalogResponse.json();
+  const starter = catalog.essential[0].body;
+  expect(starter).toContain('src="{{branding.logoUrl}}"');
+  expect(starter).toContain('You received this email from {{tenant.name}}');
+
+  const body = '<html><body style="background-color:#123456"><img src="{{branding.logoUrl}}" alt="{{tenant.name}}" onerror="alert(1)"><header>Hi {{recipient.name}}</header><footer>Our own footer</footer><script>alert(1)</script></body></html>';
+  const anonymousRequest = await apiRequest.newContext({ storageState: { cookies: [], origins: [] } });
+  let unauthenticated;
+  try {
+    unauthenticated = await anonymousRequest.post(`${API}/templates/preview-draft`, {
+      data: { subject: 'Hello {{recipient.name}}', body, subBrand: 'tmc' },
+    });
+  } finally {
+    await anonymousRequest.dispose();
+  }
+  expect([401, 403]).toContain(unauthenticated.status());
+
+  const response = await request.post(`${API}/templates/preview-draft`, {
+    headers: auth(),
+    data: { subject: 'Hello {{recipient.name}}', body, subBrand: 'tmc' },
+  });
+  expect(response.ok()).toBeTruthy();
+  const preview = await response.json();
+  expect(preview.subject).toBe('Hello Travel Customer');
+  expect(preview.body).toContain('<header>Hi Travel Customer</header>');
+  expect(preview.body).toContain('<footer>Our own footer</footer>');
+  expect(preview.body).toContain('background-color:#123456');
+  expect(preview.body).toContain(`src="${preview.sampleLogoUrl}"`);
+  expect(preview.body).not.toContain('onerror');
+  expect(preview.body).not.toContain('GlobusCRM');
+  expect(preview.body).not.toContain('<script>');
 });
 
 test('delivery history is paginated and exposes tenant-scoped message details', async ({ request }) => {
@@ -105,7 +150,7 @@ test('user-created template can be deleted', async ({ request }) => {
           subBrand,
           name: `${RUN_TAG}_${eventKey}_${subBrand}`,
           subject: `${RUN_TAG} subject`,
-          body: `${RUN_TAG} body`,
+          body: `<html><body style="background-color:#123456"><img src="{{branding.logoUrl}}" alt="Brand logo" onerror="alert(1)"><header>${RUN_TAG} body</header></body></html>`,
         },
       });
       if (response.status() === 201) {
@@ -119,7 +164,16 @@ test('user-created template can be deleted', async ({ request }) => {
 
   expect(created, 'an unused optional-event/subbrand slot must be available').toBeTruthy();
   expect(created.isDefault).toBe(false);
+  expect(created.body).toContain('<html><body style="background-color:#123456">');
+  expect(created.body).toContain('src="{{branding.logoUrl}}"');
+  expect(created.body).not.toContain('onerror');
   cleanupTemplateId = created.id;
+
+  const preview = await request.get(`${API}/templates/${created.id}/preview`, { headers: auth() });
+  expect(preview.ok()).toBeTruthy();
+  const renderedPreview = await preview.json();
+  expect(renderedPreview.body).toContain(`<header>${RUN_TAG} body</header>`);
+  expect(renderedPreview.body).toContain(`src="${renderedPreview.sampleLogoUrl}"`);
 
   const response = await request.delete(`${API}/templates/${created.id}`, { headers: auth() });
   expect(response.status()).toBe(204);

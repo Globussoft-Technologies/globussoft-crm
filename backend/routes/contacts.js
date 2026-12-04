@@ -3856,7 +3856,6 @@ router.delete(
         contactId: contact.id,
         recipientEmail: contact.email,
         recipientName: contact.name,
-        deletionReason: typeof req.body?.deletionReason === "string" ? req.body.deletionReason.trim() : "",
         subBrand: contact.subBrand || null,
       }, req.user.tenantId, "Admin bulk contact deletion");
     }
@@ -5566,7 +5565,6 @@ router.delete("/:id", requireContactOrLeadDelete, async (req, res) => {
       contactId: existing.id,
       recipientEmail: existing.email,
       recipientName: existing.name,
-      deletionReason: typeof req.body?.deletionReason === "string" ? req.body.deletionReason.trim() : "",
       subBrand: existing.subBrand || null,
     }, req.user.tenantId, "Admin contact deletion");
     await hardDeleteContact(prisma, existing.id);

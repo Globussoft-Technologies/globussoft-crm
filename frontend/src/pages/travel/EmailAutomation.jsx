@@ -1,15 +1,44 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlignCenter, AlignLeft, AlignRight, Bold, ChevronDown, ChevronUp, Eye, Italic, Mail, Pause, Pencil, Play, Plus, RefreshCw, Save, Send, SlidersHorizontal, Sparkles, Trash2, Underline, X } from "lucide-react";
 import { fetchApi } from "../../utils/api";
 import { useNotify } from "../../utils/notify";
 import { useActiveSubBrand } from "../../utils/subBrand";
-import { getDomainBranding } from "../../utils/domainBranding";
 import Pagination from "../../components/ui/Pagination";
 import "../../styles/travel-email-automation.css";
 
 const EMPTY = { name: "", eventKey: "", subBrand: "all", subject: "", body: "", isActive: false };
+const templateContent = template => ({
+  name: template?.name || "",
+  eventKey: template?.eventKey || "",
+  subBrand: template?.subBrand || "all",
+  subject: template?.subject || "",
+  body: template?.body || "",
+});
+function availableTravelEvents(catalog, templates, subBrand) {
+  const selectedScope = subBrand || "all";
+  return catalog.essential.concat(catalog.optional).filter(item =>
+    !templates.some(template =>
+      template.eventKey === item.value && (template.subBrand || "all") === selectedScope,
+    ),
+  );
+}
+function standaloneEmailDocument(body) {
+  const source = String(body || "");
+  if (/<html\b/i.test(source)) return source;
+  return `<html>${/<body\b/i.test(source) ? source : `<body>${source}</body>`}</html>`;
+}
+function editableEmailDocument(body, eventTemplate) {
+  const source = String(body || "");
+  if (/<html\b/i.test(source)) return source;
+  return /<html\b/i.test(String(eventTemplate || ""))
+    ? updateVisualEmailContent(eventTemplate, source)
+    : standaloneEmailDocument(source);
+}
 const HISTORY_PAGE_SIZE = 15;
+// Keep the cancellation automation available to the backend, but hide its
+// template card from the operator-facing list for now.
+const HIDDEN_TEMPLATE_EVENT_KEYS = new Set(["trip.cancelled"]);
 const brandLabel = value => value === "all" ? "All subbrands" : ({ tmc: "TMC", rfu: "RFU", travelstall: "Travel Stall", visasure: "Visa Sure" }[value] || value);
 const fields = [
   { label: "Recipient Name", key: "recipient.name" },
@@ -39,9 +68,9 @@ const fields = [
   { label: "Account Sign-in Link", key: "account.signInLink" },
   { label: "Tenant Email", key: "tenant.email" },
   { label: "Sender Email", key: "sender.email" },
+  { label: "Brand Logo URL", key: "branding.logoUrl" },
   { label: "Student Name (Contact)", key: "student.name" },
   { label: "Diagnostic Report Link", key: "diagnostic.reportUrl" },
-  { label: "Diagnostic Link", key: "diagnostic_link" },
   { label: "First Name", key: "first_name" },
   { label: "Site Visit Date & Time", key: "site_visit.date_time" },
   { label: "Site Visit Location", key: "site_visit.location" },
@@ -59,115 +88,7 @@ const fields = [
   { label: "Refund Date", key: "refund.date" },
   { label: "Refund Method", key: "refund.method" },
   { label: "Cancellation Reason", key: "trip.cancellationReason" },
-  { label: "Deletion Reason", key: "account.deletionReason" },
 ];
-if (typeof document !== "undefined" && !window.__travelEditorCaretBound) {
-  window.__travelEditorCaretBound = true;
-  document.addEventListener("input", event => {
-    const editor = event.target.closest?.(".travel-rich-editor");
-    if (!editor) return;
-    const selection = window.getSelection();
-    if (!selection?.rangeCount) return;
-    const range = selection.getRangeAt(0);
-    const before = range.cloneRange();
-    before.selectNodeContents(editor);
-    before.setEnd(range.startContainer, range.startOffset);
-    const caretOffset = before.toString().length;
-    requestAnimationFrame(() => {
-      const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
-      let node; let remaining = caretOffset;
-      while ((node = walker.nextNode())) { if (remaining <= node.nodeValue.length) break; remaining -= node.nodeValue.length; }
-      if (!node) return;
-      const restored = document.createRange(); restored.setStart(node, remaining); restored.collapse(true); selection.removeAllRanges(); selection.addRange(restored);
-    });
-  }, true);
-}
-if (typeof document !== "undefined" && !window.__travelPersonalizationInsertBound) {
-  window.__travelPersonalizationInsertBound = true;
-  let activeInput = null;
-  let inputSelection = { start: 0, end: 0 };
-  let activeEditor = null;
-  let editorRange = null;
-
-  const isSubjectInput = element => element?.tagName === "INPUT" && element.closest("label")?.textContent?.startsWith("Subject");
-  const rememberSelection = () => {
-    if (isSubjectInput(document.activeElement)) {
-      activeInput = document.activeElement;
-      inputSelection = { start: activeInput.selectionStart ?? activeInput.value.length, end: activeInput.selectionEnd ?? activeInput.value.length };
-      activeEditor = null;
-      return;
-    }
-    const selection = window.getSelection();
-    const editor = selection?.anchorNode?.parentElement?.closest?.(".travel-rich-editor");
-    if (editor && selection.rangeCount) {
-      activeEditor = editor;
-      editorRange = selection.getRangeAt(0).cloneRange();
-      activeInput = null;
-    }
-  };
-
-  document.addEventListener("focusin", rememberSelection, true);
-  document.addEventListener("keyup", rememberSelection, true);
-  document.addEventListener("mouseup", rememberSelection, true);
-  document.addEventListener("selectionchange", rememberSelection, true);
-  document.addEventListener("mousedown", event => {
-    if (event.target.closest?.(".travel-personalization-fields button")) event.preventDefault();
-  }, true);
-  // Keep insertion visible in contenteditable controls even when React's
-  // delegated click handler runs before the document-level selection helper.
-  document.addEventListener("click", event => {
-    const button = event.target.closest?.(".travel-personalization-fields button");
-    const editor = document.querySelector(".travel-rich-editor");
-    if (!button || !editor || editor.textContent.includes(`{{${button.textContent}}}`)) return;
-    const field = fields.find(item => item.label === button.textContent);
-    if (!field) return;
-    editor.appendChild(document.createTextNode(`${editor.textContent ? " " : ""}{{${field.key}}}`));
-    editor.dispatchEvent(new Event("input", { bubbles: true }));
-  }, true);
-  document.addEventListener("click", event => {
-    const button = event.target.closest?.(".travel-personalization-fields button");
-    if (!button) return;
-    const field = fields.find(item => item.label === button.textContent);
-    if (!field) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    const token = `{{${field.key}}}`;
-
-    if (activeInput && document.contains(activeInput)) {
-      const start = inputSelection.start;
-      const end = inputSelection.end;
-      const nextValue = `${activeInput.value.slice(0, start)}${token}${activeInput.value.slice(end)}`;
-      const valueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-      if (valueSetter) valueSetter.call(activeInput, nextValue);
-      else activeInput.value = nextValue;
-      activeInput.focus();
-      activeInput.setSelectionRange(start + token.length, start + token.length);
-      inputSelection = { start: start + token.length, end: start + token.length };
-      activeInput.dispatchEvent(new Event("input", { bubbles: true }));
-      return;
-    }
-
-    if (activeEditor && document.contains(activeEditor)) {
-      const selection = window.getSelection();
-      const range = editorRange?.cloneRange() || document.createRange();
-      if (!editorRange) {
-        range.selectNodeContents(activeEditor);
-        range.collapse(false);
-      }
-      range.deleteContents();
-      const textNode = document.createTextNode(token);
-      range.insertNode(textNode);
-      range.setStartAfter(textNode);
-      range.collapse(true);
-      selection.removeAllRanges();
-      selection.addRange(range);
-      editorRange = range.cloneRange();
-      activeEditor.focus();
-      activeEditor.dispatchEvent(new Event("input", { bubbles: true }));
-    }
-  }, true);
-}
-
 function Field({ label, children }) { return <label style={{ display: "grid", gap: 6, fontSize: ".78rem", fontWeight: 700 }}>{label}{children}</label>; }
 
 function aiDraftToHtml(value) {
@@ -179,13 +100,241 @@ function aiDraftToHtml(value) {
     .replace(/\r?\n/g, "<br />");
 }
 
-function TravelTemplateEditor({ draft, setDraft, catalog, onSave, onClose }) { const notify = useNotify(); const editorRef = useRef(null); const [generating, setGenerating] = useState(false); const [fieldQuery, setFieldQuery] = useState(""); const visibleFields = fields.filter(item => item.label.toLowerCase().includes(fieldQuery.trim().toLowerCase()) || item.key.toLowerCase().includes(fieldQuery.trim().toLowerCase())); const insert = value => setDraft(current => ({ ...current, body: `${current.body || ""} {{${value}}}` })); const command = name => { if (editorRef.current) { editorRef.current.focus(); document.execCommand(name); setDraft(current => ({ ...current, body: editorRef.current.innerHTML })); } }; const writeWithAi = async () => { const subject = String(draft.subject || "").trim(); if (!subject) { notify.error("Add a subject before writing with AI."); return; } const event = catalog.essential.concat(catalog.optional).find(item => item.value === draft.eventKey); setGenerating(true); try { const result = await fetchApi("/api/ai/draft", { method: "POST", body: JSON.stringify({ subject, context: `Travel email template "${draft.name || "Untitled"}" for the ${event?.label || draft.eventKey || "selected"} event and ${brandLabel(draft.subBrand || "all")}. Use relevant Travel CRM merge fields such as {{recipient.name}} or {{trip.destination}} where appropriate.`, tone: "professional and warm" }) }); const body = aiDraftToHtml(result?.draft); if (!body) throw new Error("AI returned an empty draft."); setDraft(current => ({ ...current, body })); if (editorRef.current) editorRef.current.innerHTML = body; notify.success("AI draft added to the email message."); } catch (error) { notify.error(error?.message || "AI could not write this template."); } finally { setGenerating(false); } }; return <div className="travel-modal" role="dialog" aria-modal="true"><form className="travel-template-editor card" onSubmit={onSave}><header className="travel-template-editor-header"><h2>{draft.id ? "Edit Template" : "New Template"}</h2><div><button type="button" className="btn-secondary" onClick={() => setDraft({ ...EMPTY, eventKey: catalog.essential[0]?.value || "" })}>Clear draft</button><button type="button" className="travel-icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div></header><div className="travel-template-editor-layout"><section className="travel-template-editor-main"><div className="travel-template-fields"><Field label="Template Name *"><input className="input-field" required placeholder="Template name" value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} /></Field><Field label="Category"><input className="input-field" value="General" readOnly /></Field></div><div className="travel-template-fields"><Field label="Event trigger *"><select className="input-field" required value={draft.eventKey} onChange={e => setDraft({ ...draft, eventKey: e.target.value })}>{catalog.essential.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}<optgroup label="Optional">{catalog.optional.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup></select></Field><Field label="Subbrand"><select className="input-field" value={draft.subBrand} onChange={e => setDraft({ ...draft, subBrand: e.target.value })}><option value="all">All subbrands</option>{catalog.subBrands.map(item => <option key={item} value={item}>{brandLabel(item)}</option>)}</select></Field></div><Field label="Subject *"><input className="input-field" required placeholder="Subject" value={draft.subject} onChange={e => setDraft({ ...draft, subject: e.target.value })} /></Field><div className="travel-message-label">Message *</div><div className="travel-editor-toolbar"><button type="button" className="btn-secondary travel-ai-write" onClick={writeWithAi} disabled={generating}><Sparkles size={14} /> {generating ? "Writing..." : "Write with AI"}</button><button type="button" className="btn-secondary" onClick={() => command("bold")}><Bold size={14} /></button><button type="button" className="btn-secondary" onClick={() => command("italic")}><Italic size={14} /></button><button type="button" className="btn-secondary" onClick={() => command("underline")}><Underline size={14} /></button><button type="button" className="btn-secondary" onClick={() => command("justifyLeft")}><AlignLeft size={14} /></button><button type="button" className="btn-secondary" onClick={() => command("justifyCenter")}><AlignCenter size={14} /></button><button type="button" className="btn-secondary" onClick={() => command("justifyRight")}><AlignRight size={14} /></button></div><div ref={editorRef} className="travel-rich-editor" contentEditable suppressContentEditableWarning role="textbox" aria-label="Email message" onInput={e => setDraft({ ...draft, body: e.currentTarget.innerHTML })} dangerouslySetInnerHTML={{ __html: draft.body || "" }} /><p className="travel-editor-note">Recipients are resolved automatically from the event. Passwords are never sent.</p></section><aside className="travel-personalization"><div className="travel-personalization-heading"><strong>Personalization</strong><small>{fieldQuery.trim() ? `${visibleFields.length} of ${fields.length}` : fields.length} fields</small></div><p>Travel CRM fields can be inserted into the subject or message.</p><input className="input-field" placeholder="Filter merge fields..." value={fieldQuery} onChange={event => setFieldQuery(event.target.value)} /><div className="travel-personalization-fields">{visibleFields.map(item => <button type="button" key={item.key} onClick={() => insert(item.key)}>{item.label}</button>)}</div></aside></div><footer className="travel-template-editor-footer"><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary"><Save size={14} /> Save</button></footer></form></div>; }
+function visualEmailContent(html, sampleLogoUrl = "") {
+  const source = String(html || "");
+  const documentBody = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(source)?.[1] ?? source;
+  const messageCell = /<td\b[^>]*(?:data-editor-message=["']true["']|font-size:\s*16px;line-height:\s*1\.7)[^>]*>([\s\S]*?)<\/td>/i.exec(documentBody);
+  const content = messageCell?.[1] ?? documentBody;
+  if (!sampleLogoUrl) return content;
+  const container = document.createElement("div");
+  container.innerHTML = content;
+  container.querySelectorAll("img[src]").forEach(img => {
+    if (img.getAttribute("src") === "{{branding.logoUrl}}") img.setAttribute("src", sampleLogoUrl);
+  });
+  return container.innerHTML;
+}
+
+function restoreVisualLogoMergeField(content, sampleLogoUrl) {
+  if (!sampleLogoUrl) return content;
+  const container = document.createElement("div");
+  container.innerHTML = content;
+  container.querySelectorAll("img[src]").forEach(img => {
+    if (img.getAttribute("src") === sampleLogoUrl) img.setAttribute("src", "{{branding.logoUrl}}");
+  });
+  return container.innerHTML;
+}
+
+function visualEmailBodyStyle(html) {
+  const source = String(html || "");
+  const body = /<body\b/i.test(source) ? new DOMParser().parseFromString(source, "text/html").body : null;
+  const css = body?.querySelector("[data-editor-message='true']")?.style || body?.style;
+  return {
+    fontSize: css?.fontSize || "16px",
+    fontFamily: css?.fontFamily || "Times New Roman, serif",
+    lineHeight: css?.lineHeight || "normal",
+    color: css?.color || "#000000",
+    backgroundColor: css?.backgroundColor || "#ffffff",
+    padding: css?.padding || "8px",
+  };
+}
+
+function updateVisualEmailContent(html, content) {
+  const source = String(html || "");
+  const markedMessageCell = /(<td\b[^>]*(?:data-editor-message=["']true["']|font-size:\s*16px;line-height:\s*1\.7)[^>]*>)[\s\S]*?(<\/td>)/i;
+  const recipientMessageCell = /(<td\b[^>]*>)(?:(?!<\/td>)[\s\S])*?{{\s*recipient\.name\s*}}(?:(?!<\/td>)[\s\S])*?(<\/td>)/i;
+  const messageCell = markedMessageCell.test(source) ? markedMessageCell : recipientMessageCell;
+  if (messageCell.test(source)) return source.replace(messageCell, (_match, open, close) => `${open}${content}${close}`);
+  return /<body\b[^>]*>[\s\S]*?<\/body>/i.test(source)
+    ? source.replace(/(<body\b[^>]*>)[\s\S]*?(<\/body>)/i, (_match, open, close) => `${open}${content}${close}`)
+    : content;
+}
+
+function HtmlTravelTemplateEditor({ draft, savedTemplate, setDraft, catalog, existingTemplates, onSave, onClear, onDiscard, onClose }) {
+  const notify = useNotify();
+  const visualRef = useRef(null);
+  const renderedVisualElementRef = useRef(null);
+  const renderedVisualSourceRef = useRef(null);
+  const htmlRef = useRef(null);
+  const subjectRef = useRef(null);
+  const personalizationRef = useRef(null);
+  const selectionRef = useRef({ target: "visual", range: null, start: 0, end: 0 });
+  const [generating, setGenerating] = useState(false);
+  const [fieldQuery, setFieldQuery] = useState("");
+  const [editorHeight, setEditorHeight] = useState(360);
+  const [mode, setMode] = useState("visual");
+  const [customHtmlLayout, setCustomHtmlLayout] = useState(false);
+  const [previewMode, setPreviewMode] = useState("desktop");
+  const [livePreview, setLivePreview] = useState({ subject: "", body: "" });
+  const [visualContent, setVisualContent] = useState({ source: null, html: "", bodyStyle: visualEmailBodyStyle(""), sampleLogoUrl: "" });
+  const [mobileTab, setMobileTab] = useState("editor");
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const result = await fetchApi("/api/travel/email-automation/templates/preview-draft", {
+          method: "POST",
+          body: JSON.stringify({
+            subject: draft.subject,
+            body: customHtmlLayout ? standaloneEmailDocument(draft.body) : draft.body,
+            eventKey: draft.eventKey,
+            subBrand: draft.subBrand,
+          }),
+        });
+        if (!cancelled) {
+          const previewLogoUrl = String(result.sampleLogoUrl || "").trim();
+          let previewBody = String(result.body || "");
+          if (!/<html\b/i.test(previewBody)) {
+            const eventTemplate = catalog.essential.concat(catalog.optional).find(item => item.value === draft.eventKey)?.body;
+            if (/<html\b/i.test(String(eventTemplate || ""))) previewBody = updateVisualEmailContent(eventTemplate, previewBody);
+          }
+          previewBody = previewLogoUrl
+            ? previewBody
+              .replaceAll("{{branding.logoUrl}}", previewLogoUrl)
+              .replaceAll("Sample logoUrl", previewLogoUrl)
+            : previewBody;
+          const previewBodyWithLogoFallback = previewBody.replace(
+            /<img\b(?![^>]*\bonerror=)/gi,
+            '<img onerror="this.onerror=null;this.style.display=\'none\';"',
+          );
+          setLivePreview({ ...result, body: previewBodyWithLogoFallback });
+          setVisualContent(current => current.source === draft.body
+            ? current
+            : { source: draft.body, html: visualEmailContent(result.templateBody, result.sampleLogoUrl), bodyStyle: visualEmailBodyStyle(result.templateBody), sampleLogoUrl: result.sampleLogoUrl || "" });
+        }
+      } catch (_error) {
+        if (!cancelled) setLivePreview({ subject: "", body: "" });
+      }
+    }, 250);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [draft.subject, draft.body, draft.eventKey, draft.subBrand, customHtmlLayout]);
+  const isEditing = Boolean(savedTemplate);
+  const selectedScope = draft.subBrand || "all";
+  const allEvents = catalog.essential.concat(catalog.optional);
+  const availableEvents = isEditing ? allEvents : availableTravelEvents(catalog, existingTemplates, selectedScope);
+  const essentialEvents = availableEvents.filter(item => catalog.essential.some(event => event.value === item.value));
+  const optionalEvents = availableEvents.filter(item => catalog.optional.some(event => event.value === item.value));
+  const initialEventKey = availableTravelEvents(catalog, existingTemplates, selectedScope)[0]?.value || "";
+  const hasUnsavedContent = isEditing
+    ? JSON.stringify(templateContent(draft)) !== JSON.stringify(templateContent(savedTemplate))
+    : Boolean(draft.name?.trim() || draft.subject?.trim() || draft.body?.trim() || draft.subBrand !== "all" || draft.eventKey !== initialEventKey);
+  const visibleFields = fields.filter(item => item.label.toLowerCase().includes(fieldQuery.trim().toLowerCase()) || item.key.toLowerCase().includes(fieldQuery.trim().toLowerCase()));
+  useLayoutEffect(() => {
+    const editor = visualRef.current;
+    if (mode !== "visual" || !editor) return;
+    if (renderedVisualElementRef.current === editor && renderedVisualSourceRef.current === visualContent.source) return;
+    editor.innerHTML = visualContent.html;
+    renderedVisualElementRef.current = editor;
+    renderedVisualSourceRef.current = visualContent.source;
+  }, [mode, visualContent.source, visualContent.html]);
+  useLayoutEffect(() => {
+    const editor = mode === "visual" ? visualRef.current : htmlRef.current;
+    if (editor) setEditorHeight(height => Math.max(height, editor.scrollHeight, 360));
+  }, [draft.body, mode]);
+  useEffect(() => {
+    const closeOnOutsideClick = event => {
+      if (personalizationRef.current && !personalizationRef.current.contains(event.target)) personalizationRef.current.open = false;
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
+  }, []);
+  const updateBody = body => setDraft(current => ({ ...current, body }));
+  const updateVisualBody = content => {
+    const body = updateVisualEmailContent(draft.body, restoreVisualLogoMergeField(content, visualContent.sampleLogoUrl));
+    renderedVisualElementRef.current = visualRef.current;
+    renderedVisualSourceRef.current = body;
+    setVisualContent(current => ({ ...current, source: body, html: content }));
+    updateBody(body);
+  };
+  const rememberVisualSelection = () => {
+    const selection = window.getSelection();
+    if (selection?.rangeCount && visualRef.current?.contains(selection.anchorNode)) selectionRef.current = { target: "visual", range: selection.getRangeAt(0).cloneRange() };
+  };
+  const rememberTextSelection = target => {
+    const element = target === "subject" ? subjectRef.current : htmlRef.current;
+    if (element) selectionRef.current = { target, start: element.selectionStart ?? element.value.length, end: element.selectionEnd ?? element.value.length, range: null };
+  };
+  const insertField = key => {
+    const token = `{{${key}}}`;
+    const saved = selectionRef.current;
+    if (saved.target === "subject") {
+      const input = subjectRef.current; const start = saved.start ?? input.value.length; const end = saved.end ?? start;
+      setDraft(current => ({ ...current, subject: `${current.subject.slice(0, start)}${token}${current.subject.slice(end)}` }));
+      requestAnimationFrame(() => { input.focus(); input.setSelectionRange(start + token.length, start + token.length); rememberTextSelection("subject"); });
+    } else if (saved.target === "html") {
+      const area = htmlRef.current; const start = saved.start ?? area.value.length; const end = saved.end ?? start;
+      updateBody(`${draft.body.slice(0, start)}${token}${draft.body.slice(end)}`);
+      requestAnimationFrame(() => { area.focus(); area.setSelectionRange(start + token.length, start + token.length); rememberTextSelection("html"); });
+    } else if (saved.range && visualRef.current) {
+      const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(saved.range);
+      const node = document.createTextNode(token); saved.range.deleteContents(); saved.range.insertNode(node); saved.range.setStartAfter(node); saved.range.collapse(true); selection.removeAllRanges(); selection.addRange(saved.range);
+      updateVisualBody(visualRef.current.innerHTML); visualRef.current.focus();
+    } else {
+      if (visualRef.current) {
+        const editor = visualRef.current;
+        const content = `${editor.innerHTML}${token}`;
+        editor.innerHTML = content;
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        range.collapse(false);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        updateVisualBody(content);
+        editor.focus();
+        rememberVisualSelection();
+      }
+      else updateBody(`${draft.body || ""}${token}`);
+    }
+  };
+  const enterHtmlMode = () => {
+    setCustomHtmlLayout(true);
+    if (String(draft.body || "").trim() && !/<html\b/i.test(String(draft.body || ""))) {
+      const eventTemplate = catalog.essential.concat(catalog.optional).find(item => item.value === draft.eventKey)?.body;
+      updateBody(editableEmailDocument(draft.body, eventTemplate));
+    }
+    setMode("html");
+  };
+  const changeSubBrand = value => {
+    if (isEditing) {
+      setDraft({ ...draft, subBrand: value });
+      return;
+    }
+    const scopedEvents = availableTravelEvents(catalog, existingTemplates, value);
+    const eventKey = scopedEvents.some(item => item.value === draft.eventKey) ? draft.eventKey : scopedEvents[0]?.value || "";
+    setDraft({ ...draft, subBrand: value, eventKey });
+  };
+  const command = name => { visualRef.current?.focus(); document.execCommand(name); updateVisualBody(visualRef.current?.innerHTML || ""); rememberVisualSelection(); };
+  const writeWithAi = async () => { const subject = String(draft.subject || "").trim(); if (!subject) { notify.error("Add a subject before writing with AI."); return; } const event = catalog.essential.concat(catalog.optional).find(item => item.value === draft.eventKey); setGenerating(true); try { const result = await fetchApi("/api/ai/draft", { method: "POST", body: JSON.stringify({ subject, context: `Travel email template "${draft.name || "Untitled"}" for the ${event?.label || draft.eventKey || "selected"} event and ${brandLabel(draft.subBrand || "all")}. Use relevant Travel CRM merge fields such as {{recipient.name}} or {{trip.destination}} where appropriate.`, tone: "professional and warm" }) }); const body = aiDraftToHtml(result?.draft); if (!body) throw new Error("AI returned an empty draft."); updateBody(body); notify.success("AI draft added to the email message."); } catch (error) { notify.error(error?.message || "AI could not write this template."); } finally { setGenerating(false); } };
+  return <div className="travel-modal" role="dialog" aria-modal="true"><form className="travel-template-editor card" onSubmit={event => {
+    const body = customHtmlLayout && String(draft.body || "").trim() ? standaloneEmailDocument(draft.body) : undefined;
+    onSave(event, body);
+  }}>
+    <header className="travel-template-editor-header"><h2>{isEditing ? "Edit Template" : "New Template"}</h2><div>{hasUnsavedContent && <button type="button" className="btn-secondary" onClick={event => { event.preventDefault(); event.stopPropagation(); if (isEditing) onDiscard(); else onClear(); }}>{isEditing ? "Discard changes" : "Clear draft"}</button>}<button type="button" className="travel-icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div></header>
+    <div className="travel-template-editor-content">
+      <div className="travel-template-editor-fields">
+        <div className="travel-template-fields"><Field label="Template Name *"><input className="input-field" required placeholder="Template name" value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} /></Field><Field label="Category"><input className="input-field" value="General" readOnly /></Field></div>
+        <div className="travel-template-fields"><Field label="Event trigger *"><select className="input-field" required disabled={isEditing} value={draft.eventKey} onChange={e => setDraft({ ...draft, eventKey: e.target.value })}>{availableEvents.length === 0 ? <option value="" disabled>No available event triggers</option> : <><option value="" disabled>Select an event trigger</option>{essentialEvents.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}{optionalEvents.length > 0 && <optgroup label="Optional">{optionalEvents.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</optgroup>}</>}</select></Field><Field label="Subbrand"><select className="input-field" value={draft.subBrand} onChange={e => changeSubBrand(e.target.value)}><option value="all">All subbrands</option>{catalog.subBrands.map(item => <option key={item} value={item}>{brandLabel(item)}</option>)}</select></Field></div>
+        <Field label="Subject *"><input ref={subjectRef} className="input-field" required placeholder="Subject" value={draft.subject} onFocus={() => rememberTextSelection("subject")} onSelect={() => rememberTextSelection("subject")} onChange={e => { setDraft({ ...draft, subject: e.target.value }); rememberTextSelection("subject"); }} /></Field>
+      </div>
+      <div className="travel-template-editor-layout">
+        <section className={`travel-template-editor-main ${mobileTab === "preview" ? "mobile-hidden" : ""}`}>
+          <div className="travel-editor-heading"><div className="travel-message-label">Message *</div><details ref={personalizationRef} className="travel-personalization-dropdown"><summary>+ Personalization</summary><div className="travel-personalization-menu"><label htmlFor="travel-merge-field-search">Search merge fields</label><input id="travel-merge-field-search" className="input-field" aria-label="Filter merge fields" placeholder="Filter merge fields..." value={fieldQuery} onChange={event => setFieldQuery(event.target.value)} /><small>{fieldQuery.trim() ? `${visibleFields.length} of ${fields.length}` : `${fields.length} fields`}</small><div className="travel-personalization-fields">{visibleFields.map(item => <button type="button" key={item.key} onMouseDown={event => event.preventDefault()} onClick={() => { insertField(item.key); personalizationRef.current.open = false; }}>{item.label}</button>)}</div></div></details></div>
+          <div className="travel-editor-mode-tabs"><button type="button" className={mode === "visual" ? "active" : ""} onClick={() => setMode("visual")}>Visual Editor</button><button type="button" className={mode === "html" ? "active" : ""} onClick={enterHtmlMode}>HTML Editor</button></div>
+          <div className="travel-editor-toolbar"><button type="button" className="btn-secondary travel-ai-write" onClick={writeWithAi} disabled={generating}><Sparkles size={14} /> {generating ? "Writing..." : "Write with AI"}</button>{[["bold", <Bold key="bold-icon" size={14} />], ["italic", <Italic key="italic-icon" size={14} />], ["underline", <Underline key="underline-icon" size={14} />], ["justifyLeft", <AlignLeft key="left-icon" size={14} />], ["justifyCenter", <AlignCenter key="center-icon" size={14} />], ["justifyRight", <AlignRight key="right-icon" size={14} />]].map(([name, icon]) => <button key={name} type="button" className="btn-secondary" onClick={() => command(name)}>{icon}</button>)}</div>
+          {mode === "visual" ? <div ref={visualRef} style={{ height: editorHeight, ...visualContent.bodyStyle }} className="travel-rich-editor" contentEditable suppressContentEditableWarning role="textbox" aria-label="Email message" onInput={e => updateVisualBody(e.currentTarget.innerHTML)} onKeyUp={rememberVisualSelection} onMouseUp={rememberVisualSelection} /> : <textarea ref={htmlRef} style={{ height: editorHeight }} className="travel-html-editor" aria-label="HTML email message" value={draft.body || ""} onFocus={() => rememberTextSelection("html")} onSelect={() => rememberTextSelection("html")} onChange={e => { updateBody(e.target.value); rememberTextSelection("html"); }} spellCheck="false" />}
+          <p className="travel-editor-note">HTML is sanitized before saving. The preview is isolated and merge tags are replaced with sample values only in the preview.</p>
+        </section>
+        <aside className={`travel-template-preview ${mobileTab === "editor" ? "mobile-hidden" : ""}`}><div className="travel-preview-heading"><div><strong>Live preview</strong><small>{livePreview.subject || "Email subject"}</small></div><div className="travel-preview-controls"><button type="button" className={previewMode === "desktop" ? "active" : ""} onClick={() => setPreviewMode("desktop")}>Desktop</button><button type="button" className={previewMode === "mobile" ? "active" : ""} onClick={() => setPreviewMode("mobile")}>Mobile</button></div></div><div className={`travel-preview-canvas ${previewMode}`}><iframe title="Email live preview" sandbox="" srcDoc={livePreview.body || ""} /></div></aside>
+      </div>
+    </div>
+    <div className="travel-editor-mobile-tabs"><button type="button" className={mobileTab === "editor" ? "active" : ""} onClick={() => setMobileTab("editor")}>Editor</button><button type="button" className={mobileTab === "preview" ? "active" : ""} onClick={() => setMobileTab("preview")}>Preview</button></div><footer className="travel-template-editor-footer"><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button><button type="submit" className="btn-primary" disabled={!isEditing && availableEvents.length === 0}><Save size={14} /> {isEditing ? "Save changes" : "Save"}</button></footer></form></div>;
+}
 
 function LegacyDeliveryHistory({ logs, pagination, selectedIds, busy, onTogglePage, onToggleOne, onDelete, onOpen, onPageChange }) {
   const allSelected = logs.length > 0 && logs.every(item => selectedIds.includes(item.id));
   return <section className="card travel-delivery-history">
     <div className="travel-history-heading"><div><h2>Delivery history</h2><p>Click a record to view the subject and exact message.</p></div><div className="travel-history-actions"><label><input type="checkbox" checked={allSelected} onChange={onTogglePage} /> Select page</label><button type="button" className="btn-secondary danger" disabled={!selectedIds.length || busy} onClick={onDelete}><Trash2 size={14} /> Delete selected{selectedIds.length ? ` (${selectedIds.length})` : ""}</button></div></div>
-    {busy && !logs.length ? <p>Loading delivery history...</p> : logs.length ? <div className="travel-history-list">{logs.map(item => <article className="travel-delivery-row" key={item.id} role="button" tabIndex={0} onClick={() => onOpen(item)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") onOpen(item); }}><input type="checkbox" aria-label={`Select delivery to ${item.recipientEmail}`} checked={selectedIds.includes(item.id)} onClick={event => event.stopPropagation()} onChange={() => onToggleOne(item.id)} /><span><time>{new Date(item.createdAt).toLocaleString()}</time><b>{item.eventKey}</b><small>{item.recipientEmail}</small><em>{item.subject}</em></span><strong className={String(item.status).toLowerCase()}>{item.status}{item.errorMessage ? ` · ${item.errorMessage}` : ""}</strong></article>)}</div> : <p className="travel-history-empty">No delivery history yet.</p>}
+    {busy && !logs.length ? <p>Loading delivery history...</p> : logs.length ? <div className="travel-history-list">{logs.map(item => <article className="travel-delivery-row" key={item.id} role="button" tabIndex={0} onClick={() => onOpen(item)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") onOpen(item); }}><input type="checkbox" aria-label={`Select delivery to ${item.recipientEmail}`} checked={selectedIds.includes(item.id)} onClick={event => event.stopPropagation()} onChange={() => onToggleOne(item.id)} /><span><time>{new Date(item.createdAt).toLocaleString()}</time><b>{item.eventKey}</b><small>{item.recipientEmail}</small><em>{item.subject}</em></span><strong className={String(item.status).toLowerCase()}>{item.status}{item.errorMessage ? ` Â· ${item.errorMessage}` : ""}</strong></article>)}</div> : <p className="travel-history-empty">No delivery history yet.</p>}
     <Pagination page={pagination.page || 1} pageSize={pagination.limit || HISTORY_PAGE_SIZE} total={pagination.total || 0} onChange={onPageChange} className="travel-history-pagination" />
   </section>;
 }
@@ -243,7 +392,7 @@ function DeliveryHistory({ logs, pagination, selectedIds, busy, resendBusyId, on
   };
   return <section className="card travel-delivery-history">
     <div className="travel-history-heading"><div><h2>Delivery history</h2><p>Click a record to view the subject and exact message.</p></div><div className="travel-history-actions"><div className="travel-history-bulk-actions"><button type="button" className="btn-secondary travel-history-bulk-button" onClick={() => setBulkActionsOpen(open => !open)} aria-haspopup="menu" aria-expanded={bulkActionsOpen}><SlidersHorizontal size={14} /> Bulk actions{selectedIds.length ? ` (${selectedIds.length})` : ""}{bulkActionsOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>{bulkActionsOpen && <div className="travel-history-bulk-menu" role="menu" aria-label="Bulk actions"><strong>Bulk actions</strong><span>{selectedIds.length} selected</span><button type="button" className="btn-secondary" onClick={toggleCurrentPage}>{allSelected ? "Clear current page" : "Select current page"}</button><button type="button" className="btn-secondary" onClick={selectAllPresent} disabled={selectingAll}>{selectingAll ? "Selecting..." : "Select all present"}</button>{selectedIds.length > 0 && <button type="button" className="btn-secondary" onClick={clearSelection}>Clear selection</button>}<button type="button" className="btn-secondary danger" disabled={!selectedIds.length || busy} onClick={deleteSelected}><Trash2 size={14} /> Delete selected{selectedIds.length ? ` (${selectedIds.length})` : ""}</button></div>}</div></div></div>
-    {busy && !logs.length ? <p>Loading delivery history...</p> : logs.length ? <div className="travel-history-list">{logs.map(item => <article className="travel-delivery-row" key={item.id} role="button" tabIndex={0} onClick={() => onOpen(item)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") onOpen(item); }}><input type="checkbox" aria-label={`Select delivery to ${item.recipientEmail}`} checked={selectedIds.includes(item.id)} onClick={event => event.stopPropagation()} onChange={() => onToggleOne(item.id)} /><span><time>{new Date(item.createdAt).toLocaleString()}</time><b>{item.eventKey}</b><small>{item.recipientEmail}</small><em>{item.subject}</em></span><div className="travel-delivery-result"><strong className={String(item.status).toLowerCase()}>{item.status}</strong>{item.errorMessage && <small className="travel-delivery-error">{item.errorMessage}</small>}{String(item.status).toUpperCase() === "FAILED" && <button type="button" className="btn-secondary travel-delivery-resend" aria-label={`Resend email to ${item.recipientEmail}`} disabled={resendBusyId === item.id} onClick={event => { event.stopPropagation(); if (onResend) onResend(item); else resendFallback(item); }}>{resendBusyId === item.id ? "Resending…" : <><Send size={13} /> Resend</>}</button>}</div></article>)}</div> : <p className="travel-history-empty">No delivery history yet.</p>}
+    {busy && !logs.length ? <p>Loading delivery history...</p> : logs.length ? <div className="travel-history-list">{logs.map(item => <article className="travel-delivery-row" key={item.id} role="button" tabIndex={0} onClick={() => onOpen(item)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") onOpen(item); }}><input type="checkbox" aria-label={`Select delivery to ${item.recipientEmail}`} checked={selectedIds.includes(item.id)} onClick={event => event.stopPropagation()} onChange={() => onToggleOne(item.id)} /><span><time>{new Date(item.createdAt).toLocaleString()}</time><b>{item.eventKey}</b><small>{item.recipientEmail}</small><em>{item.subject}</em></span><div className="travel-delivery-result"><strong className={String(item.status).toLowerCase()}>{item.status}</strong>{item.errorMessage && <small className="travel-delivery-error">{item.errorMessage}</small>}{String(item.status).toUpperCase() === "FAILED" && <button type="button" className="btn-secondary travel-delivery-resend" aria-label={`Resend email to ${item.recipientEmail}`} disabled={resendBusyId === item.id} onClick={event => { event.stopPropagation(); if (onResend) onResend(item); else resendFallback(item); }}>{resendBusyId === item.id ? "Resendingâ€¦" : <><Send size={13} /> Resend</>}</button>}</div></article>)}</div> : <p className="travel-history-empty">No delivery history yet.</p>}
     <Pagination page={pagination.page || 1} pageSize={pagination.limit || HISTORY_PAGE_SIZE} total={pagination.total || 0} onChange={onPageChange} className="travel-history-pagination" />
   </section>;
 }
@@ -260,6 +409,7 @@ export default function TravelEmailAutomation() {
   const [logDetail, setLogDetail] = useState(null);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [templateDraft, setTemplateDraft] = useState(null);
+  const [savedTemplate, setSavedTemplate] = useState(null);
   const [deleteTemplate, setDeleteTemplate] = useState(null);
   const [previewData, setPreviewData] = useState(null);
   const [tab, setTab] = useState("templates");
@@ -315,11 +465,13 @@ export default function TravelEmailAutomation() {
   const visibleTemplates = useMemo(() => {
     const query = templateSearch.trim().toLowerCase();
     return templates.filter(item =>
+      !HIDDEN_TEMPLATE_EVENT_KEYS.has(item.eventKey) &&
       (templateSubBrand === "all" || (item.subBrand || "all") === templateSubBrand) &&
       (!query || [item.name, item.subject, item.eventLabel, item.eventKey, item.body]
         .some(value => String(value || "").toLowerCase().includes(query))),
     ).sort((a, b) => Number(Boolean(b.isActive)) - Number(Boolean(a.isActive)));
   }, [templates, templateSearch, templateSubBrand]);
+  const availableTemplateCount = templates.filter(item => !HIDDEN_TEMPLATE_EVENT_KEYS.has(item.eventKey)).length;
   const grouped = useMemo(() => visibleTemplates.reduce((map, item) => {
     (map[item.eventKey] ||= []).push(item);
     return map;
@@ -330,24 +482,76 @@ export default function TravelEmailAutomation() {
       const next = typeof nextDraft === "function" ? nextDraft(current) : nextDraft;
       if (!current || !next || next.id || next.eventKey === current.eventKey) return next;
       const selected = catalog.essential.concat(catalog.optional).find(item => item.value === next.eventKey);
+      if (!next.eventKey) {
+        const previous = catalog.essential.concat(catalog.optional).find(item => item.value === current.eventKey);
+        return {
+          ...next,
+          name: current.name === previous?.label ? "" : current.name,
+          subject: current.subject === previous?.subject ? "" : current.subject,
+          body: current.body === previous?.body ? "" : current.body,
+        };
+      }
       if (!selected) return next;
+      const previous = catalog.essential.concat(catalog.optional).find(item => item.value === current.eventKey);
       return {
         ...next,
         name: selected.label || next.name,
         subject: selected.subject || "",
-        body: selected.body || "",
+        body: (!current.eventKey && !current.body) || current.body === previous?.body ? (selected.body || "") : current.body,
       };
     });
   };
 
-  const saveTemplate = async event => {
+  const openNewTemplate = () => {
+    const firstEvent = availableTravelEvents(catalog, templates, "all")[0];
+    setSavedTemplate(null);
+    setTemplateDraft({ ...EMPTY, eventKey: firstEvent?.value || "", body: firstEvent?.body || "" });
+  };
+  const openSavedTemplate = item => {
+    const snapshot = { ...item, subBrand: item.subBrand || "all" };
+    setSavedTemplate(snapshot);
+    setTemplateDraft({ ...snapshot });
+  };
+  const clearDraft = async () => {
+    if (savedTemplate) return;
+    const confirmed = await notify.confirm({
+      title: "Clear email draft",
+      message: "Clear the unsaved template content?",
+      confirmText: "Clear draft",
+      destructive: true,
+    });
+    if (confirmed) {
+      const firstEvent = availableTravelEvents(catalog, templates, "all")[0];
+      setTemplateDraft({ ...EMPTY, eventKey: firstEvent?.value || "" });
+    }
+  };
+  const discardChanges = async () => {
+    if (!savedTemplate) return;
+    const confirmed = await notify.confirm({
+      title: "Discard template changes",
+      message: "Restore the last saved version of this template? The automation will keep its current status.",
+      confirmText: "Discard changes",
+      destructive: true,
+    });
+    if (confirmed) setTemplateDraft({ ...savedTemplate });
+  };
+
+  const saveTemplate = async (event, customHtmlBody) => {
     event.preventDefault();
     try {
-      const method = templateDraft.id ? "PUT" : "POST";
-      const url = templateDraft.id ? `/api/travel/email-automation/templates/${templateDraft.id}` : "/api/travel/email-automation/templates";
-      await fetchApi(url, { method, body: JSON.stringify(templateDraft) });
+      const method = savedTemplate ? "PUT" : "POST";
+      const url = savedTemplate ? `/api/travel/email-automation/templates/${savedTemplate.id}` : "/api/travel/email-automation/templates";
+      const content = {
+        ...templateContent(templateDraft),
+        ...(customHtmlBody !== undefined ? { body: customHtmlBody } : {}),
+      };
+      const payload = savedTemplate
+        ? { name: content.name, subject: content.subject, body: content.body, subBrand: content.subBrand }
+        : { ...content, isActive: false };
+      await fetchApi(url, { method, body: JSON.stringify(payload) });
       notify.success("Template saved.");
       setTemplateDraft(null);
+      setSavedTemplate(null);
       await load();
     } catch (e) {
       notify.error(e?.message || "Template could not be saved.");
@@ -384,8 +588,6 @@ export default function TravelEmailAutomation() {
     const previewBrand = item.subBrand && item.subBrand !== "all" ? item.subBrand : activeSubBrand;
     const params = new URLSearchParams();
     if (previewBrand) params.set("subBrand", previewBrand);
-    const domainLogoUrl = getDomainBranding().logoUrl;
-    params.set("defaultLogoUrl", new URL(domainLogoUrl, window.location.origin).toString());
     const suffix = `?${params.toString()}`;
     setPreviewData(await fetchApi(`/api/travel/email-automation/templates/${item.id}/preview${suffix}`));
   };
@@ -455,14 +657,14 @@ export default function TravelEmailAutomation() {
   };
 
   return <main className="travel-page" style={{ padding: "1.5rem 2rem 2.5rem", maxWidth: 1500, margin: "0 auto" }}>
-    <header className="travel-email-header"><Mail size={26} /><div><h1>Email automation</h1><p>Create Travel email templates and event triggers.</p></div><span /><button className="btn-secondary" onClick={load}><RefreshCw size={15} /> Refresh</button>{tab === "templates" && <button className="btn-primary" onClick={() => setTemplateDraft({ ...EMPTY, eventKey: catalog.essential[0]?.value || "" })}><Plus size={15} /> Create new template</button>}</header>
+    <header className="travel-email-header"><Mail size={26} /><div><h1>Email automation</h1><p>Create Travel email templates and event triggers.</p></div><span /><button className="btn-secondary" onClick={load}><RefreshCw size={15} /> Refresh</button>{tab === "templates" && <button className="btn-primary" onClick={openNewTemplate}><Plus size={15} /> Create new template</button>}</header>
     <nav className="travel-email-tabs">{[["templates", "Email templates"], ["logs", "Delivery history"]].map(([key, label]) => <button key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>{label}</button>)}</nav>
     <div className="travel-email-info"><strong>Travel CRM only.</strong> Templates, recipients, and delivery history are separate from Generic and Wellness. Recipients are resolved automatically; passwords are never sent.</div>
-    {loading ? <p>Loading...</p> : error ? <p>{error}</p> : tab === "templates" ? <section><div className="travel-section-heading"><div><h2>Email templates</h2><p>Each active template sends when its event trigger occurs.</p></div><span>{visibleTemplates.length}{visibleTemplates.length !== templates.length ? ` of ${templates.length}` : ""} templates</span></div><div className="travel-template-filter"><select className="input-field" aria-label="Filter templates by subbrand" value={templateSubBrand} onChange={e => setTemplateSubBrand(e.target.value)}><option value="all">All subbrands</option>{catalog.subBrands.map(item => <option key={item} value={item}>{brandLabel(item)}</option>)}</select><input className="input-field" aria-label="Search Travel email templates" placeholder="Search templates..." value={templateSearch} onChange={e => setTemplateSearch(e.target.value)} /></div><div className="travel-template-grid">{Object.values(grouped).flatMap(items => items.map(item => <article className="card" key={item.id}><div className="travel-card-heading"><div><h3>{item.name}</h3><small>{brandLabel(item.subBrand)}</small></div><button className="btn-secondary" onClick={() => preview(item)} aria-label={`Preview ${item.name}`}><Eye size={14} /></button></div><div className="travel-template-badges"><span className={`travel-template-status-badge ${item.isActive ? "running" : "paused"}`}>{item.isActive ? "Running" : "Paused"}</span></div><div className="travel-template-card-divider" /><div className="travel-template-subject"><small>Subject</small><strong>{item.subject}</strong></div><p>{String(item.body || "").replace(/<[^>]+>/g, "").slice(0, 150)}</p><div className="travel-template-actions"><div className="travel-template-controls"><button className={`btn-secondary travel-template-action travel-template-primary-action ${item.isActive ? "pause" : "run"}`} onClick={() => toggleTemplate(item)}>{item.isActive ? <Pause size={14} /> : <Play size={14} />} {item.isActive ? "Pause" : "Run"}</button><div className="travel-template-secondary-actions"><button className="btn-secondary travel-template-action edit" onClick={() => setTemplateDraft({ ...item, subBrand: item.subBrand || "all" })}><Pencil size={14} /> Edit</button><button className="btn-secondary travel-template-action danger travel-template-delete" title={`Delete ${item.name}`} aria-label={`Delete ${item.name}`} onClick={() => removeTemplate(item)}><Trash2 size={14} /></button></div></div></div></article>))}</div></section> : <DeliveryHistory logs={logs} pagination={logPagination} selectedIds={selectedLogIds} busy={historyBusy} onTogglePage={toggleCurrentPage} onToggleOne={toggleLogSelection} onSelectIds={ids => setSelectedLogIds(ids)} onDelete={deleteSelectedLogs} onOpen={openLogDetail} onPageChange={changeHistoryPage} />}
-    {templateDraft && <TravelTemplateEditor draft={templateDraft} setDraft={updateTemplateDraft} catalog={catalog} onSave={saveTemplate} onClose={() => setTemplateDraft(null)} />}
+    {loading ? <p>Loading...</p> : error ? <p>{error}</p> : tab === "templates" ? <section><div className="travel-section-heading"><div><h2>Email templates</h2><p>Each active template sends when its event trigger occurs.</p></div><span>{visibleTemplates.length}{visibleTemplates.length !== availableTemplateCount ? ` of ${availableTemplateCount}` : ""} templates</span></div><div className="travel-template-filter"><select className="input-field" aria-label="Filter templates by subbrand" value={templateSubBrand} onChange={e => setTemplateSubBrand(e.target.value)}><option value="all">All subbrands</option>{catalog.subBrands.map(item => <option key={item} value={item}>{brandLabel(item)}</option>)}</select><input className="input-field" aria-label="Search Travel email templates" placeholder="Search templates..." value={templateSearch} onChange={e => setTemplateSearch(e.target.value)} /></div><div className="travel-template-grid">{Object.values(grouped).flatMap(items => items.map(item => <article className="card" key={item.id}><div className="travel-card-heading"><div><h3>{item.name}</h3><small>{brandLabel(item.subBrand)}</small></div><button className="btn-secondary" onClick={() => preview(item)} aria-label={`Preview ${item.name}`}><Eye size={14} /></button></div><div className="travel-template-badges"><span className={`travel-template-status-badge ${item.isActive ? "running" : "paused"}`}>{item.isActive ? "Running" : "Paused"}</span></div><div className="travel-template-card-divider" /><div className="travel-template-subject"><small>Subject</small><strong>{item.subject}</strong></div><p>{String(item.body || "").replace(/<[^>]+>/g, "").slice(0, 150)}</p><div className="travel-template-actions"><div className="travel-template-controls"><button className={`btn-secondary travel-template-action travel-template-primary-action ${item.isActive ? "pause" : "run"}`} onClick={() => toggleTemplate(item)}>{item.isActive ? <Pause size={14} /> : <Play size={14} />} {item.isActive ? "Pause" : "Run"}</button><div className="travel-template-secondary-actions"><button className="btn-secondary travel-template-action edit" onClick={() => openSavedTemplate(item)}><Pencil size={14} /> Edit</button><button className="btn-secondary travel-template-action danger travel-template-delete" title={`Delete ${item.name}`} aria-label={`Delete ${item.name}`} onClick={() => removeTemplate(item)}><Trash2 size={14} /></button></div></div></div></article>))}</div></section> : <DeliveryHistory logs={logs} pagination={logPagination} selectedIds={selectedLogIds} busy={historyBusy} onTogglePage={toggleCurrentPage} onToggleOne={toggleLogSelection} onSelectIds={ids => setSelectedLogIds(ids)} onDelete={deleteSelectedLogs} onOpen={openLogDetail} onPageChange={changeHistoryPage} />}
+    {templateDraft && <HtmlTravelTemplateEditor draft={templateDraft} savedTemplate={savedTemplate} setDraft={updateTemplateDraft} catalog={catalog} existingTemplates={templates} onSave={saveTemplate} onClear={clearDraft} onDiscard={discardChanges} onClose={() => { setTemplateDraft(null); setSavedTemplate(null); }} />}
     {deleteTemplate && <div className="travel-modal" role="alertdialog" aria-modal="true" aria-label="Delete template"><div className="card travel-modal-card travel-delete-template-dialog"><h2>Delete email template</h2><p>Delete template "{deleteTemplate.name}"?</p><footer><button type="button" className="btn-secondary" onClick={() => setDeleteTemplate(null)}>Cancel</button><button type="button" className="btn-primary danger" onClick={confirmRemoveTemplate}>Delete template</button></footer></div></div>}
-    {previewData && <div className="travel-modal"><div className="card travel-modal-card travel-email-preview-card"><header className="travel-email-preview-header"><div><small>Preview email</small><h2>{previewData.subject}</h2></div><button type="button" className="travel-icon-button" onClick={() => setPreviewData(null)} aria-label="Close email preview"><X size={18} /></button></header><iframe className="travel-email-preview-frame" title="Rendered Travel email preview" srcDoc={previewData.body} /><footer><button className="btn-secondary" onClick={() => setPreviewData(null)}>Close</button></footer></div></div>}
-    {logDetail && <div className="travel-modal" role="dialog" aria-modal="true" aria-label="Sent email details"><div className="card travel-modal-card travel-history-detail"><header><div><small>{logDetail.eventKey}</small><h2>{logDetail.subject}</h2></div><button type="button" className="travel-icon-button" aria-label="Close sent email details" onClick={() => setLogDetail(null)}><X size={18} /></button></header><dl><div><dt>To</dt><dd>{logDetail.recipientEmail}</dd></div><div><dt>Status</dt><dd>{logDetail.status}</dd></div><div><dt>Sent</dt><dd>{new Date(logDetail.sentAt || logDetail.createdAt).toLocaleString()}</dd></div></dl><section><h3>Message</h3>{logDetail.bodyHtml ? <div className="travel-history-message" dangerouslySetInnerHTML={{ __html: logDetail.bodyHtml }} /> : <p className="travel-history-unavailable">The message body was not recorded for this older delivery.</p>}</section><footer><button type="button" className="btn-secondary" onClick={() => setLogDetail(null)}>Close</button></footer></div></div>}
+    {previewData && <div className="travel-modal"><div className="card travel-modal-card travel-email-preview-card"><header className="travel-email-preview-header"><div><small>Preview email</small><h2>{previewData.subject}</h2></div><button type="button" className="travel-icon-button" onClick={() => setPreviewData(null)} aria-label="Close email preview"><X size={18} /></button></header><iframe className="travel-email-preview-frame" title="Rendered Travel email preview" sandbox="" srcDoc={previewData.body} /><footer><button className="btn-secondary" onClick={() => setPreviewData(null)}>Close</button></footer></div></div>}
+    {logDetail && <div className="travel-modal" role="dialog" aria-modal="true" aria-label="Sent email details"><div className="card travel-modal-card travel-history-detail"><header><div><small>{logDetail.eventKey}</small><h2>{logDetail.subject}</h2></div><button type="button" className="travel-icon-button" aria-label="Close sent email details" onClick={() => setLogDetail(null)}><X size={18} /></button></header><dl><div><dt>To</dt><dd>{logDetail.recipientEmail}</dd></div><div><dt>Status</dt><dd>{logDetail.status}</dd></div><div><dt>Sent</dt><dd>{new Date(logDetail.sentAt || logDetail.createdAt).toLocaleString()}</dd></div></dl><section><h3>Message</h3>{logDetail.bodyHtml ? <iframe className="travel-email-preview-frame" title="Sent email content" sandbox="" srcDoc={logDetail.bodyHtml} /> : <p className="travel-history-unavailable">The message body was not recorded for this older delivery.</p>}</section><footer><button type="button" className="btn-secondary" onClick={() => setLogDetail(null)}>Close</button></footer></div></div>}
   </main>;
 }
 

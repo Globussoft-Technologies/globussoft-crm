@@ -162,6 +162,7 @@ async function sendNotificationEmail(tenantId, to, subject, body, emailHtml, lin
       ? `${body}\n\nView details: ${notificationUrl}`
       : body;
     const notificationBody = [
+      `<div style="margin:0 0 24px;text-align:center;font-size:22px;line-height:1.3;font-weight:700;color:#0f766e;">${escapeEmailHtml(tenant?.name || "Travel team")}</div>`,
       `<h1 style="margin:0 0 16px;font-size:24px;line-height:1.3;color:#172b3a;">${escapeEmailHtml(subject)}</h1>`,
       `<div style="font-size:15px;line-height:1.7;">${escapeEmailHtml(body).replace(/\r\n|\n|\r/g, "<br>")}</div>`,
       `<p style="margin:24px 0 0;color:#6b7780;font-size:12px;">Received (UTC): ${escapeEmailHtml(new Date().toISOString())}</p>`,
@@ -174,13 +175,17 @@ async function sendNotificationEmail(tenantId, to, subject, body, emailHtml, lin
       body: notificationBody,
       tenantName: tenant?.name || "Travel team",
     });
+    // Keep the notification email contract compatible with the historical
+    // `<br>` output. sanitize-html may canonicalize it to `<br />`; both are
+    // valid HTML, but callers and email snapshots rely on the former shape.
+    const normalizedBrandedHtml = String(brandedHtml).replace(/<br\s*\/?\s*>/gi, "<br>");
     return sendEmail({
       tenantId,
       to,
       cc,
       subject,
       text: emailText,
-      html: brandedHtml,
+      html: normalizedBrandedHtml,
     });
   }
   return sendSendGrid(to, subject, body, emailHtml, cc);

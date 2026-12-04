@@ -1,63 +1,12 @@
 "use strict";
 
 const prisma = require("./prisma");
+const { sanitizeHtmlBody } = require("./sanitizeJson");
 const { sendEmail } = require("./emailSender");
-const { resolveSendGridConfig } = require("../services/travelSendGrid");
-
-const DEFAULT_EMAIL_PRIMARY = "#0f766e";
-
-function escapeAttribute(value) {
-  return String(value || "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[character]));
-}
-
-async function resolveTravelBrand(tenantId, subBrand) {
-  try {
-    let brand = null;
-    if (prisma.brandKit?.findFirst) {
-      if (subBrand) {
-        brand = await prisma.brandKit.findFirst({ where: { tenantId, subBrand, isActive: true } });
-      }
-      if (!brand) brand = await prisma.brandKit.findFirst({ where: { tenantId, subBrand: null, isActive: true } });
-    }
-    if (brand?.logoUrl || brand?.primaryColor) return brand;
-
-    const tenant = await prisma.tenant?.findUnique?.({
-      where: { id: tenantId },
-      select: { logoUrl: true, brandColor: true },
-    });
-    return {
-      ...(brand || {}),
-      logoUrl: brand?.logoUrl || tenant?.logoUrl || null,
-      primaryColor: brand?.primaryColor || tenant?.brandColor || null,
-    };
-  } catch (error) {
-    console.warn(`[TravelEmailAutomation] brand kit could not be resolved: ${error.message}`);
-    return null;
-  }
-}
-
-async function renderTravelEmailHtml({ tenantId, subBrand, body, tenantName, defaultLogoUrl = "" }) {
-  const brand = await resolveTravelBrand(tenantId, subBrand);
-  let senderEmail = String(process.env.SENDGRID_FROM_EMAIL || "noreply@crm.globusdemos.com").trim();
-  try {
-    const provider = await resolveSendGridConfig(tenantId);
-    senderEmail = provider.fromEmail || senderEmail;
-  } catch (_error) {
-    // The email sender will report provider configuration errors separately.
-  }
-  const primary = brand?.primaryColor || DEFAULT_EMAIL_PRIMARY;
-  const publicOrigin = String(process.env.FRONTEND_URL || "https://crm.globusdemos.com").replace(/\/$/, "");
-  const configuredLogo = brand?.logoUrl || defaultLogoUrl;
-  const logoUrl = configuredLogo
-    ? String(configuredLogo).startsWith("http")
-      ? configuredLogo
-      : `${publicOrigin}${String(configuredLogo).startsWith("/") ? "" : "/"}${configuredLogo}`
-    : "";
-  const logo = logoUrl
-    ? `<img src="${escapeAttribute(logoUrl)}" alt="${escapeAttribute(tenantName || "Travel")}" style="display:block;max-width:180px;max-height:54px;width:auto;height:auto;margin:0 auto;">`
-    : `<div style="font-size:22px;line-height:28px;font-weight:700;color:${escapeAttribute(primary)};">${escapeAttribute(tenantName || "Travel")}</div>`;
-  const footer = brand?.footerText || brand?.tagline || `You received this email from ${tenantName || "our travel team"}.`;
-  return `<!doctype html><html><body style="margin:0;padding:0;background:#f3f6f8;color:#24313a;font-family:Arial,Helvetica,sans-serif;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6f8;padding:32px 12px;"><tr><td align="center"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border:1px solid #d9e0e5;border-radius:12px;overflow:hidden;"><tr><td style="padding:28px 32px 24px;text-align:center;border-bottom:1px solid #e7ecef;">${logo}</td></tr><tr><td style="padding:32px;color:#24313a;font-size:16px;line-height:1.7;">${body}</td></tr><tr><td style="padding:20px 32px;background:#f8fafb;border-top:1px solid #e7ecef;text-align:center;color:#6b7780;font-size:12px;line-height:1.5;">${escapeAttribute(footer)}<br><span>Sent from </span><a href="mailto:${escapeAttribute(senderEmail)}" style="color:${escapeAttribute(primary)};text-decoration:none;">${escapeAttribute(senderEmail)}</a></td></tr></table></td></tr></table></body></html>`;
+function renderTravelEmailHtml({ body }) {
+  // The template owns its full layout. Sanitize after merge-field substitution
+  // so recipient values cannot introduce executable markup or unsafe links.
+  return sanitizeHtmlBody(String(body || ""));
 }
 
 const REMOVED_EVENT_KEYS = new Set([
@@ -77,7 +26,7 @@ const ESSENTIAL_EVENTS = Object.freeze([
   ["trip.reminder", "Upcoming trip reminder", "Your trip to {{trip.destination}} is coming up", "Hello {{recipient.name}},<br><br>Your trip to <strong>{{trip.destination}}</strong> is coming up.<br><br>Trip dates: {{trip.startDate}} to {{trip.endDate}}<br>Trip reference: {{trip.code}}<br><br>Review your itinerary here: {{account.signInLink}}.<br><br>Regards,<br>{{tenant.name}}"],
   ["trip.cancelled", "Trip cancellation notice", "Update regarding your trip to {{trip.destination}}", "Hello {{recipient.name}},<br><br>Your trip to <strong>{{trip.destination}}</strong>, scheduled for {{trip.startDate}}, has been cancelled.<br><br>Trip reference: {{trip.code}}<br>Reason: {{trip.cancellationReason}}<br><br>Contact {{tenant.email}} with questions.<br><br>Regards,<br>{{sender.name}}<br>{{tenant.name}}"],
   ["refund.processed", "Refund processed", "Refund processed for {{trip.name}}", "Hello {{recipient.name}},<br><br>A refund of <strong>{{refund.amount}}</strong> for {{trip.name}} has been processed.<br><br>Refund reference: {{refund.reference}}<br>Processed on: {{refund.date}}<br>Refund method: {{refund.method}}<br><br>Contact {{tenant.email}} with questions.<br><br>Regards,<br>{{tenant.name}}"],
-  ["account.deleted", "Account deletion confirmed", "Your {{tenant.name}} travel account has been deleted", "Hello {{recipient.name}},<br><br>This confirms that your travel account has been deleted as requested.<br><br>Deletion reason: {{account.deletionReason}}<br><br>If you did not request this, contact {{tenant.email}} immediately.<br><br>Regards,<br>{{tenant.name}}"],
+  ["account.deleted", "Account deletion confirmed", "Your {{tenant.name}} travel account has been deleted", "Hello {{recipient.name}},<br><br>This confirms that your travel account has been deleted as requested.<br><br>You are no longer an active user.<br><br>If you did not request this, contact {{tenant.email}} immediately.<br><br>Regards,<br>{{tenant.name}}"],
 ].filter(([eventKey]) => !REMOVED_EVENT_KEYS.has(eventKey)));
 
 const OPTIONAL_EVENTS = Object.freeze([
@@ -86,13 +35,45 @@ const OPTIONAL_EVENTS = Object.freeze([
   ["payment.failed", "Payment failed or overdue", "Payment overdue for invoice {{event.invoiceNum}}", "Hello {{recipient.name}},<br><br>Your payment of <strong>{{payment.amount}}</strong> for invoice {{event.invoiceNum}} was due on {{payment.dueDate}} and is now overdue.<br><br>Please contact {{tenant.email}} to complete the payment or ask for assistance.<br><br>Regards,<br>{{sender.name}}<br>{{tenant.name}}"],
 ].filter(([eventKey]) => !REMOVED_EVENT_KEYS.has(eventKey)));
 
-const DEFAULT_EVENTS = Object.freeze([...ESSENTIAL_EVENTS, ...OPTIONAL_EVENTS]);
+function legacyDefaultTemplateHtml(content) {
+  // Exact body saved by the first HTML-native release; used only for a safe,
+  // one-time comparison before migrating untouched built-in templates.
+  return `<html><body style="margin:0;padding:32px 12px;background-color:#f3f6f8;color:#24313a;font-family:Arial,Helvetica,sans-serif;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background-color:#ffffff;border:1px solid #d9e0e5;border-radius:12px;"><tr><td style="padding:28px 32px;text-align:center;border-bottom:1px solid #e7ecef;font-size:22px;font-weight:bold;">{{tenant.name}}</td></tr><tr><td style="padding:32px;font-size:16px;line-height:1.7;">${content}</td></tr><tr><td style="padding:20px 32px;background-color:#f8fafb;border-top:1px solid #e7ecef;text-align:center;color:#6b7780;font-size:12px;line-height:1.5;">You received this email from {{tenant.name}}.<br>Sent from {{sender.email}}</td></tr></table></body></html>`;
+}
+
+function defaultTemplateHtml(content) {
+  // The entire reference design lives in editable template HTML. Rendering
+  // only substitutes merge fields and sanitizes the resulting document.
+  return `<html><body style="margin:0;padding:32px 12px;background-color:#f3f6f8;color:#24313a;font-family:Arial,Helvetica,sans-serif;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background-color:#ffffff;border:1px solid #d9e0e5;border-radius:12px;">
+<tr><td style="padding:28px 32px;text-align:center;border-bottom:1px solid #e7ecef;"><img src="{{branding.logoUrl}}" alt="{{tenant.name}}" width="180" style="display:block;max-width:180px;max-height:54px;width:auto;height:auto;margin:0 auto;"></td></tr>
+<tr><td data-editor-message="true" style="padding:32px;color:#24313a;font-size:16px;line-height:1.7;">${content}</td></tr>
+<tr><td style="padding:20px 32px;background-color:#f8fafb;border-top:1px solid #e7ecef;text-align:center;color:#6b7780;font-size:12px;line-height:1.5;">You received this email from {{tenant.name}}.<br>Sent from <a href="mailto:{{sender.email}}" style="color:#0f766e;text-decoration:none;">{{sender.email}}</a></td></tr>
+</table></body></html>`;
+}
+
+function normalizeTravelTemplateBody(body) {
+  const source = String(body || "");
+  if (/<html\b/i.test(source)) return source;
+  // Custom templates may be complete fragments (for example a branded
+  // `<div>` or `<table>`). Keep those layouts intact; only plain text and the
+  // legacy line-break-only defaults need the editable starter shell.
+  if (/<(?:div|p|table|section|article|header|main|footer|h[1-6]|ul|ol)\b/i.test(source)) return source;
+  return defaultTemplateHtml(source);
+}
+
+const DEFAULT_EVENTS = Object.freeze([...ESSENTIAL_EVENTS, ...OPTIONAL_EVENTS]
+  .map(([eventKey, name, subject, body]) => [eventKey, name, subject, defaultTemplateHtml(body)]));
 const EVENT_LABELS = new Map(DEFAULT_EVENTS.map((x) => [x[0], x[1]]));
 
 async function ensureDefaultTemplates(tenantId) {
-  const existing = await prisma.travelEmailTemplate.findMany({ where: { tenantId, isDefault: true }, select: { eventKey: true, body: true } });
-  const present = new Set(existing.map((row) => row.eventKey));
-  const missing = DEFAULT_EVENTS.filter(([eventKey]) => !present.has(eventKey));
+  // Include archived defaults in this lookup. Deleting a built-in template is
+  // intentionally a soft delete (archive), so treating archived rows as
+  // missing here would recreate them on the next templates-list request.
+  const existing = await prisma.travelEmailTemplate.findMany({ where: { tenantId }, select: { eventKey: true, body: true, isDefault: true, isArchived: true } });
+  const present = new Set(existing.filter((row) => row.isDefault && !row.isArchived).map((row) => row.eventKey));
+  const archivedDefaults = new Set(existing.filter((row) => row.isDefault && row.isArchived).map((row) => row.eventKey));
+  const missing = DEFAULT_EVENTS.filter(([eventKey]) => !present.has(eventKey) && !archivedDefaults.has(eventKey));
   const currentKeys = DEFAULT_EVENTS.map(([eventKey]) => eventKey);
   await prisma.travelEmailTemplate.updateMany({ where: { tenantId, isDefault: true, eventKey: { notIn: currentKeys } }, data: { isDefault: false, isActive: false } });
   if (missing.length) {
@@ -100,20 +81,36 @@ async function ensureDefaultTemplates(tenantId) {
       data: missing.map(([eventKey, name, subject, body]) => ({ tenantId, eventKey, name, subject, body, isDefault: true, isActive: false, subBrand: null })),
     });
   }
-  const previousRegistrationApprovedBody = "Hello {{recipient.name}},<br><br>Your registration has been approved. We will share the next travel steps with you shortly.";
-  const updatedRegistrationApproved = ESSENTIAL_EVENTS.find(([eventKey]) => eventKey === "registration.approved");
-  const updatedRegistrationApprovedBody = updatedRegistrationApproved?.[3];
-  if (updatedRegistrationApprovedBody && existing.some((row) => row.eventKey === "registration.approved" && row.body === previousRegistrationApprovedBody)) {
+  // Match only known untouched bodies. Customized defaults and templates that
+  // intentionally removed the header/footer are never rebuilt.
+  for (const [eventKey, , , rawBody] of [...ESSENTIAL_EVENTS, ...OPTIONAL_EVENTS]) {
+    const legacyBodies = [rawBody, legacyDefaultTemplateHtml(rawBody)];
+    if (!existing.some(row => row.eventKey === eventKey && legacyBodies.includes(row.body))) continue;
     await prisma.travelEmailTemplate.updateMany({
-      where: { tenantId, eventKey: "registration.approved", isDefault: true, body: previousRegistrationApprovedBody },
-      data: { body: updatedRegistrationApprovedBody },
+      // Legacy starter bodies can exist on rows created before the default
+      // flag was introduced. Match the body itself so those templates receive
+      // the same HTML shell as newly provisioned templates.
+      where: { tenantId, eventKey, isArchived: false, body: { in: legacyBodies } },
+      data: { body: defaultTemplateHtml(rawBody) },
     });
   }
-  const diagnosticBody = ESSENTIAL_EVENTS.find(([eventKey]) => eventKey === "diagnostic.completed")?.[3];
-  if (diagnosticBody && existing.some((row) => row.eventKey === "diagnostic.completed" && row.body !== diagnosticBody)) {
+  const previousRegistrationApprovedBody = "Hello {{recipient.name}},<br><br>Your registration has been approved. We will share the next travel steps with you shortly.";
+  const previousRegistrationApprovedBodies = [previousRegistrationApprovedBody, legacyDefaultTemplateHtml(previousRegistrationApprovedBody)];
+  const updatedRegistrationApproved = ESSENTIAL_EVENTS.find(([eventKey]) => eventKey === "registration.approved");
+  const updatedRegistrationApprovedBody = updatedRegistrationApproved?.[3];
+  if (updatedRegistrationApprovedBody && existing.some((row) => row.eventKey === "registration.approved" && previousRegistrationApprovedBodies.includes(row.body))) {
     await prisma.travelEmailTemplate.updateMany({
-      where: { tenantId, eventKey: "diagnostic.completed", isDefault: true },
-      data: { body: diagnosticBody },
+      where: { tenantId, eventKey: "registration.approved", isDefault: true, isArchived: false, body: { in: previousRegistrationApprovedBodies } },
+      data: { body: defaultTemplateHtml(updatedRegistrationApprovedBody) },
+    });
+  }
+  const accountDeletedBody = ESSENTIAL_EVENTS.find(([eventKey]) => eventKey === "account.deleted")?.[3];
+  const previousAccountDeletedBody = "Hello {{recipient.name}},<br><br>This confirms that your travel account has been deleted as requested.<br><br>Deletion reason: {{account.deletionReason}}<br><br>If you did not request this, contact {{tenant.email}} immediately.<br><br>Regards,<br>{{tenant.name}}";
+  const previousAccountDeletedBodies = [previousAccountDeletedBody, legacyDefaultTemplateHtml(previousAccountDeletedBody)];
+  if (accountDeletedBody && existing.some(row => row.eventKey === "account.deleted" && previousAccountDeletedBodies.includes(row.body))) {
+    await prisma.travelEmailTemplate.updateMany({
+      where: { tenantId, eventKey: "account.deleted", isDefault: true, isArchived: false, body: { in: previousAccountDeletedBodies } },
+      data: { body: defaultTemplateHtml(accountDeletedBody) },
     });
   }
   const paymentReceivedBody = ESSENTIAL_EVENTS.find(([eventKey]) => eventKey === "payment.received")?.[3];
@@ -122,26 +119,29 @@ async function ensureDefaultTemplates(tenantId) {
     "Hello {{recipient.name}},<br><br>We have received your payment for {{trip.destination}}. Thank you.",
     "Hello {{recipient.name}},We have received your payment for {{trip.destination}}. Thank you.",
   ];
+  previousPaymentReceivedBodies.push(...previousPaymentReceivedBodies.map(legacyDefaultTemplateHtml));
   if (paymentReceivedBody && existing.some((row) => row.eventKey === "payment.received" && previousPaymentReceivedBodies.includes(row.body))) {
     await prisma.travelEmailTemplate.updateMany({
-      where: { tenantId, eventKey: "payment.received", isDefault: true, body: { in: previousPaymentReceivedBodies } },
-      data: { body: paymentReceivedBody },
+      where: { tenantId, eventKey: "payment.received", isDefault: true, isArchived: false, body: { in: previousPaymentReceivedBodies } },
+      data: { body: defaultTemplateHtml(paymentReceivedBody) },
     });
   }
   const registrationStartedBody = OPTIONAL_EVENTS.find(([eventKey]) => eventKey === "registration.started")?.[3];
   const previousRegistrationStartedBody = "Hello {{recipient.name}},<br><br>You started registering for <strong>{{trip.name}}</strong>, but the registration is not complete yet.<br><br><a href=\"{{account.setupLink}}\">Continue your registration</a><br><br>If you need help, contact {{tenant.email}}.<br><br>Regards,<br>{{sender.name}}<br>{{tenant.name}}";
-  if (registrationStartedBody && existing.some((row) => row.eventKey === "registration.started" && row.body === previousRegistrationStartedBody)) {
+  const previousRegistrationStartedBodies = [previousRegistrationStartedBody, legacyDefaultTemplateHtml(previousRegistrationStartedBody)];
+  if (registrationStartedBody && existing.some((row) => row.eventKey === "registration.started" && previousRegistrationStartedBodies.includes(row.body))) {
     await prisma.travelEmailTemplate.updateMany({
-      where: { tenantId, eventKey: "registration.started", isDefault: true, body: previousRegistrationStartedBody },
-      data: { body: registrationStartedBody },
+      where: { tenantId, eventKey: "registration.started", isDefault: true, isArchived: false, body: { in: previousRegistrationStartedBodies } },
+      data: { body: defaultTemplateHtml(registrationStartedBody) },
     });
   }
   const tripCompletedBody = OPTIONAL_EVENTS.find(([eventKey]) => eventKey === "trip.completed")?.[3];
   const previousTripCompletedBody = "Hello {{recipient.name}},<br><br>We hope you enjoyed your trip to <strong>{{trip.destination}}</strong>.<br><br>We would appreciate your feedback. <a href=\"{{review.url}}\">Share your review</a><br><br>Thank you for travelling with us.<br><br>Regards,<br>{{sender.name}}<br>{{tenant.name}}";
-  if (tripCompletedBody && existing.some((row) => row.eventKey === "trip.completed" && row.body === previousTripCompletedBody)) {
+  const previousTripCompletedBodies = [previousTripCompletedBody, legacyDefaultTemplateHtml(previousTripCompletedBody)];
+  if (tripCompletedBody && existing.some((row) => row.eventKey === "trip.completed" && previousTripCompletedBodies.includes(row.body))) {
     await prisma.travelEmailTemplate.updateMany({
-      where: { tenantId, eventKey: "trip.completed", isDefault: true, body: previousTripCompletedBody },
-      data: { body: tripCompletedBody },
+      where: { tenantId, eventKey: "trip.completed", isDefault: true, isArchived: false, body: { in: previousTripCompletedBodies } },
+      data: { body: defaultTemplateHtml(tripCompletedBody) },
     });
   }
 }
@@ -150,8 +150,50 @@ function getPath(value, path) {
   return path.split(".").reduce((current, key) => current == null ? "" : current[key], value);
 }
 
+function absoluteEmailLogoUrl(value) {
+  const base = String(process.env.FRONTEND_URL || process.env.PUBLIC_BASE_URL || "http://localhost:5173").replace(/\/+$/, "");
+  const candidate = String(value || "/globussoft-logo-pdf.png").trim().replace(/^\/uploads\//, "/api/uploads/");
+  try {
+    const url = new URL(/^https?:\/\//i.test(candidate) ? candidate : `${base}/${candidate.replace(/^\/+/, "")}`);
+    if (url.origin === new URL(base).origin && url.pathname.startsWith("/uploads/")) url.pathname = `/api${url.pathname}`;
+    return ["http:", "https:"].includes(url.protocol) ? url.toString() : `${base}/globussoft-logo-pdf.png`;
+  } catch (_error) {
+    return `${base}/globussoft-logo-pdf.png`;
+  }
+}
+
 function renderText(value, context) {
   return String(value || "").replace(/{{\s*([^}]+?)\s*}}/g, (_match, key) => String(getPath(context, key.trim()) ?? ""));
+}
+
+function renderSampleText(value, context) {
+  return String(value || "").replace(/{{\s*([^}]+?)\s*}}/g, (_match, key) => {
+    const resolved = getPath(context, key.trim());
+    return String(resolved === "" || resolved == null ? `Sample ${key.trim().split(".").pop()}` : resolved);
+  });
+}
+
+async function renderTravelEmailPreview({ tenantId, template, subBrand }) {
+  const context = await buildContext(tenantId, {
+    subBrand,
+    recipientEmail: "customer@example.com",
+    recipientName: "Travel Customer",
+    tripName: "European Discovery",
+    destination: "Paris & Rome",
+    catalogueName: "Sample Catalogue",
+    signInLink: "https://example.com/portal",
+    setupLink: "https://example.com/register",
+    reviewUrl: "https://example.com/review",
+    paymentLink: "https://example.com/pay",
+  });
+  const normalizedBody = normalizeTravelTemplateBody(template.body);
+  return {
+    subject: renderSampleText(template.subject, context),
+    body: renderTravelEmailHtml({ body: renderSampleText(normalizedBody, context) }),
+    templateBody: renderTravelEmailHtml({ body: normalizedBody }),
+    sampleLogoUrl: context.branding.logoUrl,
+    eventKey: template.eventKey,
+  };
 }
 
 function buildDiagnosticReportUrl({ id, subBrand, tenantSlug, reportSlugToken, reportPdfUrl }) {
@@ -221,9 +263,22 @@ async function buildContext(tenantId, payload = {}) {
     contactId = invoice?.contactId || null;
   }
   const [tenant, contact] = await Promise.all([
-    prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, slug: true, ownerEmail: true } }),
+    prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, slug: true, ownerEmail: true, logoUrl: true } }),
     contactId ? prisma.contact.findFirst({ where: { id: contactId, tenantId }, select: { id: true, name: true, email: true, subBrand: true } }) : null,
   ]);
+  let brandLogoUrl = "";
+  if (prisma.brandKit?.findFirst) {
+    try {
+      const subBrand = payload.subBrand || contact?.subBrand || null;
+      const brand = subBrand
+        ? await prisma.brandKit.findFirst({ where: { tenantId, subBrand, isActive: true }, select: { logoUrl: true } })
+        : null;
+      const fallback = brand?.logoUrl ? brand : await prisma.brandKit.findFirst({ where: { tenantId, subBrand: null, isActive: true }, select: { logoUrl: true } });
+      brandLogoUrl = fallback?.logoUrl || "";
+    } catch (error) {
+      console.warn(`[TravelEmailAutomation] brand logo could not be resolved: ${error.message}`);
+    }
+  }
   const name = payload.recipientName || payload.parentName || payload.customerName || paymentRecipientName || contact?.name || "there";
   const firstName = String(name).trim().split(/\s+/)[0] || "there";
   const recipientEmail = recipientForEvent(
@@ -277,6 +332,7 @@ async function buildContext(tenantId, payload = {}) {
   });
   return {
     tenant: tenantContext, contact: { ...(contact || {}), first_name: firstName }, recipient: { name, email: recipientEmail },
+    branding: { logoUrl: absoluteEmailLogoUrl(brandLogoUrl || tenant?.logoUrl) },
     first_name: firstName,
     diagnostic_link: payload.diagnostic?.reportUrl || payload.reportUrl || "",
     sender: { name: payload.senderName || tenant?.name || "Travel Team", email: payload.senderEmail || tenant?.ownerEmail || "" },
@@ -284,7 +340,6 @@ async function buildContext(tenantId, payload = {}) {
     account: {
       setupLink: payload.setupLink || payload.registrationLink || "",
       signInLink: payload.signInLink || payload.portalLink || "",
-      deletionReason: payload.deletionReason || payload.reason || "",
     },
     event: payload,
     diagnostic: {
@@ -323,12 +378,12 @@ async function processTravelEmailEvent(eventKey, payload = {}, tenantId) {
   if (!template) return { ignored: true, reason: "no_template" };
   const subject = renderText(template.subject, context);
   context.event.subject = subject;
-  const html = renderText(template.body, context);
-  const brandedHtml = await renderTravelEmailHtml({ tenantId, subBrand: template.subBrand || requestedBrand, body: html, tenantName: context.tenant.name });
+  const html = renderText(normalizeTravelTemplateBody(template.body), context);
+  const renderedHtml = renderTravelEmailHtml({ body: html });
   context.event.customerMessage = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-  const result = await sendEmail({ tenantId, to: recipientEmail, subject, html: brandedHtml, text: brandedHtml.replace(/<[^>]+>/g, " ") });
+  const result = await sendEmail({ tenantId, to: recipientEmail, subject, html: renderedHtml, text: renderedHtml.replace(/<[^>]+>/g, " ") });
   const deliveryData = {
-    tenantId, templateId: template.id, contactId: context.contact?.id || null, eventKey, recipientEmail, subject, bodyHtml: brandedHtml,
+    tenantId, templateId: template.id, contactId: context.contact?.id || null, eventKey, recipientEmail, subject, bodyHtml: renderedHtml,
     status: result.sent ? "SENT" : "FAILED", provider: "sendgrid", errorMessage: result.sent ? null : result.reason, sentAt: result.sent ? new Date() : null,
   };
   if (payload.resendLogId) {
@@ -418,11 +473,11 @@ async function tickTravelEmailAutomation() {
     }
     const subject = renderText(template.subject, context);
     const html = renderText(template.body, context);
-    const brandedHtml = await renderTravelEmailHtml({ tenantId: enrollment.tenantId, subBrand: template.subBrand || eventSubBrand, body: html, tenantName: context.tenant.name });
-    const result = await sendEmail({ tenantId: enrollment.tenantId, to: enrollment.recipientEmail, subject, html: brandedHtml, text: brandedHtml.replace(/<[^>]+>/g, " ") });
+    const renderedHtml = renderTravelEmailHtml({ body: html });
+    const result = await sendEmail({ tenantId: enrollment.tenantId, to: enrollment.recipientEmail, subject, html: renderedHtml, text: renderedHtml.replace(/<[^>]+>/g, " ") });
     await prisma.travelEmailDeliveryLog.create({ data: {
       tenantId: enrollment.tenantId, sequenceId: enrollment.sequenceId, enrollmentId: enrollment.id, stepId: step.id, templateId: template.id,
-      contactId: enrollment.contactId, eventKey: enrollment.eventKey, recipientEmail: enrollment.recipientEmail, subject, bodyHtml: brandedHtml,
+      contactId: enrollment.contactId, eventKey: enrollment.eventKey, recipientEmail: enrollment.recipientEmail, subject, bodyHtml: renderedHtml,
       status: result.sent ? "SENT" : "FAILED", provider: "sendgrid", errorMessage: result.sent ? null : result.reason, sentAt: result.sent ? new Date() : null,
     } });
     const next = enrollment.currentStep + 1;
@@ -467,4 +522,4 @@ async function sendRecentDiagnosticEmails() {
   }
 }
 
-module.exports = { ESSENTIAL_EVENTS, OPTIONAL_EVENTS, EVENT_LABELS, REMOVED_EVENT_KEYS, ensureDefaultTemplates, renderText, renderTravelEmailHtml, buildDiagnosticReportUrl, processTravelEmailEvent, resendTravelEmailDelivery, tickTravelEmailAutomation, sendRecentDiagnosticEmails, buildContext };
+module.exports = { ESSENTIAL_EVENTS, OPTIONAL_EVENTS, EVENT_LABELS, REMOVED_EVENT_KEYS, defaultTemplateHtml, normalizeTravelTemplateBody, ensureDefaultTemplates, renderText, renderTravelEmailHtml, renderTravelEmailPreview, buildDiagnosticReportUrl, processTravelEmailEvent, resendTravelEmailDelivery, tickTravelEmailAutomation, sendRecentDiagnosticEmails, buildContext };

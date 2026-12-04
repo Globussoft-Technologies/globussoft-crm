@@ -13,11 +13,11 @@ import {
   stripTenantOverride,
 } from '../../middleware/security.js';
 
-function makeReqRes({ body, path = '/api/contacts', locals } = {}) {
+function makeReqRes({ body, path = '/api/contacts', method = 'POST', locals } = {}) {
   // stripTenantOverride introspects req.path to skip stripping for the
   // public /customer/register endpoint. Default to a non-public path so
   // the strip-tenant assertions exercise the normal (stripping) branch.
-  const req = { body, path };
+  const req = { body, path, method };
   const headers = {};
   let statusCode = 200;
   const res = {
@@ -362,6 +362,37 @@ describe('sanitizeBody', () => {
     expect(req.body.f).not.toMatch(/<base/i);
     expect(req.body.g).not.toMatch(/<input/i);
     expect(req.body.h).not.toMatch(/<textarea/i);
+  });
+
+  test('preserves Travel template HTML for its strict route sanitizer only', () => {
+    const body = '<img src="{{branding.logoUrl}}" onerror="alert(1)"><script>alert(1)</script>';
+    const { req, res, next } = makeReqRes({
+      method: 'POST',
+      path: '/api/travel/email-automation/templates/preview-draft',
+      body: { body, name: '<script>unsafe</script>' },
+    });
+
+    sanitizeBody(req, res, next);
+
+    expect(req.body.body).toBe(body);
+    expect(req.body.name).not.toContain('<script>');
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  test('preserves template HTML on create and update but not unrelated endpoints', () => {
+    const html = '<img src="https://example.test/logo.png">';
+    for (const [method, path] of [
+      ['POST', '/api/travel/email-automation/templates'],
+      ['PUT', '/api/travel/email-automation/templates/12'],
+    ]) {
+      const { req, res, next } = makeReqRes({ method, path, body: { body: html } });
+      sanitizeBody(req, res, next);
+      expect(req.body.body).toBe(html);
+    }
+
+    const other = makeReqRes({ path: '/api/other/templates/12', body: { body: html } });
+    sanitizeBody(other.req, other.res, other.next);
+    expect(other.req.body.body).not.toContain('<img');
   });
 
   test('strips javascript: URLs in href/src', () => {

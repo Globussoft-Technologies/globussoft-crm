@@ -77,7 +77,7 @@ describe('lead overview', () => {
     ]));
     expect(prisma.contact.findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
       where: expect.not.objectContaining({ status: expect.anything() }),
-      select: { status: true },
+      select: { status: true, createdAt: true },
     }));
   });
 });

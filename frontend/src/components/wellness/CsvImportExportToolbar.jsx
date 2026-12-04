@@ -292,6 +292,11 @@ const getMappingFieldValue = (field) => {
     : field?.fieldKey || field?.key || field?.id;
 };
 
+const normalizeDynamicLeadField = (field) => {
+  if (!field || field.key || !field.fieldKey) return field;
+  return { ...field, key: `cf_${field.fieldKey}` };
+};
+
 const buildAvailableMappingFields = (mappingFields, dynamicLeadFields, includeAutomaticFields = false) => {
   const fields = [
     // Built-in tracking columns are system-populated and are not valid CSV
@@ -1491,10 +1496,10 @@ function ImportModal({
           ...(optionFieldTypes.has(newFieldType) ? { options } : {}),
         }),
       });
-      const createdField = created?.field || created;
+      const createdField = normalizeDynamicLeadField(created?.field || created);
       setDynamicLeadFields((fields) => [...fields, createdField]);
       if (addingFieldFor) {
-        setMappingSelections((current) => ({ ...current, [addingFieldFor]: createdField.fieldKey || createdField.key || createdField.id }));
+        setMappingSelections((current) => ({ ...current, [addingFieldFor]: getMappingFieldValue(createdField) }));
         setMappingFieldTypes((current) => ({ ...current, [addingFieldFor]: normalizeFieldType(createdField.fieldType || newFieldType) }));
         if (getProtectedSystemImportField(addingFieldFor)) {
           setExcludedHeaders((current) => current.filter((header) => header !== addingFieldFor));
@@ -1525,7 +1530,10 @@ function ImportModal({
   useEffect(() => {
     if (!genericLeadWizard) return undefined;
     fetchApi("/api/lead-custom-fields", { silent: true })
-      .then((data) => setDynamicLeadFields(Array.isArray(data) ? data : (data?.fields || data?.customFields || [])))
+      .then((data) => {
+        const fields = Array.isArray(data) ? data : (data?.fields || data?.customFields || []);
+        setDynamicLeadFields(fields.map(normalizeDynamicLeadField));
+      })
       .catch(() => setDynamicLeadFields([]));
     return undefined;
   }, [genericLeadWizard]);
@@ -1569,11 +1577,9 @@ function ImportModal({
     ...unmatchedStaffReferences.createdBy,
     ...unmatchedStaffReferences.updatedBy,
   ].filter((value, index, values) => values.indexOf(value) === index);
-  const unmatchedNonOwnerStaffMembers = [
-    ...unmatchedStaffReferences.createdBy,
-    ...unmatchedStaffReferences.updatedBy,
-  ].filter((value, index, values) => values.indexOf(value) === index);
-  const salesOwnerHeader = previewHeaders.find((header) => mappingSelections[header] === "assignedTo");
+  const salesOwnerHeader = previewHeaders.find((header) => (
+    !excludedHeaders.includes(header) && mappingSelections[header] === "assignedTo"
+  ));
   const staffForReference = (value) => staffMembers.find((member) => (
     [member.id, member.email, member.name]
       .filter((item) => item !== null && item !== undefined && String(item).trim() !== "")
@@ -1753,10 +1759,10 @@ function ImportModal({
   }, [genericLeadWizard, showOwnerWarning]);
 
   useEffect(() => {
-    if (showOwnerWarning && staffLoaded && unmatchedNonOwnerStaffMembers.length === 0) {
+    if (showOwnerWarning && staffLoaded && unmatchedStaffMembers.length === 0) {
       setShowOwnerWarning(false);
     }
-  }, [showOwnerWarning, staffLoaded, unmatchedNonOwnerStaffMembers.length]);
+  }, [showOwnerWarning, staffLoaded, unmatchedStaffMembers.length]);
 
   useEffect(() => {
     if (!staffResolutionOpen || !genericLeadWizard || !staffLoaded || !salesOwnerIssues.length) {
@@ -1939,7 +1945,7 @@ function ImportModal({
   const goToFinalize = () => {
     if (!file) return;
 
-    if (unmatchedNonOwnerStaffMembers.length) {
+    if (unmatchedStaffMembers.length) {
       setShowOwnerWarning(true);
       return;
     }
@@ -1970,7 +1976,7 @@ function ImportModal({
   const doImport = async () => {
     if (!file) return;
 
-    if (unmatchedNonOwnerStaffMembers.length) {
+    if (unmatchedStaffMembers.length) {
       setShowOwnerWarning(true);
       return;
     }
@@ -2071,7 +2077,7 @@ function ImportModal({
                 method: "POST",
                 body: JSON.stringify(payload),
               });
-              field = field?.field || field;
+              field = normalizeDynamicLeadField(field?.field || field);
               fieldsCreatedDuringImport.push(field);
             } catch (error) {
               // Another tab or a previous import may have created the same

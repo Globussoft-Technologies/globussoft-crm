@@ -1638,13 +1638,32 @@ describe("webForm relation filter (generic Leads only)", () => {
 
     expect(res.status).toBe(200);
     const call = prisma.contact.findMany.mock.calls[0][0];
-    expect(call.where.AND).toEqual([
+    expect(call.where.AND[0].OR).toEqual(expect.arrayContaining([
       {
         webFormSubmissions: {
           some: { webForm: { name: { in: ["Contact Us"] } } },
         },
       },
-    ]);
+      { genericImportDataJson: { contains: '"webForm":"Contact Us"' } },
+      { genericImportDataJson: { contains: '"formName":"Contact Us"' } },
+    ]));
+  });
+
+  test('?filters= webForm "contains" also matches imported Generic CRM form values', async () => {
+    const filters = [
+      { field: "webForm", operator: "contains", values: ["Imported Form"] },
+    ];
+    const res = await request(makeApp()).get(
+      `/api/contacts?filters=${encodeURIComponent(JSON.stringify(filters))}`,
+    );
+
+    expect(res.status).toBe(200);
+    const clause = prisma.contact.findMany.mock.calls[0][0].where.AND[0];
+    expect(clause.OR).toEqual(expect.arrayContaining([
+      { webFormSubmissions: { some: { webForm: { name: { in: ["Imported Form"] } } } } },
+      { genericImportDataJson: { contains: '"webForm":"Imported Form"' } },
+      { genericImportDataJson: { contains: '"formName":"Imported Form"' } },
+    ]));
   });
 
   test('?filters= webForm "not_contains" → NOT-some clause (never-submitted included)', async () => {
@@ -1657,15 +1676,15 @@ describe("webForm relation filter (generic Leads only)", () => {
 
     expect(res.status).toBe(200);
     const call = prisma.contact.findMany.mock.calls[0][0];
-    expect(call.where.AND).toEqual([
+    expect(call.where.AND[0].NOT.OR).toEqual(expect.arrayContaining([
       {
-        NOT: {
-          webFormSubmissions: {
-            some: { webForm: { name: { in: ["Contact Us"] } } },
-          },
+        webFormSubmissions: {
+          some: { webForm: { name: { in: ["Contact Us"] } } },
         },
       },
-    ]);
+      { genericImportDataJson: { contains: '"webForm":"Contact Us"' } },
+      { genericImportDataJson: { contains: '"formName":"Contact Us"' } },
+    ]));
   });
 
   test("?filters= webForm is_empty/is_not_empty map to none/some on submissions", async () => {
@@ -1674,8 +1693,9 @@ describe("webForm relation filter (generic Leads only)", () => {
         JSON.stringify([{ field: "webForm", operator: "is_empty", values: [] }]),
       )}`,
     );
-    expect(prisma.contact.findMany.mock.calls[0][0].where.AND).toEqual([
+    expect(prisma.contact.findMany.mock.calls[0][0].where.AND[0].AND).toEqual([
       { webFormSubmissions: { none: {} } },
+      expect.objectContaining({ NOT: expect.objectContaining({ OR: expect.any(Array) }) }),
     ]);
 
     await request(makeApp()).get(
@@ -1683,9 +1703,9 @@ describe("webForm relation filter (generic Leads only)", () => {
         JSON.stringify([{ field: "webForm", operator: "is_not_empty", values: [] }]),
       )}`,
     );
-    expect(prisma.contact.findMany.mock.calls[1][0].where.AND).toEqual([
+    expect(prisma.contact.findMany.mock.calls[1][0].where.AND[0].OR).toEqual(expect.arrayContaining([
       { webFormSubmissions: { some: {} } },
-    ]);
+    ]));
   });
 
   test("?filters= webForm clause is skipped for non-generic tenants", async () => {
@@ -1740,6 +1760,37 @@ describe("webForm relation filter (generic Leads only)", () => {
       scope: "generic",
       webFormId: { in: [2, 1, 3] },
       contact: { is: { tenantId: 1, status: "Lead", deletedAt: null } },
+    });
+  });
+
+  test("filter-values/webForm includes imported Generic CRM form values and counts", async () => {
+    prisma.webForm.findMany.mockResolvedValue([
+      { id: 1, name: "Existing Form" },
+    ]);
+    prisma.webFormSubmission.groupBy.mockResolvedValue([
+      { webFormId: 1, contactId: 11 },
+    ]);
+    prisma.contact.findMany.mockResolvedValue([
+      { id: 11, genericImportDataJson: JSON.stringify({ webForm: "Existing Form" }) },
+      { id: 12, genericImportDataJson: JSON.stringify({ formName: "Imported Form" }) },
+    ]);
+
+    const res = await request(makeApp()).get(
+      "/api/contacts/filter-values/webForm?status=Lead",
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.body.values).toEqual([
+      { value: "Existing Form", label: "Existing Form", count: 1 },
+      { value: "Imported Form", label: "Imported Form", count: 1 },
+    ]);
+    expect(prisma.contact.findMany).toHaveBeenCalledWith({
+      where: {
+        tenantId: 1,
+        deletedAt: null,
+        status: "Lead",
+      },
+      select: { id: true, genericImportDataJson: true },
     });
   });
 

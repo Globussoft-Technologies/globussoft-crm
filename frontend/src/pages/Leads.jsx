@@ -1725,6 +1725,8 @@ const leadSourceLabel = (lead, isGeneric = false) =>
 // the lead never came through a form (cell renders "—").
 const leadWebFormName = (lead) =>
   lead?.webFormSubmissions?.[0]?.webForm?.name ||
+  lead?.genericImportData?.webForm ||
+  lead?.genericImportData?.formName ||
   (["website-form", "Landing Page"].includes(lead?.source)
     ? "Landing Page"
     : "");
@@ -1737,6 +1739,7 @@ const leadTrackingMetadata = (lead) => {
   } catch (_err) {
     metadata = {};
   }
+  metadata = { ...(lead?.genericImportData || {}), ...metadata };
   const touchpoint = lead?.touchpoints?.[0];
   if (!touchpoint) return metadata;
   return {

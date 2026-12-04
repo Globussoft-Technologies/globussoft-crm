@@ -933,6 +933,7 @@ describe('POST /api/csv/contacts/import.csv with XLSX', () => {
         callifiedCampaignId: 12,
         billingStateCode: 'IN-KA',
         updatedAt: expect.any(Date),
+        genericImportDataJson: expect.stringContaining('utm_source'),
       }),
     }));
     expect(prisma.touchpoint.create).toHaveBeenCalledWith(expect.objectContaining({

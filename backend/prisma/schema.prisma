@@ -1027,6 +1027,12 @@ model Contact {
   // by the @@unique([tenantId, externalId]) constraint below.
   externalId String?
 
+  // Generic CRM-only canonical snapshot of values supplied by CSV/XLSX lead
+  // imports. Native/custom writes remain authoritative for their own fields;
+  // this additive JSON projection lets the Leads table and filters read every
+  // imported tracking value from one stable source.
+  genericImportDataJson String? @db.LongText
+
   // PRD_TRAVEL_MULTICHANNEL_LEADS G002 (FR-3.1.7, FR-3.2.6) — Caller-supplied
   // dedupe key for multi-channel intake. When a producer (Voyagr microsite,
   // Meta lead-ads webhook, Wati WhatsApp, voice/IVR, CRM walk-in) retries the

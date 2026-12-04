@@ -213,8 +213,19 @@ function normalizeGenericWebhookPhone(phone) {
 
 function serializeContactTags(contact, genericCrm = false) {
   if (!contact || typeof contact !== "object") return contact;
-  const { tagsJson, ...rest } = normalizeContactPhone(contact, genericCrm);
-  return { ...rest, tags: parseContactTags(tagsJson) };
+  const { tagsJson, genericImportDataJson, ...rest } = normalizeContactPhone(contact, genericCrm);
+  let genericImportData = {};
+  if (genericCrm && genericImportDataJson) {
+    try {
+      const parsed = typeof genericImportDataJson === "string"
+        ? JSON.parse(genericImportDataJson)
+        : genericImportDataJson;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) genericImportData = parsed;
+    } catch (_error) {
+      genericImportData = {};
+    }
+  }
+  return { ...rest, tags: parseContactTags(tagsJson), ...(genericCrm ? { genericImportData } : {}) };
 }
 
 function serializeContactTagsBatch(contacts, genericCrm = false) {
@@ -1179,24 +1190,52 @@ function buildCustomFieldClause(defId, operator, values, kind = "text") {
 // match "Contact Us 2"). is_empty = never submitted any form;
 // is_not_empty = submitted ≥1 form.
 function buildWebFormClause(operator, values) {
+  const importedHasValue = ["webForm", "formName"].map((key) => ({
+    AND: [
+      { genericImportDataJson: { contains: `\"${key}\":\"` } },
+      { NOT: { genericImportDataJson: { contains: `\"${key}\":\"\"` } } },
+    ],
+  }));
   if (operator === "is_empty") {
-    return { webFormSubmissions: { none: {} } };
+    return {
+      AND: [
+        { webFormSubmissions: { none: {} } },
+        { NOT: { OR: importedHasValue } },
+      ],
+    };
   }
   if (operator === "is_not_empty") {
-    return { webFormSubmissions: { some: {} } };
+    return {
+      OR: [{ webFormSubmissions: { some: {} } }, ...importedHasValue],
+    };
   }
   const list = (values || [])
     .filter((v) => v !== undefined && v !== null && v !== "")
     .map(String);
   if (list.length === 0) return null;
+  const importedMatches = list.flatMap((value) =>
+    ["webForm", "formName"].map((key) => ({
+      genericImportDataJson: {
+        contains: `\"${key}\":${JSON.stringify(String(value))}`,
+      },
+    })),
+  );
   if (operator === "not_contains") {
     return {
       NOT: {
-        webFormSubmissions: { some: { webForm: { name: { in: list } } } },
+        OR: [
+          { webFormSubmissions: { some: { webForm: { name: { in: list } } } } },
+          ...importedMatches,
+        ],
       },
     };
   }
-  return { webFormSubmissions: { some: { webForm: { name: { in: list } } } } };
+  return {
+    OR: [
+      { webFormSubmissions: { some: { webForm: { name: { in: list } } } } },
+      ...importedMatches,
+    ],
+  };
 }
 
 function buildTrackingFilterClause(field, operator, values, timezone) {
@@ -2414,16 +2453,56 @@ router.get("/filter-values/:field", async (req, res) => {
         },
       });
 
+      // Generic CRM imports keep the source form value in the canonical
+      // Contact snapshot even when no matching WebFormSubmission exists.
+      // Include those contacts in the same option/count set as live form
+      // submissions so the filter represents both intake paths.
+      const importedContacts = await prisma.contact.findMany({
+        where: {
+          tenantId,
+          deletedAt: null,
+          ...scopeWhere,
+        },
+        select: { id: true, genericImportDataJson: true },
+      });
+
       const formNames = new Map(forms.map((form) => [form.id, form.name]));
       const seenContactsByName = new Set();
       const countsByName = new Map();
+      const addVisibleContact = (name, contactId) => {
+        const normalizedName = String(name || "").trim();
+        if (!normalizedName || contactId == null) return;
+        const key = `${normalizedName}\u0000${contactId}`;
+        if (seenContactsByName.has(key)) return;
+        seenContactsByName.add(key);
+        countsByName.set(
+          normalizedName,
+          (countsByName.get(normalizedName) || 0) + 1,
+        );
+      };
       for (const row of rows) {
         const name = formNames.get(row.webFormId);
-        if (!name || row.contactId == null) continue;
-        const key = `${name}\u0000${row.contactId}`;
-        if (seenContactsByName.has(key)) continue;
-        seenContactsByName.add(key);
-        countsByName.set(name, (countsByName.get(name) || 0) + 1);
+        addVisibleContact(name, row.contactId);
+      }
+      for (const contact of importedContacts) {
+        let snapshot = null;
+        try {
+          snapshot = contact.genericImportDataJson
+            ? JSON.parse(contact.genericImportDataJson)
+            : null;
+        } catch {
+          snapshot = null;
+        }
+        const importedNames = [
+          snapshot?.webForm,
+          snapshot?.formName,
+          snapshot?.["Web Form"],
+          snapshot?.["Form Name"],
+          snapshot?.["Web forms"],
+        ];
+        for (const name of new Set(importedNames.filter(Boolean))) {
+          addVisibleContact(name, contact.id);
+        }
       }
 
       const values = [];
@@ -2437,6 +2516,12 @@ router.get("/filter-values/:field", async (req, res) => {
           count: countsByName.get(form.name) || 0,
         });
       }
+      for (const [name, count] of countsByName) {
+        if (seenNames.has(name)) continue;
+        seenNames.add(name);
+        values.push({ value: name, label: name, count });
+      }
+      values.sort((a, b) => a.label.localeCompare(b.label));
       return res.json({ values });
     }
     if (TRACKING_FILTER_FIELDS[req.params.field]) {
@@ -2452,7 +2537,9 @@ router.get("/filter-values/:field", async (req, res) => {
       const values = await distinctValues({
         tenantId, status: statusScope,
         assignedToId: viewAllLeads ? undefined : req.user.userId,
-        trackingField: req.params.field, search: valueSearch,
+        trackingField: req.params.field,
+        search: valueSearch,
+        caseInsensitiveSearch: (req.user.vertical || "generic") === "generic",
       });
       return res.json({ values });
     }
@@ -2483,7 +2570,9 @@ router.get("/filter-values/:field", async (req, res) => {
       const values = await distinctValues({
         tenantId, status: statusScope,
         assignedToId: viewAllLeads ? undefined : req.user.userId,
-        namePart: fieldDef.namePart, search: valueSearch,
+        namePart: fieldDef.namePart,
+        search: valueSearch,
+        caseInsensitiveSearch: (req.user.vertical || "generic") === "generic",
       });
       return res.json({ values });
     }

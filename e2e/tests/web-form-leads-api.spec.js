@@ -15,6 +15,7 @@ test('web form leads stay scoped during search and pagination', async ({ request
       const created = await request.post(`${BASE_URL}/api/forms`, { headers, data: { name: `${tag}_${i}`, fields: [
         { sourceKind: 'contact', sourceKey: 'name', label: 'Name', fieldType: 'text' },
         { sourceKind: 'contact', sourceKey: 'email', label: 'Email', fieldType: 'text' },
+        { sourceKind: 'custom', sourceKey: 'spreadsheetValue', label: 'Spreadsheet Value', fieldType: 'text' },
       ] } });
       expect(created.status()).toBe(201);
       const form = await created.json();
@@ -24,14 +25,14 @@ test('web form leads stay scoped during search and pagination', async ({ request
       expect(submitted.status(), await submitted.text()).toBe(201);
     }
     const formulaSubmission = await request.post(`${BASE_URL}/api/forms/public/${slugs[0]}/submit`, {
-      data: { name: '=2+2', email: `${tag}_0_formula@example.com` },
+      data: { name: 'Formula Safe Lead', email: `${tag}_0_formula@example.com`, spreadsheetValue: '=2+2' },
     });
     expect(formulaSubmission.status(), await formulaSubmission.text()).toBe(201);
     const response = await request.get(`${BASE_URL}/api/forms/${ids[0]}/leads?limit=1&search=${tag}`, { headers });
     expect(response.ok()).toBeTruthy();
     const data = await response.json();
     expect(data.total).toBe(2);
-    expect(['=2+2', leadNames[0]]).toContain(data.leads[0].values[0]);
+    expect(['Formula Safe Lead', leadNames[0]]).toContain(data.leads[0].values[0]);
     expect(data.leads[0].createdAt).toBeTruthy();
     expect(data.leads[0].updatedAt).toBeTruthy();
     const excluded = await request.get(`${BASE_URL}/api/forms/${ids[0]}/leads?search=${tag}_1`, { headers });
@@ -45,7 +46,7 @@ test('web form leads stay scoped during search and pagination', async ({ request
     expect(exported.headers()['content-disposition']).toContain('attachment');
     const csv = await exported.text();
     expect(csv.charCodeAt(0)).toBe(0xfeff);
-    expect(csv).toContain('Name,Email,Created,Last Updated');
+    expect(csv).toContain('Name,Email,Spreadsheet Value,Created,Last Updated');
     expect(csv).toContain(leadNames[0]);
     expect(csv).toContain("'=2+2");
     expect(csv).not.toContain(leadNames[1]);

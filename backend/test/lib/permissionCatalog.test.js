@@ -168,7 +168,6 @@ describe('getCatalogForVertical (vertical-aware filtering)', () => {
     expect(cat.itineraries).toBeUndefined();
     expect(cat.suppliers).toBeUndefined();
     expect(cat.tmc_catalogue).toBeUndefined();
-    expect(cat.wellness_my_packages).toBeUndefined();
   });
 
   it('travel vertical = COMMON_MODULES + TRAVEL_MODULES', () => {

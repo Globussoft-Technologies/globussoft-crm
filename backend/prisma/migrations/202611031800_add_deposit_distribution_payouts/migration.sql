@@ -166,7 +166,7 @@ CREATE TABLE `DistributionLine` (
   `approvedAt` DATETIME(3) NULL,
   `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `updatedAt` DATETIME(3) NOT NULL,
-  UNIQUE INDEX `DistributionLine_tenantId_paymentReceiptId_partyType_payoutPartnerId_kind_key`(`tenantId`, `paymentReceiptId`, `partyType`, `payoutPartnerId`, `kind`),
+  UNIQUE INDEX `DistributionLine_receipt_party_partner_kind_key`(`tenantId`, `paymentReceiptId`, `partyType`, `payoutPartnerId`, `kind`),
   INDEX `DistributionLine_tenantId_plotBookingId_status_createdAt_idx`(`tenantId`, `plotBookingId`, `status`, `createdAt`),
   INDEX `DistributionLine_tenantId_payoutPartnerId_status_idx`(`tenantId`, `payoutPartnerId`, `status`),
   PRIMARY KEY (`id`),

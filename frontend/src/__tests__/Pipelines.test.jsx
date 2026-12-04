@@ -174,6 +174,10 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     expect(genericView.container.querySelector('style')?.textContent).toContain('.generic-pipeline-card:hover');
     expect(genericView.container.querySelector('style')?.textContent).toContain('box-shadow: none !important');
     expect(genericView.container.querySelector('style')?.textContent).toContain('transition: none !important');
+    fireEvent.click(screen.getByRole('button', { name: /Create Pipeline/i }));
+    const genericModal = screen.getByRole('heading', { name: 'Create Pipeline' }).closest('.card');
+    expect(genericModal).toHaveClass('generic-pipeline-modal');
+    expect(genericView.container.querySelector('style')?.textContent).toContain('.generic-pipeline-modal:hover');
 
     genericView.unmount();
     render(
@@ -183,6 +187,52 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     );
     const travelCard = (await screen.findByText('Default Pipeline')).closest('.card');
     expect(travelCard).not.toHaveClass('generic-pipeline-card');
+  });
+
+  it('keeps the Generic stage search fixed while only its options scroll', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/pipeline_stages?reusable=true') return Promise.resolve([
+        { id: 21, name: 'New Lead' }, { id: 22, name: 'Qualified' },
+      ]);
+      return defaultFetchMock(url, opts);
+    });
+    render(<Pipelines />);
+    await screen.findByText('Default Pipeline');
+    fireEvent.click(screen.getByRole('button', { name: /Create Pipeline/i }));
+    const picker = screen.getByRole('button', { name: 'Select Existing Stage' });
+    await waitFor(() => expect(picker).not.toBeDisabled());
+    fireEvent.click(picker);
+
+    const search = screen.getByRole('textbox', { name: 'Search existing stages' });
+    const listbox = screen.getByRole('listbox', { name: 'Existing stage options' });
+    const optionsScroller = listbox.querySelector('[data-stage-options]');
+    expect(search).toBeInTheDocument();
+    expect(listbox).not.toHaveStyle({ overflowY: 'auto' });
+    expect(optionsScroller).toHaveStyle({ overflowY: 'auto' });
+
+    fireEvent.change(search, { target: { value: 'qual' } });
+    expect(screen.queryByRole('option', { name: 'New Lead' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Qualified' })).toBeInTheDocument();
+  });
+
+  it('does not show the stage search outside Generic CRM', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/pipeline_stages?reusable=true') return Promise.resolve([{ id: 21, name: 'New Lead' }]);
+      return defaultFetchMock(url, opts);
+    });
+    render(
+      <AuthContext.Provider value={{ tenant: { vertical: 'travel' } }}>
+        <Pipelines />
+      </AuthContext.Provider>,
+    );
+    await screen.findByText('Default Pipeline');
+    fireEvent.click(screen.getByRole('button', { name: /Create Pipeline/i }));
+    const picker = screen.getByRole('button', { name: 'Select Existing Stage' });
+    await waitFor(() => expect(picker).not.toBeDisabled());
+    fireEvent.click(picker);
+
+    expect(screen.queryByRole('textbox', { name: 'Search existing stages' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'New Lead' })).toBeInTheDocument();
   });
 
   it('does not render a global Pipeline Stages manager in Generic CRM', async () => {

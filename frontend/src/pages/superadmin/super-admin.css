@@ -1309,8 +1309,57 @@
 /* Organization Page Visibility — compact management layout matching the
  * approved reference. These styles are intentionally scoped to this module. */
 .super-admin-page-visibility {
+  --page-visibility-text: #111827;
+  --page-visibility-muted: #475569;
+  --page-visibility-subtle-text: #64748b;
+  --page-visibility-border: #e5e7eb;
+  --page-visibility-control-border: #d1d5db;
+  --page-visibility-surface: #ffffff;
+  --page-visibility-surface-muted: #f8fafc;
+  --page-visibility-header-surface: #f3f4f6;
+  --page-visibility-enabled-surface: #ecfdf5;
+  --page-visibility-unavailable-surface: #f9fafb;
+  --page-visibility-unavailable-text: #cbd5e1;
+  --page-visibility-success-border: #bbf7d0;
+  --page-visibility-success-surface: #f0fdf4;
+  --page-visibility-success-text: #15803d;
+  --page-visibility-error-border: #fecaca;
+  --page-visibility-error-surface: #fef2f2;
+  --page-visibility-error-text: #b91c1c;
+  --page-visibility-accent: #5b5cf6;
+  --page-visibility-accent-hover: #6d28d9;
+  --page-visibility-checkbox: #16a34a;
+  --page-visibility-button-surface: #111827;
+  --page-visibility-button-text: #ffffff;
   gap: 0.7rem;
-  color: #111827;
+  color: var(--page-visibility-text);
+  color-scheme: light;
+}
+
+[data-theme="dark"] .super-admin-page-visibility {
+  --page-visibility-text: #f1f5ff;
+  --page-visibility-muted: #aab5ca;
+  --page-visibility-subtle-text: #94a3b8;
+  --page-visibility-border: #30394a;
+  --page-visibility-control-border: #3b465b;
+  --page-visibility-surface: #16181d;
+  --page-visibility-surface-muted: #202631;
+  --page-visibility-header-surface: #1d222b;
+  --page-visibility-enabled-surface: #122b24;
+  --page-visibility-unavailable-surface: #171a21;
+  --page-visibility-unavailable-text: #64748b;
+  --page-visibility-success-border: #256b50;
+  --page-visibility-success-surface: #122b24;
+  --page-visibility-success-text: #6ee7b7;
+  --page-visibility-error-border: #7f3d48;
+  --page-visibility-error-surface: #321c24;
+  --page-visibility-error-text: #ff9da8;
+  --page-visibility-accent: #8aa8ff;
+  --page-visibility-accent-hover: #a8bcff;
+  --page-visibility-checkbox: #22c55e;
+  --page-visibility-button-surface: #f1f5f9;
+  --page-visibility-button-text: #111827;
+  color-scheme: dark;
 }
 
 .super-admin-page-visibility__title-row {
@@ -1318,7 +1367,7 @@
 }
 
 .super-admin-page-visibility__title {
-  color: #111827;
+  color: var(--page-visibility-text);
   font-size: 1.08rem;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -1326,13 +1375,13 @@
 
 .super-admin-page-visibility__title > svg {
   flex: 0 0 auto;
-  color: #5b5cf6;
+  color: var(--page-visibility-accent);
 }
 
 .super-admin-page-visibility__description {
   max-width: 980px;
   margin-top: 0.28rem;
-  color: #475569;
+  color: var(--page-visibility-muted);
   font-size: 0.72rem;
   line-height: 1.35;
 }
@@ -1344,16 +1393,16 @@
   min-height: 0;
   padding: 0;
   place-items: center;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--page-visibility-border);
   border-radius: 0.5rem;
-  background: #fff;
-  color: #6b7280;
+  background: var(--page-visibility-surface);
+  color: var(--page-visibility-muted);
   cursor: pointer;
 }
 
 .super-admin-page-visibility__refresh:hover:not(:disabled) {
-  border-color: #c4b5fd;
-  color: #6d28d9;
+  border-color: var(--page-visibility-accent);
+  color: var(--page-visibility-accent-hover);
 }
 
 .page-visibility-manager {
@@ -1398,21 +1447,22 @@
 .super-admin-page-visibility__message {
   margin-bottom: 0.55rem;
   padding: 0.5rem 0.7rem;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--page-visibility-border);
   border-radius: 0.5rem;
-  background: #f9fafb;
+  background: var(--page-visibility-surface-muted);
+  color: var(--page-visibility-text);
 }
 
 .super-admin-page-visibility__message.is-success {
-  border-color: #bbf7d0;
-  background: #f0fdf4;
-  color: #15803d;
+  border-color: var(--page-visibility-success-border);
+  background: var(--page-visibility-success-surface);
+  color: var(--page-visibility-success-text);
 }
 
 .super-admin-page-visibility__message.is-error {
-  border-color: #fecaca;
-  background: #fef2f2;
-  color: #b91c1c;
+  border-color: var(--page-visibility-error-border);
+  background: var(--page-visibility-error-surface);
+  color: var(--page-visibility-error-text);
 }
 
 .page-visibility-manager__workspace {
@@ -1986,9 +2036,9 @@
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid #dfe3ea;
+  border: 1px solid var(--page-visibility-border);
   border-radius: 0.8rem;
-  background: #fff;
+  background: var(--page-visibility-surface);
 }
 
 .page-visibility-matrix-toolbar {
@@ -1997,14 +2047,14 @@
   align-items: flex-end;
   gap: 1rem;
   padding: 0.75rem 0.9rem;
-  border-bottom: 1px solid #e5e7eb;
-  background: #fff;
+  border-bottom: 1px solid var(--page-visibility-border);
+  background: var(--page-visibility-surface);
 }
 
 .page-visibility-matrix-toolbar > label {
   display: grid;
   gap: 0.28rem;
-  color: #374151;
+  color: var(--page-visibility-text);
   font-size: 0.68rem;
   font-weight: 700;
 }
@@ -2013,10 +2063,10 @@
   min-width: 180px;
   height: 2.1rem;
   padding: 0 2rem 0 0.65rem;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--page-visibility-control-border);
   border-radius: 0.45rem;
-  background: #fff;
-  color: #111827;
+  background: var(--page-visibility-surface);
+  color: var(--page-visibility-text);
   font: inherit;
   font-size: 0.75rem;
 }
@@ -2025,13 +2075,13 @@
   order: -1;
   align-self: center;
   margin-right: auto;
-  color: #6b7280;
+  color: var(--page-visibility-subtle-text);
   font-size: 0.84rem;
   white-space: nowrap;
 }
 
 .page-visibility-matrix-toolbar__summary strong {
-  color: #111827;
+  color: var(--page-visibility-text);
   font-size: 0.88rem;
   font-weight: 700;
 }
@@ -2042,8 +2092,8 @@
   max-width: 240px;
   min-height: 2.1rem;
   margin-left: 0;
-  border-color: #d1d5db;
-  background: #fff;
+  border-color: var(--page-visibility-control-border);
+  background: var(--page-visibility-surface);
   box-shadow: none;
 }
 
@@ -2056,7 +2106,13 @@
   border: 0;
   outline: 0;
   background: transparent;
+  color: var(--page-visibility-text);
   font-size: 0.74rem;
+}
+
+.page-visibility-matrix-toolbar .super-admin-page-visibility__search-control input::placeholder {
+  color: var(--page-visibility-muted);
+  opacity: 1;
 }
 
 .page-visibility-matrix-scroll {
@@ -2072,7 +2128,7 @@
   border-spacing: 0;
   border-collapse: separate;
   table-layout: fixed;
-  color: #111827;
+  color: var(--page-visibility-text);
   font-size: 0.72rem;
 }
 
@@ -2082,9 +2138,9 @@
   min-width: 150px;
   height: 3.35rem;
   padding: 0.55rem 0.65rem;
-  border-right: 1px solid #e5e7eb;
-  border-bottom: 1px solid #e5e7eb;
-  background: #fff;
+  border-right: 1px solid var(--page-visibility-border);
+  border-bottom: 1px solid var(--page-visibility-border);
+  background: var(--page-visibility-surface);
   vertical-align: middle;
   text-align: center;
 }
@@ -2094,8 +2150,8 @@
   z-index: 4;
   top: 0;
   height: 4.5rem;
-  background: #f3f4f6;
-  color: #1f2937;
+  background: var(--page-visibility-header-surface);
+  color: var(--page-visibility-text);
   font-weight: 700;
 }
 
@@ -2112,7 +2168,7 @@
 .page-visibility-matrix thead th small,
 .page-visibility-matrix__organization-cell small {
   margin-top: 0.18rem;
-  color: #64748b;
+  color: var(--page-visibility-subtle-text);
   font-size: 0.62rem;
   font-weight: 500;
 }
@@ -2136,7 +2192,7 @@
   width: 1rem;
   height: 1rem;
   margin: 0;
-  accent-color: #16a34a;
+  accent-color: var(--page-visibility-checkbox);
   cursor: pointer;
 }
 
@@ -2160,21 +2216,21 @@
 
 .page-visibility-matrix__organization-cell {
   z-index: 2;
-  background: #fff !important;
-  box-shadow: 1px 0 0 #e5e7eb;
+  background: var(--page-visibility-surface) !important;
+  box-shadow: 1px 0 0 var(--page-visibility-border);
 }
 
 .page-visibility-matrix td.is-enabled {
-  background: #ecfdf5;
+  background: var(--page-visibility-enabled-surface);
 }
 
 .page-visibility-matrix td.is-hidden {
-  background: #f8fafc;
+  background: var(--page-visibility-surface-muted);
 }
 
 .page-visibility-matrix td.is-unavailable {
-  background: #f9fafb;
-  color: #cbd5e1;
+  background: var(--page-visibility-unavailable-surface);
+  color: var(--page-visibility-unavailable-text);
 }
 
 .page-visibility-matrix td label {
@@ -2189,7 +2245,7 @@
   width: 1.05rem;
   height: 1.05rem;
   margin: 0;
-  accent-color: #16a34a;
+  accent-color: var(--page-visibility-checkbox);
   cursor: pointer;
 }
 
@@ -2199,7 +2255,7 @@
 }
 
 .page-visibility-matrix td svg {
-  color: #6d28d9;
+  color: var(--page-visibility-accent);
 }
 
 .page-visibility-matrix-footer {
@@ -2209,9 +2265,9 @@
   justify-content: space-between;
   gap: 1rem;
   padding: 0.55rem 0.75rem;
-  border-top: 1px solid #e5e7eb;
-  background: #fff;
-  color: #64748b;
+  border-top: 1px solid var(--page-visibility-border);
+  background: var(--page-visibility-surface);
+  color: var(--page-visibility-subtle-text);
   font-size: 0.7rem;
 }
 
@@ -2221,8 +2277,8 @@
   padding: 0.35rem 1rem;
   border: 0;
   border-radius: 999px;
-  background: #111;
-  color: #fff;
+  background: var(--page-visibility-button-surface);
+  color: var(--page-visibility-button-text);
   font: inherit;
   font-weight: 700;
   cursor: pointer;

@@ -1551,7 +1551,7 @@ const PAGE_CATALOG = [
     description: 'Configure Generic CRM lead fields, groups, and table columns',
     category: 'Leads',
     vertical: 'generic',
-    requiredPermissions: [{ module: 'settings', action: 'manage' }],
+    requiredPermissions: [{ module: 'field_config', action: 'read' }],
   },
   {
     path: '/booking-pages',

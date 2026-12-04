@@ -98,6 +98,13 @@ const modalCloseButtonStyle = {
   boxShadow: "0 1px 3px rgba(15, 23, 42, 0.16)",
 };
 
+const genericModalCloseButtonStyle = {
+  border: "1px solid var(--border-color)",
+  background: "var(--subtle-bg)",
+  color: "var(--text-primary)",
+  boxShadow: "none",
+};
+
 const IMPORT_FIELD_TYPE_OPTIONS = [
   { value: "text", label: "Text field" },
   { value: "textarea", label: "Textarea" },
@@ -1076,21 +1083,21 @@ export default function CsvImportExportToolbar({
 
       {showRecentImport && (
         <div role="dialog" aria-modal="true" aria-labelledby="recent-import-title" style={{ position: "fixed", inset: 0, zIndex: 1100, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16 }} onClick={() => { setShowRecentImport(false); setHistoryDownloadMenu(null); }}>
-          <div className="glass" style={{ width: genericCrm ? "min(1500px, calc(100vw - 32px))" : "min(380px, 100%)", padding: genericCrm ? 20 : 16, background: genericCrm ? "#fff" : "var(--modal-bg, #fff)", opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", overflow: "hidden" }} onClick={(event) => event.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}><h2 id="recent-import-title" style={{ margin: 0, fontSize: "1rem" }}>Your recent import</h2><button type="button" aria-label="Close recent import" onClick={() => setShowRecentImport(false)} style={modalCloseButtonStyle}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
+          <div className="glass" style={{ width: genericCrm ? "min(1500px, calc(100vw - 32px))" : "min(380px, 100%)", maxHeight: genericCrm ? "calc(100dvh - 32px)" : undefined, padding: genericCrm ? 20 : 16, background: "var(--modal-bg, #fff)", color: genericCrm ? "var(--text-primary)" : undefined, opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", overflow: "hidden", ...(genericCrm ? { boxSizing: "border-box", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flex: "0 0 auto" }}><h2 id="recent-import-title" style={{ margin: 0, fontSize: "1rem" }}>Your recent import</h2><button type="button" aria-label="Close recent import" onClick={() => setShowRecentImport(false)} style={{ ...modalCloseButtonStyle, ...(genericCrm ? genericModalCloseButtonStyle : {}) }}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
             {recentImport && genericCrm ? (
-              <div data-testid="generic-recent-import-table-scroll" style={{ overflowX: "auto", maxWidth: "100%", scrollbarGutter: "stable both-edges" }}>
+              <div data-testid="generic-recent-import-table-scroll" style={{ overflow: "auto", minHeight: 0, maxWidth: "100%", maxHeight: "calc(100dvh - 108px)", scrollbarGutter: "stable both-edges" }}>
                 <table data-testid="generic-recent-import-table" style={{ width: GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0), minWidth: GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0), tableLayout: "fixed", borderCollapse: "separate", borderSpacing: 0, fontSize: "0.82rem" }}>
                   <colgroup>{GENERIC_IMPORT_HISTORY_COLUMNS.map((column) => <col key={column} style={{ width: historyColumnWidths[column] }} />)}</colgroup>
-                  <thead><tr>{GENERIC_IMPORT_HISTORY_COLUMNS.map((heading) => <th key={heading} aria-label={heading} style={{ position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], textAlign: "left", padding: "0.7rem 1rem 0.7rem 0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid #cbd5e1", color: "var(--text-secondary)", whiteSpace: "nowrap", background: "#eef2ff", opacity: 1 }}>{heading}<span role="separator" aria-orientation="vertical" aria-label={`Resize recent ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid #818cf8" }} /></th>)}</tr></thead>
+                  <thead><tr>{GENERIC_IMPORT_HISTORY_COLUMNS.map((heading) => <th key={heading} aria-label={heading} style={{ position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], textAlign: "left", padding: "0.7rem 1rem 0.7rem 0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", color: "var(--text-secondary)", whiteSpace: "nowrap", background: "var(--table-header-bg, var(--accent-bg))", opacity: 1 }}>{heading}<span role="separator" aria-orientation="vertical" aria-label={`Resize recent ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} /></th>)}</tr></thead>
                   <tbody><tr>
-                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid #e2e8f0", fontWeight: 600, overflow: "visible" }}><div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><span style={{ minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>{recentImport.fileName}</span>{(Number(recentImport.inserted || 0) + Number(recentImport.updated || 0)) > 0 && renderGenericHistoryDownloadButton(recentImport)}</div></td>
-                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid #e2e8f0", whiteSpace: "nowrap" }}>{recentImport.inserted} {actionEye(recentImport, "created", "created")}</td>
-                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid #e2e8f0", whiteSpace: "nowrap" }}>{recentImport.updated} {actionEye(recentImport, "updated", "updated")}</td>
-                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid #e2e8f0", whiteSpace: "nowrap" }}>{recentImport.skipped} {actionEye(recentImport, "skipped", "skipped")}</td>
-                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid #e2e8f0", color: recentImport.errors ? "var(--danger-color, #dc2626)" : "inherit", whiteSpace: "nowrap" }}>{recentImport.errors} {actionEye(recentImport, "errors", "error")}</td>
-                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid #e2e8f0" }}><span style={{ color: recentImport.errors ? "#d97706" : "#059669", fontWeight: 600 }}>{recentImport.errors ? "Completed, with errors" : "Completed"}</span></td>
-                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid #e2e8f0", whiteSpace: "nowrap" }}>{formatDateTime(recentImport.completedAt)}</td>
+                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", fontWeight: 600, overflow: "visible" }}><div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><span style={{ minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>{recentImport.fileName}</span>{(Number(recentImport.inserted || 0) + Number(recentImport.updated || 0)) > 0 && renderGenericHistoryDownloadButton(recentImport)}</div></td>
+                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", whiteSpace: "nowrap" }}>{recentImport.inserted} {actionEye(recentImport, "created", "created")}</td>
+                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", whiteSpace: "nowrap" }}>{recentImport.updated} {actionEye(recentImport, "updated", "updated")}</td>
+                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", whiteSpace: "nowrap" }}>{recentImport.skipped} {actionEye(recentImport, "skipped", "skipped")}</td>
+                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", color: recentImport.errors ? "var(--danger-color, #dc2626)" : "inherit", whiteSpace: "nowrap" }}>{recentImport.errors} {actionEye(recentImport, "errors", "error")}</td>
+                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)" }}><span style={{ color: recentImport.errors ? "var(--warning-color)" : "var(--success-color)", fontWeight: 600 }}>{recentImport.errors ? "Completed, with errors" : "Completed"}</span></td>
+                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", whiteSpace: "nowrap" }}>{formatDateTime(recentImport.completedAt)}</td>
                     <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", whiteSpace: "nowrap" }}><button type="button" className="btn-secondary" disabled={!recentImport.contacts?.length} onClick={() => viewImportedLeads(recentImport)}>{recentImport.contacts?.length ? "View leads" : "No leads"}</button></td>
                   </tr></tbody>
                 </table>
@@ -1108,22 +1115,22 @@ export default function CsvImportExportToolbar({
 
       {showImportHistory && (
         <div role="dialog" aria-modal="true" aria-labelledby="import-history-title" style={{ position: "fixed", inset: 0, zIndex: 1100, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", opacity: 1, backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden", isolation: "isolate" } : {}) }} onClick={() => { setShowImportHistory(false); setHistoryDownloadMenu(null); }}>
-          <div className="glass" style={{ width: "min(1500px, calc(100vw - 32px))", maxHeight: "90vh", overflow: genericCrm ? "hidden" : "auto", padding: 20, background: genericCrm ? "#fff" : "var(--modal-bg, #fff)", opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", ...(genericCrm ? { boxSizing: "border-box", height: "calc(100% - 32px)", maxHeight: "calc(100% - 32px)", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, ...(genericCrm ? { flex: "0 0 auto" } : {}) }}><h2 id="import-history-title" style={{ margin: 0, fontSize: "1.05rem" }}>Past imports</h2><button type="button" aria-label="Close import history" onClick={() => { setShowImportHistory(false); setHistoryDownloadMenu(null); }} style={modalCloseButtonStyle}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
+          <div className="glass" style={{ width: "min(1500px, calc(100vw - 32px))", maxHeight: genericCrm ? "calc(100dvh - 32px)" : "90vh", overflow: genericCrm ? "hidden" : "auto", padding: 20, background: "var(--modal-bg, #fff)", color: genericCrm ? "var(--text-primary)" : undefined, opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", ...(genericCrm ? { boxSizing: "border-box", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, ...(genericCrm ? { flex: "0 0 auto" } : {}) }}><h2 id="import-history-title" style={{ margin: 0, fontSize: "1.05rem" }}>Past imports</h2><button type="button" aria-label="Close import history" onClick={() => { setShowImportHistory(false); setHistoryDownloadMenu(null); }} style={{ ...modalCloseButtonStyle, ...(genericCrm ? genericModalCloseButtonStyle : {}) }}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
             {importHistory.length ? (
-              <div data-testid={genericCrm ? "generic-import-history-table-scroll" : undefined} style={{ overflowX: "auto", ...(genericCrm ? { overflowY: "auto", flex: "1 1 auto", minHeight: 0, maxWidth: "100%", scrollbarGutter: "stable both-edges" } : {}) }}>
+              <div data-testid={genericCrm ? "generic-import-history-table-scroll" : undefined} style={{ overflowX: "auto", ...(genericCrm ? { overflowY: "auto", flex: "0 1 auto", minHeight: 0, maxWidth: "100%", maxHeight: "calc(100dvh - 112px)", scrollbarGutter: "stable both-edges" } : {}) }}>
                 <table data-testid={genericCrm ? "generic-import-history-table" : undefined} style={{ width: genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0) : "100%", minWidth: genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0) : 1280, tableLayout: genericCrm ? "fixed" : undefined, borderCollapse: genericCrm ? "separate" : "collapse", borderSpacing: genericCrm ? 0 : undefined, fontSize: "0.82rem" }}>
                   {genericCrm && <colgroup>{GENERIC_IMPORT_HISTORY_COLUMNS.map((column) => <col key={column} style={{ width: historyColumnWidths[column] }} />)}</colgroup>}
-                  <thead><tr>{(genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS : ["Import label", "Created", "Updated", "Skipped", "Errors", "Status", "Imported at", "Contacts"]).map((heading) => <th key={heading} aria-label={heading} style={{ textAlign: "left", padding: genericCrm ? "0.7rem 1rem 0.7rem 0.7rem" : "0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid #cbd5e1" : undefined, color: "var(--text-secondary)", whiteSpace: "nowrap", ...(genericCrm ? { position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], background: "#eef2ff", opacity: 1 } : {}), ...(!genericCrm && heading === "Contacts" ? { position: "sticky", right: 0, zIndex: 2, background: "var(--modal-bg, #fff)" } : {}) }}>{heading}{genericCrm && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid #818cf8" }} />}</th>)}</tr></thead>
+                  <thead><tr>{(genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS : ["Import label", "Created", "Updated", "Skipped", "Errors", "Status", "Imported at", "Contacts"]).map((heading) => <th key={heading} aria-label={heading} style={{ textAlign: "left", padding: genericCrm ? "0.7rem 1rem 0.7rem 0.7rem" : "0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, color: "var(--text-secondary)", whiteSpace: "nowrap", ...(genericCrm ? { position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], background: "var(--table-header-bg, var(--accent-bg))", opacity: 1 } : {}), ...(!genericCrm && heading === "Contacts" ? { position: "sticky", right: 0, zIndex: 2, background: "var(--modal-bg, #fff)" } : {}) }}>{heading}{genericCrm && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} />}</th>)}</tr></thead>
                   <tbody>{importHistory.map((item) => <tr key={item.id}>
-                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid #e2e8f0" : undefined, fontWeight: 600, minWidth: genericCrm ? 0 : 180, maxWidth: genericCrm ? historyColumnWidths["Import label"] : 280, overflow: genericCrm ? "visible" : undefined, overflowWrap: "anywhere" }}>{genericCrm ? <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><span style={{ minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>{item.fileName}</span>{(Number(item.inserted || 0) + Number(item.updated || 0)) > 0 && renderGenericHistoryDownloadButton(item)}</div> : <><div>{item.fileName}</div>{(Number(item.inserted || 0) + Number(item.updated || 0)) > 0 && <button type="button" className="btn-secondary" title="Download created and updated records" aria-label={`Download created and updated records from ${item.fileName}`} onClick={() => downloadImportReport(item, "csv")} style={{ marginTop: 6, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, minWidth: 112, padding: "0.45rem 0.7rem" }}><Download size={14} /> Download</button>}</>}</td>
-                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid #e2e8f0" : undefined, whiteSpace: "nowrap" }}>{item.inserted} {actionEye(item, "created", "created")}</td>
-                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid #e2e8f0" : undefined, whiteSpace: "nowrap" }}>{item.updated} {actionEye(item, "updated", "updated")}</td>
-                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid #e2e8f0" : undefined, whiteSpace: "nowrap" }}>{item.skipped} {actionEye(item, "skipped", "skipped")}</td>
-                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid #e2e8f0" : undefined, color: item.errors ? "var(--danger-color, #dc2626)" : "inherit", whiteSpace: "nowrap" }}>{item.errors} {actionEye(item, "errors", "error")}</td>
-                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid #e2e8f0" : undefined, minWidth: genericCrm ? 0 : 150, overflow: genericCrm ? "hidden" : undefined }}><span style={{ color: item.errors ? "#d97706" : "#059669", fontWeight: 600 }}>{item.errors ? "Completed, with errors" : "Completed"}</span></td>
-                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid #e2e8f0" : undefined, whiteSpace: "nowrap", minWidth: genericCrm ? 0 : 190, overflow: genericCrm ? "hidden" : undefined }}>{formatDateTime(item.completedAt)}</td>
-                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", minWidth: genericCrm ? 0 : 140, maxWidth: genericCrm ? historyColumnWidths.Leads : undefined, overflow: genericCrm ? "hidden" : undefined, whiteSpace: "nowrap", position: genericCrm ? undefined : "sticky", right: genericCrm ? undefined : 0, zIndex: genericCrm ? undefined : 1, background: genericCrm ? "#fff" : "var(--modal-bg, #fff)", boxShadow: genericCrm ? undefined : "-8px 0 12px -12px rgba(15, 23, 42, 0.45)" }}><button type="button" className="btn-secondary" disabled={!item.contacts?.length} onClick={() => viewImportedLeads(item)}>{item.contacts?.length ? (genericCrm ? "View leads" : "View contacts") : (genericCrm ? "No leads" : "No contacts")}</button></td>
+                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, fontWeight: 600, minWidth: genericCrm ? 0 : 180, maxWidth: genericCrm ? historyColumnWidths["Import label"] : 280, overflow: genericCrm ? "visible" : undefined, overflowWrap: "anywhere" }}>{genericCrm ? <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><span style={{ minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>{item.fileName}</span>{(Number(item.inserted || 0) + Number(item.updated || 0)) > 0 && renderGenericHistoryDownloadButton(item)}</div> : <><div>{item.fileName}</div>{(Number(item.inserted || 0) + Number(item.updated || 0)) > 0 && <button type="button" className="btn-secondary" title="Download created and updated records" aria-label={`Download created and updated records from ${item.fileName}`} onClick={() => downloadImportReport(item, "csv")} style={{ marginTop: 6, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, minWidth: 112, padding: "0.45rem 0.7rem" }}><Download size={14} /> Download</button>}</>}</td>
+                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, whiteSpace: "nowrap" }}>{item.inserted} {actionEye(item, "created", "created")}</td>
+                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, whiteSpace: "nowrap" }}>{item.updated} {actionEye(item, "updated", "updated")}</td>
+                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, whiteSpace: "nowrap" }}>{item.skipped} {actionEye(item, "skipped", "skipped")}</td>
+                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, color: item.errors ? "var(--danger-color, #dc2626)" : "inherit", whiteSpace: "nowrap" }}>{item.errors} {actionEye(item, "errors", "error")}</td>
+                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, minWidth: genericCrm ? 0 : 150, overflow: genericCrm ? "hidden" : undefined }}><span style={{ color: item.errors ? "var(--warning-color)" : "var(--success-color)", fontWeight: 600 }}>{item.errors ? "Completed, with errors" : "Completed"}</span></td>
+                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, whiteSpace: "nowrap", minWidth: genericCrm ? 0 : 190, overflow: genericCrm ? "hidden" : undefined }}>{formatDateTime(item.completedAt)}</td>
+                    <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", minWidth: genericCrm ? 0 : 140, maxWidth: genericCrm ? historyColumnWidths.Leads : undefined, overflow: genericCrm ? "hidden" : undefined, whiteSpace: "nowrap", position: genericCrm ? undefined : "sticky", right: genericCrm ? undefined : 0, zIndex: genericCrm ? undefined : 1, background: "var(--modal-bg, #fff)", boxShadow: genericCrm ? undefined : "-8px 0 12px -12px rgba(15, 23, 42, 0.45)" }}><button type="button" className="btn-secondary" disabled={!item.contacts?.length} onClick={() => viewImportedLeads(item)}>{item.contacts?.length ? (genericCrm ? "View leads" : "View contacts") : (genericCrm ? "No leads" : "No contacts")}</button></td>
                   </tr>)}</tbody>
                 </table>
               </div>
@@ -1274,6 +1281,7 @@ function ImportModal({
   // Retain all parsed values for option inference; the ten-row preview is
   // presentation only and must not define the imported field's option set.
   const importRowsRef = useRef([]);
+  const manuallyExcludedHeadersRef = useRef(new Set());
   const [file, setFile] = useState(null);
   const [previewRows, setPreviewRows] = useState([]);
   const [previewHeaders, setPreviewHeaders] = useState([]);
@@ -1409,6 +1417,7 @@ function ImportModal({
       return next;
     });
     if (genericLeadWizard && value) {
+      manuallyExcludedHeadersRef.current.delete(header);
       setExcludedHeaders((current) => [
         ...new Set([
           ...current.filter((item) => item !== header),
@@ -1539,10 +1548,13 @@ function ImportModal({
       .filter(Boolean)
       .filter((value) => !knownOwners.has(normalizeMappingIdentity(value))))];
     };
+    const findIncludedHeader = (fieldKey) => previewHeaders.find(
+      (header) => !excludedHeaders.includes(header) && mappingSelections[header] === fieldKey,
+    );
     return {
-      salesOwners: findUnmatched(previewHeaders.find((header) => mappingSelections[header] === "assignedTo")),
-      createdBy: findUnmatched(previewHeaders.find((header) => mappingSelections[header] === "createdById")),
-      updatedBy: findUnmatched(previewHeaders.find((header) => mappingSelections[header] === "updatedById")),
+      salesOwners: findUnmatched(findIncludedHeader("assignedTo")),
+      createdBy: findUnmatched(findIncludedHeader("createdById")),
+      updatedBy: findUnmatched(findIncludedHeader("updatedById")),
     };
   })();
   const unmatchedStaffMembers = [
@@ -1686,7 +1698,8 @@ function ImportModal({
     });
     setExcludedHeaders((current) => {
       const next = current.filter((header) => (
-        mappingWarnings[header]
+        manuallyExcludedHeadersRef.current.has(header)
+        || mappingWarnings[header]
         || getProtectedSystemImportField(header)
         || (!findExactMappingField(fields, header) && !mappingSelections[header])
       ));
@@ -1734,6 +1747,7 @@ function ImportModal({
 
   const handleFile = async (f) => {
     importRowsRef.current = [];
+    manuallyExcludedHeadersRef.current.clear();
     setFile(f);
     setResult(null);
     setJobId(null);
@@ -2423,11 +2437,15 @@ function ImportModal({
                     type="checkbox"
                     checked={!protectedActionColumn && !excludedHeaders.includes(header)}
                     disabled={protectedActionColumn}
-                    onChange={(event) => setExcludedHeaders((current) => (
-                      event.target.checked
-                        ? current.filter((item) => item !== header)
-                        : [...current, header]
-                    ))}
+                    onChange={(event) => {
+                      if (event.target.checked) manuallyExcludedHeadersRef.current.delete(header);
+                      else manuallyExcludedHeadersRef.current.add(header);
+                      setExcludedHeaders((current) => (
+                        event.target.checked
+                          ? current.filter((item) => item !== header)
+                          : current.includes(header) ? current : [...current, header]
+                      ));
+                    }}
                     aria-label={`Import ${header}`}
                   />
                   <div style={{ minWidth: 0 }}>

@@ -1,4 +1,5 @@
-import { useState, useEffect, useContext, useRef } from 'react';
+import { useState, useEffect, useContext, useLayoutEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend, Label, LineChart, Line } from 'recharts';
 import { fetchApi, getAuthToken } from '../utils/api';
 import { formatMoney, formatMoneyCompact, tenantCurrency, tenantLocale } from '../utils/money';
@@ -8,9 +9,10 @@ import { formatDateMedium, formatDateTime } from '../utils/date';
 import { useNotify } from '../utils/notify';
 import { useSearchParams } from "react-router-dom";
 import { readDateRange, setDateRangeParams } from '../utils/dateRangeNavigation';
+import { genericLeadStatusLabel } from '../utils/genericLeadStatus';
 import { AuthContext } from '../App';
 
-import { PieChart as PieChartIcon, CircleDot, Upload, Filter, Calendar, Table, BarChart3, AreaChart as AreaChartIcon, Clock, Mail, ArrowLeft, ChevronDown, RefreshCw } from 'lucide-react';
+import { PieChart as PieChartIcon, CircleDot, Upload, Filter, Calendar, Table, BarChart3, AreaChart as AreaChartIcon, Clock, Mail, ArrowLeft, ChevronDown, RefreshCw, X } from 'lucide-react';
 
 const COLORS = ['#3b82f6', '#a855f7', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#6366f1', '#14b8a6'];
 const STAGE_COLORS = {
@@ -47,6 +49,69 @@ function reportStageKey(name) {
 }
 const REPORT_STAGE_ORDER = ['NEW-LEAD', 'LEAD', 'CONTACTED', 'NEGOTIATION', 'PROPOSAL-SENT', 'WON', 'LOST'];
 const INVOICE_STATUS_VALUES = new Set(['UNPAID', 'PAID', 'OVERDUE', 'VOIDED']);
+
+function ReportHeaderFilter({ label, filterKey, value, options, activeFilter, onToggle, onChange }) {
+  const isOpen = activeFilter === filterKey;
+  const triggerRef = useRef(null);
+  const [popoverPosition, setPopoverPosition] = useState({ top: 0, left: 0 });
+
+  useLayoutEffect(() => {
+    if (!isOpen) return undefined;
+    const positionPopover = () => {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const popupWidth = 190;
+      setPopoverPosition({
+        top: rect.bottom + 6,
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - popupWidth - 8)),
+      });
+    };
+    positionPopover();
+    window.addEventListener('resize', positionPopover);
+    window.addEventListener('scroll', positionPopover, true);
+    return () => {
+      window.removeEventListener('resize', positionPopover);
+      window.removeEventListener('scroll', positionPopover, true);
+    };
+  }, [isOpen]);
+
+  return (
+    <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', maxWidth: '100%' }}>
+      <span>{label}</span>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={`Filter ${label}`}
+        aria-expanded={isOpen}
+        onClick={() => onToggle(isOpen ? null : filterKey)}
+        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, padding: 0, flexShrink: 0, border: value ? '1px solid var(--primary-color, var(--accent-color))' : '1px solid transparent', borderRadius: '6px', background: value ? 'rgba(79, 93, 255, 0.08)' : 'transparent', color: value ? 'var(--primary-color, var(--accent-color))' : 'var(--text-secondary)', cursor: 'pointer' }}
+      >
+        <Filter size={14} aria-hidden="true" />
+      </button>
+      {isOpen && createPortal(
+        <div role="listbox" aria-label={`Filter ${label}`} style={{ position: 'fixed', top: popoverPosition.top, left: popoverPosition.left, zIndex: 10020, width: '190px', padding: '0.3rem', border: '1px solid var(--border-color)', borderRadius: '9px', background: 'var(--popover-bg, var(--surface-color))', boxShadow: '0 12px 30px rgba(15, 23, 42, 0.18)' }}>
+          {['', ...options].map(option => {
+            const optionLabel = option || `All ${label}`;
+            const isSelected = (value || '') === option;
+            return (
+              <button
+                key={optionLabel}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                onClick={() => onChange(option)}
+                style={{ display: 'block', width: '100%', padding: '0.45rem 0.55rem', border: 0, borderRadius: '6px', background: isSelected ? 'var(--primary-color, var(--accent-color))' : 'transparent', color: isSelected ? '#fff' : 'var(--text-primary)', textAlign: 'left', fontSize: '0.78rem', cursor: 'pointer' }}
+              >
+                {optionLabel}
+              </button>
+            );
+          })}
+        </div>,
+        document.body,
+      )}
+    </div>
+  );
+}
 
 function openDatePicker(event) {
   try {
@@ -188,6 +253,8 @@ export default function Reports() {
   const [detailLimit, setDetailLimit] = useState(10);
   const [detailTotal, setDetailTotal] = useState(0);
   const [detailTotalPages, setDetailTotalPages] = useState(1);
+  const [detailFilters, setDetailFilters] = useState({});
+  const [activeDetailFilter, setActiveDetailFilter] = useState(null);
   const detailBodyScrollRef = useRef(null);
   const detailScrollbarRef = useRef(null);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
@@ -223,6 +290,22 @@ export default function Reports() {
   const [newSchedule, setNewSchedule] = useState({ name: '', reportTypes: ['deals'], frequency: 'weekly', cronExpression: '', recipients: '', format: 'PDF' });
   const [customCronParts, setCustomCronParts] = useState({ minute: '0', hour: '8', dayOfMonth: '*', month: '*', dayOfWeek: '*' });
   const [useAdvancedCron, setUseAdvancedCron] = useState(false);
+
+  const activeDetailFilters = detailFilters[detailType] || {};
+  const detailFilterQuery = isGeneric
+    ? Object.entries(activeDetailFilters)
+      .filter(([, value]) => String(value || '').trim())
+      .map(([key, value]) => `&${encodeURIComponent(key)}=${encodeURIComponent(String(value).trim())}`)
+      .join('')
+    : '';
+  const updateDetailFilter = (key, value) => {
+    setDetailFilters(current => ({
+      ...current,
+      [detailType]: { ...(current[detailType] || {}), [key]: value },
+    }));
+    setDetailPage(1);
+    setActiveDetailFilter(null);
+  };
 
   // #117: skip queries entirely if the range is inverted — the backend rejects
   // these now, but bailing on the client also avoids spurious red flashes.
@@ -350,7 +433,7 @@ export default function Reports() {
     if (viewMode === 'table') {
       setDetailLoading(true);
       const offset = (detailPage - 1) * detailLimit;
-      fetchApi(`/api/reports/detailed/${detailType}?limit=${detailLimit}&offset=${offset}&page=${detailPage}${dateParams()}`)
+      fetchApi(`/api/reports/detailed/${detailType}?limit=${detailLimit}&offset=${offset}&page=${detailPage}${dateParams()}${detailFilterQuery}`)
         .then(res => {
           if (res && Array.isArray(res.data)) {
             setDetailData(res.data);
@@ -362,7 +445,7 @@ export default function Reports() {
         .catch(() => { setDetailData([]); setDetailTotal(0); setDetailTotalPages(1); setDetailLoading(false); });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dateParams is derived from the listed state deps
-  }, [viewMode, detailType, startDate, endDate, detailPage, detailLimit]);
+  }, [viewMode, detailType, startDate, endDate, detailPage, detailLimit, detailFilterQuery]);
 
   const applySchedulesResponse = (data) => {
     if (data && Array.isArray(data.data)) {
@@ -547,7 +630,7 @@ export default function Reports() {
         link.href = URL.createObjectURL(blob);
         const tableNames = {
           deals: 'deals',
-          contacts: 'contacts',
+          contacts: isGeneric ? 'leads' : 'contacts',
           calls: 'call-logs',
           invoices: 'invoices',
           expenses: 'expenses',
@@ -582,13 +665,46 @@ export default function Reports() {
 
   const detailColumnWidths = {
     deals: [22, 16, 16, 16, 16, 14],
-    contacts: [20, 16, 16, 14, 14, 12, 8],
+    contacts: isGeneric
+      ? [18, 15, 14, 12, 12, 11, 8, 10]
+      : [20, 16, 16, 14, 14, 12, 8],
     tasks: [24, 16, 16, 20, 24],
     calls: [24, 16, 18, 20, 22],
     invoices: [22, 18, 16, 22, 22],
     expenses: [24, 18, 18, 18, 22],
   };
   const activeDetailColumnWidths = detailColumnWidths[detailType] || detailColumnWidths.deals;
+  const detailFilterValue = (row, key) => ({
+    stage: row.stage,
+    owner: row.owner?.name,
+    contact: row.contact?.name,
+    status: row.status,
+    source: row.source,
+    assignedTo: row.assignedTo?.name,
+    direction: row.direction,
+    agent: row.user?.name,
+    category: row.category,
+    submittedBy: row.user?.name,
+  })[key];
+  const detailHeader = (label, key) => {
+    if (!isGeneric) return label;
+    const selectedValue = activeDetailFilters[key] || '';
+    const options = [...new Set([
+      selectedValue,
+      ...detailData.map(row => detailFilterValue(row, key)),
+    ].filter(Boolean).map(value => String(value)))].sort((a, b) => a.localeCompare(b));
+    return (
+      <ReportHeaderFilter
+        label={label}
+        filterKey={`${detailType}.${key}`}
+        value={selectedValue}
+        options={options}
+        activeFilter={activeDetailFilter}
+        onToggle={setActiveDetailFilter}
+        onChange={value => updateDetailFilter(key, value)}
+      />
+    );
+  };
 
   return (
     <div className="reports-page" style={{ padding: 'clamp(1rem, 3vw, 2rem) 2rem 0.5rem', minHeight: '100%', display: 'flex', flexDirection: 'column', animation: 'fadeIn 0.5s ease-out' }}>
@@ -888,9 +1004,24 @@ export default function Reports() {
                 background: detailType === t.value ? 'var(--primary-color, var(--accent-color))' : 'var(--subtle-bg)',
                 color: detailType === t.value ? '#fff' : 'var(--text-primary)', transition: 'var(--transition)'
               }}>
-                {t.label}
+                {isGeneric && t.value === 'contacts' ? 'Leads' : t.label}
               </button>
             ))}
+            {isGeneric && Object.values(activeDetailFilters).some(value => String(value || '').trim()) && (
+              <button
+                type="button"
+                className="btn-secondary"
+                aria-label="Clear detailed report filters"
+                onClick={() => {
+                  setDetailFilters(current => ({ ...current, [detailType]: {} }));
+                  setDetailPage(1);
+                  setActiveDetailFilter(null);
+                }}
+                style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.7rem', fontSize: '0.78rem' }}
+              >
+                <X size={13} aria-hidden="true" /> Clear filters
+              </button>
+            )}
           </div>
 
           {!isGeneric && <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.6rem' }}>
@@ -972,7 +1103,7 @@ export default function Reports() {
                           backgroundColor: 'var(--modal-bg)',
                         }}
                       >
-                        Stage
+                        {detailHeader('Stage', 'stage')}
                       </th>
 
                       <th
@@ -984,7 +1115,7 @@ export default function Reports() {
                           backgroundColor: 'var(--modal-bg)',
                         }}
                       >
-                        Owner
+                        {detailHeader('Owner', 'owner')}
                       </th>
                       <th
                         style={{
@@ -995,7 +1126,7 @@ export default function Reports() {
                           backgroundColor: 'var(--modal-bg)',
                         }}
                       >
-                        Contact
+                        {detailHeader('Contact', 'contact')}
                       </th>
 
                       <th
@@ -1056,7 +1187,7 @@ export default function Reports() {
                           backgroundColor: 'var(--modal-bg)',
                         }}
                       >
-                        Status
+                        {detailHeader('Status', 'status')}
                       </th>
                       <th
                         style={{
@@ -1067,7 +1198,7 @@ export default function Reports() {
                           backgroundColor: 'var(--modal-bg)',
                         }}
                       >
-                        Source
+                        {detailHeader('Source', 'source')}
                       </th>
 
                       <th
@@ -1079,7 +1210,7 @@ export default function Reports() {
                           backgroundColor: 'var(--modal-bg)',
                         }}
                       >
-                        Assigned To
+                        {detailHeader(isGeneric ? 'Sales Owner' : 'Assigned To', 'assignedTo')}
                       </th>
 
 
@@ -1094,6 +1225,20 @@ export default function Reports() {
                       >
                         Lead Score
                       </th>
+
+                      {isGeneric && (
+                        <th
+                          style={{
+                            ...numericThStyle,
+                            position: 'sticky',
+                            top: 0,
+                            zIndex: 10,
+                            backgroundColor: 'var(--modal-bg)',
+                          }}
+                        >
+                          Created
+                        </th>
+                      )}
 
                     </>}
                     {detailType === 'tasks' && <>
@@ -1193,7 +1338,7 @@ export default function Reports() {
                           backgroundColor: 'var(--modal-bg)',
                         }}
                       >
-                        Direction
+                        {detailHeader('Direction', 'direction')}
                       </th>
 
                       <th
@@ -1205,7 +1350,7 @@ export default function Reports() {
                           backgroundColor: 'var(--modal-bg)',
                         }}
                       >
-                        Agent
+                        {detailHeader('Agent', 'agent')}
                       </th>
 
                       <th
@@ -1255,7 +1400,7 @@ export default function Reports() {
                           backgroundColor: 'var(--modal-bg)',
                         }}
                       >
-                        Status
+                        {detailHeader('Status', 'status')}
                       </th>
 
                       <th
@@ -1267,7 +1412,7 @@ export default function Reports() {
                           backgroundColor: 'var(--modal-bg)',
                         }}
                       >
-                        Contact
+                        {detailHeader('Contact', 'contact')}
                       </th>
 
                       <th
@@ -1316,7 +1461,7 @@ export default function Reports() {
                           backgroundColor: 'var(--modal-bg)',
                         }}
                       >
-                        Category
+                        {detailHeader('Category', 'category')}
                       </th>
 
                       <th
@@ -1328,7 +1473,7 @@ export default function Reports() {
                           backgroundColor: 'var(--modal-bg)',
                         }}
                       >
-                        Status
+                        {detailHeader('Status', 'status')}
                       </th>
 
                       <th
@@ -1340,7 +1485,7 @@ export default function Reports() {
                           backgroundColor: 'var(--modal-bg)',
                         }}
                       >
-                        Submitted By
+                        {detailHeader('Submitted By', 'submittedBy')}
                       </th>
                     </>}
                   </tr>
@@ -1366,10 +1511,11 @@ export default function Reports() {
                         <td style={{ ...tdStyle, fontWeight: '500' }}>{row.name}</td>
                         <td style={tdStyle}>{row.email}</td>
                         <td style={tdStyle}>{row.company || '—'}</td>
-                        <td style={tdStyle}><StatusBadge status={row.status} /></td>
+                        <td style={tdStyle}><StatusBadge status={isGeneric ? genericLeadStatusLabel(row.status) : row.status} /></td>
                         <td style={tdStyle}>{row.source || '—'}</td>
                         <td style={tdStyle}>{row.assignedTo?.name || '—'}</td>
                         <td style={numericTdStyle}>{row.aiScore}</td>
+                        {isGeneric && <td style={numericTdStyle}>{fmtDate(row.createdAt)}</td>}
                       </>}
                       {detailType === 'tasks' && <>
                         <td style={tdStyle}>{row.title}</td>

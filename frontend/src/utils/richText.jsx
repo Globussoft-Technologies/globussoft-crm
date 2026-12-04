@@ -193,8 +193,10 @@ function removeFollowingContent(node, root) {
   }
 }
 
-export function truncateRichTextHtml(value, maxWords = 50) {
-  const html = sanitizeRichTextHtml(value);
+export function truncateRichTextHtml(value, maxWords = 50, { genericHtml = false } = {}) {
+  const html = genericHtml
+    ? sanitizeGenericRichTextHtml(value)
+    : sanitizeRichTextHtml(value);
   const limit = Math.max(0, Number(maxWords) || 0);
   if (!html) return { html: '', wordCount: 0, truncated: false };
   if (typeof document === 'undefined') {

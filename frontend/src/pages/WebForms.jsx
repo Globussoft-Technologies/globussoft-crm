@@ -32,8 +32,103 @@ import {
 import { AuthContext } from "../App";
 import { fetchApi } from "../utils/api";
 import { useNotify } from "../utils/notify";
+import { formatGenericCrmDateTime } from "../utils/date";
 import { buildPublicUrl, buildWebFormEmbedCode, buildWebFormPreviewUrl, buildWebFormScriptEmbedCode, getWebFormPreviewViewportWidth, hasDuplicateWebFormName, textOrBlank } from "../utils/webForms";
 import "./WebFormsLeadFieldAction.css";
+
+function WebFormCardTitle({ children }) {
+  const titleRef = useRef(null);
+  const textRef = useRef(null);
+  const [marquee, setMarquee] = useState({ isOverflowing: false, distance: 0 });
+
+  useEffect(() => {
+    const measure = () => {
+      const title = titleRef.current;
+      const text = textRef.current;
+      if (!title || !text) return;
+
+      const distance = Math.max(0, text.scrollWidth - title.clientWidth);
+      setMarquee((current) => (
+        current.isOverflowing === (distance > 1) && current.distance === distance
+          ? current
+          : { isOverflowing: distance > 1, distance }
+      ));
+    };
+
+    measure();
+    const resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    resizeObserver?.observe(titleRef.current);
+    window.addEventListener("resize", measure);
+    return () => {
+      resizeObserver?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [children]);
+
+  return (
+    <h4
+      ref={titleRef}
+      className={`wf-library-card-title${marquee.isOverflowing ? " is-overflowing" : ""}`}
+      title={children}
+      style={marquee.isOverflowing ? {
+        "--wf-title-marquee-distance": `${marquee.distance}px`,
+        "--wf-title-marquee-duration": `${Math.max(4, Math.min(12, marquee.distance / 24))}s`,
+      } : undefined}
+    >
+      <span ref={textRef} className="wf-library-card-title-text">{children}</span>
+    </h4>
+  );
+}
+
+const WEB_FORMS_DESCRIPTION = "Build forms that pull from contact fields, lead custom fields, or custom inputs, then share a public URL or iframe embed snippet.";
+
+function WebFormsInfoTooltip() {
+  const triggerRef = useRef(null);
+  const [tooltipPosition, setTooltipPosition] = useState(null);
+
+  const showTooltip = () => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const viewportWidth = window.innerWidth;
+    const width = Math.min(320, Math.max(220, viewportWidth - 32));
+    const left = Math.min(Math.max(16, rect.left), Math.max(16, viewportWidth - width - 16));
+    setTooltipPosition({ top: rect.bottom + 8, left, width });
+  };
+
+  const hideTooltip = () => setTooltipPosition(null);
+
+  return (
+    <span className="wf-header-info">
+      <button
+        ref={triggerRef}
+        type="button"
+        className="wf-header-info-trigger"
+        aria-label="About Web Forms"
+        aria-expanded={Boolean(tooltipPosition)}
+        aria-describedby={tooltipPosition ? "wf-header-description" : undefined}
+        onMouseEnter={showTooltip}
+        onMouseLeave={hideTooltip}
+        onFocus={showTooltip}
+        onBlur={hideTooltip}
+      >
+        <Info size={16} aria-hidden="true" />
+      </button>
+      {tooltipPosition && createPortal(
+        <span
+          id="wf-header-description"
+          className="wf-header-info-tooltip"
+          role="tooltip"
+          style={tooltipPosition}
+        >
+          {WEB_FORMS_DESCRIPTION}
+        </span>,
+        document.body,
+      )}
+    </span>
+  );
+}
+
 const CONTACT_FIELD_OPTIONS = [
   { value: "name", label: "Name", fieldType: "text", placeholder: "Enter name" },
   { value: "email", label: "Email", fieldType: "email", placeholder: "Enter email" },
@@ -1814,7 +1909,6 @@ function emptyFieldFor(kind, leadFields, sourceKey = "", fieldType = "text", lab
 
 
 function Section({ id, step, title, subtitle, children }) {
-
 
 
 
@@ -7651,6 +7745,18 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
   const [selectedForm, setSelectedForm] = useState(null);
+  const selectedFormRef = useRef(null);
+  const draftRevisionRef = useRef(0);
+  const activeSaveRef = useRef(false);
+  const saveAbortControllerRef = useRef(null);
+  const queuedSaveRef = useRef(false);
+  const queuedSaveModeRef = useRef("auto");
+  const autoSaveTimerRef = useRef(null);
+  const autosaveFormIdRef = useRef(null);
+  const mountedRef = useRef(true);
+  const builderContentScrollRef = useRef(null);
+  const builderScrollDragRef = useRef(null);
+  const [builderScrollThumb, setBuilderScrollThumb] = useState({ top: 0, height: 56, visible: true });
   const [activeBuilderStepId, setActiveBuilderStepId] = useState("step-1");
   const [pageDialog, setPageDialog] = useState(null);
   const [genericStyleSelection, setGenericStyleSelection] = useState("form");
@@ -7672,6 +7778,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
   const [dirty, setDirty] = useState(false);
+  const [saveStatus, setSaveStatus] = useState("idle");
   const hasStoredDraft = Boolean(readWebFormDraft(draftStorageKey));
   const bypassFormNavigationGuardRef = useRef(false);
   const routeFormId = formLocation ? new URLSearchParams(formLocation.search).get("form") : null;
@@ -7733,6 +7840,44 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+
+  useEffect(() => {
+    selectedFormRef.current = selectedForm;
+    const nextFormId = selectedForm?.id == null ? null : String(selectedForm.id);
+    if (autosaveFormIdRef.current !== nextFormId) {
+      autosaveFormIdRef.current = nextFormId;
+      draftRevisionRef.current += 1;
+      queuedSaveRef.current = false;
+      activeSaveRef.current = false;
+      setSaving(false);
+      setSaveStatus("idle");
+      if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
+      saveAbortControllerRef.current?.abort();
+      saveAbortControllerRef.current = null;
+    }
+  }, [selectedForm]);
+
+  useEffect(() => {
+    if (builderOpen) return;
+    if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
+    autoSaveTimerRef.current = null;
+    saveAbortControllerRef.current?.abort();
+    saveAbortControllerRef.current = null;
+    activeSaveRef.current = false;
+    queuedSaveRef.current = false;
+    queuedSaveModeRef.current = "auto";
+    setSaving(false);
+    setSaveStatus("idle");
+  }, [builderOpen]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
+      saveAbortControllerRef.current?.abort();
+    };
+  }, []);
 
 
 
@@ -8757,6 +8902,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
       const normalized = next ? normalizeForm(next, leadFields) : next;
+      selectedFormRef.current = normalized;
       if (normalized?.id) writeWebFormDraft(draftStorageKey, normalized);
       return normalized;
 
@@ -8790,7 +8936,10 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
+    draftRevisionRef.current += 1;
+    if (activeSaveRef.current) queuedSaveRef.current = true;
     setDirty(true);
+    setSaveStatus("unsaved");
 
 
 
@@ -10423,7 +10572,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
-  const saveForm = async () => {
+  const saveForm = async ({ mode = "manual" } = {}) => {
 
 
 
@@ -10439,10 +10588,26 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
-    if (!selectedForm?.id) return;
+    if (autoSaveTimerRef.current) {
+      window.clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
 
-    if (hasDuplicateWebFormName(forms, selectedForm.name, selectedForm.id)) {
-      notify.error("A web form with this name already exists");
+    const formSnapshot = selectedFormRef.current;
+    if (!formSnapshot?.id) return;
+
+    if (activeSaveRef.current) {
+      queuedSaveRef.current = true;
+      if (mode === "manual") {
+        queuedSaveModeRef.current = "manual";
+        saveAbortControllerRef.current?.abort();
+      }
+      return;
+    }
+
+    if (hasDuplicateWebFormName(forms, formSnapshot.name, formSnapshot.id)) {
+      setSaveStatus("error");
+      if (mode === "manual") notify.error("A web form with this name already exists");
       return;
     }
 
@@ -10460,7 +10625,16 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
+    const revision = draftRevisionRef.current;
+    const formId = String(formSnapshot.id);
+    activeSaveRef.current = true;
+    queuedSaveRef.current = false;
+    queuedSaveModeRef.current = "auto";
+    const saveController = new AbortController();
+    saveAbortControllerRef.current = saveController;
+    const saveTimeout = window.setTimeout(() => saveController.abort(), 1000);
     setSaving(true);
+    setSaveStatus("saving");
 
 
 
@@ -10492,7 +10666,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
-      const updated = await fetchApi(`/api/forms/${selectedForm.id}${scopeQuery}`, {
+      const updated = await fetchApi(`/api/forms/${formSnapshot.id}${scopeQuery}`, {
 
 
 
@@ -10509,6 +10683,8 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
         method: "PUT",
+        signal: saveController.signal,
+        silent: mode === "auto",
 
 
 
@@ -10540,7 +10716,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
-          name: selectedForm.name,
+          name: formSnapshot.name,
 
 
 
@@ -10556,7 +10732,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
-          slug: selectedForm.slug,
+          slug: formSnapshot.slug,
 
 
 
@@ -10572,7 +10748,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
-          description: selectedForm.description,
+          description: formSnapshot.description,
 
 
 
@@ -10588,7 +10764,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
-          isActive: selectedForm.isActive,
+          isActive: formSnapshot.isActive,
 
 
 
@@ -10604,7 +10780,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
-          fields: (selectedForm.fields || []).map((field) => ({
+          fields: (formSnapshot.fields || []).map((field) => ({
 
 
 
@@ -10684,7 +10860,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
-          style: selectedForm.style,
+          style: formSnapshot.style,
 
 
 
@@ -10700,7 +10876,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
-          settings: selectedForm.settings,
+          settings: formSnapshot.settings,
 
 
 
@@ -10749,6 +10925,14 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
       const normalized = normalizeForm(updated, leadFields);
+      if (!mountedRef.current) return;
+      const isCurrentRevision = revision === draftRevisionRef.current
+        && String(selectedFormRef.current?.id || "") === formId;
+
+      if (!isCurrentRevision) {
+        if (String(selectedFormRef.current?.id || "") === formId) queuedSaveRef.current = true;
+        return;
+      }
 
 
 
@@ -10764,6 +10948,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
+      selectedFormRef.current = normalized;
       setSelectedForm(normalized);
 
 
@@ -10813,7 +10998,8 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
       clearWebFormDraft(draftStorageKey);
-      notify.success("Form saved");
+      setSaveStatus("saved");
+      if (mode === "manual") notify.success("Form saved");
 
 
 
@@ -10845,7 +11031,15 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
-      notify.error(err?.message || "Failed to save form");
+      if (!mountedRef.current) return;
+      const stillEditingSavedForm = String(selectedFormRef.current?.id || "") === formId;
+      if (stillEditingSavedForm && revision !== draftRevisionRef.current) {
+        queuedSaveRef.current = true;
+      } else if (stillEditingSavedForm) {
+        setDirty(true);
+        setSaveStatus("error");
+        if (mode === "manual") notify.error(err?.message || "Failed to save form");
+      }
 
 
 
@@ -10863,6 +11057,8 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
     } finally {
 
+      window.clearTimeout(saveTimeout);
+      if (saveAbortControllerRef.current === saveController) saveAbortControllerRef.current = null;
 
 
 
@@ -10877,7 +11073,16 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
-      setSaving(false);
+
+      activeSaveRef.current = false;
+      if (mountedRef.current) setSaving(false);
+      const shouldSaveQueued = mountedRef.current
+        && queuedSaveRef.current
+        && String(selectedFormRef.current?.id || "") === formId;
+      const queuedMode = queuedSaveModeRef.current;
+      queuedSaveRef.current = false;
+      queuedSaveModeRef.current = "auto";
+      if (shouldSaveQueued) void saveForm({ mode: queuedMode });
 
 
 
@@ -10910,6 +11115,21 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
   };
+
+  useEffect(() => {
+    if (!builderOpen || !selectedForm?.id || saveStatus !== "unsaved") return undefined;
+    autoSaveTimerRef.current = window.setTimeout(() => {
+      autoSaveTimerRef.current = null;
+      void saveForm({ mode: "auto" });
+    }, 0);
+    return () => {
+      if (autoSaveTimerRef.current) window.clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    };
+  // saveForm is recreated with the current draft; the draft/status dependencies
+  // below intentionally schedule that latest snapshot without a render loop.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [builderOpen, saveStatus, selectedForm]);
 
 
 
@@ -11362,6 +11582,66 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
       setGenericStyleSelection("form");
     }
   }, [selectedForm?.scope, builderFields, genericStyleSelection]);
+
+  const syncBuilderScrollThumb = () => {
+    const scroller = builderContentScrollRef.current;
+    if (!scroller) return;
+    const scrollRange = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    const trackHeight = scroller.clientHeight;
+    if (trackHeight <= 0) return;
+    const height = scrollRange > 0
+      ? Math.max(56, Math.round((scroller.clientHeight / scroller.scrollHeight) * trackHeight))
+      : trackHeight;
+    const topRange = Math.max(0, trackHeight - height);
+    const top = scrollRange > 0 ? Math.round((scroller.scrollTop / scrollRange) * topRange) : 0;
+    setBuilderScrollThumb({ top, height, visible: scrollRange > 0 });
+  };
+
+  useEffect(() => {
+    if (!builderOpen || !selectedForm?.id) return undefined;
+    const timer = window.setTimeout(syncBuilderScrollThumb, 50);
+    const handleResize = () => syncBuilderScrollThumb();
+    window.addEventListener("resize", handleResize);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [builderOpen, selectedForm]);
+
+  const scrollBuilderFromRail = (event) => {
+    const scroller = builderContentScrollRef.current;
+    if (!scroller) return;
+    const railRect = event.currentTarget.getBoundingClientRect();
+    const topRange = Math.max(1, railRect.height - builderScrollThumb.height);
+    const requestedTop = Math.min(topRange, Math.max(0, event.clientY - railRect.top - (builderScrollThumb.height / 2)));
+    scroller.scrollTop = (requestedTop / topRange) * (scroller.scrollHeight - scroller.clientHeight);
+    syncBuilderScrollThumb();
+  };
+
+  const startBuilderScrollDrag = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    builderScrollDragRef.current = {
+      startY: event.clientY,
+      startScrollTop: builderContentScrollRef.current?.scrollTop || 0,
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  const moveBuilderScrollDrag = (event) => {
+    const drag = builderScrollDragRef.current;
+    const scroller = builderContentScrollRef.current;
+    if (!drag || !scroller) return;
+    const topRange = Math.max(1, scroller.clientHeight - builderScrollThumb.height);
+    const scrollRange = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    scroller.scrollTop = drag.startScrollTop + ((event.clientY - drag.startY) / topRange) * scrollRange;
+    syncBuilderScrollThumb();
+  };
+
+  const stopBuilderScrollDrag = (event) => {
+    builderScrollDragRef.current = null;
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
+  };
 
 
 
@@ -13812,11 +14092,84 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           background: var(--surface-color);
           box-shadow: var(--wf-field-shadow);
         }
-        /* Keep the page utilities and library controls available while the
-           form cards move underneath them. Builder mode keeps the original
-           layout because its header wrapper uses display: contents there. */
+        /* Keep the page utilities available while the builder content moves
+           underneath them. */
         .wf-page-header {
-          display: contents;
+          display: grid;
+          gap: 16px;
+          min-width: 0;
+          position: relative;
+          z-index: 40;
+          background: var(--bg-color);
+        }
+        .wf-header-info {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+        }
+        .wf-header-info-trigger {
+          display: inline-grid;
+          place-items: center;
+          width: 26px;
+          height: 26px;
+          padding: 0 !important;
+          border: 0;
+          border-radius: 50%;
+          background: transparent;
+          color: var(--text-secondary);
+          cursor: help;
+        }
+        .wf-header-info-trigger:hover,
+        .wf-header-info-trigger:focus-visible {
+          background: transparent;
+          color: var(--accent-color);
+          outline: none;
+          box-shadow: none;
+        }
+        .wf-header-info-tooltip {
+          position: fixed;
+          z-index: 20050;
+          box-sizing: border-box;
+          padding: 10px 12px;
+          border: 1px solid var(--border-color);
+          border-radius: 10px;
+          background: var(--bg-color, #ffffff);
+          color: var(--text-primary);
+          box-shadow: 0 12px 30px rgba(15, 23, 42, 0.2);
+          font-size: 0.78rem;
+          font-weight: 400;
+          line-height: 1.45;
+          opacity: 1;
+          isolation: isolate;
+          backdrop-filter: none;
+          -webkit-backdrop-filter: none;
+          pointer-events: none;
+        }
+        .wf-page-header:not(.wf-library-page-header) > header {
+          display: grid;
+          grid-template-columns: minmax(260px, 1fr) auto;
+          align-items: start;
+          gap: 16px;
+        }
+        .wf-page-header:not(.wf-library-page-header) .wf-page-actions {
+          display: flex;
+          align-items: center;
+          justify-content: flex-end;
+          gap: 12px;
+          flex-wrap: wrap;
+          justify-self: end;
+          margin-left: auto;
+        }
+        @media (max-width: 1400px) {
+          .wf-page-header:not(.wf-library-page-header) > header {
+            grid-template-columns: minmax(0, 1fr);
+          }
+          .wf-page-header:not(.wf-library-page-header) .wf-page-actions {
+            width: 100%;
+            justify-content: flex-start;
+            justify-self: start;
+            margin-left: 0;
+          }
         }
         .wf-library-page-header {
           display: grid;
@@ -13826,6 +14179,54 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           position: relative;
           z-index: 2;
           background: var(--bg-color);
+        }
+        .wf-library-page-header > header {
+          display: grid;
+          grid-template-columns: minmax(240px, 1fr) minmax(360px, 540px);
+          align-items: start;
+          gap: 16px;
+        }
+        .wf-library-page-header .wf-page-actions {
+          display: grid;
+          grid-template-columns: minmax(min(100%, 260px), 1fr) auto;
+          align-items: center;
+          justify-self: end;
+          gap: 8px;
+          margin-left: auto;
+          width: min(100%, 540px);
+        }
+        .wf-library-page-header .wf-page-actions .wf-search-wrap {
+          width: 100%;
+          min-width: 0;
+          box-sizing: border-box;
+        }
+        .wf-library-page-header .wf-page-actions .wf-search-wrap,
+        .wf-library-page-header .wf-page-actions > .btn-secondary {
+          height: 30px;
+          min-height: 30px;
+          box-sizing: border-box;
+        }
+        .wf-library-page-header .wf-page-actions .wf-search-wrap {
+          padding-inline: 10px;
+          border-radius: 10px;
+        }
+        .wf-library-page-header .wf-page-actions > .btn-secondary {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+        }
+        @media (max-width: 680px) {
+          .wf-library-page-header > header {
+            grid-template-columns: minmax(0, 1fr);
+          }
+          .wf-library-page-header .wf-page-actions {
+            grid-template-columns: minmax(0, 1fr);
+            justify-self: stretch;
+            margin-left: 0;
+          }
+          .wf-library-page-header .wf-page-actions > .btn-secondary {
+            width: 100%;
+          }
         }
         .wf-library-controls-sticky {
           display: grid;
@@ -13849,6 +14250,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           display: flex;
           flex-direction: column;
           min-height: 0;
+          padding-bottom: 0.5rem !important;
           overflow: hidden !important;
         }
         body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder:has(> .wf-library-page-header) {
@@ -13857,6 +14259,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           align-content: stretch !important;
           min-height: 0;
           height: 100%;
+          padding-bottom: 0 !important;
           box-sizing: border-box;
           overflow: hidden;
         }
@@ -13868,6 +14271,149 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
         body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder:has(> .wf-library-page-header) > .wf-forms-library > .wf-library-content-scroll {
           min-height: 0;
         }
+        body[data-vertical="generic"] .app-main > main.generic-page-content:has(> .web-form-builder > .wf-builder-shell) {
+          display: flex;
+          flex-direction: column;
+          min-height: 0;
+          overflow: hidden !important;
+        }
+        body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder:has(> .wf-builder-shell) {
+          flex: 1 1 auto;
+          grid-template-rows: auto minmax(0, 1fr);
+          align-content: stretch !important;
+          min-height: 0;
+          height: 100%;
+          box-sizing: border-box;
+          overflow: hidden;
+        }
+        .wf-builder-shell {
+          min-width: 0;
+          min-height: 0;
+          height: 100%;
+          align-items: stretch !important;
+          overflow-x: hidden;
+          overflow-y: hidden;
+        }
+        .wf-builder-shell > main,
+        .wf-builder-grid,
+        .wf-builder-workspace {
+          min-height: 0;
+          overflow: hidden;
+        }
+        .wf-builder-grid {
+          height: 100%;
+          grid-template-columns: minmax(0, 1fr) !important;
+          grid-template-rows: auto auto minmax(0, 1fr) auto;
+        }
+        .wf-builder-shell > main {
+          height: 100%;
+        }
+        .wf-builder-workspace {
+          display: contents;
+        }
+        .wf-builder-title-sticky {
+          grid-column: 1;
+          grid-row: 1;
+        }
+        .wf-step-rail {
+          grid-column: 1;
+          grid-row: 2;
+          position: relative !important;
+          display: flex !important;
+          flex-wrap: wrap;
+          gap: 10px;
+        }
+        .wf-step-rail .wf-step-button {
+          flex: 1 1 220px;
+          width: auto;
+        }
+        .wf-builder-scroll-frame {
+          grid-column: 1;
+          grid-row: 3;
+        }
+        .wf-share-bar {
+          grid-column: 1;
+          grid-row: 4;
+        }
+        .wf-builder-scroll-frame {
+          position: relative;
+          min-width: 0;
+          min-height: 0;
+          height: 100%;
+          overflow: hidden;
+        }
+        .wf-builder-content-scroll {
+          position: absolute;
+          inset: 0 14px 0 0;
+          height: auto;
+          min-width: 0;
+          min-height: 0;
+          display: grid;
+          gap: 16px;
+          overflow-x: hidden;
+          overflow-y: scroll;
+          padding-right: 4px;
+          scrollbar-width: none;
+          overscroll-behavior: contain;
+        }
+        .wf-builder-content-scroll::-webkit-scrollbar {
+          width: 0;
+          height: 0;
+        }
+        .wf-builder-scroll-rail {
+          position: absolute;
+          top: 0;
+          right: 0;
+          bottom: 0;
+          z-index: 35;
+          width: 10px;
+          border-radius: 999px;
+          background: #e1e4eb;
+          cursor: pointer;
+          touch-action: none;
+        }
+        .wf-builder-scroll-thumb {
+          position: absolute;
+          left: 2px;
+          width: 6px;
+          min-height: 56px;
+          border-radius: 999px;
+          background: #7c8498;
+          box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+          cursor: grab;
+          touch-action: none;
+        }
+        .wf-builder-scroll-thumb:active {
+          cursor: grabbing;
+          background: #5b6bff;
+        }
+        :root[data-theme="dark"] .wf-builder-scroll-rail,
+        [data-theme="dark"] .wf-builder-scroll-rail {
+          background: #242833;
+        }
+        :root[data-theme="dark"] .wf-builder-scroll-thumb,
+        [data-theme="dark"] .wf-builder-scroll-thumb {
+          background: #7c86ff;
+        }
+        .wf-builder-title-sticky {
+          position: sticky;
+          top: 0;
+          z-index: 30;
+        }
+        .web-form-builder-generic .wf-builder-title-sticky,
+        .web-form-builder-generic .wf-step-rail {
+          background: #ffffff !important;
+          opacity: 1;
+          backdrop-filter: none;
+          -webkit-backdrop-filter: none;
+          isolation: isolate;
+        }
+        :root[data-theme="dark"] .web-form-builder-generic .wf-builder-title-sticky,
+        :root[data-theme="dark"] .web-form-builder-generic .wf-step-rail,
+        [data-theme="dark"] .web-form-builder-generic .wf-builder-title-sticky,
+        [data-theme="dark"] .web-form-builder-generic .wf-step-rail {
+          background: #171a21 !important;
+        }
         /* Only form titles get the readability adjustment. All other library
            typography, controls, dimensions, and responsive rules stay as-is. */
         body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-forms-library .wf-library-card h4,
@@ -13876,13 +14422,20 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           line-height: 1.25;
         }
         .wf-library-head {
-          display: flex;
+          display: grid;
+          grid-template-columns: minmax(180px, 1fr) minmax(360px, 540px);
           align-items: flex-start;
-          justify-content: space-between;
           gap: 16px;
-          flex-wrap: wrap;
           padding-bottom: 14px;
           border-bottom: 1px solid var(--border-color);
+        }
+        @media (max-width: 680px) {
+          .wf-library-head {
+            grid-template-columns: minmax(0, 1fr);
+          }
+          .wf-folder-toolbar {
+            justify-self: stretch;
+          }
         }
         .wf-library-head h3,
         .wf-library-empty h3,
@@ -13896,7 +14449,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           margin: 0.35rem 0 0;
           color: var(--text-secondary);
         }
-        .wf-folder-toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: min(100%, 540px); }
+        .wf-folder-toolbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); justify-self: end; gap: 8px; width: min(100%, 540px); }
         .wf-folder-toolbar .btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-width: 0; padding-inline: 6px; white-space: nowrap; }
         .wf-folder-toolbar .wf-folder-active { border-color: var(--accent-color); color: var(--accent-color); }
         .wf-folder-toolbar .wf-folder-drop-target { border-color: var(--accent-color); background: rgba(91, 107, 255, 0.16); box-shadow: 0 0 0 2px rgba(91, 107, 255, 0.18); }
@@ -13954,19 +14507,22 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           grid-template-columns: repeat(4, minmax(0, 1fr));
           gap: clamp(8px, 1.1vw, 14px);
         }
-        @container (max-width: 959px) {
+        @container (max-width: 1199px) {
+          .wf-library-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        }
+        @container (max-width: 760px) {
           .wf-library-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         }
         @container (max-width: 559px) {
           .wf-library-grid { grid-template-columns: minmax(0, 1fr); }
         }
-        @container (max-width: 959px) {
+        @container (max-width: 1199px) {
           /* The shared medium-density rule gives cards a fixed height. Once
-             the library becomes two-up, let each card grow with its action
+             the library becomes more compact, let each card grow with its action
              rows so buttons never escape the card surface. */
           body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-library-card {
             height: auto !important;
-            min-height: 260px !important;
+            min-height: 0 !important;
           }
         }
         @container (max-width: 559px) {
@@ -13978,11 +14534,12 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           container-type: inline-size;
           width: 100%;
           display: grid;
-          grid-template-rows: auto auto 1fr;
+          grid-template-rows: auto auto auto;
+          align-content: start;
           gap: 16px;
           box-sizing: border-box;
           min-width: 0;
-          min-height: clamp(220px, 24vw, 306px);
+          min-height: 0;
           padding: 16px;
           border: 1px solid var(--border-color);
           border-radius: 16px;
@@ -14016,6 +14573,38 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
+        }
+        .wf-library-card-title {
+          min-width: 0;
+        }
+        .wf-library-card-title-text {
+          display: inline-block;
+          max-width: 100%;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          vertical-align: top;
+          white-space: nowrap;
+        }
+        .wf-library-card-title.is-overflowing {
+          text-overflow: clip;
+        }
+        .wf-library-card-title.is-overflowing .wf-library-card-title-text {
+          max-width: none;
+          overflow: visible;
+          text-overflow: clip;
+          animation: wf-library-title-marquee var(--wf-title-marquee-duration) 1s ease-in-out infinite alternate;
+        }
+        @keyframes wf-library-title-marquee {
+          from { transform: translateX(0); }
+          to { transform: translateX(calc(-1 * var(--wf-title-marquee-distance))); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .wf-library-card-title.is-overflowing .wf-library-card-title-text {
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            animation: none;
+          }
         }
         .wf-status-pill {
           display: inline-flex;
@@ -14056,14 +14645,28 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
         }
         .wf-library-meta {
           display: grid;
+          grid-template-columns: minmax(0, 1fr);
           gap: 6px;
           color: var(--text-secondary);
           font-size: 0.82rem;
         }
+        .wf-library-meta-summary {
+          display: flex;
+          align-items: baseline;
+          justify-content: space-between;
+          gap: 12px;
+        }
+        .wf-library-meta-count {
+          text-align: left;
+        }
+        .wf-library-created {
+          margin-left: auto;
+          text-align: right;
+        }
         .wf-library-actions {
           display: grid;
           gap: 8px;
-          align-self: end;
+          align-self: start;
         }
         .wf-library-primary-row {
           display: grid;
@@ -14156,6 +14759,48 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
         body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-library-actions .wf-library-landing {
           color: var(--text-primary) !important;
           font-weight: 500;
+        }
+        @container (max-width: 1199px) {
+          body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-library-meta {
+            font-size: 0.72rem !important;
+          }
+          body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-library-actions {
+            margin-top: 6px;
+            gap: 5px;
+          }
+          body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-library-action-buttons,
+          body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-library-primary-row {
+            gap: 5px;
+          }
+          body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-library-actions .wf-library-primary-row > .btn-primary,
+          body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-library-actions .wf-library-action-buttons > .btn-secondary,
+          body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-library-actions .wf-library-landing {
+            font-size: 0.68rem !important;
+          }
+          body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-library-actions .wf-library-primary-row > .btn-primary,
+          body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-library-actions .wf-library-action-buttons > .btn-secondary {
+            min-height: 28px !important;
+            padding: 0.2rem 0.35rem !important;
+          }
+          body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-library-actions .wf-library-landing {
+            min-height: 28px;
+            padding: 0.2rem;
+          }
+        }
+        @container generic-main (max-width: 1199px) {
+          body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-forms-library .wf-library-card .wf-library-card-title {
+            font-size: 0.70rem !important;
+            line-height: 1.2;
+          }
+        }
+        @media (max-width: 1199px) {
+          body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-library-actions .wf-library-primary-row > .btn-primary,
+          body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-library-actions .wf-library-action-buttons > .btn-secondary,
+          body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder .wf-library-actions .wf-library-landing {
+            min-height: 22px !important;
+            padding-block: 0.08rem !important;
+            font-size: 0.6rem !important;
+          }
         }
         .wf-landing-checkbox {
           cursor: pointer;
@@ -14935,6 +15580,20 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
           padding: 12px;
 
+          background: var(--surface-color);
+
+          backdrop-filter: blur(12px);
+
+          -webkit-backdrop-filter: blur(12px);
+
+          border: 1px solid var(--border-color);
+
+          border-radius: 16px;
+
+          box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+
+          transition: none;
+
 
 
 
@@ -15062,6 +15721,28 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
         .wf-step-button {
+
+          appearance: none;
+
+          background: var(--surface-color);
+
+          color: var(--text-primary);
+
+          border: 1px solid var(--border-color);
+
+          padding: 0.6rem 1.25rem;
+
+          border-radius: 10px;
+
+          font-weight: 500;
+
+          transition: none;
+
+          position: relative;
+
+          overflow: visible;
+
+          cursor: pointer;
 
 
 
@@ -15223,6 +15904,19 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
         }
 
+        .wf-step-button:hover,
+        .wf-step-button:active {
+
+          background: var(--surface-color);
+
+          border-color: var(--border-color);
+
+          transform: none;
+
+          box-shadow: none;
+
+        }
+
 
 
 
@@ -15285,7 +15979,22 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
+        .web-form-builder-generic .wf-field-picker {
+          background: #ffffff !important;
+          opacity: 1;
+          isolation: isolate;
+        }
+        :root[data-theme="dark"] .web-form-builder-generic .wf-field-picker,
+        [data-theme="dark"] .web-form-builder-generic .wf-field-picker {
+          background: #171a21 !important;
+        }
+        .web-form-builder-generic .wf-field-picker-list {
+          overflow-y: auto;
+          scrollbar-gutter: stable;
+          overscroll-behavior: contain;
+        }
         .wf-section-actions {
+          z-index: 1300;
 
 
 
@@ -18675,18 +19384,23 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
           gap: 16px;
 
-          padding: 16px 92px 16px 16px;
+          padding: 16px;
 
           border: 1px solid var(--border-color);
 
           border-radius: 14px;
 
-          background: var(--surface-color);
+          background: #ffffff;
 
           color: var(--text-primary);
 
           box-shadow: var(--wf-field-shadow);
 
+        }
+
+        :root[data-theme="dark"] .web-form-builder-generic .wf-share-bar,
+        [data-theme="dark"] .web-form-builder-generic .wf-share-bar {
+          background: #171a21;
         }
 
         .wf-share-meta {
@@ -20560,28 +21274,117 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
         }
 
+        /* Builder uses the page's normal scrollbar. Keep the desktop
+           two-column layout and let all remaining sections flow naturally. */
+        body[data-vertical="generic"] .app-main > main.generic-page-content:has(> .web-form-builder > .wf-builder-shell) {
+          display: block;
+          min-height: auto;
+          overflow-y: auto !important;
+          overflow-x: hidden !important;
+        }
+        body[data-vertical="generic"] .app-main > main.generic-page-content > .web-form-builder:has(> .wf-builder-shell) {
+          height: auto;
+          min-height: auto;
+          overflow: visible;
+        }
+        .wf-builder-shell,
+        .wf-builder-shell > main,
+        .wf-builder-grid {
+          height: auto;
+          min-height: 0;
+          overflow: visible;
+        }
+        .wf-builder-grid {
+          grid-template-columns: minmax(240px, 260px) minmax(0, 1fr) !important;
+          grid-template-rows: auto;
+          align-items: start;
+        }
+        .wf-builder-workspace {
+          display: grid;
+          gap: 16px;
+          height: auto;
+          min-width: 0;
+          overflow: visible;
+        }
+        .wf-builder-title-sticky,
+        .wf-builder-scroll-frame,
+        .wf-share-bar {
+          grid-column: auto;
+          grid-row: auto;
+        }
+        .wf-step-rail {
+          grid-column: auto;
+          grid-row: auto;
+          position: sticky !important;
+          top: 16px;
+          display: grid !important;
+        }
+        .wf-step-rail .wf-step-button {
+          width: 100%;
+          flex: 1 1 auto;
+        }
+        .wf-builder-scroll-frame {
+          position: static;
+          height: auto;
+          overflow: visible;
+        }
+        .wf-builder-content-scroll {
+          position: static;
+          inset: auto;
+          height: auto;
+          overflow: visible;
+          padding-right: 0;
+          scrollbar-width: auto;
+        }
+        .wf-builder-scroll-rail {
+          display: none;
+        }
+        @media (max-width: 1400px) {
+          .wf-builder-grid {
+            grid-template-columns: minmax(0, 1fr) !important;
+          }
+          .wf-step-rail {
+            position: static !important;
+          }
+        }
+        @media (min-width: 761px) and (max-width: 1400px) {
+          .wf-step-rail {
+            display: grid !important;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+          }
+        }
+        @media (max-width: 760px) {
+          .wf-step-rail {
+            display: grid !important;
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
       `}</style>
     <div className={builderOpen ? "wf-page-header" : "wf-page-header wf-library-page-header"}>
-    <header style={{ display: "flex", justifyContent: "space-between", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
+    <header>
      <div style={{ minWidth: 0 }}>
      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <h2 style={{ margin: 0, fontSize: "1.7rem", color: "var(--text-primary)" }}>Web Forms</h2>
+        <WebFormsInfoTooltip />
         {builderOpen && selectedForm ? <span style={{ padding: "0.25rem 0.5rem", borderRadius: 999, background: selectedForm.isActive ? "rgba(16,185,129,0.14)" : "rgba(255,255,255,0.08)", color: selectedForm.isActive ? "#10b981" : "var(--text-secondary)", fontSize: "0.75rem", fontWeight: 600 }}>{selectedForm.isActive ? "ACTIVE" : "PAUSED"}</span> : null}
-         {builderOpen && dirty ? <span style={{ padding: "0.25rem 0.5rem", borderRadius: 999, background: "rgba(91,107,255,0.14)", color: "#8ea0ff", fontSize: "0.75rem", fontWeight: 600 }}>Unsaved changes</span> : null}
+         {builderOpen && saveStatus !== "idle" ? <span style={{ padding: "0.25rem 0.5rem", borderRadius: 999, background: saveStatus === "saved" ? "rgba(16,185,129,0.14)" : saveStatus === "error" ? "rgba(239,68,68,0.14)" : "rgba(91,107,255,0.14)", color: saveStatus === "saved" ? "#10b981" : saveStatus === "error" ? "#ef4444" : "#8ea0ff", fontSize: "0.75rem", fontWeight: 600 }}>{saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "All changes saved" : saveStatus === "error" ? "Autosave failed — click Save to retry" : "Unsaved changes"}</span> : null}
    </div>
-       <p style={{ margin: "0.45rem 0 0", color: "var(--text-secondary)", maxWidth: 780 }}>
-          Build forms that pull from contact fields, lead custom fields, or custom inputs, then share a public URL or iframe embed snippet.
-          </p>
      </div>
-       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+       <div className="wf-page-actions">
+          {!builderOpen ? (
+            <div className="wf-search-wrap">
+              <Search size={16} />
+              <input className="input-field" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search forms" />
+            </div>
+          ) : null}
           {builderOpen ? <button type="button" className="btn-secondary" onClick={showFormsLibrary}>Back to all forms</button> : null}
           <button type="button" className="btn-secondary" onClick={createForm}><Plus size={16} style={{ marginRight: 6, verticalAlign: "middle" }} />New form</button>
           {builderOpen ? <button type="button" className="btn-secondary" disabled={!selectedForm} onClick={() => setShowEmbed(true)}><Code2 size={16} style={{ marginRight: 6, verticalAlign: "middle" }} />Get embed code and URL</button> : null}
           {builderOpen ? <button type="button" className="btn-secondary" disabled={!selectedForm} onClick={() => setShowPreview(true)}><Eye size={16} style={{ marginRight: 6, verticalAlign: "middle" }} />Preview form</button> : null}
-          {builderOpen ? <button type="button" className="btn-primary" disabled={!selectedForm || saving || !dirty} onClick={saveForm}><Save size={16} style={{ marginRight: 6, verticalAlign: "middle" }} />Save</button> : null}
+          {builderOpen ? <button type="button" className="btn-primary" disabled={!selectedForm || !dirty} onClick={() => saveForm()}><Save size={16} style={{ marginRight: 6, verticalAlign: "middle" }} />{saving ? "Saving…" : "Save"}</button> : null}
         </div>
   </header>
-  <div className="wf-form-toolbar">
+   {builderOpen ? <div className="wf-form-toolbar">
         <div className="wf-search-wrap">
           <Search size={16} />
           <input className="input-field" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search forms" />
@@ -20593,7 +21396,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
             <small>{selectedForm.submissionCount || 0} submits</small>
           </div>
         ) : null}
-      </div>
+       </div> : null}
     </div>
 
       {!builderOpen ? (
@@ -20604,9 +21407,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
               <h3>All web forms</h3>
               <p>{loading ? "Loading forms..." : `${filteredForms.length} form${filteredForms.length === 1 ? "" : "s"} available`}</p>
             </div>
-          </div>
-          {canViewFormLeads && !loading ? (
-            <>
+             {canViewFormLeads && !loading ? (
               <div className="wf-folder-toolbar" aria-label="Form folders">
                 <button type="button" className={`btn-secondary ${activeFolderId === "all" ? "wf-folder-active" : ""}`} onClick={() => { setActiveFolderId("all"); setFolderEditor(null); setFolderName(""); setFolderListOpen(false); setFolderSearch(""); }}>All Forms <span className="wf-folder-count">({forms.length})</span></button>
                 <button type="button" className="btn-secondary" onClick={() => { setFolderEditor({}); setFolderName(""); setFolderListOpen(false); setFolderSearch(""); }}><FolderPlus size={15} aria-hidden="true" />New Folder</button>
@@ -20627,6 +21428,10 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
                   )}
                 </div>
               </div>
+             ) : null}
+           </div>
+           {canViewFormLeads && !loading ? (
+             <>
               {folderEditor && (
                 <form className="wf-folder-editor" onSubmit={saveFolder}>
                   <input className="input-field" autoFocus maxLength={100} aria-label="Folder name" placeholder="Folder name" value={folderName} onChange={(event) => setFolderName(event.target.value)} />
@@ -20660,7 +21465,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
                 <article key={form.id} className={`wf-library-card${String(selectedForm?.id) === String(form.id) ? " active" : ""}${openFormMenuId === form.id ? " menu-open" : ""}${draggingFormId === form.id ? " dragging" : ""}`} draggable={canViewFormLeads && folders.length > 0 && movingFormId !== form.id} onTouchStart={(event) => startTouchFormDrag(event, form)} onDragStart={(event) => { if (touchDragRef.current?.preview) { event.preventDefault(); return; } event.dataTransfer.setData("application/x-webform-id", String(form.id)); event.dataTransfer.effectAllowed = "move"; setFormDragImage(event, form.name); setDraggingFormId(form.id); setFolderListOpen(true); setOpenFormMenuId(null); }} onDragEnd={() => { if (touchDragRef.current?.preview) return; setDraggingFormId(null); setDropFolderId(null); setFolderListOpen(false); }}>
                   <div className="wf-library-card-top">
                     <div>
-                      <h4>{form.name}</h4>
+                      <WebFormCardTitle>{form.name}</WebFormCardTitle>
                       <p>{form.description || "No description added"}</p>
                     </div>
                     <div className="wf-form-status-actions">
@@ -20697,8 +21502,14 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
                     </div>
                   </div>
                   <div className="wf-library-meta">
-                    <span>{form.submissionCount || 0} submits</span>
-                    <span>{form.slug}</span>
+                    <div className="wf-library-meta-summary">
+                      <span className="wf-library-meta-count">{form.submissionCount || 0} submits</span>
+                      {form.createdAt && (
+                        <span className="wf-library-created">
+                          Created {formatGenericCrmDateTime(form.createdAt, auth?.tenant?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC")}
+                        </span>
+                      )}
+                    </div>
                     {form.folderId != null && <span>Folder: {folders.find((folder) => folder.id === form.folderId)?.name || "Unknown folder"}</span>}
                   </div>
                   <div className="wf-library-actions">
@@ -20759,8 +21570,8 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           </div>
         </div>, document.body) : null}
       {builderOpen ? (
-        <div style={{ display: "grid", gap: 16, alignItems: "start" }}>
-  <main style={{ display: "grid", gap: 16, minWidth: 0 }}>
+        <div className="wf-builder-shell" style={{ display: "grid", gap: 16, alignItems: "start", height: "auto", overflow: "visible" }}>
+  <main style={{ display: "grid", gap: 16, minWidth: 0, height: "auto", overflow: "visible" }}>
  {!selectedForm ? (
      <div className="card" style={{ padding: 24, minHeight: 420, display: "grid", placeItems: "center", textAlign: "center", background: "var(--surface-1, #14171c)", border: "1px solid var(--border-color, rgba(255,255,255,0.08))", borderRadius: 18 }}>
     <div>
@@ -20773,14 +21584,14 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
      </div>
    </div>
        ) : (
-          <div className="wf-builder-grid">
-           <aside className="card wf-step-rail">
-          <button type="button" className="btn-secondary wf-step-button" onClick={() => document.getElementById("wf-fields")?.scrollIntoView({ behavior: "smooth", block: "start" })}><span style={{ width: 24, height: 24, borderRadius: 999, display: "inline-grid", placeItems: "center", background: "var(--wf-step-bg)", color: "var(--wf-step-text)", marginRight: 8 }}>1</span>Add fields</button>
-          <button type="button" className="btn-secondary wf-step-button" onClick={() => { const section = document.getElementById("wf-style"); if (!section) return; window.scrollTo({ top: section.getBoundingClientRect().top + window.scrollY - 16, behavior: "smooth" }); }}><span style={{ width: 24, height: 24, borderRadius: 999, display: "inline-grid", placeItems: "center", background: "var(--wf-step-bg)", color: "var(--wf-step-text)", marginRight: 8 }}>2</span>Customize text and colors</button>
-             <button type="button" className="btn-secondary wf-step-button" onClick={() => document.getElementById("wf-settings")?.scrollIntoView({ behavior: "smooth", block: "start" })}><span style={{ width: 24, height: 24, borderRadius: 999, display: "inline-grid", placeItems: "center", background: "var(--wf-step-bg)", color: "var(--wf-step-text)", marginRight: 8 }}>3</span>Settings</button>
+          <div className="wf-builder-grid" style={{ gridTemplateColumns: "minmax(240px, 260px) minmax(0, 1fr)", height: "auto", overflow: "visible" }}>
+           <aside className="wf-step-rail" style={{ position: "sticky", top: 16, display: "grid" }}>
+          <button type="button" className="wf-step-button" onClick={() => document.getElementById("wf-fields")?.scrollIntoView({ behavior: "smooth", block: "start" })}><span style={{ width: 24, height: 24, borderRadius: 999, display: "inline-grid", placeItems: "center", background: "var(--wf-step-bg)", color: "var(--wf-step-text)", marginRight: 8 }}>1</span>Add fields</button>
+          <button type="button" className="wf-step-button" onClick={() => document.getElementById("wf-style")?.scrollIntoView({ behavior: "smooth", block: "start" })}><span style={{ width: 24, height: 24, borderRadius: 999, display: "inline-grid", placeItems: "center", background: "var(--wf-step-bg)", color: "var(--wf-step-text)", marginRight: 8 }}>2</span>Customize text and colors</button>
+             <button type="button" className="wf-step-button" onClick={() => document.getElementById("wf-settings")?.scrollIntoView({ behavior: "smooth", block: "start" })}><span style={{ width: 24, height: 24, borderRadius: 999, display: "inline-grid", placeItems: "center", background: "var(--wf-step-bg)", color: "var(--wf-step-text)", marginRight: 8 }}>3</span>Settings</button>
           </aside>
-           <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
-               <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 16px 14px", marginBottom: 4, borderRadius: 16, background: "var(--surface-color)", border: "1px solid var(--border-color)", boxShadow: "var(--wf-shadow)" }}>
+           <div className="wf-builder-workspace" style={{ minWidth: 0, display: "grid", gap: 16, height: "auto", overflow: "visible" }}>
+               <div className="wf-builder-title-sticky" style={{ position: "static", display: "flex", alignItems: "center", gap: 10, padding: "12px 16px 14px", marginBottom: 4, borderRadius: 16, background: "var(--surface-color)", border: "1px solid var(--border-color)", boxShadow: "var(--wf-shadow)" }}>
   <input
  className="input-field"
   value={selectedForm.name}
@@ -20788,6 +21599,8 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
      style={{ maxWidth: 820, border: 0, borderBottom: "1px solid var(--accent-color, #5b6bff)", borderRadius: 0, background: "transparent", color: "var(--text-primary)", fontSize: "1.15rem", fontWeight: 700, paddingLeft: 0 }}
          />
         </div>
+             <div className="wf-builder-scroll-frame" style={{ position: "static", height: "auto", overflow: "visible" }}>
+             <div ref={builderContentScrollRef} className="wf-builder-content-scroll" style={{ position: "static", height: "auto", overflow: "visible", paddingRight: 0 }} onScroll={syncBuilderScrollThumb}>
              <Section id="wf-fields" step={1} title="Add fields to the form" subtitle="Mix contact fields, lead custom fields, and your own custom inputs. Users can also upload files or choose from dropdown and radio options.">
            <div className="wf-section-actions">
                   <button ref={fieldPickerButtonRef} type="button" className="btn-secondary" onClick={toggleFieldPicker}>
@@ -21086,28 +21899,29 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
                     </div>
                   </Section>
 
-                  <div className="wf-share-bar">
-
-                    <div className="wf-share-meta">
-
-                      <strong>{selectedForm.name}</strong>
-
-                      <span>{publicUrl}</span>
-
-                    </div>
-
-                    <div className="wf-share-actions">
-
-                      <button type="button" className="btn-secondary" onClick={() => copyText(publicUrl, "Public URL")}><Link2 size={16} style={{ marginRight: 6, verticalAlign: "middle" }} />Copy URL</button>
-
-                      <button type="button" className="btn-secondary" onClick={() => copyText(embedCode, "Embed code")}><Copy size={16} style={{ marginRight: 6, verticalAlign: "middle" }} />Copy embed code</button>
-
-                      {isGenericSelectedForm ? <button type="button" className="btn-secondary" onClick={() => copyText(scriptEmbedCode, "Script embed code")}><Copy size={16} style={{ marginRight: 6, verticalAlign: "middle" }} />Copy script code</button> : null}
-
-
-                    </div>
-
+                </div>
+                <div className="wf-builder-scroll-rail" aria-label="Form builder scrollbar" onPointerDown={scrollBuilderFromRail}>
+                  <div
+                    className="wf-builder-scroll-thumb"
+                    style={{ top: builderScrollThumb.top, height: builderScrollThumb.height }}
+                    onPointerDown={startBuilderScrollDrag}
+                    onPointerMove={moveBuilderScrollDrag}
+                    onPointerUp={stopBuilderScrollDrag}
+                    onPointerCancel={stopBuilderScrollDrag}
+                  />
+                </div>
+                </div>
+                <div className="wf-share-bar">
+                  <div className="wf-share-meta">
+                    <strong>{selectedForm.name}</strong>
+                    <span>{publicUrl}</span>
                   </div>
+                  <div className="wf-share-actions">
+                    <button type="button" className="btn-secondary" onClick={() => copyText(publicUrl, "Public URL")}><Link2 size={16} style={{ marginRight: 6, verticalAlign: "middle" }} />Copy URL</button>
+                    <button type="button" className="btn-secondary" onClick={() => copyText(embedCode, "Embed code")}><Copy size={16} style={{ marginRight: 6, verticalAlign: "middle" }} />Copy embed code</button>
+                    {isGenericSelectedForm ? <button type="button" className="btn-secondary" onClick={() => copyText(scriptEmbedCode, "Script embed code")}><Copy size={16} style={{ marginRight: 6, verticalAlign: "middle" }} />Copy script code</button> : null}
+                  </div>
+                </div>
                 </div>
               </div>
             )}

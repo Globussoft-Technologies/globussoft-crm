@@ -83,14 +83,26 @@ describe('<DealDetails />', () => {
     }));
   });
 
-  it('shows deal amounts only in the selected base currency', async () => {
+  it('shows Generic CRM deal amounts with the same ISO currency code used by the editor', async () => {
     fetchApiMock.mockImplementation((url) => url === '/api/deals/42'
       ? Promise.resolve({ ...deal, amount: 8300, currency: 'INR', displayAmount: 100, displayCurrency: 'USD' })
       : Promise.resolve([]));
     renderPage();
-    expect(await screen.findByText('Amount: $100')).toBeInTheDocument();
-    expect(screen.getByText('$100')).toBeInTheDocument();
+    expect(await screen.findByText('Amount: USD 100')).toBeInTheDocument();
+    expect(screen.getByText('USD 100')).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Deal currency' })).not.toBeInTheDocument();
+  });
+
+  it('shows INR beside the saved Generic CRM deal amount instead of the rupee symbol', async () => {
+    fetchApiMock.mockImplementation((url) => url === '/api/deals/42'
+      ? Promise.resolve({ ...deal, amount: 1200, currency: 'INR' })
+      : Promise.resolve([]));
+
+    renderPage();
+
+    expect(await screen.findByText('Amount: INR 1,200')).toBeInTheDocument();
+    expect(screen.getByText('INR 1,200')).toBeInTheDocument();
+    expect(screen.queryByText('₹1,200')).not.toBeInTheDocument();
   });
 
   it('converts the generic deal amount locally without saving the deal', async () => {
@@ -109,6 +121,37 @@ describe('<DealDetails />', () => {
     expect(fetchApiMock.mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false);
   });
 
+  it('uses the same tenant currency options in the Generic CRM amount editor and converter', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === '/api/deals/42') return Promise.resolve({ ...deal, amount: 1100, currency: 'INR' });
+      if (url === '/api/currencies') return Promise.resolve([
+        { code: 'INR', exchangeRate: 1 },
+        { code: 'DKK', exchangeRate: 0.08 },
+        { code: 'EUR', exchangeRate: 0.09 },
+        { code: 'GBP', exchangeRate: 0.1 },
+        { code: 'USD', exchangeRate: 0.12 },
+      ]);
+      return Promise.resolve([]);
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: deal.title });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Deal amount' }));
+    const editor = await screen.findByRole('dialog', { name: 'Edit Amount' });
+    const editorCurrency = within(editor).getByRole('combobox', { name: 'Currency for deal amount' });
+    await waitFor(() => expect(within(editorCurrency).getByRole('option', { name: 'DKK' })).toBeInTheDocument());
+    const editorCodes = within(editorCurrency).getAllByRole('option').map((option) => option.value);
+
+    fireEvent.click(within(editor).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Convert deal amount currency' }));
+    const converter = await screen.findByRole('dialog', { name: 'Convert deal amount' });
+    const converterCurrency = within(converter).getByRole('combobox', { name: 'Conversion currency' });
+    await waitFor(() => expect(within(converterCurrency).getByRole('option', { name: 'DKK' })).toBeInTheDocument());
+    const converterCodes = within(converterCurrency).getAllByRole('option').map((option) => option.value);
+
+    expect(editorCodes).toEqual(converterCodes);
+  });
+
   it('saves only the amount from the amount pencil editor', async () => {
     fetchApiMock.mockImplementation((url, options) => url === '/api/deals/42'
       ? Promise.resolve({ ...deal, amount: options?.method === 'PUT' ? JSON.parse(options.body).amount : 8300, currency: 'INR' }) : Promise.resolve([]));
@@ -122,6 +165,27 @@ describe('<DealDetails />', () => {
       method: 'PUT', body: JSON.stringify({ amount: 9000 }),
     }));
     expect(fetchApiMock.mock.calls.find(([, options]) => options?.method === 'PUT')?.[1].body).not.toContain('currency');
+  });
+
+  it('immediately refreshes both Generic CRM amount labels after saving a new amount', async () => {
+    fetchApiMock.mockImplementation((url, options) => {
+      if (url !== '/api/deals/42') return Promise.resolve([]);
+      if (options?.method === 'PUT') return Promise.resolve({ ...deal, amount: 2500, currency: 'INR' });
+      return Promise.resolve({ ...deal, amount: 1100, currency: 'INR', displayAmount: 1100, displayCurrency: 'INR' });
+    });
+
+    renderPage();
+    expect(await screen.findByText('Amount: INR 1,100')).toBeInTheDocument();
+    expect(screen.getByText('INR 1,100')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Deal amount' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Amount' });
+    fireEvent.change(within(dialog).getByRole('spinbutton'), { target: { value: '2500' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Amount: INR 2,500')).toBeInTheDocument();
+    expect(screen.getByText('INR 2,500')).toBeInTheDocument();
+    expect(screen.queryByText('Amount: INR 1,100')).not.toBeInTheDocument();
   });
 
   it('blocks the inline currency editor from saving without exchange rates', async () => {
@@ -241,6 +305,88 @@ describe('<DealDetails />', () => {
     expect(notesCard).toHaveStyle({ overflow: 'hidden' });
     expect(notesList).toHaveStyle({ overflowY: 'auto', minHeight: '0px' });
     expect(notesList?.children).toHaveLength(12);
+  });
+
+  it('decodes legacy HTML entities in Generic CRM deal notes', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === '/api/deals/42') {
+        return Promise.resolve({
+          ...deal,
+          activities: [{
+            id: 2,
+            type: 'Note',
+            description: 'deal &amp;amp; donot',
+            createdAt: '2026-09-02T00:00:00.000Z',
+          }],
+        });
+      }
+      if (url === '/api/pipeline_stages') return Promise.resolve([{ id: 1, name: 'Lead' }]);
+      if (url.startsWith('/api/pipelines')) return Promise.resolve([]);
+      return Promise.resolve([]);
+    });
+
+    renderPage();
+
+    let notesList;
+    await waitFor(() => {
+      notesList = document.querySelector('.deal-reference-notes .deal-notes-list');
+      expect(notesList).not.toBeNull();
+      expect(within(notesList).getByText('deal & donot')).toBeInTheDocument();
+    });
+    expect(within(notesList).getByText('deal & donot')).toBeInTheDocument();
+    expect(within(notesList).queryByText('deal &amp;amp; donot')).not.toBeInTheDocument();
+  });
+
+  it('decodes legacy HTML entities in the Generic CRM latest-note summary', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === '/api/deals/42') {
+        return Promise.resolve({
+          ...deal,
+          activities: [{
+            id: 2,
+            type: 'Note',
+            description: 'deal &amp;amp; donot',
+            createdAt: '2026-09-02T00:00:00.000Z',
+          }],
+        });
+      }
+      if (url === '/api/pipeline_stages') return Promise.resolve([{ id: 1, name: 'Lead' }]);
+      if (url.startsWith('/api/pipelines')) return Promise.resolve([]);
+      return Promise.resolve([]);
+    });
+
+    renderPage();
+
+    const postedAt = await screen.findByText(/Posted by CRM user/);
+    const summaryNote = postedAt.closest('.deal-note');
+    expect(within(summaryNote).getByText('deal & donot')).toBeInTheDocument();
+    expect(within(summaryNote).queryByText('deal &amp;amp; donot')).not.toBeInTheDocument();
+  });
+
+  it('decodes legacy HTML entities in the Generic CRM Activities modal', async () => {
+    const encodedNote = {
+      id: 2,
+      type: 'Note',
+      description: 'deal &amp;amp; donot',
+      createdAt: '2026-09-02T00:00:00.000Z',
+    };
+    fetchApiMock.mockImplementation((url) => {
+      if (url === '/api/deals/42') return Promise.resolve({ ...deal, activities: [encodedNote] });
+      if (url === '/api/deals/42/activities?limit=100&page=1') {
+        return Promise.resolve({ data: [encodedNote], totalPages: 1 });
+      }
+      if (url === '/api/pipeline_stages') return Promise.resolve([{ id: 1, name: 'Lead' }]);
+      if (url.startsWith('/api/pipelines')) return Promise.resolve([]);
+      return Promise.resolve([]);
+    });
+
+    renderPage();
+    await screen.findByRole('heading', { name: 'Acme Expansion' });
+    fireEvent.click(await screen.findByRole('button', { name: 'View all notes' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Notes, activities and meetings' });
+    expect(await within(dialog).findByText('deal & donot')).toBeInTheDocument();
+    expect(within(dialog).queryByText('deal &amp;amp; donot')).not.toBeInTheDocument();
   });
 
   it('keeps the Generic CRM page vertically scrollable for content below the viewport', async () => {

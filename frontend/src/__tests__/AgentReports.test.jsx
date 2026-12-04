@@ -79,7 +79,7 @@
  *     standing rule).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const fetchApiMock = vi.fn();
 vi.mock('../utils/api', () => ({
@@ -325,6 +325,7 @@ describe('<AgentReports /> — empty + populated states', () => {
     const performanceCard = performanceHeading.closest('.agent-reports-table-card');
     expect(performanceCard).toBeInTheDocument();
     expect(performanceCard?.querySelector('.agent-reports-table-viewport')).toBeInTheDocument();
+    expect(performanceCard?.querySelector('thead')).toHaveClass('agent-reports-table-head');
   });
 
   it('summary StatCard tiles render labels + aggregated values when agents.length > 0', async () => {
@@ -366,6 +367,65 @@ describe('<AgentReports /> — empty + populated states', () => {
 });
 
 describe('<AgentReports /> — filters + interactions', () => {
+  it('clicking a stat card filters the table to agents with activity and clicking it again restores all rows', async () => {
+    const agents = [
+      AGENTS[0],
+      { ...AGENTS[1], revenue: 0 },
+      { ...AGENTS[2], revenue: 0 },
+    ];
+    fetchApiMock.mockImplementation(buildFetchApi({ agents }));
+    render(<AgentReports />);
+
+    await screen.findByText('Priya Sharma');
+    const performanceTable = document.querySelector('.agent-reports-table');
+    const table = within(performanceTable);
+    expect(table.getByText('Rahul Mehta')).toBeInTheDocument();
+
+    const revenueFilter = screen.getByRole('button', { name: /Total Revenue/i });
+    fireEvent.click(revenueFilter);
+
+    expect(revenueFilter).toHaveAttribute('aria-pressed', 'true');
+    expect(table.getByText('Priya Sharma')).toBeInTheDocument();
+    expect(table.queryByText('Rahul Mehta')).toBeNull();
+    expect(table.queryByText('Anjali Singh')).toBeNull();
+
+    fireEvent.click(revenueFilter);
+
+    expect(revenueFilter).toHaveAttribute('aria-pressed', 'false');
+    expect(table.getByText('Rahul Mehta')).toBeInTheDocument();
+    expect(table.getByText('Anjali Singh')).toBeInTheDocument();
+  });
+
+  it('shows a filtered empty state when no agent has activity for the selected stat', async () => {
+    const agents = AGENTS.map((agent) => ({ ...agent, emailsSent: 0 }));
+    fetchApiMock.mockImplementation(buildFetchApi({ agents }));
+    render(<AgentReports />);
+
+    const emailFilter = await screen.findByRole('button', { name: /Emails Sent/i });
+    fireEvent.click(emailFilter);
+
+    expect(screen.getByText('No agents with emails sent')).toBeInTheDocument();
+    expect(screen.getByText('Total Agents')).toBeInTheDocument();
+  });
+
+  it('preserves each agent original server rank when a stat filter hides higher rows', async () => {
+    const agents = [
+      { ...AGENTS[0], callsMade: 0 },
+      AGENTS[1],
+      { ...AGENTS[2], callsMade: 0 },
+    ];
+    fetchApiMock.mockImplementation(buildFetchApi({ agents }));
+    render(<AgentReports />);
+
+    const callsFilter = await screen.findByRole('button', { name: /Total Calls/i });
+    fireEvent.click(callsFilter);
+
+    const table = within(document.querySelector('.agent-reports-table'));
+    const rahulRow = table.getByText('Rahul Mehta').closest('tr');
+    expect(rahulRow).toHaveTextContent('🥈');
+    expect(rahulRow).not.toHaveTextContent('🥇');
+  });
+
   it('changing the start-date filter refires /agent-performance with &startDate', async () => {
     fetchApiMock.mockImplementation(buildFetchApi());
     render(<AgentReports />);

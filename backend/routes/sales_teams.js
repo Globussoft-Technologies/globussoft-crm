@@ -1,9 +1,15 @@
 const express = require("express");
 const router = express.Router();
 const prisma = require("../lib/prisma");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrGenericPermission } = require("../middleware/genericRolePermissionGate");
 
-router.use(verifyToken, verifyRole(["ADMIN", "MANAGER"]));
+router.use(verifyToken);
+
+const readTeam = roleOrGenericPermission(["ADMIN", "MANAGER"], "sales_teams", "read");
+const writeTeam = roleOrGenericPermission(["ADMIN", "MANAGER"], "sales_teams", "write");
+const updateTeam = roleOrGenericPermission(["ADMIN", "MANAGER"], "sales_teams", "update");
+const deleteTeam = roleOrGenericPermission(["ADMIN", "MANAGER"], "sales_teams", "delete");
 
 const userSelect = { id: true, name: true, email: true, role: true };
 const includeTeam = {
@@ -76,14 +82,14 @@ const resolveManagerId = async (req, res) => {
   return manager.id;
 };
 
-router.get("/", async (req, res) => {
+router.get("/", readTeam, async (req, res) => {
   try {
     const teams = await prisma.salesTeam.findMany({ where: { tenantId: req.user.tenantId }, include: includeTeam, orderBy: { createdAt: "desc" } });
     res.json(teams);
   } catch (_err) { res.status(500).json({ error: "Failed to load teams", code: "TEAMS_LOAD_FAILED" }); }
 });
 
-router.post("/", async (req, res) => {
+router.post("/", writeTeam, async (req, res) => {
   const name = String(req.body?.name || "").trim();
   const memberIds = Array.isArray(req.body?.memberIds) ? [...new Set(req.body.memberIds.map(Number).filter(Number.isInteger))] : [];
   if (!name) return res.status(400).json({ error: "Team name is required", code: "TEAM_NAME_REQUIRED" });
@@ -98,7 +104,7 @@ router.post("/", async (req, res) => {
   } catch (_err) { res.status(500).json({ error: "Failed to create team", code: "TEAM_CREATE_FAILED" }); }
 });
 
-router.put("/:id", async (req, res) => {
+router.put("/:id", updateTeam, async (req, res) => {
   const id = Number(req.params.id);
   const name = String(req.body?.name || "").trim();
   const memberIds = Array.isArray(req.body?.memberIds) ? [...new Set(req.body.memberIds.map(Number).filter(Number.isInteger))] : null;
@@ -122,7 +128,7 @@ router.put("/:id", async (req, res) => {
   } catch (_err) { res.status(500).json({ error: "Failed to update team", code: "TEAM_UPDATE_FAILED" }); }
 });
 
-router.delete("/:id", async (req, res) => {
+router.delete("/:id", deleteTeam, async (req, res) => {
   const id = Number(req.params.id);
   try {
     const result = await prisma.salesTeam.deleteMany({ where: tenantWhere(req, id) });

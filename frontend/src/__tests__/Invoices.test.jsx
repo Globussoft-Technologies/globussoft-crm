@@ -404,6 +404,8 @@ describe('<Invoices /> — page surface', () => {
     expect(await screen.findByText('LIVE-INVOICE-ONLY')).toBeInTheDocument();
     expect(screen.queryByText('INV-002')).toBeNull();
     expect(screen.queryByText('INV-003')).toBeNull();
+    expect(fetchApiMock).toHaveBeenCalledWith('/api/contacts', { silent: true });
+    expect(fetchApiMock).toHaveBeenCalledWith('/api/deals', { silent: true });
   });
 
   it('shows invoice amounts and recorded payments in their own currencies', async () => {
@@ -1450,6 +1452,7 @@ describe('<Invoices /> — wellness customer invoice form', () => {
     await waitFor(() => {
       expect(fetchApiMock).toHaveBeenCalledWith(
         '/api/wellness/patients?limit=50&offset=0&fields=full&q=Arjun',
+        { silent: true },
       );
       expect(screen.getByRole('option', { name: /Arjun Mehta/ })).toBeInTheDocument();
     });

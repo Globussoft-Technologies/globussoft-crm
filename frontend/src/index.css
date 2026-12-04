@@ -9149,7 +9149,7 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
 /* Keep the separate Generic Reports scrollbar in a narrow right-side rail. */
 body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
   grid-template-columns: minmax(0, 1fr) 8px !important;
-  column-gap: 0.25rem !important;
+  column-gap: 0 !important;
 }
 
 body[data-vertical="generic"] main.generic-page-content .reports-page__generic-scrollbar {
@@ -12870,11 +12870,11 @@ body[data-vertical="generic"]
   scrollbar-gutter: stable;
 }
 
-body[data-vertical="generic"] .agent-reports-table thead th {
+body[data-vertical="generic"] .agent-reports-table-head th {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--table-header-bg, var(--popover-bg, var(--surface-color)));
+  background: var(--popover-bg, #ffffff);
 }
 
 /* Generic CRM Developer Ecosystem keeps the live-activity panel and its

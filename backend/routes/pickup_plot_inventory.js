@@ -5,7 +5,7 @@ const prisma = require("../lib/prisma");
 const { Prisma } = require("@prisma/client");
 const { sendEmail } = require("../lib/emailSender");
 const { verifyToken, verifyRole } = require("../middleware/auth");
-const { requirePermission, clearUserCache } = require("../middleware/requirePermission");
+const { requirePermission, requireAnyPermission, clearUserCache } = require("../middleware/requirePermission");
 const { sanitizeJsonForStringColumn } = require("../lib/sanitizeJson");
 const { cleanPickupAddress } = require("../lib/callifiedPickup");
 const { safeNotifyCustomerPickupPlotAssignments } = require("../lib/pickupPlotAssignmentWhatsApp");
@@ -43,6 +43,25 @@ const {
 
 const router = express.Router();
 const adminOnly = verifyRole(["ADMIN"]);
+const inventoryReader = requireAnyPermission([
+  { module: "pickup_plot_inventory", action: "read" },
+  { module: "pickup_inventory", action: "read" },
+]);
+const workAssignmentReader = requirePermission("work_assignments", "read");
+const workAssignmentWriter = requirePermission("work_assignments", "write");
+const transportPersonReader = requirePermission("transport_persons", "read");
+const transportPersonWriter = requirePermission("transport_persons", "write");
+const transportPersonUpdater = requirePermission("transport_persons", "update");
+const salesExecutiveReader = requirePermission("sales_executives", "read");
+const salesExecutiveWriter = requirePermission("sales_executives", "write");
+const salesExecutiveUpdater = requirePermission("sales_executives", "update");
+const billingPersonReader = requirePermission("billing_persons", "read");
+const billingPersonWriter = requirePermission("billing_persons", "write");
+const billingPersonUpdater = requirePermission("billing_persons", "update");
+const customerWorkflowReader = requireAnyPermission([
+  { module: "customer_workflows", action: "read" },
+  { module: "billing_workspace", action: "read" },
+]);
 const AVAILABILITY = new Set(["AVAILABLE", "HOLD", "BOOKED", "REGISTERED", "RESERVED", "SOLD"]);
 const REMOVABLE_AVAILABILITY = new Set(["AVAILABLE", "HOLD"]);
 const PLOT_AREA_UNITS = new Set(["SQ_FT", "KATHA"]);
@@ -1495,7 +1514,7 @@ function operationalProfileData(type, user, tenantId) {
 // existing staff member. The person's normal RBAC role is retained; workspace
 // permissions are additive capabilities, while these linked profiles decide
 // which queues actually contain work for that login.
-router.get("/work-assignments", adminOnly, async (req, res) => {
+router.get("/work-assignments", workAssignmentReader, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const [users, transportPeople, brokers, billingPeople] = await Promise.all([
@@ -1560,7 +1579,7 @@ router.get("/work-assignments", adminOnly, async (req, res) => {
   }
 });
 
-router.put("/work-assignments", adminOnly, async (req, res) => {
+router.put("/work-assignments", workAssignmentWriter, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const targetUserId = Number(req.body?.targetUserId);
@@ -2249,7 +2268,10 @@ router.patch("/transport-persons/me/assignments/:assignmentKey/status", requireP
   }
 });
 
-router.get("/brokers/me", requirePermission("broker_workspace", "read"), async (req, res) => {
+router.get("/brokers/me", requireAnyPermission([
+  { module: "site_visits", action: "read" },
+  { module: "broker_workspace", action: "read" },
+]), async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const adminOverview = isAdminWorkspaceOverview(req);
@@ -2456,7 +2478,10 @@ router.patch("/brokers/me/assignments/:assignmentKey/assign", adminOnly, async (
   }
 });
 
-router.patch(["/brokers/me/customers/:customerId/workflow", "/brokers/me/assignments/:assignmentKey/workflow"], requirePermission("broker_workspace", "update"), async (req, res) => {
+router.patch(["/brokers/me/customers/:customerId/workflow", "/brokers/me/assignments/:assignmentKey/workflow"], requireAnyPermission([
+  { module: "site_visits", action: "update" },
+  { module: "broker_workspace", action: "update" },
+]), async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const keyMatch = req.params.assignmentKey?.match(/^customer-(\d+)-plot-(\d+)$/);
@@ -4352,7 +4377,7 @@ router.patch("/commissions/:id/status", adminOnly, async (req, res) => {
   }
 });
 
-router.get("/customer-pickups", requirePermission("billing_workspace", "read"), async (req, res) => {
+router.get("/customer-pickups", customerWorkflowReader, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const adminOverview = isAdminWorkspaceOverview(req);
@@ -4745,7 +4770,7 @@ router.put("/customer-pickups/:contactId", async (req, res) => {
   }
 });
 
-router.get("/", adminOnly, async (req, res) => {
+router.get("/", inventoryReader, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const [pickupLocations, plots, customerPickups, plotBookings, plotBrokers] = await Promise.all([
@@ -4915,7 +4940,7 @@ router.post("/locations/import", adminOnly, async (req, res) => {
   }
 });
 
-router.post("/locations", adminOnly, async (req, res) => {
+router.post("/locations", requirePermission("pickup_inventory", "write"), async (req, res) => {
   try {
     const name = text(req.body?.name, 150);
     const address = text(req.body?.address, 2000);
@@ -4952,7 +4977,7 @@ router.post("/locations", adminOnly, async (req, res) => {
   }
 });
 
-router.put("/locations/:id", adminOnly, async (req, res) => {
+router.put("/locations/:id", requirePermission("pickup_inventory", "update"), async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid location id", code: "INVALID_ID" });
@@ -4994,7 +5019,7 @@ router.put("/locations/:id", adminOnly, async (req, res) => {
   }
 });
 
-router.patch("/locations/:id/status", adminOnly, async (req, res) => {
+router.patch("/locations/:id/status", requirePermission("pickup_inventory", "update"), async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || typeof req.body?.isActive !== "boolean") {
@@ -5138,7 +5163,7 @@ router.post("/plots/import", adminOnly, async (req, res) => {
   }
 });
 
-router.post("/plots", adminOnly, async (req, res) => {
+router.post("/plots", requirePermission("pickup_plot_inventory", "write"), async (req, res) => {
   try {
     const name = text(req.body?.name, 150);
     const availability = text(req.body?.availability, 20);
@@ -5229,7 +5254,7 @@ router.post("/plots", adminOnly, async (req, res) => {
   }
 });
 
-router.put("/plots/:id", adminOnly, async (req, res) => {
+router.put("/plots/:id", requirePermission("pickup_plot_inventory", "update"), async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid plot id", code: "INVALID_ID" });
@@ -5327,7 +5352,7 @@ router.put("/plots/:id", adminOnly, async (req, res) => {
   }
 });
 
-router.delete("/plots/:id", adminOnly, async (req, res) => {
+router.delete("/plots/:id", requirePermission("pickup_plot_inventory", "delete"), async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid plot id", code: "INVALID_ID" });
@@ -5366,7 +5391,7 @@ router.delete("/plots/:id", adminOnly, async (req, res) => {
   }
 });
 
-router.patch("/plots/:id/status", adminOnly, async (req, res) => {
+router.patch("/plots/:id/status", requirePermission("pickup_plot_inventory", "update"), async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || typeof req.body?.isActive !== "boolean") {
@@ -5382,7 +5407,7 @@ router.patch("/plots/:id/status", adminOnly, async (req, res) => {
   }
 });
 
-router.get("/transport-persons", adminOnly, async (req, res) => {
+router.get("/transport-persons", transportPersonReader, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const [transportPersons, pickupLocations, plots, confirmedPickups, transportRole, customerPlotAssignments] = await Promise.all([
@@ -5550,7 +5575,7 @@ async function transportPersonData(req, existing = null) {
   };
 }
 
-router.post("/transport-persons", adminOnly, async (req, res) => {
+router.post("/transport-persons", transportPersonWriter, async (req, res) => {
   try {
     const parsed = await transportPersonData(req);
     if (parsed.error) {
@@ -5643,7 +5668,7 @@ router.post("/transport-persons", adminOnly, async (req, res) => {
   }
 });
 
-router.put("/transport-persons/:id", adminOnly, async (req, res) => {
+router.put("/transport-persons/:id", transportPersonUpdater, async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid transport person id", code: "INVALID_ID" });
@@ -5683,7 +5708,7 @@ router.put("/transport-persons/:id", adminOnly, async (req, res) => {
   }
 });
 
-router.patch("/transport-persons/:id/status", adminOnly, async (req, res) => {
+router.patch("/transport-persons/:id/status", transportPersonUpdater, async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || typeof req.body?.isActive !== "boolean") {
@@ -5699,7 +5724,7 @@ router.patch("/transport-persons/:id/status", adminOnly, async (req, res) => {
   }
 });
 
-router.get("/brokers", adminOnly, async (req, res) => {
+router.get("/brokers", salesExecutiveReader, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const [brokers, plots, pickupLocations, rawCustomers, brokerRole, transportPeople] = await Promise.all([
@@ -5826,7 +5851,7 @@ async function brokerData(req, existing = null) {
   };
 }
 
-router.post("/brokers", adminOnly, async (req, res) => {
+router.post("/brokers", salesExecutiveWriter, async (req, res) => {
   try {
     const parsed = await brokerData(req);
     if (parsed.error) {
@@ -5911,7 +5936,7 @@ router.post("/brokers", adminOnly, async (req, res) => {
   }
 });
 
-router.put("/brokers/:id", adminOnly, async (req, res) => {
+router.put("/brokers/:id", salesExecutiveUpdater, async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid broker id", code: "INVALID_ID" });
@@ -5937,7 +5962,7 @@ router.put("/brokers/:id", adminOnly, async (req, res) => {
   }
 });
 
-router.patch("/brokers/:id/status", adminOnly, async (req, res) => {
+router.patch("/brokers/:id/status", salesExecutiveUpdater, async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || typeof req.body?.isActive !== "boolean") {
@@ -5953,7 +5978,7 @@ router.patch("/brokers/:id/status", adminOnly, async (req, res) => {
   }
 });
 
-router.get("/billing-persons", adminOnly, async (req, res) => {
+router.get("/billing-persons", billingPersonReader, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const [billingPersons, billingRole, plots, pickupLocations, rawCustomers, transportPeople, claimedBookings] = await Promise.all([
@@ -6078,7 +6103,7 @@ async function billingPersonData(req, existing = null) {
   };
 }
 
-router.post("/billing-persons", adminOnly, async (req, res) => {
+router.post("/billing-persons", billingPersonWriter, async (req, res) => {
   try {
     const parsed = await billingPersonData(req);
     if (parsed.error) {
@@ -6145,7 +6170,7 @@ router.post("/billing-persons", adminOnly, async (req, res) => {
   }
 });
 
-router.put("/billing-persons/:id", adminOnly, async (req, res) => {
+router.put("/billing-persons/:id", billingPersonUpdater, async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) return res.status(400).json({ error: "Invalid billing person id", code: "INVALID_ID" });
@@ -6172,7 +6197,7 @@ router.put("/billing-persons/:id", adminOnly, async (req, res) => {
   }
 });
 
-router.patch("/billing-persons/:id/status", adminOnly, async (req, res) => {
+router.patch("/billing-persons/:id/status", billingPersonUpdater, async (req, res) => {
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || typeof req.body?.isActive !== "boolean") {

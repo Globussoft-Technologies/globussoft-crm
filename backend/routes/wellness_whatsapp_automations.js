@@ -14,7 +14,14 @@ const {
 } = require("../lib/wellnessWhatsAppAutomation");
 
 const router = express.Router();
-const automationAdmin = verifyWellnessRole(["admin", "manager"]);
+const automationRead = verifyWellnessRole(["admin", "manager"], {
+  anyOfPermissions: [{ module: "whatsapp", action: "read" }],
+  deny: ["doctor", "professional", "helper", "telecaller"],
+});
+const automationUpdate = verifyWellnessRole(["admin", "manager"], {
+  anyOfPermissions: [{ module: "whatsapp", action: "write" }],
+  deny: ["doctor", "professional", "helper", "telecaller"],
+});
 
 function getEnabledTemplateIds(config) {
   const ids = [];
@@ -29,7 +36,7 @@ function getEnabledTemplateIds(config) {
   return [...new Set(ids)];
 }
 
-router.get("/whatsapp-automations", verifyToken, automationAdmin, async (req, res) => {
+router.get("/whatsapp-automations", verifyToken, automationRead, async (req, res) => {
   try {
     const settings = await getAutomationConfig(req.user.tenantId);
     res.json({ settings });
@@ -39,7 +46,7 @@ router.get("/whatsapp-automations", verifyToken, automationAdmin, async (req, re
   }
 });
 
-router.put("/whatsapp-automations", verifyToken, automationAdmin, async (req, res) => {
+router.put("/whatsapp-automations", verifyToken, automationUpdate, async (req, res) => {
   try {
     const setting = await prisma.tenantSetting.findUnique({
       where: { tenantId_key: { tenantId: req.user.tenantId, key: CONFIG_KEY } },

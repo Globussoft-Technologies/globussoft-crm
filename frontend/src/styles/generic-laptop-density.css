@@ -548,17 +548,17 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
 
 body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed thead {
   display: table !important;
-  width: calc(100% - var(--reports-scrollbar-gutter)) !important;
+  width: 100% !important;
   table-layout: fixed !important;
 }
 
 body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed tbody {
   display: block !important;
-  width: calc(100% - var(--reports-scrollbar-gutter)) !important;
+  width: 100% !important;
   max-height: calc(400px - 3.5rem) !important;
   overflow-y: auto !important;
   overflow-x: hidden !important;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: auto;
 }
 
 body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed thead tr,

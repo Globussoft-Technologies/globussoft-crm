@@ -77,7 +77,8 @@
   ],
 
   "totals": {
-    "all-js-maxKB": 11465,
+    "all-js-maxKB": 11550,
+    "//pr1720-generic-workflows-js": "11450 -> 11550 KB: permission-aware Generic CRM Web Forms, reporting, RBAC, notifications, and import workflows add intentional code across existing lazy feature chunks without a new runtime dependency. The original PR measured 11460.9 KB in Linux CI and 11466.7 KB on Node 24 Windows; after rebasing over the Telegram and duplicate/export feature merges, the Windows production build measures 11508.6 KB. Retain 41.4 KB against the combined measurement while preserving every per-chunk and CSS cap.",
     "//pr1710-travel-wellness-workflows-js": "11275 -> 11350 KB: PR #1710 adds TMC trip filtering and column controls, Wellness attendance regularization and WhatsApp setup, searchable invoice selections, and permission controls. The Node 24 Windows production build measures 11306.5 KB; retain 43.5 KB aggregate headroom while preserving every per-chunk cap.",
     "//pipeline-conflict-repair": "11300 KB: restores CI headroom after the Generic CRM pipeline/stage UI reconciliation; no new runtime dependency or per-chunk budget increase.",
     "//generic-rich-notes-leads-js": "11200 -> 11275 KB: commit 13cd9a13 expands Generic CRM rich-note transport/rendering, contact and deal profile actions, lead communication workflows, and phone validation without adding a runtime dependency. The Node 24 Windows production build measures 11239.5 KB; retain 35.5 KB of aggregate headroom while preserving every entry, vendor, and feature-chunk cap.",

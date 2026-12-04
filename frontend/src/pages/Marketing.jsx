@@ -323,6 +323,7 @@ export default function Marketing({ initialTab = null } = {}) {
   const [allDraftsSelected, setAllDraftsSelected] = useState(false);
   const [selectingDrafts, setSelectingDrafts] = useState(false);
   const [deletingDrafts, setDeletingDrafts] = useState(false);
+  const [bulkStatusPending, setBulkStatusPending] = useState(false);
   const draftSelectionVersion = useRef(0);
   const [showCreateCampaign, setShowCreateCampaign] = useState(false);
   const [newCampaignName, setNewCampaignName] = useState('');
@@ -352,6 +353,7 @@ export default function Marketing({ initialTab = null } = {}) {
     : visibleCampaigns;
   const activeSequenceChannel = activeTab === 'whatsapp' ? 'WHATSAPP' : (activeTab === 'sms' ? 'SMS' : 'EMAIL');
   const activeSequenceLabel = activeTab === 'whatsapp' ? 'WhatsApp' : (activeTab === 'sms' ? 'SMS' : 'email');
+  const activeSequenceDisplayLabel = activeTab === 'whatsapp' ? 'WhatsApp' : (activeTab === 'sms' ? 'SMS' : 'Email');
   const isGenericSequencePage = isGeneric && ['campaigns', 'sms', 'whatsapp'].includes(activeTab);
   const pageDraftIds = isGeneric && ['campaigns', 'sms', 'whatsapp'].includes(activeTab)
     ? displayedCampaigns.filter(c => c.status === 'Draft' && (c.channel || 'EMAIL') === activeSequenceChannel).map(c => c.id)
@@ -713,6 +715,34 @@ export default function Marketing({ initialTab = null } = {}) {
       notify.success('Campaign activated');
     } catch {
       notify.error('Failed to activate campaign');
+    }
+  };
+
+  const changeAllSequenceStatuses = async (status) => {
+    if (!isGeneric || bulkStatusPending) return;
+    const activating = status === 'Active';
+    const action = activating ? 'Activate' : 'Deactivate';
+    const confirmed = await notify.confirm({
+      title: `${action} all ${activeSequenceDisplayLabel} sequences?`,
+      message: `This will ${action.toLowerCase()} every ${activeSequenceDisplayLabel} sequence across all pages. Other sequence channels are not affected.`,
+      confirmText: `${action} all`,
+      destructive: !activating,
+    });
+    if (!confirmed) return;
+    setBulkStatusPending(true);
+    try {
+      const result = await fetchApi('/api/marketing/campaigns/bulk-status', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channel: activeSequenceChannel, status }),
+      });
+      const count = Number(result?.updated) || 0;
+      notify.success(`${count} ${activeSequenceDisplayLabel} sequence${count === 1 ? '' : 's'} ${activating ? 'activated' : 'deactivated'}`);
+      loadCampaigns();
+    } catch (error) {
+      notify.error(error?.body?.error || `Failed to ${action.toLowerCase()} ${activeSequenceDisplayLabel} sequences`);
+    } finally {
+      setBulkStatusPending(false);
     }
   };
 
@@ -1100,6 +1130,26 @@ ${fields.map(f => {
           {isGeneric && sequenceBuilderOpen && activeTab === 'campaigns' && <GenericChannelTriggerMappings channel="EMAIL" campaigns={campaigns} editCampaignId={editingSequenceId} onEditLoaded={() => setEditingSequenceId(null)} onDirty={() => setSequenceBuilderDirty(true)} onViewSequences={showSavedSequences} onSaved={() => { setSequenceBuilderDirty(false); setSequenceBuilderOpen(false); setEditingSequenceId(null); loadCampaigns(); }} />}
           {isGeneric && sequenceBuilderOpen && activeTab === 'sms' && <GenericChannelTriggerMappings channel="SMS" campaigns={campaigns} editCampaignId={editingSequenceId} onEditLoaded={() => setEditingSequenceId(null)} onDirty={() => setSequenceBuilderDirty(true)} onViewSequences={showSavedSequences} onConfigure={hasPermission('settings', 'manage') ? () => setChannelConfigOpen('sms') : undefined} onSaved={() => { setSequenceBuilderDirty(false); setSequenceBuilderOpen(false); setEditingSequenceId(null); loadCampaigns(); }} />}
           {isGeneric && !sequenceBuilderOpen && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginBottom: '1.25rem' }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              aria-label={`Activate all ${activeSequenceDisplayLabel} sequences`}
+              disabled={bulkStatusPending || displayedCampaigns.length === 0}
+              onClick={() => changeAllSequenceStatuses('Active')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+            >
+              <Play size={15} /> {bulkStatusPending ? 'Updating…' : 'Activate All'}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              aria-label={`Deactivate all ${activeSequenceDisplayLabel} sequences`}
+              disabled={bulkStatusPending || displayedCampaigns.length === 0}
+              onClick={() => changeAllSequenceStatuses('Draft')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+            >
+              <Pause size={15} /> {bulkStatusPending ? 'Updating…' : 'Deactivate All'}
+            </button>
             {['sms', 'whatsapp'].includes(activeTab) && hasPermission('settings', 'manage') && (
               <button
                 type="button"

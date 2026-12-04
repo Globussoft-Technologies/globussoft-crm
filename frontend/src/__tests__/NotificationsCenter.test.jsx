@@ -211,6 +211,60 @@ describe('<NotificationsCenter /> — page surface (#853)', () => {
     );
   });
 
+  it('keeps generic CRM page controls fixed while only notification results scroll', async () => {
+    renderCenter({
+      user: { id: 7 },
+      tenant: { vertical: 'generic' },
+      loading: false,
+    });
+    const heading = await screen.findByRole('heading', { name: /Notifications/i });
+    const page = heading.closest('.notifications-center-page');
+    const results = screen.getByLabelText('Notification results');
+
+    expect(page).toHaveStyle({ display: 'flex', height: '100%', overflow: 'hidden' });
+    expect(results).toHaveStyle({ flex: '1 1 auto', minHeight: '0', overflowY: 'auto' });
+  });
+
+  it('leaves the Travel CRM notifications page scrolling behavior unchanged', async () => {
+    renderCenter({
+      user: { id: 7 },
+      tenant: { vertical: 'travel' },
+      loading: false,
+    });
+    const heading = await screen.findByRole('heading', { name: /Notifications/i });
+    const page = heading.closest('.notifications-center-page');
+    const results = screen.getByLabelText('Notification results');
+
+    expect(page).not.toHaveStyle({ height: '100%', overflow: 'hidden' });
+    expect(results).not.toHaveStyle({ flex: '1 1 auto', overflowY: 'auto' });
+  });
+
+  it('removes status-tab hover effects in generic CRM only', async () => {
+    const genericRender = renderCenter({
+      user: { id: 7 },
+      tenant: { vertical: 'generic' },
+      loading: false,
+    });
+    await screen.findByText('New lead assigned');
+    for (const name of ['All', 'Unread', 'Read']) {
+      expect(screen.getByRole('tab', { name })).toHaveStyle({
+        transform: 'none',
+        boxShadow: 'none',
+        filter: 'none',
+        transition: 'none',
+      });
+    }
+    genericRender.unmount();
+
+    renderCenter({
+      user: { id: 8 },
+      tenant: { vertical: 'travel' },
+      loading: false,
+    });
+    await screen.findByText('New lead assigned');
+    expect(screen.getByRole('tab', { name: 'All' })).not.toHaveStyle({ transition: 'none' });
+  });
+
   it('initial mount fires GET /api/notifications with page=1 and NO status= filter', async () => {
     renderCenter();
     await waitFor(() => {
@@ -284,13 +338,32 @@ describe('<NotificationsCenter /> — page surface (#853)', () => {
   });
 
   it('offers the notification domains that Travel CRM can receive', async () => {
-    renderCenter();
+    renderCenter({
+      user: { id: 7 },
+      tenant: { vertical: 'travel' },
+      loading: false,
+    });
     const typeSelect = await screen.findByRole('combobox', { name: 'Notification type' });
     fireEvent.click(typeSelect);
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
       'All types', 'Diagnostics', 'Catalogue', 'Leads', 'Tasks', 'Tickets', 'Approvals',
       'Payments', 'Quotes', 'Travel & itineraries', 'Visa', 'Web check-in', 'Contacts', 'Calendar',
       'Expenses', 'Leave', 'Signatures', 'AI & automation', 'General / system',
+    ]);
+  });
+
+  it('hides travel-only notification domains from Generic CRM', async () => {
+    renderCenter({
+      user: { id: 7 },
+      tenant: { vertical: 'generic' },
+      loading: false,
+    });
+    const typeSelect = await screen.findByRole('combobox', { name: 'Notification type' });
+    fireEvent.click(typeSelect);
+
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'All types', 'Leads', 'Tasks', 'Tickets', 'Approvals', 'Payments', 'Quotes',
+      'Contacts', 'Calendar', 'Expenses', 'Leave', 'Signatures', 'AI & automation', 'General / system',
     ]);
   });
 
@@ -301,7 +374,7 @@ describe('<NotificationsCenter /> — page surface (#853)', () => {
     fireEvent.click(screen.getByRole('tab', { name: /^Unread$/ }));
     const typeSelect = screen.getByRole('combobox', { name: 'Notification type' });
     fireEvent.click(typeSelect);
-    fireEvent.click(screen.getByRole('option', { name: 'Diagnostics' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Leads' }));
 
     const reset = await screen.findByRole('button', { name: 'Reset notification filters' });
     fireEvent.click(reset);

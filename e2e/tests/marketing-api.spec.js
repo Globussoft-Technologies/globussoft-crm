@@ -68,6 +68,11 @@ async function authPut(request, path, body) {
   return request.put(`${BASE_URL}${path}`, { headers, data: body, timeout: REQUEST_TIMEOUT });
 }
 
+async function authPatch(request, path, body) {
+  const headers = { ...(await auth(request)), 'Content-Type': 'application/json' };
+  return request.patch(`${BASE_URL}${path}`, { headers, data: body, timeout: REQUEST_TIMEOUT });
+}
+
 async function authDelete(request, path) {
   const headers = await auth(request);
   return request.delete(`${BASE_URL}${path}`, { headers, timeout: REQUEST_TIMEOUT });
@@ -580,6 +585,60 @@ test.describe('Marketing API - Generic sequence ordering', () => {
   test('PUT /campaigns/reorder without token returns an auth error', async ({ request }) => {
     const res = await request.put(`${BASE_URL}/api/marketing/campaigns/reorder`, {
       data: { channel: 'EMAIL', orderedIds: [1, 2] },
+    });
+    expect([401, 403]).toContain(res.status());
+  });
+});
+
+test.describe('Marketing API - Generic sequence bulk status', () => {
+  test('PATCH /campaigns/bulk-status validates channel and status', async ({ request }) => {
+    const badChannel = await authPatch(request, '/api/marketing/campaigns/bulk-status', {
+      channel: 'PUSH',
+      status: 'Active',
+    });
+    expect(badChannel.status()).toBe(400);
+    expect(await badChannel.json()).toMatchObject({ code: 'INVALID_CHANNEL' });
+
+    const badStatus = await authPatch(request, '/api/marketing/campaigns/bulk-status', {
+      channel: 'EMAIL',
+      status: 'Paused',
+    });
+    expect(badStatus.status()).toBe(400);
+    expect(await badStatus.json()).toMatchObject({ code: 'INVALID_STATUS' });
+  });
+
+  test('PATCH /campaigns/bulk-status activates and deactivates every sequence in one channel', async ({ request }) => {
+    test.skip(!BASE_URL.includes('127.0.0.1') && !BASE_URL.includes('localhost'), 'Bulk status mutates the shared demo tenant');
+
+    const email = await createCampaign(request, { name: 'bulk-email', channel: 'EMAIL' });
+    const sms = await createCampaign(request, { name: 'bulk-sms-control', channel: 'SMS' });
+
+    const activate = await authPatch(request, '/api/marketing/campaigns/bulk-status', {
+      channel: 'EMAIL',
+      status: 'Active',
+    });
+    expect(activate.status(), await activate.text()).toBe(200);
+    expect(await activate.json()).toMatchObject({ channel: 'EMAIL', status: 'Active' });
+
+    const activeEmail = await authGet(request, `/api/marketing/campaigns/${email.id}`);
+    const untouchedSms = await authGet(request, `/api/marketing/campaigns/${sms.id}`);
+    expect((await activeEmail.json()).status).toBe('Active');
+    expect((await untouchedSms.json()).status).toBe('Draft');
+
+    const deactivate = await authPatch(request, '/api/marketing/campaigns/bulk-status', {
+      channel: 'EMAIL',
+      status: 'Draft',
+    });
+    expect(deactivate.status(), await deactivate.text()).toBe(200);
+    expect(await deactivate.json()).toMatchObject({ channel: 'EMAIL', status: 'Draft' });
+
+    const draftEmail = await authGet(request, `/api/marketing/campaigns/${email.id}`);
+    expect((await draftEmail.json()).status).toBe('Draft');
+  });
+
+  test('PATCH /campaigns/bulk-status without token returns an auth error', async ({ request }) => {
+    const res = await request.patch(`${BASE_URL}/api/marketing/campaigns/bulk-status`, {
+      data: { channel: 'EMAIL', status: 'Active' },
     });
     expect([401, 403]).toContain(res.status());
   });

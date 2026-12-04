@@ -1,7 +1,8 @@
 const express = require("express");
 const router = express.Router();
 const prisma = require("../lib/prisma");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermission } = require("../middleware/wellnessPermissionGate");
 // #464: invalidate the in-process fieldFilter cache whenever a rule changes,
 // otherwise routes/deals.js + routes/contacts.js (which call filterReadFields
 // / filterWriteFields) will keep stripping fields based on the OLD rule for
@@ -44,7 +45,11 @@ const SUPPORTED_ACTIONS = ["READ", "WRITE", "DELETE", "EXPORT"];
 // the per-role permission topology (canRead/canWrite for ADMIN/MANAGER/USER
 // across every entity+field) — that's privilege-escalation reconnaissance
 // even when writes are gated. Mirror routes/pipelines.js post-#527.
-const adminOnly = [verifyToken, verifyRole(["ADMIN"])];
+const fieldPermissionGate = (action) => roleOrWellnessPermission(
+  ["ADMIN"],
+  [{ module: "wellness_field_permissions", action }],
+);
+const adminOnly = [verifyToken, fieldPermissionGate("read")];
 
 // GET /api/field-permissions/entities — registry of supported entities + fields
 router.get("/entities", ...adminOnly, async (_req, res) => {
@@ -161,7 +166,7 @@ function normalizeRole(role) {
 
 // POST /api/field-permissions — upsert a single rule (admin only).
 // Body now optionally accepts `action` (defaults to "WRITE" for back-compat).
-router.post("/", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.post("/", verifyToken, fieldPermissionGate("write"), async (req, res) => {
   try {
     const { role, entity, field, canRead, canWrite } = req.body || {};
     const action = String(req.body?.action || "WRITE").toUpperCase();
@@ -215,7 +220,7 @@ router.post("/", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
 });
 
 // POST /api/field-permissions/bulk-update — upsert multiple rules (admin only)
-router.post("/bulk-update", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.post("/bulk-update", verifyToken, fieldPermissionGate("update"), async (req, res) => {
   try {
     const { rules } = req.body || {};
     if (!Array.isArray(rules)) {
@@ -269,7 +274,7 @@ router.post("/bulk-update", verifyToken, verifyRole(["ADMIN"]), async (req, res)
 });
 
 // PUT /api/field-permissions/:id — update (admin, tenant-scoped)
-router.put("/:id", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.put("/:id", verifyToken, fieldPermissionGate("update"), async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (isNaN(id)) return res.status(400).json({ error: "Invalid id" });
@@ -294,7 +299,7 @@ router.put("/:id", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
 });
 
 // DELETE /api/field-permissions/:id — delete (admin, tenant-scoped)
-router.delete("/:id", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.delete("/:id", verifyToken, fieldPermissionGate("delete"), async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (isNaN(id)) return res.status(400).json({ error: "Invalid id" });

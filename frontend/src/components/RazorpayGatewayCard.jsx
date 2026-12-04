@@ -86,7 +86,7 @@ export default function RazorpayGatewayCard({ onViewGatewayConfiguration }) {
     setLoading(true);
     setError(null);
     try {
-      const rows = await fetchApi('/api/payment-gateways');
+      const rows = await fetchApi('/api/payment-gateways', { silent: true });
       const row = Array.isArray(rows)
         ? rows.find((r) => r.provider === 'razorpay')
         : null;

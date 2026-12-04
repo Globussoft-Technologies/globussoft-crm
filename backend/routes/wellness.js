@@ -117,6 +117,9 @@ const appointmentService = require("../services/appointmentService");
 // the second axis: allow lists like ["doctor","admin"] gate clinical writes,
 // ["admin","manager"] gates org-wide reports + catalog edits.
 const { verifyWellnessRole } = require("../middleware/wellnessRole");
+const { roleOrWellnessPermission } = require("../middleware/wellnessPermissionGate");
+const wellnessPageGate = (roles, module, action) =>
+  roleOrWellnessPermission(roles, [{ module, action }]);
 // #539: standard role-gate (orthogonal to verifyWellnessRole  checks the
 // generic role enum ADMIN/MANAGER/USER from the JWT, not the wellnessRole
 // axis). Used by DELETE /patients/:id and other admin-only operations
@@ -11071,7 +11074,10 @@ async function computeExpenseSummary(req) {
   };
 }
 
-const additionalReportReadGate = verifyWellnessRole(["admin", "manager"]);
+const additionalReportReadGate = verifyWellnessRole(["admin", "manager"], {
+  anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
+  deny: ["doctor", "professional", "helper", "telecaller"],
+});
 
 const ADDITIONAL_REPORT_DEFINITIONS = [
   {
@@ -11259,7 +11265,10 @@ router.get(
   // permission is held by the base "User" role (seed.js), which every
   // wellness clinical staffer (doctor/professional/helper/telecaller) has,
   // so a permission fallback would leak P&L/revenue data to them.
-  verifyWellnessRole(["admin", "manager"]),
+  verifyWellnessRole(["admin", "manager"], {
+    anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
+    deny: ["doctor", "professional", "helper", "telecaller"],
+  }),
   async (req, res) => {
     try {
       const result = await computePnlByService(req);
@@ -11275,8 +11284,12 @@ router.get(
 
 router.get(
   "/reports/per-professional",
-  // #207/#216 financial-leak fix  admin/manager only (see pnl-by-service).
-  verifyWellnessRole(["admin", "manager"]),
+  // #207/#216 financial-leak fix: built-in clinical/operational roles stay
+  // denied, while a non-denied custom role may use wellness_reports.read.
+  verifyWellnessRole(["admin", "manager"], {
+    anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
+    deny: ["doctor", "professional", "helper", "telecaller"],
+  }),
   async (req, res) => {
     try {
       const result = await computePerProfessional(req);
@@ -15575,11 +15588,14 @@ const DISPOSITION_STATUS = {
 };
 
 // #214: the queue is the telecaller's daily worklist. Telecaller, manager,
-// or admin only  clinical staff (doctor/professional/helper) shouldn't see
-// inbound lead pipeline.
+// admin, or a non-denied custom role with the exact page permission may use
+// it; clinical staff (doctor/professional/helper) must not see this pipeline.
 router.get(
   "/telecaller/queue",
-  verifyWellnessRole(["telecaller", "admin", "manager"]),
+  verifyWellnessRole(["telecaller", "admin", "manager"], {
+    anyOfPermissions: [{ module: "wellness_telecaller", action: "read" }],
+    deny: ["doctor", "professional", "helper"],
+  }),
   async (req, res) => {
     try {
       const leads = await prisma.contact.findMany({
@@ -15632,7 +15648,10 @@ router.get(
 
 router.post(
   "/telecaller/dispose",
-  verifyWellnessRole(["telecaller", "admin", "manager"]),
+  verifyWellnessRole(["telecaller", "admin", "manager"], {
+    anyOfPermissions: [{ module: "wellness_telecaller", action: "update" }],
+    deny: ["doctor", "professional", "helper"],
+  }),
   async (req, res) => {
     try {
       const { contactId, disposition, notes } = req.body || {};
@@ -17581,7 +17600,7 @@ router.post("/loyalty/:patientId/redeem", async (req, res) => {
   }
 });
 
-router.get("/referrals", requireManagerPlus, async (req, res) => {
+router.get("/referrals", wellnessPageGate(["ADMIN", "MANAGER"], "wellness_loyalty", "read"), async (req, res) => {
   try {
     const { status, limit = 100, offset = 0 } = req.query;
     const where = { tenantId: req.user.tenantId };
@@ -17686,7 +17705,7 @@ router.put("/referrals/:id/reward", requireManagerPlus, async (req, res) => {
 // Loyalty leaderboard  top patients by points earned this calendar month.
 router.get(
   "/loyalty/leaderboard/month",
-  requireManagerPlus,
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_loyalty", "read"),
   async (req, res) => {
     try {
       const monthStart = new Date(
@@ -18362,7 +18381,7 @@ router.post(
 // redeemable secret. The `code` column now stores a masked display value
 // ("ABCD****WXYZ"); we additionally select `codeLast4` for UI display
 // ("ending in WXYZ") and explicitly omit `codeHash`.
-router.get("/giftcards", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.get("/giftcards", wellnessPageGate(["ADMIN", "MANAGER"], "wellness_giftcards", "read"), async (req, res) => {
   try {
     const { status, limit = 100, offset = 0, issuedTo } = req.query;
     const where = tenantWhere(req);
@@ -18415,7 +18434,7 @@ router.get("/giftcards", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
 // who lose it must reissue.
 router.post(
   "/giftcards",
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_giftcards", "write"),
   async (req, res) => {
     try {
       const amount = Number(req.body.amount);
@@ -18592,7 +18611,7 @@ router.post(
 // Audited like every other GiftCard mutation so the change is recorded.
 router.patch(
   "/giftcards/:id",
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_giftcards", "update"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -19722,7 +19741,7 @@ router.post(
 // trail clearly distinguishes operator-applied from code-redeemed entries.
 router.post(
   "/giftcards/:id/apply",
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_giftcards", "update"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -19871,7 +19890,7 @@ function validateCouponBody(body) {
   return errors;
 }
 
-router.get("/coupons", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.get("/coupons", wellnessPageGate(["ADMIN", "MANAGER"], "wellness_coupons", "read"), async (req, res) => {
   try {
     const where = tenantWhere(req);
     if (req.query.isActive === "true") where.isActive = true;
@@ -19892,7 +19911,7 @@ router.get("/coupons", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
   }
 });
 
-router.post("/coupons", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.post("/coupons", wellnessPageGate(["ADMIN", "MANAGER"], "wellness_coupons", "write"), async (req, res) => {
   try {
     const errors = validateCouponBody(req.body);
     if (errors.length)
@@ -19953,7 +19972,7 @@ router.post("/coupons", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
 
 router.put(
   "/coupons/:id",
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_coupons", "update"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -20022,7 +20041,7 @@ router.put(
   },
 );
 
-router.delete("/coupons/:id", verifyRole(["ADMIN"]), async (req, res) => {
+router.delete("/coupons/:id", wellnessPageGate(["ADMIN"], "wellness_coupons", "delete"), async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const existing = await prisma.coupon.findFirst({
@@ -20165,7 +20184,7 @@ function validateCashbackRuleBody(body) {
 
 router.get(
   "/cashback-rules",
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_cashback_rules", "read"),
   async (req, res) => {
     try {
       const where = tenantWhere(req);
@@ -20185,7 +20204,7 @@ router.get(
 
 router.post(
   "/cashback-rules",
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_cashback_rules", "write"),
   async (req, res) => {
     try {
       const errors = validateCashbackRuleBody(req.body);
@@ -20230,7 +20249,7 @@ router.post(
 
 router.put(
   "/cashback-rules/:id",
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessPageGate(["ADMIN", "MANAGER"], "wellness_cashback_rules", "update"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -20307,7 +20326,7 @@ router.put(
 
 router.delete(
   "/cashback-rules/:id",
-  verifyRole(["ADMIN"]),
+  wellnessPageGate(["ADMIN"], "wellness_cashback_rules", "delete"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);

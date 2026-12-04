@@ -135,7 +135,7 @@ describe('<Territories /> — page surface', () => {
     renderTerritories();
     await waitFor(() => {
       expect(fetchApiMock).toHaveBeenCalledWith('/api/territories');
-      expect(fetchApiMock).toHaveBeenCalledWith('/api/staff');
+      expect(fetchApiMock).toHaveBeenCalledWith('/api/staff', { silent: true });
     });
   });
 

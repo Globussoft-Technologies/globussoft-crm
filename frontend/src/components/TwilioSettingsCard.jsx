@@ -89,7 +89,7 @@ export default function TwilioSettingsCard({ embedded = false, portalDialogs = f
 
   const loadConfig = async () => {
     try {
-      const rows = await fetchApi("/api/sms/config");
+      const rows = await fetchApi("/api/sms/config", { silent: true });
       const twilio = Array.isArray(rows) ? rows.find((row) => row?.provider === "twilio") : null;
       setConfig(twilio ? { ...EMPTY_CONFIG, ...twilio } : EMPTY_CONFIG);
       setSavedConnected(Array.isArray(rows) ? Boolean(twilio?.isActive && twilio.apiKey?.configured && twilio.authToken?.configured && twilio.senderId?.trim()) : null);

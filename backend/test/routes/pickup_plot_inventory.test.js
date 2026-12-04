@@ -3180,8 +3180,8 @@ describe('pickup location mutations', () => {
     expect(prisma.pickupLocation.update).not.toHaveBeenCalled();
   });
 
-  test('requires ADMIN for location changes', async () => {
-    const response = await request(makeApp({ role: 'MANAGER' })).post('/api/pickup-plot-inventory/locations').send({ name: 'X', address: 'Y' });
+  test('requires the pickup inventory write permission for location changes', async () => {
+    const response = await request(makeApp({ role: 'USER', isOwner: false })).post('/api/pickup-plot-inventory/locations').send({ name: 'X', address: 'Y' });
     expect(response.status).toBe(403);
     expect(prisma.pickupLocation.create).not.toHaveBeenCalled();
   });

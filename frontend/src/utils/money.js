@@ -59,7 +59,7 @@ export function currencySymbol(currency = tenantCurrency()) {
 /**
  * Format a numeric amount as money.
  * @param {number|string} amount
- * @param {object} [opts] - { currency, locale, maximumFractionDigits }
+ * @param {object} [opts] - { currency, locale, currencyDisplay, maximumFractionDigits }
  */
 export function formatMoney(amount, opts = {}) {
   const n = Number(amount);
@@ -70,6 +70,7 @@ export function formatMoney(amount, opts = {}) {
     return new Intl.NumberFormat(locale, {
       style: 'currency',
       currency,
+      ...(opts.currencyDisplay ? { currencyDisplay: opts.currencyDisplay } : {}),
       maximumFractionDigits: opts.maximumFractionDigits ?? (n % 1 === 0 ? 0 : 2),
       minimumFractionDigits: opts.minimumFractionDigits ?? 0,
     }).format(n);

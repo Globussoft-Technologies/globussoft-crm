@@ -160,6 +160,100 @@ beforeEach(() => {
 });
 
 describe('role key editing', () => {
+  it('shows the same Generic CRM permission count in the role row and editor', async () => {
+    const role = {
+      ...ADMIN_ROLE,
+      visiblePermissionCount: 2,
+      permissions: [
+        { module: 'roles', action: 'read' },
+        { module: 'contacts', action: 'read' },
+      ],
+    };
+    const catalog = {
+      catalog: { roles: ['read'], contacts: ['read'] },
+      modules: [
+        { module: 'roles', actions: ['read'] },
+        { module: 'contacts', actions: ['read'] },
+      ],
+      domains: [
+        { domain: 'CRM Core', modules: [{ module: 'contacts', actions: ['read'] }] },
+        { domain: 'Admin & Platform', modules: [{ module: 'roles', actions: ['read'] }] },
+      ],
+      vertical: 'generic',
+    };
+
+    renderPage([role], { '/api/roles/catalog': catalog }, 'generic');
+
+    const permissionsButton = await screen.findByRole('button', { name: /View permissions for Administrator/i });
+    await waitFor(() => expect(permissionsButton).toHaveTextContent('1'));
+    fireEvent.click(permissionsButton);
+    expect(await screen.findByRole('button', { name: 'Selected (1)' })).toBeInTheDocument();
+  });
+
+  it('keeps long Generic CRM role descriptions inside the existing role column', async () => {
+    const longDescription = 'A'.repeat(100);
+    renderPage([{ ...ADMIN_ROLE, description: longDescription }], {
+      '/api/roles/catalog': { ...CATALOG, vertical: 'generic' },
+    }, 'generic');
+
+    const description = await screen.findByText(longDescription);
+    const roleCell = description.closest('td');
+
+    expect(roleCell).toHaveStyle({ width: '38%', maxWidth: '0' });
+    expect(description).toHaveStyle({
+      whiteSpace: 'normal',
+      overflowWrap: 'anywhere',
+      wordBreak: 'break-word',
+    });
+  });
+
+  it('caps Generic CRM role descriptions at 100 characters and warns immediately', async () => {
+    renderPage([], {
+      '/api/roles/catalog': { ...CATALOG, vertical: 'generic' },
+    }, 'generic');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'New role' }));
+    const dialog = screen.getByRole('dialog', { name: 'Create a new role' });
+    const description = within(dialog).getByPlaceholderText('What this role is for');
+
+    fireEvent.change(description, { target: { value: 'A'.repeat(101) } });
+
+    expect(description).toHaveValue('A'.repeat(100));
+    expect(within(dialog).getByText('You cannot enter more than 100 characters.')).toHaveAttribute(
+      'role',
+      'alert',
+    );
+    expect(fetchApiMock).not.toHaveBeenCalledWith('/api/roles', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('caps edited Generic CRM role descriptions and clears the warning after correction', async () => {
+    renderPage([{ ...ADMIN_ROLE, name: 'Billing Department' }], {
+      '/api/roles/catalog': { ...CATALOG, vertical: 'generic' },
+    }, 'generic');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Billing Department' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit role: Billing Department' });
+    const description = dialog.querySelector('textarea');
+
+    fireEvent.change(description, { target: { value: 'B'.repeat(101) } });
+    expect(description).toHaveValue('B'.repeat(100));
+    expect(within(dialog).getByText('You cannot enter more than 100 characters.')).toBeInTheDocument();
+
+    fireEvent.change(description, { target: { value: 'Corrected description' } });
+    expect(within(dialog).queryByText('You cannot enter more than 100 characters.')).toBeNull();
+  });
+
+  it('leaves the role-description limit off non-Generic CRM forms', async () => {
+    renderPage([], {}, 'travel');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'New role' }));
+    const dialog = screen.getByRole('dialog', { name: 'Create a new role' });
+    const description = within(dialog).getByPlaceholderText('What this role is for');
+    fireEvent.change(description, { target: { value: 'A'.repeat(101) } });
+    expect(description).toHaveValue('A'.repeat(101));
+    expect(within(dialog).queryByText('You cannot enter more than 100 characters.')).toBeNull();
+  });
+
   it('keeps at least one Generic CRM dashboard widget in the role layout', async () => {
     renderPage([ADMIN_ROLE], {
       '/api/widgets/catalog': {

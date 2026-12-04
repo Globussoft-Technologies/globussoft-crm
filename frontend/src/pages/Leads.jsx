@@ -6763,6 +6763,11 @@ const Leads = ({ initialListState = null } = {}) => {
             noteFieldIncluded = true;
             continue;
           }
+          // First/Last Name are virtual Generic CRM columns derived from the
+          // canonical Contact.name field. Their inputs keep editForm.name in
+          // sync above, so sending these virtual keys to Prisma makes the
+          // entire contact update fail with PrismaClientValidationError.
+          if (key === "firstName" || key === "lastName") continue;
           if (key === "tags") {
             payload.tags = normalizeLeadTags(
               String(editForm.tags || "").split(","),
@@ -7037,6 +7042,30 @@ const Leads = ({ initialListState = null } = {}) => {
     } finally {
       setBulkCampaignSaving(false);
       bulkWorking.current = false; setBulkProgress(null);
+    }
+  };
+
+  const handleBulkAddTags = async (tags) => {
+    if (selectedLeads.length === 0 || !Array.isArray(tags) || tags.length === 0 || bulkWorking.current) return;
+    bulkWorking.current = true;
+    setBulkProgress({ done: 0, total: selectedLeads.length });
+    try {
+      const result = await runLeadBatches(
+        '/api/contacts/bulk-add-tags',
+        'PUT',
+        selectedLeads,
+        { tags },
+        setBulkProgress,
+      );
+      notify.success(`Added tags to ${result.updated} lead${result.updated === 1 ? '' : 's'}`);
+      setSelectedLeads([]);
+      await fetchLeads({ background: true });
+    } catch (err) {
+      notify.error(err?.body?.error || err?.message || 'Failed to add tags to leads');
+      await fetchLeads({ background: true });
+    } finally {
+      bulkWorking.current = false;
+      setBulkProgress(null);
     }
   };
 
@@ -7784,6 +7813,7 @@ const Leads = ({ initialListState = null } = {}) => {
       ...visibleLeadFilterFieldKeys,
       "email",
       "createdAt",
+      "webForm",
     ]);
     setAdvancedFilters((current) => {
       const next = current.filter((filter) => catalogFields.has(filter.field));
@@ -11880,6 +11910,8 @@ const Leads = ({ initialListState = null } = {}) => {
           busy={Boolean(bulkProgress) || bulkCampaignSaving}
           staff={staff}
           campaigns={callifiedCampaigns}
+          tags={leadTagCatalog}
+          tagColors={leadTagColors}
           onClear={() => {
             allResultsRequest.current?.abort();
             allResultsRequest.current = null;
@@ -11892,6 +11924,9 @@ const Leads = ({ initialListState = null } = {}) => {
           onSchedule={() => setScheduleSelection([...selectedLeads])}
           onAssignStaff={handleBulkAssign}
           onAssignCampaign={handleBulkAssignCampaign}
+          onAddTags={handleBulkAddTags}
+          onCreateTag={handleCreateLeadTag}
+          onDeleteTag={(tag) => handleDeleteLeadTag(null, tag)}
           onDelete={handleBulkDelete}
         />
       )}

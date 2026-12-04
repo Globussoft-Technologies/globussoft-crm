@@ -110,6 +110,11 @@ function wireFetch({ campaigns = SAMPLE_CAMPAIGNS, sms = [], whatsapp = [], form
       return Promise.resolve({ id: 999, name: 'New Campaign', channel: 'EMAIL', status: 'Draft' });
     }
     if (url.includes('/schedule') || url.includes('/pause')) return Promise.resolve({});
+    if (url === '/api/marketing/campaigns/bulk-status' && options.method === 'PATCH') {
+      const { channel, status } = JSON.parse(options.body);
+      const items = channel === 'SMS' ? sms : (channel === 'WHATSAPP' ? whatsapp : campaigns);
+      return Promise.resolve({ updated: items.length, channel, status });
+    }
     if (/^\/api\/marketing\/campaigns\/\d+$/.test(url)) {
       return Promise.resolve(campaigns.find(campaign => campaign.id === Number(url.split('/').at(-1))) || null);
     }
@@ -300,7 +305,7 @@ describe('<Marketing /> — Generic campaign workflow', () => {
     expect(smsDialog.querySelector(':scope > .card')).not.toBeInTheDocument();
     expect(await within(smsDialog).findByText('Twilio SMS')).toBeInTheDocument();
     expect(within(smsDialog).queryByText('WhatsApp / Meta Configuration')).not.toBeInTheDocument();
-    expect(fetchApiMock).toHaveBeenCalledWith('/api/sms/config');
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/sms/config', { silent: true }));
 
     fireEvent.click(within(smsDialog).getByRole('button', { name: 'Close SMS configuration' }));
     expect(screen.queryByRole('dialog', { name: 'Configure SMS' })).not.toBeInTheDocument();
@@ -447,6 +452,50 @@ describe('<Marketing /> — Generic campaign workflow', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: `Play sequence ${sequence.name}` })).toBeInTheDocument());
     expect(fetchApiMock.mock.calls.filter(([url]) => String(url).startsWith(listUrl))).toHaveLength(listCallsBeforePlay);
     expect(notifyObj.success).toHaveBeenCalledWith('Campaign paused');
+  });
+
+  it.each([
+    ['Email', 'EMAIL', 'campaigns'],
+    ['SMS', 'SMS', 'sms'],
+    ['WhatsApp', 'WHATSAPP', 'whatsapp'],
+  ])('changes every Generic %s sequence status independently across all pages', async (label, channel, source) => {
+    const sequence = { ...workflow, id: 810, name: `${label} bulk sequence`, status: 'Draft', channel };
+    wireFetch({
+      campaigns: source === 'campaigns' ? [sequence] : [],
+      sms: source === 'sms' ? [sequence] : [],
+      whatsapp: source === 'whatsapp' ? [sequence] : [],
+    });
+    renderMarketing(GENERIC_USER);
+    if (source !== 'campaigns') {
+      fireEvent.click(await screen.findByRole('button', { name: `${label} Sequences` }));
+      fireEvent.click(await screen.findByRole('button', { name: 'View sequences' }));
+    }
+
+    fireEvent.click(await screen.findByRole('button', { name: `Activate all ${label} sequences` }));
+
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/marketing/campaigns/bulk-status', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel, status: 'Active' }),
+    }));
+    expect(notifyObj.confirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: `Activate all ${label} sequences?`,
+    }));
+    expect(notifyObj.success).toHaveBeenCalledWith(`1 ${label} sequence activated`);
+
+    fireEvent.click(screen.getByRole('button', { name: `Deactivate all ${label} sequences` }));
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/marketing/campaigns/bulk-status', expect.objectContaining({
+      body: JSON.stringify({ channel, status: 'Draft' }),
+    })));
+    expect(notifyObj.success).toHaveBeenCalledWith(`1 ${label} sequence deactivated`);
+  });
+
+  it('does not expose sequence bulk-status controls outside Generic CRM', async () => {
+    wireFetch();
+    renderMarketing(WELLNESS_USER);
+    await screen.findByRole('heading', { name: 'Marketing' });
+    expect(screen.queryByRole('button', { name: /Activate all .* sequences/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Deactivate all .* sequences/i })).not.toBeInTheDocument();
   });
 
   it('hides the redundant create-sequence and date-filter controls for Generic Email and SMS', async () => {

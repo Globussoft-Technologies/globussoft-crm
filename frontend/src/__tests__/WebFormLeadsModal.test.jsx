@@ -1,10 +1,14 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import WebFormLeadsModal from '../components/WebFormLeadsModal';
-import { fetchApi } from '../utils/api';
-vi.mock('../utils/api', () => ({ fetchApi: vi.fn() }));
+import { fetchApi, getActiveTenantId, getAuthToken } from '../utils/api';
+vi.mock('../utils/api', () => ({ fetchApi: vi.fn(), getActiveTenantId: vi.fn(), getAuthToken: vi.fn() }));
 const form = { id: 7, name: 'Brand intake' };
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  getAuthToken.mockReturnValue('test-token');
+  getActiveTenantId.mockReturnValue(42);
+});
 test('shows dynamic fields, separate source and medium, dates and backend pagination/search', async () => {
   fetchApi.mockResolvedValue({ fields: [{ id: 's', label: 'Source' }, { id: 'm', label: 'Medium' }], total: 26,
   leads: [
@@ -42,4 +46,36 @@ test('renders empty and error states', async () => {
   expect(await screen.findByText('No leads found for this web form.')).toBeInTheDocument();
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'missing' } });
   expect(await screen.findByRole('alert')).toHaveTextContent('Request failed');
+});
+test('offers CSV and Excel exports for all leads from only the selected web form', async () => {
+  fetchApi.mockResolvedValue({ fields: [], leads: [], total: 0 });
+  const csvBlob = new Blob(['Name\r\nPriya'], { type: 'text/csv' });
+  const fetchDownload = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, blob: async () => csvBlob });
+  const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:web-form-leads');
+  const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  const clickDownload = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+  render(<WebFormLeadsModal form={form} onClose={() => {}} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Export Leads' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Export as CSV' }));
+
+  await waitFor(() => expect(fetchDownload).toHaveBeenCalledWith('/api/forms/7/leads/export.csv', {
+    credentials: 'include',
+    headers: { Authorization: 'Bearer test-token', 'X-Active-Tenant': '42' },
+  }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Export Leads' })).not.toBeDisabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Export Leads' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Export as Excel' }));
+  await waitFor(() => expect(fetchDownload).toHaveBeenCalledWith('/api/forms/7/leads/export.xlsx', {
+    credentials: 'include',
+    headers: { Authorization: 'Bearer test-token', 'X-Active-Tenant': '42' },
+  }));
+  expect(createObjectURL).toHaveBeenCalledWith(csvBlob);
+  expect(clickDownload).toHaveBeenCalledTimes(2);
+  expect(revokeObjectURL).toHaveBeenCalledTimes(2);
+
+  fetchDownload.mockRestore();
+  createObjectURL.mockRestore();
+  revokeObjectURL.mockRestore();
+  clickDownload.mockRestore();
 });

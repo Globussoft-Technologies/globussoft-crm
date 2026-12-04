@@ -16,7 +16,7 @@ const { seedDemoCurrencies } = require('../lib/seedDemoCurrencies');
 const {
   SETTING_KEY: PAGE_VISIBILITY_SETTING_KEY,
   SETTING_CATEGORY: PAGE_VISIBILITY_SETTING_CATEGORY,
-  GENERIC_DEFAULT_HIDDEN_PAGE_PATHS,
+  getSeededGenericDemoHiddenPaths,
 } = require('../lib/tenantPageVisibility');
 
 // S91 — POI catalog seeder wrapper (PRD_TRAVEL_ITINERARY_UPGRADES.md FR-3.5).
@@ -82,8 +82,9 @@ async function main() {
   // Keep the seeded demo tenant broad enough for the API contract suite to
   // exercise Generic Quotes. Real/new Generic organizations still receive
   // the default-hidden optional modules from tenantPageVisibility; this
-  // explicit v2 profile is fixture-only and leaves the other optional pickup,
-  // plot, and commission pages hidden.
+  // explicit v2 profile is fixture-only. It exposes Pickup & Plot because the
+  // request-only contract suite exercises those permission-gated APIs, while
+  // keeping the optional Commissions page hidden.
   await prisma.tenantSetting.upsert({
     where: { tenantId_key: { tenantId: 1, key: PAGE_VISIBILITY_SETTING_KEY } },
     create: {
@@ -91,7 +92,7 @@ async function main() {
       key: PAGE_VISIBILITY_SETTING_KEY,
       value: JSON.stringify({
         version: 2,
-        hiddenPaths: GENERIC_DEFAULT_HIDDEN_PAGE_PATHS.filter((pagePath) => pagePath !== '/quotes'),
+        hiddenPaths: getSeededGenericDemoHiddenPaths(),
         seededDemoProfile: true,
       }),
       category: PAGE_VISIBILITY_SETTING_CATEGORY,
@@ -99,7 +100,7 @@ async function main() {
     update: {
       value: JSON.stringify({
         version: 2,
-        hiddenPaths: GENERIC_DEFAULT_HIDDEN_PAGE_PATHS.filter((pagePath) => pagePath !== '/quotes'),
+        hiddenPaths: getSeededGenericDemoHiddenPaths(),
         seededDemoProfile: true,
       }),
       category: PAGE_VISIBILITY_SETTING_CATEGORY,

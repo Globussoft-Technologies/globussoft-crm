@@ -52,24 +52,26 @@ async function matchingContactIds({ tenantId, status, assignedToId, namePart, tr
   if (trackingField) {
     const imported = importedTrackingExpression(trackingField);
     const submitted = submittedTrackingExpression(trackingField, 's');
+    const importedValue = Prisma.sql`JSON_UNQUOTE(${imported})`;
+    const submittedValue = Prisma.sql`JSON_UNQUOTE(${submitted})`;
     // JSON_TYPE() returns SQL NULL when the path is missing, so a bare
     // `<> 'NULL'` comparison becomes unknown instead of false. Keep the
     // presence test two-valued so not_contains includes missing metadata.
     const importedPresent = Prisma.sql`(JSON_TYPE(${imported}) IS NOT NULL AND JSON_TYPE(${imported}) <> 'NULL')`;
     const submittedExists = (condition) => Prisma.sql`EXISTS (
       SELECT 1 FROM WebFormSubmission s
-      WHERE s.contactId = c.id AND s.tenantId = c.tenantId AND ${condition(submitted)}
+      WHERE s.contactId = c.id AND s.tenantId = c.tenantId AND ${condition(submittedValue)}
     )`;
-    const importedMatches = (condition) => Prisma.sql`(${importedPresent} AND ${condition(imported)})`;
+    const importedMatches = (condition) => Prisma.sql`(${importedPresent} AND ${condition(importedValue)})`;
     const submittedMatches = (condition) => Prisma.sql`(NOT ${importedPresent} AND ${submittedExists(condition)})`;
     if (operator === 'contains') {
       predicate = Prisma.sql`(${importedMatches((expression) => containsAny(expression, list))} OR ${submittedMatches((expression) => containsAny(expression, list))})`;
     } else if (operator === 'is_not_empty') {
       predicate = Prisma.sql`(${importedMatches(nonempty)} OR ${submittedMatches(nonempty)})`;
     } else if (operator === 'not_contains') {
-      predicate = Prisma.sql`((NOT ${importedPresent} OR NOT ${containsAny(imported, list)}) AND ( ${importedPresent} OR NOT ${submittedExists((expression) => containsAny(expression, list))} ))`;
+      predicate = Prisma.sql`((NOT ${importedPresent} OR NOT ${containsAny(importedValue, list)}) AND ( ${importedPresent} OR NOT ${submittedExists((expression) => containsAny(expression, list))} ))`;
     } else {
-      predicate = Prisma.sql`((NOT ${importedPresent} OR NOT ${nonempty(imported)}) AND ( ${importedPresent} OR NOT ${submittedExists(nonempty)} ))`;
+      predicate = Prisma.sql`((NOT ${importedPresent} OR NOT ${nonempty(importedValue)}) AND ( ${importedPresent} OR NOT ${submittedExists(nonempty)} ))`;
     }
   } else {
     const expression = namePartExpression(namePart);

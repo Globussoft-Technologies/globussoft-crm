@@ -7,9 +7,9 @@
  * signal before reaching the api_tests gate.
  *
  * Layout under test (frontend/src/pages/wellness/Leave.jsx):
- *   1. Balance summary cards   — one per LeavePolicy, fed by GET /api/leave/balances/me
- *   2. Request submission form — policy/startDate/endDate/reason + Submit
- *   3. History table           — fed by GET /api/leave/requests, status chips,
+ *   - Overview: assigned policy summary, balances, request form, recent requests
+ *   - Leave Policies: manager workflow or a staff read-only policy list
+ *   - All Requests: filterable request table with status and actions
  *      Cancel button on requester's own PENDING rows, Approve/Reject on
  *      manager-role-rendered PENDING rows
  *
@@ -36,8 +36,8 @@
  *   - For a manager (role=ADMIN or MANAGER), every PENDING row shows
  *     "Approve request" + "Reject request" buttons; clicking Approve
  *     POSTs /api/leave/requests/:id/approve.
- *   - For a non-manager looking at someone else's row, no
- *     Approve/Reject/Cancel buttons render.
+ *   - Non-managers only get approval actions for requests assigned to them;
+ *     requesters can cancel their own pending requests.
  *
  * Drift from the spec brief
  * --------------------------
@@ -50,8 +50,7 @@
  * "fix" that adds client-side past-date rejection will then trip this test
  * and force the author to update both surfaces in lockstep).
  */
-import React from 'react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AuthContext } from '../App';
@@ -179,7 +178,12 @@ function renderLeave({ user } = {}) {
   );
 }
 
-// ── beforeEach / afterEach ─────────────────────────────────────────────────
+async function openRequestsView(user = userEvent.setup()) {
+  await user.click(screen.getByRole('button', { name: /^All Requests$/i }));
+  return user;
+}
+
+// ── beforeEach ─────────────────────────────────────────────────────────────
 
 beforeEach(() => {
   fetchApiMock.mockReset();
@@ -194,6 +198,46 @@ beforeEach(() => {
   notifyConfirm.mockResolvedValue(true);
   notifyPrompt.mockReset();
   notifyPrompt.mockResolvedValue('');
+});
+
+describe('<Leave /> overview layout', () => {
+  it('keeps the reference sections together in the overview and exposes the three view tabs', async () => {
+    renderLeave({ user: { id: REQUESTER_ID, role: 'USER' } });
+
+    expect(screen.getByRole('heading', { name: 'Leave Management' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Overview/i })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /Leave Policies/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /All Requests/i })).toBeInTheDocument();
+    expect(screen.getByRole('main', { name: 'Leave overview' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'My Balances' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Request Leave' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: /My Leave Requests & Approvals/i })).toBeInTheDocument());
+  });
+
+  it('shows custom policy labels on staff balances and in the leave request selector', async () => {
+    const customPolicy = {
+      id: 4,
+      name: 'Clinic Leave — Bereavement',
+      leaveType: 'CUSTOM:bereavement',
+      displayName: 'Bereavement',
+      annualEntitlement: 5,
+      isActive: true,
+    };
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/leave/policies') return Promise.resolve([customPolicy]);
+      if (url === '/api/leave/balances/me') return Promise.resolve([{
+        policy: customPolicy,
+        balance: { entitled: 5, used: 1, pending: 0, available: 4 },
+      }]);
+      if (url === '/api/leave/requests' && (!opts || !opts.method || opts.method === 'GET')) return Promise.resolve([]);
+      return Promise.resolve([]);
+    });
+
+    renderLeave({ user: { id: REQUESTER_ID, role: 'USER' } });
+
+    expect(await screen.findByText('BEREAVEMENT')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Clinic Leave — Bereavement \(Bereavement\)/i })).toBeInTheDocument();
+  });
 });
 
 // ── 1. Balance summary cards ───────────────────────────────────────────────
@@ -217,16 +261,25 @@ describe('<Leave /> — balance summary cards', () => {
     expect(screen.getByText('8 d')).toBeInTheDocument();   // Casual.available
     expect(screen.getByText('10 d')).toBeInTheDocument();  // Sick.available
     expect(screen.getByText('11 d')).toBeInTheDocument();  // Earned.available
-    expect(screen.getByText('12 d / yr')).toBeInTheDocument();
-    expect(screen.getByText('18 d / yr')).toBeInTheDocument();
+    expect(screen.getAllByText('12 d / yr')).toHaveLength(2);
+    expect(screen.getAllByText('18 d / yr')).toHaveLength(2);
+
+    // Match the reference: one policy tile plus four color-coded balance
+    // metric tiles form a single row for each policy.
+    expect(document.querySelector('.leave-balance-card__metric--policy .leave-balance-card__policy-name')).toHaveTextContent('Casual Leave');
+    expect(screen.getByText('Available').closest('.leave-balance-card__metric--available')).toBeInTheDocument();
+    expect(screen.getByText('Used').closest('.leave-balance-card__metric--used')).toBeInTheDocument();
+    expect(screen.getByText('Pending').closest('.leave-balance-card__metric--pending')).toBeInTheDocument();
+    expect(screen.getByText('Entitled').closest('.leave-balance-card__metric--entitled')).toBeInTheDocument();
+    expect(document.querySelector('.leave-balance-grid')).toBeInTheDocument();
 
     // Leave-type label appears under each card name.
-    expect(screen.getByText('CASUAL')).toBeInTheDocument();
-    expect(screen.getByText('SICK')).toBeInTheDocument();
-    expect(screen.getByText('EARNED')).toBeInTheDocument();
+    expect(screen.getByText('Casual')).toBeInTheDocument();
+    expect(screen.getByText('Sick')).toBeInTheDocument();
+    expect(screen.getByText('Annual / Earned')).toBeInTheDocument();
   });
 
-  it('shows the empty-state copy when no policies are active', async () => {
+  it('shows staff that no policy is assigned yet and hides policy setup controls', async () => {
     fetchApiMock.mockReset();
     fetchApiMock.mockImplementation((url) => {
       if (url === '/api/leave/policies') return Promise.resolve([]);
@@ -237,8 +290,10 @@ describe('<Leave /> — balance summary cards', () => {
 
     renderLeave({ user: { id: REQUESTER_ID, role: 'USER' } });
     await waitFor(() => {
-      expect(screen.getByText(/No active leave policies/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/No policy is assigned yet/i).length).toBeGreaterThan(0);
     });
+    expect(screen.getByRole('button', { name: /Submit leave request/i })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Create a basic leave policy/i })).not.toBeInTheDocument();
   });
 });
 
@@ -248,7 +303,7 @@ describe('<Leave /> — request form', () => {
   it('renders policy / start date / end date / reason / submit', async () => {
     renderLeave({ user: { id: REQUESTER_ID, role: 'USER' } });
     await waitFor(() => expect(
-      within(screen.getByLabelText(/Leave policy/i)).getByRole('option', { name: /Casual Leave \(CASUAL\)/i })
+      within(screen.getByLabelText(/Leave policy/i)).getByRole('option', { name: /Casual Leave \(Casual\)/i })
     ).toBeInTheDocument());
 
     expect(screen.getByLabelText(/Leave policy/i)).toBeInTheDocument();
@@ -262,14 +317,14 @@ describe('<Leave /> — request form', () => {
     const policySelect = screen.getByLabelText(/Leave policy/i);
     const opts = within(policySelect).getAllByRole('option');
     expect(opts.length).toBe(1 + 3);
-    expect(within(policySelect).getByRole('option', { name: /Casual Leave \(CASUAL\)/i })).toBeInTheDocument();
+    expect(within(policySelect).getByRole('option', { name: /Casual Leave \(Casual\)/i })).toBeInTheDocument();
   });
 
   it('happy path → POSTs /api/leave/requests with the correct body shape', async () => {
     const user = userEvent.setup();
     renderLeave({ user: { id: REQUESTER_ID, role: 'USER' } });
     await waitFor(() => expect(
-      within(screen.getByLabelText(/Leave policy/i)).getByRole('option', { name: /Casual Leave \(CASUAL\)/i })
+      within(screen.getByLabelText(/Leave policy/i)).getByRole('option', { name: /Casual Leave \(Casual\)/i })
     ).toBeInTheDocument());
     fetchApiMock.mockClear();
     fetchApiMock.mockImplementation(fakeFetchApi);
@@ -302,7 +357,7 @@ describe('<Leave /> — request form', () => {
     const user = userEvent.setup();
     renderLeave({ user: { id: REQUESTER_ID, role: 'USER' } });
     await waitFor(() => expect(
-      within(screen.getByLabelText(/Leave policy/i)).getByRole('option', { name: /Sick Leave \(SICK\)/i })
+      within(screen.getByLabelText(/Leave policy/i)).getByRole('option', { name: /Sick Leave \(Sick\)/i })
     ).toBeInTheDocument());
     fetchApiMock.mockClear();
     fetchApiMock.mockImplementation(fakeFetchApi);
@@ -323,23 +378,25 @@ describe('<Leave /> — request form', () => {
     });
   });
 
-  it('rejects empty required fields and never POSTs', async () => {
+  it('marks the policy and date fields as required and never POSTs an empty form', async () => {
     const user = userEvent.setup();
     renderLeave({ user: { id: REQUESTER_ID, role: 'USER' } });
     await waitFor(() => expect(
-      within(screen.getByLabelText(/Leave policy/i)).getByRole('option', { name: /Casual Leave \(CASUAL\)/i })
+      within(screen.getByLabelText(/Leave policy/i)).getByRole('option', { name: /Casual Leave \(Casual\)/i })
     ).toBeInTheDocument());
     fetchApiMock.mockClear();
 
-    // Submit with nothing filled — page validates policyId, startDate, endDate
-    // all in one branch (line 70–73).
+    const policySelect = screen.getByLabelText(/Leave policy/i);
+    const startDate = screen.getByLabelText(/Start date/i);
+    const endDate = screen.getByLabelText(/End date/i);
+    expect(policySelect).toBeRequired();
+    expect(startDate).toBeRequired();
+    expect(endDate).toBeRequired();
+
     await user.click(screen.getByRole('button', { name: /Submit leave request/i }));
 
-    await waitFor(() => {
-      expect(notifyError).toHaveBeenCalledWith(
-        expect.stringMatching(/Policy, start date, and end date are required/i)
-      );
-    });
+    expect(policySelect).toBeInvalid();
+    expect(notifyError).not.toHaveBeenCalled();
     const post = fetchApiMock.mock.calls.find(
       ([url, opts]) => url === '/api/leave/requests' && opts?.method === 'POST'
     );
@@ -366,7 +423,7 @@ describe('<Leave /> — request form', () => {
     const user = userEvent.setup();
     renderLeave({ user: { id: REQUESTER_ID, role: 'USER' } });
     await waitFor(() => expect(
-      within(screen.getByLabelText(/Leave policy/i)).getByRole('option', { name: /Casual Leave \(CASUAL\)/i })
+      within(screen.getByLabelText(/Leave policy/i)).getByRole('option', { name: /Casual Leave \(Casual\)/i })
     ).toBeInTheDocument());
 
     await user.selectOptions(screen.getByLabelText(/Leave policy/i), '1');
@@ -388,7 +445,8 @@ describe('<Leave /> — request form', () => {
 describe('<Leave /> — history table', () => {
   it('renders one row per request with status chip', async () => {
     renderLeave({ user: { id: REQUESTER_ID, role: 'USER' } });
-    await waitFor(() => expect(screen.getByText('My Leave Requests')).toBeInTheDocument());
+    await openRequestsView();
+    await waitFor(() => expect(screen.getByText(/My Leave Requests & Approvals/)).toBeInTheDocument());
 
     // Scope status-chip lookup to the table — the word "Pending" also
     // appears as a balance-card label, which would dual-match a screen-wide
@@ -405,12 +463,14 @@ describe('<Leave /> — history table', () => {
 
   it('non-manager header reads "My Leave Requests" (not "All Leave Requests")', async () => {
     renderLeave({ user: { id: REQUESTER_ID, role: 'USER' } });
-    await waitFor(() => expect(screen.getByText('My Leave Requests')).toBeInTheDocument());
+    await openRequestsView();
+    await waitFor(() => expect(screen.getByText(/My Leave Requests & Approvals/)).toBeInTheDocument());
     expect(screen.queryByText('All Leave Requests')).not.toBeInTheDocument();
   });
 
   it('manager header reads "All Leave Requests" and table shows the User column', async () => {
     renderLeave({ user: { id: MANAGER_ID, role: 'MANAGER' } });
+    await openRequestsView();
     await waitFor(() => expect(screen.getByText('All Leave Requests')).toBeInTheDocument());
     // User column header
     expect(within(screen.getByRole('table')).getByText('User')).toBeInTheDocument();
@@ -427,7 +487,8 @@ describe('<Leave /> — requester self-cancel', () => {
   it('shows a Cancel button on the requester\'s own PENDING row and POSTs /cancel', async () => {
     const user = userEvent.setup();
     renderLeave({ user: { id: REQUESTER_ID, role: 'USER' } });
-    await waitFor(() => expect(screen.getByText('My Leave Requests')).toBeInTheDocument());
+    await openRequestsView(user);
+    await waitFor(() => expect(screen.getByText(/My Leave Requests & Approvals/)).toBeInTheDocument());
 
     const cancelBtn = screen.getByRole('button', { name: /Cancel request/i });
     expect(cancelBtn).toBeInTheDocument();
@@ -449,7 +510,8 @@ describe('<Leave /> — requester self-cancel', () => {
     // Render as REQUESTER_ID — row 104 (OTHER_USER_ID, PENDING) must NOT
     // expose a Cancel button to them.
     renderLeave({ user: { id: REQUESTER_ID, role: 'USER' } });
-    await waitFor(() => expect(screen.getByText('My Leave Requests')).toBeInTheDocument());
+    await openRequestsView();
+    await waitFor(() => expect(screen.getByText(/My Leave Requests & Approvals/)).toBeInTheDocument());
 
     // There is exactly one Cancel button (for r1=101, owned by REQUESTER_ID).
     const cancels = screen.getAllByRole('button', { name: /Cancel request/i });
@@ -458,9 +520,30 @@ describe('<Leave /> — requester self-cancel', () => {
 
   it('does NOT show Approve / Reject buttons for a non-manager user', async () => {
     renderLeave({ user: { id: REQUESTER_ID, role: 'USER' } });
-    await waitFor(() => expect(screen.getByText('My Leave Requests')).toBeInTheDocument());
+    await openRequestsView();
+    await waitFor(() => expect(screen.getByText(/My Leave Requests & Approvals/)).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: /Approve request/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Reject request/i })).not.toBeInTheDocument();
+  });
+
+  it('shows approval actions to a regular staff user assigned as the approver by userId', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/leave/policies') return Promise.resolve(POLICIES);
+      if (url === '/api/leave/balances/me') return Promise.resolve(BALANCES);
+      if (url === '/api/leave/requests' && (!opts || !opts.method || opts.method === 'GET')) {
+        return Promise.resolve(REQUESTS.map((row) => row.id === 104
+          ? { ...row, assignedApproverId: REQUESTER_ID }
+          : row));
+      }
+      return Promise.resolve([]);
+    });
+
+    const user = userEvent.setup();
+    renderLeave({ user: { userId: REQUESTER_ID, role: 'USER' } });
+    await openRequestsView(user);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /Approve request/i })).toHaveLength(1));
+    expect(screen.getAllByRole('button', { name: /Reject request/i })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /Cancel request/i })).toHaveLength(1);
   });
 });
 
@@ -469,6 +552,7 @@ describe('<Leave /> — requester self-cancel', () => {
 describe('<Leave /> — manager approve / reject', () => {
   it('shows Approve + Reject on each PENDING row for an ADMIN', async () => {
     renderLeave({ user: { id: MANAGER_ID, role: 'ADMIN' } });
+    await openRequestsView();
     await waitFor(() => expect(screen.getByText('All Leave Requests')).toBeInTheDocument());
 
     // Two PENDING rows in the fixture (101, 104). Each must expose both
@@ -482,6 +566,7 @@ describe('<Leave /> — manager approve / reject', () => {
   it('clicking Approve POSTs /api/leave/requests/:id/approve', async () => {
     const user = userEvent.setup();
     renderLeave({ user: { id: MANAGER_ID, role: 'MANAGER' } });
+    await openRequestsView(user);
     await waitFor(() => expect(screen.getByText('All Leave Requests')).toBeInTheDocument());
 
     fetchApiMock.mockClear();
@@ -508,6 +593,7 @@ describe('<Leave /> — manager approve / reject', () => {
     notifyPrompt.mockResolvedValueOnce('Out of balance — reapply next quarter');
 
     renderLeave({ user: { id: MANAGER_ID, role: 'ADMIN' } });
+    await openRequestsView(user);
     await waitFor(() => expect(screen.getByText('All Leave Requests')).toBeInTheDocument());
 
     fetchApiMock.mockClear();
@@ -529,6 +615,7 @@ describe('<Leave /> — manager approve / reject', () => {
 
   it('Approve buttons appear ONLY on PENDING rows, not APPROVED or REJECTED', async () => {
     renderLeave({ user: { id: MANAGER_ID, role: 'ADMIN' } });
+    await openRequestsView();
     await waitFor(() => expect(screen.getByText('All Leave Requests')).toBeInTheDocument());
 
     // 4 fixture rows total: 2 PENDING (101, 104), 1 APPROVED (102), 1

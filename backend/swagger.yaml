@@ -87,6 +87,13 @@ components:
         JWT issued by `POST /api/auth/login`. Payload contains `userId`,
         `tenantId`, `role`. Pass as `Authorization: Bearer <token>`.
         Token is valid for 7 days.
+    SuperAdminAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Separate Super Admin portal JWT issued by `POST /api/super-admin/auth/login`.
+        This token is not interchangeable with a CRM user JWT.
     ApiKeyAuth:
       type: apiKey
       in: header
@@ -1219,6 +1226,59 @@ paths:
   # ════════════════════════════════════════════════════════════════════
   # AUTH
   # ════════════════════════════════════════════════════════════════════
+  /super-admin/telegram/{botId}:
+    delete:
+      summary: Delete a configured Telegram bot
+      description: |
+        Requires a Super Admin portal token. Removes the bot's Telegram webhook,
+        shared bot configuration, pending connection codes, linked CRM Telegram
+        channel configurations, and bot-channel bindings. The operation is
+        audited. If Telegram cannot remove the webhook, the configuration remains
+        so the request can be retried.
+      tags: [Admin & Platform]
+      security:
+        - SuperAdminAuth: []
+      parameters:
+        - in: path
+          name: botId
+          required: true
+          schema: { type: integer, minimum: 10000 }
+          description: Numeric Telegram bot ID.
+      responses:
+        "200":
+          description: Bot, webhook and linked CRM channel configurations removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean, example: true }
+                  botId: { type: integer, example: 123456789 }
+                  username: { type: string, example: CrmBot }
+                  webhookRemoved: { type: boolean, example: true }
+                  disconnectedChannels: { type: integer, example: 2 }
+                  deletedRowCount: { type: integer, example: 6 }
+                  auditId: { type: integer, example: 77 }
+        "400":
+          description: Invalid bot ID.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Missing or invalid Super Admin token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: No configuration exists for this bot ID.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "502":
+          description: Telegram could not remove the webhook; the bot configuration is retained.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
   /auth/login:
     post:
       summary: Authenticate and receive a JWT
@@ -8696,6 +8756,76 @@ paths:
                 properties:
                   pendingRequests: { type: integer }
                   approvedThisMonth: { type: integer }
+  /leave/policy-groups/options:
+    get:
+      summary: Load staff and team choices for leave-policy setup (ADMIN/HR)
+      tags: [Wellness — Operations]
+      responses:
+        "200":
+          description: Active staff and teams in the caller's tenant.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  employees: { type: array, items: { type: object } }
+                  teams: { type: array, items: { type: object } }
+  /leave/policy-groups:
+    get:
+      summary: List active leave policies (ADMIN/HR)
+      tags: [Wellness — Operations]
+      responses:
+        "200": { description: Named leave policies with their configured entitlements and assignments. }
+    post:
+      summary: Create and activate a leave policy (ADMIN/HR)
+      tags: [Wellness — Operations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopeType, targetIds, approverMode, leaveTypes]
+              properties:
+                name: { type: string }
+                scopeType: { type: string, enum: [ALL, TEAM, EMPLOYEE] }
+                targetIds: { type: array, items: { type: integer } }
+                approverMode: { type: string, enum: [MANAGER, USER] }
+                approverId: { type: integer, nullable: true }
+                leaveTypes:
+                  type: array
+                  items:
+                    type: object
+                    required: [leaveType, annualEntitlement]
+                    properties:
+                      leaveType: { type: string, enum: [CASUAL, SICK, EARNED] }
+                      annualEntitlement: { type: integer, minimum: 0, maximum: 365 }
+                      carryForwardCap: { type: integer, nullable: true, minimum: 0, maximum: 365 }
+      responses:
+        "201": { description: Created and activated. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /leave/policy-groups/{id}:
+    put:
+      summary: Edit and activate a leave policy (ADMIN/HR)
+      tags: [Wellness — Operations]
+      parameters: [{ $ref: "#/components/parameters/IdPath" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Same fields as POST /leave/policy-groups.
+      responses:
+        "200": { description: Updated and activated. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      summary: Deactivate a leave policy (ADMIN/HR)
+      tags: [Wellness — Operations]
+      parameters: [{ $ref: "#/components/parameters/IdPath" }]
+      responses:
+        "204": { description: Deactivated. }
   /leave/policies:
     get:
       summary: List leave policies

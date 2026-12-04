@@ -43,7 +43,7 @@ async function getConfig(botId) {
 function publicConfig(config) {
   return { configured: Boolean(config?.encryptedToken), username: config?.username || '', botId: config?.botId || null, webhookUrl: config?.webhookUrl || '' };
 }
-async function api(token, method, body = {}) {
+async function api(token, method, body = {}, failureMessage) {
   try {
     const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000),
@@ -51,7 +51,7 @@ async function api(token, method, body = {}) {
     const data = await response.json();
     if (!response.ok || !data.ok) throw new Error('rejected');
     return data.result;
-  } catch { fail('Telegram could not complete the request. Check the bot token, channel permissions and public HTTPS webhook address.', 502); }
+  } catch { fail(failureMessage || 'Telegram could not complete the request. Check the bot token, channel permissions and public HTTPS webhook address.', 502); }
 }
 async function saveConfig(body, username) {
   const selected = body.botId ? await getConfig(body.botId) : null;
@@ -79,6 +79,74 @@ async function saveConfig(body, username) {
     throw error;
   }
   return publicConfig(config);
+}
+function parseSettingValue(row) {
+  try { return JSON.parse(row.value); } catch { return null; }
+}
+async function deleteConfig(botId) {
+  const idText = String(botId);
+  const id = Number(idText);
+  if (!/^\d{5,20}$/.test(idText) || !Number.isSafeInteger(id)) fail('Enter a valid Telegram bot ID');
+
+  const dedicatedRow = await prisma.systemSetting.findUnique({ where: { key: configKey(id) } });
+  const legacyRow = dedicatedRow ? null : await prisma.systemSetting.findUnique({ where: { key: CONFIG_KEY } });
+  const storedRow = dedicatedRow || (legacyRow && Number(parseSettingValue(legacyRow)?.botId) === id ? legacyRow : null);
+  const config = storedRow ? parseSettingValue(storedRow) : null;
+  if (!config?.encryptedToken || Number(config.botId) !== id) fail('Telegram bot configuration was not found', 404);
+
+  const token = alerts.decrypt(config.encryptedToken);
+  await module.exports.api(token, 'deleteWebhook', { drop_pending_updates: false }, 'Telegram could not remove this bot webhook. Check the bot token and try again.');
+
+  let cleanup;
+  try {
+    cleanup = await prisma.$transaction(async tx => {
+      const removedConfig = await tx.systemSetting.deleteMany({ where: { key: storedRow.key, value: storedRow.value } });
+      if (!removedConfig.count) fail('Telegram bot configuration changed during deletion. Refresh and try again.', 409);
+
+      const [tenantLinks, tenantChannels, pendingCodes, bindings] = await Promise.all([
+        tx.tenantSetting.findMany({ where: { OR: [{ key: LINK_KEY }, { key: { startsWith: `${LINK_KEY}.` } }] } }),
+        tx.tenantSetting.findMany({ where: { key: { startsWith: alerts.PREFIX } } }),
+        tx.systemSetting.findMany({ where: { category: 'telegram-link' } }),
+        tx.systemSetting.findMany({ where: { key: { startsWith: `telegram.chat.${id}.` } } }),
+      ]);
+
+      const linksToRemove = tenantLinks.filter(row => Number(parseSettingValue(row)?.botId) === id);
+      const channelsToRemove = tenantChannels.filter(row => {
+        const channel = parseSettingValue(row);
+        return channel?.platformBot === true && Number(channel.botId) === id;
+      });
+      const codesToRemove = pendingCodes.filter(row => Number(parseSettingValue(row)?.botId) === id);
+
+      const tenantRecordsToRemove = [...linksToRemove, ...channelsToRemove];
+      const tenantDelete = tenantRecordsToRemove.length
+        ? await tx.tenantSetting.deleteMany({
+          where: { OR: tenantRecordsToRemove.map(row => ({ tenantId: row.tenantId, key: row.key })) },
+        })
+        : { count: 0 };
+      const codeDelete = codesToRemove.length
+        ? await tx.systemSetting.deleteMany({ where: { key: { in: codesToRemove.map(row => row.key) } } })
+        : { count: 0 };
+      const bindingDelete = bindings.length
+        ? await tx.systemSetting.deleteMany({ where: { key: { startsWith: `telegram.chat.${id}.` } } })
+        : { count: 0 };
+
+      return {
+        disconnectedChannels: channelsToRemove.length,
+        deletedRowCount: removedConfig.count + tenantDelete.count + codeDelete.count + bindingDelete.count,
+      };
+    });
+  } catch (error) {
+    await module.exports.api(token, 'setWebhook', {
+      url: config.webhookUrl,
+      secret_token: config.webhookSecret,
+      allowed_updates: ['channel_post'],
+      drop_pending_updates: false,
+    }, 'Telegram could not restore the webhook after deletion failed.')
+      .catch(restoreError => console.error('[TelegramBot] webhook restore failed after delete error:', restoreError.message));
+    throw error;
+  }
+
+  return { deleted: true, botId: id, username: config.username, webhookRemoved: true, ...cleanup };
 }
 async function linkStatus(tenantId, botId) {
   const configs = await listConfigs();
@@ -177,4 +245,4 @@ async function disconnect(tenantId, key) {
     return true;
   });
 }
-module.exports = { CONFIG_KEY, LINK_KEY, WEBHOOK_PATH, codeKey, listConfigs, getConfig, publicConfig, api, saveConfig, linkStatus, createLink, validSecret, handleUpdate, disconnect };
+module.exports = { CONFIG_KEY, LINK_KEY, WEBHOOK_PATH, codeKey, listConfigs, getConfig, publicConfig, api, saveConfig, deleteConfig, linkStatus, createLink, validSecret, handleUpdate, disconnect };

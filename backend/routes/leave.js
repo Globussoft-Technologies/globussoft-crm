@@ -36,6 +36,7 @@
 const express = require("express");
 const prisma = require("../lib/prisma");
 const { verifyToken, verifyRole } = require("../middleware/auth");
+const { requirePermission } = require("../middleware/requirePermission");
 const { writeAudit } = require("../lib/audit");
 
 const router = express.Router();
@@ -43,7 +44,218 @@ const router = express.Router();
 const tenantWhere = (req, extra = {}) => ({ tenantId: req.user.tenantId, ...extra });
 
 const LEAVE_TYPES = ["CASUAL", "SICK", "EARNED", "UNPAID", "MATERNITY", "PATERNITY", "COMP_OFF"];
+const GROUP_LEAVE_TYPES = ["CASUAL", "SICK", "EARNED"];
+const GROUP_LEAVE_TYPE_LABELS = { CASUAL: "Casual", SICK: "Sick", EARNED: "Annual / Earned" };
 const ACCRUAL_PATTERNS = ["UPFRONT", "MONTHLY", "QUARTERLY"];
+const manageLeavePolicies = requirePermission("leave_policies", "manage");
+
+function customLeaveTypeCode(displayName) {
+  return `CUSTOM:${String(displayName || "").trim().normalize("NFKC").toLowerCase()}`;
+}
+
+function requireLeavePolicyManagement(req, res, next) {
+  // Preserve the legacy system-admin capability even for older tenants whose
+  // saved ADMIN permission matrix predates the leave_policies module. HR can
+  // receive the narrower leave_policies.manage grant through RBAC.
+  if (req.user?.role === "ADMIN") return next();
+  return manageLeavePolicies(req, res, next);
+}
+
+function parsePositiveIds(raw) {
+  if (!Array.isArray(raw)) return null;
+  const ids = raw.map((value) => {
+    if (typeof value === "number") return value;
+    if (typeof value === "string" && /^\d+$/.test(value.trim())) return Number(value);
+    return NaN;
+  });
+  if (ids.some((id) => !Number.isInteger(id) || id <= 0)) return null;
+  return [...new Set(ids)];
+}
+
+function parsePolicyGroupBody(body) {
+  const name = typeof body?.name === "string" ? body.name.trim() : "";
+  if (!name) return { error: "Policy name is required", code: "NAME_REQUIRED" };
+
+  const scopeType = String(body?.scopeType || "");
+  if (!["ALL", "TEAM", "EMPLOYEE"].includes(scopeType)) {
+    return { error: "Choose who this policy applies to", code: "INVALID_SCOPE" };
+  }
+  const targetIds = parsePositiveIds(body?.targetIds ?? []);
+  if (!targetIds || (scopeType !== "ALL" && targetIds.length === 0) || (scopeType === "ALL" && targetIds.length > 0)) {
+    return { error: "Select valid teams or employees for this policy", code: "INVALID_TARGETS" };
+  }
+
+  const approverMode = String(body?.approverMode || "");
+  if (!["MANAGER", "USER"].includes(approverMode)) {
+    return { error: "Choose an approver", code: "INVALID_APPROVER" };
+  }
+  const approverRaw = body?.approverId;
+  const approverId = approverRaw === "" || approverRaw == null
+    ? null
+    : typeof approverRaw === "number"
+      ? approverRaw
+      : typeof approverRaw === "string" && /^\d+$/.test(approverRaw.trim())
+        ? Number(approverRaw)
+        : NaN;
+  if (approverMode === "USER" && (!Number.isInteger(approverId) || approverId <= 0)) {
+    return { error: "Select an approver", code: "APPROVER_REQUIRED" };
+  }
+  if (approverMode === "MANAGER" && approverId !== null) {
+    return { error: "Manager approval does not use a fixed approver", code: "INVALID_APPROVER" };
+  }
+
+  if (!Array.isArray(body?.leaveTypes) || body.leaveTypes.length === 0) {
+    return { error: "Add at least one leave type", code: "LEAVE_TYPE_REQUIRED" };
+  }
+  const seen = new Set();
+  const seenLabels = new Set();
+  const leaveTypes = [];
+  for (const entry of body.leaveTypes) {
+    const leaveType = String(entry?.leaveType || "");
+    const displayName = typeof entry?.displayName === "string" ? entry.displayName.trim().normalize("NFKC") : "";
+    const isBuiltInType = GROUP_LEAVE_TYPES.includes(leaveType);
+    const isCustomType = !isBuiltInType
+      && displayName.length > 0
+      && displayName.length <= 50
+      && leaveType === customLeaveTypeCode(displayName);
+    if ((!isBuiltInType && !isCustomType) || (isBuiltInType && displayName) || seen.has(leaveType)) {
+      return { error: "Choose a unique built-in or custom leave type", code: "INVALID_LEAVE_TYPE" };
+    }
+    const displayLabel = displayName || GROUP_LEAVE_TYPE_LABELS[leaveType];
+    const labelKey = displayLabel.toLowerCase();
+    if (seenLabels.has(labelKey)) {
+      return { error: "Leave type names must be unique", code: "INVALID_LEAVE_TYPE" };
+    }
+    seen.add(leaveType);
+    seenLabels.add(labelKey);
+    const annualRaw = entry?.annualEntitlement;
+    const annualEntitlement = typeof annualRaw === "number"
+      ? annualRaw
+      : typeof annualRaw === "string" && /^\d+$/.test(annualRaw.trim())
+        ? Number(annualRaw)
+        : NaN;
+    if (annualRaw == null || String(annualRaw).trim() === "" || !Number.isInteger(annualEntitlement) || annualEntitlement < 0 || annualEntitlement > 365) {
+      return { error: `${leaveType} days must be a whole number between 0 and 365`, code: "INVALID_ANNUAL_ENTITLEMENT" };
+    }
+    let carryForwardCap = null;
+    if (entry?.carryForwardCap !== "" && entry?.carryForwardCap != null) {
+      carryForwardCap = typeof entry.carryForwardCap === "number"
+        ? entry.carryForwardCap
+        : typeof entry.carryForwardCap === "string" && /^\d+$/.test(entry.carryForwardCap.trim())
+          ? Number(entry.carryForwardCap)
+          : NaN;
+      if (!Number.isInteger(carryForwardCap) || carryForwardCap < 0 || carryForwardCap > 365) {
+        return { error: `${leaveType} carry-forward cap must be between 0 and 365`, code: "INVALID_CARRY_FORWARD_CAP" };
+      }
+    }
+    leaveTypes.push({ leaveType, displayName: displayName || null, annualEntitlement, carryForwardCap });
+  }
+
+  return { name, scopeType, targetIds, approverMode, approverId, leaveTypes };
+}
+
+async function validatePolicyGroupReferences(req, res, config) {
+  if (config.scopeType === "TEAM") {
+    const teams = await prisma.salesTeam.findMany({
+      where: { tenantId: req.user.tenantId, id: { in: config.targetIds }, status: "Active" },
+      select: { id: true },
+    });
+    if (teams.length !== config.targetIds.length) {
+      res.status(400).json({ error: "Select active teams from this organization", code: "INVALID_TARGETS" });
+      return false;
+    }
+  } else if (config.scopeType === "EMPLOYEE") {
+    const employees = await prisma.user.findMany({
+      where: {
+        tenantId: req.user.tenantId,
+        id: { in: config.targetIds },
+        userType: { in: ["STAFF", "OWNER"] },
+        role: { not: "CUSTOMER" },
+        deactivatedAt: null,
+      },
+      select: { id: true },
+    });
+    if (employees.length !== config.targetIds.length) {
+      res.status(400).json({ error: "Select active employees from this organization", code: "INVALID_TARGETS" });
+      return false;
+    }
+  }
+
+  if (config.approverMode === "USER") {
+    const approver = await prisma.user.findFirst({
+      where: {
+        id: config.approverId,
+        tenantId: req.user.tenantId,
+        userType: { in: ["STAFF", "OWNER"] },
+        role: { not: "CUSTOMER" },
+        deactivatedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!approver) {
+      res.status(400).json({ error: "Select an active approver from this organization", code: "INVALID_APPROVER" });
+      return false;
+    }
+  }
+  return true;
+}
+
+async function listPoliciesForUser(tenantId, userId, { includeInactive = false } = {}) {
+  const memberships = await prisma.salesTeamMember.findMany({
+    where: { tenantId, userId },
+    select: { teamId: true },
+  });
+  const teamIds = memberships.map((item) => item.teamId);
+  const groupScopes = [
+    { policyGroup: { is: { isActive: true, scopeType: "ALL" } } },
+    { policyGroup: { is: { isActive: true, scopeType: "EMPLOYEE", assignments: { some: { tenantId, targetId: userId } } } } },
+  ];
+  if (teamIds.length) {
+    groupScopes.push({
+      policyGroup: { is: { isActive: true, scopeType: "TEAM", assignments: { some: { tenantId, targetId: { in: teamIds } } } } },
+    });
+  }
+  return prisma.leavePolicy.findMany({
+    where: {
+      tenantId,
+      ...(includeInactive ? {} : { isActive: true }),
+      OR: [{ policyGroupId: null }, ...groupScopes],
+    },
+    include: { policyGroup: { select: { id: true, name: true, approverMode: true, approverId: true } } },
+    orderBy: [{ leaveType: "asc" }, { name: "asc" }],
+  });
+}
+
+function policyTypeName(groupName, leaveType, displayName) {
+  return `${groupName} — ${displayName || GROUP_LEAVE_TYPE_LABELS[leaveType] || leaveType}`;
+}
+
+async function isPolicyAssignedToUser(policy, tenantId, userId) {
+  if (!policy?.policyGroupId) return true; // Legacy single-type policies remain tenant-wide.
+  const group = policy.policyGroup;
+  if (!group?.isActive) return false;
+  if (group.scopeType === "ALL") return true;
+  const assignedIds = (group.assignments || []).map((assignment) => Number(assignment.targetId));
+  if (group.scopeType === "EMPLOYEE") return assignedIds.includes(Number(userId));
+  if (group.scopeType === "TEAM") {
+    const memberships = await prisma.salesTeamMember.findMany({
+      where: { tenantId, userId },
+      select: { teamId: true },
+    });
+    const teamIds = new Set(memberships.map((membership) => Number(membership.teamId)));
+    return assignedIds.some((id) => teamIds.has(id));
+  }
+  return false;
+}
+
+function canApproveRequest(request, user) {
+  if (request.assignedApproverId != null) {
+    return user.role === "ADMIN" || Number(request.assignedApproverId) === Number(user.userId);
+  }
+  // Keep existing manager/admin approval behavior for legacy policies and
+  // requests that have no reporting manager configured.
+  return user.role === "ADMIN" || user.role === "MANAGER";
+}
 
 // Parse YYYY-MM-DD dates. Returns Date at 00:00 UTC of that day, or null.
 function parseDay(s) {
@@ -230,13 +442,199 @@ router.get("/stats", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, 
 // Policies
 // ==============================================================
 
-router.get("/policies", verifyToken, async (req, res) => {
+const policyGroupInclude = {
+  assignments: { select: { targetId: true } },
+  approver: { select: { id: true, name: true, email: true } },
+  policies: {
+    where: { isActive: true },
+    select: { id: true, name: true, leaveType: true, displayName: true, annualEntitlement: true, carryForwardCap: true, isActive: true },
+    orderBy: { leaveType: "asc" },
+  },
+};
+
+router.get("/policy-groups/options", verifyToken, requireLeavePolicyManagement, async (req, res) => {
+  try {
+    const [employees, teams] = await Promise.all([
+      prisma.user.findMany({
+        where: {
+          tenantId: req.user.tenantId,
+          userType: { in: ["STAFF", "OWNER"] },
+          role: { not: "CUSTOMER" },
+          deactivatedAt: null,
+        },
+        select: { id: true, name: true, email: true },
+        orderBy: { name: "asc" },
+      }),
+      prisma.salesTeam.findMany({
+        where: { tenantId: req.user.tenantId, status: "Active" },
+        select: { id: true, name: true },
+        orderBy: { name: "asc" },
+      }),
+    ]);
+    res.json({ employees, teams });
+  } catch (e) {
+    console.error("[leave] policy group options error:", e.message);
+    res.status(500).json({ error: "Failed to load leave policy options" });
+  }
+});
+
+router.get("/policy-groups", verifyToken, requireLeavePolicyManagement, async (req, res) => {
   try {
     const where = tenantWhere(req);
     if (req.query.includeInactive !== "1") where.isActive = true;
-    const items = await prisma.leavePolicy.findMany({
+    const items = await prisma.leavePolicyGroup.findMany({
       where,
-      orderBy: [{ leaveType: "asc" }, { name: "asc" }],
+      include: policyGroupInclude,
+      orderBy: [{ isActive: "desc" }, { name: "asc" }],
+    });
+    res.json(items);
+  } catch (e) {
+    console.error("[leave] list policy groups error:", e.message);
+    res.status(500).json({ error: "Failed to list leave policies" });
+  }
+});
+
+router.post("/policy-groups", verifyToken, requireLeavePolicyManagement, async (req, res) => {
+  try {
+    const config = parsePolicyGroupBody(req.body);
+    if (config.error) return res.status(400).json({ error: config.error, code: config.code });
+    if (!(await validatePolicyGroupReferences(req, res, config))) return;
+
+    const group = await prisma.$transaction(async (tx) => tx.leavePolicyGroup.create({
+      data: {
+        tenantId: req.user.tenantId,
+        name: config.name,
+        scopeType: config.scopeType,
+        approverMode: config.approverMode,
+        approverId: config.approverId,
+        isActive: true,
+        assignments: {
+          create: config.targetIds.map((targetId) => ({ tenantId: req.user.tenantId, targetId })),
+        },
+        policies: {
+          create: config.leaveTypes.map((item) => ({
+            tenantId: req.user.tenantId,
+            name: policyTypeName(config.name, item.leaveType, item.displayName),
+            leaveType: item.leaveType,
+            displayName: item.displayName,
+            annualEntitlement: item.annualEntitlement,
+            accrualPattern: "UPFRONT",
+            carryForwardCap: item.carryForwardCap,
+            encashable: false,
+            isActive: true,
+          })),
+        },
+      },
+      include: policyGroupInclude,
+    }));
+
+    await writeAudit("LeavePolicyGroup", "CREATE", group.id, req.user.userId, req.user.tenantId, {
+      name: group.name, scopeType: group.scopeType, leaveTypes: config.leaveTypes.map((item) => item.leaveType),
+    });
+    res.status(201).json(group);
+  } catch (e) {
+    console.error("[leave] create policy group error:", e.message);
+    res.status(500).json({ error: "Failed to create leave policy" });
+  }
+});
+
+router.put("/policy-groups/:id", verifyToken, requireLeavePolicyManagement, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: "Policy id must be a positive integer", code: "INVALID_POLICY_ID" });
+    }
+    const existing = await prisma.leavePolicyGroup.findFirst({
+      where: tenantWhere(req, { id }),
+      include: { policies: true },
+    });
+    if (!existing) return res.status(404).json({ error: "Leave policy not found" });
+
+    const config = parsePolicyGroupBody(req.body);
+    if (config.error) return res.status(400).json({ error: config.error, code: config.code });
+    if (!(await validatePolicyGroupReferences(req, res, config))) return;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const group = await tx.leavePolicyGroup.update({
+        where: { id },
+        data: {
+          name: config.name,
+          scopeType: config.scopeType,
+          approverMode: config.approverMode,
+          approverId: config.approverId,
+          isActive: true,
+        },
+      });
+      await tx.leavePolicyGroupAssignment.deleteMany({ where: { tenantId: req.user.tenantId, policyGroupId: id } });
+      if (config.targetIds.length) {
+        await tx.leavePolicyGroupAssignment.createMany({
+          data: config.targetIds.map((targetId) => ({ tenantId: req.user.tenantId, policyGroupId: id, targetId })),
+        });
+      }
+      const activeTypes = config.leaveTypes.map((item) => item.leaveType);
+      await tx.leavePolicy.updateMany({
+        where: { tenantId: req.user.tenantId, policyGroupId: id, leaveType: { notIn: activeTypes } },
+        data: { isActive: false },
+      });
+      const policies = [];
+      for (const item of config.leaveTypes) {
+        const previous = existing.policies.find((policy) => policy.leaveType === item.leaveType);
+        const data = {
+          name: policyTypeName(config.name, item.leaveType, item.displayName),
+          leaveType: item.leaveType,
+          displayName: item.displayName,
+          annualEntitlement: item.annualEntitlement,
+          accrualPattern: "UPFRONT",
+          carryForwardCap: item.carryForwardCap,
+          encashable: false,
+          isActive: true,
+        };
+        const policy = previous
+          ? await tx.leavePolicy.update({ where: { id: previous.id }, data })
+          : await tx.leavePolicy.create({ data: { ...data, tenantId: req.user.tenantId, policyGroupId: id } });
+        policies.push(policy);
+      }
+      return {
+        ...group,
+        assignments: config.targetIds.map((targetId) => ({ targetId })),
+        policies,
+      };
+    });
+
+    await writeAudit("LeavePolicyGroup", "UPDATE", id, req.user.userId, req.user.tenantId, {
+      changedFields: ["name", "scopeType", "approverMode", "approverId", "assignments", "leaveTypes"],
+    });
+    res.json(updated);
+  } catch (e) {
+    console.error("[leave] update policy group error:", e.message);
+    res.status(500).json({ error: "Failed to update leave policy" });
+  }
+});
+
+router.delete("/policy-groups/:id", verifyToken, requireLeavePolicyManagement, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const existing = await prisma.leavePolicyGroup.findFirst({ where: tenantWhere(req, { id }) });
+    if (!existing) return res.status(404).json({ error: "Leave policy not found" });
+    await prisma.$transaction(async (tx) => {
+      await tx.leavePolicyGroup.update({ where: { id }, data: { isActive: false } });
+      await tx.leavePolicy.updateMany({
+        where: { tenantId: req.user.tenantId, policyGroupId: id },
+        data: { isActive: false },
+      });
+    });
+    await writeAudit("LeavePolicyGroup", "SOFT_DELETE", id, req.user.userId, req.user.tenantId, { name: existing.name });
+    res.status(204).send();
+  } catch (e) {
+    console.error("[leave] deactivate policy group error:", e.message);
+    res.status(500).json({ error: "Failed to deactivate leave policy" });
+  }
+});
+
+router.get("/policies", verifyToken, async (req, res) => {
+  try {
+    const items = await listPoliciesForUser(req.user.tenantId, req.user.userId, {
+      includeInactive: req.query.includeInactive === "1",
     });
     res.json(items);
   } catch (e) {
@@ -245,7 +643,7 @@ router.get("/policies", verifyToken, async (req, res) => {
   }
 });
 
-router.post("/policies", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.post("/policies", verifyToken, requireLeavePolicyManagement, async (req, res) => {
   try {
     const { name, leaveType, annualEntitlement, accrualPattern, carryForwardCap, encashable, isActive } = req.body;
     if (!name || typeof name !== "string" || !name.trim()) {
@@ -297,7 +695,7 @@ router.post("/policies", verifyToken, verifyRole(["ADMIN"]), async (req, res) =>
   }
 });
 
-router.put("/policies/:id", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.put("/policies/:id", verifyToken, requireLeavePolicyManagement, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const existing = await prisma.leavePolicy.findFirst({ where: tenantWhere(req, { id }) });
@@ -339,7 +737,7 @@ router.put("/policies/:id", verifyToken, verifyRole(["ADMIN"]), async (req, res)
   }
 });
 
-router.delete("/policies/:id", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.delete("/policies/:id", verifyToken, requireLeavePolicyManagement, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const existing = await prisma.leavePolicy.findFirst({ where: tenantWhere(req, { id }) });
@@ -363,9 +761,7 @@ router.delete("/policies/:id", verifyToken, verifyRole(["ADMIN"]), async (req, r
 
 router.get("/balances/me", verifyToken, async (req, res) => {
   try {
-    const policies = await prisma.leavePolicy.findMany({
-      where: tenantWhere(req, { isActive: true }),
-    });
+    const policies = await listPoliciesForUser(req.user.tenantId, req.user.userId);
     const out = [];
     for (const p of policies) {
       const balance = await prisma.$transaction((tx) => getOrCreateBalance(tx, req.user.tenantId, req.user.userId, p));
@@ -391,7 +787,7 @@ router.get("/balances/:userId", verifyToken, verifyRole(["ADMIN", "MANAGER"]), a
     if (!targetUser) {
       return res.status(404).json({ error: "User not found in this tenant", code: "USER_NOT_FOUND" });
     }
-    const policies = await prisma.leavePolicy.findMany({ where: tenantWhere(req, { isActive: true }) });
+    const policies = await listPoliciesForUser(req.user.tenantId, userId);
     const out = [];
     for (const p of policies) {
       const balance = await prisma.$transaction((tx) => getOrCreateBalance(tx, req.user.tenantId, userId, p));
@@ -433,9 +829,30 @@ router.post("/requests", verifyToken, async (req, res) => {
 
     const policy = await prisma.leavePolicy.findFirst({
       where: tenantWhere(req, { id: parseInt(policyId), isActive: true }),
+      include: { policyGroup: { include: { assignments: { select: { targetId: true } } } } },
     });
     if (!policy) {
       return res.status(404).json({ error: "Leave policy not found or inactive", code: "POLICY_NOT_FOUND" });
+    }
+    if (!(await isPolicyAssignedToUser(policy, req.user.tenantId, req.user.userId))) {
+      return res.status(403).json({ error: "This leave policy is not assigned to you", code: "POLICY_NOT_ASSIGNED" });
+    }
+
+    let assignedApproverId = null;
+    if (policy.policyGroup?.approverMode === "USER") {
+      assignedApproverId = policy.policyGroup.approverId || null;
+    } else if (policy.policyGroup?.approverMode === "MANAGER") {
+      const requester = await prisma.user.findFirst({
+        where: { id: req.user.userId, tenantId: req.user.tenantId },
+        select: { reportingToId: true },
+      });
+      if (requester?.reportingToId) {
+        const manager = await prisma.user.findFirst({
+          where: { id: requester.reportingToId, tenantId: req.user.tenantId, deactivatedAt: null },
+          select: { id: true },
+        });
+        assignedApproverId = manager?.id || null;
+      }
     }
 
     // Wrap the balance check + decrement + request creation in one transaction
@@ -459,6 +876,7 @@ router.post("/requests", verifyToken, async (req, res) => {
           days,
           reason: reason || null,
           status: "PENDING",
+          assignedApproverId,
         },
       });
       if (policy.leaveType !== "UNPAID") {
@@ -497,15 +915,25 @@ router.get("/requests", verifyToken, async (req, res) => {
       // Non-managers can only filter on themselves; ignore arbitrary ?userId=
       // values rather than 403'ing (silent narrowing is friendlier for a SPA
       // that always sends the user's own id).
-      if (!isManager && uid !== req.user.userId) where.userId = req.user.userId;
-      else if (Number.isFinite(uid)) where.userId = uid;
-    } else if (!isManager) {
-      where.userId = req.user.userId;
+      if (isManager && Number.isFinite(uid)) where.userId = uid;
+    }
+    if (!isManager) {
+      where.OR = [
+        { userId: req.user.userId },
+        { assignedApproverId: req.user.userId },
+      ];
     }
 
     const items = await prisma.leaveRequest.findMany({
       where,
-      include: { policy: { select: { id: true, name: true, leaveType: true } } },
+      include: {
+        policy: {
+          select: {
+            id: true, name: true, leaveType: true,
+            policyGroup: { select: { name: true } },
+          },
+        },
+      },
       orderBy: { submittedAt: "desc" },
       take: 500,
     });
@@ -522,10 +950,17 @@ router.get("/requests/:id", verifyToken, async (req, res) => {
     const isManager = req.user.role === "ADMIN" || req.user.role === "MANAGER";
     const r = await prisma.leaveRequest.findFirst({
       where: tenantWhere(req, { id }),
-      include: { policy: { select: { id: true, name: true, leaveType: true } } },
+      include: {
+        policy: {
+          select: {
+            id: true, name: true, leaveType: true,
+            policyGroup: { select: { name: true } },
+          },
+        },
+      },
     });
     if (!r) return res.status(404).json({ error: "Leave request not found" });
-    if (!isManager && r.userId !== req.user.userId) {
+    if (!isManager && r.userId !== req.user.userId && r.assignedApproverId !== req.user.userId) {
       return res.status(403).json({ error: "Cannot view another user's leave request", code: "RBAC_DENIED" });
     }
     res.json(r);
@@ -535,7 +970,7 @@ router.get("/requests/:id", verifyToken, async (req, res) => {
   }
 });
 
-router.post("/requests/:id/approve", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.post("/requests/:id/approve", verifyToken, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const result = await prisma.$transaction(async (tx) => {
@@ -543,6 +978,12 @@ router.post("/requests/:id/approve", verifyToken, verifyRole(["ADMIN", "MANAGER"
       if (!r) {
         const err = new Error("NOT_FOUND");
         err.statusCode = 404;
+        throw err;
+      }
+      if (!canApproveRequest(r, req.user)) {
+        const err = new Error("You are not the approver for this leave request");
+        err.statusCode = 403;
+        err.code = "RBAC_DENIED";
         throw err;
       }
       if (r.status !== "PENDING") {
@@ -585,7 +1026,7 @@ router.post("/requests/:id/approve", verifyToken, verifyRole(["ADMIN", "MANAGER"
   }
 });
 
-router.post("/requests/:id/reject", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.post("/requests/:id/reject", verifyToken, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const result = await prisma.$transaction(async (tx) => {
@@ -593,6 +1034,12 @@ router.post("/requests/:id/reject", verifyToken, verifyRole(["ADMIN", "MANAGER"]
       if (!r) {
         const err = new Error("NOT_FOUND");
         err.statusCode = 404;
+        throw err;
+      }
+      if (!canApproveRequest(r, req.user)) {
+        const err = new Error("You are not the approver for this leave request");
+        err.statusCode = 403;
+        err.code = "RBAC_DENIED";
         throw err;
       }
       if (r.status !== "PENDING") {

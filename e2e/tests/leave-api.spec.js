@@ -106,6 +106,7 @@ async function authDelete(request, path, who = 'admin') {
 
 // ── Cleanup tracking ───────────────────────────────────────────────
 const createdPolicyIds = [];
+const createdPolicyGroupIds = [];
 const createdRequestIds = [];
 
 test.afterAll(async ({ request }) => {
@@ -116,6 +117,9 @@ test.afterAll(async ({ request }) => {
   // Soft-delete the test policies.
   for (const id of createdPolicyIds) {
     await authDelete(request, `/api/leave/policies/${id}`).catch(() => {});
+  }
+  for (const id of createdPolicyGroupIds) {
+    await authDelete(request, `/api/leave/policy-groups/${id}`).catch(() => {});
   }
 });
 
@@ -228,6 +232,57 @@ test.describe('Leave — policy CRUD', () => {
 
     const del = await authDelete(request, `/api/leave/policies/${created.id}`);
     expect(del.status()).toBe(204);
+  });
+
+  test('policy group creates configurable leave types, assignment, approver, and can be edited', async ({ request }) => {
+    const employee = await login(request, 'user');
+    const input = {
+      name: `${RUN_TAG} Staff Leave`,
+      scopeType: 'EMPLOYEE',
+      targetIds: [employee.userId],
+      approverMode: 'MANAGER',
+      approverId: null,
+      leaveTypes: [
+        { leaveType: 'CASUAL', annualEntitlement: 9, carryForwardCap: null },
+        { leaveType: 'SICK', annualEntitlement: 6, carryForwardCap: null },
+        { leaveType: 'EARNED', annualEntitlement: 18, carryForwardCap: 5 },
+      ],
+    };
+    const created = await authPost(request, '/api/leave/policy-groups', input);
+    expect(created.status()).toBe(201);
+    const group = await created.json();
+    createdPolicyGroupIds.push(group.id);
+    expect(group.name).toBe(input.name);
+    expect(group.scopeType).toBe('EMPLOYEE');
+    expect(group.assignments.map((assignment) => assignment.targetId)).toContain(employee.userId);
+    expect(group.policies.map((policy) => policy.leaveType).sort()).toEqual(['CASUAL', 'EARNED', 'SICK']);
+
+    const assignedPolicies = await authGet(request, '/api/leave/policies', 'user');
+    expect(assignedPolicies.status()).toBe(200);
+    const assigned = await assignedPolicies.json();
+    expect(assigned.filter((policy) => policy.policyGroup?.name === input.name)).toHaveLength(3);
+
+    const changed = await authPut(request, `/api/leave/policy-groups/${group.id}`, {
+      ...input,
+      leaveTypes: input.leaveTypes.map((item) => item.leaveType === 'CASUAL'
+        ? { ...item, annualEntitlement: 12 }
+        : item),
+    });
+    expect(changed.status()).toBe(200);
+    const updated = await changed.json();
+    expect(updated.policies.find((policy) => policy.leaveType === 'CASUAL').annualEntitlement).toBe(12);
+  });
+
+  test('manager cannot author a policy group without the HR policy permission', async ({ request }) => {
+    const res = await authPost(request, '/api/leave/policy-groups', {
+      name: `${RUN_TAG} Manager Blocked`,
+      scopeType: 'ALL',
+      targetIds: [],
+      approverMode: 'MANAGER',
+      approverId: null,
+      leaveTypes: [{ leaveType: 'CASUAL', annualEntitlement: 10, carryForwardCap: null }],
+    }, 'manager');
+    expect(res.status()).toBe(403);
   });
 
   test('PUT /policies/:id 404 for unknown id', async ({ request }) => {

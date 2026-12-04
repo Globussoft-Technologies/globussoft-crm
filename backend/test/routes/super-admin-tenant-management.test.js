@@ -631,12 +631,14 @@ describe('tenant page visibility', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.vertical).toBe('wellness');
-    expect(res.body.pages).toHaveLength(80);
+    expect(res.body.pages).toHaveLength(81);
     expect(res.body.hiddenPaths).toEqual(['/wellness/patients']);
     expect(res.body.pages.find((page) => page.path === '/wellness/patients').enabled).toBe(false);
     expect(res.body.pages.find((page) => page.path === '/wellness/calendar').enabled).toBe(true);
     expect(res.body.pages.find((page) => page.path === '/wellness/packages'))
       .toMatchObject({ requiredPermissions: [{ module: 'wellness_packages', action: 'read' }] });
+    expect(res.body.pages.find((page) => page.path === '/wellness/my-packages'))
+      .toMatchObject({ requiredPermissions: [{ module: 'wellness_my_packages', action: 'read' }] });
     expect(res.body.pages.find((page) => page.path === '/notifications')).toMatchObject({
       requiredPermissions: [{ module: 'notifications', action: 'read' }],
       enabled: true,

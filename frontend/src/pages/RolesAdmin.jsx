@@ -108,6 +108,8 @@ const PERMISSION_MODULES_FALLBACK = [
   { module: 'my_appointments',  actions: ['read'] },
   { module: 'book_appointment', actions: ['write'] },
   { module: 'waitlist',         actions: ['read', 'write'] },
+  { module: 'wellness_packages', actions: ['read'] },
+  { module: 'wellness_my_packages', actions: ['read'] },
   { module: 'prescriptions', actions: ['read', 'write', 'update', 'delete'] },
   { module: 'my_prescriptions', actions: ['read'] },
   { module: 'visits',        actions: ['read', 'write', 'update', 'delete'] },
@@ -144,6 +146,7 @@ const PERMISSION_DOMAINS_FALLBACK = [
   { domain: 'Automation',         modules: ['workflows', 'sequences'] },
   { domain: 'Documents',          modules: ['documents', 'contracts', 'signatures', 'estimates'] },
   { domain: 'Wellness Clinical',  modules: ['patients', 'appointments', 'my_appointments', 'book_appointment', 'waitlist', 'services', 'prescriptions', 'my_prescriptions', 'consents', 'visits'] },
+  { domain: 'Catalog',            modules: ['wellness_packages', 'wellness_my_packages'] },
   { domain: 'Wellness Inventory', modules: ['products', 'inventory', 'pos'] },
   { domain: 'Admin & Platform',   modules: ['staff', 'roles', 'settings', 'notifications', 'notification_settings', 'audit', 'integrations', 'developer'] },
   { domain: 'Generic CRM Pages',  modules: ['playbooks', 'territories', 'live_chat', 'support', 'sla', 'social', 'field_permissions', 'sandbox', 'document_templates', 'custom_objects', 'lead_scoring', 'deal_insights', 'calendar', 'ab_tests', 'booking_pages', 'web_forms'] },
@@ -214,6 +217,8 @@ const MODULE_DESCRIPTIONS = {
   waitlist:         'Patient waitlist queue — view and promote / disposition waiting patients to open slots.',
   calendar:       'Day-grid calendar view (slot-click to book, drag to reschedule).',
   services:       'Service catalog, packages, and pricing.',
+  wellness_packages: 'Clinic package offers and patient package progress.',
+  wellness_my_packages: 'Read packages assigned to the signed-in customer and request sessions.',
   prescriptions:  'Rx records, prescription PDFs, and dispense flow.',
   my_prescriptions: 'Patient-portal "My Prescriptions" tab — patients see only their own Rx list and can download their own PDFs.',
   consents:       'Signed consent forms and consent canvas signature capture.',
@@ -411,7 +416,15 @@ const TRAVEL_MODULE_LABELS = Object.fromEntries(
     .filter(([module]) => Boolean(module)),
 );
 
+const WELLNESS_MODULE_LABELS = {
+  wellness_packages: 'Packages',
+  wellness_my_packages: 'My Packages',
+};
+
 function getModuleLabel(module, vertical) {
+  if (vertical === 'wellness' && WELLNESS_MODULE_LABELS[module]) {
+    return WELLNESS_MODULE_LABELS[module];
+  }
   if (vertical === 'generic' && GENERIC_MODULE_LABELS[module]) {
     return GENERIC_MODULE_LABELS[module];
   }

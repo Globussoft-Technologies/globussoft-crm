@@ -329,8 +329,10 @@ describe('<ActivePackagesTab />', () => {
           ownedPlan: {
             id: 77,
             status: 'active',
+            paymentStatus: 'paid',
             totalSessions: 4,
             completedSessions: 1,
+            totalPrice: 15300,
             startedAt: '2026-08-26T13:00:00.000Z',
             nextDueAt: '2099-09-02T13:00:00.000Z',
           },
@@ -342,12 +344,11 @@ describe('<ActivePackagesTab />', () => {
     );
 
     expect(screen.getByTestId('package-owned-2')).toBeInTheDocument();
-    expect(screen.getByText(/You bought this/i)).toBeInTheDocument();
+    expect(screen.getByText(/Paid package/i)).toBeInTheDocument();
     expect(screen.getByText(/3 of 4 sessions left/i)).toBeInTheDocument();
     expect(screen.getByText(/Book your sessions by/i)).toBeInTheDocument();
     expect(screen.getByTestId('package-valid-till-2')).toHaveTextContent(/Package valid till/i);
-    // Sessions still in hand, so the package is not for sale to them again —
-    // that only returns once the plan is spent or its window closes.
+    // A paid assigned package never offers the checkout action again.
     expect(screen.queryByTestId('package-buy-2')).not.toBeInTheDocument();
   });
 
@@ -391,33 +392,31 @@ describe('<ActivePackagesTab />', () => {
     expect(screen.getByText(/No expiry — book whenever suits you/i)).toBeInTheDocument();
   });
 
-  it('does not offer to sell a package the viewer already holds unused', () => {
-    // The server refuses this purchase (PACKAGE_ALREADY_HELD); a button that
-    // cannot work is worse than no button.
+  it('offers payment for an assigned package even while sessions remain', () => {
     render(
       <ActivePackagesTab
         packages={[{
           ...LIVE,
-          ownedPlan: { id: 77, status: 'active', totalSessions: 4, completedSessions: 0, startedAt: '2026-08-27T00:00:00.000Z', nextDueAt: '2099-08-27T00:00:00.000Z' },
+          ownedPlan: { id: 77, status: 'active', paymentStatus: 'unpaid', totalPrice: 15300, totalSessions: 4, completedSessions: 0, startedAt: '2026-08-27T00:00:00.000Z', nextDueAt: '2099-08-27T00:00:00.000Z' },
         }]}
         loading={false}
         readOnly
         onBuy={vi.fn()}
-        onRequestSession={vi.fn()}
       />
     );
 
     expect(screen.getByTestId('package-owned-2')).toBeInTheDocument();
-    expect(screen.getByTestId('package-request-session-2')).toBeInTheDocument();
-    expect(screen.queryByTestId('package-buy-2')).not.toBeInTheDocument();
+    expect(screen.getByText('Payment due')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pay ₹15,300' })).toBeInTheDocument();
+    expect(screen.queryByText(/request a session/i)).not.toBeInTheDocument();
   });
 
-  it('offers it again once every session has been used', async () => {
+  it('removes the payment action when the assigned package is already paid', () => {
     render(
       <ActivePackagesTab
         packages={[{
           ...LIVE,
-          ownedPlan: { id: 78, status: 'active', totalSessions: 4, completedSessions: 4, startedAt: '2026-08-27T00:00:00.000Z', nextDueAt: '2099-08-27T00:00:00.000Z' },
+          ownedPlan: { id: 78, status: 'active', paymentStatus: 'paid', totalSessions: 4, completedSessions: 4, startedAt: '2026-08-27T00:00:00.000Z', nextDueAt: '2099-08-27T00:00:00.000Z' },
         }]}
         loading={false}
         readOnly
@@ -425,17 +424,16 @@ describe('<ActivePackagesTab />', () => {
       />
     );
 
-    expect(screen.getByTestId('package-buy-2')).toHaveTextContent(/Buy again/i);
-    // Nothing left to book, so no request button either.
-    expect(screen.queryByTestId('package-request-session-2')).not.toBeInTheDocument();
+    expect(screen.getByText('Paid package')).toBeInTheDocument();
+    expect(screen.queryByTestId('package-buy-2')).not.toBeInTheDocument();
   });
 
-  it('offers it again once the window to use it has closed', () => {
+  it('keeps an unpaid assignment payable after its session window has ended', () => {
     render(
       <ActivePackagesTab
         packages={[{
           ...LIVE,
-          ownedPlan: { id: 79, status: 'active', totalSessions: 4, completedSessions: 1, startedAt: '2020-01-01T00:00:00.000Z', nextDueAt: '2020-02-01T00:00:00.000Z' },
+          ownedPlan: { id: 79, status: 'active', paymentStatus: 'unpaid', totalPrice: 15300, totalSessions: 4, completedSessions: 1, startedAt: '2020-01-01T00:00:00.000Z', nextDueAt: '2020-02-01T00:00:00.000Z' },
         }]}
         loading={false}
         readOnly
@@ -444,7 +442,7 @@ describe('<ActivePackagesTab />', () => {
     );
 
     expect(screen.getByText(/Ran out on/i)).toBeInTheDocument();
-    expect(screen.getByTestId('package-buy-2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pay ₹15,300' })).toBeInTheDocument();
   });
 
   it('shows no ownership panel on a package the viewer has not bought', () => {
@@ -755,7 +753,7 @@ describe('<ActivePackagesTab />', () => {
     unmount();
 
     render(<ActivePackagesTab packages={[]} loading={false} readOnly />);
-    expect(screen.getByText(/No packages available yet/i)).toBeInTheDocument();
+    expect(screen.getByText(/No packages assigned yet/i)).toBeInTheDocument();
   });
 
   it('shows a loading state', () => {

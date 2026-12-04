@@ -124,6 +124,7 @@ const CUSTOMER_PERMISSIONS = [
   'my_prescriptions.read',
   // Patient appointment management — /wellness/my-bookings.
   'my_bookings.read',
+  'wellness_my_packages.read',
   // Android-app prescription renewal — raise + list your OWN requests.
   // Patient-scoped counterpart to staff-wide `prescription_requests.*`.
   'my_prescription_requests.read', 'my_prescription_requests.write',
@@ -275,6 +276,7 @@ function buildAdminPermissions() {
 // permissionCatalog.js, so granting it elsewhere would write a row that is
 // not even a valid permission for that tenant.
 const WELLNESS_ONLY_GRANTS = new Set([
+  'wellness_my_packages.read',
   'appointments.ai_call',
   'appointments.manual_call',
   'call_history.read',

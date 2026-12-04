@@ -511,6 +511,8 @@ model Tenant {
   attendanceRegularizationRequests AttendanceRegularizationRequest[]
   biometricDevices BiometricDevice[]
   leavePolicies    LeavePolicy[]
+  leavePolicyGroups LeavePolicyGroup[]
+  leavePolicyGroupAssignments LeavePolicyGroupAssignment[]
   leaveBalances    LeaveBalance[]
   leaveRequests    LeaveRequest[]
 
@@ -760,6 +762,8 @@ model User {
   reviewedAttendanceRegularizationRequests AttendanceRegularizationRequest[] @relation("AttendanceRegularizationReviewer")
   leaveRequests  LeaveRequest[] @relation("LeaveRequester")
   leaveApprovals LeaveRequest[] @relation("LeaveApprover")
+  assignedLeaveApprovals LeaveRequest[] @relation("AssignedLeaveApprover")
+  approvedLeavePolicyGroups LeavePolicyGroup[] @relation("LeavePolicyGroupApprover")
   leaveBalances  LeaveBalance[]
 
   // Geo-tagged attendance (wellness only) — clinics this staff member is
@@ -7011,9 +7015,13 @@ model LeavePolicy {
   tenantId Int    @default(1)
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
+  policyGroupId Int?
+  policyGroup   LeavePolicyGroup? @relation(fields: [policyGroupId], references: [id], onDelete: SetNull)
+
   name String
 
-  leaveType String
+  leaveType   String
+  displayName String?
 
   annualEntitlement Int
 
@@ -7032,6 +7040,49 @@ model LeavePolicy {
 
   @@index([tenantId, isActive])
   @@index([tenantId, leaveType])
+  @@index([tenantId, policyGroupId])
+}
+
+/// Named leave policy that groups the organization's configured entitlements
+/// and determines which staff can use them. Each LeavePolicy row remains one
+/// leave type so existing balances and request history retain their shape.
+model LeavePolicyGroup {
+  id       Int    @id @default(autoincrement())
+  tenantId Int    @default(1)
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  name             String
+  scopeType        String   @default("ALL") // ALL | TEAM | EMPLOYEE
+  approverMode     String   @default("MANAGER") // MANAGER | USER
+  approverId       Int?
+  approver         User?    @relation("LeavePolicyGroupApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  assignments LeavePolicyGroupAssignment[]
+  policies    LeavePolicy[]
+
+  @@index([tenantId, isActive])
+  @@index([approverId])
+}
+
+/// One team or employee included in a policy group's assignment scope.
+/// targetId is validated against the caller's tenant when saved. Its target
+/// type comes from the owning group's scopeType, avoiding nullable cross-type
+/// foreign keys while preserving a tenant-scoped index for resolution.
+model LeavePolicyGroupAssignment {
+  id       Int    @id @default(autoincrement())
+  tenantId Int    @default(1)
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  policyGroupId Int
+  policyGroup   LeavePolicyGroup @relation(fields: [policyGroupId], references: [id], onDelete: Cascade)
+  targetId      Int
+  createdAt     DateTime @default(now())
+
+  @@unique([tenantId, policyGroupId, targetId])
+  @@index([tenantId, targetId])
 }
 
 model LeaveBalance {
@@ -7082,6 +7133,8 @@ model LeaveRequest {
 
   approverId    Int?
   approver      User?   @relation("LeaveApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  assignedApproverId Int?
+  assignedApprover   User? @relation("AssignedLeaveApprover", fields: [assignedApproverId], references: [id], onDelete: SetNull)
   approverNotes String? @db.Text
 
   submittedAt DateTime  @default(now())

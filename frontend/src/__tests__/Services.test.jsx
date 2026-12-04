@@ -1462,17 +1462,35 @@ describe('<Services /> and <Packages /> — package audience', () => {
     price: 50993,
     isActive: true,
     isPublic: true,
+    ownedPlan: {
+      id: 80,
+      status: 'active',
+      paymentStatus: 'unpaid',
+      totalSessions: 4,
+      completedSessions: 1,
+      totalPrice: 50993,
+      startedAt: '2026-11-01T00:00:00.000Z',
+      nextDueAt: '2099-12-31T00:00:00.000Z',
+    },
+  };
+  const UNASSIGNED_PACKAGE = {
+    ...LIVE_PACKAGE,
+    id: 4,
+    name: 'Public catalog package',
+    ownedPlan: null,
   };
 
   const renderAs = async ({ userType, role, canWrite }) => {
     usePermissionsMock.mockReturnValue({
       ...FULL_PERMS,
       userType,
-      hasPermission: () => canWrite,
+      hasPermission: (module, action) => canWrite || (
+        userType === 'CUSTOMER' && module === 'wellness_my_packages' && action === 'read'
+      ),
     });
     fetchApi.mockImplementation((url) => {
       if (url.startsWith('/api/wellness/services')) return Promise.resolve(services);
-      if (url === '/api/wellness/packages') return Promise.resolve({ packages: [LIVE_PACKAGE] });
+      if (url === '/api/wellness/packages?mine=true') return Promise.resolve({ packages: [LIVE_PACKAGE, UNASSIGNED_PACKAGE] });
       if (url === '/api/wellness/activetreatment') return Promise.resolve({ data: [] });
       if (url === '/api/wellness/packages/session-requests') return Promise.resolve({ requests: [] });
       return Promise.resolve({});
@@ -1486,7 +1504,7 @@ describe('<Services /> and <Packages /> — package audience', () => {
       );
       await screen.findByText('GFC Hair');
       expect(screen.getByRole('button', { name: 'Catalog' })).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: /^Packages$/i }));
+      await user.click(screen.getByRole('button', { name: /^My Packages$/i }));
       return user;
     }
 
@@ -1504,10 +1522,15 @@ describe('<Services /> and <Packages /> — package audience', () => {
     usePermissionsMock.mockReturnValue(FULL_PERMS);
   });
 
-  it('offers a customer a Buy button in the customer package catalog', async () => {
+  it('shows customers only their assigned packages under My Packages', async () => {
     await renderAs({ userType: 'CUSTOMER', role: 'CUSTOMER', canWrite: false });
 
-    expect(await screen.findByTestId('package-buy-3')).toBeInTheDocument();
+    expect(await screen.findByTestId('package-card-3')).toBeInTheDocument();
+    expect(screen.getByText('Payment due')).toBeInTheDocument();
+    expect(screen.queryByTestId('package-card-4')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pay ₹50,993' })).toBeInTheDocument();
+    expect(screen.queryByText(/request a session/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'My Packages' })).toBeInTheDocument();
     expect(screen.queryByText(/Build a package/i)).not.toBeInTheDocument();
   });
 

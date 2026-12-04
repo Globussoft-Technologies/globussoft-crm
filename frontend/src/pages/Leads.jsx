@@ -7458,8 +7458,8 @@ const Leads = ({ initialListState = null } = {}) => {
 
   const getLeadExportBody = async (_format, selectedColumnKeys = []) => ({
     leadIds: await getExportLeadIds(),
-    columns: tableColumnDefs
-      .filter((column) => column.key !== "actions" && selectedColumnKeys.includes(String(column.key)))
+    columns: leadExportColumnOptions
+      .filter((column) => selectedColumnKeys.includes(String(column.key)))
       .map(({ key, label }) => ({ key, label })),
   });
 
@@ -8631,6 +8631,28 @@ const Leads = ({ initialListState = null } = {}) => {
       }),
         { key: "actions", label: "Actions", locked: true },
       ];
+  const leadExportColumnOptionsByKey = new Map();
+  tableColumnDefs
+    .filter((column) => column.key !== "actions")
+    .forEach((column) => {
+      leadExportColumnOptionsByKey.set(String(column.key), {
+        ...column,
+        shownInTable: true,
+      });
+    });
+  [...leadColumnCatalog, ...customFieldDefs.map((field) => ({
+    key: `cf_${field.fieldKey}`,
+    label: field.label,
+  }))].forEach((column) => {
+    const key = String(column.key || "");
+    if (!key || key === "actions" || leadExportColumnOptionsByKey.has(key)) return;
+    leadExportColumnOptionsByKey.set(key, {
+      ...column,
+      key,
+      shownInTable: false,
+    });
+  });
+  const leadExportColumnOptions = [...leadExportColumnOptionsByKey.values()];
   const genericRowEditFields = isGeneric && editing
     ? [
         ...Object.entries(GENERIC_ROW_EDIT_FIELD_CONFIG).flatMap(([key, config]) => {
@@ -11519,7 +11541,12 @@ const Leads = ({ initialListState = null } = {}) => {
               }
               compact
               getExportBody={getLeadExportBody}
-              exportColumnOptions={tableColumnDefs.filter((column) => column.key !== "actions")}
+              exportColumnOptions={leadExportColumnOptions}
+              leadCountForMenu={selectedLeads.length > 0
+                ? selectedLeads.length
+                : leadPagination.filtersQuery === leadFiltersQuery
+                  ? leadPagination.total
+                  : null}
               endpoints={{
                 export: "/api/csv/contacts/export.csv",
                 template: "/api/csv/contacts/template.csv",

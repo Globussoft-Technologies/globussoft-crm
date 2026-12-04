@@ -519,6 +519,7 @@ export default function CsvImportExportToolbar({
   combinedMenu = false,
   getExportBody = null,
   exportColumnOptions = [],
+  leadCountForMenu = null,
 }) {
   const notify = useNotify();
   const [exporting, setExporting] = useState(false);
@@ -528,6 +529,9 @@ export default function CsvImportExportToolbar({
   const [pendingExportFormat, setPendingExportFormat] = useState("csv");
   const [selectedExportColumnKeys, setSelectedExportColumnKeys] = useState([]);
   const [exportColumnSearch, setExportColumnSearch] = useState("");
+  const [preparedExportBody, setPreparedExportBody] = useState(null);
+  const [exportLeadCount, setExportLeadCount] = useState(null);
+  const [preparingExportBody, setPreparingExportBody] = useState(false);
   const [importMenuOpen, setImportMenuOpen] = useState(false);
   const [exportMenuPos, setExportMenuPos] = useState(null);
   const [importMenuPos, setImportMenuPos] = useState(null);
@@ -547,6 +551,7 @@ export default function CsvImportExportToolbar({
   const exportMenuRef = useRef(null);
   const importMenuRef = useRef(null);
   const exportMenuContentRef = useRef(null);
+  const exportPreparationRef = useRef(0);
   const importMenuContentRef = useRef(null);
   const displayLabel = label || ENTITY_LABELS[entity] || entity;
   const safeEndpoints = endpoints || {};
@@ -755,9 +760,20 @@ export default function CsvImportExportToolbar({
       const url = `${exportUrl}${qs}`;
       const token = getAuthToken();
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const exportBody = typeof getExportBody === "function"
-        ? await getExportBody(format, columnKeys)
-        : null;
+      let exportBody = null;
+      if (typeof getExportBody === "function") {
+        if (preparedExportBody && Array.isArray(columnKeys)) {
+          const selectedColumnKeySet = new Set(columnKeys.map(String));
+          exportBody = {
+            ...preparedExportBody,
+            columns: exportableColumnOptions
+              .filter((column) => selectedColumnKeySet.has(String(column.key)))
+              .map(({ key, label }) => ({ key, label })),
+          };
+        } else {
+          exportBody = await getExportBody(format, columnKeys);
+        }
+      }
       const res = await fetch(url, exportBody === null || exportBody === undefined
         ? { headers }
         : {
@@ -784,39 +800,155 @@ export default function CsvImportExportToolbar({
       notify.error(`Export failed: ${e.message}`);
     } finally {
       setExporting(false);
+      setPreparedExportBody(null);
+      setExportLeadCount(null);
+      setPreparingExportBody(false);
     }
-  };
-
-  const requestExport = (format = "csv") => {
-    const columns = Array.isArray(exportColumnOptions)
-      ? exportColumnOptions.filter((column) => column?.key && column?.label && column.key !== "actions")
-      : [];
-    if (typeof getExportBody !== "function" || columns.length === 0) {
-      void doExport(format);
-      return;
-    }
-    setPendingExportFormat(format);
-    setSelectedExportColumnKeys(columns.map((column) => String(column.key)));
-    setExportColumnSearch("");
-    setExportMenuOpen(false);
-    setExportMenuPos(null);
-    setExportColumnDialogOpen(true);
   };
 
   const exportableColumnOptions = Array.isArray(exportColumnOptions)
     ? exportColumnOptions.filter((column) => column?.key && column?.label && column.key !== "actions")
     : [];
-  const allExportColumnsSelected = exportableColumnOptions.length > 0 &&
-    selectedExportColumnKeys.length === exportableColumnOptions.length;
+  const shownExportColumnOptions = exportableColumnOptions.filter((column) => column.shownInTable !== false);
+  const hiddenExportColumnOptions = exportableColumnOptions.filter((column) => column.shownInTable === false);
+  const selectedExportColumnKeySet = new Set(selectedExportColumnKeys);
+  const getColumnGroupSelection = (columns) => {
+    const selectedCount = columns.filter((column) => selectedExportColumnKeySet.has(String(column.key))).length;
+    return {
+      selectedCount,
+      total: columns.length,
+      all: columns.length > 0 && selectedCount === columns.length,
+      mixed: selectedCount > 0 && selectedCount < columns.length,
+    };
+  };
+  const allExportColumnsSelection = getColumnGroupSelection(exportableColumnOptions);
+  const shownExportColumnsSelection = getColumnGroupSelection(shownExportColumnOptions);
+  const hiddenExportColumnsSelection = getColumnGroupSelection(hiddenExportColumnOptions);
   const normalizedExportColumnSearch = exportColumnSearch.trim().toLowerCase();
   const visibleExportColumnOptions = normalizedExportColumnSearch
     ? exportableColumnOptions.filter((column) => String(column.label).toLowerCase().includes(normalizedExportColumnSearch))
     : exportableColumnOptions;
+  const visibleShownExportColumnOptions = visibleExportColumnOptions.filter((column) => column.shownInTable !== false);
+  const visibleHiddenExportColumnOptions = visibleExportColumnOptions.filter((column) => column.shownInTable === false);
+  const toggleExportColumnGroup = (columns, selection) => {
+    const columnKeys = new Set(columns.map((column) => String(column.key)));
+    setSelectedExportColumnKeys((current) => selection.all
+      ? current.filter((key) => !columnKeys.has(key))
+      : [...new Set([...current, ...columnKeys])]);
+  };
+  const toggleAllExportColumns = () => {
+    setSelectedExportColumnKeys(allExportColumnsSelection.all
+      ? []
+      : exportableColumnOptions.map((column) => String(column.key)));
+  };
+  const prepareExportBody = async (format, requestId) => {
+    try {
+      const body = await getExportBody(
+        format,
+        exportableColumnOptions.map((column) => String(column.key)),
+      );
+      if (requestId !== exportPreparationRef.current) return;
+      setPreparedExportBody(body || null);
+      setExportLeadCount(Array.isArray(body?.leadIds) ? body.leadIds.length : null);
+    } catch {
+      if (requestId !== exportPreparationRef.current) return;
+      setPreparedExportBody(null);
+      setExportLeadCount(null);
+    } finally {
+      if (requestId === exportPreparationRef.current) setPreparingExportBody(false);
+    }
+  };
+  const requestExport = (format = "csv") => {
+    if (typeof getExportBody !== "function" || exportableColumnOptions.length === 0) {
+      exportPreparationRef.current += 1;
+      setPreparedExportBody(null);
+      setExportLeadCount(null);
+      setPreparingExportBody(false);
+      void doExport(format);
+      return;
+    }
+    const requestId = exportPreparationRef.current + 1;
+    exportPreparationRef.current = requestId;
+    setPendingExportFormat(format);
+    setSelectedExportColumnKeys(exportableColumnOptions.map((column) => String(column.key)));
+    setExportColumnSearch("");
+    setPreparedExportBody(null);
+    setExportLeadCount(null);
+    setPreparingExportBody(true);
+    setExportMenuOpen(false);
+    setExportMenuPos(null);
+    setExportColumnDialogOpen(true);
+    void prepareExportBody(format, requestId);
+  };
   const toggleExportColumn = (key) => {
     setSelectedExportColumnKeys((current) => current.includes(key)
       ? current.filter((currentKey) => currentKey !== key)
       : [...current, key]);
   };
+  const renderExportSelectionCard = (label, ariaLabel, columns, selection, onChange) => (
+    <label style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, boxSizing: "border-box", padding: "9px 10px", border: "1px solid var(--border-color)", borderRadius: 10, background: "#f7f5ff", cursor: columns.length ? "pointer" : "not-allowed", opacity: columns.length ? 1 : 0.55 }}>
+      <input
+        type="checkbox"
+        checked={selection.all}
+        ref={(input) => { if (input) input.indeterminate = selection.mixed; }}
+        aria-checked={selection.mixed ? "mixed" : selection.all}
+        onChange={onChange}
+        disabled={columns.length === 0}
+        aria-label={ariaLabel}
+        style={{ flexShrink: 0, accentColor: "var(--primary-color, var(--accent-color))" }}
+      />
+      <span style={{ display: "grid", minWidth: 0, gap: 2 }}>
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: "0.8rem", fontWeight: 650 }}>{label}</span>
+        <span style={{ color: "var(--text-secondary)", fontSize: "0.7rem" }}>{selection.selectedCount} of {selection.total}</span>
+      </span>
+    </label>
+  );
+  const renderExportColumnGroup = (title, columns, selection, groupCheckboxLabel) => columns.length > 0 && (
+    <section
+      key={title}
+      role="group"
+      aria-label={title}
+      style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))",
+        columnGap: 24,
+        rowGap: 4,
+        paddingBottom: 10,
+        borderBottom: title === "Shown in table" && visibleHiddenExportColumnOptions.length > 0
+          ? "1px solid var(--border-color)"
+          : "0",
+      }}
+    >
+      <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 8, minHeight: 34, borderBottom: "1px solid var(--border-color)" }}>
+        <input
+          type="checkbox"
+          checked={selection.all}
+          ref={(input) => { if (input) input.indeterminate = selection.mixed; }}
+          aria-checked={selection.mixed ? "mixed" : selection.all}
+          onChange={() => toggleExportColumnGroup(columns, selection)}
+          aria-label={groupCheckboxLabel}
+          style={{ flexShrink: 0, accentColor: "var(--primary-color, var(--accent-color))" }}
+        />
+        <h3 style={{ margin: 0, color: "var(--text-secondary)", fontSize: "0.7rem", fontWeight: 700, letterSpacing: "0.04em", textTransform: "uppercase" }}>{title}</h3>
+        <span style={{ color: "var(--text-secondary)", fontSize: "0.7rem" }}>{selection.selectedCount} of {selection.total}</span>
+      </div>
+      {columns.map((column) => {
+        const key = String(column.key);
+        return (
+          <label key={key} style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0, minHeight: 34, cursor: "pointer", fontSize: "0.84rem" }}>
+            <input
+              type="checkbox"
+              checked={selectedExportColumnKeys.includes(key)}
+              onChange={() => toggleExportColumn(key)}
+              aria-label={column.label}
+              style={{ flexShrink: 0, accentColor: "var(--primary-color, var(--accent-color))" }}
+            />
+            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{column.label}</span>
+          </label>
+        );
+      })}
+    </section>
+  );
 
   // Close the export dropdown on outside click.
   useEffect(() => {
@@ -903,6 +1035,9 @@ export default function CsvImportExportToolbar({
   );
 
   const multiFormat = formats.length > 1;
+  const leadCountForMenuLabel = Number.isFinite(leadCountForMenu)
+    ? `${leadCountForMenu.toLocaleString()} lead${leadCountForMenu === 1 ? "" : "s"}`
+    : null;
   const actionImportHeadings = actionImport?.rows?.length ? Object.keys(actionImport.rows[0]) : [];
   const actionImportTableWidth = actionImportHeadings.reduce((total, column) => (
     total + (actionImportColumnWidths[column] || getImportActionColumnWidth(column, actionImport?.rows || []))
@@ -997,28 +1132,27 @@ export default function CsvImportExportToolbar({
           onClick={() => setExportColumnDialogOpen(false)}
         >
           <div
-            style={{ width: "min(520px, 100%)", maxHeight: "min(760px, calc(100vh - 32px))", display: "flex", flexDirection: "column", overflow: "hidden", border: "1px solid var(--border-color)", borderRadius: 12, background: "var(--modal-bg, #fff)", boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", color: "var(--text-primary)" }}
+            style={{ width: "min(720px, 100%)", maxHeight: "min(760px, calc(100vh - 32px))", display: "flex", flexDirection: "column", overflow: "hidden", border: "1px solid var(--border-color)", borderRadius: 12, background: "var(--modal-bg, #fff)", boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", color: "var(--text-primary)" }}
             onClick={(event) => event.stopPropagation()}
           >
             <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, padding: 20, borderBottom: "1px solid var(--border-color)" }}>
-              <div>
-                <h2 id="export-columns-title" style={{ margin: 0, fontSize: "1.1rem" }}>Choose export columns</h2>
-                <p style={{ margin: "0.35rem 0 0", color: "var(--text-secondary)", fontSize: "0.85rem" }}>
-                  Select the Leads table columns to include in {FORMAT_META[pendingExportFormat]?.label || pendingExportFormat.toUpperCase()}.
-                </p>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+                <span style={{ display: "grid", placeItems: "center", width: 36, height: 36, flexShrink: 0, borderRadius: 11, background: "#f1edff", color: "#6847d4" }}>
+                  <FileText size={17} aria-hidden="true" />
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <h2 id="export-columns-title" style={{ margin: 0, fontSize: "1.02rem" }}>Choose export columns</h2>
+                  <p style={{ margin: "0.25rem 0 0", color: "var(--text-secondary)", fontSize: "0.8rem" }}>
+                    Pick the Leads columns to include in your {FORMAT_META[pendingExportFormat]?.label || pendingExportFormat.toUpperCase()} file.
+                  </p>
+                </div>
               </div>
               <button type="button" className="btn-secondary" aria-label="Close export column chooser" onClick={() => setExportColumnDialogOpen(false)} style={{ padding: "0.3rem 0.55rem" }}>×</button>
             </div>
-            <div style={{ padding: "12px 20px", borderBottom: "1px solid var(--border-color)" }}>
-              <label style={{ display: "flex", alignItems: "center", gap: 10, fontWeight: 650, cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={allExportColumnsSelected}
-                  onChange={() => setSelectedExportColumnKeys(allExportColumnsSelected ? [] : exportableColumnOptions.map((column) => String(column.key)))}
-                  aria-label="Select all columns"
-                />
-                Select all columns
-              </label>
+            <div data-testid="export-column-selection-options" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))", gap: 8, padding: "12px 20px", borderBottom: "1px solid var(--border-color)" }}>
+              {renderExportSelectionCard("Select all", "Select all columns", exportableColumnOptions, allExportColumnsSelection, toggleAllExportColumns)}
+              {renderExportSelectionCard("Shown in table", "Select columns shown in table", shownExportColumnOptions, shownExportColumnsSelection, () => toggleExportColumnGroup(shownExportColumnOptions, shownExportColumnsSelection))}
+              {renderExportSelectionCard("Hidden", "Select columns that are hidden", hiddenExportColumnOptions, hiddenExportColumnsSelection, () => toggleExportColumnGroup(hiddenExportColumnOptions, hiddenExportColumnsSelection))}
             </div>
             <div style={{ padding: "12px 20px 4px" }}>
               <label style={{ display: "flex", alignItems: "center", gap: 8, border: "1px solid var(--border-color)", borderRadius: 8, padding: "0 10px", minHeight: 38 }}>
@@ -1033,35 +1167,36 @@ export default function CsvImportExportToolbar({
                 />
               </label>
             </div>
-            <div style={{ overflowY: "auto", padding: "8px 20px", display: "grid", gap: 2 }}>
+            <div style={{ overflowY: "auto", padding: "8px 20px", display: "block" }}>
               {visibleExportColumnOptions.length === 0 && (
-                <span style={{ padding: "12px 0", color: "var(--text-secondary)", fontSize: "0.88rem" }}>No columns match your search.</span>
+                <span style={{ display: "block", padding: "12px 0", color: "var(--text-secondary)", fontSize: "0.88rem" }}>No columns match your search.</span>
               )}
-              {visibleExportColumnOptions.map((column) => {
-                const key = String(column.key);
-                return (
-                  <label key={key} style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 38, cursor: "pointer", fontSize: "0.9rem" }}>
-                    <input
-                      type="checkbox"
-                      checked={selectedExportColumnKeys.includes(key)}
-                      onChange={() => toggleExportColumn(key)}
-                      aria-label={column.label}
-                    />
-                    <span>{column.label}</span>
-                  </label>
-                );
-              })}
+              {renderExportColumnGroup("Shown in table", visibleShownExportColumnOptions, shownExportColumnsSelection, "Select all shown columns")}
+              {renderExportColumnGroup("Hidden columns", visibleHiddenExportColumnOptions, hiddenExportColumnsSelection, "Select all hidden columns")}
             </div>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "14px 20px", borderTop: "1px solid var(--border-color)" }}>
-              <span style={{ color: "var(--text-secondary)", fontSize: "0.82rem" }}>{selectedExportColumnKeys.length} of {exportableColumnOptions.length} columns selected</span>
-              <div style={{ display: "flex", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "12px 20px", borderTop: "1px solid var(--border-color)" }}>
+              <div style={{ width: "min(260px, 50%)", minWidth: 0 }}>
+                <strong style={{ display: "block", color: "var(--text-primary)", fontSize: "0.78rem" }}>
+                  {preparingExportBody
+                    ? "Counting leads to export..."
+                    : exportLeadCount === null
+                      ? "Lead count unavailable"
+                      : `${exportLeadCount} lead${exportLeadCount === 1 ? "" : "s"} will be exported`}
+                </strong>
+                <span style={{ display: "block", marginTop: 3, color: "var(--text-secondary)", fontSize: "0.7rem" }}>{selectedExportColumnKeys.length} of {exportableColumnOptions.length} columns selected</span>
+                <div role="progressbar" aria-label="Selected export columns" aria-valuemin={0} aria-valuemax={exportableColumnOptions.length} aria-valuenow={selectedExportColumnKeys.length} style={{ height: 4, marginTop: 7, overflow: "hidden", borderRadius: 999, background: "var(--border-color)" }}>
+                  <span style={{ display: "block", width: `${exportableColumnOptions.length ? (selectedExportColumnKeys.length / exportableColumnOptions.length) * 100 : 0}%`, height: "100%", borderRadius: 999, background: "#6847d4", transition: "width 120ms ease" }} />
+                </div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
                 <button type="button" className="btn-secondary" onClick={() => setExportColumnDialogOpen(false)}>Cancel</button>
                 <button
                   type="button"
                   className="btn-primary"
-                  disabled={selectedExportColumnKeys.length === 0 || exporting}
+                  disabled={selectedExportColumnKeys.length === 0 || exporting || preparingExportBody}
                   onClick={() => void doExport(pendingExportFormat, selectedExportColumnKeys)}
                 >
+                  <Download size={14} aria-hidden="true" />
                   {exporting ? "Exporting..." : `Export ${FORMAT_META[pendingExportFormat]?.ext?.toUpperCase() || pendingExportFormat.toUpperCase()}`}
                 </button>
               </div>
@@ -1079,7 +1214,7 @@ export default function CsvImportExportToolbar({
           style={{ ...dropdownMenuStyle, ...importMenuPos, zIndex: 1200 }}
         >
           {combinedMenu && allowImport && <button type="button" role="menuitem" onClick={() => { setImportMenuOpen(false); setShowImport(true); }} style={dropdownItemStyle}><Download size={14} /> Import leads</button>}
-          {combinedMenu && showExport && <button type="button" role="menuitem" disabled={exporting} onClick={() => { setImportMenuOpen(false); setExportMenuPos(getViewportDropdownPosition(importMenuRef, 180)); setExportMenuOpen(true); }} style={dropdownItemStyle}><Upload size={14} /> Export leads</button>}
+          {combinedMenu && showExport && <button type="button" role="menuitem" aria-label="Export leads" aria-description={leadCountForMenuLabel ? `${leadCountForMenuLabel} will be exported` : undefined} title={leadCountForMenuLabel ? `${leadCountForMenuLabel} will be exported` : "Export leads"} disabled={exporting} onClick={() => { setImportMenuOpen(false); setExportMenuPos(getViewportDropdownPosition(importMenuRef, 180)); setExportMenuOpen(true); }} style={{ ...dropdownItemStyle, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, width: "100%", boxSizing: "border-box" }}><span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Upload size={14} /> Export leads</span>{leadCountForMenuLabel && <span aria-hidden="true" style={{ flexShrink: 0, padding: "2px 7px", borderRadius: 999, background: "#f1edff", color: "#6847d4", fontSize: "0.72rem", fontWeight: 650 }}>{leadCountForMenuLabel}</span>}</button>}
           <button type="button" role="menuitem" onClick={() => { setImportMenuOpen(false); setImportMenuPos(null); setShowRecentImport(true); }} style={dropdownItemStyle}><Eye size={14} aria-hidden="true" /> View recent import status</button>
           <button type="button" role="menuitem" onClick={() => { setImportMenuOpen(false); setImportMenuPos(null); setShowImportHistory(true); }} style={dropdownItemStyle}><Eye size={14} aria-hidden="true" /> View import history</button>
         </div>,

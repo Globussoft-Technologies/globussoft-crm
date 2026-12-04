@@ -163,10 +163,12 @@ describe('getCatalogForVertical (vertical-aware filtering)', () => {
     expect(cat.appointments).toContain('ai_call');
     expect(cat.appointments).toContain('manual_call');
     expect(cat.prescriptions).toBeDefined();
+    expect(cat.wellness_my_packages).toEqual(['read']);
     // Travel is OUT
     expect(cat.itineraries).toBeUndefined();
     expect(cat.suppliers).toBeUndefined();
     expect(cat.tmc_catalogue).toBeUndefined();
+    expect(cat.wellness_my_packages).toBeUndefined();
   });
 
   it('travel vertical = COMMON_MODULES + TRAVEL_MODULES', () => {
@@ -186,6 +188,7 @@ describe('getCatalogForVertical (vertical-aware filtering)', () => {
     expect(cat.appointments).toBeUndefined();
     expect(cat.prescriptions).toBeUndefined();
     expect(cat.gift_cards).toBeUndefined();
+    expect(cat.wellness_my_packages).toBeUndefined();
   });
 
   it('keeps TMC teacher onboarding permissions exclusive to the Travel catalog', () => {
@@ -217,6 +220,7 @@ describe('getCatalogForVertical (vertical-aware filtering)', () => {
       expect(cat.web_forms).toBeDefined();
       expect(cat.workflows).toEqual(['read', 'write', 'update', 'delete', 'manage']);
       expect(cat.patients).toBeUndefined();
+      expect(cat.wellness_my_packages).toBeUndefined();
       expect(cat.itineraries).toBeUndefined();
     }
     expect(Object.keys(generic).length).toBe(
@@ -263,8 +267,12 @@ describe('getGroupedCatalogForVertical (vertical-aware grouping)', () => {
     const grouped = getGroupedCatalogForVertical('wellness');
     const domains = grouped.map((g) => g.domain);
     expect(domains).toContain('Wellness Clinical');
+    expect(domains).toContain('Catalog');
     expect(domains).toContain('Wellness Inventory');
     expect(domains).toContain('Admin & Platform');
+    const catalogModules = grouped.find((group) => group.domain === 'Catalog').modules
+      .map((module) => module.module);
+    expect(catalogModules).toEqual(expect.arrayContaining(['wellness_packages', 'wellness_my_packages']));
     for (const d of domains) {
       expect(d.startsWith('Travel '), `wellness leaked travel domain: ${d}`).toBe(false);
     }

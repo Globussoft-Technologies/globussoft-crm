@@ -26,6 +26,7 @@ import Layout from "./components/Layout";
 import SubscriptionGate from "./components/SubscriptionGate";
 import RouteErrorBoundary from "./components/RouteErrorBoundary";
 import RoleGuard from "./components/RoleGuard";
+import PackageCatalogRoute from "./components/wellness/PackageCatalogRoute";
 import GenericAccessGuard from "./components/GenericAccessGuard";
 import { NotifyProvider } from "./utils/notify";
 import { ActiveSubBrandProvider } from "./utils/subBrand";
@@ -710,6 +711,7 @@ const WellnessMyAppointments = lazy(
   () => import("./pages/wellness/MyAppointments"),
 );
 const WellnessMyBookings = lazy(() => import("./pages/wellness/MyBookings"));
+const WellnessMyPackages = lazy(() => import("./pages/wellness/MyPackages"));
 const WellnessReports = lazy(() => import("./pages/wellness/Reports"));
 const WellnessVisits = lazy(() => import("./pages/wellness/Visits"));
 const WellnessPrescriptions = lazy(
@@ -2014,7 +2016,26 @@ export default function App() {
                         path="wellness/packages"
                         element={
                           <WellnessOnly>
-                            <WellnessPackages />
+                            <PackageCatalogRoute>
+                              <WellnessPackages />
+                            </PackageCatalogRoute>
+                          </WellnessOnly>
+                        }
+                      />
+                      <Route
+                        path="wellness/my-packages"
+                        element={
+                          <WellnessOnly>
+                            <RoleGuard
+                              requiredPermission={{
+                                module: "wellness_my_packages",
+                                action: "read",
+                              }}
+                              feature="My Packages"
+                              lockedInPlace
+                            >
+                              <WellnessMyPackages />
+                            </RoleGuard>
                           </WellnessOnly>
                         }
                       />

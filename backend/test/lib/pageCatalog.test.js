@@ -55,6 +55,17 @@ describe('PAGE_CATALOG shape', () => {
       .toMatchObject({ label: 'Service Catalog' });
   });
 
+  it('lists My Packages as a permission-gated page with its own read permission', () => {
+    const page = getCatalogForVertical('wellness').find((entry) => entry.path === '/wellness/my-packages');
+    expect(page)
+      .toMatchObject({
+        label: 'My Packages',
+        category: 'Catalog',
+        requiredPermissions: [{ module: 'wellness_my_packages', action: 'read' }],
+      });
+    expect(page).not.toHaveProperty('customerOnly');
+  });
+
   it('every requiredPermission has module + action strings', () => {
     for (const p of PAGE_CATALOG) {
       for (const perm of p.requiredPermissions) {

@@ -99,7 +99,7 @@ function legacyTestPermissionsForRole(role) {
     // Historically MANAGER could not delete or manage tenant-level admin modules.
     const adminOnlyModules = new Set([
       'roles', 'permissions', 'staff', 'tenants', 'billing', 'settings',
-      'subscriptions', 'integrations', 'email_templates', 'smtp',
+      'subscriptions', 'integrations', 'email_templates', 'smtp', 'leave_policies',
     ]);
     for (const p of Array.from(perms)) {
       const [mod, action] = p.split('.');
@@ -236,6 +236,10 @@ const CUSTOMER_SAFE_PERMISSIONS = new Set([
   // Per-user-scoped via Patient.userId lookup. See backend/routes/
   // wellness.js:/my-prescriptions for the contract.
   'my_prescriptions.read',
+  // Patient-scoped package list and session requests. The package route
+  // resolves Patient.userId from the signed-in user and never trusts a
+  // caller-supplied patient id.
+  'wellness_my_packages.read',
   // Per-user-scoped via the assigned-doctor join (CUSTOMER users land
   // in the empty-set branch because they're never the assigned
   // practitioner — harmless if granted).

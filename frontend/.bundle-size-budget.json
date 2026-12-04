@@ -77,7 +77,8 @@
   ],
 
   "totals": {
-    "all-js-maxKB": 11550,
+    "all-js-maxKB": 11570,
+    "//pr1730-js": "PR #1730 adds leave policy management, assigned patient-package checkout, Telegram bot administration, and lead export controls across existing route-split chunks. Linux CI measures 11551.3 KB and a fresh Windows production build measures 11557.1 KB of aggregate JS; raise the cap by 20 KB to retain 12.9 KB against the larger measurement. Every per-chunk limit remains unchanged.",
     "//pr1720-generic-workflows-js": "11450 -> 11550 KB: permission-aware Generic CRM Web Forms, reporting, RBAC, notifications, and import workflows add intentional code across existing lazy feature chunks without a new runtime dependency. The original PR measured 11460.9 KB in Linux CI and 11466.7 KB on Node 24 Windows; after rebasing over the Telegram and duplicate/export feature merges, the Windows production build measures 11508.6 KB. Retain 41.4 KB against the combined measurement while preserving every per-chunk and CSS cap.",
     "//pr1710-travel-wellness-workflows-js": "11275 -> 11350 KB: PR #1710 adds TMC trip filtering and column controls, Wellness attendance regularization and WhatsApp setup, searchable invoice selections, and permission controls. The Node 24 Windows production build measures 11306.5 KB; retain 43.5 KB aggregate headroom while preserving every per-chunk cap.",
     "//pipeline-conflict-repair": "11300 KB: restores CI headroom after the Generic CRM pipeline/stage UI reconciliation; no new runtime dependency or per-chunk budget increase.",
@@ -127,7 +128,8 @@
     "//previous-total-bump-3": "7950→8150 on 2026-09-15: PR #1441 adds lazy-loaded contact/deal profile workflows and the standalone email composer, bringing total JS to 8027.5 KB. No new runtime dependency was added; this preserves 122.5 KB headroom while retaining per-chunk limits.",
     "//previous-total-bump-2": "7850→7950 on 2026-09-10: PR #1432 added the lazy-loaded TMC teacher and parent portal screens, bringing total JS to 7885.4 KB. The feature adds no new dependency; this restores 64.6 KB of total-budget headroom while retaining the existing per-chunk limits.",
     "//previous-total-bump": "7800→7850 on 2026-09-04: PR #1404 added the wellness patient-signature workflow and pushed total JS to 7803.4 KB. This small increase restored 46.6 KB headroom; no new dependency was introduced.",
-    "all-css-maxKB": 1120,
+    "all-css-maxKB": 1170,
+    "//pr1730-css": "PR #1730 adds scoped leave-management layout and responsive styles plus Telegram administration and alert panels. Linux CI measures 1155.5 KB of aggregate CSS; raise the cap by 50 KB to retain 14.5 KB of headroom. Every per-chunk limit remains unchanged.",
     "//travel-email-editor-css": "2026-12-04: Travel Email Automation's split editor, preview canvas, responsive modal, and delivery-history styling adds intentional scoped CSS. CI measures 1114.2 KB; raise the aggregate cap to 1120 KB while retaining all per-chunk limits.",
     "//pr1719-css-budget": "Dedicated wellness package views, attendance regularization dialog, and responsive refinements measure 1100.3 KB of aggregate CSS in the production build. Raise the cap by 5 KB while retaining a small reviewable margin.",
     "//pr1711-landing-pages-css": "PR #1711 adds styles for the Travel CRM landing page cards, date filter, tooltips, and draft generator. The production build measured 1034.0 KB of CSS in CI, leaving 6 KB of headroom.",

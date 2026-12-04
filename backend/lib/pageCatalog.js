@@ -253,6 +253,13 @@ const PAGE_CATALOG = [
     requiredPermissions: [{ module: 'wellness_packages', action: 'read' }],
   },
   {
+    path: '/wellness/my-packages',
+    label: 'My Packages',
+    description: 'View packages assigned to your account and request sessions',
+    category: 'Catalog',
+    requiredPermissions: [{ module: 'wellness_my_packages', action: 'read' }],
+  },
+  {
     path: '/wellness/service-categories',
     label: 'Service Categories',
     description: 'Hierarchical taxonomy of services',

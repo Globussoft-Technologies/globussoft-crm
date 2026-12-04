@@ -71,6 +71,7 @@ const CUSTOMER_PERMISSIONS = [
   'my_prescriptions.read',
   // Patient appointment management — /wellness/my-bookings.
   'my_bookings.read',
+  'wellness_my_packages.read',
   // Android-app prescription renewal flow — raise + list your OWN requests.
   'my_prescription_requests.read', 'my_prescription_requests.write',
   'consents.read',
@@ -192,7 +193,7 @@ async function seedOwnerRole() {
   return ownerRole;
 }
 
-async function seedTenantRoles(tenantId) {
+async function seedTenantRoles(tenantId, vertical = 'generic') {
   console.log(`\n=== tenant=${tenantId} ===`);
 
   const adminRole = await ensureRole({
@@ -223,7 +224,10 @@ async function seedTenantRoles(tenantId) {
     isSystem: true,
     userType: 'CUSTOMER',
   });
-  await grantPermissionList(customerRole.id, CUSTOMER_PERMISSIONS);
+  await grantPermissionList(customerRole.id, [
+    ...CUSTOMER_PERMISSIONS.filter((permission) => permission !== 'wellness_my_packages.read'),
+    ...(vertical === 'wellness' ? ['wellness_my_packages.read'] : []),
+  ]);
 
   const userRole = await ensureRole({
     tenantId,
@@ -296,7 +300,7 @@ async function main() {
   }
 
   for (const t of tenants) {
-    const roles = await seedTenantRoles(t.id);
+    const roles = await seedTenantRoles(t.id, t.vertical);
     await assignUsersForTenant(t.id, roles);
   }
 

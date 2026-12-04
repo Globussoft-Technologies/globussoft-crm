@@ -333,6 +333,10 @@ const WELLNESS_MODULES = {
   // so non-staff roles (CUSTOMER) can be denied; the API enforces
   // approval-tier gating via verifyRole independently of `.manage`.
   leave: ["read", "write", "manage"],
+  // Policy authoring is a narrower HR/admin capability than approving
+  // ordinary requests. Custom HR roles can receive this without granting
+  // the general leave.manage permission to every manager.
+  leave_policies: ["read", "manage"],
 };
 
 // ─────────────────────────────────────────────────────────────────────
@@ -578,12 +582,16 @@ const WELLNESS_DOMAINS_BODY = [
     ],
   },
   {
+    domain: "Catalog",
+    modules: ["wellness_packages", "wellness_my_packages"],
+  },
+  {
     domain: "Wellness Inventory",
     modules: ["products", "inventory", "pos"],
   },
   {
     domain: "Staff Self-Service",
-    modules: ["attendance", "leave"],
+    modules: ["attendance", "leave", "leave_policies"],
   },
 ];
 

@@ -7,7 +7,7 @@ beforeEach(() => { vi.clearAllMocks(); });
 test('Super Admin configures the shared bot and its public webhook', async () => {
   superAdminFetch.mockResolvedValue({ configured: false, username: '', webhookUrl: '' });
   render(<SuperAdminTelegram />);
-  await screen.findByText('No Telegram bot configured.');
+  await screen.findByText('No bots connected yet');
   fireEvent.change(screen.getByLabelText('Bot token'), { target: { value: '123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZ123456' } });
   fireEvent.change(screen.getByLabelText('Public HTTPS webhook URL'), { target: { value: 'https://crm.example.com/api/telegram-alerts/webhook' } });
   superAdminFetch.mockResolvedValueOnce({ configured: true, botId: 123456789, username: 'CrmBot', webhookUrl: 'https://crm.example.com/api/telegram-alerts/webhook/123456789' });
@@ -35,4 +35,18 @@ test('lists saved bots and lets Super Admin add another without replacing them',
   expect(screen.getByLabelText('Bot token')).toBeRequired();
   expect(screen.getByLabelText('Public HTTPS webhook URL')).toHaveValue('https://crm.example.com/api/telegram-alerts/webhook');
   expect(screen.getByRole('link', { name: '@FirstBot' })).toBeInTheDocument();
+});
+test('deleting a bot requires confirmation and removes it from the directory', async () => {
+  superAdminFetch.mockResolvedValue({ bots: [{ botId: 123456789, username: 'CrmBot', configured: true, webhookUrl: 'https://crm.example.com/api/telegram-alerts/webhook/123456789' }] });
+  render(<SuperAdminTelegram />);
+  await screen.findByRole('link', { name: '@CrmBot' });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Delete @CrmBot' }));
+  expect(screen.getByRole('group', { name: 'Confirm deletion of @CrmBot' })).toHaveTextContent('deletes CRM channel configurations');
+  superAdminFetch.mockResolvedValueOnce({ deleted: true, botId: 123456789, username: 'CrmBot', disconnectedChannels: 2 });
+  fireEvent.click(screen.getByRole('button', { name: 'Delete bot' }));
+
+  await waitFor(() => expect(superAdminFetch).toHaveBeenCalledWith('/telegram/123456789', { method: 'DELETE' }));
+  expect(screen.queryByRole('link', { name: '@CrmBot' })).not.toBeInTheDocument();
+  expect(await screen.findByRole('status')).toHaveTextContent('2 linked CRM channels were disconnected');
 });

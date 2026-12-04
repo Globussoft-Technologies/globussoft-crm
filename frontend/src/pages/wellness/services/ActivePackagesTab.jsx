@@ -13,7 +13,6 @@ import {
   ShoppingBag,
   Loader,
   CheckCircle2,
-  CalendarPlus,
   Pencil,
   Save,
   X,
@@ -54,16 +53,6 @@ const TAX_OPTIONS = [
 const MIN_SESSIONS = 1;
 const MAX_SESSIONS = 60;
 
-/**
- * Still has sessions on it, and still in time to use them — the state in which
- * buying the same package again would charge for something unused.
- */
-function holdsUsableSessions(plan) {
-  if (!plan) return false;
-  if (plan.completedSessions >= plan.totalSessions) return false;
-  return !planLapsed(plan);
-}
-
 /** True once a plan's use-by date has gone. */
 function planLapsed(plan) {
   if (!plan?.nextDueAt) return false;
@@ -87,16 +76,16 @@ function toDateInput(value) {
  * is catalog config.
  *
  * Two surfaces render this: the staff "Packages you offer" tab (mutable),
- * and the customer-facing Packages tab (`readOnly`).
+ * and the customer-facing My Packages tab (`readOnly`).
  *
  * `isActive` = offered at all. `isPublic` = listed on the customer catalog.
  * Both are toggled here, because "built but not yet published" is the normal
  * state of a package while pricing is still being agreed.
  *
  * Read-only for customers (`readOnly`), which is how the same component backs
- * the customer-facing Packages tab without a second implementation.
+ * the customer-facing My Packages tab without a second implementation.
  */
-export default function ActivePackagesTab({ packages, loading, onChanged, readOnly = false, onBuy = null, buyingId = null, onRequestSession = null }) {
+export default function ActivePackagesTab({ packages, loading, onChanged, readOnly = false, onBuy = null, buyingId = null }) {
   const notify = useNotify();
   const [busyId, setBusyId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -112,6 +101,7 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
   const [optimistic, setOptimistic] = useState({});
   const minSellByDate = todayDateInput();
   const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
+  const searchLabel = readOnly ? 'Search your packages' : 'Search offered packages';
   const filteredPackages = useMemo(() => packages.filter((pkg) => {
     if (!normalizedSearch) return true;
     const searchableFields = [
@@ -358,11 +348,11 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
       <div className="glass" style={{ padding: '2.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
         <Package size={28} style={{ color: 'var(--accent-color)', marginBottom: '0.6rem' }} />
         <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '0.3rem' }}>
-          {readOnly ? 'No packages available yet' : 'No packages saved yet'}
+          {readOnly ? 'No packages assigned yet' : 'No packages saved yet'}
         </div>
         <div style={{ fontSize: '0.85rem' }}>
           {readOnly
-            ? 'Your clinic has not published any packages. Check back soon.'
+            ? 'Packages assigned to you by your clinic will appear here.'
             : 'Build one on the Packages tab and save it to see it here.'}
         </div>
       </div>
@@ -379,7 +369,7 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
     <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem', marginBottom: '0.85rem' }}>
       <label style={{ position: 'relative', flex: '1 1 280px', minWidth: 0 }}>
         <span style={{ position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0 }}>
-          Search offered packages
+          {searchLabel}
         </span>
         <Search
           size={16}
@@ -388,7 +378,7 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
         />
         <input
           type="search"
-          aria-label="Search offered packages"
+          aria-label={searchLabel}
           placeholder="Search packages or included services…"
           value={searchQuery}
           onChange={(event) => setSearchQuery(event.target.value)}
@@ -413,6 +403,12 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
         // What the card shows: the row as loaded, with an in-flight toggle
         // applied on top so the badge and the button label change on click.
         const view = optimistic[pkg.id] ? { ...pkg, ...optimistic[pkg.id] } : pkg;
+        const hasOwnedPlan = readOnly && Boolean(pkg.ownedPlan);
+        const assignedTotal = Number(pkg.ownedPlan?.paymentAmount ?? pkg.ownedPlan?.totalPrice);
+        const displayPrice = hasOwnedPlan && Number.isFinite(assignedTotal)
+          ? assignedTotal
+          : Number(pkg.price) || 0;
+        const canPay = Number.isFinite(displayPrice) && displayPrice > 0;
         return (
           <div
             key={pkg.id}
@@ -439,8 +435,8 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '0.25rem', flexShrink: 0, maxWidth: '42%' }}>
                 {!view.isActive && <Badge tone="muted">Retired</Badge>}
-                {view.isActive && view.isPublic && <Badge tone="success">Live</Badge>}
-                {view.isActive && !view.isPublic && <Badge tone="warn">Draft</Badge>}
+                {!readOnly && view.isActive && view.isPublic && <Badge tone="success">Live</Badge>}
+                {!readOnly && view.isActive && !view.isPublic && <Badge tone="warn">Draft</Badge>}
                 {/* A package past its sell-by is already gone from the customer
                     catalog — say so here rather than leaving staff to wonder
                     why a "Live" package isn't showing up. */}
@@ -537,18 +533,17 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
 
             <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem', marginTop: '0.1rem', paddingTop: '0.55rem', borderTop: '1px solid var(--border-color)' }}>
               <span style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--accent-color)' }}>
-                ₹{Math.round(pkg.price).toLocaleString('en-IN')}
+                ₹{Math.round(displayPrice).toLocaleString('en-IN')}
               </span>
-              {pkg.grossPrice > pkg.price && (
+              {!hasOwnedPlan && pkg.grossPrice > pkg.price && (
                 <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', textDecoration: 'line-through' }}>
                   ₹{Math.round(pkg.grossPrice).toLocaleString('en-IN')}
                 </span>
               )}
             </div>
 
-            {/* What a buyer needs after paying: that it is theirs, how much
-                of it is left, and the date it stops being usable. Without this
-                the card looked identical before and after the purchase. */}
+            {/* What a patient needs to know: that this package is assigned to
+                them, how much is left, and the date it stops being usable. */}
             {readOnly && pkg.ownedPlan && (
               <div
                 data-testid={`package-owned-${pkg.id}`}
@@ -556,20 +551,24 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
                   marginTop: '0.5rem',
                   padding: '0.6rem 0.7rem',
                   borderRadius: 8,
-                  background: 'rgba(16,185,129,0.10)',
-                  border: '1px solid rgba(16,185,129,0.28)',
+                  background: pkg.ownedPlan.paymentStatus === 'paid' ? 'rgba(16,185,129,0.10)' : 'rgba(160,124,74,0.10)',
+                  border: pkg.ownedPlan.paymentStatus === 'paid' ? '1px solid rgba(16,185,129,0.28)' : '1px solid rgba(160,124,74,0.28)',
                   display: 'grid',
                   gap: '0.25rem',
                   fontSize: '0.75rem',
                 }}
               >
-                <span style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#10b981', fontWeight: 600 }}>
-                  <CheckCircle2 size={13} /> You bought this
+                <span style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: pkg.ownedPlan.paymentStatus === 'paid' ? '#10b981' : '#a07c4a', fontWeight: 600 }}>
+                  <CheckCircle2 size={13} /> {pkg.ownedPlan.paymentStatus === 'paid'
+                    ? 'Paid package'
+                    : pkg.ownedPlan.paymentStatus === 'pending'
+                      ? 'Payment pending'
+                      : 'Payment due'}
                 </span>
                 <span style={{ color: 'var(--text-secondary)' }}>
                   {Math.max(0, pkg.ownedPlan.totalSessions - pkg.ownedPlan.completedSessions)} of{' '}
                   {pkg.ownedPlan.totalSessions} sessions left
-                  {pkg.ownedPlan.startedAt ? ` · bought ${formatDate(pkg.ownedPlan.startedAt)}` : ''}
+                  {pkg.ownedPlan.startedAt ? ` · started ${formatDate(pkg.ownedPlan.startedAt)}` : ''}
                 </span>
                 {pkg.ownedPlan.nextDueAt && (
                   <span style={{ color: planLapsed(pkg.ownedPlan) ? '#f59e0b' : 'var(--text-secondary)' }}>
@@ -589,56 +588,15 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
                 {!pkg.ownedPlan.nextDueAt && (
                   <span style={{ color: 'var(--text-secondary)' }}>No expiry — book whenever suits you</span>
                 )}
-
-                {/* Owning sessions is only useful if you can ask to use one.
-                    Hidden once they are all spent — there is nothing left to
-                    book, and the Buy again button below is the real action. */}
-                {onRequestSession
-                  && pkg.ownedPlan.completedSessions < pkg.ownedPlan.totalSessions
-                  && !planLapsed(pkg.ownedPlan) && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onRequestSession(pkg)}
-                      data-testid={`package-request-session-${pkg.id}`}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '0.35rem',
-                        marginTop: '0.35rem',
-                        padding: '0.45rem 0.75rem',
-                        background: 'rgba(16,185,129,0.16)',
-                        border: '1px solid rgba(16,185,129,0.4)',
-                        borderRadius: 7,
-                        color: '#10b981',
-                        fontSize: '0.75rem',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <CalendarPlus size={13} /> Request a session
-                    </button>
-                    {pkg.ownedPlan.nextDueAt && (
-                      <span
-                        data-testid={`package-valid-till-${pkg.id}`}
-                        style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}
-                      >
-                        Package valid till {formatDate(pkg.ownedPlan.nextDueAt)}.
-                      </span>
-                    )}
-                  </>
-                )}
               </div>
             )}
 
-            {/* The customer's only action. Price and tax are recomputed
-                server-side at checkout — this button carries no amount.
-                Hidden while they still hold usable sessions from this package:
-                the server refuses that purchase, and offering a button that
-                cannot work is worse than offering none. It returns once the
-                sessions are spent or the window has closed. */}
-            {readOnly && onBuy && view.isActive && !holdsUsableSessions(pkg.ownedPlan) && (
+            {/* Customers can settle assigned plans at their saved total. */}
+            {readOnly && onBuy && (
+              (pkg.ownedPlan
+                ? pkg.ownedPlan.paymentStatus !== 'paid' && canPay
+                : view.isActive && canPay)
+            ) && (
               <button
                 type="button"
                 disabled={buyingId != null}
@@ -652,10 +610,10 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
                   marginTop: '0.6rem',
                   padding: '0.55rem 1rem',
                   width: '100%',
-                  background: pkg.ownedPlan ? 'transparent' : 'var(--accent-color)',
-                  border: pkg.ownedPlan ? '1px solid var(--border-color)' : 'none',
+                  background: 'var(--primary-color, var(--accent-color))',
+                  border: 'none',
                   borderRadius: 8,
-                  color: pkg.ownedPlan ? 'var(--text-secondary)' : '#fff',
+                  color: '#fff',
                   fontSize: '0.85rem',
                   fontWeight: 600,
                   cursor: buyingId != null ? 'not-allowed' : 'pointer',
@@ -668,7 +626,11 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
                   </>
                 ) : (
                   <>
-                    <ShoppingBag size={14} /> {pkg.ownedPlan ? 'Buy again' : 'Buy package'}
+                    <ShoppingBag size={14} /> {pkg.ownedPlan
+                      ? (pkg.ownedPlan.paymentStatus === 'pending'
+                        ? 'Continue payment'
+                        : `Pay ₹${Math.round(displayPrice).toLocaleString('en-IN')}`)
+                      : 'Buy package'}
                   </>
                 )}
               </button>

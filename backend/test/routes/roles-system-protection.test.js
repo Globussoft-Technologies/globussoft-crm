@@ -872,13 +872,14 @@ describe('vertical-scoped permission catalog responses', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.vertical).toBe('wellness');
-    expect(Object.keys(res.body.catalog)).toHaveLength(81);
+    expect(Object.keys(res.body.catalog)).toHaveLength(82);
     expect(res.body.catalog).toHaveProperty('wellness_patients');
     expect(res.body.catalog).toHaveProperty('wellness_packages');
+    expect(res.body.catalog).toHaveProperty('wellness_my_packages');
     expect(res.body.catalog).not.toHaveProperty('patients');
     expect(res.body.catalog).not.toHaveProperty('itineraries');
     expect(res.body.catalog).not.toHaveProperty('teacher_onboarding');
-    expect(res.body.domains.flatMap((domain) => domain.modules)).toHaveLength(80);
+    expect(res.body.domains.flatMap((domain) => domain.modules)).toHaveLength(81);
     expect(res.body.domains.map((domain) => domain.domain)).toContain('Clinical');
     expect(res.body.domains.map((domain) => domain.domain)).toContain('Catalog');
     expect(res.body.domains.map((domain) => domain.domain)).not.toContain('Travel Sales');

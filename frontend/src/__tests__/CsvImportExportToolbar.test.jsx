@@ -66,10 +66,12 @@ afterEach(() => {
 
 describe("CsvImportExportToolbar", () => {
   it('combines import and export into one menu without losing format choices', async () => {
-    render(<CsvImportExportToolbar entity="contacts" label="Leads" combinedMenu genericLeadWizard formats={['csv', 'xlsx']} />);
+    render(<CsvImportExportToolbar entity="contacts" label="Leads" combinedMenu genericLeadWizard formats={['csv', 'xlsx']} leadCountForMenu={3} />);
     expect(screen.queryByRole('button', { name: 'Import leads' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Import & export' }));
     expect(screen.getByRole('menuitem', { name: 'Import leads' })).toBeInTheDocument();
+    expect(screen.getByText('3 leads')).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Export leads' })).toHaveAttribute('aria-description', '3 leads will be exported');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Export leads' }));
     expect(screen.getByRole('menuitem', { name: 'CSV' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Excel (XLSX)' })).toBeInTheDocument();
@@ -103,6 +105,7 @@ describe("CsvImportExportToolbar", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Export leads" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "CSV" }));
     expect(await screen.findByRole("dialog", { name: "Choose export columns" })).toBeInTheDocument();
+    expect(await screen.findByText("2 leads will be exported")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "Name" }));
     fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
 
@@ -120,7 +123,7 @@ describe("CsvImportExportToolbar", () => {
         }),
       }),
     ));
-    expect(getExportBody).toHaveBeenCalledWith("csv", ["cf_referral_source"]);
+    expect(getExportBody).toHaveBeenCalledWith("csv", ["name", "cf_referral_source"]);
   });
 
   it("lets users select every available Leads column", async () => {
@@ -149,6 +152,61 @@ describe("CsvImportExportToolbar", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all columns" }));
     expect(screen.getByRole("checkbox", { name: "Name" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Email" })).toBeChecked();
+  });
+
+  it("groups shown and hidden columns and lets users select either group", async () => {
+    const getExportBody = vi.fn().mockResolvedValue({ leadIds: [12], columns: [] });
+    fetchMock.mockResolvedValue({ ok: true, blob: async () => new Blob(["ok"]) });
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Leads"
+        combinedMenu
+        formats={["csv", "xlsx"]}
+        getExportBody={getExportBody}
+        exportColumnOptions={[
+          { key: "name", label: "Name", shownInTable: true },
+          { key: "phone", label: "Phone", shownInTable: true },
+          { key: "email", label: "Email", shownInTable: false },
+          { key: "cf_campaign", label: "Campaign", shownInTable: false },
+        ]}
+        endpoints={{ export: "/api/csv/contacts/export.csv" }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Import & export" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Export leads" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "CSV" }));
+    const chooserDialog = await screen.findByRole("dialog", { name: "Choose export columns" });
+    expect(chooserDialog.firstElementChild).toHaveStyle({ maxHeight: 'min(760px, calc(100vh - 32px))' });
+    expect(await screen.findByText("1 lead will be exported")).toBeInTheDocument();
+
+    const shownGroup = screen.getByRole("group", { name: "Shown in table" });
+    const hiddenGroup = screen.getByRole("group", { name: "Hidden columns" });
+    expect(shownGroup).toBeInTheDocument();
+    expect(hiddenGroup).toBeInTheDocument();
+    const selectionOptions = screen.getByTestId("export-column-selection-options");
+    expect(within(selectionOptions).getByText("Select all")).toBeInTheDocument();
+    expect(within(shownGroup).getByRole("heading", { name: "Shown in table" }).parentElement).toHaveTextContent("2 of 2");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all columns" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select columns shown in table" }));
+    expect(screen.getByRole("checkbox", { name: "Name" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Phone" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Email" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Campaign" })).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select columns that are hidden" }));
+    expect(screen.getByRole("checkbox", { name: "Email" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Campaign" })).toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all columns" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select columns that are hidden" }));
+    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(getExportBody).toHaveBeenCalledWith("csv", ["name", "phone", "email", "cf_campaign"]);
+    expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).columns).toEqual([
+      { key: "email", label: "Email" },
+      { key: "cf_campaign", label: "Campaign" },
+    ]);
   });
 
   it("searches export columns without losing selections and keeps select-all scoped to the full list", async () => {

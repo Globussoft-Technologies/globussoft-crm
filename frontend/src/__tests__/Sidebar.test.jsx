@@ -848,11 +848,34 @@ describe('Sidebar — load-bearing render surface', () => {
         accessiblePages: [
           { category: 'Catalog', path: '/wellness/services', label: 'Service Catalog' },
           { category: 'Catalog', path: '/wellness/packages', label: 'Packages' },
+          { category: 'Catalog', path: '/wellness/my-packages', label: 'My Packages' },
         ],
       });
 
       await screen.findByText('Packages');
       expect(document.querySelector('a[href="/wellness/packages"]')).toBeTruthy();
+      expect(document.querySelector('a[href="/wellness/my-packages"]')).toBeTruthy();
+    });
+
+    it('shows My Packages to a staff User when that role has the dedicated read grant', async () => {
+      renderSidebar({
+        vertical: 'wellness',
+        role: 'USER',
+        userType: 'STAFF',
+        permissions: ['wellness_my_packages.read'],
+        accessiblePages: [
+          {
+            category: 'Catalog',
+            path: '/wellness/my-packages',
+            label: 'My Packages',
+            requiredPermissions: [{ module: 'wellness_my_packages', action: 'read' }],
+          },
+        ],
+      });
+
+      await screen.findByText('My Packages');
+      expect(document.querySelector('a[href="/wellness/my-packages"]')).toBeTruthy();
+      expect(document.querySelector('a[href="/wellness/packages"]')).toBeNull();
     });
 
     it('renders the wellness invoice entry in Finance when /wellness/invoices is accessible', async () => {

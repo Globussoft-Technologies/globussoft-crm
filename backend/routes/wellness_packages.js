@@ -7,8 +7,8 @@
  * WHAT CHANGED
  *   The package builder used to be a pricing calculator that created no
  *   record — it produced a copy-paste sales pitch and nothing else. Admins can
- *   now save named packages, and the customer-facing catalog lists the public
- *   ones.
+ *   now save named packages. The customer-facing My Packages view is scoped
+ *   to packages with an active or paused plan assigned to that patient.
  *
  * PRICING IS A SNAPSHOT, NOT A DERIVATION
  *   `serviceIds` is a JSON array rather than a join table, and `grossPrice` /
@@ -19,11 +19,11 @@
  *   staff can see drift without the price moving under them.
  *
  * VISIBILITY
- *   `isActive` = offered at all. `isPublic` = listed on the customer catalog.
- *   A bespoke package negotiated for one client stays active but private.
- *   `sellByDate` is a third, time-based gate: past it the customer catalog
- *   drops the package, while staff keep seeing it flagged — a seasonal offer
- *   closes itself instead of relying on someone remembering to unpublish it.
+ *   `isActive` and `isPublic` govern packages available for purchase. A
+ *   bespoke package assigned to one patient can stay private; that patient
+ *   can still see it in My Packages.
+ *   `sellByDate` is checked at purchase time. Patients with an assigned plan
+ *   can still see it while they use the remaining sessions.
  */
 
 const express = require("express");
@@ -33,8 +33,27 @@ const { writeAudit, diffFields } = require("../lib/audit");
 const { sanitizeJsonForStringColumn } = require("../lib/sanitizeJson");
 const { verifyWellnessRole } = require("../middleware/wellnessRole");
 const { verifyToken } = require("../middleware/auth");
+const { requirePermission } = require("../middleware/requirePermission");
 
 const router = express.Router();
+const myPackagesReadGate = requirePermission("wellness_my_packages", "read");
+const staffPackagesReadGate = requirePermission("wellness_packages", "read");
+
+function requireMyPackagesPermission(req, res, next) {
+  const isCustomer = req.user.userType === "CUSTOMER" || req.user.role === "CUSTOMER";
+  if (isCustomer || req.query?.mine === "true" || req.body?.assignedPlanId != null) {
+    return myPackagesReadGate(req, res, next);
+  }
+  return next();
+}
+
+function requirePackageListPermission(req, res, next) {
+  const isCustomer = req.user.userType === "CUSTOMER" || req.user.role === "CUSTOMER";
+  if (isCustomer || req.query?.mine === "true") {
+    return myPackagesReadGate(req, res, next);
+  }
+  return staffPackagesReadGate(req, res, next);
+}
 
 const tenantWhere = (req, extra = {}) => ({ tenantId: req.user.tenantId, ...extra });
 
@@ -719,20 +738,129 @@ async function attachOwnership(req, packages) {
 }
 
 /**
+ * Customer package view: packages with a current plan assigned to the signed-in
+ * customer's linked patient record. Public catalog offers belonging to other
+ * patients (or not assigned to anyone) are deliberately excluded.
+ */
+async function loadAssignedPackages(req) {
+  const { userId, tenantId } = req.user;
+  const patient = await prisma.patient.findFirst({
+    where: { tenantId, userId, deletedAt: null },
+    select: { id: true },
+  });
+  if (!patient) return [];
+
+  const plans = await prisma.treatmentPlan.findMany({
+    where: {
+      tenantId,
+      patientId: patient.id,
+      servicePackageId: { not: null },
+      status: { in: ["active", "paused"] },
+    },
+    orderBy: { startedAt: "desc" },
+    select: {
+      id: true,
+      servicePackageId: true,
+      status: true,
+      totalSessions: true,
+      completedSessions: true,
+      totalPrice: true,
+      startedAt: true,
+      nextDueAt: true,
+    },
+  });
+
+  // Keep the latest current plan when the patient has more than one plan for
+  // the same package. The package id list is scoped to this patient before the
+  // package rows are loaded, so catalog visibility cannot widen it.
+  const planByPackage = new Map();
+  for (const plan of plans) {
+    if (plan.servicePackageId != null && !planByPackage.has(plan.servicePackageId)) {
+      planByPackage.set(plan.servicePackageId, plan);
+    }
+  }
+  const packageIds = [...planByPackage.keys()];
+  if (!packageIds.length) return [];
+
+  const rows = await prisma.servicePackage.findMany({
+    where: tenantWhere(req, { id: { in: packageIds } }),
+    orderBy: [{ isActive: "desc" }, { createdAt: "desc" }],
+    take: Math.min(parseInt(req.query.limit, 10) || 200, 500),
+  });
+  const decorated = await decorate(tenantId, rows);
+  const paymentByPlan = await loadPlanPaymentRows(tenantId, [...planByPackage.values()]);
+  return decorated.map((pkg) => {
+    const ownedPlan = planByPackage.get(pkg.id);
+    const payment = ownedPlan ? paymentByPlan.get(ownedPlan.id) : null;
+    return {
+      ...pkg,
+      ownedPlan: ownedPlan
+        ? {
+          ...ownedPlan,
+          paymentStatus: payment?.status === "SUCCESS" ? "paid" : payment?.status === "PENDING" ? "pending" : "unpaid",
+          paymentAmount: payment?.amount ?? ownedPlan.totalPrice,
+        }
+        : null,
+    };
+  });
+}
+
+/**
+ * Find package-payment rows tied to the selected plans. Payment.metadata is a
+ * text JSON column, so use a tenant-scoped substring candidate query and then
+ * parse + compare the numeric plan id exactly before returning any match.
+ */
+async function loadPlanPaymentRows(tenantId, plans) {
+  const planIds = [...new Set(plans.map((plan) => Number(plan.id)).filter(Number.isInteger))];
+  if (!planIds.length) return new Map();
+
+  const containsClauses = planIds.flatMap((id) => [
+    { metadata: { contains: `"treatmentPlanId":${id}` } },
+    { metadata: { contains: `"treatmentPlanId": ${id}` } },
+  ]);
+  const payments = await prisma.payment.findMany({
+    where: {
+      tenantId,
+      status: { in: ["PENDING", "SUCCESS"] },
+      OR: containsClauses,
+    },
+    orderBy: { createdAt: "desc" },
+    take: Math.min(planIds.length * 10, 500),
+    select: { id: true, status: true, gatewayId: true, amount: true, currency: true, metadata: true },
+  });
+
+  const wanted = new Set(planIds);
+  const byPlan = new Map();
+  for (const payment of payments) {
+    let meta;
+    try { meta = JSON.parse(payment.metadata || "{}"); } catch { continue; }
+    const planId = Number(meta.treatmentPlanId);
+    if (!wanted.has(planId) || !["package_payment", "assigned_package_payment"].includes(meta.kind)) continue;
+    const current = byPlan.get(planId);
+    if (!current || payment.status === "SUCCESS") byPlan.set(planId, payment);
+  }
+  return byPlan;
+}
+
+/**
  * GET /api/wellness/packages
  *
- * Any authenticated tenant user may list. Customers see only packages that are
- * both active and public; staff see everything, so an unpublished draft never
- * leaks to the people it is not meant for.
+ * Any authenticated tenant user may list. Customers see only packages with an
+ * active or paused TreatmentPlan assigned to their linked patient record.
+ * Staff see the catalog, including unpublished drafts.
  *
- * `?publicOnly=true` lets a staff user preview the customer-facing list.
+ * `?publicOnly=true` lets staff preview packages eligible for self-service purchase.
  */
-router.get("/packages", verifyToken, async (req, res) => {
+router.get("/packages", verifyToken, requirePackageListPermission, async (req, res) => {
   try {
     const isCustomer = req.user.userType === "CUSTOMER" || req.user.role === "CUSTOMER";
+    if (isCustomer || req.query.mine === "true") {
+      return res.json({ packages: await loadAssignedPackages(req) });
+    }
+
     const where = tenantWhere(req);
 
-    if (isCustomer || req.query.publicOnly === "true") {
+    if (req.query.publicOnly === "true") {
       where.isActive = true;
       where.isPublic = true;
       // A package past its sell-by date stops being offered. Rows with no
@@ -1043,15 +1171,14 @@ router.delete("/packages/:id", adminGate, async (req, res) => {
  * ORDER plus a PENDING Payment row — nothing is fulfilled until
  * /packages/confirm-payment verifies the signature.
  *
- * The amount is computed here from the stored price, never taken from the
- * client. The package must actually be on sale (see saleBlockReason), so a
- * stale tab or a hand-crafted request cannot buy a retired, unpublished or
- * lapsed package.
+ * The amount is computed here from a server-side package or assigned-plan
+ * snapshot, never taken from the client. An `assignedPlanId` settles a plan
+ * the caller owns; without it, this remains the public-offer purchase flow.
  *
  * Customer money runs on the TENANT's own Razorpay keys (BYOK) — the platform
  * keys are for subscription billing only.
  */
-router.post("/packages/:id/buy", verifyToken, async (req, res) => {
+router.post("/packages/:id/buy", verifyToken, requireMyPackagesPermission, async (req, res) => {
   try {
     const {
       getTenantRazorpayClient,
@@ -1062,13 +1189,17 @@ router.post("/packages/:id/buy", verifyToken, async (req, res) => {
     const { ensurePatientContact } = require("../lib/patientContactLink");
 
     const { userId, tenantId } = req.user;
-
-    // Buying is a patient's action. Staff are role USER / userType STAFF, and
-    // letting one through would charge the clinic's own doctor and mint a
-    // Patient record named after them — resolveSelfBookingPatient creates one
-    // for whoever is calling. Selling at the desk is a POS flow, not this.
     const isCustomer = req.user.userType === "CUSTOMER" || req.user.role === "CUSTOMER";
-    if (!isCustomer) {
+    const rawAssignedPlanId = req.body?.assignedPlanId;
+    const isAssignedPlanPayment = rawAssignedPlanId !== undefined && rawAssignedPlanId !== null && rawAssignedPlanId !== "";
+    const assignedPlanId = isAssignedPlanPayment ? Number(rawAssignedPlanId) : null;
+    if (isAssignedPlanPayment && (!Number.isInteger(assignedPlanId) || assignedPlanId < 1)) {
+      return res.status(400).json({ error: "Invalid assigned plan", code: "INVALID_PLAN" });
+    }
+    // A staff account can settle only an explicitly assigned plan, and only
+    // when it also has the My Packages read grant. It cannot buy arbitrary
+    // offers or have the checkout create a Patient record on its behalf.
+    if (!isCustomer && !isAssignedPlanPayment) {
       return res.status(403).json({
         error: "Packages are bought by patients from their own account. Sell this one at the desk instead.",
         code: "STAFF_CANNOT_BUY",
@@ -1081,44 +1212,98 @@ router.post("/packages/:id/buy", verifyToken, async (req, res) => {
       return res.status(404).json({ error: "Package not found", code: "PACKAGE_NOT_FOUND" });
     }
 
-    const blocked = saleBlockReason(pkg);
-    if (blocked) return res.status(409).json(blocked);
-
-    const breakdown = priceBreakdown(pkg);
-    if (breakdown.total <= 0) {
-      return res.status(409).json({
-        error: "This package has no price to charge",
-        code: "PACKAGE_NOT_PAYABLE",
+    let patient;
+    let heldPlan = null;
+    let existingPayment = null;
+    let breakdown;
+    if (isAssignedPlanPayment) {
+      patient = await prisma.patient.findFirst({
+        where: { tenantId, userId, deletedAt: null },
+        select: { id: true, contactId: true, name: true, email: true, phone: true },
       });
+      if (!patient) {
+        return res.status(404).json({ error: "No package is assigned to this account", code: "PACKAGE_ASSIGNMENT_NOT_FOUND" });
+      }
+      heldPlan = await prisma.treatmentPlan.findFirst({
+        where: {
+          id: assignedPlanId,
+          tenantId,
+          patientId: patient.id,
+          servicePackageId: id,
+          status: { in: ["active", "paused"] },
+        },
+        select: {
+          id: true,
+          name: true,
+          totalSessions: true,
+          completedSessions: true,
+          totalPrice: true,
+          nextDueAt: true,
+        },
+      });
+      if (!heldPlan) {
+        return res.status(404).json({ error: "That package is not assigned to this account", code: "PACKAGE_ASSIGNMENT_NOT_FOUND" });
+      }
+
+      existingPayment = (await loadPlanPaymentRows(tenantId, [heldPlan])).get(heldPlan.id) || null;
+      if (existingPayment?.status === "SUCCESS") {
+        return res.status(409).json({ error: "This package has already been paid", code: "PACKAGE_ALREADY_PAID" });
+      }
+      const total = Math.round(Number(heldPlan.totalPrice || 0) * 100) / 100;
+      if (!Number.isFinite(total) || total <= 0) {
+        return res.status(409).json({ error: "This package has no price to charge", code: "PACKAGE_NOT_PAYABLE" });
+      }
+      // The TreatmentPlan total is the price snapshot created when the clinic
+      // assigned the plan. It already includes its agreed tax amount.
+      breakdown = { baseAmount: total, taxPercent: 0, tax: 0, total };
+    } else {
+      const blocked = saleBlockReason(pkg);
+      if (blocked) return res.status(409).json(blocked);
+
+      breakdown = priceBreakdown(pkg);
+      if (breakdown.total <= 0) {
+        return res.status(409).json({
+          error: "This package has no price to charge",
+          code: "PACKAGE_NOT_PAYABLE",
+        });
+      }
+
+      patient = await resolveSelfBookingPatient({ userId, tenantId });
+      const held = await prisma.treatmentPlan.findFirst({
+        where: {
+          tenantId,
+          patientId: patient.id,
+          servicePackageId: pkg.id,
+          status: { in: ["active", "paused"] },
+        },
+        orderBy: { startedAt: "desc" },
+        select: { id: true, totalSessions: true, completedSessions: true, nextDueAt: true },
+      });
+      const alreadyHeld = alreadyHeldBlockReason(held);
+      if (alreadyHeld) return res.status(alreadyHeld.status).json(alreadyHeld.body);
     }
 
-    // Buying is always for yourself. Staff selling a package at the desk is a
-    // POS flow, not this one.
-    const patient = await resolveSelfBookingPatient({ userId, tenantId });
     const contact = await ensurePatientContact(patient, tenantId);
-
-    // Already holding this package with sessions left? Then buying it again
-    // takes money for something the customer has not used, and leaves them
-    // with two plans where the catalog can only show one — so the second
-    // purchase is invisible to the person who paid for it. Refuse it and say
-    // what they already have. Once the sessions are spent (or the window has
-    // closed) the plan stops being active and a repeat purchase is allowed.
-    const held = await prisma.treatmentPlan.findFirst({
-      where: {
-        tenantId,
-        patientId: patient.id,
-        servicePackageId: pkg.id,
-        status: { in: ["active", "paused"] },
-      },
-      orderBy: { startedAt: "desc" },
-      select: { id: true, totalSessions: true, completedSessions: true, nextDueAt: true },
-    });
-    const alreadyHeld = alreadyHeldBlockReason(held);
-    if (alreadyHeld) return res.status(alreadyHeld.status).json(alreadyHeld.body);
 
     const rp = await getTenantRazorpayClient(tenantId);
     if (!rp) {
       return res.status(503).json({ error: NOT_CONFIGURED_MESSAGE, code: "GATEWAY_NOT_CONFIGURED" });
+    }
+
+    if (existingPayment?.status === "PENDING" && existingPayment.gatewayId) {
+      const pendingTotal = Number(existingPayment.amount);
+      const pendingBreakdown = Number.isFinite(pendingTotal)
+        ? { baseAmount: pendingTotal, taxPercent: 0, tax: 0, total: pendingTotal }
+        : breakdown;
+      return res.json({
+        orderId: existingPayment.gatewayId,
+        paymentId: existingPayment.id,
+        key: rp.keyId,
+        amount: Math.round(Number(existingPayment.amount) * 100),
+        currency: existingPayment.currency || pkg.currency || "INR",
+        breakdown: pendingBreakdown,
+        package: { id: pkg.id, name: pkg.name, sessions: heldPlan.totalSessions },
+      });
     }
 
     let order;
@@ -1131,7 +1316,8 @@ router.post("/packages/:id/buy", verifyToken, async (req, res) => {
           tenantId: String(tenantId),
           userId: String(userId),
           packageId: String(pkg.id),
-          kind: "package_payment",
+          ...(heldPlan?.id ? { treatmentPlanId: String(heldPlan.id) } : {}),
+          kind: isAssignedPlanPayment ? "assigned_package_payment" : "package_payment",
         },
       });
     } catch (gatewayErr) {
@@ -1166,12 +1352,13 @@ router.post("/packages/:id/buy", verifyToken, async (req, res) => {
         // The package terms are snapshotted here so fulfilment reads what was
         // agreed at checkout, even if the package is edited mid-payment.
         metadata: JSON.stringify({
-          kind: "package_payment",
+          kind: isAssignedPlanPayment ? "assigned_package_payment" : "package_payment",
           userId,
           packageId: pkg.id,
           patientId: patient.id,
-          packageName: pkg.name,
-          sessions: pkg.sessions,
+          ...(heldPlan ? { treatmentPlanId: heldPlan.id } : {}),
+          packageName: heldPlan?.name || pkg.name,
+          sessions: heldPlan?.totalSessions || pkg.sessions,
           validityDays: pkg.validityDays,
           serviceIds: parseServiceIds(pkg.serviceIds),
           breakdown,
@@ -1186,7 +1373,7 @@ router.post("/packages/:id/buy", verifyToken, async (req, res) => {
       amount: Math.round(breakdown.total * 100),
       currency: pkg.currency || "INR",
       breakdown,
-      package: { id: pkg.id, name: pkg.name, sessions: pkg.sessions },
+      package: { id: pkg.id, name: pkg.name, sessions: heldPlan?.totalSessions || pkg.sessions },
     });
   } catch (e) {
     console.error("[wellness-packages] buy error:", e.message);
@@ -1223,6 +1410,7 @@ async function raisePackageInvoice({ tenantId, payment, meta, plan }) {
       // ledger reads at a glance: WPK = wellness package.
       invoiceNum: `WPK-${meta.packageId ?? plan.id}-${Date.now()}`,
       amount,
+      currency: payment.currency || "INR",
       status: "PAID",
       paidAt,
       // Paid on issue; a due date is required by the model.
@@ -1246,15 +1434,13 @@ async function raisePackageInvoice({ tenantId, payment, meta, plan }) {
 /**
  * POST /api/wellness/packages/confirm-payment
  *
- * Verifies the Razorpay signature and fulfils the purchase by creating the
- * patient's TreatmentPlan — the row the Active Packages tab lists as a package
- * in progress. That is the whole point of the handshake: a bundle in the
- * catalog becomes something a named patient is working through.
+ * Verifies the Razorpay signature. Public offer purchases create a TreatmentPlan;
+ * payment for an assigned package settles its existing TreatmentPlan instead.
  *
- * Idempotent: a repeated call returns the plan already created rather than
- * charging or provisioning twice.
+ * Idempotent: a repeated call returns the linked plan rather than charging,
+ * invoicing, or provisioning twice.
  */
-router.post("/packages/confirm-payment", verifyToken, async (req, res) => {
+router.post("/packages/confirm-payment", verifyToken, requireMyPackagesPermission, async (req, res) => {
   try {
     const crypto = require("crypto");
     const {
@@ -1279,11 +1465,26 @@ router.post("/packages/confirm-payment", verifyToken, async (req, res) => {
     const meta = (() => {
       try { return JSON.parse(payment.metadata || "{}"); } catch { return {}; }
     })();
-    if (meta.kind !== "package_payment") {
+    if (![
+      "package_payment",
+      "assigned_package_payment",
+    ].includes(meta.kind)) {
       return res.status(400).json({ error: "Not a package payment", code: "WRONG_PAYMENT_KIND" });
+    }
+    if (Number(meta.userId) !== Number(userId)) {
+      return res.status(403).json({ error: "This payment belongs to another account", code: "PAYMENT_FORBIDDEN" });
+    }
+    if (
+      meta.kind === "assigned_package_payment"
+      && Number(req.body?.assignedPlanId) !== Number(meta.treatmentPlanId)
+    ) {
+      return res.status(403).json({ error: "This payment is not for the assigned package", code: "PAYMENT_FORBIDDEN" });
     }
     if (payment.status === "SUCCESS" && meta.treatmentPlanId) {
       return res.json({ success: true, treatmentPlanId: meta.treatmentPlanId, alreadyConfirmed: true });
+    }
+    if (payment.gatewayId && payment.gatewayId !== razorpay_order_id) {
+      return res.status(400).json({ error: "Payment order does not match", code: "ORDER_MISMATCH" });
     }
 
     const creds = await getTenantRazorpayCreds(tenantId);
@@ -1297,6 +1498,91 @@ router.post("/packages/confirm-payment", verifyToken, async (req, res) => {
     if (expected !== razorpay_signature) {
       await prisma.payment.update({ where: { id: payment.id }, data: { status: "FAILED" } });
       return res.status(400).json({ error: "Signature verification failed", code: "BAD_SIGNATURE" });
+    }
+
+    if (meta.kind === "assigned_package_payment") {
+      const patient = await prisma.patient.findFirst({
+        where: {
+          id: Number(meta.patientId),
+          tenantId,
+          userId,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      const assignedPlan = patient && await prisma.treatmentPlan.findFirst({
+        where: {
+          id: Number(meta.treatmentPlanId),
+          tenantId,
+          patientId: patient.id,
+          servicePackageId: Number(meta.packageId),
+          status: { in: ["active", "paused"] },
+        },
+      });
+
+      if (!assignedPlan) {
+        await prisma.payment.update({
+          where: { id: payment.id },
+          data: {
+            status: "SUCCESS",
+            paidAt: new Date(),
+            gatewayId: razorpay_payment_id,
+            metadata: JSON.stringify({
+              ...meta,
+              razorpay_order_id,
+              razorpay_payment_id,
+              needsManualFulfilment: true,
+              fulfilmentError: "Assigned treatment plan is no longer available",
+            }),
+          },
+        });
+        return res.status(500).json({
+          error: "Payment succeeded but the assigned plan could not be updated. The clinic will be in touch.",
+          code: "FULFILMENT_AFTER_PAYMENT_FAILED",
+          paymentId: payment.id,
+        });
+      }
+
+      let invoice = null;
+      let invoiceError = null;
+      try {
+        invoice = await raisePackageInvoice({ tenantId, payment, meta, plan: assignedPlan });
+      } catch (err) {
+        invoiceError = err.message || String(err);
+        console.error("[wellness-packages] assigned package invoice creation failed:", invoiceError);
+      }
+
+      await prisma.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: "SUCCESS",
+          paidAt: new Date(),
+          gatewayId: razorpay_payment_id,
+          invoiceId: invoice ? invoice.id : null,
+          metadata: JSON.stringify({
+            ...meta,
+            razorpay_order_id,
+            razorpay_payment_id,
+            invoiceId: invoice ? invoice.id : null,
+            ...(invoiceError ? { invoiceError, needsManualInvoice: true } : {}),
+          }),
+        },
+      });
+
+      await writeAudit("ServicePackage", "PAYMENT", meta.packageId, userId, tenantId, {
+        packageName: meta.packageName,
+        treatmentPlanId: assignedPlan.id,
+        paymentId: payment.id,
+        invoiceId: invoice ? invoice.id : null,
+        amount: Number(payment.amount) || 0,
+      });
+
+      return res.json({
+        success: true,
+        treatmentPlanId: assignedPlan.id,
+        name: assignedPlan.name,
+        invoiceNum: invoice ? invoice.invoiceNum : null,
+      });
     }
 
     const startedAt = new Date();
@@ -1461,7 +1747,7 @@ async function loadRequestablePlan(tenantId, planId, patientId) {
  * A doctor is never taken from the client here — the accepting staff member
  * assigns one.
  */
-router.post("/packages/plans/:planId/request-session", verifyToken, async (req, res) => {
+router.post("/packages/plans/:planId/request-session", verifyToken, myPackagesReadGate, async (req, res) => {
   try {
     const { userId, tenantId } = req.user;
     const planId = Number(req.params.planId);

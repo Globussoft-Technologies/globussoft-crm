@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
-import { Send, Plus, Pencil, Trash2 } from 'lucide-react';
+import { Bot, CheckCircle2, Clock3, Copy, Info, MessageSquare, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2 } from 'lucide-react';
 import { AuthContext } from '../App';
 import { fetchApi } from '../utils/api';
 import './TelegramAlerts.css';
@@ -97,30 +97,62 @@ export default function TelegramAlerts() {
   }
   if (!allowed) return <div className="telegram-alerts-page"><h1>Telegram Alerts</h1><p>Available to generic CRM administrators.</p></div>;
   return <div className="telegram-alerts-page">
-    <header className="ta-header"><div><h1><Send size={24} /> Telegram Alerts</h1><p>Send lead alerts to the right channels with their own filters and message templates.</p></div>
-      <button className="btn btn-primary" disabled={busy || loading || codeLoading || !connection.configured} onClick={() => action(async () => setConnection(await fetchApi('/api/telegram-alerts/link', { method: 'POST', body: JSON.stringify({ botId: connection.botId }) })), 'New connection code generated')}><Plus size={16} /> Generate new code</button></header>
+    <header className="ta-header ta-page-header"><div className="ta-page-heading"><span className="ta-page-icon" aria-hidden="true"><Send size={21} /></span><div><p className="ta-eyebrow">LEAD COMMUNICATIONS</p><h1>Telegram Alerts</h1><p>Send lead alerts to the right channels with their own filters and message templates.</p></div></div>
+      <button className="btn btn-primary ta-generate-button" disabled={busy || loading || codeLoading || !connection.configured} onClick={() => action(async () => setConnection(await fetchApi('/api/telegram-alerts/link', { method: 'POST', body: JSON.stringify({ botId: connection.botId }) })), 'New connection code generated')}><Plus size={16} aria-hidden="true" /> Generate new code</button></header>
     {error && <div role="alert" className="ta-error">{error}</div>}
     {message && <div role="status" className="ta-message">{message}</div>}
-    <div className="ta-card ta-help">
-      {!connection.configured ? <p>Ask Super Admin to configure the Telegram bot. Channel linking will then be available here.</p> : <>
-        <div className="ta-header"><div><h2>Configured bot</h2><a className="ta-bot-name" href={`https://t.me/${connection.username}`} target="_blank" rel="noreferrer">@{connection.username}</a></div>{bots.length > 1 && <label>Choose bot<select value={connection.botId || ''} onChange={e => { const selected = bots.find(bot => String(bot.botId) === e.target.value); if (selected) { automaticCodeBot.current = null; setConnection({ configured: true, ...selected, code: null }); setError(''); } }}>{bots.map(bot => <option key={bot.botId} value={bot.botId}>@{bot.username}</option>)}</select></label>}</div>
-        <p>{data.channels.length} Telegram {data.channels.length === 1 ? 'channel connected' : 'channels connected'}.</p>
-        <ol><li>Create or open your Telegram channel.</li><li>Add the configured bot above as an administrator with permission to post messages.</li><li>Copy the connection code below and post it in your channel.</li></ol>
-        <div className="ta-code-panel"><h3>Channel connection code</h3>{connection.code ? <><div className="ta-actions"><code className="ta-code" aria-label="Channel connection code">{connection.code}</code><button className="btn btn-primary" disabled={busy} onClick={() => action(() => navigator.clipboard.writeText(connection.code), 'Code copied')}>Copy code</button></div><p>Single use. Expires {new Date(connection.expiresAt).toLocaleTimeString()}. Generate a new code for each additional channel.</p><button className="btn btn-secondary" disabled={busy} onClick={() => action(load, 'Channel list refreshed')}>I have posted the code - Refresh</button></> : <p role="status">{codeLoading ? 'Preparing your connection code...' : 'Generate a new code above to connect another channel.'}</p>}</div>
-        <p>Connected channels start paused. Edit their conditions and template, then enable alerts. Matching lead updates can send another alert.</p>
+    <section className="ta-card ta-help ta-setup-card">
+      {!connection.configured ? (
+        <div className="ta-unconfigured">
+          <span className="ta-unconfigured__icon" aria-hidden="true"><Bot size={23} /></span>
+          <div><p className="ta-eyebrow">TELEGRAM CONNECTION</p><h2>Bot setup needed</h2><p>Ask Super Admin to configure the Telegram bot. Channel linking will then be available here.</p></div>
+        </div>
+      ) : <>
+        <div className="ta-bot-summary">
+          <div className="ta-bot-identity">
+            <span className="ta-bot-identity__icon" aria-hidden="true"><Bot size={21} /></span>
+            <div><p className="ta-eyebrow">SHARED TELEGRAM BOT</p><h2>Configured bot</h2><a className="ta-bot-name" href={`https://t.me/${connection.username}`} target="_blank" rel="noreferrer">@{connection.username}</a></div>
+          </div>
+          <div className="ta-bot-controls">
+            <span className="ta-bot-ready"><CheckCircle2 size={15} aria-hidden="true" /> Ready to connect</span>
+            {bots.length > 1 && <label>Choose bot<select value={connection.botId || ''} onChange={e => { const selected = bots.find(bot => String(bot.botId) === e.target.value); if (selected) { automaticCodeBot.current = null; setConnection({ configured: true, ...selected, code: null }); setError(''); } }}>{bots.map(bot => <option key={bot.botId} value={bot.botId}>@{bot.username}</option>)}</select></label>}
+          </div>
+        </div>
+        <div className="ta-setup-grid">
+          <section className="ta-steps-panel" aria-labelledby="ta-steps-title">
+            <div className="ta-steps-heading"><p className="ta-eyebrow">QUICK SETUP</p><h3 id="ta-steps-title">Connect a Telegram channel</h3><p>Complete these steps to link a channel to your CRM.</p></div>
+            <ol className="ta-steps">
+              <li><span className="ta-step-number">01</span><span className="ta-step-icon" aria-hidden="true"><MessageSquare size={17} /></span><div><strong>Create or open your channel</strong><p>Use an existing channel or create a new one in Telegram.</p></div></li>
+              <li><span className="ta-step-number">02</span><span className="ta-step-icon" aria-hidden="true"><ShieldCheck size={17} /></span><div><strong>Give the bot posting access</strong><p>Add <span className="ta-inline-bot">@{connection.username}</span> as an administrator with permission to post messages.</p></div></li>
+              <li><span className="ta-step-number">03</span><span className="ta-step-icon" aria-hidden="true"><Send size={16} /></span><div><strong>Post the connection code</strong><p>Copy the one-time code and post it in your channel.</p></div></li>
+            </ol>
+            <div className="ta-channel-count"><span className="ta-channel-count__dot" aria-hidden="true" />{data.channels.length} Telegram {data.channels.length === 1 ? 'channel connected' : 'channels connected'}</div>
+          </section>
+          <section className="ta-code-panel" aria-labelledby="ta-code-title">
+            <div className="ta-code-heading"><div><p className="ta-eyebrow">SECURE CHANNEL LINK</p><h3 id="ta-code-title">Channel connection code</h3></div>{connection.code && <span className="ta-code-single-use"><CheckCircle2 size={14} aria-hidden="true" /> Single use</span>}</div>
+            {connection.code ? <>
+              <div className="ta-code-actions"><code className="ta-code" aria-label="Channel connection code">{connection.code}</code><button className="btn btn-primary" disabled={busy} onClick={() => action(() => navigator.clipboard.writeText(connection.code), 'Code copied')}><Copy size={15} aria-hidden="true" /> Copy code</button></div>
+              <div className="ta-code-footer"><p><Clock3 size={14} aria-hidden="true" /> Expires {new Date(connection.expiresAt).toLocaleTimeString()}. Generate a new code for each additional channel.</p><button className="btn btn-secondary" disabled={busy} onClick={() => action(load, 'Channel list refreshed')}><RefreshCw size={14} aria-hidden="true" /> I have posted the code - Refresh</button></div>
+            </> : <p className="ta-code-empty" role="status">{codeLoading ? 'Preparing your connection code...' : 'Generate a new code above to connect another channel.'}</p>}
+          </section>
+        </div>
+        <div className="ta-setup-note"><Info size={16} aria-hidden="true" /><p>Newly connected channels start paused. Review their conditions and message template, then enable alerts. Matching lead updates can send another alert.</p></div>
       </>}
-    </div>
-    {loading ? <p role="status">Loading channels...</p> : !data.channels.length && <div className="ta-card">No Telegram channels connected yet.</div>}
-    <div className="ta-channel-list">{data.channels.map(channel => <article className="ta-card" key={channel.channelId}>
-      <div className="ta-header"><div><h2>{channel.name}</h2><p>{channel.enabled ? 'Enabled' : 'Paused'}{(channel.botUsername || bots.find(bot => bot.botId === channel.botId)?.username) && ` · @${channel.botUsername || bots.find(bot => bot.botId === channel.botId)?.username}`}</p></div><div className="ta-actions">
+    </section>
+    <section className="ta-channel-section">
+      <div className="ta-channel-section__heading"><div><p className="ta-eyebrow">DESTINATIONS</p><h2>Connected channels</h2><p>Manage the channels that receive your lead alerts.</p></div><span className="ta-channel-section__count">{data.channels.length} {data.channels.length === 1 ? 'channel' : 'channels'}</span></div>
+      {loading ? <p className="ta-loading" role="status">Loading channels...</p> : !data.channels.length && <div className="ta-card ta-empty-channels"><span className="ta-empty-channels__icon" aria-hidden="true"><Send size={19} /></span><div><h3>No Telegram channels connected yet.</h3><p>Generate a connection code above and post it in a Telegram channel to get started.</p></div></div>}
+    </section>
+    <div className="ta-channel-list">{data.channels.map(channel => <article className="ta-card ta-channel-card" key={channel.channelId}>
+      <div className="ta-header ta-channel-card__header"><div><p className="ta-eyebrow">TELEGRAM CHANNEL</p><h2>{channel.name}</h2><p className="ta-channel-card__bot">{(channel.botUsername || bots.find(bot => bot.botId === channel.botId)?.username) ? `Connected with @${channel.botUsername || bots.find(bot => bot.botId === channel.botId)?.username}` : 'Telegram destination'}</p></div><div className="ta-actions">
         <button className="btn btn-secondary" disabled={busy} onClick={() => action(() => fetchApi(`/api/telegram-alerts/${channel.channelId}/test`, { method: 'POST' }), 'Test alert sent')}>Send test</button>
         <button className="btn btn-secondary" disabled={busy} aria-label={`Edit ${channel.name}`} onClick={() => { setForm({ ...channel }); setError(''); setMessage(''); }}><Pencil size={16} /></button>
         <button className="btn btn-secondary" disabled={busy} aria-label={`Delete ${channel.name}`} onClick={() => setDeleting(channel.channelId)}><Trash2 size={16} /></button>
       </div></div>
-      <p>{channel.events.map(e => e === 'contact.created' ? 'Lead created' : 'Lead updated').join(' · ')} · {channel.filters.length ? `Match ${channel.matchMode} of ${channel.filters.length} filters` : 'All leads'}</p>
+      <div className="ta-channel-card__summary"><span className={`ta-channel-status${channel.enabled ? ' is-enabled' : ''}`}>{channel.enabled ? 'Enabled' : 'Paused'}</span><p>{channel.events.map(e => e === 'contact.created' ? 'Lead created' : 'Lead updated').join(' · ')} · {channel.filters.length ? `Match ${channel.matchMode} of ${channel.filters.length} filters` : 'All leads'}</p></div>
       {channel.filters.map((f, i) => <div key={i} className="ta-filter-summary">{data.fields.find(field => field.key === f.field)?.label || f.field} {OPERATORS[f.op]?.toLowerCase()} {f.value}</div>)}
       <pre className="ta-template">{channel.template}</pre>
-      {deleting === channel.channelId && <div className="ta-actions"><span>Delete this channel?</span><button className="btn btn-secondary" disabled={busy} onClick={() => action(async () => { await fetchApi(`/api/telegram-alerts/${channel.channelId}`, { method: 'DELETE' }); setDeleting(null); await load(); }, 'Channel deleted')}>Delete channel</button><button className="btn btn-secondary" onClick={() => setDeleting(null)}>Cancel</button></div>}
+      {deleting === channel.channelId && <div className="ta-actions ta-delete-confirmation"><span>Delete this channel?</span><button className="btn btn-secondary" disabled={busy} onClick={() => action(async () => { await fetchApi(`/api/telegram-alerts/${channel.channelId}`, { method: 'DELETE' }); setDeleting(null); await load(); }, 'Channel deleted')}>Delete channel</button><button className="btn btn-secondary" onClick={() => setDeleting(null)}>Cancel</button></div>}
     </article>)}</div>
     {form && <div className="ta-overlay"><section ref={dialog} className="ta-dialog ta-card" role="dialog" aria-modal="true" aria-labelledby="ta-title"><form onSubmit={save}>
       <h2 id="ta-title">Edit channel</h2>

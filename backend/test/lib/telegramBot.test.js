@@ -7,7 +7,15 @@ let systemRows;
 let tenantRows;
 let config;
 function matches(row, where) {
-  return Object.entries(where).every(([key, value]) => key === 'updatedAt' ? new Date(row.updatedAt || Date.now()) < value.lt : row[key] === value);
+  return Object.entries(where).every(([key, value]) => {
+    if (key === 'OR') return value.some(clause => matches(row, clause));
+    if (value && typeof value === 'object') {
+      if ('startsWith' in value) return String(row[key] || '').startsWith(value.startsWith);
+      if ('in' in value) return value.in.includes(row[key]);
+      if ('lt' in value) return new Date(row[key] || Date.now()) < value.lt;
+    }
+    return row[key] === value;
+  });
 }
 beforeEach(() => {
   vi.stubEnv('JWT_SECRET', 'telegram-test');
@@ -21,7 +29,7 @@ beforeEach(() => {
   });
   prisma.tenant = { findUnique: vi.fn().mockResolvedValue({ vertical: 'generic' }) };
   prisma.systemSetting = {
-    findMany: vi.fn(async ({ where }) => systemRows.filter(row => row.key.startsWith(where.key.startsWith))),
+    findMany: vi.fn(async ({ where }) => systemRows.filter(row => matches(row, where))),
     findUnique: vi.fn(async ({ where }) => systemRows.find(r => r.key === where.key) || null),
     create: vi.fn(async ({ data }) => { if (systemRows.some(r => r.key === data.key)) throw Object.assign(new Error('duplicate'), { code: 'P2002' }); systemRows.push(data); return data; }),
     upsert: vi.fn(async ({ where, create, update }) => { const row = systemRows.find(r => r.key === where.key); if (row) { Object.assign(row, update); return row; } systemRows.push(create); return create; }),
@@ -29,6 +37,7 @@ beforeEach(() => {
     deleteMany: vi.fn(async ({ where }) => { const before = systemRows.length; systemRows = systemRows.filter(r => !matches(r, where)); return { count: before - systemRows.length }; }),
   };
   prisma.tenantSetting = {
+    findMany: vi.fn(async ({ where }) => tenantRows.filter(row => matches(row, where))),
     findUnique: vi.fn(async ({ where }) => tenantRows.find(r => matches(r, where.tenantId_key)) || null),
     upsert: vi.fn(async ({ where, create, update }) => { const row = tenantRows.find(r => matches(r, where.tenantId_key)); if (row) { Object.assign(row, update); return row; } tenantRows.push(create); return create; }),
     deleteMany: vi.fn(async ({ where }) => { const before = tenantRows.length; tenantRows = tenantRows.filter(r => !matches(r, where)); return { count: before - tenantRows.length }; }),
@@ -141,6 +150,47 @@ test('adding another bot preserves the existing bot and uses its own token and w
   expect(second.username).toBe('SecondBot');
   expect(second.webhookUrl).toBe(`${config.webhookUrl}/${secondId}`);
   expect(second.webhookSecret).not.toBe(config.webhookSecret);
+});
+test('deleting a bot removes its webhook, tenant channels, pending links and bindings only', async () => {
+  const botId = config.botId;
+  const otherBotId = 987654321;
+  const otherConfig = { ...config, botId: otherBotId, username: 'SecondBot', encryptedToken: alerts.encrypt('987654321:ABCDEFGHIJKLMNOPQRSTUVWXYZ123456') };
+  systemRows = [
+    { key: `${bot.CONFIG_KEY}.${botId}`, value: JSON.stringify(config) },
+    { key: `${bot.CONFIG_KEY}.${otherBotId}`, value: JSON.stringify(otherConfig) },
+  ];
+  const linkedCode = `CRM-${'A'.repeat(24)}`;
+  const linkedChannelKey = `${alerts.PREFIX}linked-${botId}--100123456`;
+  const otherChannelKey = `${alerts.PREFIX}linked-${otherBotId}--100987654`;
+  const pendingLink = { tenantId: 1, botId, code: linkedCode, expiresAt: new Date(Date.now() + 60000).toISOString() };
+  tenantRows = [
+    { tenantId: 1, key: linkedChannelKey, value: JSON.stringify({ platformBot: true, botId, chatId: '-100123456' }) },
+    { tenantId: 1, key: otherChannelKey, value: JSON.stringify({ platformBot: true, botId: otherBotId, chatId: '-100987654' }) },
+    { tenantId: 1, key: `${bot.LINK_KEY}.${botId}`, value: JSON.stringify(pendingLink) },
+  ];
+  systemRows.push(
+    { key: bot.codeKey(linkedCode), value: JSON.stringify(pendingLink), category: 'telegram-link' },
+    { key: `telegram.chat.${botId}.-100123456`, value: '1', category: 'telegram-binding' },
+  );
+
+  const result = await bot.deleteConfig(botId);
+
+  expect(result).toMatchObject({ deleted: true, botId, username: 'CrmBot', webhookRemoved: true, disconnectedChannels: 1 });
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining(`/bot${token}/deleteWebhook`), expect.objectContaining({ method: 'POST' }));
+  expect(systemRows.some(row => row.key === `${bot.CONFIG_KEY}.${botId}`)).toBe(false);
+  expect(systemRows.some(row => row.key === bot.codeKey(linkedCode))).toBe(false);
+  expect(systemRows.some(row => row.key.startsWith(`telegram.chat.${botId}.`))).toBe(false);
+  expect(systemRows.some(row => row.key === `${bot.CONFIG_KEY}.${otherBotId}`)).toBe(true);
+  expect(tenantRows.some(row => row.key === linkedChannelKey || row.key === `${bot.LINK_KEY}.${botId}`)).toBe(false);
+  expect(tenantRows.some(row => row.key === otherChannelKey)).toBe(true);
+});
+test('bot deletion keeps local configuration when Telegram cannot remove its webhook', async () => {
+  fetch.mockResolvedValue({ ok: false, json: async () => ({ ok: false }) });
+  await expect(bot.deleteConfig(config.botId)).rejects.toThrow('could not remove this bot webhook');
+  expect(systemRows.some(row => row.key === bot.CONFIG_KEY)).toBe(true);
+});
+test('bot deletion returns not found for an unknown bot', async () => {
+  await expect(bot.deleteConfig(999999999)).rejects.toMatchObject({ status: 404, code: 'TELEGRAM_LINK_ERROR' });
 });
 test('acknowledges successful channel linking once, using the selected bot', async () => {
   const link = await bot.createLink(1, config.botId);

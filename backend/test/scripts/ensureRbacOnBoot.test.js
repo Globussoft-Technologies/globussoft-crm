@@ -317,7 +317,54 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('wellness_memberships.read');
     expect(grants).toContain('wellness_adsgpt.read');
     expect(grants).toContain('wellness_callified.read');
-    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(2);
+    expect(grants).not.toContain('wellness_my_packages.read');
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(3);
+  });
+
+  test('existing customer roles receive My Packages read without granting it to staff', async () => {
+    mockPrisma.role.findMany.mockImplementation(({ where }) => {
+      if (where.OR) {
+        return Promise.resolve([
+          { id: 701, key: 'CUSTOMER', userType: 'CUSTOMER', permissions: [] },
+          { id: 702, key: 'USER', userType: 'STAFF', permissions: [] },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+
+    await provisionTenantRbac(26, { vertical: 'wellness' });
+
+    const grants = mockPrisma.rolePermission.createMany.mock.calls
+      .flatMap((call) => call[0].data)
+      .map((row) => `${row.roleId}:${row.module}.${row.action}`);
+    expect(grants).toContain('701:wellness_my_packages.read');
+    expect(grants).not.toContain('702:wellness_my_packages.read');
+  });
+
+  test('generic and travel customer roles do not receive My Packages read', async () => {
+    for (const [tenantId, vertical] of [[27, 'generic'], [28, 'travel']]) {
+      vi.clearAllMocks();
+      let idSeq = 100;
+      mockPrisma.role.findFirst.mockResolvedValue(null);
+      mockPrisma.role.findMany.mockResolvedValue([]);
+      mockPrisma.rolePermission.findFirst.mockResolvedValue(null);
+      mockPrisma.userRole.findUnique.mockResolvedValue(null);
+      mockPrisma.userRole.count.mockResolvedValue(0);
+      mockPrisma.role.create.mockImplementation(({ data }) => Promise.resolve({ id: idSeq++, ...data }));
+      mockPrisma.rolePermission.create.mockResolvedValue({});
+      mockPrisma.rolePermission.createMany.mockImplementation(async ({ data }) => ({ count: data.length }));
+      mockPrisma.userRole.create.mockResolvedValue({});
+      mockPrisma.roleWidget.create.mockResolvedValue({});
+      mockPrisma.tenantSetting.findUnique.mockResolvedValue(null);
+      mockPrisma.tenantSetting.upsert.mockResolvedValue({});
+      mockPrisma.user.findMany.mockResolvedValue([]);
+
+      await provisionTenantRbac(tenantId, { vertical });
+
+      const grants = mockPrisma.rolePermission.create.mock.calls
+        .map((call) => `${call[0].data.module}.${call[0].data.action}`);
+      expect(grants).not.toContain('wellness_my_packages.read');
+    }
   });
 
   test('a failed sidebar batch does not mark the migration complete', async () => {
@@ -366,6 +413,14 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(keys).toContain('NURSE');
     expect(keys).toContain('RECEPTIONIST');
     expect(keys).toContain('TELECALLER');
+
+    const customerRoleIndex = mockPrisma.role.create.mock.calls
+      .findIndex((call) => call[0].data.key === 'CUSTOMER');
+    const customerRoleId = 100 + customerRoleIndex;
+    const customerGrants = mockPrisma.rolePermission.create.mock.calls
+      .filter((call) => call[0].data.roleId === customerRoleId)
+      .map((call) => `${call[0].data.module}.${call[0].data.action}`);
+    expect(customerGrants).toContain('wellness_my_packages.read');
   });
 
   test('fresh wellness caller roles receive both appointment call modes', async () => {

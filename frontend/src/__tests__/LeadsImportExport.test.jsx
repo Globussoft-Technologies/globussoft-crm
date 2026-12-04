@@ -126,11 +126,12 @@ describe('<Leads /> import/export toolbar wiring', () => {
     );
   });
 
-  it('offers the tenant custom fields that are present in the Leads table', async () => {
+  it('offers tenant custom fields that are shown or hidden in the Leads table', async () => {
     fetchApiMock.mockImplementation((url, opts) => {
       if (url === '/api/lead-custom-fields') {
         return Promise.resolve([
           { id: 9, fieldKey: 'referral_source', label: 'Referral Source', fieldType: 'text' },
+          { id: 10, fieldKey: 'partner_region', label: 'Partner Region', fieldType: 'text' },
         ]);
       }
       if (url === '/api/table-column-prefs/leads') {
@@ -139,6 +140,8 @@ describe('<Leads /> import/export toolbar wiring', () => {
           availableColumns: [
             { key: 'name', label: 'Name', lockedVisible: true },
             { key: 'cf_referral_source', label: 'Referral Source' },
+            { key: 'cf_partner_region', label: 'Partner Region' },
+            { key: 'email', label: 'Email' },
             { key: 'actions', label: 'Actions', lockedVisible: true },
           ],
         });
@@ -160,14 +163,16 @@ describe('<Leads /> import/export toolbar wiring', () => {
     await waitFor(() => {
       const props = toolbarSpy.mock.calls.at(-1)?.[0];
       expect(props?.exportColumnOptions).toEqual(expect.arrayContaining([
-        expect.objectContaining({ key: 'cf_referral_source', label: 'Referral Source' }),
+        expect.objectContaining({ key: 'cf_referral_source', label: 'Referral Source', shownInTable: true }),
+        expect.objectContaining({ key: 'cf_partner_region', label: 'Partner Region', shownInTable: false }),
+        expect.objectContaining({ key: 'email', label: 'Email', shownInTable: false }),
       ]));
     });
 
     const props = toolbarSpy.mock.calls.at(-1)[0];
-    await expect(props.getExportBody('csv', ['cf_referral_source'])).resolves.toMatchObject({
+    await expect(props.getExportBody('csv', ['cf_partner_region'])).resolves.toMatchObject({
       leadIds: [41],
-      columns: [{ key: 'cf_referral_source', label: 'Referral Source' }],
+      columns: [{ key: 'cf_partner_region', label: 'Partner Region' }],
     });
   });
 

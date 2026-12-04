@@ -1491,6 +1491,7 @@ describe('<Services /> and <Packages /> — package audience', () => {
     fetchApi.mockImplementation((url) => {
       if (url.startsWith('/api/wellness/services')) return Promise.resolve(services);
       if (url === '/api/wellness/packages?mine=true') return Promise.resolve({ packages: [LIVE_PACKAGE, UNASSIGNED_PACKAGE] });
+      if (url === '/api/wellness/packages') return Promise.resolve({ packages: [LIVE_PACKAGE, UNASSIGNED_PACKAGE] });
       if (url === '/api/wellness/activetreatment') return Promise.resolve({ data: [] });
       if (url === '/api/wellness/packages/session-requests') return Promise.resolve({ requests: [] });
       return Promise.resolve({});

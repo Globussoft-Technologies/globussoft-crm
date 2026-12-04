@@ -59,7 +59,7 @@ test('deleting a configured bot requires Super Admin auth and records the destru
   await request(app).delete(path).expect(401);
 
   const token = superAuth.issueSuperAdminToken('superadmin');
-  const deleteConfig = vi.spyOn(bot, 'deleteConfig').mockResolvedValue({
+  const deleteConfig = vi.spyOn(requireCJS('../../lib/telegramBot.js'), 'deleteConfig').mockResolvedValue({
     deleted: true,
     botId: 123456789,
     username: 'CrmBot',

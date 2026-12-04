@@ -797,7 +797,7 @@ async function loadAssignedPackages(req) {
       ownedPlan: ownedPlan
         ? {
           ...ownedPlan,
-          paymentStatus: payment?.status?.toLowerCase() || "unpaid",
+          paymentStatus: payment?.status === "SUCCESS" ? "paid" : payment?.status === "PENDING" ? "pending" : "unpaid",
           paymentAmount: payment?.amount ?? ownedPlan.totalPrice,
         }
         : null,

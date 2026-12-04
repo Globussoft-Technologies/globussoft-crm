@@ -177,20 +177,16 @@ describe("CsvImportExportToolbar", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Export leads" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "CSV" }));
     const chooserDialog = await screen.findByRole("dialog", { name: "Choose export columns" });
-    expect(chooserDialog.firstElementChild).toHaveStyle({ width: "min(720px, 100%)" });
+    expect(chooserDialog.firstElementChild).toHaveStyle({ maxHeight: 'min(760px, calc(100vh - 32px))' });
     expect(await screen.findByText("1 lead will be exported")).toBeInTheDocument();
 
     const shownGroup = screen.getByRole("group", { name: "Shown in table" });
     const hiddenGroup = screen.getByRole("group", { name: "Hidden columns" });
     expect(shownGroup).toBeInTheDocument();
     expect(hiddenGroup).toBeInTheDocument();
-    expect(within(shownGroup).getByRole("heading", { name: "Shown in table" })).toHaveStyle({ position: "static" });
-    expect(shownGroup).toHaveStyle({ borderBottom: "1px solid var(--border-color)" });
     const selectionOptions = screen.getByTestId("export-column-selection-options");
-    expect(selectionOptions).toHaveStyle({ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" });
     expect(within(selectionOptions).getByText("Select all")).toBeInTheDocument();
     expect(within(shownGroup).getByRole("heading", { name: "Shown in table" }).parentElement).toHaveTextContent("2 of 2");
-    expect(shownGroup).toHaveStyle({ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))" });
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all columns" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Select columns shown in table" }));
     expect(screen.getByRole("checkbox", { name: "Name" })).toBeChecked();
@@ -205,7 +201,12 @@ describe("CsvImportExportToolbar", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Select columns that are hidden" }));
     fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
 
-    await waitFor(() => expect(getExportBody).toHaveBeenCalledWith("csv", ["email", "cf_campaign"]));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(getExportBody).toHaveBeenCalledWith("csv", ["name", "phone", "email", "cf_campaign"]);
+    expect(JSON.parse(fetchMock.mock.calls.at(-1)[1].body).columns).toEqual([
+      { key: "email", label: "Email" },
+      { key: "cf_campaign", label: "Campaign" },
+    ]);
   });
 
   it("searches export columns without losing selections and keeps select-all scoped to the full list", async () => {

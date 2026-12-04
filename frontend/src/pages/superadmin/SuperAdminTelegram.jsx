@@ -208,6 +208,7 @@ export default function SuperAdminTelegram() {
                 <input
                   className="input-field"
                   type="password"
+                  aria-label="Bot token"
                   autoComplete="new-password"
                   value={botToken}
                   required={!config.configured}
@@ -222,6 +223,7 @@ export default function SuperAdminTelegram() {
                 <input
                   className="input-field"
                   type="url"
+                  aria-label="Public HTTPS webhook URL"
                   required
                   value={config.webhookUrl}
                   placeholder="https://crm.example.com/api/telegram-alerts/webhook"

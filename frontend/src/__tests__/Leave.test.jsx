@@ -267,16 +267,16 @@ describe('<Leave /> — balance summary cards', () => {
     // Match the reference: one policy tile plus four color-coded balance
     // metric tiles form a single row for each policy.
     expect(document.querySelector('.leave-balance-card__metric--policy .leave-balance-card__policy-name')).toHaveTextContent('Casual Leave');
-    expect(screen.getByText('Available').closest('.leave-balance-card__metric--available')).toBeInTheDocument();
-    expect(screen.getByText('Used').closest('.leave-balance-card__metric--used')).toBeInTheDocument();
-    expect(screen.getByText('Pending').closest('.leave-balance-card__metric--pending')).toBeInTheDocument();
-    expect(screen.getByText('Entitled').closest('.leave-balance-card__metric--entitled')).toBeInTheDocument();
+    expect(screen.getAllByText('Available')[0].closest('.leave-balance-card__metric--available')).toBeInTheDocument();
+    expect(screen.getAllByText('Used')[0].closest('.leave-balance-card__metric--used')).toBeInTheDocument();
+    expect(screen.getAllByText('Pending')[0].closest('.leave-balance-card__metric--pending')).toBeInTheDocument();
+    expect(screen.getAllByText('Entitled')[0].closest('.leave-balance-card__metric--entitled')).toBeInTheDocument();
     expect(document.querySelector('.leave-balance-grid')).toBeInTheDocument();
 
     // Leave-type label appears under each card name.
-    expect(screen.getByText('Casual')).toBeInTheDocument();
-    expect(screen.getByText('Sick')).toBeInTheDocument();
-    expect(screen.getByText('Annual / Earned')).toBeInTheDocument();
+    expect(screen.getByText('CASUAL')).toBeInTheDocument();
+    expect(screen.getByText('SICK')).toBeInTheDocument();
+    expect(screen.getByText('ANNUAL / EARNED')).toBeInTheDocument();
   });
 
   it('shows staff that no policy is assigned yet and hides policy setup controls', async () => {

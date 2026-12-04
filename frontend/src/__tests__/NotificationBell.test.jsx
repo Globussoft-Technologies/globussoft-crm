@@ -578,7 +578,7 @@ describe('<NotificationBell />', () => {
     expect(navigateMock).toHaveBeenCalledWith('/travel/leads/111');
   });
 
-  it('opens a task notification on the matching task details', async () => {
+  it('opens a linkless task notification on the matching task details', async () => {
     const user = userEvent.setup();
     fetchApi
       .mockResolvedValueOnce({ count: 1 })
@@ -591,7 +591,7 @@ describe('<NotificationBell />', () => {
           entityType: 'Task',
           entityId: 5,
           isRead: false,
-          link: '/tasks',
+          link: null,
           createdAt: new Date().toISOString(),
         }],
       })
@@ -600,7 +600,9 @@ describe('<NotificationBell />', () => {
     renderWithAuth(<NotificationBell />);
 
     await user.click(await screen.findByRole('button', { name: /notifications/i }));
-    await user.click(await screen.findByText('Task resolved'));
+    const title = await screen.findByText('Task resolved');
+    expect(title.closest('.travel-notification-row')).toHaveStyle({ cursor: 'pointer' });
+    await user.click(title);
 
     expect(navigateMock).toHaveBeenCalledWith('/tasks?taskId=5');
   });

@@ -1,4 +1,6 @@
 const express = require("express");
+const { once } = require("node:events");
+const XLSX = require("xlsx");
 
 const multer = require("multer");
 
@@ -8,7 +10,7 @@ const { verifyToken } = require("../middleware/auth");
 
 const { sendEmail } = require("../lib/emailSender");
 const { evaluateAutoCampaignRules } = require("../lib/callifiedAutoCampaignRules");
-const { getSetting, KEYS } = require("../lib/tenantSettings");
+const { getSetting, KEYS, getGenericCrmTimezone } = require("../lib/tenantSettings");
 const s3Service = require("../services/s3Service");
 const { sendGenericWebFormWhatsApp } = require("../lib/genericWebFormWhatsApp");
 const { resolveProviderConfig, sendSms } = require("../services/smsProvider");
@@ -572,6 +574,113 @@ function parseJson(raw, fallback) {
   } catch {
     return fallback;
   }
+}
+
+function spreadsheetCell(value) {
+  if (value == null) return "";
+  let text = typeof value === "object" ? JSON.stringify(value) : String(value);
+  if (/^\s*[=+\-@]/.test(text)) text = `'${text}`;
+  return text;
+}
+
+function csvCell(value) {
+  const text = spreadsheetCell(value);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function csvExcelTextCell(value) {
+  if (value == null || value === "") return "";
+  const text = typeof value === "object" ? JSON.stringify(value) : String(value);
+  // CSV has no cell types. An Excel string formula preserves long phone
+  // numbers and leading zeroes instead of auto-formatting them as numbers.
+  // Doubling quotes keeps the submitted value inside the string literal.
+  const formula = `="${text.replace(/"/g, '""')}"`;
+  return `"${formula.replace(/"/g, '""')}"`;
+}
+
+const XLSX_MAX_CELL_CHARS = 32767;
+const XLSX_MAX_COLUMNS = 16384;
+
+function xlsxCell(value) {
+  if (value == null) return "";
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
+function splitXlsxCell(value) {
+  const text = xlsxCell(value);
+  if (!text) return [""];
+  const chunks = [];
+  let chunk = "";
+  let units = 0;
+  for (const character of text) {
+    if (units + character.length > XLSX_MAX_CELL_CHARS) {
+      chunks.push(chunk);
+      chunk = character;
+      units = character.length;
+    } else {
+      chunk += character;
+      units += character.length;
+    }
+  }
+  chunks.push(chunk);
+  return chunks;
+}
+
+function expandLongXlsxCells(headers, rows) {
+  const chunkCounts = headers.map(() => 1);
+  for (const row of rows) {
+    row.forEach((value, columnIndex) => {
+      chunkCounts[columnIndex] = Math.max(chunkCounts[columnIndex], splitXlsxCell(value).length);
+    });
+  }
+  const totalColumns = chunkCounts.reduce((sum, count) => sum + count, 0);
+  if (totalColumns > XLSX_MAX_COLUMNS) {
+    const err = new Error("This form contains values too large for Excel. Export as CSV to preserve all content.");
+    err.statusCode = 422;
+    err.code = "FORM_LEADS_XLSX_TOO_LARGE";
+    throw err;
+  }
+  const expandedHeaders = headers.flatMap((header, columnIndex) => Array.from(
+    { length: chunkCounts[columnIndex] },
+    (_unused, chunkIndex) => chunkIndex === 0 ? header : `${header} (continued ${chunkIndex + 1})`,
+  ));
+  const expandedRows = rows.map((row) => row.flatMap((value, columnIndex) => {
+    const chunks = splitXlsxCell(value);
+    return Array.from(
+      { length: chunkCounts[columnIndex] },
+      (_unused, chunkIndex) => chunks[chunkIndex] || "",
+    );
+  }));
+  return [expandedHeaders, ...expandedRows];
+}
+
+function exportTimestamp(value, locale = "en-US", timeZone = "Asia/Kolkata") {
+  if (!value) return "";
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const options = {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone,
+  };
+  try {
+    return new Intl.DateTimeFormat(locale, options).format(date);
+  } catch (_err) {
+    return new Intl.DateTimeFormat("en-US", { ...options, timeZone: "Asia/Kolkata" }).format(date);
+  }
+}
+
+function webFormLeadsExportFilename(form, extension) {
+  const slug = String(form?.name || `web-form-${form?.id || "leads"}`)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80) || `web-form-${form?.id || "leads"}`;
+  return `${slug}-leads.${extension}`;
 }
 
 function parseOptions(raw) {
@@ -2784,6 +2893,96 @@ router.post("/generic-logo-upload", verifyToken, uploadLogoOrReject, async (req,
     });
   }
 });
+
+async function exportWebFormLeads(req, res, format) {
+  try {
+    if ((req.user.vertical || "generic") !== "generic" || requestedScope(req) !== "generic") {
+      return res.status(403).json({ error: "Only available in Generic CRM", code: "FORM_SCOPE_FORBIDDEN" });
+    }
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({ error: "Invalid form id", code: "INVALID_FORM_ID" });
+    }
+    const tenantId = req.user.tenantId;
+    const form = await prisma.webForm.findFirst({
+      where: { id, tenantId, scope: "generic" },
+      include: { tenant: { select: { locale: true } } },
+    });
+    if (!form) return res.status(404).json({ error: "Form not found", code: "FORM_NOT_FOUND" });
+
+    const fields = normalizeFields(form.fieldsJson, form.scope || "generic");
+    const locale = form.tenant?.locale || "en-US";
+    const timeZone = await getGenericCrmTimezone(tenantId);
+    const headers = [...fields.map((field) => field.label), "Created", "Last Updated"];
+    const workbookRows = format === "xlsx" ? [] : null;
+    if (format === "csv") {
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${webFormLeadsExportFilename(form, "csv")}"`);
+      res.write(`\uFEFF${headers.map(csvCell).join(",")}\r\n`);
+    }
+
+    let cursorId = null;
+    do {
+      const submissions = await prisma.webFormSubmission.findMany({
+        where: { tenantId, scope: "generic", webFormId: id },
+        orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
+        take: 1000,
+        ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+        select: {
+          id: true,
+          payloadJson: true,
+          filesJson: true,
+          submittedAt: true,
+          contact: { select: { createdAt: true, updatedAt: true } },
+        },
+      });
+      for (const submission of submissions) {
+        const payload = parseJson(submission.payloadJson, {}) || {};
+        const files = parseJson(submission.filesJson, []) || [];
+        const values = fields.map((field) => field.fieldType === "file"
+          ? files
+            .filter((file) => file.fieldKey === field.sourceKey)
+            .map((file) => file.originalName)
+            .filter(Boolean)
+            .join("; ")
+          : payload[field.sourceKind === "custom" ? `custom:${field.sourceKey}` : field.sourceKey] ?? "");
+        const createdAt = submission.contact?.createdAt || submission.submittedAt;
+        const updatedAt = submission.contact?.updatedAt || submission.submittedAt;
+        const row = [...values, exportTimestamp(createdAt, locale, timeZone), exportTimestamp(updatedAt, locale, timeZone)];
+        if (format === "xlsx") {
+          workbookRows.push(row);
+        } else if (!res.write(`${row.map((value, index) => {
+          const field = fields[index];
+          const isPhone = field && (field.fieldType === "tel" || ["phone", "whatsappPhone"].includes(field.sourceKey));
+          return isPhone ? csvExcelTextCell(value) : csvCell(value);
+        }).join(",")}\r\n`)) {
+          await once(res, "drain");
+        }
+      }
+      if (submissions.length < 1000) break;
+      cursorId = submissions[submissions.length - 1].id;
+    } while (cursorId);
+
+    if (format === "xlsx") {
+      const expandedRows = expandLongXlsxCells(headers, workbookRows);
+      const sheet = XLSX.utils.aoa_to_sheet(expandedRows);
+      sheet["!cols"] = expandedRows[0].map((header) => ({ wch: Math.max(14, Math.min(40, String(header).length + 4)) }));
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, sheet, "Leads");
+      const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
+      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      res.setHeader("Content-Disposition", `attachment; filename="${webFormLeadsExportFilename(form, "xlsx")}"`);
+      return res.send(buffer);
+    }
+    return res.end();
+  } catch (err) {
+    if (res.headersSent) return res.destroy(err);
+    return res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : "Failed to export form leads", code: err.code || "FORM_LEADS_EXPORT_FAILED" });
+  }
+}
+
+router.get("/:id/leads/export.csv", verifyToken, (req, res) => exportWebFormLeads(req, res, "csv"));
+router.get("/:id/leads/export.xlsx", verifyToken, (req, res) => exportWebFormLeads(req, res, "xlsx"));
 
 router.get("/:id/leads", verifyToken, async (req, res) => {
   try {

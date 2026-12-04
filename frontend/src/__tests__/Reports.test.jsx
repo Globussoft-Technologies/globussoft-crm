@@ -103,13 +103,16 @@ beforeEach(() => {
 
 import { MemoryRouter } from 'react-router-dom';
 import ReportsPage from '../pages/Reports';
+import { AuthContext } from '../App';
 
 // Reports renders <Link> (clickable navigation); give every render(<Reports />)
 // call site a Router context without touching the 20+ call sites.
-const Reports = (props) => (
-  <MemoryRouter initialEntries={[props.initialEntry || '/reports']}>
-    <ReportsPage {...props} />
-  </MemoryRouter>
+const Reports = ({ initialEntry, tenant }) => (
+  <AuthContext.Provider value={{ tenant }}>
+    <MemoryRouter initialEntries={[initialEntry || '/reports']}>
+      <ReportsPage />
+    </MemoryRouter>
+  </AuthContext.Provider>
 );
 
 const sampleData = [
@@ -378,9 +381,88 @@ describe('<Reports /> — broad page surface', () => {
     });
   });
 
+  it('labels the Generic CRM lead assignee column as Sales Owner', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url.startsWith('/api/reports/query')) return Promise.resolve(sampleData);
+      if (url.startsWith('/api/reports/detailed/contacts')) {
+        return Promise.resolve({ data: [{ id: 2, name: 'Kanchan Gupta', assignedTo: { name: 'Rajesh Sharma' } }], total: 1, totalPages: 1 });
+      }
+      return Promise.resolve([]);
+    });
+
+    render(<Reports tenant={{ vertical: 'generic' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Leads$/i }));
+
+    expect(await screen.findByRole('columnheader', { name: 'Sales Owner' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Assigned To' })).not.toBeInTheDocument();
+  });
+
+  it('shows the Created column and value in the Generic CRM Leads table', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url.startsWith('/api/reports/query')) return Promise.resolve(sampleData);
+      if (url.startsWith('/api/reports/detailed/contacts')) {
+        return Promise.resolve({ data: [{ id: 2, name: 'Kanchan Gupta', createdAt: '2026-11-01T00:00:00Z' }], total: 1, totalPages: 1 });
+      }
+      return Promise.resolve([]);
+    });
+
+    render(<Reports tenant={{ vertical: 'generic' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Leads$/i }));
+
+    expect(await screen.findByRole('columnheader', { name: 'Created' })).toBeInTheDocument();
+    expect(screen.getByText('Nov 1, 2026')).toBeInTheDocument();
+  });
+
+  it('uses the Leads page status labels in the Generic CRM Leads table', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url.startsWith('/api/reports/query')) return Promise.resolve(sampleData);
+      if (url.startsWith('/api/reports/detailed/contacts')) {
+        return Promise.resolve({
+          data: [
+            { id: 2, name: 'Kanchan Gupta', status: 'Junk' },
+            { id: 3, name: 'Arjun Patel', status: 'Lead' },
+          ],
+          total: 2,
+          totalPages: 1,
+        });
+      }
+      return Promise.resolve([]);
+    });
+
+    render(<Reports tenant={{ vertical: 'generic' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Leads$/i }));
+
+    expect(await screen.findByRole('cell', { name: 'Unqualified' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'New' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'Junk' })).not.toBeInTheDocument();
+  });
+
+  it('keeps non-generic Contacts terminology and columns unchanged', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url.startsWith('/api/reports/query')) return Promise.resolve(sampleData);
+      if (url.startsWith('/api/reports/detailed/contacts')) {
+        return Promise.resolve({ data: [{ id: 2, name: 'Kanchan Gupta', status: 'Junk', assignedTo: { name: 'Rajesh Sharma' }, createdAt: '2026-11-01T00:00:00Z' }], total: 1, totalPages: 1 });
+      }
+      return Promise.resolve([]);
+    });
+
+    render(<Reports tenant={{ vertical: 'wellness' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Contacts$/i }));
+
+    expect(await screen.findByRole('columnheader', { name: 'Assigned To' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Sales Owner' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Created' })).not.toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Junk' })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: 'Unqualified' })).not.toBeInTheDocument();
+  });
+
   it.each([
     ['Deals', 'deals', { id: 1, title: 'Deal', amount: 1, stage: 'won', owner: { name: 'Rajesh' }, contact: { name: 'Kanchan' }, createdAt: '2026-11-01T00:00:00Z' }, [['Stage', 'won', 'stage'], ['Owner', 'Rajesh', 'owner'], ['Contact', 'Kanchan', 'contact']]],
-    ['Leads', 'contacts', { id: 2, name: 'Kanchan', email: 'k@example.test', status: 'Lead', source: 'Organic', assignedTo: { name: 'Rajesh' }, aiScore: 50 }, [['Status', 'Lead', 'status'], ['Source', 'Organic', 'source'], ['Assigned To', 'Rajesh', 'assignedTo']]],
+    ['Leads', 'contacts', { id: 2, name: 'Kanchan', email: 'k@example.test', status: 'Lead', source: 'Organic', assignedTo: { name: 'Rajesh' }, aiScore: 50 }, [['Status', 'Lead', 'status'], ['Source', 'Organic', 'source'], ['Sales Owner', 'Rajesh', 'assignedTo']]],
     ['Call Logs', 'calls', { id: 3, contact: { name: 'Kanchan' }, duration: 60, direction: 'OUTBOUND', user: { name: 'Vikram' }, createdAt: '2026-11-01T00:00:00Z' }, [['Direction', 'OUTBOUND', 'direction'], ['Agent', 'Vikram', 'agent']]],
     ['Invoices', 'invoices', { id: 4, invoiceNumber: 'INV-4', amount: 1, status: 'PAID', contact: { name: 'Li Wei' }, dueDate: '2026-11-01T00:00:00Z' }, [['Status', 'PAID', 'status'], ['Contact', 'Li Wei', 'contact']]],
     ['Expenses', 'expenses', { id: 5, title: 'Software', amount: 1, category: 'Software', status: 'Approved', user: { name: 'Rajesh' } }, [['Category', 'Software', 'category'], ['Status', 'Approved', 'status'], ['Submitted By', 'Rajesh', 'submittedBy']]],

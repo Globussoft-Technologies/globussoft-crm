@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import Modal from './ui/Modal';
 import Pagination from './ui/Pagination';
-import { fetchApi } from '../utils/api';
+import { fetchApi, getActiveTenantId, getAuthToken } from '../utils/api';
 import { formatDateTime } from '../utils/date';
 
 const displayValue = (value) => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
@@ -22,6 +22,9 @@ export default function WebFormLeadsModal({ form, onClose, onOpenLead }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportError, setExportError] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -45,13 +48,60 @@ export default function WebFormLeadsModal({ form, onClose, onOpenLead }) {
     if (!lead.contactId || !onOpenLead) return;
     onOpenLead(lead.contactId);
   };
+  const exportLeads = async (format) => {
+    if (exporting) return;
+    setExportMenuOpen(false);
+    setExporting(true);
+    setExportError('');
+    try {
+      const token = getAuthToken();
+      const activeTenantId = getActiveTenantId();
+      const headers = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      if (activeTenantId != null) headers['X-Active-Tenant'] = String(activeTenantId);
+      const response = await fetch(`/api/forms/${form.id}/leads/export.${format}`, {
+        credentials: 'include',
+        headers,
+      });
+      if (!response.ok) throw new Error('Failed to export form leads');
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const slug = String(form.name || `web-form-${form.id}`)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || `web-form-${form.id}`;
+      link.href = url;
+      link.download = `${slug}-leads.${format}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setExportError(err.message || 'Failed to export form leads');
+    } finally {
+      setExporting(false);
+    }
+  };
   return (
     <Modal open title={`Leads — ${form.name}`} onClose={onClose} size="large" style={{ minWidth: 0, height: '80vh', maxHeight: '80vh', boxSizing: 'border-box', background: 'var(--modal-bg)' }} contentStyle={{ overflow: 'hidden', padding: '0.75rem 1rem', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
         <input className="input-field" type="search" aria-label="Search form leads" placeholder="Search form leads…" value={search}
           onChange={(event) => { setSearch(event.target.value); setPage(1); }} style={{ flex: 1, minWidth: 0 }} />
+        <div style={{ position: 'relative', flexShrink: 0 }}>
+          <button type="button" className="btn-secondary" aria-haspopup="menu" aria-expanded={exportMenuOpen} onClick={() => setExportMenuOpen((open) => !open)} disabled={exporting} style={{ whiteSpace: 'nowrap' }}>
+            {exporting ? 'Exporting…' : <>Export Leads <span aria-hidden="true">▾</span></>}
+          </button>
+          {exportMenuOpen && (
+            <div role="menu" aria-label="Export leads format" style={{ position: 'absolute', top: 'calc(100% + 6px)', right: 0, zIndex: 20, minWidth: 170, padding: 6, border: '1px solid var(--border-color)', borderRadius: 8, background: 'var(--modal-bg)', boxShadow: '0 8px 24px rgba(0,0,0,0.16)' }}>
+              <button type="button" role="menuitem" onClick={() => exportLeads('csv')} style={{ display: 'block', width: '100%', padding: '8px 10px', border: 0, borderRadius: 6, background: 'transparent', color: 'inherit', textAlign: 'left', cursor: 'pointer' }}>Export as CSV</button>
+              <button type="button" role="menuitem" onClick={() => exportLeads('xlsx')} style={{ display: 'block', width: '100%', padding: '8px 10px', border: 0, borderRadius: 6, background: 'transparent', color: 'inherit', textAlign: 'left', cursor: 'pointer' }}>Export as Excel</button>
+            </div>
+          )}
+        </div>
         <a className="btn-secondary" href={`/leads?${new URLSearchParams({ webForm: form.name })}`} style={{ flexShrink: 0, whiteSpace: 'nowrap', textDecoration: 'none' }}>View in Leads</a>
       </div>
+      {exportError && <p role="alert" style={{ margin: '0 0 10px', color: 'var(--danger-color, #b91c1c)' }}>{exportError}</p>}
       <div title="Blue rows have exactly matching submitted field and file values. Red rows have a deleted, missing, or inaccessible related record." style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10, fontSize: '0.82rem', flexWrap: 'wrap' }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#1d4ed8' }}><span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#2563eb', flexShrink: 0 }} />Blue rows are exact duplicate submissions.</span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#b91c1c' }}><span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#b91c1c', flexShrink: 0 }} />Red rows are deleted or unavailable in Leads.</span>

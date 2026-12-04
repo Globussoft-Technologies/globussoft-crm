@@ -141,6 +141,8 @@ const FORM_FIXTURE = {
 
   submissionCount: 3,
 
+  createdAt: '2026-11-24T10:00:00.000Z',
+
 };
 
 
@@ -354,6 +356,39 @@ beforeEach(() => {
 
 
 describe('WebForms builder page', () => {
+  test('shows the Web Forms description from an info icon in library and builder modes', async () => {
+    renderPage();
+
+    const description = 'Build forms that pull from contact fields, lead custom fields, or custom inputs, then share a public URL or iframe embed snippet.';
+    const libraryInfo = await screen.findByRole('button', { name: 'About Web Forms' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(screen.queryByText(description)).not.toBeInTheDocument();
+
+    fireEvent.mouseEnter(libraryInfo);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(description);
+    fireEvent.mouseLeave(libraryInfo);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    await openBuilder();
+    const builderInfo = screen.getByRole('button', { name: 'About Web Forms' });
+    fireEvent.focus(builderInfo);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(description);
+    fireEvent.blur(builderInfo);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  test('shows the form creation date and time on its library card', async () => {
+    renderPage(FORM_FIXTURE, undefined, {
+      user: { id: 1, role: 'ADMIN' },
+      tenant: { id: 14, vertical: 'generic', timezone: 'Asia/Kolkata' },
+    });
+
+    const title = await screen.findByText('Brand intake');
+    const card = title.closest('.wf-library-card');
+
+    expect(within(card).getByText('Created 24 Nov 2026, 3:30 PM')).toBeInTheDocument();
+  });
+
   test('opens a clean form without starting a save request', async () => {
     renderPage();
     await openBuilder();
@@ -367,7 +402,13 @@ describe('WebForms builder page', () => {
     await openBuilder();
 
     const builder = document.querySelector('.web-form-builder');
+    const builderHeader = builder.querySelector('.wf-page-header > header');
+    const builderActions = builderHeader.querySelector('.wf-page-actions');
     expect(window.getComputedStyle(builder.querySelector('.wf-page-header')).display).toBe('grid');
+    expect(window.getComputedStyle(builderHeader).display).toBe('grid');
+    expect(window.getComputedStyle(builderActions).display).toBe('flex');
+    expect(window.getComputedStyle(builderActions).justifyContent).toBe('flex-end');
+    expect(window.getComputedStyle(builderActions).gap).toBe('12px');
     expect(builder.querySelector('.wf-builder-shell')).toHaveStyle({ overflow: 'visible' });
     expect(builder.querySelector('.wf-builder-content-scroll')).toHaveStyle({ overflow: 'visible' });
     expect(window.getComputedStyle(builder.querySelector('.wf-step-rail')).position).toBe('sticky');
@@ -1653,6 +1694,137 @@ test.each(['generic', 'wellness', 'travel'])('View All Leads is available only f
     expect(screen.getByRole('dialog', { name: /Leads .* Brand intake/ })).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('Close dialog'));
   }
+});
+
+test('places library controls beside their related headings without moving their actions', async () => {
+  installFetchMock();
+  render(<AuthContext.Provider value={{ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 14, vertical: 'generic' } }}><WebForms /></AuthContext.Provider>);
+  await screen.findByText('Brand intake');
+
+  const pageHeader = document.querySelector('.wf-library-page-header > header');
+  const pageActions = pageHeader.querySelector('.wf-page-actions');
+  const libraryHead = document.querySelector('.wf-library-head');
+  const search = within(pageActions).getByPlaceholderText('Search forms');
+  const folderToolbar = libraryHead.querySelector('.wf-folder-toolbar');
+
+  expect(within(pageActions).getByRole('button', { name: 'New form' })).toBeEnabled();
+  expect(search).toBeEnabled();
+  expect(within(libraryHead).getByRole('heading', { name: 'All web forms' })).toBeInTheDocument();
+  expect(within(folderToolbar).getByRole('button', { name: 'New Folder' })).toBeEnabled();
+});
+
+test('uses fluid grids for the library header and folder controls', async () => {
+  installFetchMock();
+  render(<AuthContext.Provider value={{ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 14, vertical: 'generic' } }}><WebForms /></AuthContext.Provider>);
+  await screen.findByText('Brand intake');
+
+  const pageHeader = document.querySelector('.wf-library-page-header > header');
+  const pageActions = pageHeader.querySelector('.wf-page-actions');
+  const libraryHead = document.querySelector('.wf-library-head');
+
+  expect(getComputedStyle(pageHeader).display).toBe('grid');
+  expect(getComputedStyle(pageActions).display).toBe('grid');
+  expect(getComputedStyle(libraryHead).display).toBe('grid');
+});
+
+test('uses a smaller card title in the compact Web Forms layout', async () => {
+  installFetchMock();
+  render(<AuthContext.Provider value={{ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 14, vertical: 'generic' } }}><WebForms /></AuthContext.Provider>);
+  await screen.findByText('Brand intake');
+
+  const componentCss = Array.from(document.querySelectorAll('style'))
+    .map((style) => style.textContent)
+    .join('\n');
+  const compactTitleRule = componentCss.match(
+    /@container generic-main \(max-width: 1199px\)[\s\S]*?body\[data-vertical="generic"\] \.app-main > main\.generic-page-content > \.web-form-builder \.wf-forms-library \.wf-library-card \.wf-library-card-title\s*\{([^}]*)\}/,
+  );
+
+  expect(compactTitleRule).not.toBeNull();
+  expect(compactTitleRule[1]).toMatch(/font-size:\s*0\.70rem\s*!important/);
+});
+
+test('uses the available space above the build footer', async () => {
+  const previousVertical = document.body.getAttribute('data-vertical');
+  document.body.setAttribute('data-vertical', 'generic');
+
+  try {
+    installFetchMock();
+    render(
+      <AuthContext.Provider value={{ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 14, vertical: 'generic' } }}>
+        <div className="app-main">
+          <main className="generic-page-content">
+            <WebForms />
+          </main>
+        </div>
+      </AuthContext.Provider>,
+    );
+    await screen.findByText('Brand intake');
+
+    const main = document.querySelector('.app-main > main.generic-page-content');
+    const library = main.querySelector('.web-form-builder:has(> .wf-library-page-header)');
+    expect(getComputedStyle(main).paddingBottom).toBe('0.5rem');
+    expect(parseFloat(getComputedStyle(library).paddingBottom)).toBe(0);
+  } finally {
+    if (previousVertical === null) document.body.removeAttribute('data-vertical');
+    else document.body.setAttribute('data-vertical', previousVertical);
+  }
+});
+
+test('marquees an overflowing web-form title while keeping the card actions usable', async () => {
+  renderPage({
+    ...FORM_FIXTURE,
+    name: 'Untitled form - 24 Nov 2026 customer enquiry campaign',
+  });
+
+  const title = await screen.findByRole('heading', {
+    name: 'Untitled form - 24 Nov 2026 customer enquiry campaign',
+  });
+  const titleText = title.querySelector('.wf-library-card-title-text');
+
+  Object.defineProperties(title, {
+    clientWidth: { configurable: true, value: 160 },
+  });
+  Object.defineProperties(titleText, {
+    scrollWidth: { configurable: true, value: 360 },
+  });
+  fireEvent(window, new Event('resize'));
+
+  await waitFor(() => expect(title).toHaveClass('is-overflowing'));
+  expect(title).toHaveStyle({ '--wf-title-marquee-distance': '200px' });
+  expect(within(title.closest('.wf-library-card')).getByRole('button', { name: 'Open builder' })).toBeEnabled();
+});
+
+test('shows the created time beside the submission count without repeating the slug', async () => {
+  renderPage(FORM_FIXTURE, undefined, {
+    user: { userId: 1, role: 'ADMIN' },
+    tenant: { id: 14, vertical: 'generic' },
+  }, (baseFetch) => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/landing-form-config/access') return Promise.resolve({ canManage: true });
+      if (url === '/api/landing-form-config/mine') return Promise.resolve({ webFormId: FORM_FIXTURE.id });
+      return baseFetch(url, opts);
+    });
+  });
+
+  const title = await screen.findByRole('heading', { name: 'Brand intake' });
+  const card = title.closest('.wf-library-card');
+  const submissionCount = within(card).getByText('3 submits');
+  const createdTime = within(card).getByText(/Created 24 Nov 2026/);
+  const summary = submissionCount.closest('.wf-library-meta-summary');
+  const actions = card.querySelector('.wf-library-actions');
+  const cardStyle = getComputedStyle(card);
+
+  expect(within(card).queryByText('brand-intake')).toBeNull();
+  expect(summary).not.toBeNull();
+  expect(summary).toContainElement(createdTime);
+  expect(getComputedStyle(summary).display).toBe('flex');
+  expect(getComputedStyle(summary).justifyContent).toBe('space-between');
+  expect(getComputedStyle(submissionCount).textAlign).toBe('left');
+  expect(getComputedStyle(createdTime).textAlign).toBe('right');
+  expect(cardStyle.gridTemplateRows).toBe('auto auto auto');
+  expect(cardStyle.alignContent).toBe('start');
+  expect(getComputedStyle(actions).alignSelf).toBe('start');
+  expect(within(card).getByText('On landing page')).toBeInTheDocument();
 });
 
 test('clicking a Generic web-form submission opens its lead profile', async () => {

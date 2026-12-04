@@ -1012,6 +1012,19 @@ describe('Leads Freshsales-style list UI affordances', () => {
   });
 
   it('replaces a persisted web-form filter when opened from View in Leads', async () => {
+    const originalFetch = fetchApiMock.getMockImplementation();
+    fetchApiMock.mockImplementation((url, options) => {
+      if (url === '/api/table-column-prefs/leads') {
+        return Promise.resolve({
+          visible: ['name', 'source'],
+          availableColumns: [
+            { key: 'name', label: 'Name' },
+            { key: 'source', label: 'Source' },
+          ],
+        });
+      }
+      return originalFetch(url, options);
+    });
     window.sessionStorage.setItem(
       'globuscrm.leads.filters.v1.1.1',
       JSON.stringify([
@@ -1024,15 +1037,13 @@ describe('Leads Freshsales-style list UI affordances', () => {
     await screen.findByText('Alice Lead');
 
     await waitFor(() => {
-      const matchingRequest = fetchApiMock.mock.calls
+      const requests = fetchApiMock.mock.calls
         .map(([url]) => url)
         .filter((url) => typeof url === 'string' && url.startsWith('/api/contacts?status=Lead'))
         .map((url) => new URL(url, 'http://localhost'))
-        .map((url) => JSON.parse(url.searchParams.get('filters') || '[]'))
-        .find((filters) => filters.some((filter) =>
-          filter.field === 'webForm' && filter.values.includes('EmpMonitor Demo')));
+        .map((url) => JSON.parse(url.searchParams.get('filters') || '[]'));
 
-      expect(matchingRequest).toEqual([
+      expect(requests.at(-1)).toEqual([
         { field: 'source', operator: 'contains', values: ['Website'] },
         { field: 'webForm', operator: 'contains', values: ['EmpMonitor Demo'] },
       ]);
@@ -4338,6 +4349,110 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     const options=within(list).getAllByRole('option'); fireEvent.click(options[options.length-1]);
     await waitFor(()=>{const call=fetchApiMock.mock.calls.find(([url,opts])=>url==='/api/contacts/bulk-assign'&&opts?.method==='PUT');expect(call).toBeDefined();expect(JSON.parse(call[1].body)).toEqual({contactIds:[11,12],assignedToId:'8'});});
     await waitFor(()=>expect(screen.queryByRole('toolbar',{name:'Selected lead actions'})).toBeNull());
+  });
+
+  it('appends selected tags from the Generic CRM floating bulk bar', async () => {
+    const original = fetchApiMock.getMockImplementation();
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/contacts/tags' && opts?.silent) {
+        return Promise.resolve({ tags: [
+          { name: 'VIP', color: '#2563eb' },
+          { name: 'Strategic', color: '#059669' },
+        ] });
+      }
+      if (url === '/api/contacts/bulk-add-tags' && opts?.method === 'PUT') {
+        return Promise.resolve({ updated: JSON.parse(opts.body).contactIds.length, unchanged: 0 });
+      }
+      return original(url, opts);
+    });
+
+    renderLeads(ADMIN_AUTH);
+    await screen.findByText('Alice Smith');
+    const checks = screen.getAllByRole('checkbox');
+    fireEvent.click(checks[1]);
+    fireEvent.click(checks[2]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add tags to selected leads' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add tags to selected leads' });
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'VIP' }));
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Strategic' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add tags' }));
+
+    await waitFor(() => {
+      const call = fetchApiMock.mock.calls.find(([url, opts]) =>
+        url === '/api/contacts/bulk-add-tags' && opts?.method === 'PUT');
+      expect(JSON.parse(call[1].body)).toEqual({
+        tags: ['VIP', 'Strategic'],
+        contactIds: [11, 12],
+      });
+    });
+    await waitFor(() => expect(notifySuccess).toHaveBeenCalledWith('Added tags to 2 leads'));
+    expect(screen.queryByRole('toolbar', { name: 'Selected lead actions' })).toBeNull();
+  }, 15000);
+
+  it('creates a saved tag in an empty Generic bulk picker before appending it', async () => {
+    const original = fetchApiMock.getMockImplementation();
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/contacts/tags' && opts?.silent) return Promise.resolve({ tags: [] });
+      if (url === '/api/contacts/tags' && opts?.method === 'POST') {
+        return Promise.resolve({ name: 'Priority', color: '#6366f1' });
+      }
+      if (url === '/api/contacts/bulk-add-tags' && opts?.method === 'PUT') {
+        return Promise.resolve({ updated: 1, unchanged: 0 });
+      }
+      return original(url, opts);
+    });
+
+    renderLeads(ADMIN_AUTH);
+    await screen.findByText('Alice Smith');
+    fireEvent.click(screen.getAllByRole('checkbox')[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add tags to selected leads' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add tags to selected leads' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'New tag name' }), {
+      target: { value: 'Priority' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create tag' }));
+    await waitFor(() => expect(within(dialog).getByRole('checkbox', { name: 'Priority' })).toBeChecked());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add tags' }));
+
+    await waitFor(() => {
+      const createCall = fetchApiMock.mock.calls.find(([url, opts]) =>
+        url === '/api/contacts/tags' && opts?.method === 'POST');
+      expect(JSON.parse(createCall[1].body)).toEqual({ name: 'Priority', color: '#6366f1' });
+      const bulkCall = fetchApiMock.mock.calls.find(([url, opts]) =>
+        url === '/api/contacts/bulk-add-tags' && opts?.method === 'PUT');
+      expect(JSON.parse(bulkCall[1].body)).toEqual({ tags: ['Priority'], contactIds: [11] });
+    });
+  }, 15000);
+
+  it('deletes a saved tag globally from the Generic bulk picker', async () => {
+    const original = fetchApiMock.getMockImplementation();
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/contacts/tags' && opts?.silent) {
+        return Promise.resolve({ tags: [{ name: 'hello', color: '#6366f1' }] });
+      }
+      if (url === '/api/contacts/tags' && opts?.method === 'DELETE') {
+        return Promise.resolve({ deletedTag: 'hello', updatedContacts: 3 });
+      }
+      return original(url, opts);
+    });
+
+    renderLeads(ADMIN_AUTH);
+    await screen.findByText('Alice Smith');
+    fireEvent.click(screen.getAllByRole('checkbox')[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add tags to selected leads' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add tags to selected leads' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete saved tag hello' }));
+
+    await waitFor(() => {
+      const deleteCall = fetchApiMock.mock.calls.find(([url, opts]) =>
+        url === '/api/contacts/tags' && opts?.method === 'DELETE');
+      expect(JSON.parse(deleteCall[1].body)).toEqual({ tag: 'hello', status: 'Lead' });
+    });
+    expect(notifyConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Delete saved tag?',
+      destructive: true,
+    }));
+    await waitFor(() => expect(within(dialog).queryByRole('checkbox', { name: 'hello' })).toBeNull());
   });
 
   it('header select-all toggles every visible row; clicking again deselects', async () => {

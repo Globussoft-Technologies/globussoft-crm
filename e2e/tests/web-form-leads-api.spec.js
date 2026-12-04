@@ -7,6 +7,7 @@ test('web form leads stay scoped during search and pagination', async ({ request
   const { token } = await login.json();
   const headers = { Authorization: `Bearer ${token}` };
   const ids = [];
+  const slugs = [];
   const tag = `E2E_FORM_LEADS_${Date.now()}_${process.pid}_${test.info().workerIndex}`;
   const leadNames = ['Priya Sharma Alpha', 'Priya Sharma Beta'];
   try {
@@ -18,20 +19,43 @@ test('web form leads stay scoped during search and pagination', async ({ request
       expect(created.status()).toBe(201);
       const form = await created.json();
       ids.push(form.id);
+      slugs.push(form.slug);
       const submitted = await request.post(`${BASE_URL}/api/forms/public/${form.slug}/submit`, { data: { name: leadNames[i], email: `${tag}_${i}@example.com` } });
       expect(submitted.status(), await submitted.text()).toBe(201);
     }
+    const formulaSubmission = await request.post(`${BASE_URL}/api/forms/public/${slugs[0]}/submit`, {
+      data: { name: '=2+2', email: `${tag}_0_formula@example.com` },
+    });
+    expect(formulaSubmission.status(), await formulaSubmission.text()).toBe(201);
     const response = await request.get(`${BASE_URL}/api/forms/${ids[0]}/leads?limit=1&search=${tag}`, { headers });
     expect(response.ok()).toBeTruthy();
     const data = await response.json();
-    expect(data.total).toBe(1);
-    expect(data.leads[0].values[0]).toBe(leadNames[0]);
+    expect(data.total).toBe(2);
+    expect(['=2+2', leadNames[0]]).toContain(data.leads[0].values[0]);
     expect(data.leads[0].createdAt).toBeTruthy();
     expect(data.leads[0].updatedAt).toBeTruthy();
     const excluded = await request.get(`${BASE_URL}/api/forms/${ids[0]}/leads?search=${tag}_1`, { headers });
     expect((await excluded.json()).total).toBe(0);
     const next = await request.get(`${BASE_URL}/api/forms/${ids[0]}/leads?limit=1&page=2`, { headers });
-    expect((await next.json()).leads).toEqual([]);
+    expect((await next.json()).leads).toHaveLength(1);
+
+    const exported = await request.get(`${BASE_URL}/api/forms/${ids[0]}/leads/export.csv`, { headers });
+    expect(exported.status(), await exported.text()).toBe(200);
+    expect(exported.headers()['content-type']).toContain('text/csv');
+    expect(exported.headers()['content-disposition']).toContain('attachment');
+    const csv = await exported.text();
+    expect(csv.charCodeAt(0)).toBe(0xfeff);
+    expect(csv).toContain('Name,Email,Created,Last Updated');
+    expect(csv).toContain(leadNames[0]);
+    expect(csv).toContain("'=2+2");
+    expect(csv).not.toContain(leadNames[1]);
+    expect(csv).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
+
+    const exportedExcel = await request.get(`${BASE_URL}/api/forms/${ids[0]}/leads/export.xlsx`, { headers });
+    expect(exportedExcel.status(), await exportedExcel.text()).toBe(200);
+    expect(exportedExcel.headers()['content-type']).toContain('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    expect(exportedExcel.headers()['content-disposition']).toContain('.xlsx');
+    expect((await exportedExcel.body()).length).toBeGreaterThan(100);
   } finally {
     for (const id of ids) await request.delete(`${BASE_URL}/api/forms/${id}`, { headers });
   }

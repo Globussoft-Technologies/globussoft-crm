@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Phone, Clock, ChevronDown, X, Trash2 } from 'lucide-react';
+import { Phone, Clock, ChevronDown, X, Trash2, Tags } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import ScrollableSelect from './ScrollableSelect';
 import { LEAD_DIAL_STATUSES } from '../utils/leadDialStatuses';
@@ -75,7 +75,196 @@ export function LeadCampaignDial({ campaigns, selectedIds, onSelection, onDial, 
   </>;
 }
 
-export function LeadSelectionBar({ progress, count, totalResults, selectingAll, onSelectAll, canDial, canUpdate, canDelete, busy, staff, campaigns, onClear, onDial, onSchedule, onAssignStaff, onAssignCampaign, onDelete }) {
+function LeadBulkTagPicker({ tags = [], tagColors = {}, disabled, onAddTags, onCreateTag, onDeleteTag }) {
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState([]);
+  const [createdTags, setCreatedTags] = useState([]);
+  const [newTagName, setNewTagName] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState('');
+  const [deletedTagKeys, setDeletedTagKeys] = useState([]);
+  const [deletingTag, setDeletingTag] = useState('');
+  const triggerRef = useRef(null);
+  const dialogRef = useRef(null);
+  const [position, setPosition] = useState(null);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const place = () => {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const width = Math.min(280, window.innerWidth - 16);
+      setPosition({
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
+        bottom: window.innerHeight - rect.top + 6,
+        width,
+      });
+    };
+    const outside = (event) => {
+      if (!triggerRef.current?.contains(event.target) && !dialogRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    const escape = (event) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    document.addEventListener('mousedown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+      document.removeEventListener('mousedown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [open]);
+
+  const toggle = (tag) => {
+    setSelected((current) => current.includes(tag)
+      ? current.filter((value) => value !== tag)
+      : [...current, tag]);
+  };
+  const availableTags = [...tags, ...createdTags]
+    .filter((tag, index, values) =>
+      values.findIndex((value) => value.toLowerCase() === tag.toLowerCase()) === index)
+    .filter((tag) => !deletedTagKeys.includes(tag.toLowerCase()));
+  const createTag = async () => {
+    const name = newTagName.trim();
+    if (!name || creating || !onCreateTag) return;
+    setCreating(true);
+    setCreateError('');
+    try {
+      const created = await onCreateTag(name, '#6366f1');
+      const createdName = String(created?.name || name).trim();
+      if (createdName) {
+        setDeletedTagKeys((current) => current.filter((key) => key !== createdName.toLowerCase()));
+        setCreatedTags((current) => current.some((tag) => tag.toLowerCase() === createdName.toLowerCase())
+          ? current
+          : [...current, createdName]);
+        setSelected((current) => current.some((tag) => tag.toLowerCase() === createdName.toLowerCase())
+          ? current
+          : [...current, createdName]);
+      }
+      setNewTagName('');
+    } catch (error) {
+      setCreateError(error?.message || 'Failed to create tag');
+    } finally {
+      setCreating(false);
+    }
+  };
+  const deleteTag = async (tag) => {
+    if (!onDeleteTag || deletingTag) return;
+    setDeletingTag(tag);
+    try {
+      const deleted = await onDeleteTag(tag);
+      if (deleted) {
+        const key = tag.toLowerCase();
+        setDeletedTagKeys((current) => current.includes(key) ? current : [...current, key]);
+        setSelected((current) => current.filter((value) => value.toLowerCase() !== key));
+      }
+    } finally {
+      setDeletingTag('');
+    }
+  };
+
+  return <>
+    <button
+      ref={triggerRef}
+      type="button"
+      className="lead-selection-picker"
+      aria-label="Add tags to selected leads"
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      disabled={disabled}
+      onClick={() => setOpen((current) => !current)}
+    >
+      <Tags size={14} /> Add tags <ChevronDown size={13} />
+    </button>
+    {open && position && createPortal(
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-label="Add tags to selected leads"
+        className="lead-workspace-popover lead-bulk-tag-picker"
+        style={{ position: 'fixed', zIndex: 1250, boxSizing: 'border-box', overflow: 'hidden', ...position }}
+      >
+        <strong>Add tags</strong>
+        <p>Existing tags on the selected leads will be kept.</p>
+        {onCreateTag && <div className="lead-bulk-tag-create" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <input
+            className="input-field"
+            type="text"
+            aria-label="New tag name"
+            placeholder="Create new tag"
+            value={newTagName}
+            maxLength={100}
+            style={{ minWidth: 0, flex: 1 }}
+            onChange={(event) => setNewTagName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                void createTag();
+              }
+            }}
+          />
+          <button className="btn-secondary" type="button" onClick={() => void createTag()} disabled={!newTagName.trim() || creating}>
+            {creating ? 'Creatingâ€¦' : 'Create tag'}
+          </button>
+        </div>}
+        {createError && <small className="lead-bulk-tag-error" role="alert">{createError}</small>}
+        <div className="lead-bulk-tag-options" style={{ maxHeight: 220, overflow: 'auto' }}>
+          {availableTags.map((tag) => <div className="lead-bulk-tag-option" style={{ display: 'flex', alignItems: 'center', gap: 6 }} key={tag}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
+              <input
+                type="checkbox"
+                checked={selected.includes(tag)}
+                onChange={() => toggle(tag)}
+              />
+              <span className="lead-bulk-tag-swatch" style={{ width: 10, height: 10, borderRadius: '50%', flex: '0 0 10px', background: tagColors[tag.toLowerCase()] }} />
+              <span>{tag}</span>
+            </label>
+            {onDeleteTag && <button
+              type="button"
+              className="lead-bulk-tag-delete"
+              style={{ color: 'var(--danger-color)' }}
+              aria-label={`Delete saved tag ${tag}`}
+              title={`Delete saved tag ${tag}`}
+              disabled={Boolean(deletingTag)}
+              onClick={() => void deleteTag(tag)}
+            >
+              <Trash2 size={13} />
+            </button>}
+          </div>)}
+          {availableTags.length === 0 && <small>No saved tags yet. Create one above.</small>}
+        </div>
+        <div className="lead-bulk-tag-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+          <button className="btn-secondary" type="button" onClick={() => { setOpen(false); setSelected([]); }}>Cancel</button>
+          <button
+            type="button"
+            className="lead-workspace-dial"
+            disabled={selected.length === 0}
+            onClick={() => {
+              const next = [...selected];
+              setOpen(false);
+              setSelected([]);
+              onAddTags(next);
+            }}
+          >
+            Add tags
+          </button>
+        </div>
+      </div>,
+      document.body,
+    )}
+  </>;
+}
+
+export function LeadSelectionBar({ progress, count, totalResults, selectingAll, onSelectAll, canDial, canUpdate, canDelete, busy, staff = [], campaigns = [], tags = [], tagColors = {}, onClear, onDial, onSchedule, onAssignStaff, onAssignCampaign, onAddTags, onCreateTag, onDeleteTag, onDelete }) {
   const exceedsDialLimit = count > 1000;
   const actionsDisabled = busy || selectingAll;
   return createPortal(<div className="lead-selection-bar" role="toolbar" aria-label="Selected lead actions">
@@ -89,6 +278,7 @@ export function LeadSelectionBar({ progress, count, totalResults, selectingAll, 
     {canDial && exceedsDialLimit && <small className="lead-selection-limit">Dial and Schedule support up to 1,000 selected leads.</small>}
     {canUpdate && <>
       <ScrollableSelect ariaLabel="Assign campaign to selected leads" className="lead-selection-picker" value="" placeholder="Assign campaign" options={[{ value: '__clear', label: 'No campaign' }, ...campaigns.map((campaign) => ({ value: String(campaign.id), label: campaign.name || `Campaign ${campaign.id}` }))]} onChange={(value) => onAssignCampaign(value === '__clear' ? null : value)} disabled={actionsDisabled} width={145} />
+      {onAddTags && <LeadBulkTagPicker tags={tags} tagColors={tagColors} onAddTags={onAddTags} onCreateTag={onCreateTag} onDeleteTag={onDeleteTag} disabled={actionsDisabled} />}
       <ScrollableSelect ariaLabel="Assign staff to selected leads" className="lead-selection-picker" value="" placeholder="Assign to staff" options={[{ value: '__clear', label: 'Unassigned' }, ...staff.map((member) => ({ value: String(member.id), label: member.name || member.email }))]} onChange={(value) => onAssignStaff(value === '__clear' ? null : value)} disabled={actionsDisabled} width={140} />
     </>}
     {canDelete && <><span className="lead-selection-divider" /><button type="button" className="lead-selection-delete" onClick={onDelete} disabled={actionsDisabled}><Trash2 size={14} /> Delete</button></>}

@@ -140,11 +140,11 @@ import { createRequire } from 'node:module';
 const requireCJS = createRequire(import.meta.url);
 const reportsRouter = requireCJS('../../routes/reports');
 
-function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
+function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN', vertical } = {}) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    req.user = { userId, tenantId, role };
+    req.user = { userId, tenantId, role, vertical };
     next();
   });
   app.use('/api/reports', reportsRouter);
@@ -490,6 +490,38 @@ describe('GET /detailed/:type — raw table dumps', () => {
     }));
   });
 
+  test('type=contacts matches the Generic Leads page by excluding soft-deleted contacts', async () => {
+    prisma.contact.findMany.mockResolvedValue([]);
+    prisma.contact.count.mockResolvedValue(178);
+
+    const res = await request(makeApp({ vertical: 'generic' })).get(
+      '/api/reports/detailed/contacts?page=1&limit=10'
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(178);
+    expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: 1, deletedAt: null },
+    }));
+    expect(prisma.contact.count).toHaveBeenCalledWith({
+      where: { tenantId: 1, deletedAt: null },
+    });
+  });
+
+  test('type=contacts preserves the non-generic detailed report scope', async () => {
+    prisma.contact.findMany.mockResolvedValue([]);
+    prisma.contact.count.mockResolvedValue(0);
+
+    await request(makeApp({ vertical: 'wellness' })).get(
+      '/api/reports/detailed/contacts?page=1&limit=10'
+    );
+
+    expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: 1 },
+    }));
+    expect(prisma.contact.findMany.mock.calls[0][0].where).not.toHaveProperty('deletedAt');
+  });
+
   test.each([
     ['deals', 'stage=won&owner=Rajesh&contact=Kanchan', 'deal', { stage: 'won', owner: { name: { contains: 'Rajesh' } }, contact: { name: { contains: 'Kanchan' } } }],
     ['contacts', 'status=Lead&source=Organic&assignedTo=Rajesh', 'contact', { status: 'Lead', source: 'Organic', assignedTo: { name: { contains: 'Rajesh' } } }],
@@ -583,6 +615,67 @@ describe('GET /export-csv — CSV blob streaming', () => {
     expect(lines[1]).toContain('"Alice"');
   });
 
+  test.each(['csv', 'xlsx'])('Generic Leads %s export uses table terminology, created date, and live rows only', async (format) => {
+    prisma.contact.findMany.mockResolvedValue([{
+      name: 'Kanchan Gupta',
+      email: 'kanchan@example.test',
+      company: 'NovaCrest',
+      status: 'Lead',
+      source: 'Organic',
+      aiScore: 84,
+      assignedTo: { name: 'Rajesh Sharma' },
+      createdAt: new Date('2026-11-27T00:00:00.000Z'),
+    }]);
+
+    const res = await request(makeApp({ vertical: 'generic' }))
+      .get(`/api/reports/export-csv?type=contacts&format=${format}`)
+      .buffer(true)
+      .parse((response, callback) => {
+        const chunks = [];
+        response.on('data', (chunk) => chunks.push(chunk));
+        response.on('end', () => callback(null, Buffer.concat(chunks)));
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-disposition']).toContain(`filename=leads-report.${format}`);
+    expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: 1, deletedAt: null },
+    }));
+    if (format === 'csv') {
+      const csv = res.body.toString('utf8');
+      expect(csv.split('\n')[0]).toBe('Name,Email,Company,Status,Source,AI Score,Sales Owner,Created');
+      expect(csv).toContain('"Rajesh Sharma"');
+    } else {
+      const XLSX = requireCJS('xlsx');
+      const workbook = XLSX.read(res.body, {
+        type: 'buffer',
+        cellNF: true,
+        cellStyles: true,
+      });
+      const sheet = workbook.Sheets.Report;
+      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false });
+      expect(rows[0]).toEqual(['Name', 'Email', 'Company', 'Status', 'Source', 'AI Score', 'Sales Owner', 'Created']);
+      expect(rows[1][6]).toBe('Rajesh Sharma');
+      expect(rows[1][7]).toBeTruthy();
+      expect(sheet.H2.z).toBe('yyyy-mm-dd');
+      expect(sheet['!cols'][7].wch).toBeGreaterThanOrEqual(14);
+    }
+  });
+
+  test('non-generic Contacts CSV keeps Assigned To wording and existing row scope', async () => {
+    prisma.contact.findMany.mockResolvedValue([]);
+
+    const res = await request(makeApp({ vertical: 'wellness' }))
+      .get('/api/reports/export-csv?type=contacts');
+
+    expect(res.status).toBe(200);
+    expect(res.text.split('\n')[0]).toContain('Assigned To');
+    expect(res.text.split('\n')[0]).not.toContain('Sales Owner');
+    expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: 1 },
+    }));
+  });
+
   test('unsupported type=foo returns 400', async () => {
     const res = await request(makeApp()).get('/api/reports/export-csv?type=foo');
 
@@ -663,6 +756,38 @@ describe('GET /export-pdf — PDF blob streaming', () => {
 
     // Body is a real PDF: starts with %PDF magic bytes
     expect(Buffer.isBuffer(res.body) || typeof res.text === 'string').toBe(true);
+  });
+
+  test('Generic Leads PDF uses Sales Owner and Created while excluding soft-deleted contacts', async () => {
+    const PDFDocument = requireCJS('pdfkit');
+    const textSpy = vi.spyOn(PDFDocument.prototype, 'text');
+    try {
+      prisma.contact.findMany.mockResolvedValue([{
+        name: 'Kanchan Gupta',
+        email: 'kanchan@example.test',
+        status: 'Lead',
+        source: 'Organic',
+        assignedTo: { name: 'Rajesh Sharma' },
+        createdAt: new Date('2026-11-27T00:00:00.000Z'),
+      }]);
+
+      const res = await request(makeApp({ vertical: 'generic' }))
+        .get('/api/reports/export-pdf?type=contacts');
+
+      expect(res.status).toBe(200);
+      expect(res.headers['content-disposition']).toContain('filename=leads-report.pdf');
+      expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { tenantId: 1, deletedAt: null },
+      }));
+      const written = textSpy.mock.calls.map(([value]) => String(value));
+      expect(written).toContain('Leads Report (1 records)');
+      expect(written).toContain('Sales Owner');
+      expect(written).toContain('Created');
+      expect(written).toContain('Rajesh Sharma');
+      expect(written).toContain(new Date('2026-11-27T00:00:00.000Z').toLocaleDateString('en-US'));
+    } finally {
+      textSpy.mockRestore();
+    }
   });
 });
 

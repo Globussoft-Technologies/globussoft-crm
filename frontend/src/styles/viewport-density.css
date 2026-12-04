@@ -391,7 +391,7 @@ body[data-vertical] .app-shell .app-main > main .leads-page-root
   }
 
   body[data-vertical="generic"] main.generic-page-content .wf-library-card {
-    height: clamp(13.75rem, 24vw, 19.125rem) !important;
+    height: auto !important;
     min-height: 0 !important;
     padding: clamp(0.6rem, 1.35vw, 1rem) !important;
     gap: clamp(0.55rem, 1.35vw, 1rem);

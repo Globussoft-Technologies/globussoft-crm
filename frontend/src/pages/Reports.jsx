@@ -9,6 +9,7 @@ import { formatDateMedium, formatDateTime } from '../utils/date';
 import { useNotify } from '../utils/notify';
 import { useSearchParams } from "react-router-dom";
 import { readDateRange, setDateRangeParams } from '../utils/dateRangeNavigation';
+import { genericLeadStatusLabel } from '../utils/genericLeadStatus';
 import { AuthContext } from '../App';
 
 import { PieChart as PieChartIcon, CircleDot, Upload, Filter, Calendar, Table, BarChart3, AreaChart as AreaChartIcon, Clock, Mail, ArrowLeft, ChevronDown, RefreshCw, X } from 'lucide-react';
@@ -629,7 +630,7 @@ export default function Reports() {
         link.href = URL.createObjectURL(blob);
         const tableNames = {
           deals: 'deals',
-          contacts: 'contacts',
+          contacts: isGeneric ? 'leads' : 'contacts',
           calls: 'call-logs',
           invoices: 'invoices',
           expenses: 'expenses',
@@ -664,7 +665,9 @@ export default function Reports() {
 
   const detailColumnWidths = {
     deals: [22, 16, 16, 16, 16, 14],
-    contacts: [20, 16, 16, 14, 14, 12, 8],
+    contacts: isGeneric
+      ? [18, 15, 14, 12, 12, 11, 8, 10]
+      : [20, 16, 16, 14, 14, 12, 8],
     tasks: [24, 16, 16, 20, 24],
     calls: [24, 16, 18, 20, 22],
     invoices: [22, 18, 16, 22, 22],
@@ -1207,7 +1210,7 @@ export default function Reports() {
                           backgroundColor: 'var(--modal-bg)',
                         }}
                       >
-                        {detailHeader('Assigned To', 'assignedTo')}
+                        {detailHeader(isGeneric ? 'Sales Owner' : 'Assigned To', 'assignedTo')}
                       </th>
 
 
@@ -1222,6 +1225,20 @@ export default function Reports() {
                       >
                         Lead Score
                       </th>
+
+                      {isGeneric && (
+                        <th
+                          style={{
+                            ...numericThStyle,
+                            position: 'sticky',
+                            top: 0,
+                            zIndex: 10,
+                            backgroundColor: 'var(--modal-bg)',
+                          }}
+                        >
+                          Created
+                        </th>
+                      )}
 
                     </>}
                     {detailType === 'tasks' && <>
@@ -1494,10 +1511,11 @@ export default function Reports() {
                         <td style={{ ...tdStyle, fontWeight: '500' }}>{row.name}</td>
                         <td style={tdStyle}>{row.email}</td>
                         <td style={tdStyle}>{row.company || '—'}</td>
-                        <td style={tdStyle}><StatusBadge status={row.status} /></td>
+                        <td style={tdStyle}><StatusBadge status={isGeneric ? genericLeadStatusLabel(row.status) : row.status} /></td>
                         <td style={tdStyle}>{row.source || '—'}</td>
                         <td style={tdStyle}>{row.assignedTo?.name || '—'}</td>
                         <td style={numericTdStyle}>{row.aiScore}</td>
+                        {isGeneric && <td style={numericTdStyle}>{fmtDate(row.createdAt)}</td>}
                       </>}
                       {detailType === 'tasks' && <>
                         <td style={tdStyle}>{row.title}</td>

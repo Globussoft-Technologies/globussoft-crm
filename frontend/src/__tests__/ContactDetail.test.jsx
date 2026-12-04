@@ -1494,6 +1494,72 @@ describe('Generic CRM contact details', () => {
     expect(screen.getByText('https://example.com/offer')).toBeInTheDocument();
   });
 
+  it('shows imported touchpoint attribution in the UTM and ad detail sections', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === '/api/lead-custom-fields') return Promise.resolve([]);
+      if (url === '/api/contacts/tags') return Promise.resolve({ tags: [] });
+      return Promise.resolve({});
+    });
+
+    render(
+      <AuthContext.Provider value={{ tenant: { vertical: 'generic' } }}>
+        <ContactDetailsDrawer
+          inline
+          genericTagsEnabled
+          contact={{
+            ...BASE_CONTACT,
+            genericImportData: {
+              gclid: 'google-click-123',
+              fbclid: 'meta-click-456',
+              formName: 'Meta Lead Form',
+            },
+            touchpoints: [{
+              source: 'meta_Ads',
+              medium: 'leads',
+              utmCampaign: '1.2025E+17',
+              utmContent: '1.2025E+17',
+              landingPage: 'https://example.com/landing',
+            }],
+          }}
+        />
+      </AuthContext.Provider>,
+    );
+
+    const tabs = await screen.findByRole('tablist', { name: 'Contact detail groups' });
+    fireEvent.click(within(tabs).getByRole('tab', { name: 'UTM Tracker' }));
+    expect(screen.getByText('meta_Ads')).toBeInTheDocument();
+    expect(screen.getByText('leads')).toBeInTheDocument();
+    expect(screen.getAllByText('120250000000000000')).toHaveLength(2);
+    expect(screen.getByText('google-click-123')).toBeInTheDocument();
+    expect(screen.getByText('meta-click-456')).toBeInTheDocument();
+
+    fireEvent.click(within(tabs).getByRole('tab', { name: 'Ad Information' }));
+    expect(screen.getByText('https://example.com/landing')).toBeInTheDocument();
+    expect(screen.getByText('Meta Lead Form')).toBeInTheDocument();
+  });
+
+  it('shows an imported web form name when no matching Web Form submission exists', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === '/api/lead-custom-fields') return Promise.resolve([]);
+      if (url === '/api/contacts/tags') return Promise.resolve({ tags: [] });
+      return Promise.resolve({});
+    });
+
+    render(
+      <AuthContext.Provider value={{ tenant: { vertical: 'generic' } }}>
+        <ContactDetailsDrawer
+          inline
+          genericTagsEnabled
+          contact={{ ...BASE_CONTACT, genericImportData: { webForm: 'Imported Landing Form' } }}
+        />
+      </AuthContext.Provider>,
+    );
+
+    fireEvent.click((await screen.findByRole('tablist', { name: 'Contact detail groups' }))
+      && screen.getByRole('tab', { name: 'Basic information' }));
+    expect(screen.getByText('Imported Landing Form')).toBeInTheDocument();
+  });
+
   it('wraps long generic tracking values inside their field instead of overlapping adjacent data', async () => {
     const longCampaign = 'TEST_ONLY_CAMPAIGN_20261123_WITH_A_VERY_LONG_UNBROKEN_PROVIDER_IDENTIFIER';
     fetchApiMock.mockImplementation((url) => {

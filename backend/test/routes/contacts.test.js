@@ -1049,6 +1049,21 @@ describe('GET /api/contacts/:id — read', () => {
         webForm: { select: { id: true, name: true } },
       },
     });
+    expect(args.include.touchpoints).toMatchObject({
+      take: 1,
+      orderBy: { timestamp: 'desc' },
+      select: {
+        id: true,
+        source: true,
+        medium: true,
+        utmCampaign: true,
+        utmTerm: true,
+        utmContent: true,
+        url: true,
+        landingPage: true,
+        timestamp: true,
+      },
+    });
   });
 
   test('does not add Generic web-form tracking data to another vertical', async () => {

@@ -42,6 +42,7 @@ const {
 const { parseXlsxBuffer, toXlsxBuffer } = require("../lib/csvIO");
 const { normalizePhoneValue, normalizeGenericCrmPhone } = require("../lib/phoneFormatting");
 const { hardDeleteContact } = require("../lib/contactHardDelete");
+const { sanitizeJsonForStringColumn } = require("../lib/sanitizeJson");
 const { KEYS, getSetting } = require("../lib/tenantSettings");
 
 const router = express.Router();
@@ -861,6 +862,14 @@ function buildGenericImportedTracking(row) {
   return tracking;
 }
 
+function buildGenericImportSnapshot(sourceRow, mapping) {
+  const mapped = Object.fromEntries(Object.entries(mapping || {}).map(([source, target]) => [
+    target,
+    sourceRow?.[source],
+  ]));
+  return { ...sourceRow, ...mapped };
+}
+
 async function writeGenericImportedTracking(contactId, tenantId, row) {
   const tracking = buildGenericImportedTracking(row);
   if (!Object.keys(tracking).length) return;
@@ -1347,6 +1356,9 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
       // or other importer-recognized values. Wellness/Travel retain the
       // legacy mapped-row behavior.
       const row = isGeneric ? { ...sourceRow, ...mappedRow } : (Object.keys(mapping).length ? mappedRow : sourceRow);
+      const rowImportSnapshot = isGeneric
+        ? sanitizeJsonForStringColumn(buildGenericImportSnapshot(sourceRow, mapping))
+        : null;
       const rowNumber = i + 2;
       const recordImportError = (field, reason, value = "") => {
         errors.push({ rowNumber, field, value, reason, data: sourceRow });
@@ -1411,6 +1423,7 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
           status,
           source: source || null,
         };
+        if (isGeneric && rowImportSnapshot) createData.genericImportDataJson = rowImportSnapshot;
         if (lifecycleStageKey) createData.lifecycleStageKey = lifecycleStageKey;
         const nativeImportData = isGeneric ? buildGenericNativeImportData(row) : {};
         if (isGeneric) {
@@ -1497,6 +1510,7 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
           delete updateData.updatedAt;
           delete updateData.createdById;
           updateData.updatedById = nativeImportData.updatedById || req.user.userId;
+          if (rowImportSnapshot) updateData.genericImportDataJson = rowImportSnapshot;
         }
 
         let existing = null;

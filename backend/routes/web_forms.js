@@ -3148,6 +3148,12 @@ router.put("/:id", verifyToken, async (req, res) => {
     if (body.name !== undefined) {
       const name = String(body.name == null ? "" : body.name).trim();
 
+      if (scope === "generic" && !name) {
+        return res
+          .status(400)
+          .json({ error: "name is required", code: "NAME_REQUIRED" });
+      }
+
       const duplicateName = await findDuplicateFormName(
         req.user.tenantId,
         scope,

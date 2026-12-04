@@ -1121,6 +1121,24 @@ describe('WebForms builder page', () => {
 
   });
 
+  test('does not autosave or manually save a Generic form with a blank name', async () => {
+    renderPage();
+    await openBuilder();
+    fetchApiMock.mockClear();
+    vi.useFakeTimers();
+
+    fireEvent.change(screen.getAllByDisplayValue('Brand intake')[0], { target: { value: '   ' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    expect(fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT')).toHaveLength(0);
+    expect(screen.getByText('Form name is required')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    expect(fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT')).toHaveLength(0);
+    expect(notifyError).toHaveBeenCalledWith('Form name is required');
+    vi.useRealTimers();
+  });
+
   test('autosaves the newest field edit immediately without clicking Save', async () => {
     renderPage();
     await openBuilder();
@@ -1370,7 +1388,7 @@ describe('WebForms builder page', () => {
     expect(screen.queryByText('Saving…', { selector: 'span' })).not.toBeInTheDocument();
   });
 
-  test('allows clearing and saving the form title', async () => {
+  test('rejects clearing and saving the form title', async () => {
 
     renderPage();
 
@@ -1384,29 +1402,12 @@ describe('WebForms builder page', () => {
 
     expect(nameField).toHaveValue('');
 
+    fetchApiMock.mockClear();
     fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
 
-
-
-    await waitFor(() => {
-
-      const saveCall = fetchApiMock.mock.calls.find(
-
-        ([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT',
-
-      );
-
-      expect(saveCall).toBeTruthy();
-
-      expect(JSON.parse(saveCall[1].body)).toEqual(
-
-        expect.objectContaining({ name: '' }),
-
-      );
-
-    });
-
-    expect(notifySuccess).toHaveBeenCalledWith('Form saved');
+    expect(fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT')).toHaveLength(0);
+    expect(screen.getByText('Form name is required')).toBeInTheDocument();
+    expect(notifyError).toHaveBeenCalledWith('Form name is required');
 
   });
 

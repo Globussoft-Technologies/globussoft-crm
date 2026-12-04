@@ -41,7 +41,7 @@ const SENSITIVE_KEYS = new Set([
 ]);
 
 function isSensitiveKey(key) {
-  return SENSITIVE_KEYS.has(key);
+  return SENSITIVE_KEYS.has(key) || key.startsWith('generic.telegram.');
 }
 
 function publicDefaults(overrides = {}) {

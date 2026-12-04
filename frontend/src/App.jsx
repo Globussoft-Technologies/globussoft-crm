@@ -166,6 +166,7 @@ const SuperAdminPageVisibility = lazy(
 );
 const SuperAdminLandingForm = lazy(() => import("./pages/superadmin/SuperAdminLandingForm"));
 const SuperAdminGenericChatKnowledge = lazy(() => import("./pages/superadmin/SuperAdminGenericChatKnowledge"));
+const SuperAdminTelegram = lazy(() => import("./pages/superadmin/SuperAdminTelegram"));
 const SuperAdminRevenue = lazy(
   () => import("./pages/superadmin/SuperAdminRevenue"),
 );
@@ -281,6 +282,7 @@ const Dashboards = lazy(() => import("./pages/Dashboards"));
 const CustomReports = lazy(() => import("./pages/CustomReports"));
 const BookingPages = lazy(() => import("./pages/BookingPages"));
 const WebForms = lazy(() => import("./pages/WebForms"));
+const TelegramAlerts = lazy(() => import("./pages/TelegramAlerts"));
 const Signatures = lazy(() => import("./pages/Signatures"));
 const KnowledgeBase = lazy(() => import("./pages/KnowledgeBase"));
 const Currencies = lazy(() => import("./pages/Currencies"));
@@ -1762,6 +1764,7 @@ export default function App() {
                     <Route path="page-visibility" element={<SuperAdminPageVisibility />} />
                     <Route path="landing-form" element={<SuperAdminLandingForm />} />
                     <Route path="generic-chat-knowledge" element={<SuperAdminGenericChatKnowledge />} />
+                    <Route path="telegram" element={<SuperAdminTelegram />} />
                     <Route path="revenue" element={<SuperAdminRevenue />} />
                   </Route>
                   {/* Travel customer portal — end-user (Contact) login + dashboard
@@ -3204,6 +3207,7 @@ export default function App() {
                       />
                                             <Route path="widgets" element={<Navigate to="/forms" replace />} />
                       <Route path="forms" element={<GenericOnly><WebForms /></GenericOnly>} />
+                      <Route path="telegram-alerts" element={<GenericOnly><TelegramAlerts /></GenericOnly>} />
                       <Route path="travel/forms" element={<TravelOnly><WebForms scope="travel" /></TravelOnly>} />
                       <Route
                         path="travel/meeting-forms"

@@ -1080,6 +1080,8 @@ app.use("/api", (req, res, next) => {
   // promotes a contact to a portal user. Removing the entry routes the
   // unauthenticated case through the global guard's 401 (RFC 7235), and
   // the authenticated case continues unaffected.
+  // Telegram authenticates this one callback with its registered secret header.
+  if (req.method === 'POST' && /^\/telegram-alerts\/webhook(?:\/\d+)?\/?$/.test(req.path)) return next();
   const openPaths = [
     "/auth/login",
     "/auth/signup",
@@ -1333,6 +1335,7 @@ app.use("/api/auth", authRoutes);
 // every other /api/super-admin/* route is gated by requireSuperAdmin here
 // at the mount point, so no individual route file can forget the guard.
 app.use("/api/super-admin/auth", superAdminAuthRoutes);
+app.use("/api/super-admin/telegram", requireSuperAdmin, require("./routes/super_admin_telegram"));
 app.use("/api/super-admin/cron", requireSuperAdmin, superAdminCronRoutes);
 app.use("/api/super-admin/cron-analytics", requireSuperAdmin, superAdminCronAnalyticsRoutes);
 app.use("/api/super-admin/api-analytics", requireSuperAdmin, superAdminApiAnalyticsRoutes);
@@ -1363,6 +1366,8 @@ app.use("/api/workflows", workflowsRoutes);
 app.use("/api/communications", communicationsRoutes);
 app.use("/api/deals_documents", dealsDocumentsRoutes);
 app.use("/api/marketing", marketingRoutes);
+app.use("/api/telegram-alerts/webhook", require("./routes/telegram_webhook"));
+app.use("/api/telegram-alerts", require("./routes/telegram_alerts"));
 app.use("/api/reports", reportsRoutes);
 app.use("/api/developer", developerRoutes);
 // G009 — mount BEFORE generic /api/settings so the more-specific prefix wins

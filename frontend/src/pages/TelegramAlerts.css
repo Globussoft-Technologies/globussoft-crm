@@ -1,0 +1,38 @@
+.telegram-alerts-page { padding: 2rem; color: var(--text-primary); }
+.telegram-alerts-page .ta-header, .telegram-alerts-page .ta-actions { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.telegram-alerts-page .ta-actions { justify-content: flex-start; }
+.telegram-alerts-page h1 { display: flex; align-items: center; gap: .75rem; font-size: 1.6rem; }
+.telegram-alerts-page h2 { font-size: 1.15rem; margin: 0 0 .5rem; }
+.telegram-alerts-page p { color: var(--text-secondary); font-size: .9rem; line-height: 1.6; }
+.telegram-alerts-page .ta-card { background: var(--surface-color); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 12px; padding: 1.5rem; }
+.telegram-alerts-page .ta-help { margin: 1.5rem 0; font-size: .9rem; line-height: 1.7; color: var(--text-secondary); }
+.telegram-alerts-page .ta-channel-list { display: grid; gap: 1rem; }
+.telegram-alerts-page .ta-template { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: .9rem; color: var(--text-primary); background: var(--surface-muted); padding: 1rem; border-radius: 8px; }
+.telegram-alerts-page .ta-error, .telegram-bot-settings .ta-error { color: var(--toast-error-text); background: var(--toast-error-bg); border: 1px solid var(--toast-error-border); padding: .8rem; border-radius: 8px; margin: .75rem 0; }
+.telegram-alerts-page .ta-message, .telegram-bot-settings .ta-message { color: var(--status-success-text); background: var(--status-success-bg); padding: .8rem; border-radius: 8px; }
+.telegram-alerts-page .ta-overlay { position: fixed; inset: 0; z-index: 1100; background: var(--overlay-bg); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+.telegram-alerts-page .ta-dialog { width: min(780px, 100%); max-height: 90vh; overflow-y: auto; background: var(--modal-bg); }
+.telegram-alerts-page label { display: flex; flex-direction: column; gap: .4rem; margin: 1rem 0; font-size: .9rem; }
+.telegram-alerts-page input:not([type=checkbox]), .telegram-alerts-page select, .telegram-alerts-page textarea { width: 100%; box-sizing: border-box; min-width: 0; padding: .7rem; border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-primary); background: var(--input-bg); font: inherit; }
+.telegram-alerts-page .ta-checkbox { flex-direction: row; align-items: center; }
+.telegram-alerts-page .ta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 1rem; }
+.telegram-alerts-page .ta-filter { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; }
+.telegram-alerts-page .ta-filter select, .telegram-alerts-page .ta-filter input { flex: 1 1 140px; }
+.telegram-alerts-page fieldset { border: 1px solid var(--border-color, #ddd); border-radius: 8px; }
+.telegram-alerts-page .btn-primary { background: var(--primary-color, var(--accent-color)); color: white; }
+.telegram-alerts-page .ta-filter-summary { font-size: .85rem; color: var(--text-secondary); margin: .3rem 0; }
+.telegram-alerts-page .ta-bot-name { display: inline-block; font-size: 1.1rem; font-weight: 600; overflow-wrap: anywhere; }
+.telegram-alerts-page .ta-code-panel { margin: 1rem 0; padding: 1rem; border: 1px solid var(--border-color); border-radius: 10px; background: var(--surface-muted); color: var(--text-primary); }
+.telegram-alerts-page .ta-code { display: inline-block; padding: .85rem 1rem; font-size: 1.1rem; letter-spacing: .05em; overflow-wrap: anywhere; border: 1px solid var(--border-color); border-radius: 8px; background: var(--input-bg); color: var(--text-primary); }
+.telegram-alerts-page a, .telegram-bot-settings a { color: var(--accent-color); }
+.telegram-alerts-page a:hover, .telegram-bot-settings a:hover { color: var(--accent-hover); }
+.telegram-alerts-page input[type=checkbox] { accent-color: var(--primary-color, var(--accent-color)); }
+.telegram-alerts-page .btn-secondary { background: var(--surface-muted); color: var(--text-primary); border: 1px solid var(--border-color); }
+.telegram-alerts-page .btn-secondary:hover { background: var(--surface-hover); }
+.telegram-alerts-page select { color-scheme: dark; }
+[data-theme="light"] .telegram-alerts-page select { color-scheme: light; }
+.telegram-bot-settings .card { background: var(--surface-color); color: var(--text-primary); border-color: var(--border-color); }
+.telegram-bot-settings .input-field { background: var(--input-bg); color: var(--text-primary); border-color: var(--border-color); }
+.telegram-bot-settings p { color: var(--text-secondary); }
+.telegram-bot-settings p.ta-error { color: var(--toast-error-text); }
+.telegram-bot-settings p.ta-message { color: var(--status-success-text); }

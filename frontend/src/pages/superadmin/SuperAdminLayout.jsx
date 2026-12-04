@@ -12,6 +12,7 @@ import "./super-admin.css";
 // Sidebar modules. Add a new module by appending one entry here + one
 // <Route> in App.jsx; nothing else in this shell needs to change.
 const MODULES = [
+  { path: "/super-admin/telegram", label: "Telegram Configuration", icon: Bot },
   { path: "/super-admin/cron", label: "Cron Maintenance", icon: Clock },
   { path: "/super-admin/cron-analytics", label: "Cron Analytics", icon: BarChart3 },
   { path: "/super-admin/api-analytics", label: "API Analytics", icon: Activity },

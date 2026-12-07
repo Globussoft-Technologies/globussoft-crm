@@ -33,7 +33,7 @@ const catalogues = new Map([
   ["membershipExpiry", { model: "membershipPlan", select: { price: true, currency: true } }],
 ]);
 
-router.get("/whatsapp-automations/catalogue/:kind", verifyToken, automationAdmin, async (req, res) => {
+router.get("/whatsapp-automations/catalogue/:kind", verifyToken, automationRead, async (req, res) => {
   const catalogue = catalogues.get(req.params.kind);
   if (!catalogue) return res.status(400).json({ error: "Unknown reminder catalogue.", code: "INVALID_CATALOGUE" });
   try {
@@ -49,7 +49,7 @@ router.get("/whatsapp-automations/catalogue/:kind", verifyToken, automationAdmin
   }
 });
 
-router.get("/whatsapp-automations/occasions/:kind/patients", verifyToken, automationAdmin, async (req, res) => {
+router.get("/whatsapp-automations/occasions/:kind/patients", verifyToken, automationRead, async (req, res) => {
   const { kind } = req.params;
   if (!occasionFields.has(kind)) return res.status(400).json({ error: "Unknown patient occasion.", code: "INVALID_OCCASION" });
   const page = Number(req.query.page ?? 1);

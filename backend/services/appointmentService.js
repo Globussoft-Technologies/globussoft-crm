@@ -388,6 +388,7 @@ async function cancelAppointment({ tenantId, patientId, visitId, actor }) {
         doctorId: updated.doctorId,
         status: updated.status,
         cancelledBy: auditUserId(actor),
+        cancellationSource: 'patient',
       },
       tenantId,
     );

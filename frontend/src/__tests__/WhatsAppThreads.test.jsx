@@ -342,6 +342,25 @@ describe('<WhatsAppThreads /> — current Meta inbox contract', () => {
     expect(screen.queryByRole('dialog', { name: 'Configure WhatsApp' })).not.toBeInTheDocument();
   });
 
+  it('lets a Wellness user choose a matching contact with the keyboard', async () => {
+    fetchApiMock.mockImplementation((url, opts) => url === '/api/contacts?limit=200'
+      ? Promise.resolve({ contacts: [{ id: 31, name: 'Vikas Kumar', phone: '+919811111111' }] })
+      : defaultFetch(url, opts));
+    const user = userEvent.setup();
+    render(<MemoryRouter><AuthContext.Provider value={{ user: { id: 99, tenantId: 1, role: 'ADMIN' } }}>
+      <WhatsAppThreads transport="meta" isGeneric={false} showThreadList />
+    </AuthContext.Provider></MemoryRouter>);
+    await user.click(await screen.findByRole('button', { name: /New/i }));
+    const input = screen.getByLabelText('Phone or pick a contact');
+    await user.type(input, 'Vik');
+    const result = await screen.findByRole('button', { name: /Vikas Kumar/ });
+    await user.tab();
+    expect(result).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(input).toHaveValue('+919811111111');
+    expect(screen.queryByRole('button', { name: /Vikas Kumar/ })).toBeNull();
+  });
+
   it('shows an opaque Generic CRM new-message modal with required-field markers', async () => {
     const user = userEvent.setup();
     render(

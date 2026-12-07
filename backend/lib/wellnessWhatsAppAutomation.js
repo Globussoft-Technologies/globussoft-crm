@@ -1,12 +1,17 @@
 "use strict";
 
 const prisma = require("./prisma");
+const { eligibleOccasionPatients } = require("./wellnessOccasionPatients");
 const { normalizeGenericWhatsAppThreadPhone } = require("./phoneFormatting");
 
 const CONFIG_KEY = "wellness.whatsapp.automations";
 const CONFIG_CATEGORY = "whatsapp-automation";
+const OCCASIONS = ["birthday", "anniversary"];
 
 const DEFAULT_CONFIG = Object.freeze({
+  birthday: { enabled: false, templateId: null, timing: "on", days: 0 },
+  anniversary: { enabled: false, templateId: null, timing: "on", days: 0 },
+  bookingReminder: { enabled: false, daysBeforeBooking: 1, templateId: null },
   serviceReminder: { enabled: false, daysAfterService: 30, templateId: null },
   productReminder: { enabled: false, daysAfterPurchase: 30, templateId: null },
   bookingConfirmation: {
@@ -26,11 +31,50 @@ const DEFAULT_CONFIG = Object.freeze({
 });
 
 const DAY_FIELDS = Object.freeze({
+  bookingReminder: "daysBeforeBooking",
   serviceReminder: "daysAfterService",
   productReminder: "daysAfterPurchase",
   packageExpiry: "daysBeforeExpiry",
   membershipExpiry: "daysBeforeExpiry",
 });
+
+// A null itemIds scope follows the whole catalogue, including future additions.
+function normalizeReminderRules(rules, field, errors) {
+  if (!Array.isArray(rules)) {
+    errors.push({ field, code: "INVALID_REMINDERS", message: "Expected a list of reminders." });
+    return [];
+  }
+  const ids = new Set();
+  return rules.map((entry, index) => {
+    const rule = entry || {};
+    const name = typeof rule.name === "string" ? rule.name.trim() : "";
+    const days = Number(rule.days);
+    const validItems = rule.itemIds === null || (Array.isArray(rule.itemIds)
+      && rule.itemIds.length && rule.itemIds.every(id => Number.isSafeInteger(id) && id > 0));
+    if (!name || name.length > 120 || typeof rule.id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(rule.id)
+      || ids.has(rule.id) || !Number.isInteger(days) || days < 1 || days > 3650 || !validItems) {
+      errors.push({ field, code: "INVALID_REMINDER", message: "Each reminder needs a unique ID, a name, valid days and a catalogue selection." });
+    }
+    ids.add(rule.id);
+    const branch = normalizeBranch(rule, { enabled: false, templateId: null }, field + "." + index, errors);
+    return { ...branch, id: rule.id, name, days, itemIds: rule.itemIds === null ? null : [...new Set(Array.isArray(rule.itemIds) ? rule.itemIds : [])] };
+  });
+}
+
+function activeReminders(config, key) {
+  const node = config[key];
+  const rules = node.rules || [{ ...node, id: "legacy", days: node[DAY_FIELDS[key]], itemIds: null }];
+  return rules.filter(rule => rule.enabled);
+}
+
+function matchingReminders(rules, itemIds) {
+  const scoped = rules.filter(rule => rule.itemIds?.some(id => itemIds.includes(id)));
+  return scoped.length ? scoped : rules.filter(rule => rule.itemIds === null);
+}
+
+function reminderKey(base, rule) {
+  return rule.id === "legacy" ? base : base + ":rule:" + rule.id;
+}
 
 function cloneDefaultConfig() {
   return JSON.parse(JSON.stringify(DEFAULT_CONFIG));
@@ -119,6 +163,19 @@ function validateAndNormalizeConfig(input, previous = DEFAULT_CONFIG) {
   const old = readStoredConfig(previous);
   const config = cloneDefaultConfig();
 
+  for (const key of OCCASIONS) {
+    const node = source[key] || {};
+    const base = { ...DEFAULT_CONFIG[key], ...old[key] };
+    const timing = node.timing === undefined ? base.timing : node.timing;
+    const days = timing === "on" ? 0 : (node.days === undefined ? base.days : node.days);
+    if (!["on", "before", "after"].includes(timing)) {
+      errors.push({ field: key + ".timing", code: "INVALID_TIMING", message: "Choose on, before or after the occasion." });
+    } else if (timing !== "on" && (!Number.isInteger(days) || days < 1 || days > 365)) {
+      errors.push({ field: key + ".days", code: "INVALID_REMINDER_DAYS", message: "Enter a whole number of days from 1 to 365." });
+    }
+    config[key] = { ...normalizeBranch(node, base, key, errors), timing, days };
+  }
+
   for (const [key, dayField] of Object.entries(DAY_FIELDS)) {
     const node = source[key] && typeof source[key] === "object" ? source[key] : {};
     const base = old[key] || DEFAULT_CONFIG[key];
@@ -127,6 +184,12 @@ function validateAndNormalizeConfig(input, previous = DEFAULT_CONFIG) {
       [dayField]: base[dayField],
       templateId: parseTemplateId(node.templateId, base.templateId, `${key}.templateId`, errors),
     };
+    if (key !== "bookingReminder" && (node.rules !== undefined || base.rules !== undefined)) {
+      config[key].rules = normalizeReminderRules(node.rules === undefined ? base.rules : node.rules, key, errors);
+      config[key].enabled = config[key].rules.some(rule => rule.enabled);
+      config[key].templateId = null;
+      continue;
+    }
     if (node[dayField] !== undefined) {
       const days = Number(node[dayField]);
       if (!Number.isInteger(days) || days < 1 || days > 3650) {
@@ -240,7 +303,7 @@ function renderTemplateBody(body, parameters) {
   });
 }
 
-async function enqueueTemplateMessage({ tenantId, patient, phone, templateId, context, dedupeKey }) {
+async function enqueueTemplateMessage({ tenantId, patient, phone, templateId, context, dedupeKey, annualOccasion = false }) {
   const normalizedPhone = normalizeGenericWhatsAppThreadPhone(phone);
   if (!normalizedPhone) return { queued: false, reason: "phone_missing_or_invalid" };
 
@@ -257,7 +320,7 @@ async function enqueueTemplateMessage({ tenantId, patient, phone, templateId, co
       where: { tenantId_contactPhone: { tenantId, contactPhone: normalizedPhone } },
       select: { id: true },
     }),
-    prisma.whatsAppMessage.findFirst({
+    annualOccasion ? null : prisma.whatsAppMessage.findFirst({
       where: { tenantId, interactiveJson: { contains: `"wellnessAutomationKey":"${dedupeKey}"` } },
       select: { id: true },
     }),
@@ -268,7 +331,7 @@ async function enqueueTemplateMessage({ tenantId, patient, phone, templateId, co
   if (optOut) return { queued: false, reason: "patient_opted_out" };
   if (duplicate) return { queued: false, reason: "already_sent" };
 
-  const thread = await prisma.whatsAppThread.upsert({
+  const threadData = {
     where: { tenantId_contactPhone: { tenantId, contactPhone: normalizedPhone } },
     create: {
       tenantId,
@@ -285,11 +348,21 @@ async function enqueueTemplateMessage({ tenantId, patient, phone, templateId, co
       ...(patient?.contactId ? { contactId: patient.contactId } : {}),
       ...(patient?.id ? { patientId: patient.id } : {}),
     },
-  });
+  };
 
   const parameters = templateParameters(template, context);
   const body = renderTemplateBody(template.body, parameters);
-  const message = await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
+    // Claim the annual send and enqueue it atomically so overlapping cron runs
+    // share one message and an enqueue failure leaves the occurrence retryable.
+    if (annualOccasion) {
+      const claim = await tx.idempotencyRecord.createMany({
+        data: { tenantId, scope: "wellness-whatsapp-occasion", key: dedupeKey, statusCode: 202, responseJson: "{}" },
+        skipDuplicates: true,
+      });
+      if (!claim.count) return { queued: false, reason: "already_sent" };
+    }
+    const thread = await tx.whatsAppThread.upsert(threadData);
     const created = await tx.whatsAppMessage.create({
       data: {
         to: normalizedPhone.replace(/\D/g, ""),
@@ -309,10 +382,8 @@ async function enqueueTemplateMessage({ tenantId, patient, phone, templateId, co
       tenantId,
       db: tx,
     });
-    return created;
+    return { queued: true, messageId: created.id, threadId: thread.id };
   });
-
-  return { queued: true, messageId: message.id, threadId: thread.id };
 }
 
 function baseTemplateContext({ patient, visit, tenant, product, membership, packagePlan, daysUntilExpiry }) {
@@ -349,7 +420,7 @@ async function loadVisitContext(tenantId, visitId) {
   return { visit, patient: visit.patient, tenant };
 }
 
-async function sendVisitAutomation({ tenantId, config, automation, visitContext, key, ownerAlso = false }) {
+async function sendVisitAutomation({ tenantId, automation, visitContext, key, ownerAlso = false }) {
   const { visit, patient, tenant } = visitContext;
   const context = baseTemplateContext({ patient, visit, tenant });
   const results = [];
@@ -416,12 +487,14 @@ async function processEvent(eventName, payload = {}, tenantId) {
   }
 
   if (eventName === "visit.cancelled") {
+    const branch = cancellationRecipient(payload.cancellationSource);
+    if (!branch) return { sent: 0, skipped: "unknown_cancellation_source" };
     const visitContext = await loadVisitContext(tenantId, payload.visitId);
     if (!visitContext) return { sent: 0, skipped: "visit_missing" };
     const results = await sendVisitAutomation({
       tenantId,
       config,
-      automation: config.cancellation,
+      automation: { [branch]: config.cancellation[branch] },
       visitContext,
       key: `cancellation:visit:${visitContext.visit.id}`,
       ownerAlso: true,
@@ -454,6 +527,12 @@ async function processEvent(eventName, payload = {}, tenantId) {
   return { sent: 0, skipped: "unsupported_event" };
 }
 
+function cancellationRecipient(source) {
+  if (source === "clinic") return "customer";
+  if (source === "patient") return "owner";
+  return null;
+}
+
 function startOfIstDay(value) {
   const shifted = new Date(new Date(value).getTime() + 330 * 60 * 1000);
   shifted.setUTCHours(0, 0, 0, 0);
@@ -472,6 +551,31 @@ function daysUntil(date, now) {
   return Math.round((startOfIstDay(date).getTime() - startOfIstDay(now).getTime()) / 86400000);
 }
 
+async function sendOccasionReminders(tenant, kind, rule, now) {
+  // The patient fields are calendar dates. Shift today's instant to the clinic
+  // calendar, then undo the configured offset to find the occasion being observed.
+  const target = new Date(now.getTime() + 330 * 60 * 1000);
+  const offset = rule.timing === "before" ? rule.days : -rule.days;
+  target.setUTCDate(target.getUTCDate() + offset);
+  const year = target.getUTCFullYear();
+  const month = target.getUTCMonth();
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  let sent = 0;
+  for await (const patient of eligibleOccasionPatients(tenant.id, kind)) {
+    const date = patient.date;
+    if (date.getUTCFullYear() > year || date.getUTCMonth() !== month
+      || Math.min(date.getUTCDate(), lastDay) !== target.getUTCDate()) continue;
+    const result = await module.exports.enqueueTemplateMessage({
+      tenantId: tenant.id, patient, phone: patient.phone, templateId: rule.templateId,
+      context: baseTemplateContext({ patient, tenant }),
+      dedupeKey: kind + ":patient:" + patient.id + ":" + year,
+      annualOccasion: true,
+    });
+    if (result.queued) sent += 1;
+  }
+  return sent;
+}
+
 async function runScheduledReminders(tenantId, now = new Date()) {
   const [tenant, config] = await Promise.all([
     prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true, vertical: true } }),
@@ -480,28 +584,58 @@ async function runScheduledReminders(tenantId, now = new Date()) {
   if (tenant?.vertical !== "wellness") return { sent: 0, skipped: "non_wellness_tenant" };
   let sent = 0;
 
-  if (config.serviceReminder.enabled) {
-    const window = dateWindowForDaysAgo(now, config.serviceReminder.daysAfterService);
+  for (const kind of OCCASIONS) {
+    if (config[kind].enabled) sent += await sendOccasionReminders(tenant, kind, config[kind], now);
+  }
+
+  if (config.bookingReminder.enabled) {
+    const visitDate = dateWindowForDaysAgo(now, -config.bookingReminder.daysBeforeBooking);
     const visits = await prisma.visit.findMany({
-      where: { tenantId, status: "completed", visitDate: window, patient: { deletedAt: null } },
-      include: { patient: { select: { id: true, name: true, phone: true, contactId: true } }, service: { select: { id: true, name: true } } },
-      take: 500,
+      where: { tenantId, status: "booked", visitDate, patient: { deletedAt: null } },
+      include: {
+        patient: { select: { id: true, name: true, phone: true, contactId: true } },
+        service: { select: { name: true } },
+        doctor: { select: { name: true } },
+      },
     });
     for (const visit of visits) {
       const result = await enqueueTemplateMessage({
-        tenantId,
-        patient: visit.patient,
-        phone: visit.patient?.phone,
-        templateId: config.serviceReminder.templateId,
+        tenantId, patient: visit.patient, phone: visit.patient.phone,
+        templateId: config.bookingReminder.templateId,
         context: baseTemplateContext({ patient: visit.patient, visit, tenant }),
-        dedupeKey: `service-reminder:visit:${visit.id}`,
+        dedupeKey: `booking-reminder:visit:${visit.id}:${visit.visitDate.toISOString()}`,
       });
       if (result.queued) sent += 1;
     }
   }
 
-  if (config.productReminder.enabled) {
-    const window = dateWindowForDaysAgo(now, config.productReminder.daysAfterPurchase);
+  const serviceReminderRules = activeReminders(config, "serviceReminder");
+  for (const days of new Set(serviceReminderRules.map(rule => rule.days))) {
+    const due = serviceReminderRules.filter(rule => rule.days === days);
+    const window = dateWindowForDaysAgo(now, days);
+    const visits = await prisma.visit.findMany({
+      where: { tenantId, status: "completed", visitDate: window, patient: { deletedAt: null } },
+      include: { patient: { select: { id: true, name: true, phone: true, contactId: true } }, service: { select: { id: true, name: true } } },
+    });
+    for (const visit of visits) {
+      for (const rule of matchingReminders(due, [visit.serviceId])) {
+        const result = await module.exports.enqueueTemplateMessage({
+          tenantId,
+          patient: visit.patient,
+          phone: visit.patient?.phone,
+          templateId: rule.templateId,
+          context: baseTemplateContext({ patient: visit.patient, visit, tenant }),
+          dedupeKey: reminderKey(`service-reminder:visit:${visit.id}`, rule),
+        });
+        if (result.queued) sent += 1;
+      }
+    }
+  }
+
+  const productReminderRules = activeReminders(config, "productReminder");
+  for (const days of new Set(productReminderRules.map(rule => rule.days))) {
+    const due = productReminderRules.filter(rule => rule.days === days);
+    const window = dateWindowForDaysAgo(now, days);
     const sales = await prisma.sale.findMany({
       where: {
         tenantId,
@@ -513,61 +647,63 @@ async function runScheduledReminders(tenantId, now = new Date()) {
       },
       include: {
         patient: { select: { id: true, name: true, phone: true, contactId: true } },
-        lineItems: { where: { tenantId, lineType: "PRODUCT" }, select: { id: true, name: true, quantity: true } },
+        lineItems: { where: { tenantId, lineType: "PRODUCT" }, select: { refId: true, name: true, quantity: true } },
       },
-      take: 500,
     });
     for (const sale of sales) {
       const products = sale.lineItems || [];
       if (!products.length) continue;
-      const result = await enqueueTemplateMessage({
-        tenantId,
-        patient: sale.patient,
-        phone: sale.patient?.phone,
-        templateId: config.productReminder.templateId,
-        context: baseTemplateContext({
+      for (const rule of matchingReminders(due, products.map(item => item.refId))) {
+        const matchedProducts = rule.itemIds ? products.filter(item => rule.itemIds.includes(item.refId)) : products;
+        const result = await module.exports.enqueueTemplateMessage({
+          tenantId,
           patient: sale.patient,
-          tenant,
-          product: { name: products.map((item) => item.name).join(", "), quantity: products.reduce((total, item) => total + Number(item.quantity || 0), 0) },
-        }),
-        dedupeKey: `product-reminder:sale:${sale.id}`,
-      });
-      if (result.queued) sent += 1;
+          phone: sale.patient?.phone,
+          templateId: rule.templateId,
+          context: baseTemplateContext({
+            patient: sale.patient,
+            tenant,
+            product: { name: matchedProducts.map((item) => item.name).join(", "), quantity: matchedProducts.reduce((total, item) => total + Number(item.quantity || 0), 0) },
+          }),
+          dedupeKey: reminderKey(`product-reminder:sale:${sale.id}`, rule),
+        });
+        if (result.queued) sent += 1;
+      }
     }
   }
 
-  if (config.packageExpiry.enabled) {
+  const packageExpiryRules = activeReminders(config, "packageExpiry");
+  if (packageExpiryRules.length) {
     const plans = await prisma.treatmentPlan.findMany({
-      where: { tenantId, status: { in: ["active", "paused"] }, servicePackageId: { not: null }, nextDueAt: { not: null } },
+      where: { tenantId, status: { in: ["active", "paused"] }, servicePackageId: { not: null }, nextDueAt: { gte: dateWindowForDaysAgo(now, 0).gte, lt: dateWindowForDaysAgo(now, -Math.max(...packageExpiryRules.map(rule => rule.days))).lt } },
       include: {
         patient: { select: { id: true, name: true, phone: true, contactId: true, deletedAt: true } },
         servicePackage: { select: { id: true, name: true, validityDays: true } },
       },
-      take: 1000,
     });
     for (const plan of plans) {
-      const validityDays = Number(plan.servicePackage?.validityDays);
-      if (!Number.isInteger(validityDays) || validityDays < 1) continue;
-      const expiresAt = startOfIstDay(plan.startedAt);
-      expiresAt.setUTCDate(expiresAt.getUTCDate() + validityDays);
-      const remaining = daysUntil(expiresAt, now);
-      if (remaining < 0 || remaining > config.packageExpiry.daysBeforeExpiry || plan.patient?.deletedAt) continue;
-      const result = await enqueueTemplateMessage({
-        tenantId,
-        patient: plan.patient,
-        phone: plan.patient?.phone,
-        templateId: config.packageExpiry.templateId,
-        context: baseTemplateContext({ patient: plan.patient, tenant, packagePlan: plan, daysUntilExpiry: remaining }),
-        dedupeKey: `package-expiry:plan:${plan.id}`,
-      });
-      if (result.queued) sent += 1;
+      const remaining = daysUntil(plan.nextDueAt, now);
+      if (plan.patient?.deletedAt) continue;
+      const due = packageExpiryRules.filter(rule => rule.id === "legacy" ? remaining <= rule.days : remaining === rule.days);
+      for (const rule of matchingReminders(due, [plan.servicePackageId])) {
+        const result = await module.exports.enqueueTemplateMessage({
+          tenantId,
+          patient: plan.patient,
+          phone: plan.patient?.phone,
+          templateId: rule.templateId,
+          context: baseTemplateContext({ patient: plan.patient, tenant, packagePlan: plan, daysUntilExpiry: remaining }),
+          dedupeKey: reminderKey(`package-expiry:plan:${plan.id}`, rule),
+        });
+        if (result.queued) sent += 1;
+      }
     }
   }
 
-  if (config.membershipExpiry.enabled) {
+  const membershipExpiryRules = activeReminders(config, "membershipExpiry");
+  if (membershipExpiryRules.length) {
     const expiryWindow = {
       gte: dateWindowForDaysAgo(now, 0).gte,
-      lt: dateWindowForDaysAgo(now, -config.membershipExpiry.daysBeforeExpiry).lt,
+      lt: dateWindowForDaysAgo(now, -Math.max(...membershipExpiryRules.map(rule => rule.days))).lt,
     };
     const memberships = await prisma.membership.findMany({
       where: { tenantId, status: "active", endDate: expiryWindow },
@@ -575,20 +711,22 @@ async function runScheduledReminders(tenantId, now = new Date()) {
         patient: { select: { id: true, name: true, phone: true, contactId: true, deletedAt: true } },
         plan: { select: { id: true, name: true } },
       },
-      take: 1000,
     });
     for (const membership of memberships) {
       const remaining = daysUntil(membership.endDate, now);
-      if (remaining < 0 || remaining > config.membershipExpiry.daysBeforeExpiry || membership.patient?.deletedAt) continue;
-      const result = await enqueueTemplateMessage({
-        tenantId,
-        patient: membership.patient,
-        phone: membership.patient?.phone,
-        templateId: config.membershipExpiry.templateId,
-        context: baseTemplateContext({ patient: membership.patient, tenant, membership, daysUntilExpiry: remaining }),
-        dedupeKey: `membership-expiry:membership:${membership.id}`,
-      });
-      if (result.queued) sent += 1;
+      if (remaining < 0 || remaining > Math.max(...membershipExpiryRules.map(rule => rule.days)) || membership.patient?.deletedAt) continue;
+      const due = membershipExpiryRules.filter(rule => rule.id === "legacy" ? remaining <= rule.days : remaining === rule.days);
+      for (const rule of matchingReminders(due, [membership.planId])) {
+        const result = await module.exports.enqueueTemplateMessage({
+          tenantId,
+          patient: membership.patient,
+          phone: membership.patient?.phone,
+          templateId: rule.templateId,
+          context: baseTemplateContext({ patient: membership.patient, tenant, membership, daysUntilExpiry: remaining }),
+          dedupeKey: reminderKey(`membership-expiry:membership:${membership.id}`, rule),
+        });
+        if (result.queued) sent += 1;
+      }
     }
   }
 
@@ -613,6 +751,8 @@ async function runScheduledRemindersForAllTenants() {
 }
 
 module.exports = {
+  matchingReminders,
+  cancellationRecipient,
   CONFIG_KEY,
   CONFIG_CATEGORY,
   DEFAULT_CONFIG,

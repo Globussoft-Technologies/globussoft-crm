@@ -110,7 +110,21 @@ const WELLNESS_AUTOMATION_TEMPLATE_CATEGORIES = Object.freeze({
   bookingCompleted: "Booking completed",
   packageExpiry: "Package expiry",
   membershipExpiry: "Membership expiry",
+  birthday: "Birthday greeting",
+  anniversary: "Anniversary greeting",
 });
+
+const WELLNESS_CAMPAIGN_TEMPLATE_CATEGORIES = new Map([
+  ["campaign:announcement", "Announcement"],
+  ["campaign:inactive-customer", "Inactive Customer"],
+  ["campaign:internal", "Internal"],
+  ["campaign:prepaid", "Prepaid"],
+  ["campaign:promotion-general", "Promotion – General"],
+  ["campaign:promotion-services", "Promotion – Services"],
+  ["campaign:referral", "Referral"],
+  ["campaign:reminders", "Reminders"],
+  ["campaign:special-occasion", "Special Occasion"],
+]);
 
 async function resolveTemplateOrganization(tenantId, purpose, purposeCategoryKey) {
   const normalizedPurpose = String(purpose || "UNCLASSIFIED").toUpperCase();
@@ -128,9 +142,13 @@ async function resolveTemplateOrganization(tenantId, purpose, purposeCategoryKey
     return { purpose: normalizedPurpose, purposeCategoryKey, purposeCategoryName: categoryName };
   }
 
+  const categoryName = WELLNESS_CAMPAIGN_TEMPLATE_CATEGORIES.get(purposeCategoryKey);
+  if (categoryName) {
+    return { purpose: normalizedPurpose, purposeCategoryKey, purposeCategoryName: categoryName };
+  }
   const match = String(purposeCategoryKey || "").match(/^campaign:(\d+)$/);
   if (!match) {
-    return { error: "Choose a WhatsApp campaign for this template.", code: "CAMPAIGN_CATEGORY_REQUIRED" };
+    return { error: "Choose a campaign category for this template.", code: "CAMPAIGN_CATEGORY_REQUIRED" };
   }
   const campaign = await prisma.campaign.findFirst({
     where: { id: Number(match[1]), tenantId, channel: "WHATSAPP" },
@@ -148,10 +166,34 @@ async function resolveTemplateOrganization(tenantId, purpose, purposeCategoryKey
 
 function normalizeWhatsAppTemplateButtons(value) {
   if (!Array.isArray(value)) return [];
-  return value.slice(0, 10).flatMap((button) => {
-    if (String(button?.type || "").toUpperCase() !== "QUICK_REPLY") return [];
-    const text = sanitizeText(String(button.text || "").trim()).slice(0, 25);
-    return text ? [{ type: "QUICK_REPLY", text }] : [];
+  if (value.length > 10) throw new Error("Choose at most 10 buttons.");
+  let websites = 0;
+  let phones = 0;
+  let previousGroup;
+  let switches = 0;
+  return value.map(button => {
+    const type = String(button?.type || "").toUpperCase();
+    const text = sanitizeText(String(button?.text || "").trim());
+    if (!text || text.length > 25) throw new Error("Button labels must contain 1 to 25 characters.");
+    const group = type === "QUICK_REPLY" ? "reply" : "action";
+    if (previousGroup && previousGroup !== group) switches++;
+    previousGroup = group;
+    if (switches > 1) throw new Error("Keep quick reply buttons together and action buttons together.");
+    if (type === "QUICK_REPLY") return { type, text };
+    if (type === "URL") {
+      if (++websites > 2) throw new Error("Choose at most two website buttons.");
+      let url;
+      try { url = new URL(button.url); } catch { /* validated below */ }
+      if (!url || !["http:", "https:"].includes(url.protocol)) throw new Error("Enter a valid website URL.");
+      return { type, text, url: String(button.url).trim() };
+    }
+    if (type === "PHONE_NUMBER") {
+      if (++phones > 1) throw new Error("Choose at most one phone button.");
+      const phone = String(button.phone_number || "").trim();
+      if (!/^\+[1-9]\d{1,14}$/.test(phone)) throw new Error("Enter an international phone number with its country code.");
+      return { type, text, phone_number: phone };
+    }
+    throw new Error("Choose a supported button action.");
   });
 }
 
@@ -2341,7 +2383,12 @@ router.post("/templates", verifyToken, async (req, res) => {
     if (organization.error) {
       return res.status(400).json({ error: organization.error, code: organization.code });
     }
-    const safeButtons = normalizeWhatsAppTemplateButtons(buttons);
+    let safeButtons;
+    try {
+      safeButtons = normalizeWhatsAppTemplateButtons(buttons);
+    } catch (error) {
+      return res.status(400).json({ error: error.message, code: "INVALID_TEMPLATE_BUTTONS" });
+    }
 
     // Meta name rules: lowercase a-z 0-9 underscore only. Save the user a
     // round-trip by normalising client-side AND validating here.
@@ -2384,6 +2431,11 @@ router.post("/templates", verifyToken, async (req, res) => {
     }
     const accessToken = decryptCredential(cfg.accessToken);
 
+    const mediaHeader = ["IMAGE", "VIDEO", "DOCUMENT"].includes(headerType);
+    const headerExampleHandle = req.body.headerExampleHandle;
+    if (mediaHeader && (typeof headerExampleHandle !== "string" || !headerExampleHandle.trim())) {
+      return res.status(400).json({ error: "Add a Meta sample upload handle for the media header.", code: "HEADER_EXAMPLE_REQUIRED" });
+    }
     const metaResp = await submitTemplateToMeta({
       wabaId: cfg.businessAccountId,
       accessToken,
@@ -2392,6 +2444,7 @@ router.post("/templates", verifyToken, async (req, res) => {
       category: category || "MARKETING",
       body,
       header: headerType === "TEXT" ? headerContent : null,
+      ...(mediaHeader && { mediaHeader: { format: headerType, handle: headerExampleHandle.trim() } }),
       footer: footer || null,
       buttons: safeButtons,
     });
@@ -2473,7 +2526,12 @@ router.put("/templates/:id", verifyToken, async (req, res) => {
     });
     if (!existing) return res.status(404).json({ error: "Template not found" });
 
-    const safeButtons = normalizeWhatsAppTemplateButtons(buttons);
+    let safeButtons;
+    try {
+      safeButtons = normalizeWhatsAppTemplateButtons(buttons);
+    } catch (error) {
+      return res.status(400).json({ error: error.message, code: "INVALID_TEMPLATE_BUTTONS" });
+    }
 
     let organization = null;
     if (purpose !== undefined || purposeCategoryKey !== undefined) {

@@ -15,10 +15,15 @@ export default function SettingsHelp({ label, children }) {
     if (!open) return;
     const anchor = button.current.getBoundingClientRect();
     const bounds = tip.current.getBoundingClientRect();
+    const dialog = button.current.closest("dialog")?.getBoundingClientRect();
+    const left = dialog?.left ?? 0;
+    const right = dialog?.right ?? window.innerWidth;
+    const top = dialog?.top ?? 0;
+    const bottom = dialog?.bottom ?? window.innerHeight;
     setPosition({
-      left: Math.max(16, Math.min(anchor.left, window.innerWidth - bounds.width - 16)),
-      top: anchor.bottom + bounds.height + 24 < window.innerHeight
-        ? anchor.bottom + 8 : Math.max(16, anchor.top - bounds.height - 8),
+      left: Math.max(left + 8, Math.min(anchor.left, right - bounds.width - 8)),
+      top: anchor.bottom + bounds.height + 16 < bottom
+        ? anchor.bottom + 8 : Math.max(top + 8, anchor.top - bounds.height - 8),
     });
   }, [open]);
 
@@ -28,7 +33,7 @@ export default function SettingsHelp({ label, children }) {
       if (!button.current?.contains(event.target) && !tip.current?.contains(event.target)) setOpen(false);
     };
     const close = () => setOpen(false);
-    const escape = (event) => { if (event.key === "Escape") close(); };
+    const escape = (event) => { if (event.key === "Escape") { event.preventDefault(); close(); } };
     document.addEventListener("pointerdown", dismiss);
     document.addEventListener("keydown", escape);
     window.addEventListener("resize", close);
@@ -52,6 +57,6 @@ export default function SettingsHelp({ label, children }) {
       onMouseEnter={() => { clearTimeout(leaveTimer.current); setOpen(true); }} onMouseLeave={leave} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onBlur={(event) => { if (!tip.current?.contains(event.relatedTarget)) setOpen(false); }}>
       <Info size={16} aria-hidden="true" />
     </button>
-    {open && createPortal(<div ref={tip} id={id} role="tooltip" className="gs-tooltip" style={position} onMouseEnter={() => clearTimeout(leaveTimer.current)} onMouseLeave={leave}>{children}</div>, document.body)}
+    {open && createPortal(<div ref={tip} id={id} role="tooltip" className="gs-tooltip" style={position} onMouseEnter={() => clearTimeout(leaveTimer.current)} onMouseLeave={leave}>{children}</div>, button.current?.closest("dialog") || document.body)}
   </>;
 }

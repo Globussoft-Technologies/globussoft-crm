@@ -696,6 +696,21 @@ describe('POST /templates — validation', () => {
     ]);
   });
 
+  test('stores a reusable campaign category without a campaign record', async () => {
+    prisma.whatsAppConfig.findFirst.mockResolvedValue({ businessAccountId: 'waba-1', accessToken: 'token-1' });
+    providerMod.submitTemplateToMeta.mockResolvedValue({ ok: true, data: { id: 'meta-promotion-1', status: 'PENDING' } });
+    prisma.whatsAppTemplate.create.mockResolvedValue({ id: 52 });
+    const res = await request(makeApp())
+      .post('/api/whatsapp/templates')
+      .send({ name: 'promotion', body: 'Welcome!', purpose: 'CAMPAIGN', purposeCategoryKey: 'campaign:promotion-general' });
+
+    expect(res.status).toBe(201);
+    expect(prisma.whatsAppTemplate.create.mock.calls[0][0].data).toMatchObject({
+      purposeCategoryKey: 'campaign:promotion-general', purposeCategoryName: 'Promotion – General',
+    });
+    expect(prisma.campaign.findFirst).not.toHaveBeenCalled();
+  });
+
   test('resolves campaign category names from WhatsApp campaigns in the same tenant', async () => {
     prisma.campaign.findFirst.mockResolvedValue({ id: 72, name: 'Winter wellness follow-up' });
     prisma.whatsAppConfig.findFirst.mockResolvedValue({ businessAccountId: 'waba-1', accessToken: 'token-1' });

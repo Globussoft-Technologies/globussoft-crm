@@ -27,17 +27,42 @@ async function authHeaders(request, persona = 'admin') {
   return { Authorization: `Bearer ${await token(request, persona)}`, 'Content-Type': 'application/json' };
 }
 
-test('GET returns the seven tenant automation settings', async ({ request }) => {
+test('GET returns the tenant automation settings including both patient occasions', async ({ request }) => {
   const response = await request.get(`${API}/wellness/whatsapp-automations`, { headers: await authHeaders(request) });
   expect(response.status()).toBe(200);
   const { settings } = await response.json();
   expect(Object.keys(settings).sort()).toEqual([
-    'bookingCompleted', 'bookingConfirmation', 'cancellation', 'membershipExpiry',
+    'anniversary', 'birthday', 'bookingCompleted', 'bookingConfirmation', 'bookingReminder', 'cancellation', 'membershipExpiry',
     'packageExpiry', 'productReminder', 'serviceReminder',
   ]);
   expect(settings.bookingConfirmation).toHaveProperty('customer.enabled');
   expect(settings.bookingConfirmation).toHaveProperty('owner.recipientPhone');
   expect(settings.bookingCompleted).toHaveProperty('owner.templateId');
+});
+
+test('occasion lists expose paginated patient summaries to automation administrators', async ({ request }) => {
+  const headers = await authHeaders(request);
+  const base = API + '/wellness/whatsapp-automations/occasions/';
+  for (const kind of ['birthday', 'anniversary']) {
+    const url = base + kind + '/patients';
+    const response = await request.get(url + '?page=1&limit=1', { headers });
+    expect(response.status()).toBe(200);
+    const { patients, total } = await response.json();
+    expect(Number.isInteger(total)).toBe(true);
+    expect(patients).toHaveLength(Math.min(total, 1));
+    for (const patient of patients) {
+      expect(Object.keys(patient).sort()).toEqual(['date', 'id', 'name']);
+      expect(Number.isNaN(Date.parse(patient.date))).toBe(false);
+    }
+    expect((await request.get(url + '?limit=101', { headers })).status()).toBe(400);
+    expect((await request.get(url, { headers: await authHeaders(request, 'doctor') })).status()).toBe(403);
+    const unapproved = await request.put(API + '/wellness/whatsapp-automations', {
+      headers, data: { settings: { [kind]: { enabled: true, templateId: 2147483647 } } },
+    });
+    expect(unapproved.status()).toBe(400);
+    expect((await unapproved.json()).code).toBe('TEMPLATE_NOT_APPROVED');
+  }
+  expect((await request.get(base + 'other/patients', { headers })).status()).toBe(400);
 });
 
 test('PUT rejects invalid reminder delays and enabled owner messages without a phone', async ({ request }) => {
@@ -66,4 +91,16 @@ test('admin and manager may read settings, while clinical and generic users are 
 
   const genericResponse = await request.get(`${API}/wellness/whatsapp-automations`, { headers: await authHeaders(request, 'generic') });
   expect(genericResponse.status()).toBe(403);
+});
+
+test('reminder pickers read the four clinic catalogues and enforce the automation role', async ({ request }) => {
+  const headers = await authHeaders(request);
+  for (const key of ['serviceReminder', 'productReminder', 'packageExpiry', 'membershipExpiry']) {
+    const url = API + '/wellness/whatsapp-automations/catalogue/' + key;
+    const result = await request.get(url, { headers });
+    expect(result.status()).toBe(200);
+    expect(Array.isArray(await result.json())).toBe(true);
+  }
+  const url = API + '/wellness/whatsapp-automations/catalogue/serviceReminder';
+  expect((await request.get(url, { headers: await authHeaders(request, 'generic') })).status()).toBe(403);
 });

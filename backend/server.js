@@ -1365,6 +1365,7 @@ app.use("/api/ai_scoring", aiScoringRoutes);
 app.use("/api/workflows", workflowsRoutes);
 app.use("/api/communications", communicationsRoutes);
 app.use("/api/deals_documents", dealsDocumentsRoutes);
+app.use("/api/marketing/wellness-whatsapp", require("./routes/wellness_whatsapp_campaigns"));
 app.use("/api/marketing", marketingRoutes);
 app.use("/api/telegram-alerts/webhook", require("./routes/telegram_webhook"));
 app.use("/api/telegram-alerts", require("./routes/telegram_alerts"));

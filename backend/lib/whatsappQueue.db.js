@@ -91,6 +91,9 @@ async function stats() {
 }
 
 module.exports = {
+  enqueueCampaign({ db, tenantId, runAt, messageIds }) {
+    return db.waOutboundJob.createMany({ data: messageIds.map(messageId => ({ tenantId, runAt, messageId })) });
+  },
   enqueueSend,
   enqueueMedia,
   retryJob,

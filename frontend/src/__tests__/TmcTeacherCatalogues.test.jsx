@@ -115,7 +115,7 @@ describe("TmcTeacherCatalogues", () => {
     expect(brochureScrollArea).not.toContainElement(fixedHeader);
     expect(brochureScrollArea).not.toContainElement(screen.getByRole("textbox", { name: "Search catalogues" }));
     expect(brochureScrollArea).not.toContainElement(screen.getByRole("combobox", { name: "Catalogues per page" }));
-    expect((await screen.findByText("Nepal School Trip.pdf")).closest("article")).toHaveStyle({ height: "210px" });
+    expect((await screen.findByText("Nepal School Trip.pdf")).closest("article")).toHaveStyle({ height: "var(--tmc-public-card-height, 210px)" });
   });
 
   it("keeps each numbered page within the selected page size", async () => {

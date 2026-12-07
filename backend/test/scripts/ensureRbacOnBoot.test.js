@@ -239,7 +239,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
 
     await provisionTenantRbac(21, { vertical: 'travel' });
 
-    expect(mockPrisma.rolePermission.createMany).toHaveBeenCalledTimes(2);
+    expect(mockPrisma.rolePermission.createMany).toHaveBeenCalledTimes(3);
     const [{ data, skipDuplicates }] = mockPrisma.rolePermission.createMany.mock.calls[0];
     expect(skipDuplicates).toBe(true);
     const grants = data.filter((row) => row.roleId === 502)
@@ -254,7 +254,10 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('visa_applications.read');
     expect(grants).toContain('visa_checklists.read');
     expect(grants).toContain('embassy_rules.read');
-    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(2);
+    expect(mockPrisma.rolePermission.createMany.mock.calls[1][0].data).toContainEqual({
+      roleId: 502, module: 'public_links', action: 'read',
+    });
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(3);
   });
 
   test('all vertical roles get notification settings while ADMIN gets every Settings option', async () => {

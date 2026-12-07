@@ -40,7 +40,7 @@ vi.hoisted(() => {
 });
 
 prisma.tenant = { ...(prisma.tenant || {}), findUnique: vi.fn(), findFirst: vi.fn() };
-prisma.contact = { ...(prisma.contact || {}), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() };
+prisma.contact = { ...(prisma.contact || {}), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), upsert: vi.fn() };
 prisma.tmcTrip = { ...(prisma.tmcTrip || {}), findMany: vi.fn(), findFirst: vi.fn() };
 prisma.tripParticipant = { ...(prisma.tripParticipant || {}), findMany: vi.fn(), count: vi.fn() };
 prisma.tripPaymentPlan = { ...(prisma.tripPaymentPlan || {}), findUnique: vi.fn() };
@@ -130,6 +130,8 @@ beforeEach(() => {
   prisma.contact.findFirst.mockReset();
   prisma.contact.findMany.mockReset().mockResolvedValue([]);
   prisma.contact.create.mockReset();
+  prisma.contact.update.mockReset();
+  prisma.contact.upsert.mockReset();
   prisma.tmcTrip.findMany.mockReset().mockResolvedValue([]);
   prisma.tmcTrip.findFirst.mockReset();
   prisma.tripParticipant.findMany.mockReset().mockResolvedValue([]);
@@ -468,6 +470,7 @@ describe('TMC teacher catalogue selection', () => {
   });
 
   test('public form saves a respondent snapshot without creating or overwriting a teacher account', async () => {
+    prisma.contact.findFirst.mockResolvedValueOnce(null);
     const res = await request(makeApp())
       .post('/api/portal/tmc/public/catalogues/tmc/response')
       .send({
@@ -499,6 +502,67 @@ describe('TMC teacher catalogue selection', () => {
     })]);
     expect(prisma.contact.create).not.toHaveBeenCalled();
     expect(prisma.tmcTeacherCatalogueResponse.upsert).not.toHaveBeenCalled();
+    expect(prisma.contact.findFirst).toHaveBeenCalledWith({
+      where: { tenantId: 7, email: 'asha@example.test', deletedAt: null },
+      select: { id: true, phone: true },
+    });
+    const [leadUpsert] = prisma.contact.upsert.mock.calls[0];
+    expect(leadUpsert).toMatchObject({
+      where: {
+        tenant_source_idempkey: {
+          tenantId: 7,
+          source: 'brochure_request',
+          idempotencyKey: expect.stringMatching(/^tmc-catalogue:[a-f0-9]{64}$/),
+        },
+      },
+      create: {
+        tenantId: 7,
+        name: 'Asha Public Teacher',
+        email: 'asha@example.test',
+        phone: '+91 99999 12345',
+        status: 'Lead',
+        source: 'brochure_request',
+        subBrand: 'tmc',
+      },
+    });
+  });
+
+  test('reuses the existing tenant lead for a repeated public-form email', async () => {
+    prisma.contact.findFirst.mockResolvedValueOnce({
+      id: 88,
+      phone: '+91 99999 12345',
+    });
+
+    const res = await request(makeApp())
+      .post('/api/portal/tmc/public/catalogues/tmc/response')
+      .send({
+        name: 'Asha Public Teacher',
+        email: 'ASHA@example.test',
+        phone: '+91 99999 12345',
+        selectedFileIds: ['tmc-pdf-1'],
+      });
+
+    expect(res.status).toBe(201);
+    expect(prisma.contact.upsert).not.toHaveBeenCalled();
+    expect(prisma.contact.create).not.toHaveBeenCalled();
+    expect(prisma.tmcTeacherCatalogueResponse.create).toHaveBeenCalledTimes(1);
+  });
+
+  test('rejects malformed or too-short optional public respondent phone numbers', async () => {
+    for (const phone of ['poilufggdcgh', '12345']) {
+      const res = await request(makeApp())
+        .post('/api/portal/tmc/public/catalogues/tmc/response')
+        .send({
+          name: 'Asha Public Teacher',
+          email: 'asha@example.test',
+          phone,
+          selectedFileIds: ['tmc-pdf-1'],
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('INVALID_RESPONDENT_PHONE');
+    }
+    expect(prisma.tmcTeacherCatalogueResponse.create).not.toHaveBeenCalled();
   });
 
   test('rejects an empty catalogue selection without writing a response', async () => {

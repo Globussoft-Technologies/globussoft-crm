@@ -2439,6 +2439,12 @@ router.post("/public/catalogues/:tenantSlug/response", async (req, res) => {
       typeof body.email === "string"
         ? sanitizeText(body.email).trim().toLowerCase()
         : "";
+    if (body.phone != null && typeof body.phone !== "string") {
+      return res.status(400).json({
+        error: "Enter a valid phone number",
+        code: "INVALID_RESPONDENT_PHONE",
+      });
+    }
     const phone =
       typeof body.phone === "string" ? sanitizeText(body.phone).trim() : "";
     if (!name || name.length > 120) {
@@ -2468,6 +2474,20 @@ router.post("/public/catalogues/:tenantSlug/response", async (req, res) => {
           error: "Phone number must be 40 characters or fewer",
           code: "INVALID_RESPONDENT_PHONE",
         });
+    }
+    if (phone && !/^\+?[0-9][0-9\s().-]*$/.test(phone)) {
+      return res.status(400).json({
+        error:
+          "Enter a valid phone number using digits and an optional leading +, spaces, hyphens, parentheses, or periods.",
+        code: "INVALID_RESPONDENT_PHONE",
+      });
+    }
+    const phoneDigits = phone.replace(/\D/g, "");
+    if (phone && (phoneDigits.length < 7 || phoneDigits.length > 15)) {
+      return res.status(400).json({
+        error: "Phone number must contain 7 to 15 digits",
+        code: "INVALID_RESPONDENT_PHONE",
+      });
     }
 
     const rawIds = body.selectedFileIds;
@@ -2509,6 +2529,55 @@ router.post("/public/catalogues/:tenantSlug/response", async (req, res) => {
           error: "Some selected catalogues are no longer available",
           code: "CATALOGUE_NOT_AVAILABLE",
         });
+    }
+
+    // Catalogue respondents should also appear in the Travel Leads page.
+    // Email is required by this form, so reuse the tenant's live Contact by
+    // email; the persisted idempotency key closes the race when two first
+    // submissions for the same address arrive at once.
+    const leadSource = "brochure_request";
+    const idempotencyKey = `tmc-catalogue:${crypto
+      .createHash("sha256")
+      .update(email)
+      .digest("hex")}`;
+    let leadContact = await prisma.contact.findFirst({
+      where: { tenantId: tenant.id, email, deletedAt: null },
+      select: { id: true, phone: true },
+    });
+    if (leadContact) {
+      if (!leadContact.phone && phone) {
+        leadContact = await prisma.contact.update({
+          where: { id: leadContact.id },
+          data: { phone, lastTouchSource: "tmc_catalogue_public" },
+        });
+      }
+    } else {
+      leadContact = await prisma.contact.upsert({
+        where: {
+          tenant_source_idempkey: {
+            tenantId: tenant.id,
+            source: leadSource,
+            idempotencyKey,
+          },
+        },
+        create: {
+          tenantId: tenant.id,
+          name,
+          email,
+          phone: phone || null,
+          status: "Lead",
+          source: leadSource,
+          subBrand: "tmc",
+          idempotencyKey,
+        },
+        update: {
+          name,
+          email,
+          ...(phone ? { phone } : {}),
+          deletedAt: null,
+          lastTouchSource: "tmc_catalogue_public",
+        },
+      });
     }
 
     const submittedAt = new Date();

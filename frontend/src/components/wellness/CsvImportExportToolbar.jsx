@@ -429,13 +429,13 @@ function SearchableMappingFieldSelect({ value, options, onChange, ariaLabel, tit
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
-        style={{ width: "100%", height: 36, minHeight: 0, padding: "0.4rem 0.65rem", border: `1px solid ${highlightEmpty && !value ? "var(--accent-color)" : "var(--border-color)"}`, borderRadius: 8, background: highlightEmpty && !value ? "var(--accent-bg, #eef2ff)" : "#fff", color: "inherit", font: "inherit", fontWeight: highlightEmpty && !value ? 600 : "inherit", textAlign: "left", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer" }}
+        style={{ width: "100%", height: 36, minHeight: 0, padding: "0.4rem 0.65rem", border: `1px solid ${highlightEmpty && !value ? "var(--accent-color)" : "var(--border-color)"}`, borderRadius: 8, background: highlightEmpty && !value ? "var(--accent-bg, #eef2ff)" : "var(--input-bg, var(--surface-color, #fff))", color: "var(--text-primary, inherit)", font: "inherit", fontWeight: highlightEmpty && !value ? 600 : "inherit", textAlign: "left", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer" }}
       >
         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{triggerLabel || getMappingFieldLabel(selected) || emptyLabel}</span>
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       {open && (
-        <div role="listbox" aria-label={`${ariaLabel} options`} style={{ position: "absolute", zIndex: 1, top: "calc(100% + 4px)", left: 0, right: 0, minWidth: 220, maxHeight: 280, overflowY: "auto", padding: 6, border: "1px solid var(--border-color)", borderRadius: 8, background: "#fff", opacity: 1, boxShadow: "0 12px 28px rgba(0,0,0,.18)" }}>
+        <div role="listbox" aria-label={`${ariaLabel} options`} style={{ position: "absolute", zIndex: 1, top: "calc(100% + 4px)", left: 0, right: 0, minWidth: 220, maxHeight: 280, overflowY: "auto", padding: 6, border: "1px solid var(--border-color)", borderRadius: 8, background: "var(--popover-bg, var(--surface-color, #fff))", color: "var(--text-primary, inherit)", opacity: 1, boxShadow: "0 12px 28px rgba(0,0,0,.18)" }}>
           <input
             type="search"
             autoFocus
@@ -2695,7 +2695,7 @@ function ImportModal({
           overflow: genericLeadWizard && wizardStep === 1 ? "hidden" : "auto",
           padding: "2rem",
           position: "relative",
-          background: genericLeadWizard ? "#ffffff" : "var(--surface-color, rgba(250, 246, 237, 0.95))",
+          background: genericLeadWizard ? "var(--modal-bg, var(--surface-color, #ffffff))" : "var(--surface-color, rgba(250, 246, 237, 0.95))",
           color: "var(--text-primary, inherit)",
           border: "1px solid var(--border-color, rgba(0,0,0,0.1))",
           boxShadow: "var(--shadow-lg, 0 24px 60px rgba(0,0,0,0.25))",
@@ -2717,7 +2717,7 @@ function ImportModal({
           </div>
         )}
         {genericLeadWizard && wizardStep === 1 && (
-          <div className="generic-import-step-overlay" style={{ position: "absolute", inset: 0, zIndex: 5, background: "#ffffff", padding: "5.5rem 2rem 3rem", textAlign: "center", borderRadius: "inherit" }}>
+          <div className="generic-import-step-overlay" style={{ position: "absolute", inset: 0, zIndex: 5, background: "var(--modal-bg, var(--surface-color, #ffffff))", padding: "5.5rem 2rem 3rem", textAlign: "center", borderRadius: "inherit" }}>
             <h2 style={{ marginTop: 0 }}>Tell us what your file contains</h2>
             <div style={{ display: "flex", justifyContent: "center", gap: "1rem", margin: "2rem 0" }}>
               {["leads"].map((mode) => {
@@ -2732,11 +2732,12 @@ function ImportModal({
           </div>
         )}
         {genericLeadWizard && wizardStep === 3 && (
-          <div className="generic-import-step-overlay" style={{ position: "absolute", inset: 0, zIndex: 5, background: "#ffffff", padding: "1.5rem 2rem 1.5rem", borderRadius: "inherit", boxSizing: "border-box", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+          <div className="generic-import-step-overlay" style={{ position: "absolute", inset: 0, zIndex: 5, background: "var(--modal-bg, var(--surface-color, #ffffff))", padding: "1.5rem 2rem 1.5rem", borderRadius: "inherit", boxSizing: "border-box", overflow: "hidden", display: "flex", flexDirection: "column" }}>
             <h2 style={{ margin: 0, textAlign: "center" }}>Review the mapping of your fields</h2>
-            <p style={{ textAlign: "center", color: "var(--text-secondary)", marginBottom: "1.5rem" }}>We've mapped the columns in your file to CRM fields — take a look</p>
-            <div style={{ border: "1px solid var(--border-color)", borderRadius: 10, overflowY: "auto", overflowX: "hidden", flex: "1 1 auto", minHeight: 0 }}>
-              <div style={{ position: "sticky", top: 0, zIndex: 2, display: "grid", gridTemplateColumns: "70px minmax(120px, 1fr) 100px minmax(180px, 1.3fr) minmax(100px, 1fr)", gap: 10, padding: "0.8rem", background: "#eef2f7", opacity: 1, fontWeight: 700, fontSize: "0.8rem", minWidth: 620, borderBottom: "1px solid var(--border-color)", boxShadow: "0 1px 0 #eef2f7" }}><span>Import</span><span>CSV column</span><span>Mapped</span><span>CRM field</span><span>Field type</span></div>
+            <p style={{ textAlign: "center", color: "var(--text-secondary)", margin: 0 }}>We've mapped the columns in your file to CRM fields — take a look</p>
+            <div style={{ display: "flex", flex: "1 1 auto", flexDirection: "column", minHeight: 0, overflow: "hidden", border: "1px solid var(--border-color)", borderRadius: 10 }}>
+              <div className="generic-import-mapping-header" style={{ flex: "0 0 auto", display: "grid", gridTemplateColumns: "70px minmax(120px, 1fr) 100px minmax(180px, 1.3fr) minmax(100px, 1fr)", gap: 10, padding: "0.8rem", background: "var(--modal-bg, var(--surface-color, #fff))", color: "var(--text-primary, inherit)", fontWeight: 700, fontSize: "0.8rem", minWidth: 620, borderBottom: "1px solid var(--border-color)" }}><span>Import</span><span>CSV column</span><span>Mapped</span><span>CRM field</span><span>Field type</span></div>
+              <div className="generic-import-mapping-rows" style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", overflowX: "hidden", scrollbarGutter: "stable" }}>
               {displayedPreviewHeaders.map((header) => {
                 const sampleValue = previewRows[0]?.[header];
                 const hasSampleValue = sampleValue !== undefined && sampleValue !== null && String(sampleValue) !== "";
@@ -2763,7 +2764,7 @@ function ImportModal({
                     : null);
                 const protectedActionColumn = Boolean(protectedField);
                 return (
-                <div key={header} style={{ display: "grid", gridTemplateColumns: "70px minmax(120px, 1fr) 100px minmax(180px, 1.3fr) minmax(100px, 1fr)", gap: 10, alignItems: "center", padding: "0.8rem", borderTop: "1px solid var(--border-color)", fontSize: "0.85rem", minWidth: 620, background: protectedActionColumn ? "#fff7ed" : undefined }}>
+                <div key={header} className={protectedActionColumn ? "generic-import-protected-row" : undefined} style={{ display: "grid", gridTemplateColumns: "70px minmax(120px, 1fr) 100px minmax(180px, 1.3fr) minmax(100px, 1fr)", gap: 10, alignItems: "center", padding: "0.8rem", borderTop: "1px solid var(--border-color)", fontSize: "0.85rem", minWidth: 620 }}>
                   <input
                     type="checkbox"
                     checked={!protectedActionColumn && !excludedHeaders.includes(header)}
@@ -2813,7 +2814,7 @@ function ImportModal({
                     </span>
                   )}
                   {protectedActionColumn ? (
-                    <div role="alert" style={{ display: "grid", gap: 6, padding: "0.65rem", border: "1px solid #fdba74", borderRadius: 8, background: "#fffbeb", color: "#9a3412", lineHeight: 1.35 }}>
+                    <div className="generic-import-protected-warning" role="alert" style={{ display: "grid", gap: 6, padding: "0.65rem", borderRadius: 8, lineHeight: 1.35 }}>
                       <strong>{protectedField.name} cannot be updated</strong>
                       <span style={{ fontSize: "0.75rem" }}>{protectedField.message}</span>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -2859,12 +2860,13 @@ function ImportModal({
                       onChange={(value) => updateMappingFor(header, value)}
                     />
                   )}
-                  <select className="input-field" disabled={protectedActionColumn} style={{ height: 36, minHeight: 0, padding: "0.4rem 0.65rem", opacity: protectedActionColumn ? 0.55 : 1 }} value={normalizeFieldType(mappingFieldTypes[header] || findMappingField(mappingSelections[header])?.fieldType)} aria-label={`Field type for ${header}`} onChange={(event) => setMappingFieldTypes((current) => ({ ...current, [header]: event.target.value }))}>
+                  <select className="input-field generic-import-field-type-select" disabled={protectedActionColumn} style={{ height: 36, minHeight: 0, padding: "0.4rem 0.65rem" }} value={normalizeFieldType(mappingFieldTypes[header] || findMappingField(mappingSelections[header])?.fieldType)} aria-label={`Field type for ${header}`} onChange={(event) => setMappingFieldTypes((current) => ({ ...current, [header]: event.target.value }))}>
                     {IMPORT_FIELD_TYPE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                   </select>
                 </div>
                 );
               })}
+              </div>
             </div>
             <div style={{ display: "flex", justifyContent: "center", gap: "0.75rem", marginTop: "1.25rem", paddingBottom: "0.5rem" }}><button type="button" onClick={() => setWizardStep(2)} style={secondaryBtnStyle}>Back</button><button type="button" onClick={goToFinalize} disabled={submitting || !file} style={primaryBtnStyle}>Go to next page to see preview</button></div>
           </div>

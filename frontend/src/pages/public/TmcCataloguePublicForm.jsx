@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useParams, useSearchParams } from "react-router-dom";
 import TmcCataloguePdfCard from "../../components/travel/TmcCataloguePdfCard";
+import { validateGenericCrmPhone } from "../../utils/genericCrmPhoneValidation";
 
 const PAGE_SIZE = 20;
 
@@ -57,6 +58,7 @@ export default function TmcCataloguePublicForm() {
   const [loadError, setLoadError] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [detailsError, setDetailsError] = useState("");
+  const [phoneError, setPhoneError] = useState("");
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -171,6 +173,7 @@ export default function TmcCataloguePublicForm() {
       return;
     }
     setDetailsError("");
+    setPhoneError("");
     setDetailsDialogOpen(true);
   };
 
@@ -181,6 +184,12 @@ export default function TmcCataloguePublicForm() {
       setDetailsError("Select at least one catalogue before submitting.");
       return;
     }
+    const invalidPhone = validateGenericCrmPhone(phone, "phone number");
+    if (invalidPhone) {
+      setPhoneError(invalidPhone);
+      return;
+    }
+    setPhoneError("");
     setSubmitting(true);
     try {
       const response = await fetch(`${apiRoot}/response`, {
@@ -209,6 +218,7 @@ export default function TmcCataloguePublicForm() {
     setSubmitted(false);
     setDetailsDialogOpen(false);
     setDetailsError("");
+    setPhoneError("");
     setSelectedIds(new Set());
     setName("");
     setEmail("");
@@ -942,9 +952,29 @@ export default function TmcCataloguePublicForm() {
                     autoComplete="tel"
                     maxLength={40}
                     value={phone}
-                    onChange={(event) => setPhone(event.target.value)}
+                    aria-invalid={Boolean(phoneError)}
+                    aria-describedby={
+                      phoneError ? "tmc-public-phone-error" : undefined
+                    }
+                    onChange={(event) => {
+                      setPhone(event.target.value);
+                      if (phoneError) setPhoneError("");
+                    }}
                     style={fieldStyle}
                   />
+                  {phoneError && (
+                    <span
+                      id="tmc-public-phone-error"
+                      role="alert"
+                      style={{
+                        color: "var(--tmc-error-text)",
+                        fontSize: 12,
+                        fontWeight: 600,
+                      }}
+                    >
+                      {phoneError}
+                    </span>
+                  )}
                 </label>
               </div>
               {detailsError && (

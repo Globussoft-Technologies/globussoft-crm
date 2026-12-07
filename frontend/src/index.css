@@ -290,6 +290,33 @@ html[data-theme="dark"] .generic-import-wizard {
   border-color: var(--border-color, #343945) !important;
 }
 
+/* Protected import fields use warning surfaces and disabled controls. Keep
+   both readable by taking their colors from the active theme tokens. */
+.generic-import-wizard .generic-import-protected-row {
+  background: var(--status-warning-bg, #fef3c7);
+  color: var(--text-primary, #1a1a2e);
+}
+
+.generic-import-wizard .generic-import-protected-warning {
+  border: 1px solid var(--warn-border, #fdba74);
+  background: var(--warn-bg, #fffbeb);
+  color: var(--status-warning-text, #9a3412);
+}
+
+.generic-import-wizard .generic-import-field-type-select:disabled {
+  background-color: var(--surface-muted, var(--input-bg, #f6f8fb));
+  border-color: var(--border-color, #d1d5db);
+  color: var(--text-secondary, #4b5563);
+  -webkit-text-fill-color: currentColor;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+/* The mapping labels stay outside the independently scrolling field list. */
+.generic-import-mapping-rows > :first-child {
+  border-top: 0 !important;
+}
+
 [data-theme="dark"] .generic-import-wizard > div[style*="position: absolute"],
 html[data-theme="dark"]
   .generic-import-wizard

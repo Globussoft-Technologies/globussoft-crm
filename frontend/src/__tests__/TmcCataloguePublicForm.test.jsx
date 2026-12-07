@@ -209,6 +209,89 @@ describe("TmcCataloguePublicForm", () => {
     ).toBeInTheDocument();
   });
 
+  it("blocks malformed optional phone numbers before submitting", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((url, options = {}) => {
+        if (url === API_ROOT) {
+          return Promise.resolve(
+            jsonResponse({
+              tenant: { slug: "travel-stall", name: "Travel Stall" },
+              connected: true,
+              catalogues,
+            }),
+          );
+        }
+        if (url === `${API_ROOT}/response` && options.method === "POST") {
+          return Promise.resolve(jsonResponse({ ok: true }, 201));
+        }
+        return Promise.resolve(
+          jsonResponse({ error: "Unexpected request" }, 404),
+        );
+      });
+
+    renderForm();
+    await screen.findByRole("heading", {
+      name: "Travel Stall catalogue request",
+    });
+    const nepalCard = screen
+      .getByText("Nepal School Trip.pdf")
+      .closest("article");
+    fireEvent.click(
+      within(nepalCard).getByRole("checkbox", {
+        name: "Select Nepal School Trip.pdf",
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Submit 1 selected catalogue" }),
+    );
+
+    const detailsDialog = await screen.findByRole("dialog", {
+      name: "Your details",
+    });
+    fireEvent.change(
+      within(detailsDialog).getByRole("textbox", { name: /Name/ }),
+      { target: { value: "Asha Teacher" } },
+    );
+    fireEvent.change(
+      within(detailsDialog).getByRole("textbox", { name: /Email/ }),
+      { target: { value: "asha@example.test" } },
+    );
+    const phoneInput = within(detailsDialog).getByRole("textbox", {
+      name: /Phone/,
+    });
+    fireEvent.change(phoneInput, { target: { value: "poilufggdcgh" } });
+    fireEvent.click(
+      within(detailsDialog).getByRole("button", {
+        name: "Submit catalogue request",
+      }),
+    );
+
+    expect(await within(detailsDialog).findByRole("alert")).toHaveTextContent(
+      "Enter a valid phone number",
+    );
+    expect(fetchSpy).not.toHaveBeenCalledWith(
+      `${API_ROOT}/response`,
+      expect.anything(),
+    );
+
+    fireEvent.change(phoneInput, { target: { value: "+91 99999 12345" } });
+    fireEvent.click(
+      within(detailsDialog).getByRole("button", {
+        name: "Submit catalogue request",
+      }),
+    );
+    await waitFor(() =>
+      expect(fetchSpy).toHaveBeenCalledWith(
+        `${API_ROOT}/response`,
+        expect.objectContaining({
+          method: "POST",
+          body: expect.stringContaining('"phone":"+91 99999 12345"'),
+        }),
+      ),
+    );
+  });
+
   it("shows an unavailable message when the tenant slug does not resolve", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       jsonResponse({ error: "Travel tenant not found" }, 404),

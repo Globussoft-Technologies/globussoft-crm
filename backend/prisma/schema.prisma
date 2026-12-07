@@ -129,6 +129,7 @@ model Tenant {
   tickets                  Ticket[]
   genericChatConversations GenericChatConversation[]
   campaigns                Campaign[]
+  wellnessWhatsAppCampaigns WellnessWhatsAppCampaign[]
   automationRules          AutomationRule[]
   workflowExecutions       WorkflowExecution[]
   workflowScheduledActions WorkflowScheduledAction[]
@@ -242,6 +243,7 @@ model Tenant {
   tmcParentDocuments                  TmcParentDocument[]
   tmcConsentTemplates                 TmcConsentTemplate[]
   tmcTeacherCatalogueResponses        TmcTeacherCatalogueResponse[]
+  tmcTeacherCatalogueVisibilities     TmcTeacherCatalogueVisibility[]
   tmcTripTeacherReviews               TmcTripTeacherReview[]
   webCheckins                         WebCheckin[]
   webCheckinAutomationRuns            WebCheckinAutomationRun[]
@@ -511,6 +513,8 @@ model Tenant {
   attendanceRegularizationRequests AttendanceRegularizationRequest[]
   biometricDevices BiometricDevice[]
   leavePolicies    LeavePolicy[]
+  leavePolicyGroups LeavePolicyGroup[]
+  leavePolicyGroupAssignments LeavePolicyGroupAssignment[]
   leaveBalances    LeaveBalance[]
   leaveRequests    LeaveRequest[]
 
@@ -760,6 +764,8 @@ model User {
   reviewedAttendanceRegularizationRequests AttendanceRegularizationRequest[] @relation("AttendanceRegularizationReviewer")
   leaveRequests  LeaveRequest[] @relation("LeaveRequester")
   leaveApprovals LeaveRequest[] @relation("LeaveApprover")
+  assignedLeaveApprovals LeaveRequest[] @relation("AssignedLeaveApprover")
+  approvedLeavePolicyGroups LeavePolicyGroup[] @relation("LeavePolicyGroupApprover")
   leaveBalances  LeaveBalance[]
 
   // Geo-tagged attendance (wellness only) — clinics this staff member is
@@ -1027,6 +1033,12 @@ model Contact {
   // by the @@unique([tenantId, externalId]) constraint below.
   externalId String?
 
+  // Generic CRM-only canonical snapshot of values supplied by CSV/XLSX lead
+  // imports. Native/custom writes remain authoritative for their own fields;
+  // this additive JSON projection lets the Leads table and filters read every
+  // imported tracking value from one stable source.
+  genericImportDataJson String? @db.LongText
+
   // PRD_TRAVEL_MULTICHANNEL_LEADS G002 (FR-3.1.7, FR-3.2.6) — Caller-supplied
   // dedupe key for multi-channel intake. When a producer (Voyagr microsite,
   // Meta lead-ads webhook, Wati WhatsApp, voice/IVR, CRM walk-in) retries the
@@ -1129,6 +1141,7 @@ model Contact {
   tmcTeacherParentTrips     TmcParentTrip[]               @relation("TmcParentTripTeacher")
   tmcTeacherReviews         TmcTripTeacherReview[]        @relation("TmcTripTeacherReviewTeacher")
   tmcCatalogueResponses     TmcTeacherCatalogueResponse[] @relation("TmcTeacherCatalogueResponseTeacher")
+  tmcCatalogueVisibilities  TmcTeacherCatalogueVisibility[] @relation("TmcTeacherCatalogueVisibilityTeacher")
   customerPickups           CustomerPickup[]
 
   /// [GP-CRM integration] One Contact per externalId-per-tenant. NULL != NULL in
@@ -2771,6 +2784,22 @@ model SmsConfig {
 
 // ── WhatsApp ──────────────────────────────────────────────────────
 
+model WellnessWhatsAppCampaign {
+  id            Int      @id @default(autoincrement())
+  tenantId      Int
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  requestKey    String   @db.VarChar(64)
+  name          String
+  categoryKey   String
+  templateName  String
+  createdAt     DateTime @default(now())
+  scheduledAt   DateTime
+  messages      WhatsAppMessage[]
+
+  @@unique([tenantId, requestKey])
+  @@index([tenantId, createdAt])
+}
+
 model WhatsAppMessage {
   id            Int       @id @default(autoincrement())
   to            String
@@ -2781,6 +2810,9 @@ model WhatsAppMessage {
   direction     String    @default("OUTBOUND")
   status        String    @default("QUEUED") // QUEUED, SENT, DELIVERED, READ, FAILED
   providerMsgId String?
+  wellnessCampaignId Int?
+  wellnessCampaign   WellnessWhatsAppCampaign? @relation(fields: [wellnessCampaignId], references: [id], onDelete: SetNull)
+  campaignRecipientName String?
   // Meta template identifier for outbound template messages.
   templateName  String?
   errorMessage  String?
@@ -2837,6 +2869,7 @@ model WhatsAppMessage {
   // does a full-tenant scan on every delivery status event. Indexing this
   // closes a measurable latency leak.
   @@index([providerMsgId])
+  @@index([tenantId, wellnessCampaignId, status])
   @@index([tenantId, status, createdAt])
   @@index([tenantId, contactId])
 }
@@ -7005,9 +7038,13 @@ model LeavePolicy {
   tenantId Int    @default(1)
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
+  policyGroupId Int?
+  policyGroup   LeavePolicyGroup? @relation(fields: [policyGroupId], references: [id], onDelete: SetNull)
+
   name String
 
-  leaveType String
+  leaveType   String
+  displayName String?
 
   annualEntitlement Int
 
@@ -7026,6 +7063,49 @@ model LeavePolicy {
 
   @@index([tenantId, isActive])
   @@index([tenantId, leaveType])
+  @@index([tenantId, policyGroupId])
+}
+
+/// Named leave policy that groups the organization's configured entitlements
+/// and determines which staff can use them. Each LeavePolicy row remains one
+/// leave type so existing balances and request history retain their shape.
+model LeavePolicyGroup {
+  id       Int    @id @default(autoincrement())
+  tenantId Int    @default(1)
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  name             String
+  scopeType        String   @default("ALL") // ALL | TEAM | EMPLOYEE
+  approverMode     String   @default("MANAGER") // MANAGER | USER
+  approverId       Int?
+  approver         User?    @relation("LeavePolicyGroupApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  assignments LeavePolicyGroupAssignment[]
+  policies    LeavePolicy[]
+
+  @@index([tenantId, isActive])
+  @@index([approverId])
+}
+
+/// One team or employee included in a policy group's assignment scope.
+/// targetId is validated against the caller's tenant when saved. Its target
+/// type comes from the owning group's scopeType, avoiding nullable cross-type
+/// foreign keys while preserving a tenant-scoped index for resolution.
+model LeavePolicyGroupAssignment {
+  id       Int    @id @default(autoincrement())
+  tenantId Int    @default(1)
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  policyGroupId Int
+  policyGroup   LeavePolicyGroup @relation(fields: [policyGroupId], references: [id], onDelete: Cascade)
+  targetId      Int
+  createdAt     DateTime @default(now())
+
+  @@unique([tenantId, policyGroupId, targetId])
+  @@index([tenantId, targetId])
 }
 
 model LeaveBalance {
@@ -7076,6 +7156,8 @@ model LeaveRequest {
 
   approverId    Int?
   approver      User?   @relation("LeaveApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  assignedApproverId Int?
+  assignedApprover   User? @relation("AssignedLeaveApprover", fields: [assignedApproverId], references: [id], onDelete: SetNull)
   approverNotes String? @db.Text
 
   submittedAt DateTime  @default(now())
@@ -8874,23 +8956,43 @@ model TmcTripTeacherReview {
   @@index([tenantId, teacherContactId])
 }
 
-/// A TMC teacher's latest submitted selection from the shared brochure library.
-/// The selected PDF metadata is snapshotted so admin review remains useful if
-/// files are later renamed or removed from Google Drive.
+/// A TMC teacher's latest portal selection or a public catalogue-form response.
+/// Public submissions keep respondent identity on the row instead of creating
+/// a teacher account. The selected PDF metadata is snapshotted so admin review
+/// remains useful if files are later renamed or removed from Google Drive.
 model TmcTeacherCatalogueResponse {
   id                Int      @id @default(autoincrement())
   tenantId          Int      @default(1)
-  teacherContactId  Int
+  teacherContactId  Int?
+  respondentName    String?
+  respondentEmail   String?
+  respondentPhone   String?
   selectedFilesJson String   @db.LongText
   submittedAt       DateTime @default(now())
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
   tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  teacher Contact @relation("TmcTeacherCatalogueResponseTeacher", fields: [teacherContactId], references: [id], onDelete: Cascade)
+  teacher Contact? @relation("TmcTeacherCatalogueResponseTeacher", fields: [teacherContactId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, teacherContactId])
   @@index([tenantId, submittedAt])
+}
+
+/// Optional per-teacher catalogue allowlist. No row means the teacher sees
+/// every TMC PDF; a saved row restricts visibility to the listed Drive ids.
+model TmcTeacherCatalogueVisibility {
+  id                 Int      @id @default(autoincrement())
+  tenantId           Int      @default(1)
+  teacherContactId   Int
+  visibleFileIdsJson String   @db.LongText
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  teacher Contact @relation("TmcTeacherCatalogueVisibilityTeacher", fields: [teacherContactId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, teacherContactId])
 }
 
 model TripParticipant {

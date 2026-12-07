@@ -6,7 +6,7 @@ const { runScheduledRemindersForAllTenants } = require("../lib/wellnessWhatsAppA
 function initWellnessWhatsAppAutomationCron() {
   cronRegistry.register({
     name: "wellnessWhatsAppAutomationEngine",
-    description: "Daily WhatsApp service, product, package, and membership reminders for Wellness tenants",
+    description: "Daily Wellness WhatsApp appointment and retention reminders, birthday greetings, and anniversary greetings",
     defaultSchedule: "0 9 * * *",
     cronOptions: { timezone: "Asia/Kolkata" },
     tickFn: runScheduledRemindersForAllTenants,

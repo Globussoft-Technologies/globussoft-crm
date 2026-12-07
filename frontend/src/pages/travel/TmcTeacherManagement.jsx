@@ -8,14 +8,17 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
+  Eye,
   GraduationCap,
   Link2,
   Mail,
   Phone,
   RefreshCw,
   Search,
+  Settings,
   School,
   Users,
+  X,
 } from 'lucide-react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
@@ -62,12 +65,13 @@ export default function TmcTeacherManagement() {
     return <AccessDenied permission={{ module: 'teacher_onboarding', action: 'read' }} />;
   }
 
+  const canManageCatalogueVisibility = hasPermission('teacher_onboarding', 'update');
   return teacherId
     ? <TeacherDetailPage teacherId={teacherId} />
-    : <TeacherDirectoryPage />;
+    : <TeacherDirectoryPage canManageCatalogueVisibility={canManageCatalogueVisibility} />;
 }
 
-function TeacherDirectoryPage() {
+function TeacherDirectoryPage({ canManageCatalogueVisibility }) {
   const notify = useNotify();
   const [teachers, setTeachers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -75,6 +79,7 @@ function TeacherDirectoryPage() {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [copied, setCopied] = useState(false);
+  const [settingsTeacher, setSettingsTeacher] = useState(null);
   const registrationLink = getTeacherRegistrationLink();
 
   const loadTeachers = useCallback(async () => {
@@ -180,9 +185,9 @@ function TeacherDirectoryPage() {
           </div>
         ) : (
           <div className="tmc-teacher-page__table-scroll">
-            <table className="tmc-teacher-page__table">
+            <table className="tmc-teacher-page__table tmc-teacher-page__directory-table">
               <thead>
-                <tr><th>Teacher</th><th>School</th><th>Registered</th><th>Assigned trips</th><th /></tr>
+                <tr><th>Teacher</th><th>School</th><th>Registered</th><th>Assigned trips</th><th>Actions</th></tr>
               </thead>
               <tbody>
                 {visibleTeachers.map((teacher) => (
@@ -199,7 +204,29 @@ function TeacherDirectoryPage() {
                     <td>{teacher.company || <span className="tmc-teacher-page__muted">Not provided</span>}</td>
                     <td>{formatDateTime(teacher.createdAt)}</td>
                     <td>{Number(teacher.assignedTripCount || 0)}</td>
-                    <td><Link className="tmc-teacher-page__view-link" to={'/travel/tmc/teachers/' + teacher.id}>View details <ChevronRight size={15} /></Link></td>
+                    <td>
+                      <div className="tmc-teacher-page__row-actions">
+                        <Link
+                          className="tmc-teacher-page__directory-action"
+                          to={'/travel/tmc/teachers/' + teacher.id}
+                          aria-label={`View teacher details for ${teacher.name || teacher.email || 'teacher'}`}
+                          title={`View teacher details for ${teacher.name || teacher.email || 'this teacher'}`}
+                        >
+                          <Eye size={16} />
+                        </Link>
+                        {canManageCatalogueVisibility && (
+                          <button
+                            type="button"
+                            className="tmc-teacher-page__directory-action"
+                            onClick={() => setSettingsTeacher(teacher)}
+                            aria-label={`Catalogue visibility settings for ${teacher.name || teacher.email || 'teacher'}`}
+                            title={`Manage catalogue visibility for ${teacher.name || teacher.email || 'this teacher'}`}
+                          >
+                            <Settings size={16} />
+                          </button>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -214,7 +241,237 @@ function TeacherDirectoryPage() {
           <p className="tmc-teacher-page__directory-footnote">{assignedTripCount} trip assignments across {teachers.length} registered teachers</p>
         )}
       </section>
+      {settingsTeacher && (
+        <CatalogueVisibilitySettings
+          teacher={settingsTeacher}
+          onClose={() => setSettingsTeacher(null)}
+        />
+      )}
     </main>
+  );
+}
+
+function CatalogueVisibilitySettings({ teacher, onClose }) {
+  const notify = useNotify();
+  const [catalogues, setCatalogues] = useState([]);
+  const [showAll, setShowAll] = useState(true);
+  const [visibleFileIds, setVisibleFileIds] = useState(new Set());
+  const hasCustomSelectionRef = useRef(false);
+  const [query, setQuery] = useState('');
+  const [tripType, setTripType] = useState('all');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetchApi(`/api/portal/tmc/staff/teachers/${encodeURIComponent(teacher.id)}/catalogues`)
+      .then((response) => {
+        if (!active) return;
+        const files = Array.isArray(response?.catalogues) ? response.catalogues : [];
+        const isShowAll = response?.showAll !== false;
+        const availableIds = new Set(files.map((file) => String(file.driveFileId)));
+        const assignedIds = Array.isArray(response?.visibleFileIds)
+          ? response.visibleFileIds.map(String).filter((fileId) => availableIds.has(fileId))
+          : [];
+        // Older settings may contain an explicit allowlist of every current
+        // PDF. Treat that as the all-PDF default so admins can start a fresh
+        // custom selection instead of inheriting all files as selected.
+        const effectivelyShowAll = isShowAll
+          || (availableIds.size > 0 && assignedIds.length === availableIds.size);
+        hasCustomSelectionRef.current = !effectivelyShowAll;
+        setCatalogues(files);
+        setShowAll(effectivelyShowAll);
+        setVisibleFileIds(new Set(effectivelyShowAll ? availableIds : assignedIds));
+      })
+      .catch((requestError) => {
+        if (active) {
+          setLoadFailed(true);
+          setError(requestError?.body?.error || requestError?.message || 'Could not load catalogue visibility settings.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [teacher.id]);
+
+  useEffect(() => {
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape' && !saving) onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onClose, saving]);
+
+  const filteredCatalogues = useMemo(() => {
+    const normalizedQuery = query.trim().toLowerCase();
+    return catalogues.filter((file) => {
+      const folderPath = String(file.folderPath || '');
+      const text = `${file.fileName || ''} ${folderPath}`.toLowerCase();
+      const segments = folderPath.split(/[\\/]+/).map((segment) => segment.trim().toLowerCase());
+      const matchesTripType = tripType === 'all'
+        || (tripType === 'day-trips' && segments.includes('day trips'))
+        || (tripType === 'domestic' && segments.includes('domestic'))
+        || (tripType === 'international' && segments.includes('international'));
+      return matchesTripType && text.includes(normalizedQuery);
+    });
+  }, [catalogues, query, tripType]);
+
+  const updateFilteredSelection = (shouldSelect) => {
+    setVisibleFileIds((current) => {
+      const next = new Set(current);
+      filteredCatalogues.forEach((file) => {
+        const fileId = String(file.driveFileId);
+        if (shouldSelect) next.add(fileId);
+        else next.delete(fileId);
+      });
+      return next;
+    });
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      await fetchApi(`/api/portal/tmc/staff/teachers/${encodeURIComponent(teacher.id)}/catalogues`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          showAll,
+          visibleFileIds: showAll ? [] : [...visibleFileIds],
+        }),
+      });
+      const visibleCount = showAll ? catalogues.length : visibleFileIds.size;
+      notify.success?.(`${visibleCount} catalogue ${visibleCount === 1 ? 'PDF' : 'PDFs'} will be visible to ${teacher.name || 'this teacher'}`);
+      onClose();
+    } catch (requestError) {
+      setError(requestError?.body?.error || requestError?.message || 'Could not save catalogue visibility settings.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return createPortal(
+    <div
+      className="tmc-catalogue-settings-backdrop"
+      role="presentation"
+      onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) onClose(); }}
+    >
+      <section className={`tmc-catalogue-settings-dialog${!loading ? ' has-catalogue-list' : ''}`} role="dialog" aria-modal="true" aria-labelledby="tmc-catalogue-settings-title">
+        <header className="tmc-catalogue-settings-dialog__header">
+          <div>
+            <h2 id="tmc-catalogue-settings-title">Catalogue visibility</h2>
+            <p>{teacher.name || teacher.email || 'Teacher'} · control which PDFs are available in their portal.</p>
+          </div>
+          <button type="button" className="btn-secondary tmc-catalogue-settings-dialog__close" onClick={onClose} disabled={saving} aria-label="Close catalogue settings">
+            <X size={17} />
+          </button>
+        </header>
+
+        {error && <div className="tmc-catalogue-settings-dialog__error" role="alert">{error}</div>}
+        {loading ? (
+          <div className="tmc-catalogue-settings-dialog__loading" role="status">Loading catalogue PDFs…</div>
+        ) : (
+          <>
+            <fieldset className="tmc-catalogue-settings-dialog__access-options">
+              <legend>What should this teacher be able to see?</legend>
+              <label className={`tmc-catalogue-settings-dialog__access-option${showAll ? ' is-selected' : ''}`}>
+                <input
+                  type="radio"
+                  name={`catalogue-visibility-${teacher.id}`}
+                  checked={showAll}
+                  onChange={() => setShowAll(true)}
+                />
+                <span><strong>Show all PDFs</strong><small>All current PDFs and future uploads are included.</small></span>
+              </label>
+              <label className={`tmc-catalogue-settings-dialog__access-option${!showAll ? ' is-selected' : ''}`}>
+                <input
+                  type="radio"
+                  name={`catalogue-visibility-${teacher.id}`}
+                  checked={!showAll}
+                  onChange={() => {
+                    if (showAll && !hasCustomSelectionRef.current) {
+                      setVisibleFileIds(new Set());
+                      hasCustomSelectionRef.current = true;
+                    }
+                    setShowAll(false);
+                  }}
+                />
+                <span><strong>Choose specific PDFs</strong><small>Start with none selected; check only the PDFs this teacher should access.</small></span>
+              </label>
+            </fieldset>
+            <div className="tmc-catalogue-settings-dialog__summary" aria-live="polite">
+              {showAll
+                ? `${catalogues.length} ${catalogues.length === 1 ? 'PDF is' : 'PDFs are'} included for this teacher.`
+                : `${visibleFileIds.size} of ${catalogues.length} PDFs selected for this teacher.`}
+            </div>
+
+                <p className="tmc-catalogue-settings-dialog__instructions">
+                  {showAll
+                    ? 'Every PDF below is available. Choose specific PDFs to limit what this teacher can access.'
+                : 'Check only the PDFs this teacher should be able to access. Unchecked PDFs stay hidden from their portal.'}
+                </p>
+                <div className="tmc-catalogue-settings-dialog__filters">
+                  <label>
+                    <span className="tmc-teacher-page__sr-only">Filter catalogue PDFs by trip type</span>
+                    <select aria-label="Filter catalogue PDFs by trip type" value={tripType} onChange={(event) => setTripType(event.target.value)}>
+                      <option value="all">All trip types</option>
+                      <option value="day-trips">Day trips</option>
+                      <option value="domestic">Domestic trips</option>
+                      <option value="international">International trips</option>
+                    </select>
+                  </label>
+                  <label className="tmc-catalogue-settings-dialog__search">
+                    <Search size={15} aria-hidden="true" />
+                    <span className="tmc-teacher-page__sr-only">Search catalogue PDFs</span>
+                    <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search PDFs or folders…" />
+                  </label>
+                </div>
+                <div className="tmc-catalogue-settings-dialog__bulk-actions">
+                  <span>{filteredCatalogues.length} matching PDF{filteredCatalogues.length === 1 ? '' : 's'}</span>
+                  <div>
+                    <button type="button" className="tmc-teacher-page__text-button" disabled={showAll} onClick={() => updateFilteredSelection(true)}>Select matching</button>
+                    <button type="button" className="tmc-teacher-page__text-button" disabled={showAll} onClick={() => updateFilteredSelection(false)}>Clear matching</button>
+                  </div>
+                </div>
+                <div className="tmc-catalogue-settings-dialog__list" role="group" aria-label="Catalogue PDFs">
+                  {catalogues.length === 0 ? (
+                    <div className="tmc-teacher-page__empty">No TMC PDFs are available in the library.</div>
+                  ) : filteredCatalogues.length === 0 ? (
+                    <div className="tmc-teacher-page__empty">No PDFs match this search and trip type.</div>
+                  ) : filteredCatalogues.map((file) => {
+                    const fileId = String(file.driveFileId);
+                    return (
+                      <label key={fileId} className="tmc-catalogue-settings-dialog__file">
+                        <input
+                          type="checkbox"
+                          checked={showAll || visibleFileIds.has(fileId)}
+                          disabled={showAll}
+                          onChange={(event) => setVisibleFileIds((current) => {
+                            const next = new Set(current);
+                            if (event.target.checked) next.add(fileId);
+                            else next.delete(fileId);
+                            return next;
+                          })}
+                        />
+                        <span><strong title={file.fileName}>{file.fileName}</strong><small title={file.folderPath}>{file.folderPath || 'TMC catalogue'}</small></span>
+                      </label>
+                    );
+                  })}
+                </div>
+          </>
+        )}
+
+        <footer className="tmc-catalogue-settings-dialog__footer">
+          <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
+          <button type="button" className="btn-primary" onClick={save} disabled={loading || saving || loadFailed}>
+            {saving ? 'Saving…' : 'Save visibility'}
+          </button>
+        </footer>
+      </section>
+    </div>,
+    document.body,
   );
 }
 

@@ -219,7 +219,7 @@ function installFetchMock({
 }
 
 function renderPage(user = ADMIN_USER, initialEntries = ['/travel/diagnostics']) {
-  const value = { user, token: 'tk', tenant: { id: 1, defaultCurrency: 'INR' }, loading: false };
+  const value = { user, token: 'tk', tenant: { id: 1, slug: 'travel-stall', defaultCurrency: 'INR' }, loading: false };
   return render(
     <MemoryRouter initialEntries={initialEntries}>
       <AuthContext.Provider value={value}>
@@ -325,7 +325,13 @@ describe('<Diagnostics /> — RBAC on "New bank" CTA (SUT lines 74-82)', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'TMC Catalogue Responses' }));
 
     expect(await screen.findByText('Asha Teacher')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Public TMC catalogue form URL' })).toHaveValue(
+      `${window.location.origin}/tmc/catalogue-form/tmc?tenant=travel-stall`,
+    );
+    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/tmc/catalogue-form/tmc?tenant=travel-stall');
     expect(screen.getByText('1 catalogue')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Source' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Teacher portal' })).toBeInTheDocument();
     const expandButton = screen.getByRole('button', { name: 'View catalogues selected by Asha Teacher' });
     expect(expandButton.parentElement).toHaveStyle({ textAlign: 'center', verticalAlign: 'middle' });
     expect(expandButton).toHaveStyle({ display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0px auto' });
@@ -335,6 +341,29 @@ describe('<Diagnostics /> — RBAC on "New bank" CTA (SUT lines 74-82)', () => {
       'https://drive.google.com/file/d/tmc-pdf-1/view',
     );
     expect(fetchApiMock).toHaveBeenCalledWith('/api/travel/tmc-catalogue-responses?limit=20&offset=0');
+  });
+
+  it('shows public-form submissions in the response list without linking them to a CRM contact', async () => {
+    installFetchMock({
+      catalogueResponses: {
+        total: 1,
+        responses: [{
+          id: 62,
+          submittedAt: '2026-11-12T10:00:00.000Z',
+          teacher: { id: null, name: 'Asha Public Teacher', email: 'asha@example.test', phone: '+91 99999 12345' },
+          source: 'public_form',
+          selectedCatalogues: [{ driveFileId: 'tmc-pdf-2', fileName: 'Rajasthan Schools.pdf' }],
+        }],
+      },
+    });
+    renderPage(ADMIN_USER, ['/travel/diagnostics?tab=catalogues']);
+
+    expect(await screen.findByText('Asha Public Teacher')).toBeInTheDocument();
+    expect(screen.getByText('asha@example.test')).toBeInTheDocument();
+    expect(screen.getByText('+91 99999 12345')).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Public form' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View catalogues selected by Asha Public Teacher' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open travel lead #null' })).not.toBeInTheDocument();
   });
 
   it('opens the catalogue response tab and expands the teacher targeted by a notification link', async () => {

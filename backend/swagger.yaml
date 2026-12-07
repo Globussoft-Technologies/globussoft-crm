@@ -87,6 +87,13 @@ components:
         JWT issued by `POST /api/auth/login`. Payload contains `userId`,
         `tenantId`, `role`. Pass as `Authorization: Bearer <token>`.
         Token is valid for 7 days.
+    SuperAdminAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Separate Super Admin portal JWT issued by `POST /api/super-admin/auth/login`.
+        This token is not interchangeable with a CRM user JWT.
     ApiKeyAuth:
       type: apiKey
       in: header
@@ -1219,6 +1226,59 @@ paths:
   # ════════════════════════════════════════════════════════════════════
   # AUTH
   # ════════════════════════════════════════════════════════════════════
+  /super-admin/telegram/{botId}:
+    delete:
+      summary: Delete a configured Telegram bot
+      description: |
+        Requires a Super Admin portal token. Removes the bot's Telegram webhook,
+        shared bot configuration, pending connection codes, linked CRM Telegram
+        channel configurations, and bot-channel bindings. The operation is
+        audited. If Telegram cannot remove the webhook, the configuration remains
+        so the request can be retried.
+      tags: [Admin & Platform]
+      security:
+        - SuperAdminAuth: []
+      parameters:
+        - in: path
+          name: botId
+          required: true
+          schema: { type: integer, minimum: 10000 }
+          description: Numeric Telegram bot ID.
+      responses:
+        "200":
+          description: Bot, webhook and linked CRM channel configurations removed.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean, example: true }
+                  botId: { type: integer, example: 123456789 }
+                  username: { type: string, example: CrmBot }
+                  webhookRemoved: { type: boolean, example: true }
+                  disconnectedChannels: { type: integer, example: 2 }
+                  deletedRowCount: { type: integer, example: 6 }
+                  auditId: { type: integer, example: 77 }
+        "400":
+          description: Invalid bot ID.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Missing or invalid Super Admin token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "404":
+          description: No configuration exists for this bot ID.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "502":
+          description: Telegram could not remove the webhook; the bot configuration is retained.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
   /auth/login:
     post:
       summary: Authenticate and receive a JWT
@@ -2694,6 +2754,115 @@ paths:
       tags: [Service & Support]
       responses:
         "200": { description: Portal payload. }
+  /portal/tmc/public/catalogues/{tenantSlug}/response:
+    post:
+      summary: Submit a public TMC catalogue request
+      description: |
+        Saves the selected catalogue snapshot and creates or reuses a Travel
+        Lead for the respondent in the resolved tenant. Existing contacts are
+        matched by email; concurrent repeat submissions use an idempotent lead
+        key so they do not create duplicate contacts.
+      tags: [Travel — Sub-Brand Integrations]
+      security: []
+      parameters:
+        - in: path
+          name: tenantSlug
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, selectedFileIds]
+              properties:
+                name: { type: string, maxLength: 120 }
+                email: { type: string, format: email, maxLength: 254 }
+                phone: { type: string, maxLength: 40 }
+                selectedFileIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items: { type: string }
+      responses:
+        "201":
+          { description: Catalogue response saved and a tenant lead ensured. }
+        "400":
+          { description: Invalid respondent details or catalogue selection. }
+        "404": { description: Travel tenant not found. }
+        "503": { description: Catalogue response storage is unavailable. }
+
+  # ════════════════════════════════════════════════════════════════════
+  # ANALYTICS
+  # ════════════════════════════════════════════════════════════════════
+  /reports:
+    get:
+      summary: List saved reports
+      tags: [Analytics]
+      responses:
+        "200":
+          description: Reports.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Report" }
+  /reports/{id}/run:
+    parameters:
+      - $ref: "#/components/parameters/IdPath"
+    post:
+      summary: Run a report and return rows
+      tags: [Analytics]
+      responses:
+        "200": { description: Report rows. }
+  /report-schedules:
+    get:
+      summary: List scheduled report exports
+      tags: [Analytics]
+      responses:
+        "200": { description: Schedules. }
+    post:
+      summary: Create a scheduled report export
+      tags: [Analytics]
+      responses:
+        "201": { description: Created. }
+  /custom-reports:
+    get:
+      summary: List custom-report definitions
+      tags: [Analytics]
+      responses:
+        "200": { description: Custom reports. }
+  /dashboards:
+    get:
+      summary: List dashboards
+      tags: [Analytics]
+      responses:
+        "200": { description: Dashboards. }
+  /forecasting:
+    get:
+      summary: Revenue forecast snapshot
+      tags: [Analytics]
+      responses:
+        "200": { description: Forecast. }
+  /quotas:
+    get:
+      summary: List sales quotas
+      tags: [Analytics]
+      responses:
+        "200": { description: Quotas. }
+  /win-loss:
+    get:
+      summary: Win-loss analysis report
+      tags: [Analytics]
+      responses:
+        "200": { description: Win-loss buckets. }
+  /funnel:
+    get:
+      summary: Pipeline funnel conversion analysis
+      tags: [Analytics]
+      responses:
+        "200": { description: Funnel rows. }
 
   # ════════════════════════════════════════════════════════════════════
   # DOCUMENTS
@@ -2766,77 +2935,6 @@ paths:
                   url: { type: string }
                   filename: { type: string }
                   size: { type: integer }
-
-  # ════════════════════════════════════════════════════════════════════
-  # ANALYTICS
-  # ════════════════════════════════════════════════════════════════════
-  /reports:
-    get:
-      summary: List saved reports
-      tags: [Analytics]
-      responses:
-        "200":
-          description: Reports.
-          content:
-            application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/Report" }
-  /reports/{id}/run:
-    parameters:
-      - $ref: "#/components/parameters/IdPath"
-    post:
-      summary: Run a report and return rows
-      tags: [Analytics]
-      responses:
-        "200": { description: Report rows. }
-  /report-schedules:
-    get:
-      summary: List scheduled report exports
-      tags: [Analytics]
-      responses:
-        "200": { description: Schedules. }
-    post:
-      summary: Create a scheduled report export
-      tags: [Analytics]
-      responses:
-        "201": { description: Created. }
-  /custom-reports:
-    get:
-      summary: List custom-report definitions
-      tags: [Analytics]
-      responses:
-        "200": { description: Custom reports. }
-  /dashboards:
-    get:
-      summary: List dashboards
-      tags: [Analytics]
-      responses:
-        "200": { description: Dashboards. }
-  /forecasting:
-    get:
-      summary: Revenue forecast snapshot
-      tags: [Analytics]
-      responses:
-        "200": { description: Forecast. }
-  /quotas:
-    get:
-      summary: List sales quotas
-      tags: [Analytics]
-      responses:
-        "200": { description: Quotas. }
-  /win-loss:
-    get:
-      summary: Win-loss analysis report
-      tags: [Analytics]
-      responses:
-        "200": { description: Win-loss buckets. }
-  /funnel:
-    get:
-      summary: Pipeline funnel conversion analysis
-      tags: [Analytics]
-      responses:
-        "200": { description: Funnel rows. }
 
   # ════════════════════════════════════════════════════════════════════
   # AUTOMATION
@@ -3597,7 +3695,8 @@ paths:
       parameters:
         - in: query
           name: status
-          schema: { type: string, enum: [PENDING, ACCEPTED, REJECTED, COMPLETED] }
+          schema:
+            { type: string, enum: [PENDING, ACCEPTED, REJECTED, COMPLETED] }
         - in: query
           name: patientId
           schema: { type: integer }
@@ -3762,8 +3861,12 @@ paths:
                 properties:
                   success: { type: boolean }
                   updated: { type: integer }
-        "400": { description: INVALID_LINKS, TOO_MANY_LINKS or INVALID_PRODUCT_ID. }
-        "404": { description: DRUG_NOT_FOUND or PRODUCT_NOT_FOUND - nothing written. }
+        "400":
+          { description: INVALID_LINKS, TOO_MANY_LINKS or INVALID_PRODUCT_ID. }
+        "404":
+          {
+            description: DRUG_NOT_FOUND or PRODUCT_NOT_FOUND - nothing written.,
+          }
   /wellness/consents:
     get:
       summary: "[WELLNESS] List consent forms"
@@ -4002,9 +4105,12 @@ paths:
           text/csv:
             schema: { type: string }
       responses:
-        "201": { description: "{ import, imported, matchedProducts, replaced }" }
-        "400": { description: "Missing period, unreadable file, or per-row errors." }
-        "409": { description: "Another import already covers part of this period." }
+        "201":
+          { description: "{ import, imported, matchedProducts, replaced }" }
+        "400":
+          { description: "Missing period, unreadable file, or per-row errors." }
+        "409":
+          { description: "Another import already covers part of this period." }
   /wellness/reports/per-product/import-template:
     get:
       summary: "[WELLNESS] Download the product-sales import template"
@@ -4126,7 +4232,8 @@ paths:
       parameters:
         - in: query
           name: status
-          schema: { type: string, enum: [PENDING, ACCEPTED, REJECTED, COMPLETED] }
+          schema:
+            { type: string, enum: [PENDING, ACCEPTED, REJECTED, COMPLETED] }
         - in: query
           name: limit
           schema: { type: integer, default: 50, maximum: 200 }
@@ -5731,7 +5838,8 @@ paths:
       responses:
         "200":
           description: Tenant-scoped active plot/site inventory.
-        "403": { description: API key purpose is not allowed for this endpoint. }
+        "403":
+          { description: API key purpose is not allowed for this endpoint. }
         "404": { description: Endpoint is not available to this CRM vertical. }
         "401": { description: Missing or invalid API key. }
 
@@ -8696,6 +8804,86 @@ paths:
                 properties:
                   pendingRequests: { type: integer }
                   approvedThisMonth: { type: integer }
+  /leave/policy-groups/options:
+    get:
+      summary: Load staff and team choices for leave-policy setup (ADMIN/HR)
+      tags: [Wellness — Operations]
+      responses:
+        "200":
+          description: Active staff and teams in the caller's tenant.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  employees: { type: array, items: { type: object } }
+                  teams: { type: array, items: { type: object } }
+  /leave/policy-groups:
+    get:
+      summary: List active leave policies (ADMIN/HR)
+      tags: [Wellness — Operations]
+      responses:
+        "200":
+          {
+            description: Named leave policies with their configured entitlements and assignments.,
+          }
+    post:
+      summary: Create and activate a leave policy (ADMIN/HR)
+      tags: [Wellness — Operations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopeType, targetIds, approverMode, leaveTypes]
+              properties:
+                name: { type: string }
+                scopeType: { type: string, enum: [ALL, TEAM, EMPLOYEE] }
+                targetIds: { type: array, items: { type: integer } }
+                approverMode: { type: string, enum: [MANAGER, USER] }
+                approverId: { type: integer, nullable: true }
+                leaveTypes:
+                  type: array
+                  items:
+                    type: object
+                    required: [leaveType, annualEntitlement]
+                    properties:
+                      leaveType: { type: string, enum: [CASUAL, SICK, EARNED] }
+                      annualEntitlement:
+                        { type: integer, minimum: 0, maximum: 365 }
+                      carryForwardCap:
+                        {
+                          type: integer,
+                          nullable: true,
+                          minimum: 0,
+                          maximum: 365,
+                        }
+      responses:
+        "201": { description: Created and activated. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /leave/policy-groups/{id}:
+    put:
+      summary: Edit and activate a leave policy (ADMIN/HR)
+      tags: [Wellness — Operations]
+      parameters: [{ $ref: "#/components/parameters/IdPath" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Same fields as POST /leave/policy-groups.
+      responses:
+        "200": { description: Updated and activated. }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      summary: Deactivate a leave policy (ADMIN/HR)
+      tags: [Wellness — Operations]
+      parameters: [{ $ref: "#/components/parameters/IdPath" }]
+      responses:
+        "204": { description: Deactivated. }
   /leave/policies:
     get:
       summary: List leave policies

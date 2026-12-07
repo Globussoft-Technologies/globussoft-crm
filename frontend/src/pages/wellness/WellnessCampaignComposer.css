@@ -1,0 +1,127 @@
+.wellness-campaign-composer {
+  width: min(68rem, calc(100% - 2rem));
+  --wc-gutter: clamp(.875rem, 2.5vw, 1.75rem);
+  max-height: calc(100dvh - 2rem);
+  box-sizing: border-box;
+  padding: 0;
+  margin: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 1rem;
+  background: var(--surface-color, white);
+  color: var(--text-primary);
+  box-shadow: 0 18px 64px rgb(0 0 0 / 22%);
+}
+.wellness-campaign-composer[open] { display: flex; flex-direction: column; }
+.wellness-campaign-composer::backdrop { background: rgb(14 20 18 / 60%); }
+.wellness-campaign-composer :is(h2, h3, p, dl, dd) { margin: 0; overflow-wrap: anywhere; }
+.wellness-campaign-composer h2 { font-size: 1.2rem; }
+.wellness-campaign-composer h3 { font-size: 1rem; }
+.wellness-campaign-composer .wc-heading,
+.wellness-campaign-composer .wc-footer,
+.wellness-campaign-composer .wc-tools,
+.wellness-campaign-composer .wc-pagination {
+  display: flex; align-items: center; gap: .65rem; justify-content: space-between; flex-wrap: wrap;
+}
+.wellness-campaign-composer .wc-heading, .wellness-campaign-composer .wc-footer { padding: 1rem var(--wc-gutter); }
+.wellness-campaign-composer button {
+  font: inherit; font-size: .88rem; cursor: pointer; color: inherit;
+  background: var(--surface-color); border: 1px solid var(--border-color); border-radius: .5rem; padding: .55rem .8rem;
+}
+.wellness-campaign-composer .wc-heading button { display: flex; padding: .45rem; }
+.wellness-campaign-composer button:disabled { opacity: .5; cursor: default; }
+.wellness-campaign-composer .wc-primary {
+  background: var(--primary-color, var(--accent-color)); color: var(--accent-text, white); font-weight: 600;
+}
+.wellness-campaign-composer :focus-visible { outline: 2px solid var(--primary-color, var(--accent-color)); outline-offset: 2px; }
+.wellness-campaign-composer input:not([type="checkbox"], [type="radio"]):focus-visible { outline: none; }
+.wellness-campaign-composer .wc-steps { display: flex; align-items: center; gap: .75rem; padding: 0; margin: 1.25rem var(--wc-gutter) .5rem; list-style: none; }
+.wellness-campaign-composer .wc-steps li { display: flex; flex: 1; align-items: center; gap: .65rem; color: var(--text-secondary); font-size: .9rem; font-weight: 600; }
+.wellness-campaign-composer .wc-steps li:not(:last-child)::after { content: ''; flex: 1; height: 2px; background: var(--border-color); }
+.wellness-campaign-composer .wc-steps li:last-child { flex: none; }
+.wellness-campaign-composer .wc-step-number { display: grid; place-items: center; flex: none; width: 1.9rem; height: 1.9rem; border-radius: 50%; border: 1px solid var(--border-color); }
+.wellness-campaign-composer [aria-current="step"] .wc-step-number { color: var(--surface-color); background: var(--text-primary); }
+.wellness-campaign-composer .wc-content {
+  flex: 0 1 auto;
+  overflow-y: auto;
+  padding: 1.25rem var(--wc-gutter);
+  min-height: 0;
+}
+.wellness-campaign-composer .wc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1.2rem; align-items: start; }
+.wellness-campaign-composer .wc-stack, .wellness-campaign-composer .wc-variable { display: grid; min-width: 0; gap: .85rem; }
+.wellness-campaign-composer label { display: grid; gap: .3rem; font-size: .87rem; font-weight: 600; }
+.wellness-campaign-composer :is(input:not([type="checkbox"], [type="radio"]), select) {
+  width: 100%; min-width: 0; box-sizing: border-box; padding: .6rem .7rem; border-radius: .5rem;
+  background: var(--surface-color); color: inherit; border: 1px solid var(--border-color); font: inherit;
+}
+.wellness-campaign-composer :is(small, .wc-hint, dt) { color: var(--text-secondary); font-size: .82rem; }
+.wellness-campaign-composer .wc-preview { min-width: 0; display: grid; gap: .5rem; }
+.wellness-campaign-composer .wc-preview h3, .wc-template-prompt strong { font-size: .87rem; }
+.wc-chat-screen { min-height: clamp(12rem, 35vh, 20.5rem); display: flex; flex-direction: column; background: var(--wc-chat-bg, #e9e1d1); border: 1px solid var(--border-color); border-radius: 1.25rem; overflow: hidden; }
+.wc-chat-business { display: flex; align-items: center; gap: .65rem; padding: .75rem 1rem; background: #00765b; color: white; }
+.wc-chat-business > span { display: grid; place-items: center; background: white; color: #00765b; border-radius: 50%; width: 2.1rem; height: 2.1rem; }
+.wc-chat-business div { display: grid; }
+.wellness-campaign-composer .wc-chat-business small { color: white; }
+.wc-chat-message, .wc-chat-empty { padding: 1rem; }
+.wellness-campaign-composer .wc-chat-empty { margin: auto; max-width: 18rem; text-align: center; color: var(--wc-chat-muted, #615a4c); }
+.wc-template-prompt p { padding: 1.25rem; text-align: center; border: 1px dashed var(--border-color); border-radius: .8rem; color: var(--text-secondary); }
+.wellness-campaign-composer .wc-heading { flex-wrap: nowrap; justify-content: start; border-bottom: 1px solid var(--border-color); }
+.wc-brand-icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; flex: none; border-radius: .85rem; background: #008463; color: white; }
+.wc-heading-copy { flex: 1; }
+.wellness-campaign-composer .wc-heading button { border-radius: 50%; width: 2.75rem; height: 2.75rem; justify-content: center; align-items: center; }
+.wellness-campaign-composer .wc-footer button { border-radius: 2rem; padding-inline: 1.35rem; }
+.wc-approval-note { margin-left: auto; }
+.wellness-campaign-composer .wc-bubble {
+  background: var(--surface-color); margin-top: .65rem; padding: .8rem; border-radius: .65rem;
+  border: 1px solid var(--border-color); white-space: pre-wrap; overflow-wrap: anywhere; display: grid; gap: .5rem;
+}
+.wellness-campaign-composer .wc-template-button { border-top: 1px solid var(--border-color); padding-top: .45rem; text-align: center; }
+.wellness-campaign-composer .wc-footer { border-top: 1px solid var(--border-color); }
+.wellness-campaign-composer .wc-tools { justify-content: flex-start; }
+.wellness-campaign-composer .wc-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: .7rem;
+}
+.wellness-campaign-composer .wc-filter-grid label { min-width: 0; }
+.wellness-campaign-composer .wc-search-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .6rem;
+}
+.wellness-campaign-composer .wc-search-row button { display: inline-flex; align-items: center; gap: .4rem; }
+.wellness-campaign-composer .wc-filter-panel {
+  padding: .85rem; border: 1px solid var(--border-color); border-radius: .6rem;
+}
+.wellness-campaign-composer .wc-filter-panel > button { justify-self: start; }
+.wellness-campaign-composer .wc-stack input:not([type="checkbox"], [type="radio"]):focus-visible {
+  outline: 2px solid var(--primary-color, var(--accent-color));
+}
+.wellness-campaign-composer .wc-tools strong { margin-right: auto; }
+.wellness-campaign-composer .wc-tools [aria-pressed="true"] { border-color: var(--primary-color, var(--accent-color)); }
+.wellness-campaign-composer .wc-recipients { border: 1px solid var(--border-color); border-radius: .6rem; max-height: 19rem; overflow: auto; }
+.wellness-campaign-composer .wc-recipient {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .75rem; padding: .7rem .8rem;
+  cursor: pointer; align-items: center; overflow-wrap: anywhere;
+}
+.wellness-campaign-composer .wc-recipient + .wc-recipient { border-top: 1px solid var(--border-color); }
+.wellness-campaign-composer .wc-recipient span { display: grid; gap: .15rem; }
+.wellness-campaign-composer .wc-sources { text-transform: capitalize; }
+.wellness-campaign-composer dt { margin: .55rem 0 .15rem; }
+.wellness-campaign-composer fieldset { display: grid; gap: .5rem; border: 1px solid var(--border-color); border-radius: .5rem; min-width: 0; }
+.wellness-campaign-composer fieldset label:has(input[type="radio"]) { display: flex; align-items: center; gap: .4rem; }
+.wellness-campaign-composer [role="alert"] { color: var(--danger-color, #a8323f); margin-top: .5rem; }
+
+.wellness-campaign-composer .wc-heading, .wellness-campaign-composer .wc-footer,
+.wellness-campaign-composer .wc-steps { flex-shrink: 0; }
+.wellness-campaign-composer :is(select, input:not([type="checkbox"], [type="radio"]), button) { min-height: 2.65rem; }
+@media (min-width: 720px) {
+  .wellness-campaign-composer .wc-grid:has(.wc-message-fields) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
+@media (max-width: 540px) {
+  .wellness-campaign-composer { width: calc(100% - 1rem); max-height: calc(100dvh - 1rem); }
+  .wellness-campaign-composer .wc-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 540px) {
+  .wellness-campaign-composer .wc-steps, .wellness-campaign-composer .wc-steps li { gap: .3rem; }
+  .wellness-campaign-composer .wc-step-number { width: 1.5rem; height: 1.5rem; }
+  .wellness-campaign-composer .wc-approval-note { order: -1; width: 100%; }
+}

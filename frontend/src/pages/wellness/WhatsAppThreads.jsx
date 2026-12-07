@@ -1405,7 +1405,7 @@ export default function WhatsAppThreads({
         <ImageLightbox />
         <MessageContextMenu />
         <UnblockModal />
-        <NewMessageModal />
+        <NewMessageModal wellness={isMeta && !isGeneric} />
       </div>
     </WhatsAppThreadsContext.Provider>
   );

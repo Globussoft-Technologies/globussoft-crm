@@ -4,17 +4,17 @@ import { useNotify } from '../../../utils/notify';
 import { loadRazorpaySdk } from '../../../utils/razorpay';
 
 /**
- * Buying a package from the customer catalog.
+ * Buy a public package or pay for an assigned plan from My Packages.
  *
  * Two-step handshake, the same one the appointment "pay now" flow uses:
  *
  *   1. POST /packages/:id/buy      → Razorpay order + a PENDING Payment row.
- *   2. POST /packages/confirm-payment → signature verified server-side, and
- *      only then is the patient's plan created.
+ *   2. POST /packages/confirm-payment → signature verified server-side, then
+ *      the public offer creates a plan or the assigned plan is marked paid.
  *
- * The amount is never sent from here — the server prices the package from its
- * stored figures, so a tampered page cannot change what is charged. The
- * returned breakdown is display-only.
+ * The amount is never sent from here. The server uses either the stored offer
+ * price or the assigned TreatmentPlan's saved total, so a tampered page cannot
+ * change what is charged.
  *
  * `onPurchased` fires after fulfilment so the caller can refresh its list.
  */
@@ -25,10 +25,16 @@ export default function usePackageCheckout({ onPurchased, clinicName = 'Wellness
   const buy = useCallback(async (pkg) => {
     if (!pkg?.id) return;
     setBuyingId(pkg.id);
+    const assignedPlanId = pkg.ownedPlan?.paymentStatus === 'paid'
+      ? null
+      : pkg.ownedPlan?.id;
 
     let order;
     try {
-      order = await fetchApi(`/api/wellness/packages/${pkg.id}/buy`, { method: 'POST' });
+      order = await fetchApi(`/api/wellness/packages/${pkg.id}/buy`, {
+        method: 'POST',
+        ...(assignedPlanId ? { body: JSON.stringify({ assignedPlanId }) } : {}),
+      });
     } catch (err) {
       notify.error(err?.message || 'Could not start the payment');
       setBuyingId(null);
@@ -59,13 +65,16 @@ export default function usePackageCheckout({ onPurchased, clinicName = 'Wellness
             method: 'POST',
             body: JSON.stringify({
               paymentId: order.paymentId,
+              ...(assignedPlanId ? { assignedPlanId } : {}),
               razorpay_order_id: resp.razorpay_order_id,
               razorpay_payment_id: resp.razorpay_payment_id,
               razorpay_signature: resp.razorpay_signature,
             }),
           });
           if (confirmed.success) {
-            notify.success(`"${order.package?.name || pkg.name}" is yours — it's now in your packages.`);
+            notify.success(assignedPlanId
+              ? `Payment complete for "${order.package?.name || pkg.name}".`
+              : `"${order.package?.name || pkg.name}" is yours — it's now in your packages.`);
             onPurchased?.(confirmed);
           } else {
             notify.error('Payment went through but activation failed — the clinic will be in touch.');

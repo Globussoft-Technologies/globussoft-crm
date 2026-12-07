@@ -253,6 +253,13 @@ const PAGE_CATALOG = [
     requiredPermissions: [{ module: 'wellness_packages', action: 'read' }],
   },
   {
+    path: '/wellness/my-packages',
+    label: 'My Packages',
+    description: 'View packages assigned to your account and request sessions',
+    category: 'Catalog',
+    requiredPermissions: [{ module: 'wellness_my_packages', action: 'read' }],
+  },
+  {
     path: '/wellness/service-categories',
     label: 'Service Categories',
     description: 'Hierarchical taxonomy of services',
@@ -921,6 +928,13 @@ const PAGE_CATALOG = [
     description: 'TMC readiness diagnostic public-form results',
     category: 'Travel Sales',
     requiredPermissions: [{ module: 'diagnostics', action: 'read' }],
+  },
+  {
+    path: '/travel/links',
+    label: 'Links',
+    description: 'Reusable public links for travel forms, published pages, and portals',
+    category: 'Travel Administration',
+    requiredPermissions: [{ module: 'marketing', action: 'read' }],
   },
   {
     path: '/travel/pipeline',

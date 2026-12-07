@@ -55,6 +55,17 @@ describe('PAGE_CATALOG shape', () => {
       .toMatchObject({ label: 'Service Catalog' });
   });
 
+  it('lists My Packages as a permission-gated page with its own read permission', () => {
+    const page = getCatalogForVertical('wellness').find((entry) => entry.path === '/wellness/my-packages');
+    expect(page)
+      .toMatchObject({
+        label: 'My Packages',
+        category: 'Catalog',
+        requiredPermissions: [{ module: 'wellness_my_packages', action: 'read' }],
+      });
+    expect(page).not.toHaveProperty('customerOnly');
+  });
+
   it('every requiredPermission has module + action strings', () => {
     for (const p of PAGE_CATALOG) {
       for (const perm of p.requiredPermissions) {
@@ -585,6 +596,26 @@ describe('Vertical isolation — getCatalogForVertical', () => {
     });
     expect(getCatalogForVertical('wellness').some((entry) => entry.path === '/travel/tmc/teachers')).toBe(false);
     expect(getCatalogForVertical('generic').some((entry) => entry.path === '/travel/tmc/teachers')).toBe(false);
+  });
+
+  it('includes reusable Travel Links in the travel catalog behind its dedicated permission', () => {
+    const page = getCatalogForVertical('travel').find((entry) => entry.path === '/travel/links');
+    expect(page).toMatchObject({
+      path: '/travel/links',
+      label: 'Links',
+      category: 'Travel Administration',
+      requiredPermissions: [{ module: 'public_links', action: 'read' }],
+    });
+    expect(getCatalogForVertical('wellness').some((entry) => entry.path === '/travel/links')).toBe(false);
+    expect(getCatalogForVertical('generic').some((entry) => entry.path === '/travel/links')).toBe(false);
+  });
+
+  it('keeps Wellness Coupons on its dedicated wellness permission', () => {
+    const page = getCatalogForVertical('wellness').find((entry) => entry.path === '/wellness/coupons');
+    expect(page).toMatchObject({
+      path: '/wellness/coupons',
+      requiredPermissions: [{ module: 'wellness_coupons', action: 'read' }],
+    });
   });
 
   it('travel catalog includes Email Automation with Travel marketing access', () => {

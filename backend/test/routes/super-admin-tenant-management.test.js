@@ -631,12 +631,14 @@ describe('tenant page visibility', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.vertical).toBe('wellness');
-    expect(res.body.pages).toHaveLength(80);
+    expect(res.body.pages).toHaveLength(81);
     expect(res.body.hiddenPaths).toEqual(['/wellness/patients']);
     expect(res.body.pages.find((page) => page.path === '/wellness/patients').enabled).toBe(false);
     expect(res.body.pages.find((page) => page.path === '/wellness/calendar').enabled).toBe(true);
     expect(res.body.pages.find((page) => page.path === '/wellness/packages'))
       .toMatchObject({ requiredPermissions: [{ module: 'wellness_packages', action: 'read' }] });
+    expect(res.body.pages.find((page) => page.path === '/wellness/my-packages'))
+      .toMatchObject({ requiredPermissions: [{ module: 'wellness_my_packages', action: 'read' }] });
     expect(res.body.pages.find((page) => page.path === '/notifications')).toMatchObject({
       requiredPermissions: [{ module: 'notifications', action: 'read' }],
       enabled: true,
@@ -695,7 +697,7 @@ describe('tenant page visibility', () => {
     const res = await request(makeApp()).get('/api/super-admin/tenant-management/tenants/7/page-visibility');
 
     expect(res.status).toBe(200);
-    expect(res.body.pages).toHaveLength(54);
+    expect(res.body.pages).toHaveLength(55);
     expect(res.body.pages.find((page) => page.path === '/travel/quotes/builder')).toMatchObject({
       label: 'Quote Builder',
       category: 'Sales',
@@ -705,6 +707,12 @@ describe('tenant page visibility', () => {
     expect(res.body.pages.find((page) => page.path === '/travel/tmc/teachers')).toMatchObject({
       label: 'Teacher OnBoarding',
       requiredPermissions: [{ module: 'teacher_onboarding', action: 'read' }],
+      enabled: true,
+    });
+    expect(res.body.pages.find((page) => page.path === '/travel/links')).toMatchObject({
+      label: 'Links',
+      category: 'Administration',
+      requiredPermissions: [{ module: 'public_links', action: 'read' }],
       enabled: true,
     });
     expect(res.body.pages.find((page) => page.path === '/notification-settings')).toMatchObject({

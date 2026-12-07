@@ -26,6 +26,7 @@ import Layout from "./components/Layout";
 import SubscriptionGate from "./components/SubscriptionGate";
 import RouteErrorBoundary from "./components/RouteErrorBoundary";
 import RoleGuard from "./components/RoleGuard";
+import PackageCatalogRoute from "./components/wellness/PackageCatalogRoute";
 import GenericAccessGuard from "./components/GenericAccessGuard";
 import { NotifyProvider } from "./utils/notify";
 import { ActiveSubBrandProvider } from "./utils/subBrand";
@@ -201,6 +202,9 @@ const TmcReadinessReport = lazy(
 // Public branded diagnostic form + report (Travel CRM v3.9.4).
 const TravelDiagnosticPublicForm = lazy(
   () => import("./pages/public/TravelDiagnosticPublicForm"),
+);
+const TmcCataloguePublicForm = lazy(
+  () => import("./pages/public/TmcCataloguePublicForm"),
 );
 const TravelDiagnosticPublicReport = lazy(
   () => import("./pages/public/TravelDiagnosticPublicReport"),
@@ -380,6 +384,7 @@ const CustomerRegister = lazy(() => import("./pages/CustomerRegister"));
 // Travel vertical (Day 1 scaffolding  Phase 1 pages land per docs/TRAVEL_CRM_PRD.md 7)
 const TravelDashboard = lazy(() => import("./pages/travel/Dashboard"));
 const TravelMeetingForms = lazy(() => import("./pages/travel/MeetingForms"));
+const TravelLinks = lazy(() => import("./pages/travel/Links"));
 const TravelDiagnostics = lazy(() => import("./pages/travel/Diagnostics"));
 const TravelDiagnosticWizard = lazy(
   () => import("./pages/travel/DiagnosticWizard"),
@@ -710,6 +715,7 @@ const WellnessMyAppointments = lazy(
   () => import("./pages/wellness/MyAppointments"),
 );
 const WellnessMyBookings = lazy(() => import("./pages/wellness/MyBookings"));
+const WellnessMyPackages = lazy(() => import("./pages/wellness/MyPackages"));
 const WellnessReports = lazy(() => import("./pages/wellness/Reports"));
 const WellnessVisits = lazy(() => import("./pages/wellness/Visits"));
 const WellnessPrescriptions = lazy(
@@ -776,6 +782,9 @@ const WellnessWorkingHours = lazy(
 // Wave 2 Agent KK - WhatsApp 2-way threads (agent inbox).
 const WellnessWhatsAppThreads = lazy(
   () => import("./pages/wellness/WhatsAppThreads"),
+);
+const WellnessWhatsAppCampaigns = lazy(
+  () => import("./pages/wellness/WellnessWhatsAppCampaigns"),
 );
 const WellnessWhatsAppTemplates = lazy(
   () => import("./pages/wellness/WhatsAppTemplates"),
@@ -1828,6 +1837,12 @@ export default function App() {
                       path="/diagnostic-form/:tenantSlug/:subBrand"
                       element={<TravelDiagnosticPublicForm />}
                     />
+                    {/* Canonical TMC share links use `/tmc/catalogue-form/tmc?tenant=<slug>`;
+                        the dynamic route also preserves existing `/:tenantSlug` links. */}
+                    <Route
+                      path="/tmc/catalogue-form/:tenantSlug"
+                      element={<TmcCataloguePublicForm />}
+                    />
                     <Route
                       path="/diagnostic-form/:tenantSlug/:subBrand/report/:slug"
                       element={<TravelDiagnosticPublicReport />}
@@ -2014,7 +2029,26 @@ export default function App() {
                         path="wellness/packages"
                         element={
                           <WellnessOnly>
-                            <WellnessPackages />
+                            <PackageCatalogRoute>
+                              <WellnessPackages />
+                            </PackageCatalogRoute>
+                          </WellnessOnly>
+                        }
+                      />
+                      <Route
+                        path="wellness/my-packages"
+                        element={
+                          <WellnessOnly>
+                            <RoleGuard
+                              requiredPermission={{
+                                module: "wellness_my_packages",
+                                action: "read",
+                              }}
+                              feature="My Packages"
+                              lockedInPlace
+                            >
+                              <WellnessMyPackages />
+                            </RoleGuard>
                           </WellnessOnly>
                         }
                       />
@@ -2393,7 +2427,7 @@ export default function App() {
                         }
                       />
                       <Route
-                        path="wellness/whatsapp/campaigns"
+                        path="wellness/whatsapp/campaigns/*"
                         element={
                           <WellnessOnly>
                             <RoleGuard
@@ -2401,10 +2435,14 @@ export default function App() {
                               feature="WhatsApp Campaigns"
                               redirectTo="/wellness"
                             >
-                              <Marketing initialTab="whatsapp" />
+                              <WellnessWhatsAppCampaigns />
                             </RoleGuard>
                           </WellnessOnly>
                         }
+                      />
+                      <Route
+                        path="wellness/whatsapp/campaigns/legacy"
+                        element={<Navigate to="/wellness/whatsapp/campaigns" replace />}
                       />
                       <Route
                         path="wellness/whatsapp/automation"
@@ -3603,6 +3641,20 @@ export default function App() {
                         element={
                           <TravelOnly>
                             <TravelDiagnostics />
+                          </TravelOnly>
+                        }
+                      />
+                      <Route
+                        path="travel/links"
+                        element={
+                          <TravelOnly>
+                            <RoleGuard
+                              requiredPermission={{ module: "public_links", action: "read" }}
+                              feature="Links"
+                              message="Links requires the 'public_links.read' permission."
+                            >
+                              <TravelLinks />
+                            </RoleGuard>
                           </TravelOnly>
                         }
                       />

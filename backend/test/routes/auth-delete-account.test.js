@@ -314,6 +314,7 @@ describe('DELETE /api/auth/me/account', () => {
       skipDuplicates: true,
     });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.$transaction.mock.calls[0][1]).toEqual({ maxWait: 10000, timeout: 30000 });
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
     expect(prisma.webhookCredential.updateMany).toHaveBeenCalledWith({
       where: { tenantId: 1, createdById: 7 }, data: { createdById: 8 },

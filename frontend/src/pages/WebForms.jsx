@@ -10596,6 +10596,12 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
     const formSnapshot = selectedFormRef.current;
     if (!formSnapshot?.id) return;
 
+    if (formScope === "generic" && !String(formSnapshot.name || "").trim()) {
+      setSaveStatus("name-required");
+      if (mode === "manual") notify.error("Form name is required");
+      return;
+    }
+
     if (activeSaveRef.current) {
       queuedSaveRef.current = true;
       if (mode === "manual") {
@@ -21367,7 +21373,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
             <h2 style={{ margin: 0, fontSize: "1.7rem", color: "var(--text-primary)" }}>Web Forms</h2>
         <WebFormsInfoTooltip />
         {builderOpen && selectedForm ? <span style={{ padding: "0.25rem 0.5rem", borderRadius: 999, background: selectedForm.isActive ? "rgba(16,185,129,0.14)" : "rgba(255,255,255,0.08)", color: selectedForm.isActive ? "#10b981" : "var(--text-secondary)", fontSize: "0.75rem", fontWeight: 600 }}>{selectedForm.isActive ? "ACTIVE" : "PAUSED"}</span> : null}
-         {builderOpen && saveStatus !== "idle" ? <span style={{ padding: "0.25rem 0.5rem", borderRadius: 999, background: saveStatus === "saved" ? "rgba(16,185,129,0.14)" : saveStatus === "error" ? "rgba(239,68,68,0.14)" : "rgba(91,107,255,0.14)", color: saveStatus === "saved" ? "#10b981" : saveStatus === "error" ? "#ef4444" : "#8ea0ff", fontSize: "0.75rem", fontWeight: 600 }}>{saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "All changes saved" : saveStatus === "error" ? "Autosave failed — click Save to retry" : "Unsaved changes"}</span> : null}
+         {builderOpen && saveStatus !== "idle" ? <span style={{ padding: "0.25rem 0.5rem", borderRadius: 999, background: saveStatus === "saved" ? "rgba(16,185,129,0.14)" : (saveStatus === "error" || saveStatus === "name-required") ? "rgba(239,68,68,0.14)" : "rgba(91,107,255,0.14)", color: saveStatus === "saved" ? "#10b981" : (saveStatus === "error" || saveStatus === "name-required") ? "#ef4444" : "#8ea0ff", fontSize: "0.75rem", fontWeight: 600 }}>{saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "All changes saved" : saveStatus === "name-required" ? "Form name is required" : saveStatus === "error" ? "Autosave failed — click Save to retry" : "Unsaved changes"}</span> : null}
    </div>
      </div>
        <div className="wf-page-actions">

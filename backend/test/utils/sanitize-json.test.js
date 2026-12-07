@@ -123,6 +123,27 @@ describe('sanitizeHtmlBody — #596 marketing email body allow-list', () => {
     // Color style passes the allow-list.
     expect(out).toMatch(/color:\s*#0a7/);
   });
+
+  test('preserves email table layouts, buttons, backgrounds, and merge tags without script execution', () => {
+    const input = '<table role="presentation" width="600"><tr><td style="background-color:#265855"><h2>Hi {{recipient.name}}</h2><button style="background-color:#fff">View trip</button></td></tr></table><script>alert(1)</script>';
+    const out = sanitizeHtmlBody(input);
+    expect(out).toContain('<table role="presentation" width="600">');
+    expect(out).toContain('<button style="background-color:#fff">View trip</button>');
+    expect(out).toContain('{{recipient.name}}');
+    expect(out).not.toContain('<script>');
+  });
+
+  test('keeps complete document and common inline email styles without CSS resource loaders', () => {
+    const input = '<html><body style="margin:0;background-color:#123456;font-family:Arial, sans-serif"><header style="padding:24px;border-radius:12px;box-shadow:0 4px 12px #334455">Logo</header><main style="max-width:600px;margin:0 auto"><a href="https://example.com" style="display:inline-block;background:url(https://evil.example/x)">Open</a></main><footer>Thanks</footer></body></html>';
+    const out = sanitizeHtmlBody(input);
+    expect(out).toContain('<html>');
+    expect(out).toContain('<body style="margin:0;background-color:#123456;font-family:Arial, sans-serif">');
+    expect(out).toContain('border-radius:12px');
+    expect(out).toContain('box-shadow:0 4px 12px #334455');
+    expect(out).toContain('max-width:600px');
+    expect(out).toContain('<footer>Thanks</footer>');
+    expect(out).not.toContain('url(');
+  });
 });
 
 describe('sanitizeJson — null / undefined / primitive passthrough', () => {

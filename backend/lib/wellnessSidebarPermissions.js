@@ -51,6 +51,7 @@ const WELLNESS_SIDEBAR_PERMISSION_SPECS = [
   ["/wellness/inventory", "wellness_inventory", "inventory", "read"],
   ["/wellness/services", "wellness_services", "services", "read"],
   ["/wellness/packages", "wellness_packages", "services", "read"],
+  ["/wellness/my-packages", "wellness_my_packages", null, "read"],
   [
     "/wellness/service-categories",
     "wellness_service_categories",

@@ -131,8 +131,8 @@ describe('tenant page visibility normalization', () => {
   it('uses only the exact Travel sidebar order, section, label and route presentation', () => {
     const catalog = visibility.getTenantPageVisibilityCatalog('travel');
     expect(catalog).toHaveLength(visibility.TRAVEL_SIDEBAR_PRESENTATION.length);
-    expect(catalog).toHaveLength(54);
-    expect(new Set(catalog.map((page) => page.path)).size).toBe(54);
+    expect(catalog).toHaveLength(55);
+    expect(new Set(catalog.map((page) => page.path)).size).toBe(55);
     expect(catalog.every((page) => Boolean(page.description))).toBe(true);
     expect(catalog.map(({ path, label, category }) => ({ path, label, category })))
       .toEqual(visibility.TRAVEL_SIDEBAR_PRESENTATION);
@@ -157,6 +157,12 @@ describe('tenant page visibility normalization', () => {
       category: 'Administration',
       description: 'TMC teacher registration, profiles, trips, and parent registrations.',
       requiredPermissions: [{ module: 'teacher_onboarding', action: 'read' }],
+    });
+    expect(catalog.find((page) => page.path === '/travel/links')).toMatchObject({
+      label: 'Links',
+      category: 'Administration',
+      description: 'Reusable public links for travel forms, published pages, and portals.',
+      requiredPermissions: [{ module: 'public_links', action: 'read' }],
     });
     for (const path of ['/home', '/dashboard', '/pipeline', '/forecasting', '/quotas']) {
       expect(catalog.some((page) => page.path === path)).toBe(false);
@@ -367,8 +373,8 @@ describe('tenant page visibility resolution', () => {
       [],
     );
 
-    expect(TRAVEL_SIDEBAR_PERMISSION_SPECS).toHaveLength(54);
-    expect(new Set(targetModules).size).toBe(54);
+    expect(TRAVEL_SIDEBAR_PERMISSION_SPECS).toHaveLength(55);
+    expect(new Set(targetModules).size).toBe(55);
     expect(new Set(Object.keys(filtered))).toEqual(new Set([...targetModules, 'settings_sections']));
     expect(filtered.settings_sections).toContain('website_hosting');
   });
@@ -389,12 +395,14 @@ describe('tenant page visibility resolution', () => {
       [],
     );
 
-    expect(WELLNESS_SIDEBAR_PERMISSION_SPECS).toHaveLength(80);
-    expect(pages).toHaveLength(80);
-    expect(new Set(pages.map((page) => page.path)).size).toBe(80);
-    expect(new Set(targetModules).size).toBe(80);
+    expect(WELLNESS_SIDEBAR_PERMISSION_SPECS).toHaveLength(81);
+    expect(pages).toHaveLength(81);
+    expect(new Set(pages.map((page) => page.path)).size).toBe(81);
+    expect(new Set(targetModules).size).toBe(81);
     expect(pages.find((page) => page.path === '/wellness/packages'))
       .toMatchObject({ requiredPermissions: [{ module: 'wellness_packages', action: 'read' }] });
+    expect(pages.find((page) => page.path === '/wellness/my-packages'))
+      .toMatchObject({ requiredPermissions: [{ module: 'wellness_my_packages', action: 'read' }] });
     expect(pages.some((page) => page.path === '/converted-leads')).toBe(false);
     expect(new Set(Object.keys(filtered))).toEqual(new Set([...targetModules, 'settings_sections']));
     expect(filtered.settings_sections).toContain('clinical_role_types');
@@ -428,6 +436,7 @@ describe('tenant page visibility resolution', () => {
       'wellness_home.read',
       'wellness_patients.read',
       'wellness_packages.read',
+      'wellness_my_packages.read',
       'notification_settings.read',
       'notifications.read',
     ]);
@@ -440,6 +449,7 @@ describe('tenant page visibility resolution', () => {
     expect(paths).toContain('/home');
     expect(paths).toContain('/wellness/patients');
     expect(paths).toContain('/wellness/packages');
+    expect(paths).toContain('/wellness/my-packages');
     expect(paths).toContain('/notification-settings');
     expect(paths).toContain('/notifications');
     expect(paths).not.toContain('/dashboard');
@@ -449,6 +459,17 @@ describe('tenant page visibility resolution', () => {
     expect(paths).not.toContain('/projects');
   });
 
+  it('keeps a My Packages-only role out of the clinic package catalog nav entry', () => {
+    const pages = visibility.getAccessibleTenantSidebarPages(
+      'wellness',
+      new Set(['wellness_my_packages.read']),
+    );
+    const paths = pages.map((page) => page.path);
+
+    expect(paths).toContain('/wellness/my-packages');
+    expect(paths).not.toContain('/wellness/packages');
+  });
+
   it('returns the exact Wellness sidebar catalog for an owner', () => {
     const pages = visibility.getAccessibleTenantSidebarPages(
       'wellness',
@@ -456,7 +477,7 @@ describe('tenant page visibility resolution', () => {
       { isOwner: true },
     );
     expect(pages).toEqual(visibility.getTenantPageVisibilityCatalog('wellness'));
-    expect(pages).toHaveLength(80);
+    expect(pages).toHaveLength(81);
   });
 
   it('removes only the matching Wellness permission module when its page is hidden', () => {

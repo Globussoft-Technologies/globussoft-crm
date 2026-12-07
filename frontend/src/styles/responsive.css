@@ -27,6 +27,153 @@
   width: calc(100% - var(--calendar-time-column-width));
 }
 
+/* Keep wide generic import dialogs inside the workspace, clear of the
+   permanent desktop sidebar. Below 1100px the sidebar becomes a drawer, so
+   center the dialogs against the full viewport again. */
+@media (min-width: 1100px) {
+  .generic-import-dialog-overlay {
+    box-sizing: border-box;
+    left: 250px !important;
+    padding: 16px !important;
+  }
+
+  body[data-vertical="generic"] .generic-import-dialog-overlay[role="dialog"][aria-labelledby] > .generic-import-dialog-card {
+    width: min(1500px, calc(100vw - 282px)) !important;
+    max-width: calc(100vw - 282px) !important;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 1099px) {
+  .generic-import-dialog-overlay {
+    left: 0 !important;
+    padding: 16px !important;
+  }
+
+  body[data-vertical="generic"] .generic-import-dialog-overlay[role="dialog"][aria-labelledby] > .generic-import-dialog-card {
+    width: min(1500px, calc(100vw - 32px)) !important;
+    max-width: calc(100vw - 32px) !important;
+  }
+}
+
+.generic-imported-leads-table-scroll {
+  scrollbar-color: var(--scrollbar-thumb-hover) var(--subtle-bg-2);
+  scrollbar-width: auto;
+}
+
+.generic-imported-leads-table-scroll::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.generic-imported-leads-table-scroll::-webkit-scrollbar-track {
+  background: var(--subtle-bg-2);
+  border-radius: 999px;
+}
+
+.generic-imported-leads-table-scroll::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb-hover);
+  border: 2px solid var(--modal-bg);
+  border-radius: 999px;
+}
+
+.generic-imported-leads-table-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-color);
+}
+
+.generic-imported-leads-grid {
+  color: var(--text-primary);
+  background: var(--modal-bg);
+}
+
+.generic-imported-leads-grid th {
+  color: var(--text-primary) !important;
+  background: var(--table-header-bg) !important;
+  border-color: var(--border-color) !important;
+}
+
+.generic-imported-leads-grid td {
+  border-color: var(--border-color) !important;
+}
+
+.generic-imported-leads-grid tbody tr {
+  color: var(--text-primary) !important;
+  background: var(--modal-bg) !important;
+}
+
+.generic-imported-leads-grid tbody tr[data-duplicate="true"] {
+  background: color-mix(in srgb, var(--accent-color) 16%, var(--modal-bg)) !important;
+}
+
+.generic-imported-leads-grid tbody tr[data-lead-state="unavailable"] {
+  color: var(--danger-color) !important;
+  background: color-mix(in srgb, var(--danger-color) 16%, var(--modal-bg)) !important;
+}
+
+[data-theme="light"] .generic-imported-leads-grid tbody tr[data-duplicate="true"] {
+  color: #1d4ed8 !important;
+}
+
+[data-theme="light"] .generic-imported-leads-grid tbody tr[data-lead-state="unavailable"] {
+  color: #b91c1c !important;
+}
+
+[data-theme="dark"] .generic-imported-leads-grid tbody tr[data-duplicate="true"] {
+  color: #bfdbfe !important;
+}
+
+[data-theme="dark"] .generic-imported-leads-grid tbody tr[data-lead-state="unavailable"] {
+  color: #fca5a5 !important;
+}
+
+[data-testid="generic-imported-leads-legend"] > span:first-child {
+  color: var(--accent-color) !important;
+}
+
+[data-testid="generic-imported-leads-legend"] > span:last-child {
+  color: var(--danger-color) !important;
+}
+
+[data-testid="generic-import-history-table-scroll"],
+[data-testid="generic-recent-import-table-scroll"] {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  scrollbar-color: var(--scrollbar-thumb-hover) var(--subtle-bg-2);
+}
+
+[data-testid="generic-import-history-table"] th:first-child,
+[data-testid="generic-recent-import-table"] th:first-child {
+  left: 0;
+  z-index: 4 !important;
+  background: var(--table-header-bg, var(--accent-bg)) !important;
+}
+
+[data-testid="generic-import-history-table"] th:last-child,
+[data-testid="generic-recent-import-table"] th:last-child {
+  right: 0;
+  z-index: 4 !important;
+  background: var(--table-header-bg, var(--accent-bg)) !important;
+}
+
+[data-testid="generic-import-history-table"] td:first-child,
+[data-testid="generic-recent-import-table"] td:first-child {
+  position: sticky !important;
+  left: 0;
+  z-index: 2;
+  background: var(--modal-bg) !important;
+  box-shadow: 8px 0 12px -12px var(--text-primary);
+}
+
+[data-testid="generic-import-history-table"] td:last-child,
+[data-testid="generic-recent-import-table"] td:last-child {
+  position: sticky !important;
+  right: 0;
+  z-index: 2;
+  background: var(--modal-bg) !important;
+  box-shadow: -8px 0 12px -12px var(--text-primary);
+}
+
 /* Role permission details stay unobtrusive with a pointer and open by tap on touch devices. */
 .permission-touch-button,
 .permission-touch-hint,

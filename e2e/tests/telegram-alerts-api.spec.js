@@ -42,6 +42,8 @@ test.describe('Generic CRM Telegram channel configuration', () => {
   test('does not expose Super Admin bot configuration to CRM tokens', async ({ request }) => {
     const response = await request.get(`${BASE_URL}/api/super-admin/telegram`, { headers: headers(adminToken) });
     expect([401, 503]).toContain(response.status());
+    const deletion = await request.delete(`${BASE_URL}/api/super-admin/telegram/123456789`, { headers: headers(adminToken) });
+    expect([401, 503]).toContain(deletion.status());
   });
   test('missing channels cannot be edited, tested or disconnected', async ({ request }) => {
     const path = `${BASE_URL}/api/telegram-alerts/missing-${process.pid}-${Date.now()}`;

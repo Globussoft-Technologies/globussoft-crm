@@ -42,6 +42,7 @@ const {
 const { parseXlsxBuffer, toXlsxBuffer } = require("../lib/csvIO");
 const { normalizePhoneValue, normalizeGenericCrmPhone } = require("../lib/phoneFormatting");
 const { hardDeleteContact } = require("../lib/contactHardDelete");
+const { sanitizeJsonForStringColumn } = require("../lib/sanitizeJson");
 const { KEYS, getSetting } = require("../lib/tenantSettings");
 
 const router = express.Router();
@@ -716,12 +717,23 @@ const GENERIC_IMPORT_NATIVE_FIELDS = new Set([
   "note",
   "createdAt",
   "updatedAt",
+  "billingStateCode",
+]);
+const GENERIC_IMPORT_TRACKING_FIELDS = new Set([
+  "pageUrl", "pageTitle", "pageSource", "referrerUrl", "landingPageUrl",
+  "currentDomain", "formName", "webForm", "utm_source", "utm_medium",
+  "utm_campaign", "utm_id", "utm_term", "utm_content", "gclid", "gbraid",
+  "wbraid", "fbclid", "fbc", "fbp", "campaign_id", "adset_id", "ad_id",
+  "campaign_name", "adset_name", "ad_name", "placement", "site_source_name",
+  "submittedAt", "browser", "operatingSystem", "deviceType",
 ]);
 const GENERIC_IMPORT_STORED_TARGETS = new Set([
   "name", "firstName", "lastName", "email", "phone", "company", "title",
   "status", "source", "lifecycleStageKey", "assignedTo", "assignedToId", "tags",
   "createdBy", "createdById", "updatedBy", "updatedById",
+  "campaign", "callifiedCampaignId", "lastUpdated", "billingStateCode",
   ...GENERIC_IMPORT_NATIVE_FIELDS,
+  ...GENERIC_IMPORT_TRACKING_FIELDS,
 ]);
 const GENERIC_PROTECTED_IMPORT_TARGETS = new Set(["action", "actions"]);
 const isGenericProtectedImportTarget = (target) => GENERIC_PROTECTED_IMPORT_TARGETS.has(
@@ -792,6 +804,7 @@ function buildGenericNativeImportData(row) {
   const aliases = {
     lastUpdated: "updatedAt",
     tags: "tagsJson",
+    campaign: "callifiedCampaignId",
   };
   for (const [sourceKey, targetKey] of Object.entries(aliases)) {
     if (Object.prototype.hasOwnProperty.call(row, sourceKey)) {
@@ -822,6 +835,10 @@ function buildGenericNativeImportData(row) {
       if (value) data[field] = field === "externalId" ? value : sanitizeCellForExport(value);
     }
   }
+  if (Object.prototype.hasOwnProperty.call(row, "campaign")) {
+    const campaignId = Number(String(row.campaign ?? "").trim());
+    if (Number.isInteger(campaignId) && campaignId > 0) data.callifiedCampaignId = campaignId;
+  }
   // Freshsales exports call the lead's primary note "Recent note". Keep it
   // in the native Note field as well as the timeline activity so both lead
   // detail surfaces show the same imported value.
@@ -834,6 +851,63 @@ function buildGenericNativeImportData(row) {
     if (recentNote) data.note = sanitizeCellForExport(recentNote);
   }
   return data;
+}
+
+function buildGenericImportedTracking(row) {
+  const tracking = {};
+  for (const field of GENERIC_IMPORT_TRACKING_FIELDS) {
+    const value = getSpreadsheetValue(row, [field]);
+    if (String(value ?? "").trim()) tracking[field] = String(value).trim();
+  }
+  return tracking;
+}
+
+function buildGenericImportSnapshot(sourceRow, mapping) {
+  const mapped = Object.fromEntries(Object.entries(mapping || {}).map(([source, target]) => [
+    target,
+    sourceRow?.[source],
+  ]));
+  return { ...sourceRow, ...mapped };
+}
+
+async function writeGenericImportedTracking(contactId, tenantId, row) {
+  const tracking = buildGenericImportedTracking(row);
+  if (!Object.keys(tracking).length) return;
+
+  const source = tracking.utm_source || tracking.source || "import";
+  const medium = tracking.utm_medium || tracking.medium || "import";
+  await prisma.touchpoint.create({
+    data: {
+      contactId,
+      tenantId,
+      channel: medium,
+      source,
+      medium,
+      utmCampaign: tracking.utm_campaign || null,
+      utmTerm: tracking.utm_term || null,
+      utmContent: tracking.utm_content || null,
+      url: tracking.pageUrl || tracking.landingPageUrl || null,
+      landingPage: tracking.landingPageUrl || null,
+    },
+  });
+
+  const formName = tracking.formName || tracking.webForm;
+  if (!formName) return;
+  const form = await prisma.webForm.findFirst({
+    where: { tenantId, name: formName },
+    select: { id: true },
+  });
+  if (!form) return;
+  await prisma.webFormSubmission.create({
+    data: {
+      webFormId: form.id,
+      scope: "generic",
+      contactId,
+      tenantId,
+      payloadJson: JSON.stringify({ _meta: { tracking } }),
+      sourceUrl: tracking.pageUrl || tracking.landingPageUrl || null,
+    },
+  });
 }
 
 async function resolveImportedAuditUserId(value, tenantId) {
@@ -856,7 +930,6 @@ async function resolveImportedAssigneeId(rawValue, tenantId) {
   const numericId = /^\d+$/.test(value) ? Number(value) : null;
   const where = {
     tenantId,
-    deactivatedAt: null,
     OR: [
       ...(numericId ? [{ id: numericId }] : []),
       { email: value },
@@ -1283,6 +1356,9 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
       // or other importer-recognized values. Wellness/Travel retain the
       // legacy mapped-row behavior.
       const row = isGeneric ? { ...sourceRow, ...mappedRow } : (Object.keys(mapping).length ? mappedRow : sourceRow);
+      const rowImportSnapshot = isGeneric
+        ? sanitizeJsonForStringColumn(buildGenericImportSnapshot(sourceRow, mapping))
+        : null;
       const rowNumber = i + 2;
       const recordImportError = (field, reason, value = "") => {
         errors.push({ rowNumber, field, value, reason, data: sourceRow });
@@ -1347,6 +1423,7 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
           status,
           source: source || null,
         };
+        if (isGeneric && rowImportSnapshot) createData.genericImportDataJson = rowImportSnapshot;
         if (lifecycleStageKey) createData.lifecycleStageKey = lifecycleStageKey;
         const nativeImportData = isGeneric ? buildGenericNativeImportData(row) : {};
         if (isGeneric) {
@@ -1366,7 +1443,7 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
             if (!assignedToId) {
               recordImportError(
                 "assignedTo",
-                `sales owner not found: ${String(assigneeRaw).trim()}`,
+                `sales owner not found or inactive: ${String(assigneeRaw).trim()}`,
                 assigneeRaw,
               );
               continue;
@@ -1433,6 +1510,7 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
           delete updateData.updatedAt;
           delete updateData.createdById;
           updateData.updatedById = nativeImportData.updatedById || req.user.userId;
+          if (rowImportSnapshot) updateData.genericImportDataJson = rowImportSnapshot;
         }
 
         let existing = null;
@@ -1523,6 +1601,7 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
           }
         }
         if (isGeneric) {
+          await writeGenericImportedTracking(existing.id, req.user.tenantId, row);
           await writeImportedActivities(existing.id, req.user.tenantId, req.user.userId, row);
         }
         await writeImportedCustomFields(

@@ -16,7 +16,6 @@ import TabBtn from './services/TabBtn';
 import CatalogTab from './services/CatalogTab';
 import ActivePackagesTab from './services/ActivePackagesTab';
 import usePackageCheckout from './services/usePackageCheckout';
-import RequestSessionModal from './services/RequestSessionModal';
 import ServiceDetailModal from './services/ServiceDetailModal';
 
 const SERVICE_PAGE_SIZE = 24;
@@ -28,8 +27,11 @@ export default function Services() {
   const { hasPermission, isReady: permsReady, userType } = usePermissions();
   const { user, tenant } = useContext(AuthContext) || {};
   const canManageServices = permsReady && hasPermission('services', 'write');
-  // Customers keep the service catalog's package storefront. Staff manage
-  // package offers and patient progress from the dedicated Packages page.
+  const canViewMyPackages = permsReady && hasPermission('wellness_my_packages', 'read');
+  const canViewPackageCatalog = permsReady && hasPermission('wellness_packages', 'read');
+  // Customers use the service catalog's My Packages tab. The packages API
+  // returns only plans assigned to their linked patient; staff manage offers
+  // and patient progress from the dedicated Packages page.
   // A real customer is stamped `userType: 'CUSTOMER'` — the same test
   // GET /api/wellness/packages uses to decide what it hands back. Reading
   // `role === 'USER'` as "customer" swept in every doctor, nurse, telecaller
@@ -40,7 +42,7 @@ export default function Services() {
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab') || 'catalog';
   const legacyPackageTab = ['packages', 'activepackages', 'activetreatments'].includes(requestedTab);
-  const [tab, setTab] = useState(isCustomer && requestedTab === 'packages' ? 'packages' : 'catalog');
+  const [tab, setTab] = useState(isCustomer && canViewMyPackages && requestedTab === 'packages' ? 'packages' : 'catalog');
   const [services, setServices] = useState([]);
   const [serviceTotal, setServiceTotal] = useState(0);
   const [servicePage, setServicePage] = useState(1);
@@ -62,7 +64,6 @@ export default function Services() {
   const [categoriesLoading, setCategoriesLoading] = useState(false);
   const [packagesLoading, setPackagesLoading] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
-  const [sessionRequestPkg, setSessionRequestPkg] = useState(null);
   const [selectedService, setSelectedService] = useState(null);
   // When the modal's "Edit" button fires, we close the modal AND tell the
   // matching ServiceCard to flip into edit mode. The card watches this id
@@ -162,32 +163,43 @@ export default function Services() {
   };
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!isCustomer) return;
+    if (!canViewMyPackages && tab === 'packages') setTab('catalog');
+    if (canViewMyPackages && requestedTab === 'packages' && tab !== 'packages') setTab('packages');
+  }, [canViewMyPackages, isCustomer, requestedTab, tab]);
   useEffect(() => () => {
     clearTimeout(categorySearchTimerRef.current);
     clearTimeout(serviceSearchTimerRef.current);
   }, []);
 
-  // Customers only ever see published packages; the backend enforces that
-  // too, so a crafted request cannot pull drafts.
+  // This is the customer-only My Packages view. The endpoint resolves the
+  // signed-in user's linked patient and returns only their active or paused
+  // treatment plans, even when a clinic assigned a private package.
   const loadPackages = ({ quiet = false } = {}) => {
     if (!quiet) setPackagesLoading(true);
-    fetchApi('/api/wellness/packages')
+    fetchApi('/api/wellness/packages?mine=true')
       .then((res) => setPackages(Array.isArray(res?.packages) ? res.packages : []))
       .catch(() => setPackages([]))
       .finally(() => setPackagesLoading(false));
   };
 
   useEffect(() => {
-    if (isCustomer && tab === 'packages') loadPackages();
-  }, [tab, isCustomer]);
+    if (isCustomer && canViewMyPackages && tab === 'packages') loadPackages();
+  }, [tab, isCustomer, canViewMyPackages]);
 
-  // Older staff bookmarks now open the dedicated Packages page. Customer
-  // package browsing remains on the service catalog route.
+  // Older customer bookmarks remain on the customer-facing package tab. A
+  // staff user with only My Packages access is sent to the assigned-only page;
+  // the clinic catalog page requires its separate wellness_packages grant.
   useEffect(() => {
     if (isCustomer || !legacyPackageTab) return;
+    if (canViewMyPackages && !canViewPackageCatalog) {
+      navigate('/wellness/my-packages', { replace: true });
+      return;
+    }
     const packageTab = requestedTab === 'packages' ? 'create' : 'patients';
     navigate(`/wellness/packages?tab=${packageTab}`, { replace: true });
-  }, [isCustomer, legacyPackageTab, navigate, requestedTab]);
+  }, [canViewMyPackages, canViewPackageCatalog, isCustomer, legacyPackageTab, navigate, requestedTab]);
   const submit = async (e) => {
     e.preventDefault();
     try {
@@ -239,7 +251,7 @@ export default function Services() {
         )}
       </PageHeader>
 
-      {isCustomer && (
+      {isCustomer && canViewMyPackages && (
         <div
           style={{
             display: 'flex',
@@ -249,7 +261,7 @@ export default function Services() {
           }}
         >
           <TabBtn active={tab === 'catalog'} onClick={() => setTab('catalog')} icon={Sparkles} label="Catalog" />
-          <TabBtn active={tab === 'packages'} onClick={() => setTab('packages')} icon={Package} label="Packages" />
+          <TabBtn active={tab === 'packages'} onClick={() => setTab('packages')} icon={Package} label="My Packages" />
         </div>
       )}
       {tab === 'catalog' && (
@@ -282,22 +294,16 @@ export default function Services() {
         />
       )}
 
-      {tab === 'packages' && isCustomer && (
+      {tab === 'packages' && isCustomer && canViewMyPackages && (
         <ActivePackagesTab
-          packages={packages}
+          // The API scopes this to the signed-in patient's current plans. Keep
+          // the customer UI fail-closed if an older endpoint ever returns a
+          // public catalog row without an assignment.
+          packages={packages.filter((pkg) => pkg.ownedPlan)}
           loading={packagesLoading}
           readOnly
           onBuy={buy}
           buyingId={buyingId}
-          onRequestSession={setSessionRequestPkg}
-        />
-      )}
-
-      {sessionRequestPkg && (
-        <RequestSessionModal
-          pkg={sessionRequestPkg}
-          onClose={() => setSessionRequestPkg(null)}
-          onRequested={loadPackages}
         />
       )}
       {selectedService && (

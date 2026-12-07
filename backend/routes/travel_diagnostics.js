@@ -1434,6 +1434,10 @@ router.get(
           skip: offset,
           select: {
             id: true,
+            teacherContactId: true,
+            respondentName: true,
+            respondentEmail: true,
+            respondentPhone: true,
             selectedFilesJson: true,
             submittedAt: true,
             teacher: { select: { id: true, name: true, email: true } },
@@ -1451,7 +1455,15 @@ router.get(
         }
         return {
           id: row.id,
-          teacher: row.teacher,
+          teacher: row.teacher || {
+            id: null,
+            name: row.respondentName || "Public form respondent",
+            email: row.respondentEmail || null,
+            phone: row.respondentPhone || null,
+          },
+          source: (row.teacher || (row.teacherContactId !== null && row.teacherContactId !== undefined))
+            ? "teacher_portal"
+            : "public_form",
           selectedCatalogues,
           submittedAt: row.submittedAt,
         };

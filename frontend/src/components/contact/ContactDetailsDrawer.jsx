@@ -131,6 +131,20 @@ function latestWebFormTracking(contact) {
   }
 }
 
+function latestTouchpointTracking(contact) {
+  const touchpoint = contact?.touchpoints?.[0];
+  if (!touchpoint) return {};
+  return {
+    utm_source: touchpoint.source,
+    utm_medium: touchpoint.medium,
+    utm_campaign: touchpoint.utmCampaign,
+    utm_term: touchpoint.utmTerm,
+    utm_content: touchpoint.utmContent,
+    pageUrl: touchpoint.url,
+    landingPageUrl: touchpoint.landingPage,
+  };
+}
+
 function formatWorkflowLabel(value) {
   return String(value || '')
     .trim()
@@ -245,7 +259,12 @@ export default function ContactDetailsDrawer({ contact, latestNote, onClose, onA
   }, [isGenericTagManager, isWellnessLeadTagManager]);
 
   const customFields = contact?.customFields || {};
-  const webFormTracking = isGeneric ? latestWebFormTracking(contact) : {};
+  const importedTracking = contact?.genericImportData && typeof contact.genericImportData === 'object'
+    ? Object.fromEntries(Object.entries(contact.genericImportData).filter(([, value]) => value !== null && value !== undefined && value !== ''))
+    : {};
+  const webFormTracking = isGeneric
+    ? { ...importedTracking, ...latestTouchpointTracking(contact), ...latestWebFormTracking(contact) }
+    : {};
   const latestWebFormSubmission = contact?.webFormSubmissions?.[0];
   const customKey = (keys) => keys.find((key) => Object.prototype.hasOwnProperty.call(customFields, key));
   const trackingValue = (...keys) => {
@@ -306,7 +325,7 @@ export default function ContactDetailsDrawer({ contact, latestNote, onClose, onA
     { label: 'Company', key: 'company', value: contact?.company },
     { label: 'Lead Score', key: 'aiScore', value: contact?.aiScore, readOnly: true },
     { label: 'Source', key: 'source', value: contact?.source, readOnly: true },
-    { label: 'Web Form', key: 'webForm', value: latestWebFormSubmission?.webForm?.name || contact?.webFormName || customFields.webForm, readOnly: true },
+    { label: 'Web Form', key: 'webForm', value: latestWebFormSubmission?.webForm?.name || contact?.webFormName || importedTracking.webForm || importedTracking.formName || customFields.webForm, readOnly: true },
     { label: 'Medium', key: 'medium', value: contact?.medium },
     { label: 'Pickup Location', key: 'pickupLocation', value: genericWorkflowDetails?.pickupAddress || contact?.pickupAddress || contact?.pickupLocation || customFields.pickupLocation, readOnly: true },
     { label: 'Plot Assign', key: 'plotAssign', value: assignedPlots.map((plot) => plot?.plotNumber || plot?.name).filter(Boolean).join(', ') || contact?.plotAssign || customFields.plotAssign, readOnly: true },

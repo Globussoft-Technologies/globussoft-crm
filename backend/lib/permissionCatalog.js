@@ -333,6 +333,10 @@ const WELLNESS_MODULES = {
   // so non-staff roles (CUSTOMER) can be denied; the API enforces
   // approval-tier gating via verifyRole independently of `.manage`.
   leave: ["read", "write", "manage"],
+  // Policy authoring is a narrower HR/admin capability than approving
+  // ordinary requests. Custom HR roles can receive this without granting
+  // the general leave.manage permission to every manager.
+  leave_policies: ["read", "manage"],
 };
 
 // ─────────────────────────────────────────────────────────────────────
@@ -360,6 +364,7 @@ const TRAVEL_MODULES = {
   brochure_engine: ["read", "write", "update", "delete", "manage"],
   email_automation: ["read", "write", "update", "delete", "manage"],
   travel_web_forms: ["read", "write", "update", "delete"],
+  public_links: ["read"],
   meeting_forms: ["read", "write", "update", "delete", "manage"],
   landing_pages: ["read", "write", "update", "delete", "manage"],
   travel_inbox: ["read", "write", "delete", "export"],
@@ -427,7 +432,7 @@ const TRAVEL_MODULES = {
   // TMC vertical school-trip planning surfaces
   // Independently assigned access to the TMC teacher registration and
   // profile directory. This key exists in the Travel catalog only.
-  teacher_onboarding: ["read"],
+  teacher_onboarding: ["read", "update"],
   curriculum: ["read", "write", "update", "delete"],
   school_terms: ["read", "write", "update", "delete"],
   // RFU Umrah sub-brand surfaces
@@ -578,12 +583,16 @@ const WELLNESS_DOMAINS_BODY = [
     ],
   },
   {
+    domain: "Catalog",
+    modules: ["wellness_packages", "wellness_my_packages"],
+  },
+  {
     domain: "Wellness Inventory",
     modules: ["products", "inventory", "pos"],
   },
   {
     domain: "Staff Self-Service",
-    modules: ["attendance", "leave"],
+    modules: ["attendance", "leave", "leave_policies"],
   },
 ];
 
@@ -634,7 +643,7 @@ const TRAVEL_DOMAINS_BODY = [
   },
   {
     domain: "Travel Administration",
-    modules: ["teacher_onboarding"],
+    modules: ["teacher_onboarding", "public_links"],
   },
   {
     domain: "Travel Marketing",

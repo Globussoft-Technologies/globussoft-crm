@@ -38,6 +38,10 @@ const TEMPLATES = [
 function prepareApi(settings = SETTINGS) {
   fetchApiMock.mockImplementation(async (url, options = {}) => {
     if (url === '/api/wellness/whatsapp-automations' && !options.method) return { settings };
+    if (url === '/api/wellness/whatsapp-automations/catalogue/serviceReminder') return [
+      { id: 11, name: 'Haircut', serviceCategory: { name: 'Hair' } },
+      { id: 12, name: 'Facial', category: 'Skin' },
+    ];
     if (url === '/api/whatsapp/templates') return TEMPLATES;
     if (url === '/api/wellness/whatsapp-automations' && options.method === 'PUT') {
       return { settings: JSON.parse(options.body).settings };
@@ -50,6 +54,58 @@ function renderPage() {
   return render(<MemoryRouter><WellnessWhatsAppAutomation /></MemoryRouter>);
 }
 
+it.each([
+  ['Birthday', 'before', 5],
+  ['Anniversary', 'after', 2],
+  ['Birthday', 'on', 0],
+])('enables %s messages %s the date with an approved template', async (title, timing, days) => {
+  prepareApi();
+  renderPage();
+  fireEvent.click(await screen.findByRole('switch', { name: 'Enable ' + title }));
+  const editor = within(screen.getByRole('dialog'));
+  expect(editor.getByRole('switch', { name: 'Send to patient' })).toBeChecked();
+  expect(editor.queryByRole('switch', { name: /owner/i })).toBeNull();
+  expect(editor.getByRole('button', { name: /save settings/i })).toBeDisabled();
+  expect(editor.queryByRole('option', { name: /still_pending/ })).toBeNull();
+  fireEvent.change(editor.getByLabelText('WhatsApp template'), { target: { value: '52' } });
+  fireEvent.change(editor.getByLabelText('Send message'), { target: { value: timing } });
+  if (days) fireEvent.change(editor.getByLabelText('Number of days'), { target: { value: String(days) } });
+  fireEvent.click(editor.getByRole('button', { name: /save settings/i }));
+  expect(await screen.findByRole('switch', { name: 'Pause ' + title })).toBeChecked();
+  const [, options] = fetchApiMock.mock.calls.find(([, opts]) => opts?.method === 'PUT');
+  expect(JSON.parse(options.body).settings).toEqual({
+    [title.toLowerCase()]: { enabled: true, templateId: 52, timing, days },
+  });
+});
+
+it('pages through eligible patients and retries a failed page', async () => {
+  prepareApi();
+  const original = fetchApiMock.getMockImplementation();
+  let fail = true;
+  fetchApiMock.mockImplementation(async (url, options) => {
+    const path = '/api/wellness/whatsapp-automations/occasions/anniversary/patients';
+    if (!url.startsWith(path)) return original(url, options);
+    const params = new URL(url, 'http://localhost').searchParams;
+    const page = params.get('page');
+    if (params.get('q') === 'Missing' && page === '1') return { total: 0, patients: [] };
+    if (page === '2' && fail) { fail = false; throw new Error('Request failed'); }
+    return { total: 21, patients: [{ id: Number(page), name: 'Patient ' + page, date: '2000-01-02' }] };
+  });
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'View eligible patients for Anniversary' }));
+  expect(await screen.findByText('Patient 1')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Request failed');
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('Patient 2')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+  const search = screen.getByRole('searchbox', { name: 'Search eligible patients by name' });
+  fireEvent.change(search, { target: { value: 'Missing' } });
+  expect(await screen.findByText('No patients match your search.')).toBeVisible();
+  fireEvent.change(search, { target: { value: '' } });
+  expect(await screen.findByText('Patient 1')).toBeVisible();
+});
+
 beforeEach(() => {
   fetchApiMock.mockReset();
   notifyObj.error.mockReset();
@@ -58,14 +114,15 @@ beforeEach(() => {
 });
 
 describe('Wellness WhatsApp automations', () => {
-  it('shows the seven clinic automations and approved-template workflow', async () => {
+  it('shows the clinic automations and approved-template workflow', async () => {
     prepareApi();
     renderPage();
 
     expect(await screen.findByRole('heading', { name: 'Patient messaging automations' })).toBeInTheDocument();
     for (const title of [
-      'Booking confirmation', 'Booking cancellation', 'Booking completed',
+      'Booking confirmation', 'Booking cancellation', 'Booking completed', 'Upcoming booking reminder',
       'Service reminder', 'Product reminder', 'Package expiry', 'Membership expiry',
+      'Birthday', 'Anniversary',
     ]) {
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
     }
@@ -103,7 +160,7 @@ describe('Wellness WhatsApp automations', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Configure Booking cancellation' }));
 
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText(/previously booked appointment is cancelled/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/when the patient cancels, the clinic owner is notified/i)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('switch', { name: 'Send to patient' }));
     fireEvent.change(within(dialog).getByLabelText('Patient message template'), { target: { value: '51' } });
     fireEvent.click(within(dialog).getByRole('switch', { name: 'Send to clinic owner' }));
@@ -138,5 +195,105 @@ describe('Wellness WhatsApp automations', () => {
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/wellness/whatsapp-automations', expect.objectContaining({ method: 'PUT' })));
     const saveCall = fetchApiMock.mock.calls.find(([url, options]) => url.endsWith('whatsapp-automations') && options?.method === 'PUT');
     expect(JSON.parse(saveCall[1].body).settings.serviceReminder).toMatchObject({ enabled: true, daysAfterService: 21, templateId: 51 });
+  });
+});
+
+it('shows four add buttons and saves a targeted reminder alongside the existing rule', async () => {
+  prepareApi({ ...SETTINGS, serviceReminder: { enabled: true, daysAfterService: 20, templateId: 51 } });
+  renderPage();
+  expect(await screen.findAllByRole('button', { name: /^Add reminder for/ })).toHaveLength(4);
+  fireEvent.click(screen.getByRole('button', { name: 'Add reminder for Service reminder' }));
+  fireEvent.change(screen.getByLabelText('Reminder name'), { target: { value: 'Haircare' } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'WhatsApp template' }), { target: { value: 'owner' } });
+  expect(screen.queryByRole('option', { name: /appointment_confirmed/ })).toBeNull();
+  fireEvent.click(screen.getByRole('option', { name: /owner_booking_alert/ }));
+  fireEvent.click(screen.getByText('Select services'));
+  const category = await screen.findByRole('combobox', { name: 'Category' });
+  fireEvent.change(category, { target: { value: 'Skin' } });
+  expect(screen.queryByRole('checkbox', { name: /Haircut/ })).toBeNull();
+  fireEvent.click(await screen.findByRole('checkbox', { name: /Facial/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+  fireEvent.click(screen.getByLabelText('Enable reminder'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save reminder' }));
+  await screen.findByText('Haircare');
+  const call = fetchApiMock.mock.calls.find(([, opts]) => opts?.method === 'PUT');
+  expect(JSON.parse(call[1].body).settings.serviceReminder.rules).toEqual([
+    expect.objectContaining({ id: 'legacy', days: 20, templateId: 51, itemIds: null, enabled: true }),
+    expect.objectContaining({ name: 'Haircare', templateId: 52, itemIds: [11], enabled: true }),
+  ]);
+});
+it.each([
+  ['Product reminder', 'productReminder', 'products'],
+  ['Package expiry', 'packageExpiry', 'packages'],
+  ['Membership expiry', 'membershipExpiry', 'memberships'],
+])('opens the %s catalogue and discards unapplied changes', async (title, key, label) => {
+  prepareApi();
+  const original = fetchApiMock.getMockImplementation();
+  const path = '/api/wellness/whatsapp-automations/catalogue/' + key;
+  fetchApiMock.mockImplementation((url, options) => url === path ? Promise.resolve([
+    { id: 1, name: 'First', price: 20 }, { id: 2, name: 'Second', price: 30 },
+  ]) : original(url, options));
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Add reminder for ' + title }));
+  fireEvent.click(screen.getByRole('button', { name: 'Select ' + label }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: /First/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Selected ' + label }));
+  expect(screen.queryByRole('checkbox', { name: /First/ })).toBeNull();
+  expect(screen.getByRole('checkbox', { name: /Second/ })).toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(within(screen.getByRole('dialog')).getByText('All ' + label)).toBeInTheDocument();
+  expect(fetchApiMock.mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false);
+});
+
+it('pauses a named reminder and deletes only the confirmed rule', async () => {
+  const rule = { id: 'facial', name: 'Facial', days: 30, templateId: 51, itemIds: null, enabled: true };
+  prepareApi({ ...SETTINGS, serviceReminder: { ...SETTINGS.serviceReminder, enabled: true, rules: [
+    rule, { ...rule, id: 'hair', name: 'Hair' },
+  ] } });
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Configure Service reminder' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'Enable Facial' }));
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'Enable Facial' })).not.toBeChecked());
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Facial' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.getByText('Facial')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Facial' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
+  await waitFor(() => expect(screen.queryByText('Facial')).toBeNull());
+  expect(screen.getByRole('switch', { name: 'Enable Hair' })).toBeChecked();
+});
+
+it('uses the active reminders to show the master state and pauses the entire tile in one save', async () => {
+  const rules = [true, false, true].map((enabled, index) => ({
+    id: String(index), name: 'Reminder ' + index, templateId: 51, days: 7, itemIds: [index + 1], enabled,
+  }));
+  prepareApi({ ...SETTINGS, serviceReminder: { ...SETTINGS.serviceReminder, enabled: true, rules } });
+  renderPage();
+  const master = await screen.findByRole('switch', { name: 'Pause Service reminder' });
+  expect(master).toBeChecked();
+  expect(screen.getAllByRole('switch')).toHaveLength(10);
+  fireEvent.click(master);
+  const paused = await screen.findByRole('switch', { name: 'Enable Service reminder' });
+  expect(paused).not.toBeChecked();
+  const writes = () => fetchApiMock.mock.calls.filter(([, opts]) => opts?.method === 'PUT');
+  expect(writes()).toHaveLength(1);
+  expect(JSON.parse(writes()[0][1].body).settings.serviceReminder.rules)
+    .toEqual(rules.map(rule => ({ ...rule, enabled: false })));
+  fireEvent.click(paused);
+  expect(await screen.findByRole('switch', { name: 'Pause Service reminder' })).toBeChecked();
+  expect(JSON.parse(writes()[1][1].body).settings.serviceReminder.rules)
+    .toEqual(rules.map(rule => ({ ...rule, enabled: true })));
+});
+
+it('enables an owner-only booking automation without enabling the unconfigured patient branch', async () => {
+  prepareApi({ ...SETTINGS, bookingConfirmation: {
+    ...SETTINGS.bookingConfirmation, owner: { enabled: false, templateId: 52, recipientPhone: '+919876543210' },
+  } });
+  renderPage();
+  fireEvent.click(await screen.findByRole('switch', { name: 'Enable Booking confirmation' }));
+  expect(await screen.findByRole('switch', { name: 'Pause Booking confirmation' })).toBeChecked();
+  const [, options] = fetchApiMock.mock.calls.find(([, opts]) => opts?.method === 'PUT');
+  expect(JSON.parse(options.body).settings.bookingConfirmation).toMatchObject({
+    customer: { enabled: false }, owner: { enabled: true, templateId: 52 },
   });
 });

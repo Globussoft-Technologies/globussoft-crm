@@ -39,8 +39,8 @@ vi.hoisted(() => {
   };
 });
 
-prisma.tenant = { ...(prisma.tenant || {}), findUnique: vi.fn() };
-prisma.contact = { ...(prisma.contact || {}), findFirst: vi.fn(), findMany: vi.fn() };
+prisma.tenant = { ...(prisma.tenant || {}), findUnique: vi.fn(), findFirst: vi.fn() };
+prisma.contact = { ...(prisma.contact || {}), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), upsert: vi.fn() };
 prisma.tmcTrip = { ...(prisma.tmcTrip || {}), findMany: vi.fn(), findFirst: vi.fn() };
 prisma.tripParticipant = { ...(prisma.tripParticipant || {}), findMany: vi.fn(), count: vi.fn() };
 prisma.tripPaymentPlan = { ...(prisma.tripPaymentPlan || {}), findUnique: vi.fn() };
@@ -60,6 +60,13 @@ prisma.tmcTeacherCatalogueResponse = {
   ...(prisma.tmcTeacherCatalogueResponse || {}),
   findUnique: vi.fn(),
   upsert: vi.fn(),
+  create: vi.fn(),
+};
+prisma.tmcTeacherCatalogueVisibility = {
+  ...(prisma.tmcTeacherCatalogueVisibility || {}),
+  findUnique: vi.fn(),
+  upsert: vi.fn(),
+  deleteMany: vi.fn(),
 };
 
 const { JWT_SECRET } = requireCJS('../../config/secrets');
@@ -118,9 +125,13 @@ function contact(persona, overrides = {}) {
 beforeEach(() => {
   eventBus.emitEvent.mockClear();
   prisma.tenant.findUnique.mockReset().mockResolvedValue({ id: 7, vertical: 'travel', slug: 'tmc' });
+  prisma.tenant.findFirst.mockReset().mockResolvedValue({ id: 7, vertical: 'travel', slug: 'tmc', name: 'TMC Travel' });
   prisma.brandKit.findFirst.mockReset().mockResolvedValue(null);
   prisma.contact.findFirst.mockReset();
   prisma.contact.findMany.mockReset().mockResolvedValue([]);
+  prisma.contact.create.mockReset();
+  prisma.contact.update.mockReset();
+  prisma.contact.upsert.mockReset();
   prisma.tmcTrip.findMany.mockReset().mockResolvedValue([]);
   prisma.tmcTrip.findFirst.mockReset();
   prisma.tripParticipant.findMany.mockReset().mockResolvedValue([]);
@@ -220,10 +231,19 @@ describe('TMC teacher catalogue selection', () => {
     }]);
     prisma.itinerary.findMany.mockReset().mockResolvedValue([]);
     prisma.tmcTeacherCatalogueResponse.findUnique.mockReset().mockResolvedValue(null);
+    prisma.tmcTeacherCatalogueResponse.create.mockReset().mockImplementation(async ({ data }) => ({
+      selectedFilesJson: data.selectedFilesJson,
+      submittedAt: data.submittedAt,
+    }));
     prisma.tmcTeacherCatalogueResponse.upsert.mockReset().mockImplementation(async ({ create, update }) => ({
       selectedFilesJson: create?.selectedFilesJson || update.selectedFilesJson,
       submittedAt: create?.submittedAt || update.submittedAt,
     }));
+    prisma.tmcTeacherCatalogueVisibility.findUnique.mockReset().mockResolvedValue(null);
+    prisma.tmcTeacherCatalogueVisibility.upsert.mockReset().mockImplementation(async ({ create, update }) => ({
+      visibleFileIdsJson: create?.visibleFileIdsJson || update.visibleFileIdsJson,
+    }));
+    prisma.tmcTeacherCatalogueVisibility.deleteMany.mockReset().mockResolvedValue({ count: 0 });
     travelKnowledgeBaseSync.listFolderChildren = vi.fn(async (_drive, folderId) => (
       folderId === 'root-folder'
         ? [{ id: 'tmc-folder', name: 'TMC', mimeType: 'application/vnd.google-apps.folder' }]
@@ -231,6 +251,27 @@ describe('TMC teacher catalogue selection', () => {
     ));
     driveOAuth.getDriveClient = vi.fn().mockResolvedValue(drive);
     drive.files.get.mockReset();
+  });
+
+  test('public form rejects missing identity, invalid tenant, and empty selections without writing', async () => {
+    const missingIdentity = await request(makeApp())
+      .post('/api/portal/tmc/public/catalogues/tmc/response')
+      .send({ selectedFileIds: ['tmc-pdf-1'] });
+    expect(missingIdentity.status).toBe(400);
+    expect(missingIdentity.body.code).toBe('INVALID_RESPONDENT_NAME');
+
+    const missingSelection = await request(makeApp())
+      .post('/api/portal/tmc/public/catalogues/tmc/response')
+      .send({ name: 'Asha', email: 'asha@example.test', selectedFileIds: [] });
+    expect(missingSelection.status).toBe(400);
+    expect(missingSelection.body.code).toBe('INVALID_CATALOGUE_SELECTION');
+
+    prisma.tenant.findFirst.mockResolvedValueOnce(null);
+    const unknownTenant = await request(makeApp())
+      .get('/api/portal/tmc/public/catalogues/unknown-tenant');
+    expect(unknownTenant.status).toBe(404);
+    expect(unknownTenant.body.code).toBe('TENANT_NOT_FOUND');
+    expect(prisma.tmcTeacherCatalogueResponse.create).not.toHaveBeenCalled();
   });
 
   test('lists tenant TMC brochures and the teacher saved selection', async () => {
@@ -260,6 +301,10 @@ describe('TMC teacher catalogue selection', () => {
     expect(prisma.tmcTeacherCatalogueResponse.findUnique).toHaveBeenCalledWith(expect.objectContaining({
       where: { tenantId_teacherContactId: { tenantId: 7, teacherContactId: 41 } },
     }));
+    expect(prisma.tmcTeacherCatalogueVisibility.findUnique).toHaveBeenCalledWith({
+      where: { tenantId_teacherContactId: { tenantId: 7, teacherContactId: 41 } },
+      select: { visibleFileIdsJson: true },
+    });
 
     const driveScanCallCount = travelKnowledgeBaseSync.listFolderChildren.mock.calls.length;
     const cachedRes = await request(makeApp())
@@ -268,6 +313,107 @@ describe('TMC teacher catalogue selection', () => {
     expect(cachedRes.status).toBe(200);
     expect(cachedRes.body.catalogues).toEqual(res.body.catalogues);
     expect(travelKnowledgeBaseSync.listFolderChildren).toHaveBeenCalledTimes(driveScanCallCount);
+  });
+
+  test('limits teacher catalogue lists, saved selections, and file access to configured PDFs', async () => {
+    prisma.tmcTeacherCatalogueVisibility.findUnique.mockResolvedValue({
+      visibleFileIdsJson: JSON.stringify([]),
+    });
+    prisma.tmcTeacherCatalogueResponse.findUnique.mockResolvedValue({
+      selectedFilesJson: JSON.stringify([{ driveFileId: 'tmc-pdf-1', fileName: 'Nepal School Trip.pdf' }]),
+      submittedAt: new Date('2026-11-10T10:00:00.000Z'),
+    });
+
+    const list = await request(makeApp())
+      .get('/api/portal/tmc/teacher/catalogues')
+      .set(bearer());
+    expect(list.status).toBe(200);
+    expect(list.body.catalogues).toEqual([]);
+    expect(list.body.response.selectedCatalogues).toEqual([]);
+
+    const preview = await request(makeApp())
+      .get('/api/portal/tmc/teacher/catalogues/tmc-pdf-1/file')
+      .set(bearer());
+    expect(preview.status).toBe(404);
+    expect(preview.body.code).toBe('NOT_FOUND');
+    expect(drive.files.get).not.toHaveBeenCalled();
+  });
+
+  test('rejects teacher submissions that contain PDFs hidden by catalogue settings', async () => {
+    prisma.tmcTeacherCatalogueVisibility.findUnique.mockResolvedValue({
+      visibleFileIdsJson: JSON.stringify([]),
+    });
+
+    const res = await request(makeApp())
+      .post('/api/portal/tmc/teacher/catalogues/response')
+      .set(bearer())
+      .send({ selectedFileIds: ['tmc-pdf-1'] });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('CATALOGUE_NOT_AVAILABLE');
+    expect(prisma.tmcTeacherCatalogueResponse.upsert).not.toHaveBeenCalled();
+  });
+
+  test('teacher catalogue visibility defaults to all and allows an admin to save or reset a custom list', async () => {
+    prisma.contact.findFirst.mockResolvedValue(contact('TEACHER', { id: 101 }));
+    const staffHeaders = {
+      'x-test-staff-auth': 'yes',
+      'x-test-permission': 'teacher_onboarding.read',
+    };
+    const settingsUrl = '/api/portal/tmc/staff/teachers/101/catalogues';
+
+    const initial = await request(makeApp()).get(settingsUrl).set(staffHeaders);
+    expect(initial.status).toBe(200);
+    expect(initial.body).toMatchObject({
+      showAll: true,
+      visibleFileIds: [],
+      catalogues: [expect.objectContaining({ driveFileId: 'tmc-pdf-1' })],
+    });
+
+    prisma.tmcTeacherCatalogueVisibility.upsert.mockResolvedValue({
+      visibleFileIdsJson: JSON.stringify(['tmc-pdf-1']),
+    });
+    const save = await request(makeApp())
+      .put(settingsUrl)
+      .set({ ...staffHeaders, 'x-test-permission': 'teacher_onboarding.update' })
+      .send({ showAll: false, visibleFileIds: ['tmc-pdf-1'] });
+    expect(save.status).toBe(200);
+    expect(save.body).toEqual({ showAll: false, visibleFileIds: ['tmc-pdf-1'] });
+    expect(prisma.tmcTeacherCatalogueVisibility.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId_teacherContactId: { tenantId: 7, teacherContactId: 101 } },
+      create: expect.objectContaining({ tenantId: 7, teacherContactId: 101 }),
+      update: expect.objectContaining({ visibleFileIdsJson: expect.any(String) }),
+    }));
+
+    const reset = await request(makeApp())
+      .put(settingsUrl)
+      .set({ ...staffHeaders, 'x-test-permission': 'teacher_onboarding.update' })
+      .send({ showAll: true });
+    expect(reset.status).toBe(200);
+    expect(reset.body).toEqual({ showAll: true, visibleFileIds: [] });
+    expect(prisma.tmcTeacherCatalogueVisibility.deleteMany).toHaveBeenCalledWith({
+      where: { tenantId: 7, teacherContactId: 101 },
+    });
+  });
+
+  test('public form lists the tenant TMC catalogue library without portal authentication', async () => {
+    const res = await request(makeApp())
+      .get('/api/portal/tmc/public/catalogues/tmc');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      tenant: { slug: 'tmc', name: 'TMC Travel' },
+      connected: true,
+      catalogues: [expect.objectContaining({
+        driveFileId: 'tmc-pdf-1',
+        fileName: 'Nepal School Trip.pdf',
+        folderPath: 'TMC',
+      })],
+    });
+    expect(prisma.tenant.findFirst).toHaveBeenCalledWith({
+      where: { slug: 'tmc', vertical: 'travel', isActive: true },
+      select: { id: true, slug: true, name: true },
+    });
   });
 
   test('keeps the brochure library available when the response table is not synced yet', async () => {
@@ -321,6 +467,102 @@ describe('TMC teacher catalogue selection', () => {
     expect(res.status).toBe(200);
     expect(res.body.catalogues).toHaveLength(6);
     expect(maxConcurrentFolderReads).toBeGreaterThan(1);
+  });
+
+  test('public form saves a respondent snapshot without creating or overwriting a teacher account', async () => {
+    prisma.contact.findFirst.mockResolvedValueOnce(null);
+    const res = await request(makeApp())
+      .post('/api/portal/tmc/public/catalogues/tmc/response')
+      .send({
+        name: 'Asha Public Teacher',
+        email: 'ASHA@example.test',
+        phone: '+91 99999 12345',
+        selectedFileIds: ['tmc-pdf-1'],
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      ok: true,
+      response: {
+        respondent: { name: 'Asha Public Teacher', email: 'asha@example.test', phone: '+91 99999 12345' },
+        selectedCatalogues: [expect.objectContaining({ driveFileId: 'tmc-pdf-1', fileName: 'Nepal School Trip.pdf' })],
+      },
+    });
+    const [write] = prisma.tmcTeacherCatalogueResponse.create.mock.calls[0];
+    expect(write.data).toMatchObject({
+      tenantId: 7,
+      teacherContactId: null,
+      respondentName: 'Asha Public Teacher',
+      respondentEmail: 'asha@example.test',
+      respondentPhone: '+91 99999 12345',
+    });
+    expect(JSON.parse(write.data.selectedFilesJson)).toEqual([expect.objectContaining({
+      driveFileId: 'tmc-pdf-1',
+      fileName: 'Nepal School Trip.pdf',
+    })]);
+    expect(prisma.contact.create).not.toHaveBeenCalled();
+    expect(prisma.tmcTeacherCatalogueResponse.upsert).not.toHaveBeenCalled();
+    expect(prisma.contact.findFirst).toHaveBeenCalledWith({
+      where: { tenantId: 7, email: 'asha@example.test', deletedAt: null },
+      select: { id: true, phone: true },
+    });
+    const [leadUpsert] = prisma.contact.upsert.mock.calls[0];
+    expect(leadUpsert).toMatchObject({
+      where: {
+        tenant_source_idempkey: {
+          tenantId: 7,
+          source: 'brochure_request',
+          idempotencyKey: expect.stringMatching(/^tmc-catalogue:[a-f0-9]{64}$/),
+        },
+      },
+      create: {
+        tenantId: 7,
+        name: 'Asha Public Teacher',
+        email: 'asha@example.test',
+        phone: '+91 99999 12345',
+        status: 'Lead',
+        source: 'brochure_request',
+        subBrand: 'tmc',
+      },
+    });
+  });
+
+  test('reuses the existing tenant lead for a repeated public-form email', async () => {
+    prisma.contact.findFirst.mockResolvedValueOnce({
+      id: 88,
+      phone: '+91 99999 12345',
+    });
+
+    const res = await request(makeApp())
+      .post('/api/portal/tmc/public/catalogues/tmc/response')
+      .send({
+        name: 'Asha Public Teacher',
+        email: 'ASHA@example.test',
+        phone: '+91 99999 12345',
+        selectedFileIds: ['tmc-pdf-1'],
+      });
+
+    expect(res.status).toBe(201);
+    expect(prisma.contact.upsert).not.toHaveBeenCalled();
+    expect(prisma.contact.create).not.toHaveBeenCalled();
+    expect(prisma.tmcTeacherCatalogueResponse.create).toHaveBeenCalledTimes(1);
+  });
+
+  test('rejects malformed or too-short optional public respondent phone numbers', async () => {
+    for (const phone of ['poilufggdcgh', '12345']) {
+      const res = await request(makeApp())
+        .post('/api/portal/tmc/public/catalogues/tmc/response')
+        .send({
+          name: 'Asha Public Teacher',
+          email: 'asha@example.test',
+          phone,
+          selectedFileIds: ['tmc-pdf-1'],
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('INVALID_RESPONDENT_PHONE');
+    }
+    expect(prisma.tmcTeacherCatalogueResponse.create).not.toHaveBeenCalled();
   });
 
   test('rejects an empty catalogue selection without writing a response', async () => {
@@ -440,6 +682,21 @@ describe('TMC teacher catalogue selection', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('application/pdf');
+    expect(drive.files.get).toHaveBeenLastCalledWith({ fileId: 'tmc-pdf-1', alt: 'media' }, { responseType: 'arraybuffer' });
+  });
+
+  test('public form previews only PDFs inside the tenant TMC Drive folder', async () => {
+    drive.files.get
+      .mockResolvedValueOnce({ data: { id: 'tmc-pdf-1', name: 'Nepal School Trip.pdf', mimeType: 'application/pdf', parents: ['tmc-folder'] } })
+      .mockResolvedValueOnce({ data: { id: 'tmc-folder', name: 'TMC', mimeType: 'application/vnd.google-apps.folder', parents: ['root-folder'] } })
+      .mockResolvedValueOnce({ data: Buffer.from('%PDF-public-test') });
+
+    const res = await request(makeApp())
+      .get('/api/portal/tmc/public/catalogues/tmc/tmc-pdf-1/file');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('application/pdf');
+    expect(res.headers['content-disposition']).toContain('Nepal School Trip.pdf');
     expect(drive.files.get).toHaveBeenLastCalledWith({ fileId: 'tmc-pdf-1', alt: 'media' }, { responseType: 'arraybuffer' });
   });
 });
@@ -811,6 +1068,17 @@ describe('TMC staff permission enforcement', () => {
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('PERMISSION_DENIED');
     expect(prisma.contact.findMany).not.toHaveBeenCalled();
+  });
+
+  test('teacher catalogue visibility updates require teacher_onboarding.update', async () => {
+    const res = await request(makeApp())
+      .put('/api/portal/tmc/staff/teachers/101/catalogues')
+      .set('x-test-staff-auth', 'yes')
+      .set('x-test-permission', 'teacher_onboarding.read')
+      .send({ showAll: true });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('PERMISSION_DENIED');
+    expect(prisma.contact.findFirst).not.toHaveBeenCalled();
   });
 
   test('authorized staff query remains tenant scoped', async () => {

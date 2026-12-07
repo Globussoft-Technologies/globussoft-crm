@@ -69,6 +69,11 @@ function buildGenericLeadStatusCounts(contacts) {
   return buckets;
 }
 
+function genericLeadStatusLabel(status) {
+  const normalized = String(status || "").trim().toLowerCase();
+  return GENERIC_LEAD_STATUS_BUCKETS.find((bucket) => bucket.values.includes(normalized))?.label || "Other";
+}
+
 // ─── Shared request parsing ──────────────────────────────────────────
 
 /**
@@ -255,7 +260,7 @@ router.get("/overview", async (req, res) => {
           status: "Lead",
           ...(ownerId === null ? {} : { assignedToId: ownerId }),
         },
-        select: { id: true, createdAt: true, source: true, status: true, lifecycleStageKey: true },
+        select: { id: true, createdAt: true, source: true, medium: true, status: true, lifecycleStageKey: true },
         orderBy: { createdAt: "desc" },
         take: MAX_ROWS,
       }),
@@ -267,7 +272,7 @@ router.get("/overview", async (req, res) => {
             deletedAt: null,
             ...(ownerId === null ? {} : { assignedToId: ownerId }),
           },
-          select: { status: true },
+          select: { status: true, createdAt: true },
           orderBy: { createdAt: "desc" },
           take: MAX_ROWS,
         })
@@ -317,7 +322,9 @@ router.get("/overview", async (req, res) => {
       ? new Date(earliestTime)
       : reportDayStart(reportDay(to, range.timezone), range.timezone));
     const spanDays = Math.max(1, Math.ceil((to.getTime() - effectiveFrom.getTime()) / 86400000));
-    const period = spanDays > 120 ? "monthly" : "daily";
+    const period = req.query.comparison === "1"
+      ? (spanDays > 90 ? "monthly" : spanDays > 31 ? "weekly" : "daily")
+      : (spanDays > 120 ? "monthly" : "daily");
     const blank = () => ({ leadsCreated: 0, meetings: 0, sms: 0, emails: 0, whatsapp: 0 });
     const buckets = new Map(
       M.buildBuckets(reportDay(effectiveFrom, range.timezone), reportDay(to, range.timezone), period).map((bucket) => [bucket.key, {
@@ -326,25 +333,47 @@ router.get("/overview", async (req, res) => {
         ...blank(),
       }]),
     );
+    const comparisonBuckets = new Map(
+      M.buildBuckets(reportDay(effectiveFrom, range.timezone), reportDay(to, range.timezone), period).map((bucket) => [bucket.key, {
+        key: bucket.key,
+        label: M.bucketLabel(bucket.key, period),
+        byStatus: Object.fromEntries(GENERIC_LEAD_STATUS_BUCKETS.map(({ label }) => [label, 0])),
+        byMedium: {},
+      }]),
+    );
     const bump = (date, field) => {
       const bucket = buckets.get(M.bucketKey(reportDay(date, range.timezone), period));
       if (bucket) bucket[field] += 1;
     };
 
     const sourceCounts = new Map();
+    const mediumCounts = new Map();
     const lifecycleCounts = new Map(
       lifecycleConfig.stages.map((stage) => [stage.id, { key: stage.id, label: stage.label, value: 0 }]),
     );
     for (const contact of contacts) {
       bump(contact.createdAt, "leadsCreated");
+      const comparisonBucket = comparisonBuckets.get(M.bucketKey(reportDay(contact.createdAt, range.timezone), period));
       const source = String(contact.source || "Unknown").trim() || "Unknown";
       sourceCounts.set(source, (sourceCounts.get(source) || 0) + 1);
+      const medium = String(contact.medium || "Unknown").trim() || "Unknown";
+      mediumCounts.set(medium, (mediumCounts.get(medium) || 0) + 1);
+      if (comparisonBucket) {
+        comparisonBucket.byMedium[medium] = (comparisonBucket.byMedium[medium] || 0) + 1;
+      }
       const lifecycleKey = String(contact.lifecycleStageKey || "").trim();
       const legacyStatus = String(contact.status || "").trim().toLowerCase();
       const stageId = lifecycleConfig.optionToStageId.get(lifecycleKey)
         || lifecycleConfig.statusToStageId.get(legacyStatus);
       const stage = stageId ? lifecycleCounts.get(stageId) : null;
       if (stage) stage.value += 1;
+    }
+    for (const contact of statusContacts) {
+      const comparisonBucket = comparisonBuckets.get(M.bucketKey(reportDay(contact.createdAt, range.timezone), period));
+      if (comparisonBucket) {
+        const status = genericLeadStatusLabel(contact.status);
+        comparisonBucket.byStatus[status] = (comparisonBucket.byStatus[status] || 0) + 1;
+      }
     }
     for (const activity of activities) {
       if (String(activity.type || "").toLowerCase() === "meeting") bump(activity.createdAt, "meetings");
@@ -357,6 +386,8 @@ router.get("/overview", async (req, res) => {
     for (const row of whatsapp) bump(row.createdAt, "whatsapp");
 
     const series = Array.from(buckets.values());
+    const seriesByStatus = Array.from(comparisonBuckets.values()).map(({ key, label, byStatus }) => ({ key, label, ...byStatus }));
+    const seriesByMedium = Array.from(comparisonBuckets.values()).map(({ key, label, byMedium }) => ({ key, label, ...byMedium }));
     const totals = series.reduce((sum, row) => {
       for (const key of Object.keys(blank())) sum[key] += row[key];
       return sum;
@@ -383,7 +414,10 @@ router.get("/overview", async (req, res) => {
         ...(isGeneric ? { statuses: GENERIC_LEAD_STATUS_BUCKETS.length } : {}),
       },
       series,
+      seriesByStatus,
+      seriesByMedium,
       bySource,
+      ...(isGeneric ? { byMedium: ranked(mediumCounts) } : {}),
       byLifecycleStage,
       ...(isGeneric ? { byStatus } : {}),
       users: users.map((user) => ({ id: user.id, name: user.name || user.email })),

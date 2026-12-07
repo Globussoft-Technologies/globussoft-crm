@@ -6,57 +6,6 @@ import { useNotify } from "../../utils/notify";
 const DEFAULT_BATCH_SIZE = 20;
 const MAX_CUSTOM_BATCH_SIZE = 500;
 const API_ROOT = "/api/portal/tmc/teacher/catalogues";
-const CATALOGUE_CACHE_PREFIX = "tmcTeacherCatalogueLibrary.v1";
-
-function getCatalogueCacheKey(token) {
-  try {
-    const payloadSegment = String(token || "").split(".")[1];
-    if (!payloadSegment) return null;
-    const base64 = payloadSegment.replace(/-/g, "+").replace(/_/g, "/");
-    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
-    const binary = atob(padded);
-    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-    const claims = JSON.parse(new TextDecoder().decode(bytes));
-    if (claims.type !== "PORTAL" || claims.tenantId == null || claims.contactId == null) return null;
-    return `${CATALOGUE_CACHE_PREFIX}:${claims.tenantId}:${claims.contactId}`;
-  } catch {
-    return null;
-  }
-}
-
-function readCatalogueCache(cacheKey) {
-  if (!cacheKey) return null;
-  try {
-    const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
-    if (!cached || !Array.isArray(cached.catalogues)) return null;
-    const availableIds = new Set(cached.catalogues.map((file) => String(file.driveFileId)));
-    return {
-      connected: Boolean(cached.connected),
-      catalogues: cached.catalogues,
-      selectedIds: (Array.isArray(cached.selectedIds) ? cached.selectedIds : [])
-        .map(String)
-        .filter((fileId) => availableIds.has(fileId)),
-      submittedAt: cached.submittedAt || null,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function writeCatalogueCache(cacheKey, value) {
-  if (!cacheKey) return;
-  try {
-    localStorage.setItem(cacheKey, JSON.stringify({
-      connected: value.connected,
-      catalogues: value.catalogues,
-      selectedIds: [...value.selectedIds],
-      submittedAt: value.submittedAt,
-      cachedAt: Date.now(),
-    }));
-  } catch {
-    // The browser cache is only a performance aid; quota/private-mode failures are non-fatal.
-  }
-}
 
 async function portalRequest(path, { token, method = "GET", body } = {}) {
   const response = await fetch(path, {
@@ -103,22 +52,17 @@ function pageButtonStyle(active) {
 
 export default function TmcTeacherCatalogues({ token, onSessionExpired }) {
   const notify = useNotify();
-  const cacheKey = getCatalogueCacheKey(token);
-  const initialCacheRef = useRef(undefined);
-  if (initialCacheRef.current === undefined) initialCacheRef.current = readCatalogueCache(cacheKey);
-  const initialCache = initialCacheRef.current;
-  const [files, setFiles] = useState(() => initialCache?.catalogues || []);
-  const [loading, setLoading] = useState(() => !initialCache);
-  const [refreshing, setRefreshing] = useState(() => Boolean(initialCache));
-  const [hasLibrarySnapshot, setHasLibrarySnapshot] = useState(() => Boolean(initialCache));
-  const [connected, setConnected] = useState(() => Boolean(initialCache?.connected));
+  const [files, setFiles] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [connected, setConnected] = useState(false);
   const [responseStorageAvailable, setResponseStorageAvailable] = useState(true);
   const [error, setError] = useState("");
-  const [selectedIds, setSelectedIds] = useState(() => new Set(initialCache?.selectedIds || []));
-  const [submittedAt, setSubmittedAt] = useState(() => initialCache?.submittedAt || null);
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [submittedAt, setSubmittedAt] = useState(null);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [tripTypeFilter, setTripTypeFilter] = useState("all");
   const [batchSize, setBatchSize] = useState(DEFAULT_BATCH_SIZE);
   const [batchSizeOption, setBatchSizeOption] = useState(String(DEFAULT_BATCH_SIZE));
   const [customBatchSize, setCustomBatchSize] = useState("100");
@@ -129,48 +73,53 @@ export default function TmcTeacherCatalogues({ token, onSessionExpired }) {
 
   useEffect(() => {
     let active = true;
-    setLoading(!initialCache);
-    setRefreshing(Boolean(initialCache));
-    setError("");
-    portalRequest(API_ROOT, { token })
-      .then((result) => {
-        if (!active) return;
-        setConnected(Boolean(result.connected));
-        setResponseStorageAvailable(result.responseStorageAvailable !== false);
-        const catalogues = Array.isArray(result.catalogues) ? result.catalogues : [];
-        setFiles(catalogues);
-        setHasLibrarySnapshot(true);
-        const availableIds = new Set(catalogues.map((file) => String(file.driveFileId)));
-        const selected = Array.isArray(result.response?.selectedCatalogues)
-          ? result.response.selectedCatalogues
-          : [];
-        const serverSelectedIds = selected
-          .map((file) => String(file.driveFileId))
-          .filter((fileId) => availableIds.has(fileId));
-        if (!selectionTouchedRef.current) setSelectedIds(new Set(serverSelectedIds));
-        setSubmittedAt(result.response?.submittedAt || null);
-      })
-      .catch((requestError) => {
-        if (!active) return;
-        if ([401, 403, 404].includes(requestError.status)) {
-          onSessionExpired?.("Your teacher session is no longer available. Please sign in again.");
-          return;
-        }
-        setError(requestError.body?.error || requestError.message || "Unable to load TMC catalogues");
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      });
-    return () => { active = false; };
+    let requestSequence = 0;
+    const loadCatalogues = () => {
+      const requestId = ++requestSequence;
+      setLoading(true);
+      setError("");
+      portalRequest(API_ROOT, { token })
+        .then((result) => {
+          if (!active || requestId !== requestSequence) return;
+          setConnected(Boolean(result.connected));
+          setResponseStorageAvailable(result.responseStorageAvailable !== false);
+          const catalogues = Array.isArray(result.catalogues) ? result.catalogues : [];
+          setFiles(catalogues);
+          const availableIds = new Set(catalogues.map((file) => String(file.driveFileId)));
+          const selected = Array.isArray(result.response?.selectedCatalogues)
+            ? result.response.selectedCatalogues
+            : [];
+          const serverSelectedIds = selected
+            .map((file) => String(file.driveFileId))
+            .filter((fileId) => availableIds.has(fileId));
+          if (!selectionTouchedRef.current) {
+            setSelectedIds(new Set(serverSelectedIds));
+          } else {
+            setSelectedIds((current) => new Set(
+              [...current].filter((fileId) => availableIds.has(fileId)),
+            ));
+          }
+          setSubmittedAt(result.response?.submittedAt || null);
+        })
+        .catch((requestError) => {
+          if (!active || requestId !== requestSequence) return;
+          if ([401, 403, 404].includes(requestError.status)) {
+            onSessionExpired?.("Your teacher session is no longer available. Please sign in again.");
+            return;
+          }
+          setError(requestError.body?.error || requestError.message || "Unable to load TMC catalogues");
+        })
+        .finally(() => {
+          if (active && requestId === requestSequence) setLoading(false);
+        });
+    };
+    loadCatalogues();
+    window.addEventListener("focus", loadCatalogues);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", loadCatalogues);
+    };
   }, [onSessionExpired, token]);
-
-  useEffect(() => {
-    if (!hasLibrarySnapshot) return;
-    writeCatalogueCache(cacheKey, { connected, catalogues: files, selectedIds, submittedAt });
-  }, [cacheKey, connected, files, hasLibrarySnapshot, selectedIds, submittedAt]);
 
   useEffect(() => () => {
     if (preview?.url) URL.revokeObjectURL(preview.url);
@@ -180,12 +129,19 @@ export default function TmcTeacherCatalogues({ token, onSessionExpired }) {
     const text = `${file.fileName || ""} ${file.folderPath || ""}`.toLowerCase();
     const matchesQuery = text.includes(query.trim().toLowerCase());
     const inCrmItineraries = /(^|\/)CRM Itineraries(\/|$)/i.test(String(file.folderPath || ""));
+    const folderSegments = String(file.folderPath || "")
+      .split(/[\\/]+/)
+      .map((segment) => segment.trim().toLowerCase());
+    const matchesTripType = tripTypeFilter === "all"
+      || (tripTypeFilter === "day-trips" && folderSegments.includes("day trips"))
+      || (tripTypeFilter === "domestic" && folderSegments.includes("domestic"))
+      || (tripTypeFilter === "international" && folderSegments.includes("international"));
     const matchesStatus = statusFilter === "all"
       || (statusFilter === "indexed" && file.indexed)
       || (statusFilter === "pending" && !file.indexed)
       || (statusFilter === "crm-itineraries" && inCrmItineraries);
-    return matchesQuery && matchesStatus;
-  }), [files, query, statusFilter]);
+    return matchesQuery && matchesStatus && matchesTripType;
+  }), [files, query, statusFilter, tripTypeFilter]);
 
   const totalPages = Math.max(1, Math.ceil(visibleFiles.length / batchSize));
   const safePage = Math.min(page, totalPages);
@@ -195,7 +151,7 @@ export default function TmcTeacherCatalogues({ token, onSessionExpired }) {
 
   useEffect(() => {
     if (catalogueScrollRef.current) catalogueScrollRef.current.scrollTop = 0;
-  }, [safePage, query, statusFilter, batchSize]);
+  }, [safePage, query, statusFilter, tripTypeFilter, batchSize]);
 
   const pageControls = useMemo(() => {
     const start = Math.max(1, Math.min(safePage - 2, totalPages - 4));
@@ -230,6 +186,11 @@ export default function TmcTeacherCatalogues({ token, onSessionExpired }) {
 
   const updateStatusFilter = (value) => {
     setStatusFilter(value);
+    setPage(1);
+  };
+
+  const updateTripTypeFilter = (value) => {
+    setTripTypeFilter(value);
     setPage(1);
   };
 
@@ -353,11 +314,14 @@ export default function TmcTeacherCatalogues({ token, onSessionExpired }) {
         <div style={{ display: "flex", flex: "0 0 auto", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", paddingBottom: 9 }}>
           <div>
             <h3 style={{ margin: 0, fontSize: 18 }}>Available catalogues</h3>
-            <span style={{ color: "var(--tmc-muted, #71808a)", fontSize: 13 }}>{loading ? "Loading brochures…" : `${visibleFiles.length} PDF${visibleFiles.length === 1 ? "" : "s"}${refreshing ? " · Updating library…" : ""}`}</span>
+            <span style={{ color: "var(--tmc-muted, #71808a)", fontSize: 13 }}>{loading ? "Loading brochures…" : `${visibleFiles.length} PDF${visibleFiles.length === 1 ? "" : "s"}`}</span>
           </div>
           <div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap" }}>
             <select value={statusFilter} onChange={(event) => updateStatusFilter(event.target.value)} aria-label="Filter catalogue files" style={{ border: "1px solid var(--tmc-border, #dfe7eb)", borderRadius: 8, padding: "8px 9px", background: "var(--tmc-surface, #fff)", color: "inherit" }}>
               <option value="all">All files</option><option value="indexed">Indexed</option><option value="pending">Waiting for sync</option><option value="crm-itineraries">CRM Itineraries</option>
+            </select>
+            <select value={tripTypeFilter} onChange={(event) => updateTripTypeFilter(event.target.value)} aria-label="Filter by trip type" style={{ border: "1px solid var(--tmc-border, #dfe7eb)", borderRadius: 8, padding: "8px 9px", background: "var(--tmc-surface, #fff)", color: "inherit" }}>
+              <option value="all">All trip types</option><option value="day-trips">Day trips</option><option value="domestic">Domestic trips</option><option value="international">International trips</option>
             </select>
             <label style={{ display: "flex", alignItems: "center", gap: 7, border: "1px solid var(--tmc-border, #dfe7eb)", borderRadius: 8, padding: "7px 9px", minWidth: 210 }}>
               <Search size={15} aria-hidden />
@@ -386,7 +350,7 @@ export default function TmcTeacherCatalogues({ token, onSessionExpired }) {
             </div>}
         </div>
         <footer data-tmc-catalogue-pagination="true" style={{ display: "flex", flex: "0 0 auto", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", borderTop: "1px solid var(--tmc-border, #e6ebef)", marginTop: 8, paddingTop: 9, color: "var(--tmc-muted, #71808a)", fontSize: 12 }}>
-          <span aria-live="polite">{loading ? "Loading catalogues…" : `Showing ${firstVisible}–${lastVisible} of ${visibleFiles.length} catalogues${totalPages > 1 ? ` · Page ${safePage} of ${totalPages}` : ""}${refreshing ? " · Updating library…" : ""}`}</span>
+          <span aria-live="polite">{loading ? "Loading catalogues…" : `Showing ${firstVisible}–${lastVisible} of ${visibleFiles.length} catalogues${totalPages > 1 ? ` · Page ${safePage} of ${totalPages}` : ""}`}</span>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
             <label htmlFor="tmc-catalogue-batch-size">Per page:</label>
             <select id="tmc-catalogue-batch-size" aria-label="Catalogues per page" value={batchSizeOption} onChange={(event) => changeBatchSize(event.target.value)} style={{ border: "1px solid var(--tmc-border, #dfe7eb)", borderRadius: 7, padding: "6px 8px", background: "var(--tmc-surface, #fff)", color: "inherit" }}>

@@ -129,6 +129,15 @@ prisma.leadCustomFieldValue = {
   findMany: vi.fn(),
   upsert: vi.fn(),
 };
+prisma.touchpoint = {
+  create: vi.fn(),
+};
+prisma.webForm = {
+  findFirst: vi.fn(),
+};
+prisma.webFormSubmission = {
+  create: vi.fn(),
+};
 prisma.genericImportHistory = {
   findMany: vi.fn(),
   findFirst: vi.fn(),
@@ -200,6 +209,9 @@ beforeEach(() => {
   prisma.leadCustomFieldDefinition.create.mockReset().mockImplementation(async ({ data }) => ({ id: 99, ...data }));
   prisma.leadCustomFieldValue.findMany.mockReset().mockResolvedValue([]);
   prisma.leadCustomFieldValue.upsert.mockReset();
+  prisma.touchpoint.create.mockReset().mockResolvedValue({ id: 1 });
+  prisma.webForm.findFirst.mockReset().mockResolvedValue(null);
+  prisma.webFormSubmission.create.mockReset().mockResolvedValue({ id: 1 });
   prisma.genericImportHistory.findMany.mockReset().mockResolvedValue([]);
   prisma.genericImportHistory.findFirst.mockReset().mockResolvedValue(null);
   prisma.genericImportHistory.create.mockReset().mockResolvedValue({ id: 1 });
@@ -860,7 +872,7 @@ describe('POST /api/csv/contacts/import.csv with XLSX', () => {
     }));
   });
 
-  test('stores mapper fields without a Contact column as custom values instead of dropping them', async () => {
+  test('stores Generic Web Form attribution without creating a duplicate custom field', async () => {
     prisma.contact.findFirst.mockResolvedValue(null);
     prisma.contact.create.mockResolvedValue({ id: 108 });
     const res = await request(makeApp())
@@ -874,11 +886,67 @@ describe('POST /api/csv/contacts/import.csv with XLSX', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
-    expect(prisma.leadCustomFieldDefinition.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ fieldKey: 'webForm', fieldType: 'text' }),
+    expect(prisma.leadCustomFieldDefinition.create).not.toHaveBeenCalled();
+    expect(prisma.touchpoint.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ contactId: 108, tenantId: 1 }),
     }));
-    expect(prisma.leadCustomFieldValue.upsert).toHaveBeenCalledWith(expect.objectContaining({
-      create: expect.objectContaining({ contactId: 108, valueText: 'Landing Page API' }),
+    expect(prisma.webForm.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: 1, name: 'Landing Page API' },
+    }));
+  });
+
+  test('writes Generic screenshot attribution fields to native storage', async () => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 109 });
+    prisma.webForm.findFirst.mockResolvedValue({ id: 7 });
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({
+        Name: 'name',
+        Campaign: 'campaign',
+        'Utm Source': 'utm_source',
+        'Utm Medium': 'utm_medium',
+        'Utm Campaign': 'utm_campaign',
+        'Utm Id': 'utm_id',
+        'Utm Term': 'utm_term',
+        'Utm Content': 'utm_content',
+        Fbp: 'fbp',
+        Fbc: 'fbc',
+        FormName: 'formName',
+        WebForm: 'webForm',
+        LastUpdated: 'lastUpdated',
+        'Billing State Code': 'billingStateCode',
+      }))
+      .attach('file', Buffer.from([
+        'Name,Campaign,Utm Source,Utm Medium,Utm Campaign,Utm Id,Utm Term,Utm Content,Fbp,Fbc,FormName,WebForm,LastUpdated,Billing State Code',
+        'Mapped Lead,12,google,cpc,spring,utm-1,crm,hero,fbp-1,fbc-1,Lead Form,Lead Form,2026-11-01T00:00:00.000Z,IN-KA',
+      ].join('\n')), {
+        filename: 'generic-attribution.csv',
+        contentType: 'text/csv',
+      });
+
+    expect(res.status).toBe(200);
+    expect(prisma.leadCustomFieldDefinition.create).not.toHaveBeenCalled();
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        callifiedCampaignId: 12,
+        billingStateCode: 'IN-KA',
+        updatedAt: expect.any(Date),
+        genericImportDataJson: expect.stringContaining('utm_source'),
+      }),
+    }));
+    expect(prisma.touchpoint.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        source: 'google',
+        medium: 'cpc',
+        utmCampaign: 'spring',
+        utmTerm: 'crm',
+        utmContent: 'hero',
+      }),
+    }));
+    expect(prisma.webFormSubmission.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ webFormId: 7, contactId: 109, tenantId: 1 }),
     }));
   });
 
@@ -1152,6 +1220,31 @@ describe('POST /api/csv/contacts/import.csv with XLSX', () => {
     });
     expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ createdById: 21, updatedById: 22 }),
+    }));
+  });
+
+  test('allows Generic CRM imports to retain an inactive assigned staff member', async () => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 112 });
+    prisma.user.findFirst.mockResolvedValue({ id: 23, deactivatedAt: new Date('2026-11-30T00:00:00.000Z') });
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({ 'Sales owner': 'assignedTo' }))
+      .attach(
+        'file',
+        Buffer.from('name,email,Sales owner\nInactive owner lead,inactive-owner@example.com,Tejeshwini S\n'),
+        { filename: 'inactive-owner.csv', contentType: 'text/csv' },
+      );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
+    expect(prisma.user.findFirst).toHaveBeenCalledWith({
+      where: { tenantId: 1, OR: [{ email: 'Tejeshwini S' }, { name: 'Tejeshwini S' }] },
+      select: { id: true },
+    });
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ assignedToId: 23 }),
     }));
   });
 

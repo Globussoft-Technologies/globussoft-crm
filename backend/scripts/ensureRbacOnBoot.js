@@ -57,7 +57,9 @@ const NOTIFICATION_SETTINGS_BASELINE_PERMISSIONS = [
 ];
 const NOTIFICATION_SETTINGS_DEFAULTS_MIGRATION_KEY = 'rbac.notificationSettingsDefaults.v1';
 const TRAVEL_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.travelSidebarPermissions.v1';
+const TRAVEL_PUBLIC_LINKS_PERMISSION_MIGRATION_KEY = 'rbac.travelPublicLinksPermission.v1';
 const WELLNESS_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.wellnessSidebarPermissions.v2';
+const WELLNESS_MY_PACKAGES_CUSTOMER_PERMISSION_MIGRATION_KEY = 'rbac.wellnessMyPackagesCustomerPermission.v1';
 
 const MANAGER_PERMISSIONS = [
   'contacts.read', 'contacts.write', 'contacts.update',
@@ -189,6 +191,7 @@ const CUSTOMER_PERMISSIONS = [
   // cancelled with Cancel + Reschedule actions). Distinct from staff-
   // facing `my_appointments.read` (practitioner's own schedule).
   'my_bookings.read',
+  'wellness_my_packages.read',
   // `my_prescription_requests.*` gates the Android app's renewal flow —
   // raising a request against your OWN prescription and listing your own
   // request history. The patient-scoped counterpart to staff-wide
@@ -848,6 +851,58 @@ async function migrateTravelSidebarPermissions(stats, tenantId) {
   });
 }
 
+/**
+ * Keep existing Travel marketing roles able to use the reusable Links page.
+ * The general Travel sidebar migration may already have run before Links was
+ * introduced, so this uses its own one-time marker. Existing marketing.read
+ * grants are the compatibility source for public_links.read.
+ */
+async function migrateTravelPublicLinksPermission(stats, tenantId) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: TRAVEL_PUBLIC_LINKS_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  const grants = sidebarGrantBatch(stats);
+  const roles = await prisma.role.findMany({
+    where: { tenantId },
+    include: { permissions: true },
+  });
+
+  for (const role of roles) {
+    if (role.key === 'CUSTOMER' || role.userType === 'CUSTOMER') continue;
+    const existing = new Set(
+      (role.permissions || []).map((permission) => `${permission.module}.${permission.action}`),
+    );
+    if (existing.has('marketing.read')) {
+      grants.add(role.id, existing, 'public_links', 'read');
+    }
+  }
+
+  await grants.flush();
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: TRAVEL_PUBLIC_LINKS_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: TRAVEL_PUBLIC_LINKS_PERMISSION_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
 async function migrateWellnessSidebarPermissions(stats, tenantId) {
   const marker = await prisma.tenantSetting.findUnique({
     where: {
@@ -875,6 +930,11 @@ async function migrateWellnessSidebarPermissions(stats, tenantId) {
       const target = WELLNESS_SIDEBAR_PERMISSION_BY_PATH[path];
       const legacy = WELLNESS_SIDEBAR_LEGACY_PERMISSION_BY_PATH[path];
       if (!target || !catalog[targetModule]) continue;
+
+      // My Packages is specifically a patient/customer surface, not a new
+      // default for every staff role. Its one-time customer grant is handled
+      // by migrateWellnessMyPackagesCustomerPermission below.
+      if (targetModule === 'wellness_my_packages') continue;
 
       // These pages were previously available without a permission grant.
       if (!legacy) {
@@ -904,6 +964,54 @@ async function migrateWellnessSidebarPermissions(stats, tenantId) {
     create: {
       tenantId,
       key: WELLNESS_SIDEBAR_PERMISSION_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
+/**
+ * Give existing customer roles the new patient-scoped My Packages grant once.
+ * The general Wellness sidebar migration may already have run on a tenant,
+ * so this feature gets its own marker instead of relying on that older marker.
+ */
+async function migrateWellnessMyPackagesCustomerPermission(stats, tenantId) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_MY_PACKAGES_CUSTOMER_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  const grants = sidebarGrantBatch(stats);
+  const roles = await prisma.role.findMany({
+    where: { tenantId, OR: [{ key: 'CUSTOMER' }, { userType: 'CUSTOMER' }] },
+    include: { permissions: true },
+  });
+  for (const role of roles) {
+    if (role.key !== 'CUSTOMER' && role.userType !== 'CUSTOMER') continue;
+    const existing = new Set(
+      (role.permissions || []).map((permission) => `${permission.module}.${permission.action}`),
+    );
+    grants.add(role.id, existing, 'wellness_my_packages', 'read');
+  }
+  await grants.flush();
+
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_MY_PACKAGES_CUSTOMER_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: WELLNESS_MY_PACKAGES_CUSTOMER_PERMISSION_MIGRATION_KEY,
       value: '1',
       category: 'migration',
     },
@@ -1170,6 +1278,7 @@ async function provisionTenantRbacInternal(stats, tenantId, vertical) {
     }
     if (vertical === 'travel') {
       await migrateTravelSidebarPermissions(stats, tenantId);
+      await migrateTravelPublicLinksPermission(stats, tenantId);
     }
 
     // Wellness-vertical custom roles. Auto-provisioned only for wellness
@@ -1275,6 +1384,7 @@ async function provisionTenantRbacInternal(stats, tenantId, vertical) {
 
     if (isWellness) {
       await migrateWellnessSidebarPermissions(stats, tenantId);
+      await migrateWellnessMyPackagesCustomerPermission(stats, tenantId);
     }
     await migrateNotificationSettingsDefaults(stats, tenantId, vertical);
 

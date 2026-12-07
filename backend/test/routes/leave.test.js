@@ -80,7 +80,18 @@ prisma.leavePolicy = {
   findUnique: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
+  updateMany: vi.fn(),
   delete: vi.fn(),
+};
+prisma.leavePolicyGroup = {
+  findMany: vi.fn(),
+  findFirst: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+};
+prisma.leavePolicyGroupAssignment = {
+  deleteMany: vi.fn(),
+  createMany: vi.fn(),
 };
 prisma.leaveRequest = prisma.leaveRequest || {};
 prisma.leaveRequest.findMany = vi.fn();
@@ -94,6 +105,11 @@ prisma.leaveBalance = {
 };
 prisma.user = prisma.user || {};
 prisma.user.findFirst = vi.fn();
+prisma.user.findMany = vi.fn();
+prisma.salesTeam = prisma.salesTeam || {};
+prisma.salesTeam.findMany = vi.fn();
+prisma.salesTeamMember = prisma.salesTeamMember || {};
+prisma.salesTeamMember.findMany = vi.fn();
 prisma.revokedToken = prisma.revokedToken || {};
 prisma.revokedToken.findUnique = vi.fn().mockResolvedValue(null);
 
@@ -173,7 +189,14 @@ beforeEach(() => {
   prisma.leavePolicy.findUnique.mockReset();
   prisma.leavePolicy.create.mockReset();
   prisma.leavePolicy.update.mockReset();
+  prisma.leavePolicy.updateMany.mockReset();
   prisma.leavePolicy.delete.mockReset();
+  prisma.leavePolicyGroup.findMany.mockReset().mockResolvedValue([]);
+  prisma.leavePolicyGroup.findFirst.mockReset();
+  prisma.leavePolicyGroup.create.mockReset();
+  prisma.leavePolicyGroup.update.mockReset();
+  prisma.leavePolicyGroupAssignment.deleteMany.mockReset();
+  prisma.leavePolicyGroupAssignment.createMany.mockReset();
   prisma.leaveRequest.findMany.mockReset().mockResolvedValue([]);
   prisma.leaveRequest.findFirst.mockReset();
   prisma.leaveRequest.create.mockReset();
@@ -182,10 +205,133 @@ beforeEach(() => {
   prisma.leaveBalance.create.mockReset();
   prisma.leaveBalance.update.mockReset();
   prisma.user.findFirst.mockReset();
+  prisma.user.findMany.mockReset().mockResolvedValue([]);
+  prisma.salesTeam.findMany.mockReset().mockResolvedValue([]);
+  prisma.salesTeamMember.findMany.mockReset().mockResolvedValue([]);
   leavePolicyEngineMock.runForTenant.mockReset();
 });
 
 // ── /policies ──────────────────────────────────────────────────────────
+
+describe('/policy-groups', () => {
+  test('ADMIN creates one named, assigned policy with configurable type entitlements', async () => {
+    prisma.leavePolicyGroup.create.mockImplementation(({ data }) => Promise.resolve({
+      id: 30,
+      tenantId: data.tenantId,
+      name: data.name,
+      scopeType: data.scopeType,
+      approverMode: data.approverMode,
+      approverId: data.approverId,
+      isActive: true,
+      assignments: [],
+      policies: data.policies.create.map((policy, index) => ({ id: 40 + index, ...policy })),
+    }));
+
+    const res = await authedReq('post', '/api/leave/policy-groups', { role: 'ADMIN', tenantId: 4 })
+      .send({
+        name: 'Standard Staff Leave',
+        scopeType: 'ALL',
+        targetIds: [],
+        approverMode: 'MANAGER',
+        approverId: null,
+        leaveTypes: [
+          { leaveType: 'CASUAL', annualEntitlement: 9, carryForwardCap: null },
+          { leaveType: 'SICK', annualEntitlement: 7, carryForwardCap: null },
+          { leaveType: 'EARNED', annualEntitlement: 18, carryForwardCap: 5 },
+        ],
+      });
+
+    expect(res.status).toBe(201);
+    expect(prisma.leavePolicyGroup.create).toHaveBeenCalledOnce();
+    const data = prisma.leavePolicyGroup.create.mock.calls[0][0].data;
+    expect(data.tenantId).toBe(4);
+    expect(data.name).toBe('Standard Staff Leave');
+    expect(data.scopeType).toBe('ALL');
+    expect(data.assignments.create).toEqual([]);
+    expect(data.policies.create.map(({ leaveType, annualEntitlement, carryForwardCap }) => ({ leaveType, annualEntitlement, carryForwardCap }))).toEqual([
+      { leaveType: 'CASUAL', annualEntitlement: 9, carryForwardCap: null },
+      { leaveType: 'SICK', annualEntitlement: 7, carryForwardCap: null },
+      { leaveType: 'EARNED', annualEntitlement: 18, carryForwardCap: 5 },
+    ]);
+  });
+
+  test('ADMIN can create a custom leave type with its saved display name', async () => {
+    prisma.leavePolicyGroup.create.mockImplementation(({ data }) => Promise.resolve({
+      id: 32,
+      tenantId: data.tenantId,
+      name: data.name,
+      scopeType: data.scopeType,
+      approverMode: data.approverMode,
+      approverId: data.approverId,
+      isActive: true,
+      assignments: [],
+      policies: data.policies.create.map((policy, index) => ({ id: 50 + index, ...policy })),
+    }));
+
+    const res = await authedReq('post', '/api/leave/policy-groups', { role: 'ADMIN', tenantId: 4 })
+      .send({
+        name: 'Clinic Leave',
+        scopeType: 'ALL',
+        targetIds: [],
+        approverMode: 'MANAGER',
+        approverId: null,
+        leaveTypes: [{
+          leaveType: 'CUSTOM:bereavement',
+          displayName: 'Bereavement',
+          annualEntitlement: 5,
+          carryForwardCap: 1,
+        }],
+      });
+
+    expect(res.status).toBe(201);
+    const customPolicy = prisma.leavePolicyGroup.create.mock.calls[0][0].data.policies.create[0];
+    expect(customPolicy).toMatchObject({
+      name: 'Clinic Leave — Bereavement',
+      leaveType: 'CUSTOM:bereavement',
+      displayName: 'Bereavement',
+      annualEntitlement: 5,
+      carryForwardCap: 1,
+    });
+  });
+
+  test('custom leave type codes must match their display name', async () => {
+    const res = await authedReq('post', '/api/leave/policy-groups', { role: 'ADMIN' }).send({
+      name: 'Clinic Leave',
+      scopeType: 'ALL',
+      targetIds: [],
+      approverMode: 'MANAGER',
+      leaveTypes: [{ leaveType: 'CUSTOM:wrong-code', displayName: 'Bereavement', annualEntitlement: 5 }],
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INVALID_LEAVE_TYPE');
+    expect(prisma.leavePolicyGroup.create).not.toHaveBeenCalled();
+  });
+
+  test('MANAGER without the HR policy permission cannot create or edit policies', async () => {
+    const res = await authedReq('post', '/api/leave/policy-groups', { role: 'MANAGER' })
+      .send({ name: 'Blocked', scopeType: 'ALL', targetIds: [], approverMode: 'MANAGER', leaveTypes: [
+        { leaveType: 'CASUAL', annualEntitlement: 10 },
+      ] });
+
+    expect(res.status).toBe(403);
+    expect(prisma.leavePolicyGroup.create).not.toHaveBeenCalled();
+  });
+
+  test('missing configured days are rejected instead of applying a national default', async () => {
+    const res = await authedReq('post', '/api/leave/policy-groups').send({
+      name: 'Basic Staff Leave',
+      scopeType: 'ALL',
+      targetIds: [],
+      approverMode: 'MANAGER',
+      leaveTypes: [{ leaveType: 'CASUAL', annualEntitlement: '' }],
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INVALID_ANNUAL_ENTITLEMENT');
+    expect(prisma.leavePolicyGroup.create).not.toHaveBeenCalled();
+  });
+});
 
 describe('GET /policies', () => {
   test('default: filters by tenant + isActive=true', async () => {
@@ -401,6 +547,33 @@ describe('POST /requests', () => {
     expect(where.isActive).toBe(true);
   });
 
+  test('staff cannot request a policy assigned to a different employee', async () => {
+    prisma.leavePolicy.findFirst.mockResolvedValue({
+      id: 12,
+      tenantId: 1,
+      name: 'Selected Staff — Casual',
+      leaveType: 'CASUAL',
+      annualEntitlement: 10,
+      accrualPattern: 'UPFRONT',
+      isActive: true,
+      policyGroupId: 30,
+      policyGroup: {
+        isActive: true,
+        scopeType: 'EMPLOYEE',
+        approverMode: 'MANAGER',
+        assignments: [{ targetId: 99 }],
+      },
+    });
+
+    const res = await authedReq('post', '/api/leave/requests', { userId: 7, role: 'USER' }).send({
+      policyId: 12, startDate: '2026-06-01', endDate: '2026-06-01',
+    });
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('POLICY_NOT_ASSIGNED');
+    expect(prisma.leaveRequest.create).not.toHaveBeenCalled();
+  });
+
   test('insufficient balance → 409 INSUFFICIENT_BALANCE with available echoed; no row created', async () => {
     prisma.leavePolicy.findFirst.mockResolvedValue({
       id: 1, tenantId: 1, name: 'Casual', leaveType: 'CASUAL', annualEntitlement: 12,
@@ -443,18 +616,41 @@ describe('POST /requests', () => {
     // UNPAID: balance update is skipped per the route's `if (policy.leaveType !== "UNPAID")` guard.
     expect(prisma.leaveBalance.update).not.toHaveBeenCalled();
   });
+
+  test('uses the requester reporting manager as the approval target when configured', async () => {
+    prisma.leavePolicy.findFirst.mockResolvedValue({
+      id: 5, tenantId: 1, name: 'Clinic Leave — Casual', leaveType: 'CASUAL', annualEntitlement: 12,
+      accrualPattern: 'UPFRONT', isActive: true, policyGroupId: 31,
+      policyGroup: { isActive: true, scopeType: 'ALL', approverMode: 'MANAGER', assignments: [] },
+    });
+    prisma.user.findFirst
+      .mockResolvedValueOnce({ reportingToId: 8 })
+      .mockResolvedValueOnce({ id: 8 });
+    prisma.leaveBalance.findUnique.mockResolvedValue({
+      id: 51, tenantId: 1, userId: 7, policyId: 5,
+      entitled: 12, accrued: 12, used: 0, pending: 0, available: 12,
+    });
+    prisma.leaveRequest.create.mockImplementation(({ data }) => ({ id: 501, ...data }));
+
+    const res = await authedReq('post', '/api/leave/requests', { userId: 7, role: 'USER' }).send({
+      policyId: 5, startDate: '2026-06-01', endDate: '2026-06-01',
+    });
+
+    expect(res.status).toBe(201);
+    expect(prisma.leaveRequest.create.mock.calls[0][0].data.assignedApproverId).toBe(8);
+  });
 });
 
 describe('GET /requests', () => {
-  test('USER role: where.userId pinned to caller — cannot read peer rows', async () => {
+  test('USER role sees own requests and requests assigned for approval only', async () => {
     prisma.leaveRequest.findMany.mockResolvedValue([]);
 
     await authedReq('get', '/api/leave/requests?userId=999', { tenantId: 1, userId: 7, role: 'USER' });
 
     const where = prisma.leaveRequest.findMany.mock.calls[0][0].where;
     expect(where.tenantId).toBe(1);
-    // Even though we passed userId=999, the route silently narrows non-managers to their own userId.
-    expect(where.userId).toBe(7);
+    expect(where.OR).toEqual([{ userId: 7 }, { assignedApproverId: 7 }]);
+    expect(where.userId).toBeUndefined();
   });
 
   test('MANAGER role with no ?userId: where.userId is unset (sees all tenant rows)', async () => {
@@ -465,6 +661,7 @@ describe('GET /requests', () => {
     const where = prisma.leaveRequest.findMany.mock.calls[0][0].where;
     expect(where.tenantId).toBe(1);
     expect(where.userId).toBeUndefined();
+    expect(where.OR).toBeUndefined();
   });
 });
 
@@ -485,10 +682,29 @@ describe('GET /requests/:id', () => {
 // ── /requests/:id/approve & /reject ────────────────────────────────────
 
 describe('POST /requests/:id/approve', () => {
-  test('USER role → 403 (verifyRole ADMIN/MANAGER)', async () => {
+  test('USER who is not the assigned approver → 403', async () => {
+    prisma.leaveRequest.findFirst.mockResolvedValue({
+      id: 1, tenantId: 1, userId: 99, assignedApproverId: 8, policyId: 1, days: 1, status: 'PENDING',
+    });
     const res = await authedReq('post', '/api/leave/requests/1/approve', { role: 'USER' }).send({});
     expect(res.status).toBe(403);
     expect(prisma.leaveRequest.update).not.toHaveBeenCalled();
+  });
+
+  test('the assigned staff approver can approve a request', async () => {
+    prisma.leaveRequest.findFirst.mockResolvedValue({
+      id: 1, tenantId: 1, userId: 99, assignedApproverId: 7, policyId: 1, days: 1, status: 'PENDING',
+    });
+    prisma.leavePolicy.findUnique.mockResolvedValue({ id: 1, leaveType: 'UNPAID' });
+    prisma.leaveRequest.update.mockImplementation(({ data }) => ({ id: 1, ...data }));
+
+    const res = await authedReq('post', '/api/leave/requests/1/approve', { userId: 7, role: 'USER' }).send({});
+
+    expect(res.status).toBe(200);
+    expect(prisma.leaveRequest.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 1 },
+      data: expect.objectContaining({ status: 'APPROVED', approverId: 7 }),
+    }));
   });
 
   test('already-decided request → 409 ALREADY_DECIDED with current status echoed', async () => {

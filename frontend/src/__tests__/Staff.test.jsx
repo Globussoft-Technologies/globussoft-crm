@@ -540,6 +540,35 @@ describe('<Staff /> — Invite modal (#891)', () => {
     expect(within(createModal).queryByText(/^Pipeline$/i)).not.toBeInTheDocument();
   });
 
+  it('renders the Role menu in a portal and caps it to the space above the trigger', async () => {
+    renderStaff('ADMIN', {}, 'travel');
+    await waitFor(() => expect(screen.getByText('Rishu Agarwal')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('staff-add-button'));
+
+    const trigger = await screen.findByTestId('staff-create-role');
+    trigger.getBoundingClientRect = () => ({
+      width: 240,
+      height: 500,
+      top: 234,
+      bottom: 734,
+      left: 40,
+      right: 280,
+      x: 40,
+      y: 500,
+      toJSON: () => ({}),
+    });
+    fireEvent.click(trigger);
+
+    const menu = await screen.findByRole('listbox');
+    expect(menu.parentElement).toBe(document.body);
+    expect(menu).toHaveStyle({
+      position: 'fixed',
+      bottom: '538px',
+      maxHeight: '218px',
+      overflowY: 'auto',
+    });
+  });
+
   it('clicking Add Staff opens the modal, shows selectable sub-brands, and X closes it', async () => {
     renderStaff('ADMIN', {}, 'travel');
     await waitFor(() => expect(screen.getByText('Rishu Agarwal')).toBeInTheDocument());

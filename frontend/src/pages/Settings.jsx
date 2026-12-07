@@ -54,7 +54,6 @@ import SettingsWorkspace, { SettingsSection } from "../components/settings/Setti
 import SettingsHelp from "../components/settings/SettingsHelp";
 import TravelIntegrationTiles from "../components/settings/TravelIntegrationTiles";
 import NotificationEmailCcSettings from "../components/NotificationEmailCcSettings";
-import NotificationsCenter from "./NotificationsCenter";
 
 // #391: single source of truth for the default brand color so the color
 // picker swatch, the placeholder hint, and the color actually applied
@@ -134,7 +133,6 @@ export default function Settings() {
     || canManageSettings;
   const canUseNotificationSettings = !permissionsReady || !ctxUser
     || hasPermission("notification_settings", "read");
-  const canViewNotificationsInbox = permissionsReady && hasPermission("notifications", "read");
   const configuredSettingsSurfaces = permissionKeys
     .filter((key) => key.startsWith("settings_sections."))
     .map((key) => key.slice("settings_sections.".length));
@@ -151,7 +149,6 @@ export default function Settings() {
   const allowedSettingsSurfaces = hasFullSettingsWorkspace ? null : [
     ...configuredSettingsSurfaces,
     ...(!hasExplicitSectionConfiguration && canUseNotificationSettings ? ["notification_settings"] : []),
-    ...(!hasExplicitSectionConfiguration && canViewNotificationsInbox ? ["notifications_inbox"] : []),
     ...(!hasExplicitSectionConfiguration && canSeeRecoverySection ? ["role_recovery"] : []),
   ];
   const canUseGeneralSurface = hasFullSettingsWorkspace || configuredSettingsSurfaces.includes("general");
@@ -1109,39 +1106,26 @@ export default function Settings() {
         animation: "fadeIn 0.5s ease-out",
       }}
     >
-      <header style={{ marginBottom: "2.5rem" }}>
-        <h1 style={{ fontSize: "2rem", fontWeight: "bold" }}>
-          {canViewTenantSettings ? "Organization Settings" : "Settings"}
-        </h1>
-        <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
-          {canViewTenantSettings
-            ? "Manage team members, roles, and administrative security."
-            : "Manage your personal notification preferences and inbox."}
-        </p>
-        {/* Owner-only quick-link to the subscription catalog editor. Hidden
+      <header>
+        <div className="gs-page-heading-row">
+          <div>
+            <h1 style={{ fontSize: "2rem", fontWeight: "bold" }}>
+              {canViewTenantSettings ? "Organization Settings" : "Settings"}
+            </h1>
+            <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+              {canViewTenantSettings
+                ? "Manage team members, roles, and administrative security."
+                : "Manage your personal notification preferences and inbox."}
+            </p>
+          </div>
+          {isOwner && <Link to="/manage-plans" className="gs-subscription-link">
+            <CreditCard size={14} /> Manage Subscription Plans <ArrowRight size={13} />
+          </Link>}
+        </div>
+        {/* The owner-only subscription catalog link is aligned with the heading. */}
+        {/* Hidden
             for non-owners — the ManagePlans page itself also gates render
             on isOwner so a direct URL hit shows the access-denied panel. */}
-        {isOwner && (
-          <Link
-            to="/manage-plans"
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 8,
-              marginTop: "1rem",
-              padding: "8px 14px",
-              fontSize: "0.85rem",
-              fontWeight: 600,
-              background: "var(--accent-color)",
-              color: "#fff",
-              borderRadius: 8,
-              textDecoration: "none",
-            }}
-          >
-            <CreditCard size={14} /> Manage Subscription Plans{" "}
-            <ArrowRight size={13} />
-          </Link>
-        )}
         {/* Lead custom fields — generic vertical only. LeadFields.jsx itself
             also redirects a direct URL hit from wellness/travel tenants. */}
         {/* {ctxTenant?.vertical !== "wellness" && ctxTenant?.vertical !== "travel" && (
@@ -2560,9 +2544,6 @@ export default function Settings() {
           {/* Notification Preferences Card */}
           {canUseNotificationSettings && (
             <SettingsSection section="notifications" surface="notification_settings"><NotificationPreferencesCard notify={notify} isTravel={ctxTenant?.vertical === "travel"} isAdmin={ctxUser?.role === "ADMIN"} /></SettingsSection>
-          )}
-          {canViewNotificationsInbox && (
-            <SettingsSection section="notifications" surface="notifications_inbox"><NotificationsCenter /></SettingsSection>
           )}
 
           {/* Branding Card */}

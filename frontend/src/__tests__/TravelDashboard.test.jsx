@@ -202,6 +202,7 @@ const WORKLOAD_DEFAULT = {
     {
       userId: 7, name: 'Bob Agent', email: 'bob@x.com',
       openTasks: 3, overdueTasks: 1, bySubBrand: { tmc: 2, rfu: 1 },
+      assignedContactsBySubBrand: { tmc: { count: 2 }, rfu: { count: 1 } },
     },
   ],
   unassigned: { openTasks: 0, overdueTasks: 0, bySubBrand: {} },
@@ -330,6 +331,8 @@ describe('<TravelDashboard /> — loading / fetch / error', () => {
 
     const staffLink = screen.getByRole('link', { name: /Open staff page for Bob Agent/i });
     expect(staffLink).toHaveAttribute('href', '/staff?highlight=7');
+    expect(screen.getByRole('link', { name: /View tasks$/i })).toHaveAttribute('href', '/tasks?assignee=7');
+    expect(screen.getByRole('link', { name: /View contacts \(3\)/i })).toHaveAttribute('href', '/contacts?assignedToId=7');
   });
 
   it('renders the unavailable state and notifies on error', async () => {

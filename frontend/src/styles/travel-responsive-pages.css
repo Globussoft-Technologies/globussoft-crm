@@ -6,6 +6,34 @@ is that the sidebar text and icon will reduce based on viewport/* Travel pages w
   max-width: 100%;
 }
 
+.travel-trips-page__title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.travel-trips-page__title-row > h1 {
+  min-width: 0;
+}
+
+.travel-trips-page__title-row > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+@media (min-width: 900px) {
+  .travel-trips-page__header > :first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .travel-trips-page__header > button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}
+
 .tmc-trip-badge {
   color-scheme: light;
   display: inline-flex;
@@ -341,6 +369,7 @@ is that the sidebar text and icon will reduce based on viewport/* Travel pages w
     display: grid !important;
     grid-template-columns: minmax(0, 1fr);
     gap: 10px !important;
+    margin-bottom: 10px;
   }
 
   .travel-trips-page__header > :first-child {
@@ -771,8 +800,11 @@ is that the sidebar text and icon will reduce based on viewport/* Travel pages w
   }
 
   .travel-trips-page__header > button {
-    width: 100%;
-    justify-self: stretch;
+    width: max-content;
+    min-width: 96px;
+    justify-self: start;
+    justify-content: center;
+    text-align: center;
   }
 
   .travel-trips-page__filters {

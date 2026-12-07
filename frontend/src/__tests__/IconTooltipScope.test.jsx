@@ -4,7 +4,7 @@ import IconTooltipScope from '../components/ui/IconTooltipScope';
 
 it('portals the visual label outside the card and removes it on pointer exit or blur', () => {
   const { container } = render(<IconTooltipScope>
-    <button aria-label="Delete page" data-icon-tip="Delete page" data-tip-position="below" data-tip-tone="danger" />
+    <button aria-label="Delete page" data-icon-tip="Delete page" data-tip-position="below" data-tip-gap="7" data-tip-tone="danger" />
   </IconTooltipScope>);
   const button = screen.getByRole('button', { name: 'Delete page' });
   vi.spyOn(button, 'getBoundingClientRect').mockReturnValue({ left: 12, width: 32, top: 8, bottom: 40 });
@@ -14,6 +14,7 @@ it('portals the visual label outside the card and removes it on pointer exit or 
   expect(tip).toHaveAttribute('aria-hidden', 'true');
   expect(tip).toHaveAttribute('data-tone', 'danger');
   expect(tip).toHaveAttribute('data-position', 'below');
+  expect(tip.style.top).toBe('47px');
   fireEvent.pointerOut(button);
   expect(tip).not.toBeInTheDocument();
   button.focus();

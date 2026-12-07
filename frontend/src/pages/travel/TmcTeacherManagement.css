@@ -240,6 +240,13 @@ body[data-vertical="travel"] .travel-app-shell .travel-content-frame .tmc-teache
   vertical-align: middle;
 }
 
+.tmc-teacher-page__directory-table th:last-child,
+.tmc-teacher-page__directory-table td:last-child {
+  width: 1%;
+  text-align: center;
+  white-space: nowrap;
+}
+
 .tmc-teacher-page__trip-link {
   display: grid;
   gap: 0.12rem;
@@ -277,8 +284,7 @@ body[data-vertical="travel"] .travel-app-shell .travel-content-frame .tmc-teache
   text-decoration: none;
 }
 
-.tmc-teacher-page__teacher-link:hover strong,
-.tmc-teacher-page__view-link:hover {
+.tmc-teacher-page__teacher-link:hover strong {
   color: var(--tmc-teacher-accent);
 }
 
@@ -313,15 +319,321 @@ body[data-vertical="travel"] .travel-app-shell .travel-content-frame .tmc-teache
   white-space: nowrap;
 }
 
-.tmc-teacher-page__view-link {
-  display: inline-flex;
+.tmc-teacher-page__row-actions {
+  display: flex;
   align-items: center;
-  gap: 0.2rem;
-  color: var(--tmc-teacher-accent);
-  font-size: 0.73rem;
-  font-weight: 700;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 0.4rem;
+}
+
+.tmc-teacher-page__directory-action {
+  display: inline-grid;
+  flex: 0 0 34px;
+  box-sizing: border-box;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--surface-color, #fff);
+  color: var(--text-secondary);
+  cursor: pointer;
   text-decoration: none;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.tmc-teacher-page__directory-action:hover {
+  border-color: var(--primary-color, var(--accent-color));
+  background: var(--hover-bg, var(--subtle-bg-3));
+  color: var(--primary-color, var(--accent-color));
+}
+
+.tmc-teacher-page__directory-action:focus-visible {
+  outline: 2px solid var(--primary-color, var(--accent-color));
+  outline-offset: 2px;
+}
+
+.tmc-catalogue-settings-backdrop {
+  position: fixed;
+  z-index: 10000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 1rem;
+  background: var(--overlay-bg, rgba(15, 23, 42, 0.58));
+}
+
+.tmc-catalogue-settings-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  max-height: min(90vh, 860px);
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--modal-bg, var(--surface-color, #fff));
+  color: var(--text-primary);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.24);
+}
+
+.tmc-catalogue-settings-dialog.has-catalogue-list {
+  height: min(720px, calc(100dvh - 2rem));
+}
+
+.tmc-catalogue-settings-dialog__header,
+.tmc-catalogue-settings-dialog__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.15rem;
+}
+
+.tmc-catalogue-settings-dialog__header {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.tmc-catalogue-settings-dialog__header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.tmc-catalogue-settings-dialog__header p {
+  margin: 0.3rem 0 0;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.tmc-catalogue-settings-dialog__close {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+}
+
+.tmc-catalogue-settings-dialog__access-options {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  min-width: 0;
+  margin: 1rem 1.15rem 0;
+  padding: 0;
+  border: 0;
+}
+
+.tmc-catalogue-settings-dialog__access-options legend {
+  grid-column: 1 / -1;
+  margin-bottom: 0.55rem;
+  padding: 0;
+  color: var(--text-primary);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.tmc-catalogue-settings-dialog__access-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  background: var(--surface-color, #fff);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.tmc-catalogue-settings-dialog__access-option.is-selected {
+  border-color: var(--primary-color, var(--accent-color));
+  background: var(--surface-color, #fff);
+  box-shadow: 0 0 0 1px var(--primary-color, var(--accent-color));
+}
+
+.tmc-catalogue-settings-dialog__access-option:hover {
+  border-color: var(--primary-color, var(--accent-color));
+}
+
+.tmc-catalogue-settings-dialog__access-option input,
+.tmc-catalogue-settings-dialog__file input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0.08rem 0 0;
+  accent-color: var(--primary-color, var(--accent-color));
+}
+
+.tmc-catalogue-settings-dialog__access-option span,
+.tmc-catalogue-settings-dialog__file span {
+  display: grid;
+  min-width: 0;
+  gap: 0.15rem;
+}
+
+.tmc-catalogue-settings-dialog__access-option strong {
+  font-size: 0.8rem;
+}
+
+.tmc-catalogue-settings-dialog__access-option small,
+.tmc-catalogue-settings-dialog__file small {
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  line-height: 1.4;
+}
+
+.tmc-catalogue-settings-dialog__summary {
+  padding: 0.65rem 1.15rem;
+  color: var(--text-secondary);
+  font-size: 0.73rem;
+  flex: 0 0 auto;
+}
+
+.tmc-catalogue-settings-dialog__instructions {
+  flex: 0 0 auto;
+  margin: 0 1.15rem 0.65rem;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
+
+.tmc-catalogue-settings-dialog__filters {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.55rem;
+  padding: 0 1.15rem 0.65rem;
+}
+
+.tmc-catalogue-settings-dialog__filters select,
+.tmc-catalogue-settings-dialog__search {
+  min-width: 0;
+  height: 36px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: var(--input-bg, var(--surface-color));
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.74rem;
+}
+
+.tmc-catalogue-settings-dialog__filters select {
+  padding: 0 0.55rem;
+  color-scheme: inherit;
+}
+
+.tmc-catalogue-settings-dialog__search {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0 0.55rem;
+  color: var(--text-secondary);
+}
+
+.tmc-catalogue-settings-dialog__search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.74rem;
+}
+
+.tmc-catalogue-settings-dialog__bulk-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0 1.15rem 0.55rem;
+  color: var(--text-secondary);
+  font-size: 0.69rem;
+}
+
+.tmc-catalogue-settings-dialog__bulk-actions > div {
+  display: flex;
+  gap: 0.8rem;
+}
+
+.tmc-catalogue-settings-dialog__bulk-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.tmc-catalogue-settings-dialog__list {
+  display: grid;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  margin: 0 1.15rem;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+
+.tmc-catalogue-settings-dialog__file {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  padding: 0.58rem 0.7rem;
+  border-bottom: 1px solid var(--border-color);
+  cursor: pointer;
+}
+
+.tmc-catalogue-settings-dialog__file:last-child {
+  border-bottom: 0;
+}
+
+.tmc-catalogue-settings-dialog__file:hover {
+  background: var(--hover-bg, var(--subtle-bg-3));
+}
+
+.tmc-catalogue-settings-dialog__file strong {
+  overflow: hidden;
+  font-size: 0.74rem;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tmc-catalogue-settings-dialog__file small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tmc-catalogue-settings-dialog__loading {
+  display: grid;
+  min-height: 180px;
+  place-items: center;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.tmc-catalogue-settings-dialog__error {
+  flex: 0 0 auto;
+  margin: 1rem 1.15rem 0;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid rgba(220, 38, 38, 0.25);
+  border-radius: 8px;
+  background: rgba(220, 38, 38, 0.08);
+  color: var(--danger-color, #b42318);
+  font-size: 0.75rem;
+}
+
+.tmc-catalogue-settings-dialog__footer {
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  margin-top: 0.8rem;
+  border-top: 1px solid var(--border-color);
 }
 
 .tmc-teacher-page__muted {
@@ -904,5 +1216,37 @@ body[data-vertical="travel"] .tmc-teacher-page__trip-select-search > input {
   .tmc-teacher-page__pagination {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .tmc-catalogue-settings-dialog {
+    max-height: calc(100dvh - 1rem);
+  }
+
+  .tmc-catalogue-settings-dialog.has-catalogue-list {
+    height: calc(100dvh - 1rem);
+  }
+
+  .tmc-catalogue-settings-dialog__access-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tmc-catalogue-settings-dialog__filters {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .tmc-catalogue-settings-dialog__filters select {
+    width: 100%;
+    height: 36px;
+  }
+
+  .tmc-catalogue-settings-dialog__bulk-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .tmc-catalogue-settings-dialog__header,
+  .tmc-catalogue-settings-dialog__footer {
+    padding-inline: 0.85rem;
   }
 }

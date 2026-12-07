@@ -57,6 +57,7 @@ const NOTIFICATION_SETTINGS_BASELINE_PERMISSIONS = [
 ];
 const NOTIFICATION_SETTINGS_DEFAULTS_MIGRATION_KEY = 'rbac.notificationSettingsDefaults.v1';
 const TRAVEL_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.travelSidebarPermissions.v1';
+const TRAVEL_PUBLIC_LINKS_PERMISSION_MIGRATION_KEY = 'rbac.travelPublicLinksPermission.v1';
 const WELLNESS_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.wellnessSidebarPermissions.v2';
 const WELLNESS_MY_PACKAGES_CUSTOMER_PERMISSION_MIGRATION_KEY = 'rbac.wellnessMyPackagesCustomerPermission.v1';
 
@@ -850,6 +851,58 @@ async function migrateTravelSidebarPermissions(stats, tenantId) {
   });
 }
 
+/**
+ * Keep existing Travel marketing roles able to use the reusable Links page.
+ * The general Travel sidebar migration may already have run before Links was
+ * introduced, so this uses its own one-time marker. Existing marketing.read
+ * grants are the compatibility source for public_links.read.
+ */
+async function migrateTravelPublicLinksPermission(stats, tenantId) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: TRAVEL_PUBLIC_LINKS_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  const grants = sidebarGrantBatch(stats);
+  const roles = await prisma.role.findMany({
+    where: { tenantId },
+    include: { permissions: true },
+  });
+
+  for (const role of roles) {
+    if (role.key === 'CUSTOMER' || role.userType === 'CUSTOMER') continue;
+    const existing = new Set(
+      (role.permissions || []).map((permission) => `${permission.module}.${permission.action}`),
+    );
+    if (existing.has('marketing.read')) {
+      grants.add(role.id, existing, 'public_links', 'read');
+    }
+  }
+
+  await grants.flush();
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: TRAVEL_PUBLIC_LINKS_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: TRAVEL_PUBLIC_LINKS_PERMISSION_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
 async function migrateWellnessSidebarPermissions(stats, tenantId) {
   const marker = await prisma.tenantSetting.findUnique({
     where: {
@@ -1225,6 +1278,7 @@ async function provisionTenantRbacInternal(stats, tenantId, vertical) {
     }
     if (vertical === 'travel') {
       await migrateTravelSidebarPermissions(stats, tenantId);
+      await migrateTravelPublicLinksPermission(stats, tenantId);
     }
 
     // Wellness-vertical custom roles. Auto-provisioned only for wellness

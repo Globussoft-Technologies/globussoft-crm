@@ -131,8 +131,8 @@ describe('tenant page visibility normalization', () => {
   it('uses only the exact Travel sidebar order, section, label and route presentation', () => {
     const catalog = visibility.getTenantPageVisibilityCatalog('travel');
     expect(catalog).toHaveLength(visibility.TRAVEL_SIDEBAR_PRESENTATION.length);
-    expect(catalog).toHaveLength(54);
-    expect(new Set(catalog.map((page) => page.path)).size).toBe(54);
+    expect(catalog).toHaveLength(55);
+    expect(new Set(catalog.map((page) => page.path)).size).toBe(55);
     expect(catalog.every((page) => Boolean(page.description))).toBe(true);
     expect(catalog.map(({ path, label, category }) => ({ path, label, category })))
       .toEqual(visibility.TRAVEL_SIDEBAR_PRESENTATION);
@@ -157,6 +157,12 @@ describe('tenant page visibility normalization', () => {
       category: 'Administration',
       description: 'TMC teacher registration, profiles, trips, and parent registrations.',
       requiredPermissions: [{ module: 'teacher_onboarding', action: 'read' }],
+    });
+    expect(catalog.find((page) => page.path === '/travel/links')).toMatchObject({
+      label: 'Links',
+      category: 'Administration',
+      description: 'Reusable public links for travel forms, published pages, and portals.',
+      requiredPermissions: [{ module: 'public_links', action: 'read' }],
     });
     for (const path of ['/home', '/dashboard', '/pipeline', '/forecasting', '/quotas']) {
       expect(catalog.some((page) => page.path === path)).toBe(false);
@@ -367,8 +373,8 @@ describe('tenant page visibility resolution', () => {
       [],
     );
 
-    expect(TRAVEL_SIDEBAR_PERMISSION_SPECS).toHaveLength(54);
-    expect(new Set(targetModules).size).toBe(54);
+    expect(TRAVEL_SIDEBAR_PERMISSION_SPECS).toHaveLength(55);
+    expect(new Set(targetModules).size).toBe(55);
     expect(new Set(Object.keys(filtered))).toEqual(new Set([...targetModules, 'settings_sections']));
     expect(filtered.settings_sections).toContain('website_hosting');
   });

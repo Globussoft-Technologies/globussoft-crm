@@ -349,6 +349,7 @@ describe('filterSidebarPages', () => {
       // '/travel/pipeline',
       '/contacts',
       '/travel/diagnostics',
+      '/travel/links',
       '/travel/trip-knowledge',
       '/travel/itineraries',
       '/travel/trips',

@@ -13,6 +13,7 @@
 //   - Cost master       active rows + by-subBrand breakdown
 //   - Pricing rules     seasons + markup rules
 //   - Web check-ins     total + pending/done/missed breakdown
+//   - Shareable links   permission-gated shortcut to public forms/pages
 //
 // Plus a "Recent trips" panel below with the newest 5 trips and quick
 // links into the detail page, and — for MANAGER/ADMIN — a "Team workload"
@@ -23,18 +24,21 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   AlertCircle, BadgePercent, Calendar as CalendarIcon,
-  ClipboardCheck, Compass, IndianRupee, FileText, Luggage,
+  ClipboardCheck, Compass, IndianRupee, FileText, Link2, Luggage,
   Map as MapIcon, RefreshCw, ShieldCheck, Ticket, Users, X,
 } from "lucide-react";
 import { AuthContext } from "../../App";
+import { usePermissions } from "../../hooks/usePermissions";
 import { fetchApi } from "../../utils/api";
 import { useNotify } from "../../utils/notify";
 import { useActiveSubBrand } from "../../utils/subBrand";
+import { accessibleSubBrands } from "../../utils/travelSubBrand";
 import TopScrollSync from "../../components/TopScrollSync";
 import { dashboardNavigationState } from "../../utils/dashboardNavigation";
 
 export default function TravelDashboard() {
   const { user, tenant } = useContext(AuthContext) || {};
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
   const notify = useNotify();
   const { activeSubBrand } = useActiveSubBrand();
   const [data, setData] = useState(null);
@@ -50,9 +54,69 @@ export default function TravelDashboard() {
   // are wired up (Gmail, Calendar, WhatsApp, Drive, AI, Razorpay).
   const [readiness, setReadiness] = useState(null);
   const [showReadiness, setShowReadiness] = useState(false);
+  const [linksPageEnabled, setLinksPageEnabled] = useState(false);
+  const [meetingFormCount, setMeetingFormCount] = useState(null);
   const hasDataRef = useRef(false);
   const upcomingTripsHref = buildUpcomingTripsHref();
   const diagnosticsLast30dHref = buildDiagnosticsLast30dHref();
+  const hasLinksPermission = permissionsReady && hasPermission("public_links", "read");
+  const canOpenLinks = hasLinksPermission && linksPageEnabled && meetingFormCount !== null;
+  const linksFormsCount = 3 + accessibleSubBrands(user).length + (meetingFormCount ?? 0);
+  const linksPagesCount = 1 + (Number(data?.landingPages?.published) || 0);
+
+  useEffect(() => {
+    if (!hasLinksPermission) {
+      setMeetingFormCount(null);
+      return undefined;
+    }
+    let active = true;
+    setMeetingFormCount(null);
+    fetchApi("/api/travel/meeting-forms", { silent: true })
+      .then((result) => {
+        if (!active) return;
+        const forms = Array.isArray(result)
+          ? result
+          : Array.isArray(result?.forms)
+            ? result.forms
+            : Array.isArray(result?.items)
+              ? result.items
+              : [];
+        setMeetingFormCount(forms.filter((form) => (
+          form?.publicKey && form.createZoom !== false && form.isActive !== false
+        )).length);
+      })
+      .catch(() => {
+        if (active) setMeetingFormCount(0);
+      });
+    return () => { active = false; };
+  }, [hasLinksPermission]);
+
+  useEffect(() => {
+    let active = true;
+    setLinksPageEnabled(false);
+    const loadPageVisibility = () => {
+      fetchApi("/api/pages/me", { silent: true })
+        .then((result) => {
+          if (!active) return;
+          const hiddenPaths = Array.isArray(result?.hiddenPaths) ? result.hiddenPaths : [];
+          const linksPath = "/travel/links";
+          setLinksPageEnabled(!hiddenPaths.some((path) => (
+            typeof path === "string" && (linksPath === path || linksPath.startsWith(`${path}/`))
+          )));
+        })
+        .catch(() => {
+          // Match TenantPageGuard's fail-open behavior if the optional
+          // organization visibility setting cannot be loaded.
+          if (active) setLinksPageEnabled(true);
+        });
+    };
+    loadPageVisibility();
+    window.addEventListener("sidebar:pages-changed", loadPageVisibility);
+    return () => {
+      active = false;
+      window.removeEventListener("sidebar:pages-changed", loadPageVisibility);
+    };
+  }, [tenant?.id]);
 
   const loadReadiness = () => {
     fetchApi("/api/travel/dashboard/readiness")
@@ -250,6 +314,15 @@ export default function TravelDashboard() {
               footer={readiness ? <ReadinessTileFooter checks={readiness.checks} /> : "Loading readiness…"}
               onClick={() => setShowReadiness(true)}
             />
+            {canOpenLinks && (
+              <Tile
+                icon={Link2}
+                label="Links"
+                value={linksFormsCount + linksPagesCount}
+                footer={`Forms: ${linksFormsCount} · Pages: ${linksPagesCount}`}
+                link="/travel/links"
+              />
+            )}
           </div>
 
           <section className="travel-dashboard-section travel-dashboard-recent-trips" style={{ ...card, marginTop: 16 }}>

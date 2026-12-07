@@ -54,6 +54,7 @@ const visibilityById = {
     pages: [
       { path: "/home", label: "Home", category: "Core" },
       { path: "/travel", label: "Travel Dashboard", category: "Core" },
+      { path: "/travel/links", label: "Links", category: "Administration" },
       { path: "/travel/reviews", label: "Reviews", category: "Communication" },
     ],
   },
@@ -170,6 +171,17 @@ describe("SuperAdminPageVisibility", () => {
     expect(screen.queryByRole("rowheader", { name: /Acme Generic/ })).not.toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: /Appointments/ })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: /Quotes/ })).not.toBeInTheDocument();
+  });
+
+  test("includes Links in the Travel page visibility catalog", async () => {
+    render(<SuperAdminPageVisibility />);
+    await screen.findByRole("rowheader", { name: /Acme Generic/ });
+    fireEvent.change(screen.getByRole("combobox", { name: "Filter organizations by vertical" }), {
+      target: { value: "travel" },
+    });
+
+    expect(screen.getByRole("rowheader", { name: /Travel Stall/ })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /^Links/ })).toBeInTheDocument();
   });
 
   test("lets Super Admin hide the complete Wellness WhatsApp workspace", async () => {

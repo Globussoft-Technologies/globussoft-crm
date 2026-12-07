@@ -709,3 +709,62 @@ describe('MANAGER permission backfill - seed-on-creation only', () => {
     ).toHaveLength(0);
   });
 });
+
+describe('Travel public Links permission compatibility', () => {
+  test('existing marketing readers receive public_links.read even after the sidebar migration ran', async () => {
+    const previousSidebarMigrationKey = 'rbac.travelSidebarPermissions.v1';
+    mockPrisma.tenantSetting.findUnique.mockImplementation(({ where }) => (
+      where.tenantId_key.key === previousSidebarMigrationKey
+        ? Promise.resolve({ id: 1 })
+        : Promise.resolve(null)
+    ));
+    mockPrisma.role.findMany.mockResolvedValue([
+      {
+        id: 701,
+        key: 'MANAGER',
+        userType: 'STAFF',
+        permissions: [{ module: 'marketing', action: 'read' }],
+      },
+      {
+        id: 702,
+        key: 'CUSTOMER',
+        userType: 'CUSTOMER',
+        permissions: [{ module: 'marketing', action: 'read' }],
+      },
+      {
+        id: 703,
+        key: 'USER',
+        userType: 'STAFF',
+        permissions: [{ module: 'public_links', action: 'read' }],
+      },
+    ]);
+
+    await provisionTenantRbac(204, { vertical: 'travel' });
+
+    const migratedPermissions = mockPrisma.rolePermission.createMany.mock.calls
+      .flatMap((call) => call[0].data);
+    expect(migratedPermissions).toContainEqual({
+      roleId: 701,
+      module: 'public_links',
+      action: 'read',
+    });
+    expect(migratedPermissions).not.toContainEqual({
+      roleId: 702,
+      module: 'public_links',
+      action: 'read',
+    });
+    expect(migratedPermissions).not.toContainEqual({
+      roleId: 703,
+      module: 'public_links',
+      action: 'read',
+    });
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        tenantId_key: {
+          tenantId: 204,
+          key: 'rbac.travelPublicLinksPermission.v1',
+        },
+      },
+    }));
+  });
+});

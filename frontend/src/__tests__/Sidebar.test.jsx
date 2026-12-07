@@ -160,6 +160,7 @@ const TRAVEL_ALL_SIDEBAR_PERMS = Object.values(TRAVEL_SIDEBAR_PERMISSION_BY_PATH
   .map(({ module, action }) => `${module}.${action}`);
 const TRAVEL_MANAGER_PAGE_PERMS = [
   'travel_dashboard.read', 'leads.read', 'contacts.read', 'diagnostics.read',
+  'public_links.read',
   'itineraries.read', 'trips.read', 'tmc_catalogue.read', 'web_checkins.read',
   'cost_master.read', 'sightseeing.read', 'itinerary_templates.read',
   'reports.read', 'travel_reviews.read', 'suppliers.read',
@@ -934,6 +935,7 @@ describe('Sidebar — load-bearing render surface', () => {
       renderSidebar({ vertical: 'travel', role: 'ADMIN', tenantName: 'TMC Travel' });
       expect(screen.getByText('Itineraries')).toBeTruthy();
       expect(screen.getByText('TMC Trips')).toBeTruthy();
+      expect(screen.getByText('Links')).toBeTruthy();
       expect(screen.getByText('Suppliers')).toBeTruthy();
       // Phase 3 Visa Sure section is admin-only. "Visa Sure" appears both as
       // a section label AND as a switcher option — accept ≥1 match.
@@ -1782,6 +1784,17 @@ describe('Sidebar — load-bearing render surface', () => {
       expect(screen.getByText('Quote Builder')).toBeTruthy();
       expect(screen.queryByText('Quotes')).toBeNull();
       expect(screen.queryByText('Quote Templates')).toBeNull();
+      expect(screen.queryByText('Links')).toBeNull();
+    });
+
+    it('shows Links to staff with the public links permission', () => {
+      renderSidebar({
+        vertical: 'travel',
+        role: 'USER',
+        permissions: ['public_links.read'],
+      });
+
+      expect(screen.getByText('Links')).toBeTruthy();
     });
 
     it('hides manager-only travel items for USER role', () => {

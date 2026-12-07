@@ -59,6 +59,7 @@ import {
   CreditCard,
   Sparkles,
   ExternalLink,
+  Link2,
   PhoneCall,
   Stethoscope,
   HeartPulse,
@@ -2499,10 +2500,11 @@ function renderTravelNav({
         <Link to="/travel/pricing-rules" icon={BadgePercent} label="Pricing Rules" requiredPermission={{ module: "pricing", action: "manage" }} />
       </>)}
 
-      {group("Administration", ["/staff", "/settings/roles", ...(canManageTmcTeachers ? ["/travel/tmc/teachers"] : []), "/audit-log", "/travel/reports"], <>
+      {group("Administration", ["/staff", "/settings/roles", ...(canManageTmcTeachers ? ["/travel/tmc/teachers"] : []), "/travel/links", "/audit-log", "/travel/reports"], <>
         <Link to="/staff" icon={UsersRound} label="Staff" requiredPermission={{ module: "staff", action: "read" }} />
         <Link to="/settings/roles" icon={ShieldCheck} label="Roles" requiredPermission={{ module: "roles", action: "read" }} />
         {canManageTmcTeachers && <Link to="/travel/tmc/teachers" icon={GraduationCap} label="Teacher OnBoarding" requiredPermission={{ module: "teacher_onboarding", action: "read" }} />}
+        <Link to="/travel/links" icon={Link2} label="Links" requiredPermission={{ module: "public_links", action: "read" }} />
         <Link to="/audit-log" icon={ScrollText} label="Audit Log" requiredPermission={{ module: "audit", action: "read" }} />
         <Link to="/travel/reports" icon={BarChart3} label="Reports" requiredPermission={{ module: "reports", action: "read" }} />
       </>)}
@@ -2746,6 +2748,7 @@ function renderTravelNavLegacy({
         <Link to="/staff" icon={UsersRound} label="Staff" requiredPermission={{ module: "staff", action: "read" }} />
         <Link to="/settings" icon={Settings} label="Settings" requiredPermission={{ module: "settings", action: "read" }} />
         <Link to="/settings/roles" icon={ShieldCheck} label="Roles" requiredPermission={{ module: "roles", action: "read" }} />
+        <Link to="/travel/links" icon={Link2} label="Links" requiredPermission={{ module: "public_links", action: "read" }} />
         <Link to="/audit-log" icon={ScrollText} label="Audit Log" requiredPermission={{ module: "audit", action: "read" }} />
       </Section>
 

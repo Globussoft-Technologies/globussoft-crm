@@ -364,6 +364,7 @@ const TRAVEL_MODULES = {
   brochure_engine: ["read", "write", "update", "delete", "manage"],
   email_automation: ["read", "write", "update", "delete", "manage"],
   travel_web_forms: ["read", "write", "update", "delete"],
+  public_links: ["read"],
   meeting_forms: ["read", "write", "update", "delete", "manage"],
   landing_pages: ["read", "write", "update", "delete", "manage"],
   travel_inbox: ["read", "write", "delete", "export"],
@@ -431,7 +432,7 @@ const TRAVEL_MODULES = {
   // TMC vertical school-trip planning surfaces
   // Independently assigned access to the TMC teacher registration and
   // profile directory. This key exists in the Travel catalog only.
-  teacher_onboarding: ["read"],
+  teacher_onboarding: ["read", "update"],
   curriculum: ["read", "write", "update", "delete"],
   school_terms: ["read", "write", "update", "delete"],
   // RFU Umrah sub-brand surfaces
@@ -642,7 +643,7 @@ const TRAVEL_DOMAINS_BODY = [
   },
   {
     domain: "Travel Administration",
-    modules: ["teacher_onboarding"],
+    modules: ["teacher_onboarding", "public_links"],
   },
   {
     domain: "Travel Marketing",

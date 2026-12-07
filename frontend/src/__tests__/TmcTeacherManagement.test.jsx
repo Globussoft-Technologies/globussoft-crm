@@ -146,10 +146,56 @@ describe('TMC teacher onboarding pages', () => {
     expect(screen.getByRole('heading', { name: 'Teacher registration link' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Registered teachers (1)' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', expect.stringContaining('/tmc/register/teacher'));
+    expect(screen.getByRole('link', { name: 'View teacher details for Asha Rao' })).toHaveAttribute('title', 'View teacher details for Asha Rao');
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining('/tmc/register/teacher')));
     expect(notifyObj.success).toHaveBeenCalledWith('Teacher registration link copied');
     expect(screen.queryByRole('region', { name: 'Teacher details' })).toBeNull();
+  });
+
+  it('lets authorized admins choose visible catalogue PDFs per teacher while preserving the all-PDF default', async () => {
+    permissionState.permissions = ['teacher_onboarding.read', 'teacher_onboarding.update'];
+    const settingsUrl = '/api/portal/tmc/staff/teachers/7/catalogues';
+    const catalogueSettings = {
+      showAll: true,
+      visibleFileIds: [],
+      catalogues: [
+        { driveFileId: 'pdf-day', fileName: 'Day trip.pdf', folderPath: 'TMC/DAY TRIPS' },
+        { driveFileId: 'pdf-domestic', fileName: 'Domestic tour.pdf', folderPath: 'TMC/DOMESTIC' },
+      ],
+    };
+    renderPage({}, withTeacher({ [settingsUrl]: catalogueSettings }));
+
+    const settingsButton = await screen.findByRole('button', { name: 'Catalogue visibility settings for Asha Rao' });
+    expect(settingsButton).toHaveAttribute('title', 'Manage catalogue visibility for Asha Rao');
+    expect(settingsButton).not.toHaveTextContent('Settings');
+    fireEvent.click(settingsButton);
+    const dialog = await screen.findByRole('dialog', { name: 'Catalogue visibility' });
+    const showAllOption = within(dialog).getByRole('radio', { name: /Show all PDFs/ });
+    expect(showAllOption).toBeChecked();
+    expect(within(dialog).getByText('2 PDFs are included for this teacher.')).toBeInTheDocument();
+    const allModeDayTrip = within(dialog).getByRole('checkbox', { name: /Day trip\.pdf/ });
+    expect(allModeDayTrip).toBeChecked();
+    expect(allModeDayTrip).toBeDisabled();
+
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Choose specific PDFs/ }));
+    expect(within(dialog).getByText('0 of 2 PDFs selected for this teacher.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Check only the PDFs this teacher should be able to access. Unchecked PDFs stay hidden from their portal.')).toBeInTheDocument();
+    const dayTrip = within(dialog).getByRole('checkbox', { name: /Day trip\.pdf/ });
+    const domestic = within(dialog).getByRole('checkbox', { name: /Domestic tour\.pdf/ });
+    expect(dayTrip).not.toBeChecked();
+    expect(dayTrip).toBeEnabled();
+    expect(domestic).not.toBeChecked();
+    fireEvent.click(domestic);
+    expect(domestic).toBeChecked();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save visibility' }));
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith(settingsUrl, expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({ showAll: false, visibleFileIds: ['pdf-domestic'] }),
+    })));
+    expect(notifyObj.success).toHaveBeenCalledWith('1 catalogue PDF will be visible to Asha Rao');
+    expect(screen.queryByRole('dialog', { name: 'Catalogue visibility' })).toBeNull();
   });
 
   it('opens a separate teacher subpage with profile timestamps and school details', async () => {

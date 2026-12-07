@@ -37,6 +37,30 @@ const THEME_KEY = "tmcTeacherPortalTheme";
 const TEACHER_PORTAL_VIEWS = new Set(["dashboard", "diagnostic", "catalogues", "trips", "reviews", "profile"]);
 
 const portalInteractionStyles = `
+  [data-tmc-teacher-portal="true"][data-theme-mode="light"] {
+    color-scheme: light;
+  }
+
+  [data-tmc-teacher-portal="true"][data-theme-mode="dark"] {
+    color-scheme: dark;
+  }
+
+  [data-tmc-teacher-portal="true"][data-theme-mode="light"] [data-tmc-catalogue-page] select,
+  [data-tmc-teacher-portal="true"][data-theme-mode="light"] [data-tmc-catalogue-page] input[type="checkbox"] {
+    color-scheme: light;
+  }
+
+  [data-tmc-teacher-portal="true"][data-theme-mode="dark"] [data-tmc-catalogue-page] select,
+  [data-tmc-teacher-portal="true"][data-theme-mode="dark"] [data-tmc-catalogue-page] input[type="checkbox"] {
+    color-scheme: dark;
+  }
+
+  [data-tmc-teacher-portal="true"] [data-tmc-catalogue-page] select option,
+  [data-tmc-teacher-portal="true"] [data-tmc-catalogue-page] select optgroup {
+    background-color: var(--tmc-surface, #ffffff) !important;
+    color: var(--tmc-text, #172b3a) !important;
+  }
+
   [data-tmc-teacher-portal="true"] button:not([disabled]):not([data-tmc-no-hover]),
   [data-tmc-teacher-portal="true"] a {
     transition: transform 160ms ease, box-shadow 160ms ease, filter 160ms ease, opacity 160ms ease;

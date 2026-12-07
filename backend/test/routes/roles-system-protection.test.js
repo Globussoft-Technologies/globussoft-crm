@@ -893,7 +893,7 @@ describe('vertical-scoped permission catalog responses', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.vertical).toBe('travel');
-    expect(res.body.catalog.teacher_onboarding).toEqual(['read']);
+    expect(res.body.catalog.teacher_onboarding).toEqual(['read', 'update']);
     expect(res.body.modules.map((module) => module.module)).toContain('teacher_onboarding');
     expect(res.body.domains.map((domain) => domain.domain)).toContain('Travel Administration');
   });

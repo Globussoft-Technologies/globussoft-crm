@@ -930,6 +930,13 @@ const PAGE_CATALOG = [
     requiredPermissions: [{ module: 'diagnostics', action: 'read' }],
   },
   {
+    path: '/travel/links',
+    label: 'Links',
+    description: 'Reusable public links for travel forms, published pages, and portals',
+    category: 'Travel Administration',
+    requiredPermissions: [{ module: 'marketing', action: 'read' }],
+  },
+  {
     path: '/travel/pipeline',
     label: 'Pipeline',
     description: 'Deal pipeline across all travel sub-brands',

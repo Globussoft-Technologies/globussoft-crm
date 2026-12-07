@@ -10,18 +10,29 @@ const { JWT_SECRET } = require("../config/secrets");
 const { verifyToken, verifyRole } = require("../middleware/auth");
 const { requireAnyPermission } = require("../middleware/requirePermission");
 const { requireTravelTenant } = require("../middleware/travelGuards");
-const { sanitizeText, sanitizeJsonForStringColumn } = require("../lib/sanitizeJson");
-const { validateIdentitySubmission } = require("../lib/diagnosticIdentityFields");
+const {
+  sanitizeText,
+  sanitizeJsonForStringColumn,
+} = require("../lib/sanitizeJson");
+const {
+  validateIdentitySubmission,
+} = require("../lib/diagnosticIdentityFields");
 const { getFrontendUrlFromRequest } = require("../lib/requestOrigin");
 const { notifyMany } = require("../lib/notificationService");
 const { renderTravelEmailHtml } = require("../lib/travelEmailAutomation");
 const { writeAudit } = require("../lib/audit");
 const tmcEngine = require("../lib/tmcDiagnosticEngine");
 const tmcLeadQuality = require("../lib/tmcLeadQuality");
-const { parseBank, scoreDiagnostic } = require("../lib/travelDiagnosticScoring");
+const {
+  parseBank,
+  scoreDiagnostic,
+} = require("../lib/travelDiagnosticScoring");
 const travelRag = require("../lib/travelRag");
 const diagnosticChosenInterests = require("../lib/diagnosticChosenInterests");
-const { resolveSharingCapacity, serializeRoomCapacity } = require("../lib/roomingCapacity");
+const {
+  resolveSharingCapacity,
+  serializeRoomCapacity,
+} = require("../lib/roomingCapacity");
 const diagnosticNotifications = require("../lib/diagnosticNotifications");
 const visaDocStore = require("../lib/visaDocStore");
 const visaLetterStore = require("../lib/visaLetterStore");
@@ -66,20 +77,36 @@ const tmcCatalogueCache = new Map();
 const tmcCatalogueLoads = new Map();
 
 const TMC_CONSENT_TEMPLATE_ASSETS = Object.freeze({
-  day_trip: { filename: "day-tour-terms.pdf", sourceFile: "day-tour-terms.pdf" },
-  domestic: { filename: "domestic-terms.pdf", sourceFile: "domestic-terms.pdf" },
-  international: { filename: "international-terms.pdf", sourceFile: "international-terms.pdf" },
+  day_trip: {
+    filename: "day-tour-terms.pdf",
+    sourceFile: "day-tour-terms.pdf",
+  },
+  domestic: {
+    filename: "domestic-terms.pdf",
+    sourceFile: "domestic-terms.pdf",
+  },
+  international: {
+    filename: "international-terms.pdf",
+    sourceFile: "international-terms.pdf",
+  },
 });
-const TMC_CONSENT_TEMPLATE_ASSET_DIR = path.resolve(__dirname, "../assets/tmc-consent-templates");
+const TMC_CONSENT_TEMPLATE_ASSET_DIR = path.resolve(
+  __dirname,
+  "../assets/tmc-consent-templates",
+);
 
 function escapeEmailHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, character => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    "\"": "&quot;",
-    "'": "&#39;",
-  }[character]));
+  return String(value ?? "").replace(
+    /[&<>"']/g,
+    (character) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[character],
+  );
 }
 
 function verifyPortalToken(req, res, next) {
@@ -178,13 +205,15 @@ async function mapWithConcurrency(items, concurrency, mapper) {
   const results = new Array(items.length);
   let nextIndex = 0;
   const workerCount = Math.min(concurrency, items.length);
-  await Promise.all(Array.from({ length: workerCount }, async () => {
-    while (nextIndex < items.length) {
-      const index = nextIndex;
-      nextIndex += 1;
-      results[index] = await mapper(items[index], index);
-    }
-  }));
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        results[index] = await mapper(items[index], index);
+      }
+    }),
+  );
   return results;
 }
 
@@ -196,25 +225,42 @@ async function loadTmcCatalogueFilesFresh(tenantId) {
     }),
     prisma.travelKnowledgeBaseFile.findMany({
       where: { tenantId, subBrand: "tmc" },
-      select: { driveFileId: true, fileName: true, folderPath: true, driveViewLink: true },
+      select: {
+        driveFileId: true,
+        fileName: true,
+        folderPath: true,
+        driveViewLink: true,
+      },
     }),
     prisma.itinerary.findMany({
       where: { tenantId, subBrand: "tmc", catalogueDriveFileId: { not: null } },
-      select: { destination: true, catalogueDriveFileId: true, catalogueDriveViewLink: true },
+      select: {
+        destination: true,
+        catalogueDriveFileId: true,
+        catalogueDriveViewLink: true,
+      },
     }),
   ]);
 
-  const indexedById = new Map(indexedRows.map((row) => [String(row.driveFileId), row]));
+  const indexedById = new Map(
+    indexedRows.map((row) => [String(row.driveFileId), row]),
+  );
   const filesById = new Map();
   const rootFolderId = String(rootSetting?.value || "").trim();
 
   if (rootFolderId) {
     const drive = await driveOAuth.getDriveClient(tenantId);
-    const rootItems = await travelKnowledgeBaseSync.listFolderChildren(drive, rootFolderId);
-    const tmcFolder = rootItems.find((item) => (
-      item.mimeType === GOOGLE_DRIVE_FOLDER_MIME
-      && String(item.name || "").replace(/[^a-z0-9]/gi, "").toLowerCase() === "tmc"
-    ));
+    const rootItems = await travelKnowledgeBaseSync.listFolderChildren(
+      drive,
+      rootFolderId,
+    );
+    const tmcFolder = rootItems.find(
+      (item) =>
+        item.mimeType === GOOGLE_DRIVE_FOLDER_MIME &&
+        String(item.name || "")
+          .replace(/[^a-z0-9]/gi, "")
+          .toLowerCase() === "tmc",
+    );
     if (tmcFolder) {
       const visitedFolders = new Set();
       let folders = [{ id: tmcFolder.id, path: tmcFolder.name || "TMC" }];
@@ -229,21 +275,33 @@ async function loadTmcCatalogueFilesFresh(tenantId) {
         const folderItems = await mapWithConcurrency(
           currentFolders,
           TMC_CATALOGUE_DRIVE_CONCURRENCY,
-          (folder) => travelKnowledgeBaseSync.listFolderChildren(drive, folder.id),
+          (folder) =>
+            travelKnowledgeBaseSync.listFolderChildren(drive, folder.id),
         );
         for (let index = 0; index < currentFolders.length; index += 1) {
           const folder = currentFolders[index];
           for (const item of folderItems[index]) {
             if (item.mimeType === GOOGLE_DRIVE_FOLDER_MIME) {
-              folders.push({ id: item.id, path: `${folder.path}/${item.name}` });
-            } else if (item.mimeType === "application/pdf" || String(item.name || "").toLowerCase().endsWith(".pdf")) {
+              folders.push({
+                id: item.id,
+                path: `${folder.path}/${item.name}`,
+              });
+            } else if (
+              item.mimeType === "application/pdf" ||
+              String(item.name || "")
+                .toLowerCase()
+                .endsWith(".pdf")
+            ) {
               const indexed = indexedById.get(String(item.id));
               filesById.set(String(item.id), {
                 driveFileId: String(item.id),
                 fileName: item.name || indexed?.fileName || "TMC brochure.pdf",
                 folderPath: folder.path || "TMC",
                 indexed: Boolean(indexed),
-                driveViewLink: item.webViewLink || indexed?.driveViewLink || `https://drive.google.com/file/d/${encodeURIComponent(item.id)}/view`,
+                driveViewLink:
+                  item.webViewLink ||
+                  indexed?.driveViewLink ||
+                  `https://drive.google.com/file/d/${encodeURIComponent(item.id)}/view`,
                 thumbnailLink: item.thumbnailLink || null,
               });
             }
@@ -255,14 +313,23 @@ async function loadTmcCatalogueFilesFresh(tenantId) {
 
   for (const itinerary of generatedItineraries) {
     const driveFileId = String(itinerary.catalogueDriveFileId || "");
-    if (!driveFileId || filesById.has(driveFileId) || indexedById.has(driveFileId)) continue;
+    if (
+      !driveFileId ||
+      filesById.has(driveFileId) ||
+      indexedById.has(driveFileId)
+    )
+      continue;
     const indexed = indexedById.get(driveFileId);
     filesById.set(driveFileId, {
       driveFileId,
-      fileName: indexed?.fileName || `${itinerary.destination || "Itinerary"} PDF`,
+      fileName:
+        indexed?.fileName || `${itinerary.destination || "Itinerary"} PDF`,
       folderPath: indexed?.folderPath || "TMC/CRM Itineraries",
       indexed: Boolean(indexed),
-      driveViewLink: itinerary.catalogueDriveViewLink || indexed?.driveViewLink || `https://drive.google.com/file/d/${encodeURIComponent(driveFileId)}/view`,
+      driveViewLink:
+        itinerary.catalogueDriveViewLink ||
+        indexed?.driveViewLink ||
+        `https://drive.google.com/file/d/${encodeURIComponent(driveFileId)}/view`,
       thumbnailLink: null,
     });
   }
@@ -280,11 +347,15 @@ function startTmcCatalogueLoad(tenantId) {
 
   const load = loadTmcCatalogueFilesFresh(tenantId)
     .then((result) => {
-      tmcCatalogueCache.set(cacheKey, { value: result, expiresAt: Date.now() + TMC_CATALOGUE_CACHE_TTL_MS });
+      tmcCatalogueCache.set(cacheKey, {
+        value: result,
+        expiresAt: Date.now() + TMC_CATALOGUE_CACHE_TTL_MS,
+      });
       return result;
     })
     .finally(() => {
-      if (tmcCatalogueLoads.get(cacheKey) === load) tmcCatalogueLoads.delete(cacheKey);
+      if (tmcCatalogueLoads.get(cacheKey) === load)
+        tmcCatalogueLoads.delete(cacheKey);
     });
   tmcCatalogueLoads.set(cacheKey, load);
   return load;
@@ -306,10 +377,59 @@ function parseSelectedCatalogueFiles(value) {
   }
 }
 
+function parseVisibleCatalogueFileIds(value) {
+  try {
+    const parsed = Array.isArray(value) ? value : JSON.parse(value || "[]");
+    if (!Array.isArray(parsed)) return [];
+    return [...new Set(parsed
+      .filter((fileId) => typeof fileId === "string" || typeof fileId === "number")
+      .map((fileId) => String(fileId).trim())
+      .filter((fileId) => fileId.length > 0 && fileId.length <= 255))];
+  } catch (_err) {
+    return [];
+  }
+}
+
+async function getTeacherCatalogueVisibility(tenantId, teacherContactId) {
+  return prisma.tmcTeacherCatalogueVisibility.findUnique({
+    where: {
+      tenantId_teacherContactId: { tenantId, teacherContactId },
+    },
+    select: { visibleFileIdsJson: true },
+  });
+}
+
+function filterTeacherCatalogueFiles(catalogues, visibility) {
+  if (!visibility) return catalogues;
+  const visibleIds = new Set(
+    parseVisibleCatalogueFileIds(visibility.visibleFileIdsJson),
+  );
+  return catalogues.filter((file) => visibleIds.has(String(file.driveFileId)));
+}
+
+async function teacherCanViewCatalogueFile(tenantId, teacherContactId, fileId) {
+  const visibility = await getTeacherCatalogueVisibility(tenantId, teacherContactId);
+  if (!visibility) return true;
+  return parseVisibleCatalogueFileIds(visibility.visibleFileIdsJson)
+    .includes(String(fileId));
+}
+
 function isCatalogueResponseSchemaUnavailable(err) {
-  return err?.code === "P2021"
-    || err?.code === "P2022"
-    || (err instanceof TypeError && /reading ['"](?:findUnique|upsert)['"]/.test(err.message || ""));
+  return (
+    err?.code === "P2021" ||
+    err?.code === "P2022" ||
+    (err instanceof TypeError &&
+      /reading ['"](?:findUnique|upsert|create)['"]/.test(err.message || ""))
+  );
+}
+
+async function resolvePublicTmcTenant(tenantSlug) {
+  const slug = String(tenantSlug || "").trim();
+  if (!slug || slug.length > 100) return null;
+  return prisma.tenant.findFirst({
+    where: { slug, vertical: "travel", isActive: true },
+    select: { id: true, slug: true, name: true },
+  });
 }
 
 async function getAllowedTmcDriveFile(tenantId, driveFileId) {
@@ -326,7 +446,14 @@ async function getAllowedTmcDriveFile(tenantId, driveFileId) {
     fields: "id,name,mimeType,parents,thumbnailLink,webViewLink",
   });
   const file = result?.data;
-  if (!file || (file.mimeType !== "application/pdf" && !String(file.name || "").toLowerCase().endsWith(".pdf"))) return null;
+  if (
+    !file ||
+    (file.mimeType !== "application/pdf" &&
+      !String(file.name || "")
+        .toLowerCase()
+        .endsWith(".pdf"))
+  )
+    return null;
 
   let parentIds = Array.isArray(file.parents) ? file.parents : [];
   let foundTmcFolder = false;
@@ -341,8 +468,12 @@ async function getAllowedTmcDriveFile(tenantId, driveFileId) {
       fileId: parentId,
       fields: "id,name,parents,mimeType",
     });
-    if (parent.data?.mimeType === GOOGLE_DRIVE_FOLDER_MIME
-      && String(parent.data.name || "").replace(/[^a-z0-9]/gi, "").toLowerCase() === "tmc") {
+    if (
+      parent.data?.mimeType === GOOGLE_DRIVE_FOLDER_MIME &&
+      String(parent.data.name || "")
+        .replace(/[^a-z0-9]/gi, "")
+        .toLowerCase() === "tmc"
+    ) {
       foundTmcFolder = true;
     }
     parentIds = Array.isArray(parent.data?.parents) ? parent.data.parents : [];
@@ -358,7 +489,9 @@ const tmcParentDocumentUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    if (TMC_PARENT_DOCUMENT_MIME_TYPES.has((file.mimetype || "").toLowerCase())) {
+    if (
+      TMC_PARENT_DOCUMENT_MIME_TYPES.has((file.mimetype || "").toLowerCase())
+    ) {
       return cb(null, true);
     }
     return cb(new Error("UNSUPPORTED_MIME"));
@@ -369,12 +502,24 @@ const tmcParentDocumentUploadHandler = (req, res, next) => {
   tmcParentDocumentUpload.single("file")(req, res, (err) => {
     if (err instanceof multer.MulterError) {
       if (err.code === "LIMIT_FILE_SIZE") {
-        return res.status(400).json({ error: "File too large (max 10 MB)", code: "FILE_TOO_LARGE" });
+        return res
+          .status(400)
+          .json({
+            error: "File too large (max 10 MB)",
+            code: "FILE_TOO_LARGE",
+          });
       }
-      return res.status(400).json({ error: "Upload error", code: "UPLOAD_ERROR" });
+      return res
+        .status(400)
+        .json({ error: "Upload error", code: "UPLOAD_ERROR" });
     }
     if (err) {
-      return res.status(400).json({ error: "This file type is not supported by the TMC document portal", code: "UNSUPPORTED_MIME" });
+      return res
+        .status(400)
+        .json({
+          error: "This file type is not supported by the TMC document portal",
+          code: "UNSUPPORTED_MIME",
+        });
     }
     return next();
   });
@@ -384,7 +529,8 @@ const tmcParentVisaLetterUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    if ((file.mimetype || "").toLowerCase() === "application/pdf") return cb(null, true);
+    if ((file.mimetype || "").toLowerCase() === "application/pdf")
+      return cb(null, true);
     return cb(new Error("UNSUPPORTED_MIME"));
   },
 });
@@ -393,12 +539,24 @@ const portalVisaLetterUploadHandler = (req, res, next) => {
   tmcParentVisaLetterUpload.single("file")(req, res, (err) => {
     if (err instanceof multer.MulterError) {
       if (err.code === "LIMIT_FILE_SIZE") {
-        return res.status(400).json({ error: "File too large (max 10 MB)", code: "FILE_TOO_LARGE" });
+        return res
+          .status(400)
+          .json({
+            error: "File too large (max 10 MB)",
+            code: "FILE_TOO_LARGE",
+          });
       }
-      return res.status(400).json({ error: "Upload error", code: "UPLOAD_ERROR" });
+      return res
+        .status(400)
+        .json({ error: "Upload error", code: "UPLOAD_ERROR" });
     }
     if (err) {
-      return res.status(400).json({ error: "Only PDF files are allowed", code: "UNSUPPORTED_MIME" });
+      return res
+        .status(400)
+        .json({
+          error: "Only PDF files are allowed",
+          code: "UNSUPPORTED_MIME",
+        });
     }
     return next();
   });
@@ -407,7 +565,9 @@ const portalVisaLetterUploadHandler = (req, res, next) => {
 async function getParentAccessibleTripIds(req) {
   const tenantId = Number(req.portal.tenantId);
   const parentContactId = Number(req.tmcContact.id);
-  const email = String(req.tmcContact.email || "").trim().toLowerCase();
+  const email = String(req.tmcContact.email || "")
+    .trim()
+    .toLowerCase();
   const [parentLinks, participantRows] = await Promise.all([
     prisma.tmcParentTrip.findMany({
       where: { tenantId, parentContactId },
@@ -421,10 +581,12 @@ async function getParentAccessibleTripIds(req) {
       : [],
   ]);
   return [
-    ...new Set([
-      ...parentLinks.map((row) => Number(row.tripId)),
-      ...participantRows.map((row) => Number(row.tripId)),
-    ].filter((id) => Number.isInteger(id) && id > 0)),
+    ...new Set(
+      [
+        ...parentLinks.map((row) => Number(row.tripId)),
+        ...participantRows.map((row) => Number(row.tripId)),
+      ].filter((id) => Number.isInteger(id) && id > 0),
+    ),
   ];
 }
 
@@ -461,7 +623,8 @@ function projectTmcParentConsentDocument(document) {
   let answers = {};
   try {
     const parsed = JSON.parse(String(document?.answersJson || "{}"));
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) answers = parsed;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+      answers = parsed;
   } catch (_err) {
     answers = {};
   }
@@ -486,18 +649,30 @@ function projectTmcParentConsentDocument(document) {
   };
 }
 
-function parentConsentTerms(requirement, fallbackTerms = "", tripConsentTerms = "") {
+function parentConsentTerms(
+  requirement,
+  fallbackTerms = "",
+  tripConsentTerms = "",
+) {
   const tripConfigured = String(tripConsentTerms || "").trim();
-  if (tripConfigured && tripConfigured !== DEFAULT_TMC_CONSENT_TERMS) return tripConfigured;
+  if (tripConfigured && tripConfigured !== DEFAULT_TMC_CONSENT_TERMS)
+    return tripConfigured;
   const configured = String(requirement?.consentTerms || "").trim();
   if (configured && configured !== DEFAULT_TMC_CONSENT_TERMS) return configured;
   return tripConfigured || String(fallbackTerms || "").trim();
 }
 
-function projectTmcParentRequirement(requirement, consentTerms = "", tripConsentTerms = "") {
+function projectTmcParentRequirement(
+  requirement,
+  consentTerms = "",
+  tripConsentTerms = "",
+) {
   const projected = projectTripDocumentRequirement(requirement);
   const terms = parentConsentTerms(requirement, consentTerms, tripConsentTerms);
-  if (normalizeCaptureMode(projected.captureMode) === "digital_consent" && terms) {
+  if (
+    normalizeCaptureMode(projected.captureMode) === "digital_consent" &&
+    terms
+  ) {
     projected.consentTerms = terms;
   }
   return projectDigitalConsentRequirement(projected);
@@ -558,11 +733,17 @@ function projectTmcParentVisaApplication(application) {
           fullName: application.participant.fullName,
         }
       : null,
-    visaLetters: (application.visaLetterDocuments || []).map(projectTmcParentVisaLetter),
+    visaLetters: (application.visaLetterDocuments || []).map(
+      projectTmcParentVisaLetter,
+    ),
   };
 }
 
-const TMC_CONSENT_TRIP_TYPES = new Set(["day_trip", "domestic", "international"]);
+const TMC_CONSENT_TRIP_TYPES = new Set([
+  "day_trip",
+  "domestic",
+  "international",
+]);
 
 function normalizeTmcConsentTripType(value) {
   const normalized = String(value || "")
@@ -605,7 +786,9 @@ function isMissingTmcConsentTemplateStoreError(err) {
   // client/schema is out of sync with the database. Both can occur briefly
   // during a rolling demo deploy, before the Prisma sync step has completed.
   if (err.code === "P2021" || err.code === "P2022") return true;
-  return /tmcConsentTemplate|TmcConsentTemplate|does not exist|unknown field/i.test(String(err.message || err));
+  return /tmcConsentTemplate|TmcConsentTemplate|does not exist|unknown field/i.test(
+    String(err.message || err),
+  );
 }
 
 function loadBundledTmcConsentTemplate(tripType) {
@@ -625,7 +808,10 @@ function loadBundledTmcConsentTemplate(tripType) {
 }
 
 async function loadTmcConsentTemplate(tenantId, tripType) {
-  if (prisma.tmcConsentTemplate && typeof prisma.tmcConsentTemplate.findUnique === "function") {
+  if (
+    prisma.tmcConsentTemplate &&
+    typeof prisma.tmcConsentTemplate.findUnique === "function"
+  ) {
     try {
       const template = await prisma.tmcConsentTemplate.findUnique({
         where: { tenantId_tripType: { tenantId, tripType } },
@@ -638,7 +824,9 @@ async function loadTmcConsentTemplate(tenantId, tripType) {
       );
     }
   } else {
-    console.warn("[tmc-portal] generated Prisma client has no tmcConsentTemplate model; using bundled terms");
+    console.warn(
+      "[tmc-portal] generated Prisma client has no tmcConsentTemplate model; using bundled terms",
+    );
   }
 
   // The database remains the source of truth when available. This fallback
@@ -669,7 +857,10 @@ async function loadParentConsentContext(req, tripId) {
   if (!trip) return null;
   const tripType = normalizeTmcConsentTripType(trip.tripType);
   if (!tripType) return { trip, tripType: null, template: null };
-  const template = await loadTmcConsentTemplate(Number(req.portal.tenantId), tripType);
+  const template = await loadTmcConsentTemplate(
+    Number(req.portal.tenantId),
+    tripType,
+  );
   const signedDocument = await prisma.tmcParentDocument.findFirst({
     where: {
       tenantId: Number(req.portal.tenantId),
@@ -692,7 +883,9 @@ async function loadParentConsentContext(req, tripId) {
 
 async function loadParentVisaLetter(req, letterId) {
   const accessibleTripIds = await getParentAccessibleTripIds(req);
-  const parentEmail = String(req.tmcContact.email || "").trim().toLowerCase();
+  const parentEmail = String(req.tmcContact.email || "")
+    .trim()
+    .toLowerCase();
   if (!accessibleTripIds.length || !parentEmail) return null;
   return prisma.visaLetterDocument.findFirst({
     where: {
@@ -708,10 +901,17 @@ async function loadParentVisaLetter(req, letterId) {
   });
 }
 
-async function streamTmcParentVisaLetter(res, descriptor, fileName, { download = false } = {}) {
+async function streamTmcParentVisaLetter(
+  res,
+  descriptor,
+  fileName,
+  { download = false } = {},
+) {
   const buffer = await visaLetterStore.readLetterBuffer(descriptor);
   if (!buffer) {
-    return res.status(404).json({ error: "Letter file not found", code: "NOT_FOUND" });
+    return res
+      .status(404)
+      .json({ error: "Letter file not found", code: "NOT_FOUND" });
   }
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader(
@@ -765,7 +965,8 @@ async function ensureTeacherReportPdfUrl(diagnostic) {
     },
     data: { reportSlugToken },
   });
-  if (result.count) return buildTeacherReportPdfUrl({ ...diagnostic, reportSlugToken });
+  if (result.count)
+    return buildTeacherReportPdfUrl({ ...diagnostic, reportSlugToken });
   const current = await prisma.travelDiagnostic.findFirst({
     where: {
       id: diagnostic.id,
@@ -929,8 +1130,18 @@ function projectTeacherIdentityField(field) {
     minLength: Number.isInteger(field.minLength) ? field.minLength : undefined,
     maxLength: Number.isInteger(field.maxLength) ? field.maxLength : undefined,
     pattern: field.pattern || undefined,
-    min: field.min != null && field.min !== "" && Number.isFinite(Number(field.min)) ? Number(field.min) : undefined,
-    max: field.max != null && field.max !== "" && Number.isFinite(Number(field.max)) ? Number(field.max) : undefined,
+    min:
+      field.min != null &&
+      field.min !== "" &&
+      Number.isFinite(Number(field.min))
+        ? Number(field.min)
+        : undefined,
+    max:
+      field.max != null &&
+      field.max !== "" &&
+      Number.isFinite(Number(field.max))
+        ? Number(field.max)
+        : undefined,
     validationMessage: field.validationMessage || undefined,
     autocomplete: field.autocomplete || undefined,
   };
@@ -970,7 +1181,9 @@ function applyTeacherIdentityFields(parsed) {
     ? contactQuestion.fields
     : [];
   const existingById = new Map(
-    existingFields.filter((field) => field?.id).map((field) => [field.id, field]),
+    existingFields
+      .filter((field) => field?.id)
+      .map((field) => [field.id, field]),
   );
   const fields = configuredTeacherIdentityFields(parsed)
     .filter((field) => field.enabled)
@@ -1048,8 +1261,12 @@ function projectTeacherQuestion(question) {
             type: normalizeDiagnosticType(field.type, field.options || []),
             required: isDiagnosticRequired(field.required),
             placeholder: field.placeholder || undefined,
-            minLength: Number.isInteger(field.minLength) ? field.minLength : undefined,
-            maxLength: Number.isInteger(field.maxLength) ? field.maxLength : undefined,
+            minLength: Number.isInteger(field.minLength)
+              ? field.minLength
+              : undefined,
+            maxLength: Number.isInteger(field.maxLength)
+              ? field.maxLength
+              : undefined,
             pattern: field.pattern || undefined,
             validationMessage: field.validationMessage || undefined,
             autocomplete: field.autocomplete || undefined,
@@ -1509,7 +1726,9 @@ router.get(
           createdAt: true,
           _count: {
             select: {
-              tmcTripTeacherAssignments: { where: { tenantId: req.travelTenant.id } },
+              tmcTripTeacherAssignments: {
+                where: { tenantId: req.travelTenant.id },
+              },
             },
           },
         },
@@ -1523,6 +1742,177 @@ router.get(
     } catch (err) {
       console.error("[tmc-portal][staff/teachers]", err);
       res.status(500).json({ error: "Failed to load TMC teachers" });
+    }
+  },
+);
+
+// Admin-managed catalogue visibility for one TMC teacher. An absent row means
+// the teacher retains the default access to every PDF in the TMC library.
+router.get(
+  "/staff/teachers/:teacherId/catalogues",
+  verifyToken,
+  requireTravelTenant,
+  requireAnyPermission([{ module: "teacher_onboarding", action: "read" }]),
+  async (req, res) => {
+    try {
+      const rawTeacherId = String(req.params.teacherId || "");
+      const teacherId = Number(rawTeacherId);
+      if (!/^\d+$/.test(rawTeacherId) || !Number.isSafeInteger(teacherId) || teacherId < 1) {
+        return res.status(400).json({
+          error: "teacherId must be a positive integer",
+          code: "INVALID_TEACHER_ID",
+        });
+      }
+
+      const tenantId = req.travelTenant.id;
+      const teacher = await prisma.contact.findFirst({
+        where: {
+          id: teacherId,
+          tenantId,
+          subBrand: "tmc",
+          portalRole: "TEACHER",
+          deletedAt: null,
+        },
+        select: { id: true, name: true, email: true },
+      });
+      if (!teacher) {
+        return res.status(404).json({
+          error: "TMC teacher not found",
+          code: "TEACHER_NOT_FOUND",
+        });
+      }
+
+      const [library, visibility] = await Promise.all([
+        loadTmcCatalogueFiles(tenantId),
+        getTeacherCatalogueVisibility(tenantId, teacherId),
+      ]);
+      const visibleFileIds = visibility
+        ? parseVisibleCatalogueFileIds(visibility.visibleFileIdsJson)
+          .filter((fileId) => library.catalogues.some((file) => String(file.driveFileId) === fileId))
+        : [];
+      return res.json({
+        teacher,
+        connected: library.connected,
+        showAll: !visibility,
+        visibleFileIds,
+        catalogues: library.catalogues,
+      });
+    } catch (err) {
+      if (err.code === "DRIVE_NOT_CONNECTED" || err.code === "OAUTH_NOT_CONFIGURED") {
+        return res.status(503).json({
+          error: "The TMC brochure library is temporarily unavailable",
+          code: "DRIVE_NOT_CONNECTED",
+        });
+      }
+      console.error("[tmc-portal][staff/teacher-catalogues] load error:", err);
+      return res.status(500).json({
+        error: "Failed to load teacher catalogue visibility",
+        code: "TMC_TEACHER_CATALOGUE_VISIBILITY_LOAD_FAILED",
+      });
+    }
+  },
+);
+
+router.put(
+  "/staff/teachers/:teacherId/catalogues",
+  verifyToken,
+  requireTravelTenant,
+  requireAnyPermission([{ module: "teacher_onboarding", action: "update" }]),
+  async (req, res) => {
+    try {
+      const rawTeacherId = String(req.params.teacherId || "");
+      const teacherId = Number(rawTeacherId);
+      if (!/^\d+$/.test(rawTeacherId) || !Number.isSafeInteger(teacherId) || teacherId < 1) {
+        return res.status(400).json({
+          error: "teacherId must be a positive integer",
+          code: "INVALID_TEACHER_ID",
+        });
+      }
+      if (typeof req.body?.showAll !== "boolean") {
+        return res.status(400).json({
+          error: "Choose whether to show all catalogues",
+          code: "INVALID_CATALOGUE_VISIBILITY",
+        });
+      }
+
+      const tenantId = req.travelTenant.id;
+      const teacher = await prisma.contact.findFirst({
+        where: {
+          id: teacherId,
+          tenantId,
+          subBrand: "tmc",
+          portalRole: "TEACHER",
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!teacher) {
+        return res.status(404).json({
+          error: "TMC teacher not found",
+          code: "TEACHER_NOT_FOUND",
+        });
+      }
+
+      if (req.body.showAll) {
+        await prisma.tmcTeacherCatalogueVisibility.deleteMany({
+          where: { tenantId, teacherContactId: teacherId },
+        });
+        return res.json({ showAll: true, visibleFileIds: [] });
+      }
+
+      const rawFileIds = req.body.visibleFileIds;
+      if (!Array.isArray(rawFileIds) || rawFileIds.length > 500) {
+        return res.status(400).json({
+          error: "Choose up to 500 catalogue PDFs",
+          code: "INVALID_CATALOGUE_IDS",
+        });
+      }
+      const visibleFileIds = parseVisibleCatalogueFileIds(rawFileIds);
+      const hasInvalidIds = visibleFileIds.length !== new Set(rawFileIds.map(String)).size
+        || rawFileIds.some((fileId) =>
+          !((typeof fileId === "string" || typeof fileId === "number")
+            && String(fileId).trim().length > 0
+            && String(fileId).trim().length <= 255));
+      if (hasInvalidIds) {
+        return res.status(400).json({
+          error: "Catalogue selection contains invalid file ids",
+          code: "INVALID_CATALOGUE_IDS",
+        });
+      }
+
+      const library = await loadTmcCatalogueFiles(tenantId);
+      const availableIds = new Set(library.catalogues.map((file) => String(file.driveFileId)));
+      if (visibleFileIds.some((fileId) => !availableIds.has(fileId))) {
+        return res.status(400).json({
+          error: "Some selected catalogues are no longer available",
+          code: "CATALOGUE_NOT_AVAILABLE",
+        });
+      }
+
+      await prisma.tmcTeacherCatalogueVisibility.upsert({
+        where: { tenantId_teacherContactId: { tenantId, teacherContactId: teacherId } },
+        create: {
+          tenantId,
+          teacherContactId: teacherId,
+          visibleFileIdsJson: sanitizeJsonForStringColumn(visibleFileIds),
+        },
+        update: {
+          visibleFileIdsJson: sanitizeJsonForStringColumn(visibleFileIds),
+        },
+      });
+      return res.json({ showAll: false, visibleFileIds });
+    } catch (err) {
+      if (err.code === "DRIVE_NOT_CONNECTED" || err.code === "OAUTH_NOT_CONFIGURED") {
+        return res.status(503).json({
+          error: "The TMC brochure library is temporarily unavailable",
+          code: "DRIVE_NOT_CONNECTED",
+        });
+      }
+      console.error("[tmc-portal][staff/teacher-catalogues] save error:", err);
+      return res.status(500).json({
+        error: "Failed to save teacher catalogue visibility",
+        code: "TMC_TEACHER_CATALOGUE_VISIBILITY_SAVE_FAILED",
+      });
     }
   },
 );
@@ -1565,8 +1955,8 @@ router.post(
           .status(404)
           .json({ error: "Trip not found", code: "TRIP_NOT_FOUND" });
       }
-      const teacherContactId = trip.teacherContactId
-        || trip.teacherAssignments?.[0]?.teacherContactId;
+      const teacherContactId =
+        trip.teacherContactId || trip.teacherAssignments?.[0]?.teacherContactId;
       if (!teacherContactId) {
         return res.status(409).json({
           error:
@@ -1647,7 +2037,14 @@ router.get(
           tenantId: req.travelTenant.id,
           OR: [
             { teacherContactId: teacher.id },
-            { teacherAssignments: { some: { tenantId: req.travelTenant.id, teacherContactId: teacher.id } } },
+            {
+              teacherAssignments: {
+                some: {
+                  tenantId: req.travelTenant.id,
+                  teacherContactId: teacher.id,
+                },
+              },
+            },
           ],
           status: { not: "cancelled" },
         },
@@ -1803,7 +2200,14 @@ async function loadTeacherTrip(req, res) {
       tenantId: Number(req.portal.tenantId),
       OR: [
         { teacherContactId: Number(req.tmcContact.id) },
-        { teacherAssignments: { some: { tenantId: Number(req.portal.tenantId), teacherContactId: Number(req.tmcContact.id) } } },
+        {
+          teacherAssignments: {
+            some: {
+              tenantId: Number(req.portal.tenantId),
+              teacherContactId: Number(req.tmcContact.id),
+            },
+          },
+        },
       ],
     },
     select: {
@@ -1846,7 +2250,9 @@ async function loadTeacherTrip(req, res) {
 // signed token in an HttpOnly cookie, then the shared registration form can
 // submit normally without adding TMC-specific fields.
 router.get("/registration-context", async (req, res) => {
-  let context = verifyTmcRegistrationToken(req.query?.token) || getTmcRegistrationContext(req);
+  let context =
+    verifyTmcRegistrationToken(req.query?.token) ||
+    getTmcRegistrationContext(req);
   if (
     !context &&
     req.query?.registrationType === "TEACHER" &&
@@ -1906,7 +2312,14 @@ router.get("/registration-context", async (req, res) => {
         tenantId: context.tenantId,
         OR: [
           { teacherContactId: context.teacherContactId },
-          { teacherAssignments: { some: { tenantId: context.tenantId, teacherContactId: context.teacherContactId } } },
+          {
+            teacherAssignments: {
+              some: {
+                tenantId: context.tenantId,
+                teacherContactId: context.teacherContactId,
+              },
+            },
+          },
         ],
       },
       select: { id: true },
@@ -1930,7 +2343,11 @@ router.get("/registration-context", async (req, res) => {
         parentEmail: true,
       },
     });
-    if (!draft || Number(draft.tenantId) !== Number(context.tenantId) || Number(draft.tripId) !== Number(context.tripId)) {
+    if (
+      !draft ||
+      Number(draft.tenantId) !== Number(context.tenantId) ||
+      Number(draft.tripId) !== Number(context.tripId)
+    ) {
       return res.status(400).json({
         error: "This registration draft is not valid for this parent link",
         code: "INVALID_REGISTRATION_DRAFT",
@@ -1968,6 +2385,297 @@ router.get(
   },
 );
 
+// Public TMC catalogue form. Responses keep respondent details on the response
+// row so an unauthenticated visitor neither needs a Contact account nor can
+// overwrite an existing teacher's portal selection.
+router.get("/public/catalogues/:tenantSlug", async (req, res) => {
+  try {
+    const tenant = await resolvePublicTmcTenant(req.params.tenantSlug);
+    if (!tenant)
+      return res
+        .status(404)
+        .json({ error: "Travel tenant not found", code: "TENANT_NOT_FOUND" });
+    const library = await loadTmcCatalogueFiles(tenant.id);
+    res.setHeader("Cache-Control", "public, max-age=30");
+    return res.json({
+      tenant: { slug: tenant.slug, name: tenant.name },
+      connected: library.connected,
+      catalogues: library.catalogues,
+    });
+  } catch (err) {
+    if (
+      err.code === "DRIVE_NOT_CONNECTED" ||
+      err.code === "OAUTH_NOT_CONFIGURED"
+    ) {
+      return res
+        .status(503)
+        .json({
+          error: "The TMC brochure library is temporarily unavailable",
+          code: "DRIVE_NOT_CONNECTED",
+        });
+    }
+    console.error("[tmc-portal][public/catalogues]", err);
+    return res
+      .status(500)
+      .json({
+        error: "Failed to load TMC catalogues",
+        code: "TMC_CATALOGUES_LOAD_FAILED",
+      });
+  }
+});
+
+router.post("/public/catalogues/:tenantSlug/response", async (req, res) => {
+  try {
+    const tenant = await resolvePublicTmcTenant(req.params.tenantSlug);
+    if (!tenant)
+      return res
+        .status(404)
+        .json({ error: "Travel tenant not found", code: "TENANT_NOT_FOUND" });
+
+    const body = req.body || {};
+    const name =
+      typeof body.name === "string" ? sanitizeText(body.name).trim() : "";
+    const email =
+      typeof body.email === "string"
+        ? sanitizeText(body.email).trim().toLowerCase()
+        : "";
+    const phone =
+      typeof body.phone === "string" ? sanitizeText(body.phone).trim() : "";
+    if (!name || name.length > 120) {
+      return res
+        .status(400)
+        .json({
+          error: "Enter your name (up to 120 characters)",
+          code: "INVALID_RESPONDENT_NAME",
+        });
+    }
+    if (
+      !email ||
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    ) {
+      return res
+        .status(400)
+        .json({
+          error: "Enter a valid email address",
+          code: "INVALID_RESPONDENT_EMAIL",
+        });
+    }
+    if (phone.length > 40) {
+      return res
+        .status(400)
+        .json({
+          error: "Phone number must be 40 characters or fewer",
+          code: "INVALID_RESPONDENT_PHONE",
+        });
+    }
+
+    const rawIds = body.selectedFileIds;
+    if (!Array.isArray(rawIds) || rawIds.length < 1 || rawIds.length > 500) {
+      return res
+        .status(400)
+        .json({
+          error: "Select between 1 and 500 catalogues before submitting",
+          code: "INVALID_CATALOGUE_SELECTION",
+        });
+    }
+    const selectedIds = rawIds
+      .filter((value) => typeof value === "string" || typeof value === "number")
+      .map((value) => String(value).trim())
+      .filter((value) => value.length > 0 && value.length <= 255);
+    if (
+      selectedIds.length !== rawIds.length ||
+      new Set(selectedIds).size !== selectedIds.length
+    ) {
+      return res
+        .status(400)
+        .json({
+          error: "Catalogue selection contains invalid file ids",
+          code: "INVALID_CATALOGUE_SELECTION",
+        });
+    }
+
+    const library = await loadTmcCatalogueFiles(tenant.id);
+    const filesById = new Map(
+      library.catalogues.map((file) => [String(file.driveFileId), file]),
+    );
+    const selectedCatalogues = selectedIds
+      .map((id) => filesById.get(id))
+      .filter(Boolean);
+    if (selectedCatalogues.length !== selectedIds.length) {
+      return res
+        .status(400)
+        .json({
+          error: "Some selected catalogues are no longer available",
+          code: "CATALOGUE_NOT_AVAILABLE",
+        });
+    }
+
+    const submittedAt = new Date();
+    const saved = await prisma.tmcTeacherCatalogueResponse.create({
+      data: {
+        tenantId: tenant.id,
+        teacherContactId: null,
+        respondentName: name,
+        respondentEmail: email,
+        respondentPhone: phone || null,
+        selectedFilesJson: sanitizeJsonForStringColumn(selectedCatalogues),
+        submittedAt,
+      },
+      select: { selectedFilesJson: true, submittedAt: true },
+    });
+
+    // Keep delivery best-effort: the saved public response is the source of
+    // truth, and a notification outage must not make it look unsaved.
+    try {
+      const admins = await prisma.user.findMany({
+        where: { tenantId: tenant.id, role: "ADMIN" },
+        select: { id: true },
+      });
+      if (admins.length) {
+        const names = selectedCatalogues.map(
+          (file) => file.fileName || file.name || "Unnamed catalogue",
+        );
+        await notifyMany({
+          userIds: admins.map((admin) => admin.id),
+          tenantId: tenant.id,
+          title: "TMC catalogue selection received",
+          message: `${name} submitted ${selectedCatalogues.length} catalogue${selectedCatalogues.length === 1 ? "" : "s"} through the public form. Email: ${email}. Selected catalogues: ${names.join(", ")}`,
+          type: "info",
+          category: "tmc_catalogue",
+          priority: "high",
+          link: "/travel/diagnostics?tab=catalogues",
+          channels: ["db", "socket"],
+          io: req.io || null,
+        });
+      }
+    } catch (notifyErr) {
+      console.warn(
+        "[tmc-portal][public/catalogues/response] admin notification failed:",
+        notifyErr.message,
+      );
+    }
+
+    return res.status(201).json({
+      ok: true,
+      response: {
+        respondent: { name, email, phone: phone || null },
+        selectedCatalogues: parseSelectedCatalogueFiles(
+          saved.selectedFilesJson,
+        ),
+        submittedAt: saved.submittedAt,
+      },
+    });
+  } catch (err) {
+    if (isCatalogueResponseSchemaUnavailable(err)) {
+      return res.status(503).json({
+        error:
+          "Catalogue response storage is not ready. Sync the database schema and restart the backend.",
+        code: "TMC_CATALOGUE_RESPONSE_STORAGE_NOT_READY",
+      });
+    }
+    console.error("[tmc-portal][public/catalogues/response]", err);
+    return res
+      .status(500)
+      .json({
+        error: "Failed to submit catalogue selection",
+        code: "TMC_CATALOGUES_SUBMIT_FAILED",
+      });
+  }
+});
+
+router.get(
+  "/public/catalogues/:tenantSlug/:fileId/thumbnail",
+  async (req, res) => {
+    try {
+      const tenant = await resolvePublicTmcTenant(req.params.tenantSlug);
+      if (!tenant)
+        return res
+          .status(404)
+          .json({ error: "Travel tenant not found", code: "TENANT_NOT_FOUND" });
+      const fileId = String(req.params.fileId || "").trim();
+      if (!fileId || fileId.length > 255)
+        return res
+          .status(400)
+          .json({ error: "Invalid file id", code: "INVALID_FILE_ID" });
+      const allowed = await getAllowedTmcDriveFile(tenant.id, fileId);
+      if (!allowed?.file?.thumbnailLink)
+        return res
+          .status(404)
+          .json({
+            error: "Thumbnail not available",
+            code: "THUMBNAIL_NOT_AVAILABLE",
+          });
+      const authClient = allowed.drive.context?._options?.auth;
+      const token = await authClient?.getAccessToken();
+      const thumbnail = await fetch(allowed.file.thumbnailLink, {
+        headers: token?.token ? { Authorization: `Bearer ${token.token}` } : {},
+      });
+      if (!thumbnail.ok)
+        return res
+          .status(404)
+          .json({
+            error: "Thumbnail not available",
+            code: "THUMBNAIL_NOT_AVAILABLE",
+          });
+      res.setHeader("Cache-Control", "public, max-age=1800");
+      res.setHeader(
+        "Content-Type",
+        thumbnail.headers.get("content-type") || "image/jpeg",
+      );
+      return res.send(Buffer.from(await thumbnail.arrayBuffer()));
+    } catch (err) {
+      console.error("[tmc-portal][public/catalogues/thumbnail]", err);
+      return res
+        .status(404)
+        .json({
+          error: "Thumbnail not available",
+          code: "THUMBNAIL_NOT_AVAILABLE",
+        });
+    }
+  },
+);
+
+router.get("/public/catalogues/:tenantSlug/:fileId/file", async (req, res) => {
+  try {
+    const tenant = await resolvePublicTmcTenant(req.params.tenantSlug);
+    if (!tenant)
+      return res
+        .status(404)
+        .json({ error: "Travel tenant not found", code: "TENANT_NOT_FOUND" });
+    const fileId = String(req.params.fileId || "").trim();
+    if (!fileId || fileId.length > 255)
+      return res
+        .status(400)
+        .json({ error: "Invalid file id", code: "INVALID_FILE_ID" });
+    const allowed = await getAllowedTmcDriveFile(tenant.id, fileId);
+    if (!allowed)
+      return res
+        .status(404)
+        .json({ error: "Catalogue PDF not found", code: "NOT_FOUND" });
+    const pdf = await allowed.drive.files.get(
+      { fileId, alt: "media" },
+      { responseType: "arraybuffer" },
+    );
+    const originalName = String(
+      allowed.file.name || "tmc-catalogue.pdf",
+    ).replace(/[\r\n"]+/g, "_");
+    const safeName = originalName.replace(/[^\x20-\x7E]/g, "_");
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `inline; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(originalName)}`,
+    );
+    res.setHeader("Cache-Control", "public, max-age=60");
+    return res.send(Buffer.from(pdf.data));
+  } catch (err) {
+    console.error("[tmc-portal][public/catalogues/file]", err);
+    return res
+      .status(404)
+      .json({ error: "Catalogue PDF not found", code: "NOT_FOUND" });
+  }
+});
+
 // Teacher catalogue browsing uses the same TMC Drive folder and indexed-file
 // metadata as the admin library. Only brochure metadata is returned here;
 // portal-authenticated file and thumbnail routes below proxy the Drive bytes.
@@ -1979,9 +2687,10 @@ router.get(
   async (req, res) => {
     try {
       const tenantId = Number(req.portal.tenantId);
-        let responseStorageAvailable = true;
-        const savedResponsePromise = Promise.resolve()
-          .then(() => prisma.tmcTeacherCatalogueResponse.findUnique({
+      let responseStorageAvailable = true;
+      const savedResponsePromise = Promise.resolve()
+        .then(() =>
+          prisma.tmcTeacherCatalogueResponse.findUnique({
             where: {
               tenantId_teacherContactId: {
                 tenantId,
@@ -1989,32 +2698,58 @@ router.get(
               },
             },
             select: { selectedFilesJson: true, submittedAt: true },
-          }))
-          .catch((err) => {
-            if (!isCatalogueResponseSchemaUnavailable(err)) throw err;
-            responseStorageAvailable = false;
-            console.error("[tmc-portal][teacher/catalogues] response storage schema is unavailable:", err.message);
-            return null;
-          });
-        const [library, savedResponse] = await Promise.all([
-          loadTmcCatalogueFiles(tenantId),
-          savedResponsePromise,
-        ]);
-        res.json({
-          connected: library.connected,
-          catalogues: library.catalogues,
-          responseStorageAvailable,
-          response: savedResponse ? {
-            selectedCatalogues: parseSelectedCatalogueFiles(savedResponse.selectedFilesJson),
-            submittedAt: savedResponse.submittedAt,
-          } : null,
+          }),
+        )
+        .catch((err) => {
+          if (!isCatalogueResponseSchemaUnavailable(err)) throw err;
+          responseStorageAvailable = false;
+          console.error(
+            "[tmc-portal][teacher/catalogues] response storage schema is unavailable:",
+            err.message,
+          );
+          return null;
         });
+      const [library, savedResponse, visibility] = await Promise.all([
+        loadTmcCatalogueFiles(tenantId),
+        savedResponsePromise,
+        getTeacherCatalogueVisibility(tenantId, Number(req.tmcContact.id)),
+      ]);
+      const catalogues = filterTeacherCatalogueFiles(
+        library.catalogues,
+        visibility,
+      );
+      const visibleIds = new Set(catalogues.map((file) => String(file.driveFileId)));
+      res.json({
+        connected: library.connected,
+        catalogues,
+        responseStorageAvailable,
+        response: savedResponse
+          ? {
+              selectedCatalogues: parseSelectedCatalogueFiles(savedResponse.selectedFilesJson)
+                .filter((file) => visibleIds.has(String(file.driveFileId))),
+              submittedAt: savedResponse.submittedAt,
+            }
+          : null,
+      });
     } catch (err) {
-      if (err.code === "DRIVE_NOT_CONNECTED" || err.code === "OAUTH_NOT_CONFIGURED") {
-        return res.status(503).json({ error: "The TMC brochure library is temporarily unavailable", code: "DRIVE_NOT_CONNECTED" });
+      if (
+        err.code === "DRIVE_NOT_CONNECTED" ||
+        err.code === "OAUTH_NOT_CONFIGURED"
+      ) {
+        return res
+          .status(503)
+          .json({
+            error: "The TMC brochure library is temporarily unavailable",
+            code: "DRIVE_NOT_CONNECTED",
+          });
       }
       console.error("[tmc-portal][teacher/catalogues]", err);
-      return res.status(500).json({ error: "Failed to load TMC catalogues", code: "TMC_CATALOGUES_LOAD_FAILED" });
+      return res
+        .status(500)
+        .json({
+          error: "Failed to load TMC catalogues",
+          code: "TMC_CATALOGUES_LOAD_FAILED",
+        });
     }
   },
 );
@@ -2033,20 +2768,47 @@ router.post(
           code: "INVALID_CATALOGUE_SELECTION",
         });
       }
-      const selectedIds = [...new Set(rawIds
-        .filter((value) => typeof value === "string" || typeof value === "number")
-        .map((value) => String(value).trim())
-        .filter((value) => value.length > 0 && value.length <= 255))];
+      const selectedIds = [
+        ...new Set(
+          rawIds
+            .filter(
+              (value) => typeof value === "string" || typeof value === "number",
+            )
+            .map((value) => String(value).trim())
+            .filter((value) => value.length > 0 && value.length <= 255),
+        ),
+      ];
       if (selectedIds.length !== rawIds.length) {
-        return res.status(400).json({ error: "Catalogue selection contains invalid file ids", code: "INVALID_CATALOGUE_SELECTION" });
+        return res
+          .status(400)
+          .json({
+            error: "Catalogue selection contains invalid file ids",
+            code: "INVALID_CATALOGUE_SELECTION",
+          });
       }
 
       const tenantId = Number(req.portal.tenantId);
-      const library = await loadTmcCatalogueFiles(tenantId);
-      const filesById = new Map(library.catalogues.map((file) => [String(file.driveFileId), file]));
-      const selectedCatalogues = selectedIds.map((id) => filesById.get(id)).filter(Boolean);
+      const [library, visibility] = await Promise.all([
+        loadTmcCatalogueFiles(tenantId),
+        getTeacherCatalogueVisibility(tenantId, Number(req.tmcContact.id)),
+      ]);
+      const catalogues = filterTeacherCatalogueFiles(
+        library.catalogues,
+        visibility,
+      );
+      const filesById = new Map(
+        catalogues.map((file) => [String(file.driveFileId), file]),
+      );
+      const selectedCatalogues = selectedIds
+        .map((id) => filesById.get(id))
+        .filter(Boolean);
       if (selectedCatalogues.length !== selectedIds.length) {
-        return res.status(400).json({ error: "Some selected catalogues are no longer available", code: "CATALOGUE_NOT_AVAILABLE" });
+        return res
+          .status(400)
+          .json({
+            error: "Some selected catalogues are no longer available",
+            code: "CATALOGUE_NOT_AVAILABLE",
+          });
       }
 
       const submittedAt = new Date();
@@ -2075,20 +2837,27 @@ router.post(
       // Notification failures must never make the portal submission fail.
       try {
         const tenantId = Number(req.portal.tenantId);
-        const adminUserIds = await prisma.user.findMany({
-          where: { tenantId, role: "ADMIN" },
-          select: { id: true },
-        }).then((rows) => rows.map((row) => row.id));
+        const adminUserIds = await prisma.user
+          .findMany({
+            where: { tenantId, role: "ADMIN" },
+            select: { id: true },
+          })
+          .then((rows) => rows.map((row) => row.id));
         if (adminUserIds.length > 0) {
-          const teacherName = req.tmcContact.name || req.tmcContact.email || "A TMC teacher";
-          const catalogueLabel = selectedCatalogues.length === 1 ? "catalogue" : "catalogues";
+          const teacherName =
+            req.tmcContact.name || req.tmcContact.email || "A TMC teacher";
+          const catalogueLabel =
+            selectedCatalogues.length === 1 ? "catalogue" : "catalogues";
           const catalogueNames = selectedCatalogues
             .map((file) => file.fileName || file.name || "Unnamed catalogue")
             .join(", ");
           const catalogueLink = `/travel/diagnostics?tab=catalogues&teacherId=${encodeURIComponent(String(req.tmcContact.id))}`;
           const catalogueUrl = `${String(process.env.FRONTEND_URL || "https://crm.globusdemos.com").replace(/\/$/, "")}${catalogueLink}`;
           const catalogueList = selectedCatalogues
-            .map((file) => `<li>${escapeEmailHtml(file.fileName || file.name || "Unnamed catalogue")}</li>`)
+            .map(
+              (file) =>
+                `<li>${escapeEmailHtml(file.fileName || file.name || "Unnamed catalogue")}</li>`,
+            )
             .join("");
           const emailBody = [
             `<h1 style="margin:0 0 12px;font-size:24px;line-height:1.3;color:#172b3a;">TMC catalogue selection received</h1>`,
@@ -2130,40 +2899,63 @@ router.post(
           });
         }
       } catch (notifyErr) {
-        console.warn("[tmc-portal][teacher/catalogues/response] admin notification failed:", notifyErr.message);
+        console.warn(
+          "[tmc-portal][teacher/catalogues/response] admin notification failed:",
+          notifyErr.message,
+        );
       }
 
       // Notify the teacher through the configured travel email automation.
       // Delivery is best-effort so an email-provider failure never makes a
       // successfully saved catalogue selection look like it failed.
-      require("../lib/eventBus").emitEvent("catalogue.request_submitted", {
-        contactId: Number(req.tmcContact.id),
-        recipientEmail: req.tmcContact.email,
-        recipientName: req.tmcContact.name,
-        catalogue: {
-          name: selectedCatalogues.map((file) => file.fileName || file.name || "TMC catalogue").join(", "),
-        },
-        catalogueFiles: selectedCatalogues,
-        subBrand: "tmc",
-      }, tenantId, req.io).catch((error) => {
-        console.error("[tmc-portal][teacher/catalogues] catalogue email failed:", error.message);
-      });
+      require("../lib/eventBus")
+        .emitEvent(
+          "catalogue.request_submitted",
+          {
+            contactId: Number(req.tmcContact.id),
+            recipientEmail: req.tmcContact.email,
+            recipientName: req.tmcContact.name,
+            catalogue: {
+              name: selectedCatalogues
+                .map((file) => file.fileName || file.name || "TMC catalogue")
+                .join(", "),
+            },
+            catalogueFiles: selectedCatalogues,
+            subBrand: "tmc",
+          },
+          tenantId,
+          req.io,
+        )
+        .catch((error) => {
+          console.error(
+            "[tmc-portal][teacher/catalogues] catalogue email failed:",
+            error.message,
+          );
+        });
       return res.status(201).json({
         ok: true,
         response: {
-          selectedCatalogues: parseSelectedCatalogueFiles(saved.selectedFilesJson),
+          selectedCatalogues: parseSelectedCatalogueFiles(
+            saved.selectedFilesJson,
+          ),
           submittedAt: saved.submittedAt,
         },
       });
     } catch (err) {
       if (isCatalogueResponseSchemaUnavailable(err)) {
         return res.status(503).json({
-          error: "Catalogue response storage is not ready. Sync the database schema and restart the backend.",
+          error:
+            "Catalogue response storage is not ready. Sync the database schema and restart the backend.",
           code: "TMC_CATALOGUE_RESPONSE_STORAGE_NOT_READY",
         });
       }
       console.error("[tmc-portal][teacher/catalogues/response]", err);
-      return res.status(500).json({ error: "Failed to submit catalogue selection", code: "TMC_CATALOGUES_SUBMIT_FAILED" });
+      return res
+        .status(500)
+        .json({
+          error: "Failed to submit catalogue selection",
+          code: "TMC_CATALOGUES_SUBMIT_FAILED",
+        });
     }
   },
 );
@@ -2176,19 +2968,56 @@ router.get(
   async (req, res) => {
     try {
       const fileId = String(req.params.fileId || "").trim();
-      if (!fileId || fileId.length > 255) return res.status(400).json({ error: "Invalid file id", code: "INVALID_FILE_ID" });
-      const allowed = await getAllowedTmcDriveFile(Number(req.portal.tenantId), fileId);
-      if (!allowed?.file?.thumbnailLink) return res.status(404).json({ error: "Thumbnail not available", code: "THUMBNAIL_NOT_AVAILABLE" });
+      if (!fileId || fileId.length > 255)
+        return res
+          .status(400)
+          .json({ error: "Invalid file id", code: "INVALID_FILE_ID" });
+      if (!(await teacherCanViewCatalogueFile(
+        Number(req.portal.tenantId),
+        Number(req.tmcContact.id),
+        fileId,
+      ))) {
+        return res
+          .status(404)
+          .json({ error: "Thumbnail not available", code: "THUMBNAIL_NOT_AVAILABLE" });
+      }
+      const allowed = await getAllowedTmcDriveFile(
+        Number(req.portal.tenantId),
+        fileId,
+      );
+      if (!allowed?.file?.thumbnailLink)
+        return res
+          .status(404)
+          .json({
+            error: "Thumbnail not available",
+            code: "THUMBNAIL_NOT_AVAILABLE",
+          });
       const authClient = allowed.drive.context?._options?.auth;
       const token = await authClient?.getAccessToken();
-      const thumbnail = await fetch(allowed.file.thumbnailLink, { headers: token?.token ? { Authorization: `Bearer ${token.token}` } : {} });
-      if (!thumbnail.ok) return res.status(404).json({ error: "Thumbnail not available", code: "THUMBNAIL_NOT_AVAILABLE" });
+      const thumbnail = await fetch(allowed.file.thumbnailLink, {
+        headers: token?.token ? { Authorization: `Bearer ${token.token}` } : {},
+      });
+      if (!thumbnail.ok)
+        return res
+          .status(404)
+          .json({
+            error: "Thumbnail not available",
+            code: "THUMBNAIL_NOT_AVAILABLE",
+          });
       res.setHeader("Cache-Control", "private, max-age=1800");
-      res.setHeader("Content-Type", thumbnail.headers.get("content-type") || "image/jpeg");
+      res.setHeader(
+        "Content-Type",
+        thumbnail.headers.get("content-type") || "image/jpeg",
+      );
       return res.send(Buffer.from(await thumbnail.arrayBuffer()));
     } catch (err) {
       console.error("[tmc-portal][teacher/catalogues/thumbnail]", err);
-      return res.status(404).json({ error: "Thumbnail not available", code: "THUMBNAIL_NOT_AVAILABLE" });
+      return res
+        .status(404)
+        .json({
+          error: "Thumbnail not available",
+          code: "THUMBNAIL_NOT_AVAILABLE",
+        });
     }
   },
 );
@@ -2201,22 +3030,47 @@ router.get(
   async (req, res) => {
     try {
       const fileId = String(req.params.fileId || "").trim();
-      if (!fileId || fileId.length > 255) return res.status(400).json({ error: "Invalid file id", code: "INVALID_FILE_ID" });
-      const allowed = await getAllowedTmcDriveFile(Number(req.portal.tenantId), fileId);
-      if (!allowed) return res.status(404).json({ error: "Catalogue PDF not found", code: "NOT_FOUND" });
+      if (!fileId || fileId.length > 255)
+        return res
+          .status(400)
+          .json({ error: "Invalid file id", code: "INVALID_FILE_ID" });
+      if (!(await teacherCanViewCatalogueFile(
+        Number(req.portal.tenantId),
+        Number(req.tmcContact.id),
+        fileId,
+      ))) {
+        return res
+          .status(404)
+          .json({ error: "Catalogue PDF not found", code: "NOT_FOUND" });
+      }
+      const allowed = await getAllowedTmcDriveFile(
+        Number(req.portal.tenantId),
+        fileId,
+      );
+      if (!allowed)
+        return res
+          .status(404)
+          .json({ error: "Catalogue PDF not found", code: "NOT_FOUND" });
       const pdf = await allowed.drive.files.get(
         { fileId, alt: "media" },
         { responseType: "arraybuffer" },
       );
-      const originalName = String(allowed.file.name || "tmc-catalogue.pdf").replace(/[\r\n"]+/g, "_");
+      const originalName = String(
+        allowed.file.name || "tmc-catalogue.pdf",
+      ).replace(/[\r\n"]+/g, "_");
       const safeName = originalName.replace(/[^\x20-\x7E]/g, "_");
       res.setHeader("Content-Type", "application/pdf");
-      res.setHeader("Content-Disposition", `inline; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(originalName)}`);
+      res.setHeader(
+        "Content-Disposition",
+        `inline; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(originalName)}`,
+      );
       res.setHeader("Cache-Control", "private, no-store");
       return res.send(Buffer.from(pdf.data));
     } catch (err) {
       console.error("[tmc-portal][teacher/catalogues/file]", err);
-      return res.status(404).json({ error: "Catalogue PDF not found", code: "NOT_FOUND" });
+      return res
+        .status(404)
+        .json({ error: "Catalogue PDF not found", code: "NOT_FOUND" });
     }
   },
 );
@@ -2391,17 +3245,17 @@ router.post(
         if (identityResult.error) {
           return res.status(400).json({
             ...identityResult.error,
-            code: identityResult.error.fieldId === "email"
-              ? (identityResult.error.reason === "required" ? "EMAIL_REQUIRED" : "EMAIL_INVALID")
-              : identityResult.error.code,
+            code:
+              identityResult.error.fieldId === "email"
+                ? identityResult.error.reason === "required"
+                  ? "EMAIL_REQUIRED"
+                  : "EMAIL_INVALID"
+                : identityResult.error.code,
           });
         }
         answers.contact = identityResult.values;
       }
-      const validationError = validateDiagnosticAnswers(
-        answers,
-        bankQuestions,
-      );
+      const validationError = validateDiagnosticAnswers(answers, bankQuestions);
       if (validationError) {
         return res.status(400).json({
           error: validationError.message,
@@ -2448,10 +3302,7 @@ router.post(
       const flags = Array.isArray(engineOutput.flags)
         ? [...engineOutput.flags]
         : [];
-      if (
-        leadQuality.leadQuality === "suspect" &&
-        !flags.includes("suspect")
-      ) {
+      if (leadQuality.leadQuality === "suspect" && !flags.includes("suspect")) {
         flags.push("suspect");
       }
 
@@ -2511,7 +3362,9 @@ router.post(
             questionsJson: normalizedBank.questionsJson,
           }),
           answersJson: JSON.stringify(answers),
-          score: Number.isFinite(Number(primaryScore)) ? Number(primaryScore) : null,
+          score: Number.isFinite(Number(primaryScore))
+            ? Number(primaryScore)
+            : null,
           classification: engineOutput.state,
           classificationLabel: "Routed by TMC Engine",
           recommendedTier: "engine",
@@ -2580,7 +3433,10 @@ router.post(
       // The existing readiness-report endpoint validates this random slug
       // against the tenant-scoped diagnostic before rendering. Do not expose
       // the generated /api/uploads filename directly from the teacher portal.
-      const reportPdfUrl = buildTeacherReportPdfUrl({ id: diag.id, reportSlugToken });
+      const reportPdfUrl = buildTeacherReportPdfUrl({
+        id: diag.id,
+        reportSlugToken,
+      });
       const reportReady = recommendations.length === 0;
       res.status(201).json({
         id: diag.id,
@@ -2648,26 +3504,31 @@ router.get(
         }),
         prisma.travelDiagnostic.count({ where }),
       ]);
-      const chosenByDiagnostic = await diagnosticChosenInterests.getChosenInterestsMap({
-        tenantId,
-        diagnosticIds: diagnostics.map((diagnostic) => diagnostic.id),
-      });
-      const history = await Promise.all(diagnostics.map(async (diagnostic) => {
-        const chosenInterests = chosenByDiagnostic.get(diagnostic.id) || null;
-        const reportPdfUrl = await ensureTeacherReportPdfUrl(diagnostic);
-        const reportSlug = reportPdfUrl
-          ? reportPdfUrl.match(/readiness-report\/(\d+-[0-9a-f]{16})\.pdf$/i)?.[1] || null
-          : null;
-        return {
-          id: diagnostic.id,
-          engineState: diagnostic.engineState,
-          createdAt: diagnostic.createdAt,
-          reportPdfUrl,
-          reportSlug,
-          reportReady: Boolean(chosenInterests),
-          hasCurriculumRecommendations: Boolean(diagnostic.curriculumFitJson),
-        };
-      }));
+      const chosenByDiagnostic =
+        await diagnosticChosenInterests.getChosenInterestsMap({
+          tenantId,
+          diagnosticIds: diagnostics.map((diagnostic) => diagnostic.id),
+        });
+      const history = await Promise.all(
+        diagnostics.map(async (diagnostic) => {
+          const chosenInterests = chosenByDiagnostic.get(diagnostic.id) || null;
+          const reportPdfUrl = await ensureTeacherReportPdfUrl(diagnostic);
+          const reportSlug = reportPdfUrl
+            ? reportPdfUrl.match(
+                /readiness-report\/(\d+-[0-9a-f]{16})\.pdf$/i,
+              )?.[1] || null
+            : null;
+          return {
+            id: diagnostic.id,
+            engineState: diagnostic.engineState,
+            createdAt: diagnostic.createdAt,
+            reportPdfUrl,
+            reportSlug,
+            reportReady: Boolean(chosenInterests),
+            hasCurriculumRecommendations: Boolean(diagnostic.curriculumFitJson),
+          };
+        }),
+      );
       const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
       res.json({
         diagnostics: history,
@@ -2746,12 +3607,11 @@ router.get(
           ragErr.message,
         );
       }
-      const chosenInterests = await diagnosticChosenInterests.getChosenInterests(
-        {
+      const chosenInterests =
+        await diagnosticChosenInterests.getChosenInterests({
           tenantId: Number(req.portal.tenantId),
           diagnosticId: id,
-        },
-      );
+        });
       res.json({
         diagnostic: {
           id: diagnostic.id,
@@ -2843,10 +3703,7 @@ router.post(
         return res
           .status(err.status)
           .json({ error: err.message, code: err.code });
-      console.error(
-        "[tmc-portal][teacher/diagnostics/:id/interests]",
-        err,
-      );
+      console.error("[tmc-portal][teacher/diagnostics/:id/interests]", err);
       res.status(500).json({ error: "Failed to save chosen trips" });
     }
   },
@@ -2864,7 +3721,14 @@ router.get(
           tenantId: Number(req.portal.tenantId),
           OR: [
             { teacherContactId: Number(req.tmcContact.id) },
-            { teacherAssignments: { some: { tenantId: Number(req.portal.tenantId), teacherContactId: Number(req.tmcContact.id) } } },
+            {
+              teacherAssignments: {
+                some: {
+                  tenantId: Number(req.portal.tenantId),
+                  teacherContactId: Number(req.tmcContact.id),
+                },
+              },
+            },
           ],
         },
         orderBy: [{ departDate: "asc" }, { id: "asc" }],
@@ -3151,7 +4015,8 @@ router.get(
           studentSchool: participant.pendingRegistration?.studentSchool || null,
           studentClass: participant.pendingRegistration?.studentClass || null,
           studentGender: participant.pendingRegistration?.studentGender || null,
-          parentRelation: participant.pendingRegistration?.parentRelation || null,
+          parentRelation:
+            participant.pendingRegistration?.parentRelation || null,
           pendingRegistration: undefined,
         })),
       });
@@ -3181,7 +4046,11 @@ async function validateTeacherRoomParticipants(tripId, participantIds) {
   return count === participantIds.length;
 }
 
-async function teacherRoomParticipantConflict(tripId, participantIds, excludedRoomId = null) {
+async function teacherRoomParticipantConflict(
+  tripId,
+  participantIds,
+  excludedRoomId = null,
+) {
   if (!participantIds.length) return null;
   const existing = await prisma.roomingAssignment.findMany({
     where: {
@@ -3193,7 +4062,11 @@ async function teacherRoomParticipantConflict(tripId, participantIds, excludedRo
   const requested = new Set(participantIds);
   for (const room of existing) {
     let ids = [];
-    try { ids = JSON.parse(room.participantIds || "[]"); } catch (_err) { ids = []; }
+    try {
+      ids = JSON.parse(room.participantIds || "[]");
+    } catch (_err) {
+      ids = [];
+    }
     const conflict = ids.find((id) => requested.has(Number(id)));
     if (conflict != null) return Number(conflict);
   }
@@ -3209,8 +4082,13 @@ router.get(
     try {
       const trip = await loadTeacherTrip(req, res);
       if (!trip) return;
-      const plan = await prisma.tripPaymentPlan.findUnique({ where: { tripId: trip.id } });
-      if (!plan) return res.status(404).json({ error: "Payment plan not found", code: "NOT_FOUND" });
+      const plan = await prisma.tripPaymentPlan.findUnique({
+        where: { tripId: trip.id },
+      });
+      if (!plan)
+        return res
+          .status(404)
+          .json({ error: "Payment plan not found", code: "NOT_FOUND" });
       return res.json(plan);
     } catch (err) {
       console.error("[tmc-portal][teacher/payment-plan]", err);
@@ -3231,7 +4109,8 @@ router.get(
       const where = { tripId: trip.id };
       if (req.query.participantId) {
         const participantId = Number.parseInt(req.query.participantId, 10);
-        if (Number.isInteger(participantId)) where.participantId = participantId;
+        if (Number.isInteger(participantId))
+          where.participantId = participantId;
       }
       const instalments = await prisma.tripInstalmentPayment.findMany({
         where,
@@ -3299,33 +4178,84 @@ router.patch(
       const trip = await loadTeacherTrip(req, res);
       if (!trip) return;
       const roomId = Number.parseInt(req.params.roomId, 10);
-      if (!Number.isInteger(roomId)) return res.status(400).json({ error: "roomId must be a number", code: "INVALID_ROOM_ID" });
-      const existing = await prisma.roomingAssignment.findFirst({ where: { id: roomId, tripId: trip.id } });
-      if (!existing) return res.status(404).json({ error: "Room not found", code: "ROOM_NOT_FOUND" });
+      if (!Number.isInteger(roomId))
+        return res
+          .status(400)
+          .json({ error: "roomId must be a number", code: "INVALID_ROOM_ID" });
+      const existing = await prisma.roomingAssignment.findFirst({
+        where: { id: roomId, tripId: trip.id },
+      });
+      if (!existing)
+        return res
+          .status(404)
+          .json({ error: "Room not found", code: "ROOM_NOT_FOUND" });
       const body = req.body || {};
-      const unsupportedField = Object.keys(body).find((key) => key !== "participantIds");
+      const unsupportedField = Object.keys(body).find(
+        (key) => key !== "participantIds",
+      );
       if (unsupportedField) {
         return res.status(403).json({
-          error: "Teachers can assign participants but cannot change room inventory",
+          error:
+            "Teachers can assign participants but cannot change room inventory",
           code: "ROOM_CONFIGURATION_ADMIN_ONLY",
         });
       }
       if (!Object.prototype.hasOwnProperty.call(body, "participantIds")) {
-        return res.status(400).json({ error: "participantIds is required", code: "MISSING_FIELDS" });
+        return res
+          .status(400)
+          .json({
+            error: "participantIds is required",
+            code: "MISSING_FIELDS",
+          });
       }
       const participantIds = parseTeacherParticipantIds(body.participantIds);
-      if (!participantIds) return res.status(400).json({ error: "participantIds must be an array of positive integers", code: "INVALID_PARTICIPANTS" });
+      if (!participantIds)
+        return res
+          .status(400)
+          .json({
+            error: "participantIds must be an array of positive integers",
+            code: "INVALID_PARTICIPANTS",
+          });
       const sharingCapacity = resolveSharingCapacity(existing);
       if (!sharingCapacity) {
-        return res.status(409).json({ error: "Room sharing capacity is not configured", code: "ROOM_CAPACITY_NOT_CONFIGURED" });
+        return res
+          .status(409)
+          .json({
+            error: "Room sharing capacity is not configured",
+            code: "ROOM_CAPACITY_NOT_CONFIGURED",
+          });
       }
       if (participantIds.length > sharingCapacity) {
-        return res.status(400).json({ error: `This room allows at most ${sharingCapacity} participants`, code: "ROOM_CAPACITY_EXCEEDED" });
+        return res
+          .status(400)
+          .json({
+            error: `This room allows at most ${sharingCapacity} participants`,
+            code: "ROOM_CAPACITY_EXCEEDED",
+          });
       }
-      if (!(await validateTeacherRoomParticipants(trip.id, participantIds))) return res.status(400).json({ error: "one or more participants are not on this trip", code: "PARTICIPANTS_OFF_TRIP" });
-      const conflict = await teacherRoomParticipantConflict(trip.id, participantIds, roomId);
-      if (conflict != null) return res.status(409).json({ error: `Participant #${conflict} is already assigned to another room`, code: "DUPLICATE_ASSIGNMENT" });
-      const room = await prisma.roomingAssignment.update({ where: { id: roomId }, data: { participantIds: JSON.stringify(participantIds) } });
+      if (!(await validateTeacherRoomParticipants(trip.id, participantIds)))
+        return res
+          .status(400)
+          .json({
+            error: "one or more participants are not on this trip",
+            code: "PARTICIPANTS_OFF_TRIP",
+          });
+      const conflict = await teacherRoomParticipantConflict(
+        trip.id,
+        participantIds,
+        roomId,
+      );
+      if (conflict != null)
+        return res
+          .status(409)
+          .json({
+            error: `Participant #${conflict} is already assigned to another room`,
+            code: "DUPLICATE_ASSIGNMENT",
+          });
+      const room = await prisma.roomingAssignment.update({
+        where: { id: roomId },
+        data: { participantIds: JSON.stringify(participantIds) },
+      });
       return res.json(serializeRoomCapacity(room));
     } catch (err) {
       console.error("[tmc-portal][teacher/rooming-update]", err);
@@ -3364,7 +4294,8 @@ router.post(
       const trip = await loadTeacherTrip(req, res);
       if (!trip) return;
       return res.status(403).json({
-        error: "Room inventory is configured by a trip admin before assignments are made",
+        error:
+          "Room inventory is configured by a trip admin before assignments are made",
         code: "ROOM_CONFIGURATION_ADMIN_ONLY",
       });
     } catch (err) {
@@ -3530,11 +4461,15 @@ router.get(
         landingUrl: buildPublishedTripUrl(row.trip?.landingPage),
       }));
       const teacherIds = [
-        ...new Set([
-          ...parentLinks.map((row) => row.teacher?.id),
-          ...participants.map((row) => row.trip?.teacher?.id),
-          ...registrations.map((row) => row.trip?.teacher?.id),
-        ].map(Number).filter((id) => Number.isInteger(id) && id > 0)),
+        ...new Set(
+          [
+            ...parentLinks.map((row) => row.teacher?.id),
+            ...participants.map((row) => row.trip?.teacher?.id),
+            ...registrations.map((row) => row.trip?.teacher?.id),
+          ]
+            .map(Number)
+            .filter((id) => Number.isInteger(id) && id > 0),
+        ),
       ];
       // A parent link establishes the parent-to-teacher relationship. Once
       // that relationship exists, the parent can discover every non-cancelled
@@ -3545,7 +4480,14 @@ router.get(
               tenantId: Number(req.portal.tenantId),
               OR: [
                 { teacherContactId: { in: teacherIds } },
-                { teacherAssignments: { some: { tenantId: Number(req.portal.tenantId), teacherContactId: { in: teacherIds } } } },
+                {
+                  teacherAssignments: {
+                    some: {
+                      tenantId: Number(req.portal.tenantId),
+                      teacherContactId: { in: teacherIds },
+                    },
+                  },
+                },
               ],
               status: { not: "cancelled" },
             },
@@ -3596,8 +4538,11 @@ router.get(
     try {
       const tenantId = Number(req.portal.tenantId);
       const tripIds = await getParentAccessibleTripIds(req);
-      const parentEmail = String(req.tmcContact.email || "").trim().toLowerCase();
-      if (!tripIds.length || !parentEmail) return res.json({ applications: [] });
+      const parentEmail = String(req.tmcContact.email || "")
+        .trim()
+        .toLowerCase();
+      if (!tripIds.length || !parentEmail)
+        return res.json({ applications: [] });
 
       const applications = await prisma.visaApplication.findMany({
         where: {
@@ -3642,7 +4587,9 @@ router.get(
           },
         },
       });
-      return res.json({ applications: applications.map(projectTmcParentVisaApplication) });
+      return res.json({
+        applications: applications.map(projectTmcParentVisaApplication),
+      });
     } catch (err) {
       console.error("[tmc-portal][parent/visa-letters]", err);
       return res.status(500).json({ error: "Failed to load visa letters" });
@@ -3659,13 +4606,24 @@ router.get(
     try {
       const letterId = Number.parseInt(req.params.letterId, 10);
       if (!Number.isInteger(letterId) || letterId <= 0) {
-        return res.status(400).json({ error: "letterId must be a positive integer", code: "INVALID_ID" });
+        return res
+          .status(400)
+          .json({
+            error: "letterId must be a positive integer",
+            code: "INVALID_ID",
+          });
       }
       const document = await loadParentVisaLetter(req, letterId);
-      if (!document) return res.status(404).json({ error: "Letter not found", code: "NOT_FOUND" });
+      if (!document)
+        return res
+          .status(404)
+          .json({ error: "Letter not found", code: "NOT_FOUND" });
       return streamTmcParentVisaLetter(
         res,
-        { storage: document.generatedFileStorage, key: document.generatedFileKey },
+        {
+          storage: document.generatedFileStorage,
+          key: document.generatedFileKey,
+        },
         document.generatedFileName,
         { download: req.query.download === "1" },
       );
@@ -3685,11 +4643,22 @@ router.get(
     try {
       const letterId = Number.parseInt(req.params.letterId, 10);
       if (!Number.isInteger(letterId) || letterId <= 0) {
-        return res.status(400).json({ error: "letterId must be a positive integer", code: "INVALID_ID" });
+        return res
+          .status(400)
+          .json({
+            error: "letterId must be a positive integer",
+            code: "INVALID_ID",
+          });
       }
       const document = await loadParentVisaLetter(req, letterId);
-      if (!document || document.status !== "SIGNED_UPLOADED" || !document.signedFileKey) {
-        return res.status(404).json({ error: "Signed letter not found", code: "NOT_FOUND" });
+      if (
+        !document ||
+        document.status !== "SIGNED_UPLOADED" ||
+        !document.signedFileKey
+      ) {
+        return res
+          .status(404)
+          .json({ error: "Signed letter not found", code: "NOT_FOUND" });
       }
       return streamTmcParentVisaLetter(
         res,
@@ -3714,14 +4683,27 @@ router.post(
     try {
       const letterId = Number.parseInt(req.params.letterId, 10);
       if (!Number.isInteger(letterId) || letterId <= 0) {
-        return res.status(400).json({ error: "letterId must be a positive integer", code: "INVALID_ID" });
+        return res
+          .status(400)
+          .json({
+            error: "letterId must be a positive integer",
+            code: "INVALID_ID",
+          });
       }
       if (!req.file || !req.file.buffer) {
-        return res.status(400).json({ error: "no file uploaded (field name: 'file')", code: "NO_FILE" });
+        return res
+          .status(400)
+          .json({
+            error: "no file uploaded (field name: 'file')",
+            code: "NO_FILE",
+          });
       }
 
       const document = await loadParentVisaLetter(req, letterId);
-      if (!document) return res.status(404).json({ error: "Letter not found", code: "NOT_FOUND" });
+      if (!document)
+        return res
+          .status(404)
+          .json({ error: "Letter not found", code: "NOT_FOUND" });
 
       let stored;
       try {
@@ -3729,14 +4711,27 @@ router.post(
           applicationId: document.visaApplicationId,
           participantId: document.participantId,
           kind: "signed",
-          fileName: (req.file.originalname || "signed-visa-letter.pdf").slice(0, 160),
+          fileName: (req.file.originalname || "signed-visa-letter.pdf").slice(
+            0,
+            160,
+          ),
         });
       } catch (err) {
-        console.error("[tmc-portal][parent/visa-letters/signed-upload] storage error:", err.message);
-        return res.status(502).json({ error: "Couldn't store the uploaded file. Please try again.", code: "STORAGE_FAILED" });
+        console.error(
+          "[tmc-portal][parent/visa-letters/signed-upload] storage error:",
+          err.message,
+        );
+        return res
+          .status(502)
+          .json({
+            error: "Couldn't store the uploaded file. Please try again.",
+            code: "STORAGE_FAILED",
+          });
       }
 
-      const signedFileName = (req.file.originalname || "signed-visa-letter.pdf").slice(0, 255);
+      const signedFileName = (
+        req.file.originalname || "signed-visa-letter.pdf"
+      ).slice(0, 255);
       const updated = await prisma.visaLetterDocument.update({
         where: { id: document.id },
         data: {
@@ -3750,24 +4745,39 @@ router.post(
         },
       });
       if (document.signedFileKey && document.signedFileKey !== stored.key) {
-        await visaLetterStore.removeLetter({ storage: document.signedFileStorage, key: document.signedFileKey });
+        await visaLetterStore.removeLetter({
+          storage: document.signedFileStorage,
+          key: document.signedFileKey,
+        });
       }
 
       const generationDocuments = await prisma.visaLetterDocument.findMany({
-        where: { generationId: document.generationId, tenantId: Number(req.portal.tenantId) },
+        where: {
+          generationId: document.generationId,
+          tenantId: Number(req.portal.tenantId),
+        },
         select: { status: true },
       });
-      const allSigned = generationDocuments.length > 0 && generationDocuments.every((row) => row.status === "SIGNED_UPLOADED");
-      await prisma.visaLetterGeneration.update({
-        where: { id: document.generationId },
-        data: { status: allSigned ? "SIGNED_COMPLETE" : "PARTIALLY_SIGNED" },
-      }).catch(() => {});
+      const allSigned =
+        generationDocuments.length > 0 &&
+        generationDocuments.every((row) => row.status === "SIGNED_UPLOADED");
+      await prisma.visaLetterGeneration
+        .update({
+          where: { id: document.generationId },
+          data: { status: allSigned ? "SIGNED_COMPLETE" : "PARTIALLY_SIGNED" },
+        })
+        .catch(() => {});
 
       try {
-        const staffUserIds = await prisma.user.findMany({
-          where: { tenantId: Number(req.portal.tenantId), role: { in: ["ADMIN", "MANAGER"] } },
-          select: { id: true },
-        }).then((rows) => rows.map((row) => row.id));
+        const staffUserIds = await prisma.user
+          .findMany({
+            where: {
+              tenantId: Number(req.portal.tenantId),
+              role: { in: ["ADMIN", "MANAGER"] },
+            },
+            select: { id: true },
+          })
+          .then((rows) => rows.map((row) => row.id));
         if (staffUserIds.length > 0) {
           await notifyMany({
             userIds: staffUserIds,
@@ -3781,7 +4791,10 @@ router.post(
           });
         }
       } catch (notifyErr) {
-        console.warn("[tmc-portal][parent/visa-letters/signed-upload] staff notification failed:", notifyErr.message);
+        console.warn(
+          "[tmc-portal][parent/visa-letters/signed-upload] staff notification failed:",
+          notifyErr.message,
+        );
       }
 
       writeAudit(
@@ -3790,11 +4803,17 @@ router.post(
         document.id,
         null,
         Number(req.portal.tenantId),
-        { visaApplicationId: document.visaApplicationId, storage: stored.storage, portalContactId: Number(req.tmcContact.id) },
+        {
+          visaApplicationId: document.visaApplicationId,
+          storage: stored.storage,
+          portalContactId: Number(req.tmcContact.id),
+        },
         { actorType: "portal" },
       ).catch(() => {});
 
-      return res.status(201).json({ letter: projectTmcParentVisaLetter(updated) });
+      return res
+        .status(201)
+        .json({ letter: projectTmcParentVisaLetter(updated) });
     } catch (err) {
       console.error("[tmc-portal][parent/visa-letters/signed-upload]", err);
       return res.status(500).json({ error: "Failed to upload signed letter" });
@@ -3814,10 +4833,18 @@ router.get(
     try {
       const tripId = Number.parseInt(req.params.tripId, 10);
       if (!Number.isInteger(tripId) || tripId <= 0) {
-        return res.status(400).json({ error: "tripId must be a positive integer", code: "INVALID_TRIP_ID" });
+        return res
+          .status(400)
+          .json({
+            error: "tripId must be a positive integer",
+            code: "INVALID_TRIP_ID",
+          });
       }
       const context = await loadParentConsentContext(req, tripId);
-      if (!context) return res.status(404).json({ error: "Trip not found", code: "TRIP_NOT_FOUND" });
+      if (!context)
+        return res
+          .status(404)
+          .json({ error: "Trip not found", code: "TRIP_NOT_FOUND" });
       const terms = await loadBundledTmcConsentTerms(context.tripType);
       return res.json({
         trip: context.trip,
@@ -3841,11 +4868,18 @@ router.get(
     try {
       const tripId = Number.parseInt(req.params.tripId, 10);
       if (!Number.isInteger(tripId) || tripId <= 0) {
-        return res.status(400).json({ error: "tripId must be a positive integer", code: "INVALID_TRIP_ID" });
+        return res
+          .status(400)
+          .json({
+            error: "tripId must be a positive integer",
+            code: "INVALID_TRIP_ID",
+          });
       }
       const context = await loadParentConsentContext(req, tripId);
       if (!context || !context.template || !context.template.fileBlob) {
-        return res.status(404).json({ error: "Consent form not found", code: "NOT_FOUND" });
+        return res
+          .status(404)
+          .json({ error: "Consent form not found", code: "NOT_FOUND" });
       }
       const rendered = await convertTmcConsentTemplateToPdf(context.template);
       const filename = rendered.filename.replace(/[\r\n"]/g, "");
@@ -3873,17 +4907,35 @@ router.post(
   async (req, res) => {
     try {
       const tripId = Number.parseInt(req.body?.tripId, 10);
-      const documentRequirementId = Number.parseInt(req.body?.documentRequirementId, 10);
+      const documentRequirementId = Number.parseInt(
+        req.body?.documentRequirementId,
+        10,
+      );
       if (!Number.isInteger(tripId) || tripId <= 0) {
-        return res.status(400).json({ error: "tripId must be a positive integer", code: "INVALID_TRIP_ID" });
+        return res
+          .status(400)
+          .json({
+            error: "tripId must be a positive integer",
+            code: "INVALID_TRIP_ID",
+          });
       }
-      if (!Number.isInteger(documentRequirementId) || documentRequirementId <= 0) {
-        return res.status(400).json({ error: "Choose a consent form requirement", code: "DOCUMENT_REQUIREMENT_REQUIRED" });
+      if (
+        !Number.isInteger(documentRequirementId) ||
+        documentRequirementId <= 0
+      ) {
+        return res
+          .status(400)
+          .json({
+            error: "Choose a consent form requirement",
+            code: "DOCUMENT_REQUIREMENT_REQUIRED",
+          });
       }
 
       const accessibleTripIds = await getParentAccessibleTripIds(req);
       if (!accessibleTripIds.includes(tripId)) {
-        return res.status(404).json({ error: "Trip not found", code: "TRIP_NOT_FOUND" });
+        return res
+          .status(404)
+          .json({ error: "Trip not found", code: "TRIP_NOT_FOUND" });
       }
 
       const trip = await prisma.tmcTrip.findFirst({
@@ -3903,24 +4955,36 @@ router.post(
           },
         },
       });
-      if (!trip) return res.status(404).json({ error: "Trip not found", code: "TRIP_NOT_FOUND" });
+      if (!trip)
+        return res
+          .status(404)
+          .json({ error: "Trip not found", code: "TRIP_NOT_FOUND" });
 
-      const requirement = (trip.documentRequirements || []).find((row) => row.id === documentRequirementId);
+      const requirement = (trip.documentRequirements || []).find(
+        (row) => row.id === documentRequirementId,
+      );
       if (!requirement) {
         return res.status(400).json({
-          error: "This consent form requirement is not available for the selected trip",
+          error:
+            "This consent form requirement is not available for the selected trip",
           code: "DOCUMENT_REQUIREMENT_NOT_FOUND",
         });
       }
       if (normalizeCaptureMode(requirement.captureMode) !== "digital_consent") {
         return res.status(400).json({
-          error: "This requirement accepts a file upload, not a digital consent submission",
+          error:
+            "This requirement accepts a file upload, not a digital consent submission",
           code: "DIGITAL_CONSENT_NOT_ENABLED",
         });
       }
 
       const answers = buildTmcConsentAnswers(req.body, req.tmcContact);
-      const requiredAnswerKeys = ["parentName", "participantName", "relationship", "signatureName"];
+      const requiredAnswerKeys = [
+        "parentName",
+        "participantName",
+        "relationship",
+        "signatureName",
+      ];
       const missingField = requiredAnswerKeys.find((key) => !answers[key]);
       if (missingField) {
         return res.status(400).json({
@@ -3929,7 +4993,9 @@ router.post(
           field: missingField,
         });
       }
-      const agreedToTerms = req.body?.agreedToTerms === true || String(req.body?.agreedToTerms || "").toLowerCase() === "true";
+      const agreedToTerms =
+        req.body?.agreedToTerms === true ||
+        String(req.body?.agreedToTerms || "").toLowerCase() === "true";
       if (!agreedToTerms) {
         return res.status(400).json({
           error: "You must agree to the terms and conditions before submitting",
@@ -3972,16 +5038,22 @@ router.post(
       }
 
       const now = new Date();
-      const approvedTerms = String(trip.consentTerms || "").trim()
-        || await loadBundledTmcConsentTerms(trip.tripType);
-      const termsSnapshot = sanitizeText(parentConsentTerms(requirement, approvedTerms, trip.consentTerms)) || DEFAULT_TMC_CONSENT_TERMS;
+      const approvedTerms =
+        String(trip.consentTerms || "").trim() ||
+        (await loadBundledTmcConsentTerms(trip.tripType));
+      const termsSnapshot =
+        sanitizeText(
+          parentConsentTerms(requirement, approvedTerms, trip.consentTerms),
+        ) || DEFAULT_TMC_CONSENT_TERMS;
       const document = await prisma.tmcParentDocument.create({
         data: {
           tenantId: Number(req.portal.tenantId),
           parentContactId: Number(req.tmcContact.id),
           tripId,
           documentRequirementId: requirement.id,
-          documentType: String(requirement.docType || "Consent form").trim().slice(0, 255),
+          documentType: String(requirement.docType || "Consent form")
+            .trim()
+            .slice(0, 255),
           captureMode: "digital_consent",
           filename: "digital-consent.json",
           fileUrl: null,
@@ -4020,7 +5092,9 @@ router.post(
         await prisma.tripParticipant.updateMany({
           where: {
             tripId,
-            parentEmail: String(req.tmcContact.email || "").trim().toLowerCase(),
+            parentEmail: String(req.tmcContact.email || "")
+              .trim()
+              .toLowerCase(),
           },
           data: { consentCapturedAt: now },
         });
@@ -4048,7 +5122,9 @@ router.post(
       });
     } catch (err) {
       console.error("[tmc-portal][parent/consents]", err);
-      return res.status(500).json({ error: "Failed to submit digital consent" });
+      return res
+        .status(500)
+        .json({ error: "Failed to submit digital consent" });
     }
   },
 );
@@ -4090,7 +5166,11 @@ router.get(
         }),
         accessibleTripIds.length
           ? prisma.tmcTrip.findMany({
-              where: { tenantId, id: { in: accessibleTripIds }, status: { not: "cancelled" } },
+              where: {
+                tenantId,
+                id: { in: accessibleTripIds },
+                status: { not: "cancelled" },
+              },
               select: {
                 id: true,
                 tripCode: true,
@@ -4108,20 +5188,33 @@ router.get(
           : [],
       ]);
       const tripById = new Map(trips.map((trip) => [trip.id, trip]));
-      const documentRequirements = (await Promise.all(trips.map(async (trip) => {
-        const hasDigitalConsent = (trip.documentRequirements || []).some(
-          (requirement) => normalizeCaptureMode(requirement.captureMode) === "digital_consent",
-        );
-        const consentTerms = hasDigitalConsent
-          ? String(trip.consentTerms || "").trim() || await loadBundledTmcConsentTerms(trip.tripType)
-          : "";
-        return (trip.documentRequirements || []).map((requirement) => ({
-          ...projectTmcParentRequirement(requirement, consentTerms, trip.consentTerms),
-          tripId: trip.id,
-        }));
-      }))).flat();
+      const documentRequirements = (
+        await Promise.all(
+          trips.map(async (trip) => {
+            const hasDigitalConsent = (trip.documentRequirements || []).some(
+              (requirement) =>
+                normalizeCaptureMode(requirement.captureMode) ===
+                "digital_consent",
+            );
+            const consentTerms = hasDigitalConsent
+              ? String(trip.consentTerms || "").trim() ||
+                (await loadBundledTmcConsentTerms(trip.tripType))
+              : "";
+            return (trip.documentRequirements || []).map((requirement) => ({
+              ...projectTmcParentRequirement(
+                requirement,
+                consentTerms,
+                trip.consentTerms,
+              ),
+              tripId: trip.id,
+            }));
+          }),
+        )
+      ).flat();
       res.json({
-        documents: documents.map((document) => projectTmcParentDocument(document, tripById.get(document.tripId))),
+        documents: documents.map((document) =>
+          projectTmcParentDocument(document, tripById.get(document.tripId)),
+        ),
         documentRequirements,
       });
     } catch (err) {
@@ -4140,7 +5233,12 @@ router.get(
     try {
       const documentId = Number(req.params.documentId);
       if (!Number.isInteger(documentId) || documentId <= 0) {
-        return res.status(400).json({ error: "documentId must be a positive integer", code: "INVALID_DOCUMENT_ID" });
+        return res
+          .status(400)
+          .json({
+            error: "documentId must be a positive integer",
+            code: "INVALID_DOCUMENT_ID",
+          });
       }
       const document = await prisma.tmcParentDocument.findFirst({
         where: {
@@ -4162,9 +5260,17 @@ router.get(
           tripId: true,
         },
       });
-      if (!document) return res.status(404).json({ error: "Document not found", code: "NOT_FOUND" });
+      if (!document)
+        return res
+          .status(404)
+          .json({ error: "Document not found", code: "NOT_FOUND" });
       if (normalizeCaptureMode(document.captureMode) !== "digital_consent") {
-        return res.status(400).json({ error: "This document is not a digital consent form", code: "NOT_DIGITAL_CONSENT" });
+        return res
+          .status(400)
+          .json({
+            error: "This document is not a digital consent form",
+            code: "NOT_DIGITAL_CONSENT",
+          });
       }
       return res.json({ consent: projectTmcParentConsentDocument(document) });
     } catch (err) {
@@ -4183,9 +5289,17 @@ router.post(
   async (req, res) => {
     try {
       if (!req.file || !req.file.buffer) {
-        return res.status(400).json({ error: "Please choose a document to upload", code: "NO_FILE" });
+        return res
+          .status(400)
+          .json({
+            error: "Please choose a document to upload",
+            code: "NO_FILE",
+          });
       }
-      if (req.body?.tripId === undefined || String(req.body.tripId).trim() === "") {
+      if (
+        req.body?.tripId === undefined ||
+        String(req.body.tripId).trim() === ""
+      ) {
         return res.status(400).json({
           error: "Select the related trip before uploading a document",
           code: "TRIP_REQUIRED",
@@ -4193,11 +5307,18 @@ router.post(
       }
       const tripId = Number(req.body.tripId);
       if (!Number.isInteger(tripId) || tripId <= 0) {
-        return res.status(400).json({ error: "tripId must be a positive integer", code: "INVALID_TRIP_ID" });
+        return res
+          .status(400)
+          .json({
+            error: "tripId must be a positive integer",
+            code: "INVALID_TRIP_ID",
+          });
       }
       const accessibleTripIds = await getParentAccessibleTripIds(req);
       if (!accessibleTripIds.includes(tripId)) {
-        return res.status(404).json({ error: "Trip not found", code: "TRIP_NOT_FOUND" });
+        return res
+          .status(404)
+          .json({ error: "Trip not found", code: "TRIP_NOT_FOUND" });
       }
       const trip = await prisma.tmcTrip.findFirst({
         where: { id: tripId, tenantId: Number(req.portal.tenantId) },
@@ -4209,25 +5330,42 @@ router.post(
           },
         },
       });
-      if (!trip) return res.status(404).json({ error: "Trip not found", code: "TRIP_NOT_FOUND" });
+      if (!trip)
+        return res
+          .status(404)
+          .json({ error: "Trip not found", code: "TRIP_NOT_FOUND" });
       const documentRequirementId = Number(req.body?.documentRequirementId);
-      if (!Number.isInteger(documentRequirementId) || documentRequirementId <= 0) {
-        return res.status(400).json({ error: "Choose a document requirement for this trip", code: "DOCUMENT_REQUIREMENT_REQUIRED" });
+      if (
+        !Number.isInteger(documentRequirementId) ||
+        documentRequirementId <= 0
+      ) {
+        return res
+          .status(400)
+          .json({
+            error: "Choose a document requirement for this trip",
+            code: "DOCUMENT_REQUIREMENT_REQUIRED",
+          });
       }
-      const requirement = (trip.documentRequirements || []).find((row) => row.id === documentRequirementId);
+      const requirement = (trip.documentRequirements || []).find(
+        (row) => row.id === documentRequirementId,
+      );
       if (!requirement) {
         return res.status(400).json({
-          error: "This document requirement is not available for the selected trip",
+          error:
+            "This document requirement is not available for the selected trip",
           code: "DOCUMENT_REQUIREMENT_NOT_FOUND",
         });
       }
       if (normalizeCaptureMode(requirement.captureMode) === "digital_consent") {
         return res.status(400).json({
-          error: "Complete this consent form in the parent portal instead of uploading a file",
+          error:
+            "Complete this consent form in the parent portal instead of uploading a file",
           code: "DIGITAL_CONSENT_USE_FORM",
         });
       }
-      const acceptedFileTypes = normalizeAcceptedFileTypes(requirement.acceptedFileTypes);
+      const acceptedFileTypes = normalizeAcceptedFileTypes(
+        requirement.acceptedFileTypes,
+      );
       if (!acceptedFileTypeMatches(req.file, acceptedFileTypes)) {
         return res.status(400).json({
           error: `This trip accepts: ${acceptedFileTypes.join(", ")}`,
@@ -4235,13 +5373,26 @@ router.post(
           acceptedFileTypes,
         });
       }
-      const documentType = String(requirement.docType || "Travel document").trim();
+      const documentType = String(
+        requirement.docType || "Travel document",
+      ).trim();
       let stored;
       try {
-        stored = await visaDocStore.storeDoc(req.file.buffer, req.file.mimetype);
+        stored = await visaDocStore.storeDoc(
+          req.file.buffer,
+          req.file.mimetype,
+        );
       } catch (err) {
-        console.error("[tmc-portal][parent/documents:upload] storage error:", err.message);
-        return res.status(502).json({ error: "Couldn't store the uploaded file. Please try again.", code: "STORAGE_FAILED" });
+        console.error(
+          "[tmc-portal][parent/documents:upload] storage error:",
+          err.message,
+        );
+        return res
+          .status(502)
+          .json({
+            error: "Couldn't store the uploaded file. Please try again.",
+            code: "STORAGE_FAILED",
+          });
       }
 
       const document = await prisma.tmcParentDocument.create({
@@ -4279,7 +5430,9 @@ router.post(
           tripId: true,
         },
       });
-      return res.status(201).json({ document: projectTmcParentDocument(document) });
+      return res
+        .status(201)
+        .json({ document: projectTmcParentDocument(document) });
     } catch (err) {
       console.error("[tmc-portal][parent/documents:upload]", err);
       return res.status(500).json({ error: "Failed to upload document" });
@@ -4296,7 +5449,12 @@ router.get(
     try {
       const documentId = Number(req.params.documentId);
       if (!Number.isInteger(documentId) || documentId <= 0) {
-        return res.status(400).json({ error: "documentId must be a positive integer", code: "INVALID_DOCUMENT_ID" });
+        return res
+          .status(400)
+          .json({
+            error: "documentId must be a positive integer",
+            code: "INVALID_DOCUMENT_ID",
+          });
       }
       const document = await prisma.tmcParentDocument.findFirst({
         where: {
@@ -4322,7 +5480,10 @@ router.get(
           tripId: true,
         },
       });
-      if (!document) return res.status(404).json({ error: "Document not found", code: "NOT_FOUND" });
+      if (!document)
+        return res
+          .status(404)
+          .json({ error: "Document not found", code: "NOT_FOUND" });
       if (normalizeCaptureMode(document.captureMode) === "digital_consent") {
         const buffer = await renderTmcDigitalConsentPdf(document);
         res.setHeader("Content-Type", PDF_MIME_TYPE);
@@ -4339,9 +5500,18 @@ router.get(
             storage: document.storage,
             key: document.storageKey,
           });
-      if (!buffer) return res.status(404).json({ error: "Document file not found", code: "NOT_FOUND" });
-      const filename = String(document.filename || "travel-document").replace(/[\r\n"]/g, "");
-      res.setHeader("Content-Type", document.mimeType || "application/octet-stream");
+      if (!buffer)
+        return res
+          .status(404)
+          .json({ error: "Document file not found", code: "NOT_FOUND" });
+      const filename = String(document.filename || "travel-document").replace(
+        /[\r\n"]/g,
+        "",
+      );
+      res.setHeader(
+        "Content-Type",
+        document.mimeType || "application/octet-stream",
+      );
       res.setHeader(
         "Content-Disposition",
         `${req.query.download === "1" ? "attachment" : "inline"}; filename="${filename}"`,
@@ -4363,7 +5533,12 @@ router.get(
     try {
       const documentId = Number(req.params.documentId);
       if (!Number.isInteger(documentId) || documentId <= 0) {
-        return res.status(400).json({ error: "documentId must be a positive integer", code: "INVALID_DOCUMENT_ID" });
+        return res
+          .status(400)
+          .json({
+            error: "documentId must be a positive integer",
+            code: "INVALID_DOCUMENT_ID",
+          });
       }
       const document = await prisma.tmcParentDocument.findFirst({
         where: {
@@ -4388,12 +5563,19 @@ router.get(
           tripId: true,
         },
       });
-      if (!document) return res.status(404).json({ error: "Document not found", code: "NOT_FOUND" });
+      if (!document)
+        return res
+          .status(404)
+          .json({ error: "Document not found", code: "NOT_FOUND" });
 
       // Consent forms are rendered from their signed answers and historically
       // had no object-storage key. Materialise the PDF once so the client can
       // use the same short-lived cloud URL flow as uploaded documents.
-      if (normalizeCaptureMode(document.captureMode) === "digital_consent" && !document.fileUrl && !document.storageKey) {
+      if (
+        normalizeCaptureMode(document.captureMode) === "digital_consent" &&
+        !document.fileUrl &&
+        !document.storageKey
+      ) {
         const pdfBuffer = await renderTmcDigitalConsentPdf(document);
         const stored = await visaDocStore.storeDoc(pdfBuffer, PDF_MIME_TYPE);
         await prisma.tmcParentDocument.update({
@@ -4415,7 +5597,10 @@ router.get(
         attachmentStorage: document.storage,
         attachmentKey: document.storageKey,
       });
-      if (!url) return res.status(404).json({ error: "Document not found", code: "NOT_FOUND" });
+      if (!url)
+        return res
+          .status(404)
+          .json({ error: "Document not found", code: "NOT_FOUND" });
       return res.json({ url, expiresIn: visaDocStore.DEFAULT_VIEW_TTL_SEC });
     } catch (err) {
       console.error("[tmc-portal][parent/documents:view-url]", err);

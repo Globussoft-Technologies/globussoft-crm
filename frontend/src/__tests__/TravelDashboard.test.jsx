@@ -9,10 +9,10 @@
  *
  * Scope — the SUT is WIRED (not a pure SHELL like its 2 sibling sub-brand
  * dashboards). It uses useState/useEffect/fetchApi/useNotify and renders a
- * 7-tile KPI grid + Recent trips table after data resolves. One round-trip
+ * KPI grid + Recent trips table after data resolves. One round-trip
  * to GET /api/travel/dashboard backs everything.
  *
- * Test cases (12 — sized to a wired SUT with loading/error/data/empty paths):
+ * Test cases (15 — sized to a wired SUT with loading/error/data/empty paths):
  *
  *   1. Page chrome — heading: <h1> "Travel CRM" renders (Compass icon is
  *      decorative aria-hidden).
@@ -23,18 +23,21 @@
  *   4. Loading state: before the first GET resolves, "Loading dashboard…"
  *      placeholder renders (per CLAUDE.md tick #108 cron-learning — use
  *      await findBy for data-dependent text).
- *   5. GET on mount: hits /api/travel/dashboard (exactly one call, no query
- *      args, no method override — default GET).
- *   6. KPI tiles — seven current tiles render with their labels: TMC trips,
+ *   5. GET on mount: hits /api/travel/dashboard (one aggregate call, no query
+ *      args, no method override — default GET); supporting calls load the
+ *      readiness, visibility, workload, and Links tile details.
+ *   6. KPI tiles — current tiles render with their labels: TMC trips,
  *      Diagnostics, Itineraries, Landing pages, Cost master, Pricing rules,
- *      and Web check-ins. Plus their headline numeric values.
+ *      Web check-ins, and the permission-gated Links shortcut with form/page
+ *      counts. Plus their headline values.
  *   7. KPI tiles — accent + footer text: "12 departing in 30 days" under
  *      TMC trips; the landing-page state footer; missed count rendered in
  *      danger color when webCheckins.missed > 0.
  *   8. KPI tiles — links: each linked tile wraps a <Link> with the expected
  *      href (/travel/trips, /travel/diagnostics, /travel/itineraries,
  *      /landing-pages, /travel/cost-master, /travel/pricing-rules,
- *      /travel/web-checkins). All 7 KPI tiles are linked.
+ *      /travel/web-checkins, /travel/links). All visible destination tiles
+ *      are linked.
  *   9. Recent trips table — happy path: renders 1 row per `recentTrips`
  *      entry, with tripCode as a <Link> to /travel/trips/:id, destination,
  *      depart + return dates, and the status badge text.
@@ -219,8 +222,16 @@ const READINESS_DEFAULT = {
   ],
 };
 
-function installFetchMock({ data = DASHBOARD_DEFAULT, workload = WORKLOAD_DEFAULT, readiness = READINESS_DEFAULT } = {}) {
+function installFetchMock({
+  data = DASHBOARD_DEFAULT,
+  workload = WORKLOAD_DEFAULT,
+  readiness = READINESS_DEFAULT,
+  meetingForms = [{ publicKey: 'active-meeting-form', createZoom: true, isActive: true }],
+  hiddenPaths = [],
+} = {}) {
   fetchApiMock.mockImplementation((url) => {
+    if (url === '/api/pages/me') return Promise.resolve({ hiddenPaths });
+    if (url === '/api/travel/meeting-forms') return Promise.resolve(meetingForms);
     // System-readiness tile fetch.
     if (url === '/api/travel/dashboard/readiness') {
       if (readiness instanceof Error) return Promise.reject(readiness);
@@ -301,14 +312,15 @@ describe('<TravelDashboard /> — loading / fetch / error', () => {
     renderPage();
     // Await the data-dependent render so we know the GET completed.
     await screen.findByText('47'); // trips.total
-    // ADMIN mounts fire three GETs: the dashboard payload, the team-workload
-    // panel (PRD §4.1 gap A9b), and the system-readiness tile. USER-role
-    // mounts skip the workload fetch (endpoint 403s for them) but still fetch
-    // readiness.
-    expect(fetchApiMock).toHaveBeenCalledTimes(3);
+    // ADMIN mounts fire five GETs: dashboard data, team workload, system
+    // readiness, organization page visibility, and the active public meeting
+    // form count used by the Links tile. USER-role mounts skip workload.
+    expect(fetchApiMock).toHaveBeenCalledTimes(5);
     expect(fetchApiMock).toHaveBeenCalledWith('/api/travel/dashboard');
     expect(fetchApiMock).toHaveBeenCalledWith('/api/travel/dashboard/workload');
     expect(fetchApiMock).toHaveBeenCalledWith('/api/travel/dashboard/readiness');
+    expect(fetchApiMock).toHaveBeenCalledWith('/api/pages/me', { silent: true });
+    expect(fetchApiMock).toHaveBeenCalledWith('/api/travel/meeting-forms', { silent: true });
   });
 
   it('renders workload staff names as links to the Staff page', async () => {
@@ -339,12 +351,12 @@ describe('<TravelDashboard /> — loading / fetch / error', () => {
 });
 
 describe('<TravelDashboard /> — KPI tiles', () => {
-  it('renders all seven tile labels with their headline values', async () => {
+  it('renders the metric tiles and the Links shortcut with their headline values', async () => {
     installFetchMock();
     renderPage();
     // Wait for data render via the trips.total headline.
     await screen.findByText('47');
-    // Seven tile labels.
+    // Dashboard metrics plus the Links shortcut.
     expect(screen.getByText('TMC trips')).toBeInTheDocument();
     expect(screen.getByText('Diagnostics (last 30 days)')).toBeInTheDocument();
     expect(screen.getByText('Itineraries')).toBeInTheDocument();
@@ -352,6 +364,7 @@ describe('<TravelDashboard /> — KPI tiles', () => {
     expect(screen.getByText('Cost master (active rates)')).toBeInTheDocument();
     expect(screen.getByText('Pricing rules')).toBeInTheDocument();
     expect(screen.getByText('Web check-ins')).toBeInTheDocument();
+    expect(screen.getByText('Links')).toBeInTheDocument();
     // The removed legacy microsites tile must not appear.
     expect(screen.queryByText('Microsites')).not.toBeInTheDocument();
     // Headline values.
@@ -364,6 +377,38 @@ describe('<TravelDashboard /> — KPI tiles', () => {
     expect(screen.getByText('134')).toBeInTheDocument(); // costMaster activeRows
     expect(screen.getByText('11')).toBeInTheDocument();  // pricingRules: 4+7
     expect(screen.getByText('9')).toBeInTheDocument();  // webCheckins.total
+
+    const linksCard = await screen.findByRole('link', { name: /^Links/i });
+    expect(within(linksCard).getByText('14')).toBeInTheDocument(); // 8 forms + 6 pages
+    expect(within(linksCard).getByTitle('Forms: 8')).toBeInTheDocument();
+    expect(within(linksCard).getByTitle('Pages: 6')).toBeInTheDocument();
+    expect(within(linksCard).queryByText('Open')).not.toBeInTheDocument();
+  });
+
+  it('links the dashboard shortcut to the Links page', async () => {
+    installFetchMock();
+    renderPage();
+
+    const linksCard = await screen.findByRole('link', { name: /^Links/i });
+    expect(linksCard).toHaveAttribute('href', '/travel/links');
+  });
+
+  it('hides the Links shortcut when the organization disables the page', async () => {
+    installFetchMock({ hiddenPaths: ['/travel/links'] });
+    renderPage();
+
+    await screen.findByText('47');
+    expect(screen.queryByText('Links')).not.toBeInTheDocument();
+  });
+
+  it('hides the Links shortcut when the user lacks its read permission', async () => {
+    installFetchMock();
+    renderPage({
+      user: { userId: 3, name: 'Staff', role: 'USER', permissions: [] },
+    });
+
+    await screen.findByText('47');
+    expect(screen.queryByText('Links')).not.toBeInTheDocument();
   });
 
   it('renders the upcoming-30d accent and the landing pages published footer', async () => {
@@ -462,7 +507,7 @@ describe('<TravelDashboard /> — KPI tiles', () => {
     // Web check-ins → /travel/web-checkins
     expect(screen.getByText('Web check-ins').closest('[role="link"]')).toBeTruthy();
 
-    // Tile-link count = 7 KPI links + 2 recent-trip links + 1 workload staff link = 10 anchors total.
+    // Tile-link count = 8 KPI links + 2 recent-trip links + 1 workload staff link = 11 anchors total.
   });
 });
 
@@ -566,6 +611,10 @@ describe('<TravelDashboard /> — Refresh control', () => {
     let dashboardCalls = 0;
 
     fetchApiMock.mockImplementation((url) => {
+      if (url === '/api/pages/me') return Promise.resolve({ hiddenPaths: [] });
+      if (url === '/api/travel/meeting-forms') {
+        return Promise.resolve([{ publicKey: 'active-meeting-form', createZoom: true, isActive: true }]);
+      }
       if (url === '/api/travel/dashboard' || url.startsWith('/api/travel/dashboard?')) {
         dashboardCalls += 1;
         if (dashboardCalls === 1) return Promise.resolve(DASHBOARD_DEFAULT);
@@ -584,8 +633,8 @@ describe('<TravelDashboard /> — Refresh control', () => {
 
     renderPage();
     await screen.findByText('47');
-    // ADMIN mount = dashboard + workload + readiness.
-    expect(fetchApiMock).toHaveBeenCalledTimes(3);
+    // ADMIN mount = page visibility + dashboard + workload + readiness + Links count.
+    expect(fetchApiMock).toHaveBeenCalledTimes(5);
 
     const refresh = screen.getByRole('button', { name: /Refresh dashboard/i });
     fireEvent.click(refresh);
@@ -593,12 +642,12 @@ describe('<TravelDashboard /> — Refresh control', () => {
     expect(screen.getByRole('button', { name: /Refreshing dashboard/i })).toHaveTextContent(/Refreshing/i);
     expect(screen.getByText(/Loading dashboard/i)).toBeInTheDocument();
     expect(screen.queryByText('47')).not.toBeInTheDocument();
-    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledTimes(6));
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledTimes(8));
 
     resolveRefreshDashboard(DASHBOARD_DEFAULT);
     await waitFor(() => expect(screen.getByText(/Updated /i)).toBeInTheDocument());
 
-    // All three endpoints re-fired with the same URLs.
+    // Dashboard, workload, and readiness re-fire; visibility is fetched once.
     const urls = fetchApiMock.mock.calls.map((c) => c[0]);
     expect(urls.filter((u) => u === '/api/travel/dashboard')).toHaveLength(2);
     expect(urls.filter((u) => u === '/api/travel/dashboard/workload')).toHaveLength(2);

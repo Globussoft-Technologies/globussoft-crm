@@ -697,7 +697,7 @@ describe('tenant page visibility', () => {
     const res = await request(makeApp()).get('/api/super-admin/tenant-management/tenants/7/page-visibility');
 
     expect(res.status).toBe(200);
-    expect(res.body.pages).toHaveLength(54);
+    expect(res.body.pages).toHaveLength(55);
     expect(res.body.pages.find((page) => page.path === '/travel/quotes/builder')).toMatchObject({
       label: 'Quote Builder',
       category: 'Sales',
@@ -707,6 +707,12 @@ describe('tenant page visibility', () => {
     expect(res.body.pages.find((page) => page.path === '/travel/tmc/teachers')).toMatchObject({
       label: 'Teacher OnBoarding',
       requiredPermissions: [{ module: 'teacher_onboarding', action: 'read' }],
+      enabled: true,
+    });
+    expect(res.body.pages.find((page) => page.path === '/travel/links')).toMatchObject({
+      label: 'Links',
+      category: 'Administration',
+      requiredPermissions: [{ module: 'public_links', action: 'read' }],
       enabled: true,
     });
     expect(res.body.pages.find((page) => page.path === '/notification-settings')).toMatchObject({

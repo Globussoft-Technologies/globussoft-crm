@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useContext, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchApi } from '../utils/api';
+import { DashboardBackLink } from '../components/PageHeader';
 import { useNotify } from '../utils/notify';
 import { AuthContext } from '../App';
 import { usePermissions } from '../hooks/usePermissions';
@@ -107,6 +109,13 @@ function decodeNotes(raw) {
   } catch {
     return { tagIds: [], description: raw, resolutionNote: '' };
   }
+}
+
+function parseExtensionTaskDescription(description) {
+  const text = String(description || '').trim();
+  const match = text.match(/^(.*?)\s*\|\s*Key:\s*(.*?)\s*\|\s*Stage:\s*(.*?)\s*$/s);
+  if (!match) return null;
+  return { summary: match[1].trim(), followUp: match[2].trim() };
 }
 
 // Activity kind + visit result. Both are optional — leaving Type blank keeps
@@ -273,10 +282,11 @@ export default function Tasks() {
     id: '', name: '', mappings: [{ assignerRole: 'ADMIN', assigneeRole: 'MANAGER' }], isActive: true, isDefault: false,
   });
   const [taskRulesSaving, setTaskRulesSaving] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   // Pagination changes re-query both server-side lists.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { loadData(); }, [activePage, completedPage]);
+  useEffect(() => { loadData(); }, [activePage, completedPage, searchParams]);
 
   // Deep link: `/tasks?create=1&type=Site%20Visit` opens the create drawer with
   // the type pre-selected. The Lead Reports "Meetings & Visits" report links
@@ -284,7 +294,11 @@ export default function Tasks() {
   // an empty state with no way to add the thing it is reporting on.
   // The params are stripped once consumed so a refresh (or a back-nav) doesn't
   // silently re-open the drawer over whatever the user is doing.
-  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const assignee = searchParams.get('assignee') || '';
+    if (assignee) setFilters((current) => ({ ...current, assignee }));
+  }, [searchParams]);
+
   useEffect(() => {
     if (searchParams.get('create') !== '1') return;
     const requestedType = searchParams.get('type') || '';
@@ -410,9 +424,15 @@ export default function Tasks() {
 
   const loadData = async () => {
     try {
+      const workloadParams = searchParams.get('assignee')
+        ? `&assignee=${encodeURIComponent(searchParams.get('assignee'))}`
+        : '';
+      const brandParam = searchParams.get('subBrand')
+        ? `&subBrand=${encodeURIComponent(searchParams.get('subBrand'))}`
+        : '';
       const [activeResponse, completedResponse] = await Promise.all([
-        fetchApi(`/api/tasks?fields=queue&section=active&page=${activePage}&limit=${TASKS_PAGE_SIZE}`),
-        fetchApi(`/api/tasks?fields=queue&section=completed&page=${completedPage}&limit=${TASKS_PAGE_SIZE}`),
+        fetchApi(`/api/tasks?fields=queue&section=active&page=${activePage}&limit=${TASKS_PAGE_SIZE}${workloadParams}${brandParam}`),
+        fetchApi(`/api/tasks?fields=queue&section=completed&page=${completedPage}&limit=${TASKS_PAGE_SIZE}${workloadParams}${brandParam}`),
       ]);
       if (activeResponse?.tasks && completedResponse?.tasks) {
         setTasks([...activeResponse.tasks, ...completedResponse.tasks]);
@@ -914,7 +934,8 @@ export default function Tasks() {
   ].filter(Boolean);
 
   return (
-    <div className="tasks-page" style={{ padding: '2rem', minHeight: '100%', boxSizing: 'border-box', animation: 'fadeIn 0.5s ease-out' }}>
+    <div className="tasks-page" style={{ padding: '2rem', minHeight: '100%', boxSizing: 'border-box' }}>
+      <DashboardBackLink />
       <header style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -1462,7 +1483,7 @@ export default function Tasks() {
         </div>
       )}
 
-      {selectedTask && (
+      {selectedTask && createPortal(
         <div
           onClick={(e) => { if (e.target === e.currentTarget) closeTaskDetails(); }}
           style={{
@@ -1481,7 +1502,8 @@ export default function Tasks() {
               color: 'var(--text-primary)',
               width: '100%',
               maxWidth: 620,
-              maxHeight: '92vh',
+              maxHeight: 'min(92dvh, calc(100dvh - 2rem))',
+              boxSizing: 'border-box',
               overflowY: 'auto',
               padding: '1.5rem',
               borderRadius: 16,
@@ -1645,12 +1667,26 @@ export default function Tasks() {
                     <Search size={14} /> {selectedTask.contact.name}{selectedTask.contact.email ? ` - ${selectedTask.contact.email}` : ''}
                   </p>
                 )}
-                <section style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
-                  <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.95rem' }}>Description</h3>
-                  <p style={{ margin: 0, whiteSpace: 'pre-wrap', lineHeight: 1.55, color: 'var(--text-secondary)' }}>
-                    {decodeNotes(selectedTask.notes).description || 'No description added.'}
-                  </p>
-                </section>
+                {(() => {
+                  const description = decodeNotes(selectedTask.notes).description;
+                  const extensionDetails = parseExtensionTaskDescription(description);
+                  if (!extensionDetails) {
+                    return <section style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
+                      <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.95rem' }}>Description</h3>
+                      <p style={{ margin: 0, whiteSpace: 'pre-wrap', lineHeight: 1.55, color: 'var(--text-primary)' }}>
+                        {description || 'No description added.'}
+                      </p>
+                    </section>;
+                  }
+                  return <section style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1rem', display: 'grid', gap: '0.75rem' }}>
+                    <div style={{ display: 'flex', gap: '0.7rem', alignItems: 'flex-start' }}>
+                      <span style={{ display: 'grid', placeItems: 'center', flex: '0 0 34px', width: 34, height: 34, borderRadius: 8, background: 'rgba(79,70,229,.1)', color: 'var(--primary-color, #4f46e5)' }}><Mail size={17} /></span>
+                      <div style={{ minWidth: 0 }}><h3 style={{ margin: '0 0 0.25rem', fontSize: '0.95rem' }}>Email summary</h3><p style={{ margin: 0, lineHeight: 1.5, color: 'var(--text-primary)' }}>{extensionDetails.summary}</p></div>
+                    </div>
+                    <div style={{ padding: '0.7rem 0.8rem', borderRadius: 10, background: 'rgba(16,185,129,.1)', color: 'var(--text-primary)' }}><strong style={{ display: 'block', marginBottom: '0.2rem', color: '#047857' }}>Suggested follow-up</strong><span style={{ lineHeight: 1.5 }}>{extensionDetails.followUp}</span></div>
+                    <details><summary style={{ cursor: 'pointer', color: 'var(--text-primary)', fontWeight: 600 }}>View original task description</summary><p style={{ margin: '0.6rem 0 0', whiteSpace: 'pre-wrap', lineHeight: 1.5, color: 'var(--text-secondary)' }}>{description.replace(/\s*\|\s*Stage:.*$/s, '')}</p></details>
+                  </section>;
+                })()}
                 {isGeneric && selectedTask.status === 'Completed' ? (
                   <section style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
                     <h3 style={{ margin: '0 0 0.5rem', fontSize: '0.95rem' }}>Resolved message</h3>
@@ -1698,7 +1734,8 @@ export default function Tasks() {
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* Add Todo modal — matches the reference design */}
@@ -2192,7 +2229,6 @@ export default function Tasks() {
 
       <style>{`
         .tasks-page { container-type: inline-size; }
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
         /* #480 / #893: with the form moved to a drawer the main grid is now a single column.
            Keep the mobile padding adjustment in place so the page still breathes on narrow
            viewports; the drawer itself is full-width on mobile via maxWidth: 520 + width: 100%. */

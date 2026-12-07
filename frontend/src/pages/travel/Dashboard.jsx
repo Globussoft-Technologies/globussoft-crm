@@ -25,7 +25,7 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   AlertCircle, BadgePercent, Calendar as CalendarIcon,
   ClipboardCheck, Compass, IndianRupee, FileText, Link2, Luggage,
-  Map as MapIcon, RefreshCw, ShieldCheck, Ticket, Users, X,
+  Map as MapIcon, RefreshCw, ShieldCheck, Ticket, Users, X, ListTodo,
 } from "lucide-react";
 import { AuthContext } from "../../App";
 import { usePermissions } from "../../hooks/usePermissions";
@@ -379,9 +379,10 @@ export default function TravelDashboard() {
                     <tr>
                       <th style={th}>Staff</th>
                       <th style={th}>Role</th>
-                      <th style={th}>Open</th>
-                      <th style={th}>Overdue</th>
-                      <th style={th}>By brand</th>
+                      <th style={th}>Open tasks</th>
+                      <th style={th}>Overdue tasks</th>
+                      <th style={th}>Assigned contacts</th>
+                      <th style={th}>Tasks</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -407,10 +408,12 @@ export default function TravelDashboard() {
                         <td style={td}>
                           <span style={overdueStyle(r.overdueTasks)}>{r.overdueTasks}</span>
                         </td>
-                        <td style={td}>{brandSplit(r.bySubBrand)}</td>
+                        <td style={td}>{brandSplitLinks(r.assignedContactsBySubBrand || r.bySubBrand, r.userId)}</td>
+                        <td style={td}>{r.openTasks > 0 ? <TaskWorkloadLink userId={r.userId} label="View tasks" /> : "—"}</td>
                       </tr>
                     ))}
-                    {workload.unassigned.openTasks > 0 && (
+                    {(workload.unassigned.openTasks > 0
+                      || Object.values(workload.unassigned.assignedContactsBySubBrand || {}).some((bucket) => (bucket?.count ?? bucket?.open ?? 0) > 0)) && (
                       <tr style={trStyle}>
                         <td style={{ ...td, fontStyle: "italic" }}>Unassigned</td>
                         <td style={td}>—</td>
@@ -420,7 +423,8 @@ export default function TravelDashboard() {
                             {workload.unassigned.overdueTasks}
                           </span>
                         </td>
-                        <td style={td}>{brandSplit(workload.unassigned.bySubBrand)}</td>
+                        <td style={td}>{brandSplitLinks(workload.unassigned.assignedContactsBySubBrand || workload.unassigned.bySubBrand, "unassigned")}</td>
+                        <td style={td}>{workload.unassigned.openTasks > 0 ? <TaskWorkloadLink userId="unassigned" label="View tasks" /> : "—"}</td>
                       </tr>
                     )}
                   </tbody>
@@ -429,7 +433,7 @@ export default function TravelDashboard() {
               )}
               <p style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 8, marginBottom: 0 }}>
                 {workload.totals.openTasks} open · {workload.totals.overdueTasks} overdue team-wide.
-                Brand split comes from each task&apos;s linked contact; untagged tasks show as &ldquo;untagged&rdquo;.
+                Contact sub-brand comes from each task&apos;s linked contact; common tasks without one are included in each selected brand view.
               </p>
             </section>
           )}
@@ -877,11 +881,52 @@ function fmtDate(d) {
 // "tmc: 3 (1 late) · rfu: 2" from a workload bySubBrand split. "_none"
 // (task whose contact carries no sub-brand tag, or no contact at all)
 // renders as "untagged".
+function taskWorkloadHref(userId, subBrand) {
+  const params = new URLSearchParams({ assignee: String(userId) });
+  if (subBrand && subBrand !== "_none") params.set("subBrand", subBrand);
+  return `/tasks?${params.toString()}`;
+}
+
+function TaskWorkloadLink({ userId, subBrand, label }) {
+  return (
+    <Link
+      to={taskWorkloadHref(userId, subBrand)}
+      state={dashboardNavigationState("travel")}
+      style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--primary-color)", fontWeight: 600, textDecoration: "none", whiteSpace: "nowrap" }}
+      aria-label={`${label}${subBrand ? ` for ${subBrand}` : ""}`}
+    >
+      <ListTodo size={14} aria-hidden /> {label}
+    </Link>
+  );
+}
+
+function contactWorkloadHref(userId) {
+  return userId === "unassigned"
+    ? "/contacts?unassigned=true"
+    : `/contacts?assignedToId=${encodeURIComponent(String(userId))}`;
+}
+
+function brandSplitLinks(by, userId) {
+  const entries = Object.entries(by || {}).filter(([, v]) => v && (v.count ?? v.open) > 0);
+  if (entries.length === 0) return brandSplit(by);
+  const total = entries.reduce((sum, [, value]) => sum + Number(value.count ?? value.open ?? 0), 0);
+  return (
+    <Link
+      to={contactWorkloadHref(userId)}
+      state={dashboardNavigationState("travel")}
+      style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--primary-color)", fontWeight: 600, textDecoration: "none", whiteSpace: "nowrap" }}
+      aria-label={`View contacts (${total})`}
+    >
+      <Users size={14} aria-hidden /> View contacts ({total})
+    </Link>
+  );
+}
+
 function brandSplit(by) {
   const entries = Object.entries(by || {}).filter(([, v]) => v && v.open > 0);
   if (entries.length === 0) return "—";
   return entries
-    .map(([k, v]) => `${k === "_none" ? "untagged" : k}: ${v.open}${v.overdue > 0 ? ` (${v.overdue} late)` : ""}`)
+    .map(([k, v]) => `${k === "_none" ? "No sub-brand" : k}: ${v.open}${v.overdue > 0 ? ` (${v.overdue} late)` : ""}`)
     .join(" · ");
 }
 

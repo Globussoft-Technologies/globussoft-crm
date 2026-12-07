@@ -218,6 +218,11 @@ describe('<Tasks /> — page surface', () => {
     notifyPrompt.mockResolvedValue('Resolved via test');
   });
 
+  it('offers a return link when opened from the travel dashboard', () => {
+    renderTravelTasks({ pathname: '/tasks', search: '?assignee=7', state: { fromTravelDashboard: true } });
+    expect(screen.getByRole('link', { name: 'Back to dashboard' })).toHaveAttribute('href', '/travel');
+  });
+
   it('renders heading + Create Task CTA + priority-counter chips', async () => {
     renderTasks();
     expect(

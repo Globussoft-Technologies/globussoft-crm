@@ -432,11 +432,10 @@ router.get(
 //     manager-grade surface, same posture as /api/users.
 //   - Sub-brand narrowing: optional ?subBrand= mirrors GET /dashboard
 //     (intersected with the caller's access set, never widened; garbage →
-//     400 INVALID_SUB_BRAND). When a narrowing applies, only tasks whose
-//     contact carries one of the allowed brands are counted — a deny-all
-//     intersection returns the zeroed envelope (silent-empty rule), not
-//     403. Full-access callers (?subBrand absent, allowed=null) see every
-//     open task including contact-less ones.
+//     400 INVALID_SUB_BRAND). A narrowing includes matching-brand tasks plus
+//     common tasks whose contact has no sub-brand; tasks belonging to another
+//     specific brand remain excluded. A deny-all intersection returns the
+//     zeroed envelope (silent-empty rule), not 403.
 router.get(
   "/dashboard/workload",
   verifyToken,
@@ -467,11 +466,15 @@ router.get(
           // silent-empty rule).
           taskWhere.id = -1;
         } else {
-          taskWhere.contact = { subBrand: { in: [...allowed] } };
+          taskWhere.OR = [
+            { contact: { subBrand: { in: [...allowed] } } },
+            { contact: { subBrand: null } },
+            { contact: { is: null } },
+          ];
         }
       }
 
-      const [users, tasks] = await Promise.all([
+      const [users, tasks, contacts] = await Promise.all([
         prisma.user.findMany({
           where: { tenantId },
           select: { id: true, name: true, email: true, role: true, userType: true },
@@ -484,11 +487,38 @@ router.get(
             contact: { select: { subBrand: true } },
           },
         }),
+        prisma.contact.groupBy({
+          by: ["assignedToId", "subBrand"],
+          where: allowed instanceof Set
+            ? (allowed.size
+              ? {
+                  tenantId,
+                  OR: [
+                    { subBrand: { in: [...allowed] } },
+                    { subBrand: null },
+                  ],
+                }
+              : { tenantId: -1 })
+            : { tenantId },
+          _count: { _all: true },
+        }),
       ]);
 
       const now = new Date();
+      const contactCounts = new Map();
+      for (const row of contacts) {
+        const userKey = row.assignedToId == null ? "unassigned" : String(row.assignedToId);
+        if (!contactCounts.has(userKey)) contactCounts.set(userKey, {});
+        const brandKey = row.subBrand || "_none";
+        contactCounts.get(userKey)[brandKey] = { count: row._count._all };
+      }
+      const workload = computeTeamWorkload(users, tasks, now);
+      for (const row of workload.perUser) {
+        row.assignedContactsBySubBrand = contactCounts.get(String(row.userId)) || {};
+      }
+      workload.unassigned.assignedContactsBySubBrand = contactCounts.get("unassigned") || {};
       res.json({
-        ...computeTeamWorkload(users, tasks, now),
+        ...workload,
         generatedAt: now.toISOString(),
       });
     } catch (e) {

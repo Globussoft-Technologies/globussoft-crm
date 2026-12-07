@@ -28,12 +28,14 @@ function jsonResponse(body, status = 200) {
 describe("TmcTeacherCatalogues", () => {
   let fetchSpy;
   let responseStorageAvailable;
+  let currentCatalogues;
 
   beforeEach(() => {
     responseStorageAvailable = true;
+    currentCatalogues = brochures;
     fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((url, options = {}) => {
       if (url === API_ROOT) {
-        return Promise.resolve(jsonResponse({ connected: true, catalogues: brochures, responseStorageAvailable, response: null }));
+        return Promise.resolve(jsonResponse({ connected: true, catalogues: currentCatalogues, responseStorageAvailable, response: null }));
       }
       if (url === `${API_ROOT}/response` && options.method === "POST") {
         return Promise.resolve(jsonResponse({
@@ -61,7 +63,21 @@ describe("TmcTeacherCatalogues", () => {
     }));
   });
 
-  it("shows the teacher-scoped cached catalogues while refreshing in the background", () => {
+  it("refreshes catalogue visibility when the teacher portal regains focus", async () => {
+    render(<TmcTeacherCatalogues token="teacher-token" />);
+    expect(await screen.findByText("Mysore Heritage.pdf")).toBeInTheDocument();
+
+    currentCatalogues = [brochures[0]];
+    fireEvent(window, new Event("focus"));
+
+    await waitFor(() => {
+      expect(screen.queryByText("Mysore Heritage.pdf")).not.toBeInTheDocument();
+      expect(screen.getByText("Nepal School Trip.pdf")).toBeInTheDocument();
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits for the server to confirm current catalogue visibility before showing PDFs", () => {
     const tokenPayload = btoa(JSON.stringify({ type: "PORTAL", tenantId: 3107, contactId: 7701 }));
     const token = `header.${tokenPayload}.signature`;
     localStorage.setItem(CATALOGUE_CACHE_KEY, JSON.stringify({
@@ -74,10 +90,9 @@ describe("TmcTeacherCatalogues", () => {
 
     render(<TmcTeacherCatalogues token={token} />);
 
-    expect(screen.getByText("Nepal School Trip.pdf")).toBeInTheDocument();
-    expect(screen.getByText("2 PDFs · Updating library…")).toBeInTheDocument();
-    expect(screen.getByText(/catalogue selected/).parentElement).toHaveTextContent("1 catalogue selected");
-    expect(screen.getByRole("button", { name: "Update selection" })).toBeEnabled();
+    expect(screen.getByText("Loading the TMC brochure library…")).toBeInTheDocument();
+    expect(screen.queryByText("Nepal School Trip.pdf")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Submit selection" })).toBeDisabled();
   });
 
   it("keeps catalogue controls outside the independently scrollable brochure list", async () => {
@@ -93,13 +108,14 @@ describe("TmcTeacherCatalogues", () => {
     expect(fixedHeader).toContainElement(screen.getByRole("button", { name: "Submit selection" }));
     expect(browser).toContainElement(screen.getByRole("heading", { name: "Available catalogues" }));
     expect(browser).toContainElement(screen.getByRole("combobox", { name: "Filter catalogue files" }));
+    expect(browser).toContainElement(screen.getByRole("combobox", { name: "Filter by trip type" }));
     expect(browser).toContainElement(screen.getByRole("combobox", { name: "Catalogues per page" }));
     expect(browser).toContainElement(brochureScrollArea);
     expect(brochureScrollArea).toHaveStyle({ overflowY: "auto", minHeight: "0px" });
     expect(brochureScrollArea).not.toContainElement(fixedHeader);
     expect(brochureScrollArea).not.toContainElement(screen.getByRole("textbox", { name: "Search catalogues" }));
     expect(brochureScrollArea).not.toContainElement(screen.getByRole("combobox", { name: "Catalogues per page" }));
-    expect((await screen.findByText("Nepal School Trip.pdf")).closest("article")).toHaveStyle({ height: "210px" });
+    expect((await screen.findByText("Nepal School Trip.pdf")).closest("article")).toHaveStyle({ height: "var(--tmc-public-card-height, 210px)" });
   });
 
   it("keeps each numbered page within the selected page size", async () => {
@@ -187,6 +203,63 @@ describe("TmcTeacherCatalogues", () => {
 
     expect(screen.getByText("Mysore Heritage.pdf")).toBeInTheDocument();
     expect(screen.queryByText("Nepal School Trip.pdf")).not.toBeInTheDocument();
+  });
+
+  it("filters brochures by day trip, domestic, and international folder", async () => {
+    const tripCatalogues = [
+      {
+        driveFileId: "pdf-day-trip",
+        fileName: "Day trip brochure.pdf",
+        folderPath: "TMC/DAY TRIPS/JUNIOR - GRADE 5",
+        indexed: true,
+      },
+      {
+        driveFileId: "pdf-domestic",
+        fileName: "Domestic brochure.pdf",
+        folderPath: "TMC/DOMESTIC/REST OF INDIA",
+        indexed: true,
+      },
+      {
+        driveFileId: "pdf-international",
+        fileName: "International brochure.pdf",
+        folderPath: "TMC/INTERNATIONAL/EUROPE",
+        indexed: true,
+      },
+      {
+        driveFileId: "pdf-uncategorized",
+        fileName: "Campus program brochure.pdf",
+        folderPath: "TMC/IN CAMPUS PROGRAMS",
+        indexed: true,
+      },
+    ];
+    fetchSpy.mockImplementation((url) => url === API_ROOT
+      ? Promise.resolve(jsonResponse({ connected: true, catalogues: tripCatalogues, response: null }))
+      : Promise.resolve(jsonResponse({ error: "Unexpected request" }, 404)));
+
+    render(<TmcTeacherCatalogues token="teacher-token" />);
+    expect(await screen.findByText("Day trip brochure.pdf")).toBeInTheDocument();
+    expect(screen.getByText("Campus program brochure.pdf")).toBeInTheDocument();
+
+    const tripTypeFilter = screen.getByRole("combobox", { name: "Filter by trip type" });
+    fireEvent.change(tripTypeFilter, { target: { value: "day-trips" } });
+    expect(screen.getByText("Day trip brochure.pdf")).toBeInTheDocument();
+    expect(screen.queryByText("Domestic brochure.pdf")).not.toBeInTheDocument();
+    expect(screen.queryByText("International brochure.pdf")).not.toBeInTheDocument();
+    expect(screen.queryByText("Campus program brochure.pdf")).not.toBeInTheDocument();
+
+    fireEvent.change(tripTypeFilter, { target: { value: "domestic" } });
+    expect(screen.getByText("Domestic brochure.pdf")).toBeInTheDocument();
+    expect(screen.queryByText("Day trip brochure.pdf")).not.toBeInTheDocument();
+
+    fireEvent.change(tripTypeFilter, { target: { value: "international" } });
+    expect(screen.getByText("International brochure.pdf")).toBeInTheDocument();
+    expect(screen.queryByText("Domestic brochure.pdf")).not.toBeInTheDocument();
+
+    fireEvent.change(tripTypeFilter, { target: { value: "all" } });
+    expect(screen.getByText("Day trip brochure.pdf")).toBeInTheDocument();
+    expect(screen.getByText("Domestic brochure.pdf")).toBeInTheDocument();
+    expect(screen.getByText("International brochure.pdf")).toBeInTheDocument();
+    expect(screen.getByText("Campus program brochure.pdf")).toBeInTheDocument();
   });
 
   it("keeps brochures visible but blocks submission until response storage is ready", async () => {

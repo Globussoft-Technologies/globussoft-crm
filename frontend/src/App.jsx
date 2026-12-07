@@ -203,6 +203,9 @@ const TmcReadinessReport = lazy(
 const TravelDiagnosticPublicForm = lazy(
   () => import("./pages/public/TravelDiagnosticPublicForm"),
 );
+const TmcCataloguePublicForm = lazy(
+  () => import("./pages/public/TmcCataloguePublicForm"),
+);
 const TravelDiagnosticPublicReport = lazy(
   () => import("./pages/public/TravelDiagnosticPublicReport"),
 );
@@ -381,6 +384,7 @@ const CustomerRegister = lazy(() => import("./pages/CustomerRegister"));
 // Travel vertical (Day 1 scaffolding  Phase 1 pages land per docs/TRAVEL_CRM_PRD.md 7)
 const TravelDashboard = lazy(() => import("./pages/travel/Dashboard"));
 const TravelMeetingForms = lazy(() => import("./pages/travel/MeetingForms"));
+const TravelLinks = lazy(() => import("./pages/travel/Links"));
 const TravelDiagnostics = lazy(() => import("./pages/travel/Diagnostics"));
 const TravelDiagnosticWizard = lazy(
   () => import("./pages/travel/DiagnosticWizard"),
@@ -1832,6 +1836,12 @@ export default function App() {
                     <Route
                       path="/diagnostic-form/:tenantSlug/:subBrand"
                       element={<TravelDiagnosticPublicForm />}
+                    />
+                    {/* Canonical TMC share links use `/tmc/catalogue-form/tmc?tenant=<slug>`;
+                        the dynamic route also preserves existing `/:tenantSlug` links. */}
+                    <Route
+                      path="/tmc/catalogue-form/:tenantSlug"
+                      element={<TmcCataloguePublicForm />}
                     />
                     <Route
                       path="/diagnostic-form/:tenantSlug/:subBrand/report/:slug"
@@ -3631,6 +3641,20 @@ export default function App() {
                         element={
                           <TravelOnly>
                             <TravelDiagnostics />
+                          </TravelOnly>
+                        }
+                      />
+                      <Route
+                        path="travel/links"
+                        element={
+                          <TravelOnly>
+                            <RoleGuard
+                              requiredPermission={{ module: "public_links", action: "read" }}
+                              feature="Links"
+                              message="Links requires the 'public_links.read' permission."
+                            >
+                              <TravelLinks />
+                            </RoleGuard>
                           </TravelOnly>
                         }
                       />

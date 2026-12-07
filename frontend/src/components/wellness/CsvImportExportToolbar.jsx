@@ -670,6 +670,8 @@ export default function CsvImportExportToolbar({
         columns,
         leadRows,
       });
+      setShowRecentImport(false);
+      setShowImportHistory(false);
     } catch (error) {
       notify.error(error?.message || "Failed to load imported leads");
     }
@@ -886,7 +888,7 @@ export default function CsvImportExportToolbar({
       : [...current, key]);
   };
   const renderExportSelectionCard = (label, ariaLabel, columns, selection, onChange) => (
-    <label style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, boxSizing: "border-box", padding: "9px 10px", border: "1px solid var(--border-color)", borderRadius: 10, background: "#f7f5ff", cursor: columns.length ? "pointer" : "not-allowed", opacity: columns.length ? 1 : 0.55 }}>
+    <label style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, boxSizing: "border-box", padding: "9px 10px", border: "1px solid var(--border-color)", borderRadius: 10, background: "var(--surface-muted)", color: "var(--text-primary)", cursor: columns.length ? "pointer" : "not-allowed", opacity: columns.length ? 1 : 0.55 }}>
       <input
         type="checkbox"
         checked={selection.all}
@@ -1222,8 +1224,8 @@ export default function CsvImportExportToolbar({
       )}
 
       {showRecentImport && (
-        <div role="dialog" aria-modal="true" aria-labelledby="recent-import-title" style={{ position: "fixed", inset: 0, zIndex: 1100, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16 }} onClick={() => { setShowRecentImport(false); setHistoryDownloadMenu(null); }}>
-          <div className="glass" style={{ width: genericCrm ? "min(1500px, calc(100vw - 32px))" : "min(380px, 100%)", maxHeight: genericCrm ? "calc(100dvh - 32px)" : undefined, padding: genericCrm ? 20 : 16, background: "var(--modal-bg, #fff)", color: genericCrm ? "var(--text-primary)" : undefined, opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", overflow: "hidden", ...(genericCrm ? { boxSizing: "border-box", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
+        <div className={genericCrm ? "generic-import-dialog-overlay" : undefined} role="dialog" aria-modal="true" aria-labelledby="recent-import-title" style={{ position: "fixed", inset: 0, zIndex: 1100, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16 }} onClick={() => { setShowRecentImport(false); setHistoryDownloadMenu(null); }}>
+          <div className={`glass${genericCrm ? " generic-import-dialog-card" : ""}`} style={{ width: genericCrm ? "min(1500px, calc(100vw - 32px))" : "min(380px, 100%)", maxHeight: genericCrm ? "calc(100dvh - 32px)" : undefined, padding: genericCrm ? 20 : 16, background: "var(--modal-bg, #fff)", color: genericCrm ? "var(--text-primary)" : undefined, opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", overflow: "hidden", ...(genericCrm ? { boxSizing: "border-box", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flex: "0 0 auto" }}><h2 id="recent-import-title" style={{ margin: 0, fontSize: "1rem" }}>Your recent import</h2><button type="button" aria-label="Close recent import" onClick={() => setShowRecentImport(false)} style={{ ...modalCloseButtonStyle, ...(genericCrm ? genericModalCloseButtonStyle : {}) }}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
             {recentImport && genericCrm ? (
               <div data-testid="generic-recent-import-table-scroll" style={{ overflow: "auto", minHeight: 0, maxWidth: "100%", maxHeight: "calc(100dvh - 108px)", scrollbarGutter: "stable both-edges" }}>
@@ -1254,8 +1256,8 @@ export default function CsvImportExportToolbar({
       )}
 
       {showImportHistory && (
-        <div role="dialog" aria-modal="true" aria-labelledby="import-history-title" style={{ position: "fixed", inset: 0, zIndex: 1100, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", opacity: 1, backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden", isolation: "isolate" } : {}) }} onClick={() => { setShowImportHistory(false); setHistoryDownloadMenu(null); }}>
-          <div className="glass" style={{ width: "min(1500px, calc(100vw - 32px))", maxHeight: genericCrm ? "calc(100dvh - 32px)" : "90vh", overflow: genericCrm ? "hidden" : "auto", padding: 20, background: "var(--modal-bg, #fff)", color: genericCrm ? "var(--text-primary)" : undefined, opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", ...(genericCrm ? { boxSizing: "border-box", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
+        <div className={genericCrm ? "generic-import-dialog-overlay" : undefined} role="dialog" aria-modal="true" aria-labelledby="import-history-title" style={{ position: "fixed", inset: 0, zIndex: 1100, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", opacity: 1, backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden", isolation: "isolate" } : {}) }} onClick={() => { setShowImportHistory(false); setHistoryDownloadMenu(null); }}>
+          <div className={`glass${genericCrm ? " generic-import-dialog-card" : ""}`} style={{ width: "min(1500px, calc(100vw - 32px))", maxHeight: genericCrm ? "calc(100dvh - 32px)" : "90vh", overflow: genericCrm ? "hidden" : "auto", padding: 20, background: "var(--modal-bg, #fff)", color: genericCrm ? "var(--text-primary)" : undefined, opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", ...(genericCrm ? { boxSizing: "border-box", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, ...(genericCrm ? { flex: "0 0 auto" } : {}) }}><h2 id="import-history-title" style={{ margin: 0, fontSize: "1.05rem" }}>Past imports</h2><button type="button" aria-label="Close import history" onClick={() => { setShowImportHistory(false); setHistoryDownloadMenu(null); }} style={{ ...modalCloseButtonStyle, ...(genericCrm ? genericModalCloseButtonStyle : {}) }}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
             {importHistory.length ? (
               <div data-testid={genericCrm ? "generic-import-history-table-scroll" : undefined} style={{ overflowX: "auto", ...(genericCrm ? { overflowY: "auto", flex: "0 1 auto", minHeight: 0, maxWidth: "100%", maxHeight: "calc(100dvh - 112px)", scrollbarGutter: "stable both-edges" } : {}) }}>
@@ -1288,31 +1290,29 @@ export default function CsvImportExportToolbar({
       )}
 
       {contactsImport && (
-        <div role="dialog" aria-modal="true" aria-labelledby="import-contacts-title" style={{ position: "fixed", inset: 0, zIndex: 1150, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden" } : {}) }} onClick={() => setContactsImport(null)}>
-          <div className="glass" style={{ width: genericCrm ? "min(1200px, 100%)" : "min(1000px, 100%)", maxHeight: "85vh", overflow: genericCrm ? "hidden" : "auto", padding: 16, background: "var(--modal-bg, #fff)", opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, ...(genericCrm ? { boxSizing: "border-box", height: "calc(100% - 32px)", maxHeight: "calc(100% - 32px)", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
-            <div style={{ marginBottom: genericCrm ? 6 : 14 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16 }}>
-                <h2 id="import-contacts-title" style={{ margin: 0, fontSize: "1.05rem" }}>{genericCrm ? "Leads" : "Contacts"} from {contactsImport.fileName}</h2>
-                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                  {genericCrm && <strong data-testid="generic-imported-leads-total" style={{ padding: "0.45rem 0.75rem", borderRadius: 999, background: "#eef2ff", color: "#4338ca", whiteSpace: "nowrap" }}>Total leads: {contactsImport.leadRows.length.toLocaleString()}</strong>}
-                  <button type="button" aria-label={genericCrm ? "Close imported leads" : "Close imported contacts"} onClick={() => setContactsImport(null)} style={modalCloseButtonStyle}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button>
+        <div className={genericCrm ? "generic-import-dialog-overlay" : undefined} role="dialog" aria-modal="true" aria-labelledby="import-contacts-title" style={{ position: "fixed", inset: 0, zIndex: 1150, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden" } : {}) }} onClick={() => setContactsImport(null)}>
+          <div className={`glass${genericCrm ? " generic-import-dialog-card" : ""}`} style={{ width: genericCrm ? "min(1200px, 100%)" : "min(1000px, 100%)", maxHeight: genericCrm ? "calc(100dvh - 32px)" : "85vh", height: genericCrm ? "min(720px, calc(100dvh - 32px))" : undefined, minHeight: genericCrm ? 0 : undefined, overflow: genericCrm ? "hidden" : "auto", padding: 16, background: "var(--modal-bg, #fff)", color: genericCrm ? "var(--text-primary)" : undefined, opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, ...(genericCrm ? { boxSizing: "border-box", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
+            <div style={{ marginBottom: genericCrm ? 6 : 14, minWidth: 0, flex: genericCrm ? "0 0 auto" : undefined }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, minWidth: 0 }}>
+                <h2 id="import-contacts-title" style={{ margin: 0, minWidth: 0, flex: genericCrm ? "1 1 auto" : undefined, overflowWrap: "anywhere", fontSize: "1.05rem" }}>{genericCrm ? "Leads" : "Contacts"} from {contactsImport.fileName}</h2>
+                <div style={{ display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
+                  {genericCrm && <strong data-testid="generic-imported-leads-total" style={{ padding: "0.45rem 0.75rem", borderRadius: 999, background: "var(--accent-bg)", color: "var(--primary-color, var(--accent-color))", whiteSpace: "nowrap" }}>Total leads: {contactsImport.leadRows.length.toLocaleString()}</strong>}
+                  <button type="button" aria-label={genericCrm ? "Close imported leads" : "Close imported contacts"} onClick={() => setContactsImport(null)} style={{ ...modalCloseButtonStyle, ...(genericCrm ? genericModalCloseButtonStyle : {}) }}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button>
                 </div>
               </div>
               {genericCrm && <div data-testid="generic-imported-leads-legend" style={{ display: "flex", gap: 18, flexWrap: "wrap", marginTop: 6, fontSize: "0.8rem" }}><span style={{ color: "#4f46e5" }}><span aria-hidden="true">●</span> Blue rows are exact duplicate submissions.</span><span style={{ color: "#dc2626" }}><span aria-hidden="true">●</span> Red rows are deleted or unavailable in Leads.</span></div>}
             </div>
             {genericCrm ? (
               <>
-                <div data-testid="generic-imported-leads-table" style={{ overflow: "auto", flex: "1 1 auto", minHeight: 0, maxWidth: "100%", scrollbarGutter: "stable both-edges" }}>
-                  <table style={{ width: Math.max(900, contactsImport.columns.reduce((total, column) => total + (importLeadColumnWidths[column] || getImportedLeadColumnWidth(column, contactsImport.leadRows)), 0)), minWidth: "100%", tableLayout: "fixed", borderCollapse: "separate", borderSpacing: 0, fontSize: "0.82rem" }}>
+                <div className="generic-imported-leads-table-scroll" data-testid="generic-imported-leads-table" role="region" aria-label="Imported leads table. Scroll horizontally to view all columns." tabIndex={0} style={{ overflowX: "auto", overflowY: "auto", flex: "1 1 auto", width: "100%", minWidth: 0, minHeight: 0, maxWidth: "100%", boxSizing: "border-box", overscrollBehavior: "contain", WebkitOverflowScrolling: "touch", scrollbarGutter: "stable both-edges" }}>
+                  <table className="generic-imported-leads-grid" style={{ width: Math.max(900, contactsImport.columns.reduce((total, column) => total + (importLeadColumnWidths[column] || getImportedLeadColumnWidth(column, contactsImport.leadRows)), 0)), minWidth: "100%", tableLayout: "fixed", borderCollapse: "separate", borderSpacing: 0, fontSize: "0.82rem" }}>
                     <colgroup>{contactsImport.columns.map((column) => <col key={column} style={{ width: importLeadColumnWidths[column] || getImportedLeadColumnWidth(column, contactsImport.leadRows) }} />)}</colgroup>
                     <thead><tr>{contactsImport.columns.map((heading) => {
                       const headerWidth = importLeadColumnWidths[heading] || getImportedLeadColumnWidth(heading, contactsImport.leadRows);
-                      return <th key={heading} aria-label={heading} title={heading} style={{ position: "sticky", top: 0, zIndex: 2, width: headerWidth, minWidth: headerWidth, maxWidth: headerWidth, textAlign: "left", padding: "0.7rem 1rem 0.7rem 0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid #cbd5e1", color: "var(--text-secondary)", background: "#eef2ff", opacity: 1, whiteSpace: "nowrap", overflow: "visible", textOverflow: "clip" }}>{heading}<span role="separator" aria-orientation="vertical" aria-label={`Resize ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportedLeadColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid #818cf8" }} /></th>;
+                      return <th key={heading} aria-label={heading} title={heading} style={{ position: "sticky", top: 0, zIndex: 2, width: headerWidth, minWidth: headerWidth, maxWidth: headerWidth, textAlign: "left", verticalAlign: "middle", padding: "0.7rem 1rem 0.7rem 0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", opacity: 1, whiteSpace: "nowrap", overflow: "visible", textOverflow: "clip" }}>{heading}<span role="separator" aria-orientation="vertical" aria-label={`Resize ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportedLeadColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} /></th>;
                     })}</tr></thead>
                     <tbody>{contactsImport.leadRows.map((row, rowIndex) => {
-                      const unavailable = row.leadState === "unavailable";
-                      const duplicate = !unavailable && row.duplicate;
-                      return <tr key={rowIndex} data-lead-state={row.leadState} data-duplicate={row.duplicate ? "true" : "false"} style={{ background: unavailable ? "#fee2e2" : duplicate ? "#eef2ff" : "#fff", color: unavailable ? "#dc2626" : duplicate ? "#4f46e5" : "inherit" }}>{contactsImport.columns.map((column) => {
+                      return <tr key={rowIndex} data-lead-state={row.leadState} data-duplicate={row.duplicate ? "true" : "false"}>{contactsImport.columns.map((column) => {
                         const columnWidth = importLeadColumnWidths[column] || getImportedLeadColumnWidth(column, contactsImport.leadRows);
                         const keepOnOneLine = ["id", "tags"].includes(String(column).trim().toLowerCase());
                         return <td key={column} data-column={column} title={String(row.values?.[column] ?? "")} style={{ width: columnWidth, minWidth: columnWidth, maxWidth: columnWidth, padding: "0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid #e2e8f0", whiteSpace: keepOnOneLine ? "nowrap" : "pre-wrap", wordBreak: "normal", overflowWrap: "normal", overflow: "hidden", textOverflow: keepOnOneLine ? "clip" : undefined }}>{String(row.values?.[column] ?? "") || "—"}</td>;
@@ -3344,6 +3344,11 @@ const dropdownMenuStyle = {
 };
 
 const dropdownItemStyle = {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  width: "100%",
+  boxSizing: "border-box",
   textAlign: "left",
   padding: "0.5rem 0.75rem",
   background: "transparent",

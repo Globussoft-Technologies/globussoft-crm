@@ -710,6 +710,39 @@ describe('Omnibar (inline top-bar)', () => {
     expect(navigateMock).toHaveBeenCalledWith('/travel/tmc/teachers');
   });
 
+  it('finds and opens reusable Links from global search', async () => {
+    fetchApi.mockImplementation((url) => {
+      if (url === '/api/pages/me') {
+        return Promise.resolve({
+          pages: [
+            {
+              path: '/travel/links',
+              label: 'Links',
+              description: 'Reusable public links for travel forms, published pages, and portals',
+              category: 'Administration',
+            },
+          ],
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    await renderOmnibarWithAuth({
+      user: { userId: 1, role: 'ADMIN' },
+      token: 'tk',
+      tenant: { vertical: 'travel' },
+      loading: false,
+    });
+
+    const input = screen.getByPlaceholderText(PLACEHOLDER);
+    input.focus();
+    fireEvent.change(input, { target: { value: 'links' } });
+    const row = await screen.findByRole('option', { name: /^Links/i });
+    expect(row.querySelector('svg.lucide-link-2')).toBeInTheDocument();
+    fireEvent.click(row);
+    expect(navigateMock).toHaveBeenCalledWith('/travel/links');
+  });
+
   it('finds Travel CRM features by task aliases instead of requiring exact menu labels', async () => {
     fetchApi.mockImplementation((url) => {
       if (url === '/api/pages/me') {

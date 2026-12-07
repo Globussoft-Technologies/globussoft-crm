@@ -348,6 +348,32 @@ describe('GET /tmc-catalogue-responses (ADMIN)', () => {
     expect(prisma.tmcTeacherCatalogueResponse.count).toHaveBeenCalledWith({ where: { tenantId: 1 } });
   });
 
+  test('returns public-form respondent details in the same admin response list', async () => {
+    prisma.tmcTeacherCatalogueResponse.findMany.mockResolvedValue([{
+      id: 62,
+      teacherContactId: null,
+      respondentName: 'Asha Public Teacher',
+      respondentEmail: 'asha@example.test',
+      respondentPhone: '+91 99999 12345',
+      selectedFilesJson: JSON.stringify([{ driveFileId: 'tmc-pdf-2', fileName: 'Rajasthan Schools.pdf' }]),
+      submittedAt: new Date('2026-11-12T10:00:00.000Z'),
+      teacher: null,
+    }]);
+    prisma.tmcTeacherCatalogueResponse.count.mockResolvedValue(1);
+
+    const res = await request(makeApp())
+      .get('/api/travel/tmc-catalogue-responses?limit=10&offset=0')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.responses[0]).toMatchObject({
+      id: 62,
+      teacher: { id: null, name: 'Asha Public Teacher', email: 'asha@example.test', phone: '+91 99999 12345' },
+      source: 'public_form',
+      selectedCatalogues: [{ driveFileId: 'tmc-pdf-2', fileName: 'Rajasthan Schools.pdf' }],
+    });
+  });
+
   test('filters the response list to a teacher for notification deep links', async () => {
     prisma.tmcTeacherCatalogueResponse.findMany.mockResolvedValue([{
       id: 61,

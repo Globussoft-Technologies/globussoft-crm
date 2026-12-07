@@ -205,6 +205,7 @@ const TRAVEL_SIDEBAR_PRESENTATION = [
   { path: '/travel', label: 'Dashboard', category: 'Core' },
 
   { path: '/travel/diagnostics', label: 'Diagnostics', category: 'Travel Management' },
+  { path: '/travel/links', label: 'Links', category: 'Administration' },
   { path: '/travel/trip-knowledge', label: 'Travel Knowledge', category: 'Travel Management' },
   { path: '/travel/curriculum-mappings', label: 'Curriculum Mappings', category: 'Travel Management' },
   { path: '/travel/tmc/catalogue', label: 'TMC Catalogue', category: 'Travel Management' },

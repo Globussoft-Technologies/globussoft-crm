@@ -243,6 +243,7 @@ model Tenant {
   tmcParentDocuments                  TmcParentDocument[]
   tmcConsentTemplates                 TmcConsentTemplate[]
   tmcTeacherCatalogueResponses        TmcTeacherCatalogueResponse[]
+  tmcTeacherCatalogueVisibilities     TmcTeacherCatalogueVisibility[]
   tmcTripTeacherReviews               TmcTripTeacherReview[]
   webCheckins                         WebCheckin[]
   webCheckinAutomationRuns            WebCheckinAutomationRun[]
@@ -1140,6 +1141,7 @@ model Contact {
   tmcTeacherParentTrips     TmcParentTrip[]               @relation("TmcParentTripTeacher")
   tmcTeacherReviews         TmcTripTeacherReview[]        @relation("TmcTripTeacherReviewTeacher")
   tmcCatalogueResponses     TmcTeacherCatalogueResponse[] @relation("TmcTeacherCatalogueResponseTeacher")
+  tmcCatalogueVisibilities  TmcTeacherCatalogueVisibility[] @relation("TmcTeacherCatalogueVisibilityTeacher")
   customerPickups           CustomerPickup[]
 
   /// [GP-CRM integration] One Contact per externalId-per-tenant. NULL != NULL in
@@ -8954,23 +8956,43 @@ model TmcTripTeacherReview {
   @@index([tenantId, teacherContactId])
 }
 
-/// A TMC teacher's latest submitted selection from the shared brochure library.
-/// The selected PDF metadata is snapshotted so admin review remains useful if
-/// files are later renamed or removed from Google Drive.
+/// A TMC teacher's latest portal selection or a public catalogue-form response.
+/// Public submissions keep respondent identity on the row instead of creating
+/// a teacher account. The selected PDF metadata is snapshotted so admin review
+/// remains useful if files are later renamed or removed from Google Drive.
 model TmcTeacherCatalogueResponse {
   id                Int      @id @default(autoincrement())
   tenantId          Int      @default(1)
-  teacherContactId  Int
+  teacherContactId  Int?
+  respondentName    String?
+  respondentEmail   String?
+  respondentPhone   String?
   selectedFilesJson String   @db.LongText
   submittedAt       DateTime @default(now())
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
   tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  teacher Contact @relation("TmcTeacherCatalogueResponseTeacher", fields: [teacherContactId], references: [id], onDelete: Cascade)
+  teacher Contact? @relation("TmcTeacherCatalogueResponseTeacher", fields: [teacherContactId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, teacherContactId])
   @@index([tenantId, submittedAt])
+}
+
+/// Optional per-teacher catalogue allowlist. No row means the teacher sees
+/// every TMC PDF; a saved row restricts visibility to the listed Drive ids.
+model TmcTeacherCatalogueVisibility {
+  id                 Int      @id @default(autoincrement())
+  tenantId           Int      @default(1)
+  teacherContactId   Int
+  visibleFileIdsJson String   @db.LongText
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  teacher Contact @relation("TmcTeacherCatalogueVisibilityTeacher", fields: [teacherContactId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, teacherContactId])
 }
 
 model TripParticipant {

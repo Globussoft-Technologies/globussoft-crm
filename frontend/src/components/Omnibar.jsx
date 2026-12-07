@@ -63,6 +63,7 @@ import {
   Bell,
   Truck,
   Handshake,
+  Link2,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { AuthContext } from "../App";
@@ -87,6 +88,7 @@ const TRAVEL_PAGE_ICONS = {
   "/travel/pipeline": Plane,
   "/contacts": Users,
   "/travel/diagnostics": ClipboardCheck,
+  "/travel/links": Link2,
   "/travel/trip-knowledge": Brain,
   "/travel/curriculum-mappings": GraduationCap,
   "/travel/tmc/catalogue": Package,

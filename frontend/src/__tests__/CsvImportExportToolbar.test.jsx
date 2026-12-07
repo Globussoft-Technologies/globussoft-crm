@@ -423,7 +423,7 @@ describe("CsvImportExportToolbar", () => {
     expect(legend).toHaveStyle({ marginTop: "6px" });
     const detailsTable = screen.getByTestId("generic-imported-leads-table");
     expect(within(detailsTable).getAllByRole("columnheader").map((header) => header.getAttribute("aria-label"))).toEqual(["Id", "Name", "Email", "Department", "UTM Campaign Content", "Tags"]);
-    expect(detailsTable).toHaveStyle({ overflow: "auto", maxWidth: "100%", scrollbarGutter: "stable both-edges" });
+    expect(detailsTable).toHaveStyle({ overflowX: "auto", overflowY: "auto", maxWidth: "100%", scrollbarGutter: "stable both-edges" });
     expect(within(detailsTable).getByRole("table")).toHaveStyle({ tableLayout: "fixed" });
     expect(Number.parseFloat(within(detailsTable).getByRole("table").style.width)).toBeGreaterThan(900);
     expect(within(detailsTable).getByRole("columnheader", { name: "UTM Campaign Content" })).toHaveStyle({ minWidth: "216px", whiteSpace: "nowrap", overflow: "visible", textOverflow: "clip" });
@@ -432,17 +432,18 @@ describe("CsvImportExportToolbar", () => {
     expect(idCell).toHaveStyle({ minWidth: "160px", whiteSpace: "nowrap", wordBreak: "normal", overflowWrap: "normal" });
     expect(tagsCell).toHaveStyle({ minWidth: "189px", whiteSpace: "nowrap", wordBreak: "normal", overflowWrap: "normal" });
     const idHeader = within(detailsTable).getByRole("columnheader", { name: "Id" });
-    expect(idHeader).toHaveStyle({ borderRight: "1px solid #cbd5e1" });
+    expect(idHeader.style.borderRight).toBe("1px solid var(--border-color)");
     expect(idCell).toHaveStyle({ borderRight: "1px solid #e2e8f0" });
     const idResizeHandle = within(detailsTable).getByRole("separator", { name: "Resize Id column" });
-    expect(idResizeHandle).toHaveStyle({ cursor: "col-resize", borderRight: "3px solid #818cf8" });
+    expect(idResizeHandle.style.borderRight).toBe("3px solid var(--accent-color)");
+    expect(idResizeHandle).toHaveStyle({ cursor: "col-resize" });
     expect(idResizeHandle).toHaveAttribute("title", "Drag to resize Id");
     fireEvent.pointerDown(idResizeHandle, { clientX: 100 });
     fireEvent.pointerMove(document, { clientX: 180 });
     fireEvent.pointerUp(document);
     expect(idHeader).toHaveStyle({ width: "240px", minWidth: "240px", maxWidth: "240px" });
-    expect(within(detailsTable).getByText("Arjun Mehta").closest("tr")).toHaveStyle({ background: "#eef2ff", color: "#4f46e5" });
-    expect(within(detailsTable).getByText("Priya Sharma").closest("tr")).toHaveStyle({ background: "#fee2e2", color: "#dc2626" });
+    expect(within(detailsTable).getByText("Arjun Mehta").closest("tr")).toHaveAttribute("data-duplicate", "true");
+    expect(within(detailsTable).getByText("Priya Sharma").closest("tr")).toHaveAttribute("data-lead-state", "unavailable");
   });
 
   it("shows saved leads for an older Generic CRM updated-only import", async () => {

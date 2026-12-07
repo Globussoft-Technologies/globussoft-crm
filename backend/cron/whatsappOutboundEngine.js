@@ -36,6 +36,9 @@ const cronRegistry = require("../lib/cronRegistry");
 const prisma = require("../lib/prisma");
 const { decryptCredential } = require("../lib/credentialMasking");
 const { sendText, sendTemplate } = require("../services/whatsappProvider");
+const { loadAudience } = require("../lib/wellnessCampaignAudience");
+const { normalizeGenericWhatsAppThreadPhone } = require("../lib/phoneFormatting");
+const { isTemplateApprovedForCurrentAccount } = require("../lib/whatsappTemplateSyncState");
 
 // Socket.io reference for broadcasting sent/failed events. Set via
 // initWhatsappOutboundCron(io). Optional — if unset, broadcasts are
@@ -169,16 +172,19 @@ async function pickJobs() {
 }
 
 async function loadConfigsForTenants(tenantIds) {
-  if (tenantIds.size === 0) return new Map();
   const rows = await prisma.whatsAppConfig.findMany({
     where: {
       tenantId: { in: [...tenantIds] },
       isActive: true,
     },
   });
-  const m = new Map();
-  for (const r of rows) m.set(r.tenantId, r);
-  return m;
+  const active = new Map();
+  const meta = new Map();
+  for (const row of rows) {
+    active.set(row.tenantId, row);
+    if (row.provider === "meta_cloud") meta.set(row.tenantId, row);
+  }
+  return { active, meta };
 }
 
 function classifyError(err) {
@@ -210,7 +216,7 @@ function classifyError(err) {
   return { retryable: false, reason: "PERMANENT" };
 }
 
-async function processJob(job, config) {
+async function processJob(job, config, campaignAudiences = new Map()) {
   const msg = job.message;
 
   // Pre-flight: config must exist, not be disconnected, not restricted,
@@ -247,27 +253,42 @@ async function processJob(job, config) {
   const accessToken = decryptCredential(config.accessToken);
   let result;
   try {
+    let payload;
+    try {
+      payload = JSON.parse(msg.interactiveJson || "null");
+    } catch {
+      // Older messages may have no structured template parameters.
+    }
+    if (msg.wellnessCampaignId) {
+      if (!msg.templateName || config.provider !== "meta_cloud" || !config.businessAccountId ||
+          payload?.businessAccountId !== config.businessAccountId) {
+        return { ok: false, retryable: false, error: "Campaign WhatsApp Business account or template has changed" };
+      }
+      if (!campaignAudiences.has(job.tenantId)) {
+        campaignAudiences.set(job.tenantId, loadAudience(job.tenantId)
+          .then(rows => new Set(rows.map(row => row.phone))));
+      }
+      const eligiblePhones = await campaignAudiences.get(job.tenantId);
+      if (!eligiblePhones.has(normalizeGenericWhatsAppThreadPhone(msg.to))) {
+        return { ok: false, retryable: false, error: "Recipient is no longer eligible for this campaign" };
+      }
+    }
     if (msg.templateName) {
       // Look up template for language code; default en_US matches existing provider behaviour.
       const tpl = await prisma.whatsAppTemplate.findFirst({
         where: { tenantId: job.tenantId, name: msg.templateName },
-        select: { language: true },
+        select: msg.wellnessCampaignId ? { language: true, status: true, lastSyncedAt: true } : { language: true },
       });
+      if (msg.wellnessCampaignId && !isTemplateApprovedForCurrentAccount(tpl, config)) {
+        return { ok: false, retryable: false, error: "Campaign template is no longer approved for the connected account" };
+      }
       // Read the template parameters persisted by the /send route (and
       // automations) in interactiveJson. Without this the cron sent
       // parameters:[] → Meta #132000 "Number of parameters does not match"
       // for any template with {{n}} placeholders (e.g. visit_complete_v1).
       let parameters = [];
-      if (msg.interactiveJson) {
-        try {
-          const parsed = JSON.parse(msg.interactiveJson);
-          if (Array.isArray(parsed)) parameters = parsed;
-          else if (Array.isArray(parsed?.parameters))
-            parameters = parsed.parameters;
-        } catch (_e) {
-          /* malformed → send param-less; Meta surfaces the mismatch */
-        }
-      }
+      if (Array.isArray(payload)) parameters = payload;
+      else if (Array.isArray(payload?.parameters)) parameters = payload.parameters;
       // Template debug trace: surfaces the two most common template-send
       // failure causes — (1) the local WhatsAppTemplate row is missing so we
       // fall back to en_US and the language code mismatches Meta's approved
@@ -454,7 +475,8 @@ async function tick() {
     const buckets = new Map(); // key: phoneNumberId  value: { budget, jobs[] }
     const stalled = []; // jobs without a usable config
     for (const j of jobs) {
-      const cfg = configsByTenant.get(j.tenantId);
+      const configs = j.message?.wellnessCampaignId ? configsByTenant.meta : configsByTenant.active;
+      const cfg = configs.get(j.tenantId);
       if (!cfg || !cfg.phoneNumberId) {
         stalled.push({ job: j, config: cfg });
         continue;
@@ -464,21 +486,18 @@ async function tick() {
         buckets.set(key, {
           budget: tierBudget(cfg.messagingLimitTier),
           jobs: [],
-          cfg,
         });
       }
-      buckets.get(key).jobs.push(j);
+      buckets.get(key).jobs.push({ job: j, config: cfg });
     }
 
     // Process within budget.
     const processable = [];
     for (const [, b] of buckets) {
-      processable.push(
-        ...b.jobs.slice(0, b.budget).map((j) => ({ job: j, config: b.cfg })),
-      );
+      processable.push(...b.jobs.slice(0, b.budget));
       // Anything beyond the budget gets requeued by un-locking — runAt isn't
       // bumped because we want it picked up on the next 30s tick.
-      for (const j of b.jobs.slice(b.budget)) {
+      for (const { job: j } of b.jobs.slice(b.budget)) {
         await prisma.waOutboundJob.update({
           where: { id: j.id },
           data: { status: "PENDING", lockedAt: null, lockedBy: null },
@@ -486,9 +505,10 @@ async function tick() {
       }
     }
 
+    const campaignAudiences = new Map();
     for (const item of [...processable, ...stalled]) {
       try {
-        const outcome = await processJob(item.job, item.config);
+        const outcome = await processJob(item.job, item.config, campaignAudiences);
         await finishJob(item.job, outcome);
       } catch (err) {
         await finishJob(item.job, {

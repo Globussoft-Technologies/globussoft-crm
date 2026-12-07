@@ -10,6 +10,7 @@ import {
   MessageCircleMore,
   PackageCheck,
   Pencil,
+  Plus,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -20,9 +21,11 @@ import {
 } from 'lucide-react';
 import { fetchApi } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
+import RetentionReminders from './whatsapp/RetentionReminders';
 import './whatsapp/automation.css';
 
 const EMPTY_SETTINGS = {
+  bookingReminder: { enabled: false, daysBeforeBooking: 1, templateId: null },
   serviceReminder: { enabled: false, daysAfterService: 30, templateId: null },
   productReminder: { enabled: false, daysAfterPurchase: 30, templateId: null },
   bookingConfirmation: {
@@ -39,9 +42,15 @@ const EMPTY_SETTINGS = {
   },
   packageExpiry: { enabled: false, daysBeforeExpiry: 7, templateId: null },
   membershipExpiry: { enabled: false, daysBeforeExpiry: 7, templateId: null },
+  birthday: { enabled: false, templateId: null, timing: 'on', days: 0 },
+  anniversary: { enabled: false, templateId: null, timing: 'on', days: 0 },
 };
 
 const AUTOMATIONS = [
+  ...['Birthday', 'Anniversary'].map(title => ({
+    id: title.toLowerCase(), title, group: 'Celebrate special occasions', Icon: Sparkles, kind: 'occasion',
+    description: `Send patients a WhatsApp greeting for their ${title.toLowerCase()}.`,
+  })),
   {
     id: 'bookingConfirmation', title: 'Booking confirmation', group: 'Appointments',
     description: 'Confirm new appointments with the patient and notify the clinic owner.',
@@ -49,13 +58,18 @@ const AUTOMATIONS = [
   },
   {
     id: 'cancellation', title: 'Booking cancellation', group: 'Appointments',
-    description: 'Notify the patient and clinic owner when a booked appointment is cancelled.',
+    description: 'Notify the patient when the clinic cancels, or the clinic owner when the patient cancels.',
     trigger: 'When a booked appointment is cancelled', Icon: CalendarX2, kind: 'branches',
   },
   {
     id: 'bookingCompleted', title: 'Booking completed', group: 'Appointments',
     description: 'Send a completion message after the visit is completed and payment is recorded.',
     trigger: 'When the visit is completed and paid', Icon: Check, kind: 'branches',
+  },
+  {
+    id: 'bookingReminder', title: 'Upcoming booking reminder', group: 'Appointments',
+    description: 'Remind the patient before their scheduled appointment.',
+    trigger: 'Before a booked appointment', Icon: BellRing, kind: 'days', daysField: 'daysBeforeBooking', daysLabel: 'Send reminder this many days before the appointment',
   },
   {
     id: 'serviceReminder', title: 'Service reminder', group: 'Patient retention',
@@ -116,6 +130,7 @@ function normalizeSettings(source = {}) {
 
 function cardIsEnabled(config, automation) {
   const value = config[automation.id];
+  if (Array.isArray(value?.rules)) return value.rules.some(rule => rule.enabled);
   return automation.kind === 'branches'
     ? Boolean(value?.customer?.enabled || value?.owner?.enabled)
     : Boolean(value?.enabled);
@@ -149,6 +164,56 @@ function Toggle({ checked, onChange, label }) {
   );
 }
 
+function OccasionPatients({ automation, close }) {
+  const limit = 20;
+  const [query, setQuery] = useState('');
+  const search = query.trim();
+  const [page, setPage] = useState(1);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    setResult(null);
+    setError('');
+    const load = () => fetchApi(`/api/wellness/whatsapp-automations/occasions/${automation.id}/patients?page=${page}&limit=${limit}&q=${encodeURIComponent(search)}`, { silent: true })
+      .then(data => { if (current) setResult(data); })
+      .catch(err => { if (current) setError(err.message || 'Could not load eligible patients.'); });
+    const timer = search ? setTimeout(load, 200) : null;
+    if (!search) load();
+    return () => { current = false; clearTimeout(timer); };
+  }, [automation.id, page, attempt, search]);
+
+  return (
+    <div className="wa-auto-overlay" onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
+      <section className="wa-auto-dialog wa-occasion-list" role="dialog" aria-modal="true" aria-labelledby="occasion-patients-title">
+        <div className="wa-auto-dialog-header">
+          <h2 id="occasion-patients-title">{automation.title} eligible patients</h2>
+          <button type="button" className="wa-auto-close" aria-label="Close patient list" onClick={close}><X size={18} /></button>
+        </div>
+        <label className="wa-auto-search"><Search size={17} aria-hidden="true" /><input autoFocus type="search" className="naked-input" aria-label="Search eligible patients by name" placeholder="Search patients by name" maxLength={120} value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} /></label>
+        {error ? <div role="alert">{error} <button type="button" className="wa-auto-secondary" onClick={() => setAttempt(attempt + 1)}>Retry</button></div>
+          : !result ? <p role="status">Loading patients…</p>
+            : <>
+              <p role="status">{result.total ? `${result.total} ${search ? 'matching' : 'eligible'} ${result.total === 1 ? 'patient' : 'patients'}` : search ? 'No patients match your search.' : 'No eligible patients.'}</p>
+              {result.total > 0 && <div className="wa-occasion-columns"><span>Patient name</span><span>{automation.title}</span></div>}
+              <ul className="wa-rule-items">
+                {result.patients.map(patient => <li key={patient.id} className="wa-rule-row">
+                  <span>{patient.name}</span><time dateTime={patient.date}>{new Date(patient.date).toLocaleDateString(undefined, { month: 'long', day: 'numeric', timeZone: 'UTC' })}</time>
+                </li>)}
+              </ul>
+              {(page > 1 || result.total > limit) && <div className="wa-auto-dialog-actions">
+                <button type="button" className="wa-auto-cancel" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
+                <span>Page {page} of {Math.ceil(result.total / limit)}</span>
+                <button type="button" className="wa-auto-cancel" disabled={page * limit >= result.total} onClick={() => setPage(page + 1)}>Next</button>
+              </div>}
+            </>}
+      </section>
+    </div>
+  );
+}
+
 export default function WhatsAppAutomation() {
   const notify = useNotify();
   const [settings, setSettings] = useState(EMPTY_SETTINGS);
@@ -157,6 +222,8 @@ export default function WhatsAppAutomation() {
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
   const [editingId, setEditingId] = useState(null);
+  const [retention, setRetention] = useState(null);
+  const [patientList, setPatientList] = useState(null);
   const [draft, setDraft] = useState(null);
 
   const approvedTemplates = useMemo(
@@ -183,14 +250,14 @@ export default function WhatsAppAutomation() {
 
   useEffect(() => { loadSettings(); }, [loadSettings]);
 
-  const saveSettings = async (next, successMessage = 'Automation settings saved.') => {
+  const saveSettings = async (next, successMessage = 'Automation settings saved.', previous) => {
     setSaving(true);
     try {
       const result = await fetchApi('/api/wellness/whatsapp-automations', {
         method: 'PUT',
-        body: JSON.stringify({ settings: next }),
+        body: JSON.stringify({ settings: next, previous }),
       });
-      setSettings(normalizeSettings(result?.settings || next));
+      setSettings(normalizeSettings(result?.settings || { ...settings, ...next }));
       notify.success(successMessage);
       return true;
     } catch (error) {
@@ -202,23 +269,38 @@ export default function WhatsAppAutomation() {
   };
 
   const toggleAutomation = async (automation) => {
-    const next = copySettings(settings);
-    const currentlyEnabled = cardIsEnabled(settings, automation);
-    if (automation.kind === 'branches') {
-      if (!currentlyEnabled) next[automation.id].customer.enabled = true;
-      else {
-        next[automation.id].customer.enabled = false;
-        next[automation.id].owner.enabled = false;
+    const previous = settings[automation.id];
+    const next = copySettings(settings)[automation.id];
+    const enable = !cardIsEnabled(settings, automation);
+    const approved = node => approvedTemplates.some(template => Number(template.id) === Number(node.templateId));
+    if (Array.isArray(next.rules)) {
+      next.rules.forEach(rule => { rule.enabled = enable && approved(rule); });
+      next.enabled = next.rules.some(rule => rule.enabled);
+      if (enable && !next.enabled) {
+        setRetention({ automation, adding: !next.rules.length });
+        return;
+      }
+    } else if (automation.kind === 'branches') {
+      next.customer.enabled = enable && approved(next.customer);
+      next.owner.enabled = enable && approved(next.owner) && Boolean(next.owner.recipientPhone?.trim());
+      if (enable && !next.customer.enabled && !next.owner.enabled) {
+        openEditor(automation);
+        return;
       }
     } else {
-      next[automation.id].enabled = !currentlyEnabled;
+      if (enable && !approved(next)) {
+        if (automation.group === 'Patient retention') setRetention({ automation, adding: !next.templateId });
+        else openEditor(automation, automation.kind === 'occasion' ? { enabled: true } : {});
+        return;
+      }
+      next.enabled = enable;
     }
-    await saveSettings(next, currentlyEnabled ? 'Automation paused.' : 'Automation enabled.');
+    await saveSettings({ [automation.id]: next }, enable ? 'Automation enabled.' : 'Automation paused.', { [automation.id]: previous });
   };
 
-  const openEditor = (automation) => {
+  const openEditor = (automation, changes = {}) => {
     setEditingId(automation.id);
-    setDraft(copySettings(settings)[automation.id]);
+    setDraft({ ...copySettings(settings)[automation.id], ...changes });
   };
 
   const updateDraft = (update) => setDraft((current) => ({ ...current, ...update }));
@@ -229,9 +311,7 @@ export default function WhatsAppAutomation() {
 
   const saveDraft = async (event) => {
     event.preventDefault();
-    const next = copySettings(settings);
-    next[editingId] = draft;
-    if (await saveSettings(next)) {
+    if (await saveSettings({ [editingId]: draft }, undefined, { [editingId]: settings[editingId] })) {
       setEditingId(null);
       setDraft(null);
     }
@@ -262,7 +342,7 @@ export default function WhatsAppAutomation() {
           <strong>Uses your WhatsApp Business integration</strong>
           <span>Messages use the Meta credentials configured in Settings. Only approved templates can be activated.</span>
         </div>
-        <div className="wa-auto-count"><strong>{activeCount}</strong><span>of 7 active</span></div>
+        <div className="wa-auto-count"><strong>{activeCount}</strong><span>of {AUTOMATIONS.length} active</span></div>
       </section>
 
       <div className="wa-auto-toolbar">
@@ -274,7 +354,7 @@ export default function WhatsAppAutomation() {
         <div className="wa-auto-loading" role="status">Loading your automation settings…</div>
       ) : (
         <>
-          {['Appointments', 'Patient retention'].map((group) => {
+          {['Appointments', 'Patient retention', 'Celebrate special occasions'].map((group) => {
             const items = filtered.filter((automation) => automation.group === group);
             if (!items.length) return null;
             return (
@@ -294,15 +374,19 @@ export default function WhatsAppAutomation() {
                         <div className="wa-auto-card-top">
                           <span className="wa-auto-card-icon"><Icon size={19} /></span>
                           <span className={`wa-auto-state${enabled ? ' active' : ''}`}><i />{enabled ? 'Active' : 'Paused'}</span>
-                          <button type="button" className="wa-auto-edit" onClick={() => openEditor(automation)} aria-label={`Configure ${automation.title}`}><Pencil size={15} /></button>
+                          <button type="button" className="wa-auto-edit" onClick={() => group === 'Patient retention' ? setRetention({ automation, adding: false }) : openEditor(automation)} aria-label={`Configure ${automation.title}`}><Pencil size={15} /></button>
                         </div>
                         <h3>{automation.title}</h3>
                         <p className="wa-auto-description">{automation.description}</p>
-                        <div className="wa-auto-trigger"><span>TRIGGER</span><strong>{automation.trigger}</strong></div>
+                        <div className="wa-auto-trigger"><span>TRIGGER</span><strong>{automation.kind === 'occasion'
+                          ? value.timing === 'on' ? `On the patient’s ${automation.id}` : `${value.days} day${value.days === 1 ? '' : 's'} ${value.timing} the patient’s ${automation.id}`
+                          : automation.trigger}</strong></div>
+                        {automation.kind === 'occasion' && <button type="button" className="wa-auto-secondary wa-rule-add" aria-label={`View eligible patients for ${automation.title}`} onClick={() => setPatientList(automation)}><UsersRound size={16} /> View eligible patients</button>}
+                        {group === 'Patient retention' && <button type="button" className="wa-auto-secondary wa-rule-add" aria-label={`Add reminder for ${automation.title}`} onClick={() => setRetention({ automation, adding: true })}><Plus size={16} /> Add reminder</button>}
                         <div className="wa-auto-card-bottom">
                           <div className="wa-auto-template-summary">
                             <MessageCircleMore size={14} />
-                            {linkedTemplates.length ? linkedTemplates.join(' · ') : 'No template selected'}
+                            {value.rules ? value.rules.length + ' reminders' : linkedTemplates.length ? linkedTemplates.join(' · ') : 'No template selected'}
                           </div>
                           <label className="wa-auto-switch-row">
                             <span>{enabled ? 'On' : 'Off'}</span>
@@ -323,6 +407,11 @@ export default function WhatsAppAutomation() {
 
       <footer className="wa-auto-footer"><UserRound size={15} /> Patient opt-outs are respected automatically. Template messages are sent through your connected Meta WhatsApp Business account.</footer>
 
+      {patientList && <OccasionPatients automation={patientList} close={() => setPatientList(null)} />}
+      {retention && <RetentionReminders automation={retention.automation} startAdding={retention.adding}
+        value={settings[retention.automation.id]} templates={approvedTemplates} saving={saving} close={() => setRetention(null)}
+        save={rules => saveSettings({ [retention.automation.id]: { ...settings[retention.automation.id], rules,
+          templateId: null, enabled: rules.some(rule => rule.enabled) } }, 'Reminders saved.', { [retention.automation.id]: settings[retention.automation.id] })} />}
       {currentAutomation && draft && (
         <div className="wa-auto-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setEditingId(null); }}>
           <section className="wa-auto-dialog" role="dialog" aria-modal="true" aria-labelledby="wa-auto-dialog-title">
@@ -332,6 +421,22 @@ export default function WhatsAppAutomation() {
             </div>
             <p className="wa-auto-dialog-intro">{currentAutomation.description}</p>
             <form onSubmit={saveDraft}>
+              {currentAutomation.kind === 'occasion' && <>
+                <Toggle label="Send to patient" checked={draft.enabled} onChange={enabled => updateDraft({ enabled })} />
+                <label className="wa-auto-field"><span>Send message</span>
+                  <select value={draft.timing} onChange={event => updateDraft({
+                    timing: event.target.value, days: event.target.value === 'on' ? 0 : draft.days || 1,
+                  })}>
+                    <option value="on">On the {currentAutomation.id}</option>
+                    <option value="before">Before the {currentAutomation.id}</option>
+                    <option value="after">After the {currentAutomation.id}</option>
+                  </select>
+                </label>
+                {draft.timing !== 'on' && <label className="wa-auto-field"><span>Number of days</span>
+                  <input type="number" min="1" max="365" required value={draft.days} onChange={event => updateDraft({ days: event.target.value === '' ? '' : Number(event.target.value) })} />
+                </label>}
+                <TemplateSelect templates={approvedTemplates} value={draft.templateId} onChange={templateId => updateDraft({ templateId })} label="WhatsApp template" />
+              </>}
               {currentAutomation.kind === 'days' && (
                 <>
                   <Toggle checked={draft.enabled} onChange={(enabled) => updateDraft({ enabled })} label="Enable this reminder" />
@@ -358,14 +463,14 @@ export default function WhatsAppAutomation() {
                     ? 'Triggered by online bookings and when a new patient is added manually, including walk-ins.'
                     : currentAutomation.id === 'bookingCompleted'
                       ? 'Triggered only when the visit has been marked completed and its payment is recorded.'
-                      : 'Triggered when a previously booked appointment is cancelled.'}</span></div>
+                      : 'When the clinic cancels, the patient is notified. When the patient cancels, the clinic owner is notified.'}</span></div>
                 </>
               )}
 
               {approvedTemplates.length === 0 && <div className="wa-auto-no-templates"><MessageCircleMore size={17} /><span>No approved templates are available. <Link to="/wellness/whatsapp/templates">Create or sync templates</Link> before enabling this automation.</span></div>}
               <div className="wa-auto-dialog-actions">
                 <button type="button" className="wa-auto-cancel" onClick={() => setEditingId(null)} disabled={saving}>Cancel</button>
-                <button type="submit" className="wa-auto-save" disabled={saving}>{saving ? 'Saving…' : 'Save settings'}<ChevronRight size={16} /></button>
+                <button type="submit" className="wa-auto-save" disabled={saving || (currentAutomation.kind === 'occasion' && draft.enabled && !approvedTemplates.some(template => Number(template.id) === Number(draft.templateId)))}>{saving ? 'Saving…' : 'Save settings'}<ChevronRight size={16} /></button>
               </div>
             </form>
           </section>

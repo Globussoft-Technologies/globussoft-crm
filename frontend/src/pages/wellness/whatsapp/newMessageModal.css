@@ -1,0 +1,63 @@
+.wa-new-message-body { display: contents; }
+
+.wellness-chat-compose.glass-card {
+  --compose-surface: var(--calendar-gutter-bg, #faf6ed);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-width: 38rem !important;
+  max-height: calc(100dvh - 2rem);
+  padding: 0 !important;
+  background: var(--compose-surface) !important;
+  overflow: hidden;
+}
+.wellness-chat-compose > div:first-child,
+.wellness-chat-compose .wa-new-message-actions {
+  flex: none;
+  padding: .85rem clamp(1rem, 3vw, 1.5rem);
+}
+.wellness-chat-compose > div:first-child {
+  margin: 0 !important;
+  border-bottom: 1px solid var(--border-color);
+}
+.wellness-chat-compose h3 svg { color: var(--accent-color); }
+.wellness-chat-compose .wa-new-message-body {
+  display: block;
+  min-height: 0;
+  padding: 1rem clamp(1rem, 3vw, 1.5rem) .25rem;
+  overflow-y: auto;
+}
+.wellness-chat-compose .wa-new-message-body > p { margin-top: 0; }
+.wellness-chat-compose .input-field { box-sizing: border-box; }
+.wellness-chat-compose .wa-contact-results {
+  position: static !important;
+  max-height: min(12rem, 27dvh) !important;
+  background: var(--compose-surface) !important;
+  box-shadow: none !important;
+  overscroll-behavior: contain;
+}
+.wellness-chat-compose .wa-contact-results button {
+  width: 100%;
+  text-align: start;
+  font: inherit;
+  color: var(--text-primary);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.wellness-chat-compose .wa-contact-results button:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: -2px;
+}
+.wellness-chat-compose .wa-source-tag {
+  background: var(--subtle-bg-3) !important;
+  color: var(--text-secondary) !important;
+  border-radius: 1rem !important;
+  text-transform: capitalize !important;
+}
+.wellness-chat-compose .wa-new-message-actions { border-top: 1px solid var(--border-color); }
+.wellness-chat-compose .wa-new-message-actions button:disabled { opacity: .55 !important; }
+[data-theme="dark"] .wellness-chat-compose .wa-new-message-actions button:last-child {
+  color: var(--bg-color) !important;
+  background: var(--accent-color) !important;
+}

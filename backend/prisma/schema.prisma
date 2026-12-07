@@ -129,6 +129,7 @@ model Tenant {
   tickets                  Ticket[]
   genericChatConversations GenericChatConversation[]
   campaigns                Campaign[]
+  wellnessWhatsAppCampaigns WellnessWhatsAppCampaign[]
   automationRules          AutomationRule[]
   workflowExecutions       WorkflowExecution[]
   workflowScheduledActions WorkflowScheduledAction[]
@@ -2781,6 +2782,22 @@ model SmsConfig {
 
 // ── WhatsApp ──────────────────────────────────────────────────────
 
+model WellnessWhatsAppCampaign {
+  id            Int      @id @default(autoincrement())
+  tenantId      Int
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  requestKey    String   @db.VarChar(64)
+  name          String
+  categoryKey   String
+  templateName  String
+  createdAt     DateTime @default(now())
+  scheduledAt   DateTime
+  messages      WhatsAppMessage[]
+
+  @@unique([tenantId, requestKey])
+  @@index([tenantId, createdAt])
+}
+
 model WhatsAppMessage {
   id            Int       @id @default(autoincrement())
   to            String
@@ -2791,6 +2808,9 @@ model WhatsAppMessage {
   direction     String    @default("OUTBOUND")
   status        String    @default("QUEUED") // QUEUED, SENT, DELIVERED, READ, FAILED
   providerMsgId String?
+  wellnessCampaignId Int?
+  wellnessCampaign   WellnessWhatsAppCampaign? @relation(fields: [wellnessCampaignId], references: [id], onDelete: SetNull)
+  campaignRecipientName String?
   // Meta template identifier for outbound template messages.
   templateName  String?
   errorMessage  String?
@@ -2847,6 +2867,7 @@ model WhatsAppMessage {
   // does a full-tenant scan on every delivery status event. Indexing this
   // closes a measurable latency leak.
   @@index([providerMsgId])
+  @@index([tenantId, wellnessCampaignId, status])
   @@index([tenantId, status, createdAt])
   @@index([tenantId, contactId])
 }

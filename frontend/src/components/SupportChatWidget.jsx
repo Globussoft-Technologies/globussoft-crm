@@ -24,6 +24,8 @@ import { fetchApi } from '../utils/api';
 //   - Every turn sends the current page (useLocation) as pageContext.
 //   - When the panel is open the FAB is hidden; close only via the panel X.
 
+const chatAccent = 'var(--accent-color, #C9A063)';
+const chatInk = 'var(--primary-color, #1F2220)';
 const BUTTON_SIZE = 48;
 const DRAG_THRESHOLD_PX = 5;
 const VIEWPORT_MARGIN = 8;
@@ -303,7 +305,7 @@ export default function SupportChatWidget() {
               gap: 8,
               padding: '10px 12px',
               borderBottom: '1px solid var(--border-color)',
-              background: '#111827',
+              background: chatInk,
               color: '#ffffff',
             }}
           >
@@ -339,11 +341,11 @@ export default function SupportChatWidget() {
                   maxWidth: '85%',
                   background:
                     m.role === 'user'
-                      ? '#0ea5e9'
+                      ? chatAccent
                       : m.isError
                         ? '#fee2e2'
                         : 'var(--modal-bg)',
-                  color: m.role === 'user' ? '#ffffff' : m.isError ? '#991b1b' : 'var(--text-primary)',
+                  color: m.role === 'user' ? chatInk : m.isError ? '#991b1b' : 'var(--text-primary)',
                   border: m.role === 'user' ? 'none' : '1px solid var(--border-color)',
                   borderRadius: 12,
                   borderBottomRightRadius: m.role === 'user' ? 4 : 12,
@@ -364,8 +366,8 @@ export default function SupportChatWidget() {
                         type="button"
                         onClick={() => openLink(l.path)}
                         style={{
-                          background: '#0ea5e9',
-                          color: '#ffffff',
+                          background: chatAccent,
+                          color: chatInk,
                           border: 'none',
                           borderRadius: 999,
                           padding: '5px 11px',
@@ -410,8 +412,8 @@ export default function SupportChatWidget() {
               aria-label="Send message"
               style={{
                 padding: '0 12px',
-                background: '#0ea5e9',
-                color: '#ffffff',
+                background: chatAccent,
+                color: chatInk,
                 border: 'none',
                 borderRadius: 8,
                 cursor: sending || !input.trim() ? 'not-allowed' : 'pointer',
@@ -438,8 +440,8 @@ export default function SupportChatWidget() {
             width: BUTTON_SIZE,
             height: BUTTON_SIZE,
             borderRadius: '50%',
-            background: '#0ea5e9',
-            color: '#ffffff',
+            background: chatAccent,
+            color: chatInk,
             border: 'none',
             cursor: 'grab',
             display: 'flex',

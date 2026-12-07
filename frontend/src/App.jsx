@@ -779,6 +779,9 @@ const WellnessWorkingHours = lazy(
 const WellnessWhatsAppThreads = lazy(
   () => import("./pages/wellness/WhatsAppThreads"),
 );
+const WellnessWhatsAppCampaigns = lazy(
+  () => import("./pages/wellness/WellnessWhatsAppCampaigns"),
+);
 const WellnessWhatsAppTemplates = lazy(
   () => import("./pages/wellness/WhatsAppTemplates"),
 );
@@ -2414,7 +2417,7 @@ export default function App() {
                         }
                       />
                       <Route
-                        path="wellness/whatsapp/campaigns"
+                        path="wellness/whatsapp/campaigns/*"
                         element={
                           <WellnessOnly>
                             <RoleGuard
@@ -2422,10 +2425,14 @@ export default function App() {
                               feature="WhatsApp Campaigns"
                               redirectTo="/wellness"
                             >
-                              <Marketing initialTab="whatsapp" />
+                              <WellnessWhatsAppCampaigns />
                             </RoleGuard>
                           </WellnessOnly>
                         }
+                      />
+                      <Route
+                        path="wellness/whatsapp/campaigns/legacy"
+                        element={<Navigate to="/wellness/whatsapp/campaigns" replace />}
                       />
                       <Route
                         path="wellness/whatsapp/automation"

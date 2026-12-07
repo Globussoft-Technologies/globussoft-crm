@@ -514,7 +514,7 @@ function listPhoneNumbers({ wabaId, accessToken }) {
  * @param {Array<{type: string, text: string}>} [opts.buttons] optional quick replies
  * @returns {Promise<{ ok, data?, error?, code? }>}
  */
-function submitTemplateToMeta({ wabaId, accessToken, name, language, category, body, header, footer, buttons }) {
+function submitTemplateToMeta({ wabaId, accessToken, name, language, category, body, header, mediaHeader, footer, buttons }) {
   // Meta requires `example` blocks on any component that contains
   // `{{N}}` placeholders. Without these, the API returns
   // "Invalid parameter" subcode 2388299. We auto-generate plausible
@@ -537,7 +537,9 @@ function submitTemplateToMeta({ wabaId, accessToken, name, language, category, b
   };
 
   const components = [];
-  if (header) {
+  if (mediaHeader) {
+    components.push({ type: "HEADER", format: mediaHeader.format, example: { header_handle: [mediaHeader.handle] } });
+  } else if (header) {
     const headerComp = { type: "HEADER", format: "TEXT", text: header };
     const headerPh = placeholderCount(header);
     if (headerPh > 0) {
@@ -555,16 +557,10 @@ function submitTemplateToMeta({ wabaId, accessToken, name, language, category, b
     // Footers don't support variables on Meta — just plain text.
     components.push({ type: "FOOTER", text: footer });
   }
-  const quickReplyButtons = Array.isArray(buttons)
-    ? buttons.slice(0, 10).map((button) => {
-      if (String(button?.type || "").toUpperCase() !== "QUICK_REPLY") return null;
-      const text = String(button.text || "").trim().slice(0, 25);
-      return text ? { type: "QUICK_REPLY", text } : null;
-    }).filter(Boolean)
+  const actions = Array.isArray(buttons)
+    ? buttons.filter(button => ["QUICK_REPLY", "URL", "PHONE_NUMBER"].includes(button?.type))
     : [];
-  if (quickReplyButtons.length) {
-    components.push({ type: "BUTTONS", buttons: quickReplyButtons });
-  }
+  if (actions.length) components.push({ type: "BUTTONS", buttons: actions });
   return graphRequest({
     method: "POST",
     path: `/${wabaId}/message_templates`,

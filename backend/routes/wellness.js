@@ -4100,6 +4100,7 @@ router.put("/visits/:id", phiWriteGate, async (req, res) => {
             doctorId: updated.doctorId,
             status: updated.status,
             cancelledBy: req.user.userId,
+            cancellationSource: "clinic",
           },
           req.user.tenantId,
           req.io,

@@ -1035,7 +1035,7 @@ ${fields.map(f => {
 
   return (
     <div
-      className={`marketing-page${isGeneric ? ' marketing-page--generic' : ''}${isGenericSequencePage ? ' marketing-page--generic-sequence' : ''}`}
+      className={`marketing-page${tenant?.vertical === 'wellness' && activeTab === 'whatsapp' ? ' wellness-wa-campaigns' : ''}${isGeneric ? ' marketing-page--generic' : ''}${isGenericSequencePage ? ' marketing-page--generic-sequence' : ''}`}
       style={{
         padding: '2rem',
         height: '100%',
@@ -1800,7 +1800,7 @@ const tabButtonStyle = (active, activeBg) => ({
 
 const modalBackdropStyle = {
   position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-  background: 'rgba(15, 23, 42, 0.9)',
+  background: 'var(--campaign-backdrop, rgba(15, 23, 42, 0.9))',
   backdropFilter: 'blur(8px)',
   display: 'flex', alignItems: 'center', justifyContent: 'center',
   zIndex: 1000,

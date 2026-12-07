@@ -7,7 +7,10 @@ import {
 import { Link } from 'react-router-dom';
 import { useWhatsAppThreads } from './WhatsAppThreadsContext';
 
-export default function NewMessageModal() {
+import './newMessageModal.css';
+
+export default function NewMessageModal({ wellness = false }) {
+  const Result = wellness ? 'button' : 'div';
   const {
     showNewModal,
     setShowNewModal,
@@ -55,7 +58,10 @@ export default function NewMessageModal() {
       }}
     >
       <div
-        className="glass-card"
+        className={wellness ? 'glass-card wellness-chat-compose' : 'glass-card'}
+        role={wellness ? 'dialog' : undefined}
+        aria-modal={wellness || undefined}
+        aria-labelledby={wellness ? 'wellness-chat-title' : undefined}
         style={{
           width: '100%', maxWidth: 480,
           padding: '1.5rem', borderRadius: 12,
@@ -67,7 +73,7 @@ export default function NewMessageModal() {
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-          <h3 style={{ margin: 0, fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <h3 id={wellness ? 'wellness-chat-title' : undefined} style={{ margin: 0, fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: 8 }}>
             <MessageCircle size={18} color="var(--primary-color, #25D366)" />
             New WhatsApp Message
           </h3>
@@ -83,12 +89,15 @@ export default function NewMessageModal() {
           </button>
         </div>
 
+        <div className="wa-new-message-body">
         <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '1rem', lineHeight: 1.5 }}>
           Send a message to a new number. Free-form text only works if the recipient
           has messaged you in the last 24 hours — otherwise use an approved template.
         </p>
 
-        <div style={{ display: 'block', marginBottom: '0.75rem', position: 'relative' }}>
+        <div onBlur={wellness ? event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setPickerOpen(false);
+        } : undefined} style={{ display: 'block', marginBottom: '0.75rem', position: 'relative' }}>
           <label htmlFor="new-whatsapp-recipient" style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em', display: 'block', marginBottom: 4 }}>
             {isGeneric ? 'Phone or pick contacts' : 'Phone or pick a contact'}{isGeneric && <span aria-hidden="true" style={{ color: 'var(--danger-color, #dc2626)' }}> *</span>}
           </label>
@@ -133,7 +142,7 @@ export default function NewMessageModal() {
             value={newPhone}
             onChange={(e) => { setNewPhone(e.target.value); setPickerOpen(true); }}
             onFocus={() => setPickerOpen(true)}
-            onBlur={() => setTimeout(() => setPickerOpen(false), 150)}
+            onBlur={wellness ? undefined : () => setTimeout(() => setPickerOpen(false), 150)}
             placeholder={isGeneric && newRecipients.length > 0 ? 'Add another contact…' : 'Type a name or phone…'}
             className="input-field"
             style={{ width: '100%', fontSize: '0.9rem' }}
@@ -151,14 +160,15 @@ export default function NewMessageModal() {
               : contactOptions.slice(0, 20);
             if (filtered.length === 0) return null;
             return (
-              <div style={{
+              <div className="wa-contact-results" style={{
                 position: 'absolute', top: '100%', left: 0, right: 0,
                 background: 'var(--bg-color)', border: '1px solid var(--border-color)',
                 borderRadius: 8, marginTop: 4, maxHeight: 220, overflowY: 'auto',
                 zIndex: 10000, boxShadow: '0 8px 24px rgba(0,0,0,0.2)',
               }}>
                 {filtered.map((o) => (
-                  <div
+                  <Result
+                    type={wellness ? 'button' : undefined}
                     key={o.id}
                     role={isGeneric ? 'option' : undefined}
                     aria-selected={isGeneric ? newRecipients.some((recipient) => recipientKey(recipient) === recipientKey(o)) : undefined}
@@ -196,7 +206,7 @@ export default function NewMessageModal() {
                         {o.phone}
                       </span>
                     </div>
-                    <span style={{
+                    <span className="wa-source-tag" style={{
                       fontSize: '0.65rem', fontWeight: 600,
                       padding: '2px 6px', borderRadius: 4,
                       background: o.source === 'patient' ? 'rgba(16,185,129,0.15)' : 'rgba(59,130,246,0.15)',
@@ -205,7 +215,7 @@ export default function NewMessageModal() {
                     }}>
                       {isGeneric && newRecipients.some((recipient) => recipientKey(recipient) === recipientKey(o)) ? 'Selected' : o.source}
                     </span>
-                  </div>
+                  </Result>
                 ))}
               </div>
             );
@@ -318,7 +328,8 @@ export default function NewMessageModal() {
           </div>
         )}
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+        </div>
+        <div className="wa-new-message-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
           <button
             onClick={() => setShowNewModal(false)}
             disabled={newSending}

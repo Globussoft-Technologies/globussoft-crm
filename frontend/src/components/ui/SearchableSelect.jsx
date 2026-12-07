@@ -66,6 +66,8 @@ export default function SearchableSelect({
   style,
   wrapperStyle,
   boundarySelector,
+  portalContainerRef,
+  popoverZIndex = 1200,
   minPopoverHeight = 120,
 }) {
   const [open, setOpen] = useState(false);
@@ -312,7 +314,7 @@ export default function SearchableSelect({
               width: pos.width,
               maxHeight: pos.maxHeight,
               overflowY: "auto",
-              zIndex: 1200,
+              zIndex: popoverZIndex,
               // --modal-bg is the one surface token that is opaque in both
               // light (#fff) and dark (#1a1c22); --surface-color carries
               // glass alpha and would let the page bleed through.
@@ -411,7 +413,7 @@ export default function SearchableSelect({
               );
             })}
           </div>,
-          document.body,
+          portalContainerRef?.current ?? document.body,
         )}
     </div>
   );

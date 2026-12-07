@@ -90,7 +90,7 @@ describe('whatsappProvider — module shape', () => {
 });
 
 describe('whatsappProvider — submitTemplateToMeta', () => {
-  test('submits quick reply buttons as a Meta BUTTONS component', async () => {
+  test('submits media samples and all supported template button types', async () => {
     respondNext(200, { id: 'meta-template-1', status: 'PENDING' });
 
     const result = await submitTemplateToMeta({
@@ -100,8 +100,11 @@ describe('whatsappProvider — submitTemplateToMeta', () => {
       language: 'en_US',
       category: 'UTILITY',
       body: 'Your appointment is confirmed.',
+      mediaHeader: { format: 'IMAGE', handle: 'sample-handle' },
       buttons: [
         { type: 'QUICK_REPLY', text: 'Confirm' },
+        { type: 'URL', text: 'Book online', url: 'https://example.com/book' },
+        { type: 'PHONE_NUMBER', text: 'Call clinic', phone_number: '+919999999999' },
         { type: 'UNKNOWN', text: 'Ignored' },
       ],
     });
@@ -110,8 +113,13 @@ describe('whatsappProvider — submitTemplateToMeta', () => {
     const { options, payload } = httpsState.lastRequest;
     expect(options.method).toBe('POST');
     expect(JSON.parse(payload).components).toEqual([
+      { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['sample-handle'] } },
       { type: 'BODY', text: 'Your appointment is confirmed.' },
-      { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Confirm' }] },
+      { type: 'BUTTONS', buttons: [
+        { type: 'QUICK_REPLY', text: 'Confirm' },
+        { type: 'URL', text: 'Book online', url: 'https://example.com/book' },
+        { type: 'PHONE_NUMBER', text: 'Call clinic', phone_number: '+919999999999' },
+      ] },
     ]);
   });
 });

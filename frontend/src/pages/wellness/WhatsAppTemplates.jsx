@@ -1,3 +1,4 @@
+import { WELLNESS_CAMPAIGN_CATEGORIES } from '../../utils/wellnessCampaignCategories';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -5,6 +6,9 @@ import {
   CheckCircle2,
   Clock3,
   FileText,
+  ExternalLink,
+  Phone,
+  Reply,
   Info,
   MessageSquare,
   Pencil,
@@ -18,7 +22,31 @@ import {
 } from 'lucide-react';
 import { fetchApi } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
+import SettingsHelp from '../../components/settings/SettingsHelp';
+import SearchableSelect from '../../components/ui/SearchableSelect';
 import './whatsapp/templates.css';
+
+const TEMPLATE_FIELD_HELP = {
+  'Template name': 'Use a name you can recognize in the library, such as booking_confirmation. Meta accepts lowercase letters, numbers and underscores.',
+  Purpose: 'Choose Automation for messages triggered by clinic activity, or Campaign for messages sent to a selected audience.',
+  'Automation category': 'Choose the clinic event this template belongs to, such as a booking confirmation or a service follow-up.',
+  'Campaign category': 'Choose the group where staff should find this template when creating a WhatsApp campaign.',
+  'Meta template category': 'Utility covers updates about an existing booking or purchase. Marketing covers offers and invitations to book again. Authentication is for one-time verification codes.',
+  Language: 'Choose the language the message is written in. Meta reviews that language version.',
+  Header: 'An optional short heading displayed above the message.',
+  'Message body': 'Write the message the patient will receive. Use Add variable for details that change with each message, such as a name or appointment time.',
+  Footer: 'An optional closing line displayed below the message, such as opt-out instructions.',
+  'Quick reply buttons': 'Give patients a predefined response they can tap, such as Confirm appointment.',
+  'Button text': 'Enter the short reply the patient will see on this button.',
+};
+
+function TemplateFieldLabel({ name, htmlFor, optional }) {
+  return <div className="wa-tpl-field-label">
+    {htmlFor ? <label htmlFor={htmlFor}>{name}</label> : <strong>{name}</strong>}
+    <SettingsHelp label={name}>{TEMPLATE_FIELD_HELP[name]}</SettingsHelp>
+    {optional && <small>Optional</small>}
+  </div>;
+}
 
 const AUTOMATION_CATEGORIES = [
   { key: 'serviceReminder', label: 'Service reminder' },
@@ -28,6 +56,8 @@ const AUTOMATION_CATEGORIES = [
   { key: 'bookingCompleted', label: 'Booking completed' },
   { key: 'packageExpiry', label: 'Package expiry' },
   { key: 'membershipExpiry', label: 'Membership expiry' },
+  { key: 'birthday', label: 'Birthday greeting' },
+  { key: 'anniversary', label: 'Anniversary greeting' },
 ];
 
 const META_CATEGORIES = [
@@ -61,8 +91,10 @@ const EMPTY_FORM = {
   purposeCategoryKey: '',
   name: '',
   language: 'en_US',
-  category: 'UTILITY',
+  category: '',
   header: '',
+  headerFormat: 'TEXT',
+  sampleHandle: '',
   body: '',
   footer: '',
   buttons: [],
@@ -104,18 +136,77 @@ function OrganizationLabel({ template, campaigns }) {
   return <><span className={`wa-tpl-purpose ${purpose.toLowerCase()}`}>{label}</span><span className="wa-tpl-organization-category">{category || 'Choose a category'}</span></>;
 }
 
+const ACTION_TYPES = [
+  { type: 'URL', Icon: ExternalLink, label: 'Visit website', limit: 2 },
+  { type: 'PHONE_NUMBER', Icon: Phone, label: 'Call phone number', limit: 1 },
+  { type: 'QUICK_REPLY', Icon: Reply, label: 'Quick reply', limit: 10 },
+];
+
+function TemplateActions({ buttons, onChange, disabled }) {
+  const [choosing, setChoosing] = useState(false);
+  const nextKey = useRef(0);
+  const count = type => buttons.filter(button => button.type === type).length;
+  const update = (index, patch) => onChange(buttons.map((button, i) => i === index ? { ...button, ...patch } : button));
+  const add = type => {
+    const button = { key: nextKey.current++, type, text: '', destination: '' };
+    // Meta expects quick replies and call-to-action buttons in contiguous groups.
+    const firstReply = buttons.findIndex(item => item.type === 'QUICK_REPLY');
+    const position = type === 'QUICK_REPLY' || firstReply < 0 ? buttons.length : firstReply;
+    onChange([...buttons.slice(0, position), button, ...buttons.slice(position)]);
+    setChoosing(false);
+  };
+  return <section className="wa-tpl-buttons-section" aria-label="Template buttons">
+    <div className="wa-tpl-buttons-heading">
+      <div><strong>Buttons</strong><small>Add up to 10 optional actions or replies.</small></div>
+      <button className="wa-tpl-secondary-button" type="button" aria-expanded={choosing}
+        disabled={disabled || buttons.length >= 10} onClick={() => setChoosing(!choosing)}>
+        <Plus size={16} /> Add button
+      </button>
+    </div>
+    {choosing && <div className="wa-tpl-action-types" role="group" aria-label="Choose a button type">
+      {ACTION_TYPES.map(({ type, Icon, label, limit }) => (
+        <button className="wa-tpl-secondary-button" type="button" key={type}
+          disabled={disabled || count(type) >= limit} onClick={() => add(type)}>
+          <Icon size={16} aria-hidden="true" />
+          <span>{label}<small>{type === 'QUICK_REPLY' ? 'Up to the total limit' : `Maximum ${limit}`}</small></span>
+        </button>
+      ))}
+    </div>}
+    {buttons.map((button, index) => <div className="wa-tpl-action-row wa-tpl-field" key={button.key}>
+      <label>Type of action<select value={button.type} disabled={disabled} onChange={event => {
+        const changed = buttons.map((item, i) => i === index ? { ...item, type: event.target.value, destination: '' } : item);
+        onChange(changed.sort((a, b) => Number(a.type === 'QUICK_REPLY') - Number(b.type === 'QUICK_REPLY')));
+      }}>{ACTION_TYPES.map(action => <option key={action.type} value={action.type} disabled={button.type !== action.type && count(action.type) >= action.limit}>{action.label}</option>)}</select></label>
+      <div><label>Button text<input required maxLength={25} value={button.text} disabled={disabled} onChange={event => update(index, { text: event.target.value })} /></label><small>{button.text.length}/25</small></div>
+      {button.type !== 'QUICK_REPLY' && <label>{button.type === 'URL' ? 'Website URL' : 'Phone number'}
+        <input required type={button.type === 'URL' ? 'url' : 'tel'} pattern={button.type === 'URL' ? 'https?://.+' : '[+][1-9][0-9]{1,14}'} placeholder={button.type === 'URL' ? 'https://example.com' : '+919876543210'} value={button.destination} disabled={disabled} onChange={event => update(index, { destination: event.target.value })} />
+      </label>}
+      <button type="button" className="wa-tpl-remove-button" disabled={disabled} aria-label={`Remove button ${index + 1}`} onClick={() => onChange(buttons.filter(item => item.key !== button.key))}><Trash2 size={16} /></button>
+    </div>)}
+  </section>;
+}
+
 function TemplatePreview({ form }) {
+  const hasContent = form.headerFormat !== 'TEXT' || form.buttons.length > 0 || [form.header, form.body, form.footer].some(text => text.trim());
   return (
     <aside className="wa-tpl-preview" aria-label="Template preview">
-      <div className="wa-tpl-preview-heading"><span><MessageSquare size={15} /></span><div><strong>Message preview</strong><small>Example as it may appear to a patient</small></div></div>
-      <div className="wa-tpl-chat-preview">
-        {form.header.trim() && <strong className="wa-tpl-chat-header">{form.header}</strong>}
-        <p>{form.body.trim() || 'Your message preview will appear here as you write.'}</p>
+      <div className="wa-tpl-preview-heading"><strong>Template preview</strong></div>
+      {hasContent ? <div className="wa-tpl-preview-content">
+        {form.headerFormat !== 'TEXT' && <strong>{form.headerFormat.toLowerCase()} header</strong>}
+        {form.headerFormat === 'TEXT' && form.header.trim() && <strong className="wa-tpl-chat-header">{form.header}</strong>}
+        {form.body.trim() && <p>{form.body.split(/(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/g).map((part, i) => {
+          if (i % 2 === 0) return part;
+          const Tag = { '*': 'strong', '_': 'em', '~': 's' }[part[0]];
+          return <Tag key={i}>{part.slice(1, -1)}</Tag>;
+        })}</p>}
         {form.footer.trim() && <small>{form.footer}</small>}
-        {form.buttons.filter((button) => button.text.trim()).map((button, index) => <span className="wa-tpl-chat-button" key={`preview-${index}`}>{button.text}</span>)}
-        <time>Now</time>
-      </div>
-      <div className="wa-tpl-preview-note"><Info size={14} />Meta reviews the submitted content before it can be used.</div>
+        {form.buttons.length > 0 && <ul className="wa-tpl-preview-actions" aria-label="Message actions">
+          {form.buttons.map(button => {
+            const { Icon, label } = ACTION_TYPES.find(action => action.type === button.type);
+            return <li key={button.key}><Icon size={15} aria-hidden="true" />{button.text.trim() || label}</li>;
+          })}
+        </ul>}
+      </div> : <p className="wa-tpl-preview-empty">Start writing to preview your message.</p>}
     </aside>
   );
 }
@@ -126,6 +217,7 @@ function WellnessWhatsAppTemplates() {
   const { pathname } = useLocation();
   const inboxPath = pathname.startsWith('/wellness/') ? '/wellness/whatsapp' : '/whatsapp';
   const bodyRef = useRef(null);
+  const dialogRef = useRef(null);
   const [templates, setTemplates] = useState([]);
   const [campaigns, setCampaigns] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -139,6 +231,10 @@ function WellnessWhatsAppTemplates() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [changingMetaCategory, setChangingMetaCategory] = useState(false);
+  const suggestedCategory = form.purpose === 'CAMPAIGN' || ['serviceReminder', 'productReminder', 'birthday', 'anniversary'].includes(form.purposeCategoryKey) ? 'MARKETING' : 'UTILITY';
+  const metaCategory = form.category || suggestedCategory;
+  const metaCategoryLabel = META_CATEGORIES.find((item) => item.value === metaCategory)?.label || metaCategory;
   const [formError, setFormError] = useState('');
 
   const load = useCallback(async ({ quiet = false } = {}) => {
@@ -182,10 +278,22 @@ function WellnessWhatsAppTemplates() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!editorOpen) return;
+    const dialog = dialogRef.current;
+    const opener = document.activeElement;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      opener?.focus({ preventScroll: true });
+    };
+  }, [editorOpen]);
+
   const createTemplate = () => {
     setEditingTemplate(null);
     setForm({ ...EMPTY_FORM });
     setFormError('');
+    setChangingMetaCategory(false);
     setEditorOpen(true);
   };
 
@@ -203,6 +311,7 @@ function WellnessWhatsAppTemplates() {
       footer: template.footer || '',
     });
     setFormError('');
+    setChangingMetaCategory(false);
     setEditorOpen(true);
   };
 
@@ -214,10 +323,11 @@ function WellnessWhatsAppTemplates() {
 
   const categoryOptions = useMemo(() => {
     if (form.purpose === 'CAMPAIGN') {
-      return [...campaigns].sort((a, b) => String(a.name).localeCompare(String(b.name))).map((campaign) => ({
+      const assignedCampaigns = [...campaigns].sort((a, b) => String(a.name).localeCompare(String(b.name))).map((campaign) => ({
         key: `campaign:${campaign.id}`,
         label: campaign.name,
       }));
+      return [...WELLNESS_CAMPAIGN_CATEGORIES, ...assignedCampaigns];
     }
     return AUTOMATION_CATEGORIES;
   }, [campaigns, form.purpose]);
@@ -228,7 +338,7 @@ function WellnessWhatsAppTemplates() {
       list.push(...AUTOMATION_CATEGORIES.map((item) => ({ key: item.key, label: item.label })));
     }
     if (purposeFilter === 'ALL' || purposeFilter === 'CAMPAIGN') {
-      list.push(...campaigns.map((campaign) => ({ key: `campaign:${campaign.id}`, label: campaign.name })));
+      list.push(...WELLNESS_CAMPAIGN_CATEGORIES, ...campaigns.map((campaign) => ({ key: `campaign:${campaign.id}`, label: campaign.name })));
     }
     return list;
   }, [campaigns, purposeFilter]);
@@ -267,7 +377,6 @@ function WellnessWhatsAppTemplates() {
       ...current,
       purpose,
       purposeCategoryKey: '',
-      category: purpose === 'AUTOMATION' ? 'UTILITY' : 'MARKETING',
     }));
   };
 
@@ -279,6 +388,10 @@ function WellnessWhatsAppTemplates() {
     const indexes = [...current.matchAll(/\{\{(\d+)\}\}/g)].map((match) => Number(match[1]));
     const nextVariable = `{{${Math.max(0, ...indexes) + 1}}}`;
     const nextBody = `${current.slice(0, start)}${nextVariable}${current.slice(end)}`;
+    if (nextBody.length > 1024) {
+      notify.info('The message body can contain up to 1024 characters.');
+      return;
+    }
     setForm((value) => ({ ...value, body: nextBody }));
     requestAnimationFrame(() => {
       textarea?.focus();
@@ -286,21 +399,16 @@ function WellnessWhatsAppTemplates() {
     });
   };
 
-  const addQuickReply = () => {
-    setForm((current) => current.buttons.length >= 10
-      ? current
-      : { ...current, buttons: [...current.buttons, { type: 'QUICK_REPLY', text: '' }] });
-  };
-
-  const updateQuickReply = (index, text) => {
-    setForm((current) => ({
-      ...current,
-      buttons: current.buttons.map((button, buttonIndex) => buttonIndex === index ? { ...button, text } : button),
-    }));
-  };
-
-  const removeQuickReply = (index) => {
-    setForm((current) => ({ ...current, buttons: current.buttons.filter((_button, buttonIndex) => buttonIndex !== index) }));
+  const formatBody = marker => {
+    const textarea = bodyRef.current;
+    const { selectionStart: start, selectionEnd: end } = textarea;
+    if (form.body.length + 2 > 1024) return notify.info('The message body can contain up to 1024 characters.');
+    const body = form.body.slice(0, start) + marker + form.body.slice(start, end) + marker + form.body.slice(end);
+    setForm(current => ({ ...current, body }));
+    requestAnimationFrame(() => {
+      textarea.focus();
+      textarea.setSelectionRange(start + 1, end + 1);
+    });
   };
 
   const submit = async (event) => {
@@ -311,9 +419,7 @@ function WellnessWhatsAppTemplates() {
       return;
     }
     if (!form.purposeCategoryKey) {
-      setFormError(form.purpose === 'CAMPAIGN' && campaigns.length === 0
-        ? 'Create a WhatsApp campaign first, then choose it here.'
-        : 'Choose an automation or campaign category.');
+      setFormError('Choose an automation or campaign category.');
       return;
     }
     setSaving(true);
@@ -330,12 +436,17 @@ function WellnessWhatsAppTemplates() {
           body: JSON.stringify({
             name: form.name.trim(),
             language: form.language,
-            category: form.category,
+            category: metaCategory,
             body: form.body.trim(),
-            headerType: form.header.trim() ? 'TEXT' : null,
-            headerContent: form.header.trim() || null,
+            headerType: form.headerFormat === 'TEXT' ? (form.header.trim() ? 'TEXT' : null) : form.headerFormat,
+            ...(form.headerFormat !== 'TEXT' && { headerExampleHandle: form.sampleHandle.trim() }),
+            headerContent: form.headerFormat === 'TEXT' ? form.header.trim() || null : null,
             footer: form.footer.trim() || null,
-            buttons: form.buttons.filter((button) => button.text.trim()).map((button) => ({ type: 'QUICK_REPLY', text: button.text.trim() })),
+            buttons: form.buttons.map(button => ({
+              type: button.type, text: button.text.trim(),
+              ...(button.type === 'URL' && { url: button.destination.trim() }),
+              ...(button.type === 'PHONE_NUMBER' && { phone_number: button.destination.trim() }),
+            })),
             purpose: form.purpose,
             purposeCategoryKey: form.purposeCategoryKey,
           }),
@@ -384,10 +495,9 @@ function WellnessWhatsAppTemplates() {
     }
   };
 
-  const formCategoryMissing = form.purpose === 'CAMPAIGN' && campaigns.length === 0;
 
   return (
-    <main className="wellness-wa-templates">
+    <main className="wellness-wa-templates wa-tpl-workspace">
       <header className="wa-tpl-header">
         <div className="wa-tpl-heading">
           <button type="button" className="wa-tpl-back" onClick={() => navigate(inboxPath)}><ArrowLeft size={15} />Back to chats</button>
@@ -400,7 +510,7 @@ function WellnessWhatsAppTemplates() {
         </div>
       </header>
 
-      <div className="wa-tpl-guidance"><span><Info size={16} /></span><p>Templates are reviewed by Meta before use outside the 24-hour customer service window. Use <code>{'{{1}}'}</code>, <code>{'{{2}}'}</code>, and later placeholders for message details.</p></div>
+      <div className="wa-tpl-guidance"><span><Info size={16} /></span><p>Outside the 24-hour service window, use a Meta-approved template. Placeholders like <code>{'{{1}}'}</code> and <code>{'{{2}}'}</code> are filled in when the message is sent.</p></div>
 
       {(counts.needsSync > 0 || counts.missingFromAccount > 0) && <div className="wa-tpl-account-sync" role="status"><div>
         {counts.needsSync > 0 && <><strong>{counts.needsSync} saved {counts.needsSync === 1 ? 'approval needs' : 'approvals need'} verification</strong><p>These templates were saved before the active Meta account was configured. Sync from Meta to confirm their names, languages, and approval status before sending.</p></>}
@@ -411,11 +521,11 @@ function WellnessWhatsAppTemplates() {
         <div><span className="wa-tpl-metric-icon"><FileText size={16} /></span><span><strong>{counts.total}</strong><small>Total templates</small></span></div>
         <div><span className="wa-tpl-metric-icon approved"><CheckCircle2 size={16} /></span><span><strong>{counts.approved}</strong><small>Approved</small></span></div>
         <div><span className="wa-tpl-metric-icon pending"><Clock3 size={16} /></span><span><strong>{counts.review}</strong><small>In review</small></span></div>
-        <div className="wa-tpl-category-summary"><Sparkles size={15} /><span>Categories follow your 7 automations and WhatsApp campaigns.</span></div>
+        <div className="wa-tpl-category-summary"><Sparkles size={15} /><span>Templates can be grouped by automation or campaign category.</span></div>
       </section>
 
       <section className="wa-tpl-library" aria-label="WhatsApp template library">
-        <div className="wa-tpl-library-heading"><div><h2>Template library</h2><p>Organize templates by the automation or campaign that uses them.</p></div><button type="button" className="wa-tpl-icon-button" onClick={() => load()} disabled={loading} aria-label="Refresh templates"><RefreshCw size={16} /></button></div>
+        <div className="wa-tpl-library-heading"><div><h2>Template library</h2><p>Organize templates by automation or campaign category.</p></div><button type="button" className="wa-tpl-icon-button" onClick={() => load()} disabled={loading} aria-label="Refresh templates"><RefreshCw size={16} /></button></div>
         <div className="wa-tpl-filters">
           <label className="wa-tpl-search"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search templates" aria-label="Search templates" /></label>
           <label className="wa-tpl-filter"><span>Purpose</span><select value={purposeFilter} onChange={(event) => { setPurposeFilter(event.target.value); setCategoryFilter('ALL'); }} aria-label="Filter by purpose"><option value="ALL">All purposes</option><option value="AUTOMATION">Automation</option><option value="CAMPAIGN">Campaign</option><option value="UNCLASSIFIED">Unassigned</option></select></label>
@@ -431,7 +541,7 @@ function WellnessWhatsAppTemplates() {
           <div className="wa-tpl-empty">
             <span><MessageSquare size={23} /></span>
             <strong>{templates.length ? 'No templates match these filters' : 'Your template library is ready'}</strong>
-            <p>{templates.length ? 'Adjust the search or filters to see more templates.' : 'Create a template and assign it to one of the seven automations or a WhatsApp campaign.'}</p>
+            <p>{templates.length ? 'Adjust the search or filters to see more templates.' : 'Create a template and assign it to an automation or campaign category.'}</p>
             {templates.length === 0 && <button type="button" className="wa-tpl-primary-button" onClick={createTemplate}><Plus size={15} />Create your first template</button>}
           </div>
         ) : (
@@ -456,40 +566,83 @@ function WellnessWhatsAppTemplates() {
       <footer className="wa-tpl-footer"><ShieldIcon />Only Meta-approved templates can be used by automations and campaigns. WhatsApp opt-outs continue to be respected.</footer>
 
       {editorOpen && (
-        <div className="wa-tpl-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeEditor(); }}>
-          <section className="wa-tpl-dialog" role="dialog" aria-modal="true" aria-labelledby="wa-tpl-dialog-title">
-            <header className="wa-tpl-dialog-header"><div><span className="wa-tpl-dialog-icon">{editingTemplate ? <Pencil size={18} /> : <Plus size={19} />}</span><div><small>{editingTemplate ? 'TEMPLATE ORGANIZATION' : 'NEW WHATSAPP TEMPLATE'}</small><h2 id="wa-tpl-dialog-title">{editingTemplate ? 'Organize template' : 'Create a template'}</h2></div></div><button type="button" className="wa-tpl-dialog-close" onClick={closeEditor} aria-label="Close template form" disabled={saving}><X size={18} /></button></header>
-            <p className="wa-tpl-dialog-subtitle">{editingTemplate ? 'Change where this template appears in your Wellness library. Its submitted Meta message stays unchanged.' : 'Write a reusable message, choose its Meta category, and connect it to the automation or campaign that needs it.'}</p>
+        <dialog ref={dialogRef} className="wa-tpl-dialog" aria-labelledby="wa-tpl-dialog-title"
+          onCancel={event => { event.preventDefault(); closeEditor(); }}
+          onClick={event => {
+            if (event.target !== event.currentTarget) return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closeEditor();
+          }}>
+            <div className="wa-tpl-dialog-header"><div><span className="wa-tpl-dialog-icon">{editingTemplate ? <Pencil size={18} /> : <Plus size={19} />}</span><div><small>{editingTemplate ? 'TEMPLATE ORGANIZATION' : 'NEW WHATSAPP TEMPLATE'}</small><h2 id="wa-tpl-dialog-title">{editingTemplate ? 'Organize template' : 'Create a template'}</h2></div></div><button type="button" className="wa-tpl-dialog-close" onClick={closeEditor} aria-label="Close template form" disabled={saving}><X size={18} /></button></div>
             <form onSubmit={submit}>
-              <div className="wa-tpl-form-top-grid">
-                <label className="wa-tpl-field"><span>Purpose</span><select value={form.purpose} onChange={(event) => onPurposeChange(event.target.value)} disabled={saving}><option value="AUTOMATION">Automation</option><option value="CAMPAIGN">Campaign</option></select></label>
-                <label className="wa-tpl-field"><span>{form.purpose === 'AUTOMATION' ? 'Automation category' : 'WhatsApp campaign'}</span><select aria-label={form.purpose === 'AUTOMATION' ? 'Automation category' : 'WhatsApp campaign'} required value={form.purposeCategoryKey} onChange={(event) => setForm((current) => ({ ...current, purposeCategoryKey: event.target.value }))} disabled={saving || formCategoryMissing}><option value="">{formCategoryMissing ? 'No WhatsApp campaigns yet' : 'Choose a category'}</option>{categoryOptions.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}</select>{formCategoryMissing && <small>Create a WhatsApp campaign first; it will appear here automatically.</small>}</label>
-                <label className="wa-tpl-field"><span>Meta template category</span><select value={form.category} onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))} disabled={saving || Boolean(editingTemplate)}>{META_CATEGORIES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
-                <label className="wa-tpl-field"><span>Language</span><select value={form.language} onChange={(event) => setForm((current) => ({ ...current, language: event.target.value }))} disabled={saving || Boolean(editingTemplate)}>{LANGUAGES.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select></label>
-                <label className="wa-tpl-field wa-tpl-name-field"><span>Template name</span><input aria-label="Template name" required value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 512) }))} placeholder="appointment_confirmation" maxLength={512} disabled={saving || Boolean(editingTemplate)} /><small>Lowercase letters, numbers, and underscores only.</small></label>
-              </div>
-
-              {!editingTemplate ? (
-                <div className="wa-tpl-composer-grid">
-                  <div className="wa-tpl-composer-fields">
-                    <label className="wa-tpl-field"><span>Header <small>Optional</small></span><input value={form.header} onChange={(event) => setForm((current) => ({ ...current, header: event.target.value }))} maxLength={60} placeholder="A short heading" disabled={saving} /></label>
-                    <label className="wa-tpl-field"><span>Message body</span><textarea aria-label="Message body" ref={bodyRef} required rows={6} maxLength={1024} value={form.body} onChange={(event) => setForm((current) => ({ ...current, body: event.target.value }))} placeholder={'Hello {{1}}, your appointment is confirmed for {{2}}.'} disabled={saving} /><div className="wa-tpl-body-tools"><button type="button" onClick={addVariable} disabled={saving}>+ Add variable</button><small>{form.body.length}/1024</small></div><small>Use numbered placeholders such as {'{{1}}'} and {'{{2}}'} for patient or appointment details.</small></label>
-                    <label className="wa-tpl-field"><span>Footer <small>Optional</small></span><input value={form.footer} onChange={(event) => setForm((current) => ({ ...current, footer: event.target.value }))} maxLength={60} placeholder="Reply STOP to unsubscribe" disabled={saving} /></label>
+              <div className="wa-tpl-scroll">
+                <p className="wa-tpl-dialog-subtitle">{editingTemplate ? 'Change where this template appears in your Wellness library. Its submitted Meta message stays unchanged.' : 'Write a reusable message, choose its Meta category, and connect it to the automation or campaign that needs it.'}</p>
+                <div className="wa-tpl-form-top-grid">
+                  <div className="wa-tpl-field wa-tpl-name-field"><TemplateFieldLabel name="Template name" htmlFor="wa-template-name" /><input id="wa-template-name" aria-label="Template name" required value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 512) }))} placeholder="appointment_confirmation" maxLength={512} disabled={saving || Boolean(editingTemplate)} /><small>Lowercase letters, numbers, and underscores only.</small></div>
+                  <div className="wa-tpl-field"><TemplateFieldLabel name="Purpose" htmlFor="wa-template-purpose" /><select id="wa-template-purpose" value={form.purpose} onChange={(event) => onPurposeChange(event.target.value)} disabled={saving}><option value="AUTOMATION">Automation</option><option value="CAMPAIGN">Campaign</option></select></div>
+                  <div className="wa-tpl-field">
+                    <TemplateFieldLabel htmlFor="wa-template-category" name={form.purpose === 'AUTOMATION' ? 'Automation category' : 'Campaign category'} />
+                    <SearchableSelect
+                      id="wa-template-category"
+                      options={categoryOptions.map(({ key, label }) => ({ value: key, label }))}
+                      value={form.purposeCategoryKey}
+                      onChange={(purposeCategoryKey) => setForm((current) => ({ ...current, purposeCategoryKey }))}
+                      placeholder="Choose a category"
+                      emptyLabel="No matching categories"
+                      boundarySelector=".wa-tpl-scroll"
+                      portalContainerRef={dialogRef}
+                      allowClear={false}
+                      disabled={saving}
+                      required
+                    />
                   </div>
-                  <TemplatePreview form={form} />
+                  <div className="wa-tpl-field">
+                    <TemplateFieldLabel name="Meta template category" />
+                    {changingMetaCategory && !editingTemplate ? (
+                      <SearchableSelect
+                        ariaLabel="Meta template category"
+                        options={META_CATEGORIES}
+                        value={metaCategory}
+                        onChange={(category) => {
+                          setForm((current) => ({ ...current, category }));
+                          setChangingMetaCategory(false);
+                        }}
+                        boundarySelector=".wa-tpl-scroll"
+                        portalContainerRef={dialogRef}
+                        allowClear={false}
+                        disabled={saving}
+                      />
+                    ) : (
+                      <div className="wa-tpl-category-summary">
+                        <span>{metaCategoryLabel}</span>
+                        {!editingTemplate && <button type="button" aria-label="Change Meta template category" disabled={saving} onClick={() => setChangingMetaCategory(true)}>Change</button>}
+                      </div>
+                    )}
+                  </div>
+                  <div className="wa-tpl-field"><TemplateFieldLabel name="Language" htmlFor="wa-template-language" /><select id="wa-template-language" value={form.language} onChange={(event) => setForm((current) => ({ ...current, language: event.target.value }))} disabled={saving || Boolean(editingTemplate)}>{LANGUAGES.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select></div>
                 </div>
-              ) : (
-                <div className="wa-tpl-edit-note"><Info size={16} /><span>Meta template wording, language, and review status are read-only here. To change the submitted message, create a new template for Meta review.</span></div>
-              )}
 
-              {!editingTemplate && <section className="wa-tpl-buttons-section" aria-label="Template buttons"><div className="wa-tpl-buttons-heading"><div><strong>Quick reply buttons</strong><small>Optional · add up to 10 buttons for patient responses</small></div><button type="button" className="wa-tpl-secondary-button" onClick={addQuickReply} disabled={saving || form.buttons.length >= 10}><Plus size={14} />Add button</button></div>{form.buttons.map((button, index) => <div className="wa-tpl-button-row" key={`button-${index}`}><span className="wa-tpl-button-number">{index + 1}</span><label className="wa-tpl-field"><span>Button text</span><input value={button.text} onChange={(event) => updateQuickReply(index, event.target.value)} placeholder="e.g. Confirm appointment" maxLength={25} disabled={saving} /></label><button type="button" className="wa-tpl-remove-button" onClick={() => removeQuickReply(index)} aria-label={`Remove button ${index + 1}`} disabled={saving}><Trash2 size={15} /></button></div>)}</section>}
+                {!editingTemplate ? (
+                  <div className="wa-tpl-composer-grid">
+                    <div className="wa-tpl-composer-fields">
+                      <div className="wa-tpl-field"><TemplateFieldLabel name="Header" htmlFor="wa-template-header" optional /><select aria-label="Header format" value={form.headerFormat} disabled={saving} onChange={event => setForm({ ...form, headerFormat: event.target.value, sampleHandle: '' })}>{['Text', 'Image', 'Video', 'Document'].map(kind => <option key={kind} value={kind.toUpperCase()}>{kind}</option>)}</select>{form.headerFormat === 'TEXT' ? <input id="wa-template-header" value={form.header} onChange={(event) => setForm((current) => ({ ...current, header: event.target.value }))} maxLength={60} placeholder="A short heading" disabled={saving} /> : <label>Meta sample upload handle<input id="wa-template-header" required value={form.sampleHandle} onChange={event => setForm({ ...form, sampleHandle: event.target.value })} disabled={saving} /></label>}</div>
+                      <div className="wa-tpl-field"><TemplateFieldLabel htmlFor="wa-tpl-message-body" name="Message body" /><textarea id="wa-tpl-message-body" aria-label="Message body" ref={bodyRef} required rows={6} maxLength={1024} value={form.body} onChange={(event) => setForm((current) => ({ ...current, body: event.target.value }))} placeholder={'Hello {{1}}, your appointment is confirmed for {{2}}.'} disabled={saving} /><div className="wa-tpl-body-tools"><div className="wa-tpl-format-tools" role="group" aria-label="Text formatting">{[['Bold', '*', 'b', 'B'], ['Italic', '_', 'i', 'I'], ['Strikethrough', '~', 's', 'S']].map(([name, marker, Tag, letter]) => <button key={name} type="button" aria-label={name} disabled={saving} onClick={() => formatBody(marker)}><Tag>{letter}</Tag></button>)}</div><button type="button" onClick={addVariable} disabled={saving}>+ Add variable</button><small>{form.body.length}/1024</small></div><small>Use numbered placeholders such as {'{{1}}'} and {'{{2}}'} for patient or appointment details.</small></div>
+                      <div className="wa-tpl-field"><TemplateFieldLabel name="Footer" htmlFor="wa-template-footer" optional /><input id="wa-template-footer" value={form.footer} onChange={(event) => setForm((current) => ({ ...current, footer: event.target.value }))} maxLength={60} placeholder="Reply STOP to unsubscribe" disabled={saving} /></div>
+                      <TemplateActions buttons={form.buttons} disabled={saving} onChange={buttons => setForm(current => ({ ...current, buttons }))} />
+                    </div>
+                    <TemplatePreview form={form} />
+                  </div>
+                ) : (
+                  <div className="wa-tpl-edit-note"><Info size={16} /><span>Meta template wording, language, and review status are read-only here. To change the submitted message, create a new template for Meta review.</span></div>
+                )}
 
-              <div className="wa-tpl-meta-note"><Sparkles size={15} /><span>Meta category: <strong>{META_CATEGORIES.find((item) => item.value === form.category)?.label}</strong> · Library category: <strong>{categoryOptions.find((item) => item.key === form.purposeCategoryKey)?.label || 'Not selected'}</strong></span></div>
+
+                <div className="wa-tpl-meta-note"><Sparkles size={15} /><span>Meta category: <strong>{metaCategoryLabel}</strong> · Library category: <strong>{categoryOptions.find((item) => item.key === form.purposeCategoryKey)?.label || 'Not selected'}</strong></span></div>
+              </div>
               {formError && <div className="wa-tpl-form-error" role="alert">{formError}</div>}
               <div className="wa-tpl-form-actions"><button type="button" className="wa-tpl-cancel-button" onClick={closeEditor} disabled={saving}>Cancel</button><button type="submit" className="wa-tpl-primary-button" disabled={saving}>{saving ? 'Saving…' : editingTemplate ? 'Save category' : <><Send size={15} />Submit for approval</>}</button></div>
             </form>
-          </section>
-        </div>
+        </dialog>
       )}
     </main>
   );

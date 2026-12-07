@@ -362,3 +362,160 @@ html[data-theme="dark"][data-vertical="wellness"],
 [data-vertical="wellness"] *::-webkit-scrollbar-thumb:hover {
   background: rgba(201, 160, 99, 0.42);
 }
+
+/* Match the Unified Inbox surfaces and reserve gold for actions and selection. */
+html[data-theme="dark"][data-vertical="wellness"] {
+  & :is(.whatsapp-threads-page--wellness, .wa-tpl-workspace, .wellness-wa-automation, .wellness-wa-campaigns) {
+    color-scheme: dark;
+    --modal-bg: var(--calendar-gutter-bg);
+    --card-bg: var(--calendar-gutter-bg);
+    --input-bg: var(--primary-hover);
+    --input-bg-focus: var(--calendar-gutter-bg);
+    --surface-hover: var(--wellness-sidebar-hover-bg);
+    --campaign-backdrop: rgb(7 9 8 / 68%);
+  }
+
+  & .wa-tpl-workspace {
+    --tpl-surface: var(--calendar-gutter-bg);
+    --tpl-border: var(--border-color);
+    --tpl-input: var(--input-bg);
+    --tpl-wash: color-mix(in srgb, var(--accent-color) 5%, var(--tpl-surface));
+  }
+  & .wa-tpl-workspace .wa-tpl-metrics > .wa-tpl-category-summary,
+  & .wa-tpl-workspace :is(.wa-tpl-edit-note, .wa-tpl-meta-note, .wa-tpl-guidance) {
+    color: var(--text-secondary);
+    background: var(--tpl-wash);
+  }
+  & .wa-tpl-workspace :is(.wa-tpl-guidance code, .wa-tpl-guidance > span, .wa-tpl-dialog-header small,
+    .wa-tpl-dialog-icon, .wa-tpl-title-icon, .wa-tpl-metric-icon, .wa-tpl-preview-heading > span,
+    .wa-tpl-body-tools button, .wa-tpl-purpose.campaign, .wa-tpl-category-summary svg) { color: var(--accent-color); }
+  & .wa-tpl-workspace :is(.wa-tpl-actions-cell button, .wa-tpl-dialog-close, .wa-tpl-icon-button,
+    .wa-tpl-purpose.unclassified, .wa-tpl-status.disabled, .wa-tpl-field em) { color: var(--text-secondary); }
+  & .wa-tpl-workspace :is(.wa-tpl-status.approved, .wa-tpl-metric-icon.approved, .wa-tpl-purpose.automation) {
+    color: var(--status-success-text); background: var(--status-success-bg);
+  }
+  & .wa-tpl-workspace :is(.wa-tpl-status.pending, .wa-tpl-status.sync-required, .wa-tpl-metric-icon.pending) {
+    color: var(--status-warning-text); background: var(--status-warning-bg);
+  }
+  & .wa-tpl-workspace :is(.wa-tpl-status.rejected, .wa-tpl-actions-cell .delete, .wa-tpl-remove-button, .wa-tpl-form-error) {
+    color: #ffaaa3; background: rgb(203 70 62 / 14%);
+  }
+  & .wa-tpl-workspace .wa-tpl-preview-actions li { color: #9ec4ff; }
+
+  & .wellness-wa-automation {
+    --wa-surface: var(--calendar-gutter-bg);
+    --wa-hover: color-mix(in srgb, var(--accent-color) 12%, var(--wa-surface));
+  }
+  & .wellness-wa-automation .wa-auto-toggle-track { background: #676963; }
+  & .wellness-wa-automation input:checked + .wa-auto-toggle-track { background: #44885c; }
+  & .wellness-wa-automation .wa-auto-branch { background: var(--subtle-bg); }
+  & .wellness-wa-campaigns [role="dialog"] { background: var(--modal-bg); }
+
+  & .whatsapp-threads-page--wellness {
+    --chat-bg: var(--bg-color);
+    --chat-bubble-in: var(--calendar-gutter-bg);
+    --chat-bubble-out: color-mix(in srgb, var(--accent-color) 20%, var(--chat-bubble-in));
+  }
+  & .whatsapp-threads-page--wellness .whatsapp-thread-welcome { background: var(--chat-bg); }
+  & .whatsapp-threads-page--wellness :is(.whatsapp-thread-empty-icon, .whatsapp-thread-welcome-icon, .whatsapp-meta-status-brand > svg) {
+    color: var(--accent-color); background: var(--subtle-bg-3);
+  }
+  & .whatsapp-threads-page--wellness .whatsapp-meta-status-label { color: var(--status-warning-text) !important; }
+  & .whatsapp-threads-page--wellness .whatsapp-meta-status-label.is-connected { color: var(--status-success-text) !important; }
+
+  & .wa-tpl-workspace .wa-tpl-primary-button,
+  & .wellness-wa-automation .wa-auto-save,
+  & .wellness-wa-campaigns .btn-primary,
+  & .whatsapp-threads-page--wellness :is(.whatsapp-thread-new-button, .whatsapp-thread-welcome-action, .whatsapp-thread-empty > button, .whatsapp-filter-chip.is-active) {
+    background: var(--accent-color) !important;
+    color: var(--primary-color) !important;
+    border-color: transparent;
+  }
+}
+
+/* Keep native form and keyboard semantics while styling the open WhatsApp menus. */
+[data-vertical="wellness"] :is(.wellness-wa-automation, .wa-rule-form, .wa-tpl-workspace,
+  .wellness-wa-campaigns, .wellness-campaign-composer, .whatsapp-threads-page--wellness,
+  .wellness-chat-compose) select {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+
+  &:enabled:hover {
+    border-color: var(--bronze-color) !important;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--bronze-color);
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+
+  @supports (appearance: base-select) {
+    &, &::picker(select) {
+      appearance: base-select;
+    }
+
+    & {
+      align-items: center;
+      gap: 8px;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+
+    &::picker-icon {
+      flex: none;
+      margin-inline-start: auto;
+      color: var(--wellness-sidebar-icon);
+    }
+
+    &::picker(select) {
+      box-sizing: border-box;
+      inline-size: anchor-size(width);
+      max-inline-size: calc(100vw - 16px);
+      max-block-size: min(18rem, 40dvh);
+      overflow: auto;
+      overscroll-behavior: contain;
+      margin-block: 4px;
+      padding: 4px;
+      border: 1px solid var(--wellness-sidebar-border);
+      border-radius: 10px;
+      background: var(--calendar-gutter-bg);
+      color: var(--text-primary);
+      box-shadow: var(--shadow-lg);
+    }
+
+    & option {
+      min-height: 36px;
+      padding: 8px 10px;
+      gap: 8px;
+      align-items: center;
+      border-radius: 6px;
+      font: inherit;
+      line-height: 1.4;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      cursor: pointer;
+      background-color: transparent !important;
+    }
+
+    & option:checked {
+      font-weight: 600;
+      background-color: var(--wellness-sidebar-active-bg) !important;
+    }
+
+    & option:enabled:hover, & option:focus-visible {
+      background-color: var(--wellness-sidebar-hover-bg) !important;
+    }
+
+    & option:focus-visible {
+      outline: 2px solid var(--bronze-color);
+      outline-offset: -2px;
+    }
+
+    & option::checkmark {
+      order: 1;
+      margin-inline-start: auto;
+      color: var(--wellness-sidebar-section);
+    }
+  }
+}

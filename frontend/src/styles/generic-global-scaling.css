@@ -619,6 +619,8 @@ body[data-vertical="generic"]
 body[data-vertical="generic"]
   .app-main
   > main.generic-page-content:has(.inbox-page-shell--generic) {
+  box-sizing: border-box;
+  padding: 1rem !important;
   overflow-y: hidden !important;
 }
 

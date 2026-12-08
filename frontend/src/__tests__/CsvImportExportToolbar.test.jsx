@@ -281,7 +281,7 @@ describe("CsvImportExportToolbar", () => {
     expect(within(dialog).getByText("2")).toBeInTheDocument();
     const recentTable = within(dialog).getByTestId("generic-recent-import-table");
     expect(within(recentTable).getByRole("columnheader", { name: "Status" })).toHaveStyle({
-      background: "var(--table-header-bg, var(--accent-bg))",
+      background: "#f8fafc",
     });
     expect(within(dialog).getByRole("button", { name: "Close recent import" })).toHaveStyle({
       background: "var(--subtle-bg)",
@@ -345,7 +345,7 @@ describe("CsvImportExportToolbar", () => {
     });
     expect(historyPanel.style.height).toBe("");
     const leadsHeader = await screen.findByRole("columnheader", { name: "Leads" });
-    expect(leadsHeader).toHaveStyle({ position: "sticky", top: "0px", background: "var(--table-header-bg, var(--accent-bg))", opacity: "1" });
+    expect(leadsHeader).toHaveStyle({ position: "sticky", top: "0px", background: "#f8fafc", opacity: "1" });
     expect(leadsHeader.style.right).toBe("");
     const historyTableScroll = screen.getByTestId("generic-import-history-table-scroll");
     const historyTable = screen.getByTestId("generic-import-history-table");
@@ -614,7 +614,7 @@ describe("CsvImportExportToolbar", () => {
     expect(screen.queryByText("My file has information about people")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
 
-    expect(screen.getByText(/You'll review and map its columns to CRM lead fields in the next step/i)).toBeInTheDocument();
+    expect(screen.getByText("Only CSV and Excel (XLSX) files are accepted. Review and map columns before importing.")).toBeInTheDocument();
     expect(screen.queryByText(/with these columns/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Extra columns are ignored/i)).not.toBeInTheDocument();
   });
@@ -837,14 +837,23 @@ describe("CsvImportExportToolbar", () => {
     Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue(csv) });
     fireEvent.change(screen.getByLabelText("Select CSV file"), { target: { files: [file] } });
 
+    const initialPreviewScroller = (await screen.findByText("Preview (first 4 rows)")).nextElementSibling;
+    initialPreviewScroller.scrollTop = 80;
+    initialPreviewScroller.scrollLeft = 60;
     fireEvent.click(await screen.findByRole("button", { name: "Go to next page to see preview" }));
 
     const modal = screen.getByTestId("generic-import-modal");
     const previewScroller = screen.getByTestId("generic-import-preview-scroll");
+    const actions = screen.getByTestId("generic-import-actions");
     expect(modal).toHaveStyle({ maxWidth: "1000px", height: "820px", maxHeight: "92vh" });
     expect(screen.getByRole("heading", { name: "Import Leads from CSV" })).toHaveStyle({ justifyContent: "center", textAlign: "center" });
-    expect(screen.getByText(/You'll review and map its columns to CRM lead fields/i)).toHaveStyle({ textAlign: "center" });
+    expect(screen.getByText(/Only CSV(?: and Excel \(XLSX\))? files are accepted\. Review and map columns before importing\./i)).toHaveStyle({ textAlign: "center" });
     expect(previewScroller).toHaveStyle({ height: "300px", maxHeight: "300px", overflow: "auto" });
+    expect(previewScroller.parentElement).toHaveClass("generic-import-preview-section");
+    expect(previewScroller.scrollTop).toBe(0);
+    expect(previewScroller.scrollLeft).toBe(0);
+    expect(actions).toHaveClass("generic-import-actions");
+    expect(within(actions).getByRole("button", { name: "Import" })).toBeEnabled();
     expect(within(previewScroller).getByRole("columnheader", { name: "name" })).toHaveStyle({ position: "sticky", top: "0px", background: "#f8fafc", opacity: "1" });
     expect(within(previewScroller).getAllByRole("row")).toHaveLength(5);
   });
@@ -1576,6 +1585,13 @@ describe("CsvImportExportToolbar", () => {
     const file = new File([buffer], 'leads.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     Object.defineProperty(file, 'arrayBuffer', { value: async () => buffer });
     fireEvent.change(screen.getByLabelText('Select CSV or Excel file'), { target: { files: [file] } });
+
+    const changeFileButton = await screen.findByRole('button', { name: /Change file/i });
+    const selectedFile = screen.getByText('Selected: leads.xlsx');
+    expect(selectedFile.parentElement).toHaveClass('generic-import-template-row');
+    expect(within(changeFileButton).queryByText('Selected: leads.xlsx')).not.toBeInTheDocument();
+    expect(screen.queryByText('Accepted: CSV, XLSX')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Excel file selected - column \+ row validation/i)).not.toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Import 12006225923' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Go to next page to see preview' }));

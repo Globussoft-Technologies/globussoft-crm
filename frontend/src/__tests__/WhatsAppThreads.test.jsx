@@ -308,6 +308,31 @@ beforeEach(() => {
 });
 
 describe('<WhatsAppThreads /> — current Meta inbox contract', () => {
+  it('marks only the Generic CRM inbox for the Leads-style outer gutter', async () => {
+    const authValue = { user: { id: 99, tenantId: 1, role: 'ADMIN' } };
+    const { container, rerender } = render(
+      <MemoryRouter>
+        <AuthContext.Provider value={authValue}>
+          <WhatsAppThreads transport="meta" showThreadList />
+        </AuthContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Chats' })).toBeInTheDocument();
+    expect(container.querySelector('.whatsapp-threads-page')).toHaveClass('whatsapp-threads-page--generic');
+
+    rerender(
+      <MemoryRouter>
+        <AuthContext.Provider value={authValue}>
+          <WhatsAppThreads transport="meta" showThreadList isGeneric={false} />
+        </AuthContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(container.querySelector('.whatsapp-threads-page')).not.toHaveClass('whatsapp-threads-page--generic');
+    expect(container.querySelector('.whatsapp-threads-page')).toHaveClass('whatsapp-threads-page--wellness');
+  });
+
   it('hides the duplicate Templates button from the Generic CRM thread list', async () => {
     render(
       <MemoryRouter>

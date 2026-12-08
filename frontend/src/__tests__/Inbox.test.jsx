@@ -314,6 +314,14 @@ describe("<Inbox />", () => {
     expect(listCard.querySelector(".inbox-toolbar--generic")).toBeTruthy();
   });
 
+  it("keeps Generic CRM message rows stationary on hover", async () => {
+    renderInbox();
+
+    const row = (await screen.findByText(sampleInboxEmail.subject)).closest(".inbox-email-row");
+    expect(row).toBeTruthy();
+    expect(row).not.toHaveClass("table-row-hover");
+  });
+
   it("opens the restored composer with autocomplete, Cc/Bcc, and theme-aware modal surfaces", async () => {
     document.documentElement.setAttribute("data-theme", "dark");
     const user = userEvent.setup();
@@ -683,11 +691,11 @@ describe("<Inbox />", () => {
     const folderTabs = screen.getByRole("tablist", { name: /Email folder/i });
     expect(folderTabs).toHaveStyle({ background: "var(--subtle-bg-2)" });
 
-    const readRow = screen.getByText("sample sent").closest(".table-row-hover");
+    const readRow = screen.getByText("sample sent").closest(".inbox-email-row");
     expect(readRow).toHaveStyle({ background: "var(--subtle-bg-4)" });
     expect(readRow.style.background).not.toContain("rgba(0,0,0,0.2)");
 
-    const unreadRow = screen.getByText("client itinerary update").closest(".table-row-hover");
+    const unreadRow = screen.getByText("client itinerary update").closest(".inbox-email-row");
     expect(unreadRow).toHaveStyle({ background: "var(--subtle-bg-3)" });
     expect(unreadRow.style.background).not.toContain("rgba(59, 130, 246, 0.05)");
   });

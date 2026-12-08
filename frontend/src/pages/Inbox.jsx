@@ -662,7 +662,7 @@ export default function Inbox({
     return (
     <div
       key={email.id}
-      className={`table-row-hover inbox-email-row${email.read ? " is-read" : ""}`}
+      className={`inbox-email-row${email.read ? " is-read" : ""}`}
       onClick={() => openEmail(email)}
       role="button"
       tabIndex={0}

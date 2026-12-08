@@ -237,6 +237,10 @@ describe('<Marketing /> — Generic campaign workflow', () => {
     renderMarketing(GENERIC_USER);
     const heading = await screen.findByRole('heading', { name: 'Marketing Sequences' });
     expect(heading).toBeInTheDocument();
+    expect(screen.queryByText('Manage outbound campaigns and inbound lead capture forms.')).not.toBeInTheDocument();
+    const pageInfo = screen.getByRole('button', { name: 'Marketing Sequences help' });
+    fireEvent.mouseEnter(pageInfo);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Manage outbound campaigns and inbound lead capture forms.');
     expect(heading.closest('.marketing-page')).toHaveClass('marketing-page--generic');
     expect(heading.closest('.marketing-page')).toHaveStyle({
       width: '100%',

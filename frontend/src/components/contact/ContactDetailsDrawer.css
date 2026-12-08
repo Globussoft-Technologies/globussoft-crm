@@ -412,3 +412,50 @@ body[data-vertical="generic"] .cd-generic-tags-card .cd-add-tag-btn {
   outline: 0;
   box-shadow: 0 0 0 3px var(--wellness-lead-soft, rgba(201, 160, 99, 0.12));
 }
+
+/* The inline Contact details view lives inside the contact profile container,
+   so its breakpoints must follow that available width rather than the window. */
+@container (max-width: 900px) {
+  body[data-vertical="generic"] .cd-content,
+  body[data-vertical="generic"] .cd-content-toolbar {
+    min-width: 0;
+  }
+
+  body[data-vertical="generic"] .cd-tabs {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    flex-wrap: nowrap;
+    padding-bottom: 0.55rem;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+
+  body[data-vertical="generic"] .cd-tabs button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}
+
+@container (max-width: 760px) {
+  body[data-vertical="generic"] .cd-basic-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.8rem 1rem;
+  }
+
+  body[data-vertical="generic"] .cd-tools {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+@container (max-width: 480px) {
+  body[data-vertical="generic"] .cd-basic-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body[data-vertical="generic"] .cd-tabs button {
+    padding: 0.36rem 0.65rem;
+    font-size: 0.72rem;
+  }
+}

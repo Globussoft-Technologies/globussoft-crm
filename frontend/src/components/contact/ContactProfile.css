@@ -1177,3 +1177,270 @@ html[data-theme="dark"] [data-vertical="wellness"] .cp-action-btn:not(.cp-action
 [data-theme="dark"] [data-vertical="wellness"] .cp-lifecycle-current {
   color: var(--accent-color) !important;
 }
+
+/* Match the compact Generic Create Lead scale throughout the contact profile.
+   Vertical themes retain their existing typography. */
+body[data-vertical="generic"] .cp-profile-fixed--generic {
+  font-size: 0.85rem;
+}
+
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-name {
+  font-size: 1.2rem;
+}
+
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-sub,
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-contact-line {
+  font-size: 0.82rem;
+}
+
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-score-block,
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-action-btn {
+  font-size: 0.8rem;
+}
+
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-score-val {
+  font-size: 0.95rem;
+}
+
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-nav-item {
+  font-size: 0.82rem;
+}
+
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-ov-head h2 {
+  font-size: 0.9rem;
+}
+
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-card h3,
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-summary-bar {
+  font-size: 0.82rem;
+}
+
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-value,
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-block,
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-msg,
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-input,
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-textarea {
+  font-size: 0.82rem;
+}
+
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-chev,
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-filter {
+  font-size: 0.72rem;
+}
+
+/* Browser zoom turns a desktop viewport into this effective container range.
+   Reduce only Generic CRM profile typography here; the desktop scale above
+   remains unchanged and the layout continues to use its own breakpoints. */
+@container (max-width: 1200px) {
+  body[data-vertical="generic"] .cp-profile-fixed--generic {
+    font-size: 0.8rem;
+  }
+
+  body[data-vertical="generic"] .cp-profile-fixed--generic .cp-name {
+    font-size: 1rem;
+  }
+
+  body[data-vertical="generic"] .cp-profile-fixed--generic .cp-sub,
+  body[data-vertical="generic"] .cp-profile-fixed--generic .cp-contact-line,
+  body[data-vertical="generic"] .cp-profile-fixed--generic .cp-score-block,
+  body[data-vertical="generic"] .cp-profile-fixed--generic .cp-action-btn,
+  body[data-vertical="generic"] .cp-profile-fixed--generic .cp-nav-item {
+    font-size: 0.76rem;
+  }
+
+  body[data-vertical="generic"] .cp-profile-fixed--generic .cp-score-val,
+  body[data-vertical="generic"] .cp-profile-fixed--generic .cp-ov-head h2 {
+    font-size: 0.85rem;
+  }
+
+  body[data-vertical="generic"] .cp-profile-fixed--generic .cp-card h3,
+  body[data-vertical="generic"] .cp-profile-fixed--generic .cp-summary-bar,
+  body[data-vertical="generic"] .cp-profile-fixed--generic .cp-value,
+  body[data-vertical="generic"] .cp-profile-fixed--generic .cp-block,
+  body[data-vertical="generic"] .cp-profile-fixed--generic .cp-msg,
+  body[data-vertical="generic"] .cp-profile-fixed--generic .cp-input,
+  body[data-vertical="generic"] .cp-profile-fixed--generic .cp-textarea {
+    font-size: 0.78rem;
+  }
+}
+
+/* Generic contact profiles size themselves against the profile surface rather
+   than the browser viewport. This also keeps the fixed drawer usable when the
+   browser is zoomed and its effective content width becomes much smaller. */
+@container (max-width: 980px) {
+  body[data-vertical="generic"] .cp-header {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 0.75rem;
+    align-items: start;
+    padding: 0.9rem;
+  }
+
+  body[data-vertical="generic"] .cp-avatar {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  body[data-vertical="generic"] .cp-header-main {
+    grid-column: 2;
+    grid-row: 1;
+    width: 100%;
+    min-width: 0;
+  }
+
+  body[data-vertical="generic"] .cp-header-mid,
+  body[data-vertical="generic"] .cp-header-right {
+    grid-column: 1 / -1;
+    min-width: 0;
+    padding: 0;
+  }
+
+  body[data-vertical="generic"] .cp-header-mid {
+    gap: 1rem;
+    border: 0;
+    flex-wrap: wrap;
+  }
+
+  body[data-vertical="generic"] .cp-header-right {
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
+}
+
+@container (max-width: 768px) {
+  body[data-vertical="generic"] .cp-wrap {
+    padding: 0.75rem;
+  }
+
+  body[data-vertical="generic"] .cp-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0.65rem;
+  }
+
+  body[data-vertical="generic"] .cp-side {
+    position: static;
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    gap: 0.3rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+
+  body[data-vertical="generic"] .cp-nav-item {
+    width: auto;
+    flex: 0 0 auto;
+    justify-content: flex-start;
+  }
+
+  body[data-vertical="generic"] .cp-nav-label {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: nowrap;
+  }
+
+  body[data-vertical="generic"] .cp-main {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    padding-right: 0;
+  }
+
+  body[data-vertical="generic"] .cp-card,
+  body[data-vertical="generic"] .cp-ov-card {
+    min-width: 0;
+  }
+
+  body[data-vertical="generic"] .cp-ov-head {
+    align-items: flex-start;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+
+  body[data-vertical="generic"] .cp-ov-head-actions {
+    width: 100%;
+  }
+}
+
+@container (max-width: 560px) {
+  body[data-vertical="generic"] .cp-header {
+    grid-template-columns: 52px minmax(0, 1fr);
+    padding: 0.7rem;
+  }
+
+  body[data-vertical="generic"] .cp-avatar {
+    width: 52px;
+    height: 52px;
+    font-size: 1.35rem;
+  }
+
+  body[data-vertical="generic"] .cp-name {
+    font-size: 1.05rem;
+    overflow-wrap: anywhere;
+  }
+
+  body[data-vertical="generic"] .cp-contact-line {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.3rem;
+  }
+
+  body[data-vertical="generic"] .cp-header-mid,
+  body[data-vertical="generic"] .cp-header-right {
+    width: 100%;
+  }
+
+  body[data-vertical="generic"] .cp-actions-bar {
+    overflow-x: auto;
+    overflow-y: hidden;
+    flex-wrap: nowrap;
+    max-width: 100%;
+    padding-bottom: 0.2rem;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+
+  body[data-vertical="generic"] .cp-actions-bar > * {
+    flex: 0 0 auto;
+  }
+
+  body[data-vertical="generic"] .cp-action-btn {
+    min-height: 32px;
+    padding: 0.32rem 0.55rem;
+  }
+
+  body[data-vertical="generic"] .cp-card {
+    padding: 0.85rem;
+  }
+
+  body[data-vertical="generic"] .cp-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+  }
+
+  body[data-vertical="generic"] .cp-filter {
+    flex: 0 0 auto;
+  }
+
+  body[data-vertical="generic"] .cp-msg {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  body[data-vertical="generic"] .cp-info-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body[data-vertical="generic"] .cp-ov-main,
+  body[data-vertical="generic"] .cp-ov-side {
+    padding: 0.75rem;
+  }
+}

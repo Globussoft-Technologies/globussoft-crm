@@ -42,6 +42,11 @@ function renderPage(tenant = { id: 1, vertical: 'generic' }) {
 }
 
 describe('<DataImportExport />', () => {
+  it('exposes a stable page root for vertical-scoped shell spacing', () => {
+    const { container } = renderPage();
+    expect(container.firstElementChild).toHaveClass('data-import-export-page');
+  });
+
   it('offers only Contacts and uses its CSV endpoints for a generic tenant', () => {
     renderPage();
 

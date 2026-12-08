@@ -958,7 +958,7 @@ export default function Expenses() {
       )}
 
       {/* Expenses Table */}
-        <div className="card finance-page__table-card" style={{ padding: '2rem', flex: isGeneric ? '0 0 auto' : 1, minHeight: isGeneric ? 600 : 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+        <div className="card finance-page__table-card" style={{ padding: '2rem', flex: isGeneric ? '0 0 auto' : 1, minHeight: 0, overflow: isGeneric ? 'visible' : 'hidden', display: 'flex', flexDirection: 'column' }}>
           <div className="finance-page__section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1.5rem' }}>
             <h3 style={{ fontSize: '1.15rem', fontWeight: '600', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <Receipt size={20} color="var(--accent-color)" />
@@ -1013,10 +1013,10 @@ export default function Expenses() {
                 overflow: 'auto',
                 overflowX: 'auto',
                 scrollbarGutter: 'stable',
-                minHeight: isGeneric ? 520 : 0,
+                minHeight: 0,
                 maxHeight: isGeneric ? 520 : 'none',
-                height: isGeneric ? 520 : undefined,
-                flex: isGeneric ? '0 0 520px' : 1,
+                height: isGeneric ? 'auto' : undefined,
+                flex: isGeneric ? '0 1 auto' : 1,
                 border: '1px solid var(--border-color)',
                 borderRadius: 8,
                 background: 'var(--surface-color)',
@@ -1229,6 +1229,27 @@ export default function Expenses() {
           box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
           border-color: var(--border-color);
         }
+        .expenses-page--generic .finance-page__table-card.card,
+        .expenses-page--generic .finance-page__table-card.card:hover {
+          transform: none !important;
+          transition: none !important;
+          box-shadow: none !important;
+          border-color: var(--border-color) !important;
+        }
+        .expenses-page--generic .finance-page__table-card.card::before,
+        .expenses-page--generic .finance-page__table-card.card:hover::before {
+          display: none !important;
+          content: none !important;
+        }
+        .expenses-page--generic .expenses-table tbody tr {
+          transition: none !important;
+        }
+        .expenses-page--generic .expenses-table tbody tr:hover,
+        .expenses-page--generic .expenses-table tbody tr:hover > td {
+          background: transparent !important;
+          box-shadow: none !important;
+          transition: none !important;
+        }
         .finance-page__table-card::before { display: none; }
         /* Keep the action controls intact when a row has View plus three
            status actions. The table still owns horizontal scrolling on
@@ -1254,6 +1275,28 @@ export default function Expenses() {
         .expenses-page .expenses-table--generic .expenses-table__actions-header,
         .expenses-page .expenses-table--generic .expenses-table__actions-cell {
           min-width: 260px;
+        }
+        @media (min-width: 1201px) {
+          .expenses-page--generic {
+            height: 100% !important;
+            max-height: 100% !important;
+            min-height: 0 !important;
+            overflow: hidden !important;
+          }
+          .expenses-page--generic .finance-page__table-card {
+            flex: 1 1 auto !important;
+            min-height: 0 !important;
+            overflow: hidden !important;
+          }
+          body[data-vertical="generic"] .app-main > main.generic-expenses-page-content .expenses-page--generic .finance-page__table-card.card {
+            padding-bottom: 0 !important;
+          }
+          .expenses-page--generic .expenses-table-scroll {
+            flex: 1 1 auto !important;
+            min-height: 0 !important;
+            max-height: none !important;
+            height: auto !important;
+          }
         }
         @media (max-width: 1200px) {
           body[data-vertical="generic"] .app-main > main.generic-page-content:has(.expenses-page--generic) {
@@ -1285,15 +1328,8 @@ export default function Expenses() {
           }
           .expenses-page--generic .finance-page__table-card {
             flex: 0 0 auto !important;
-            min-height: 600px !important;
             margin-bottom: 3rem !important;
             overflow: visible !important;
-          }
-          .expenses-page--generic .expenses-table-scroll {
-            height: 520px !important;
-            min-height: 520px !important;
-            max-height: 520px !important;
-            flex: 0 0 520px !important;
           }
           .expenses-page .expenses-table--generic th,
           .expenses-page .expenses-table--generic td {

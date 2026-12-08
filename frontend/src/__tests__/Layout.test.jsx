@@ -606,9 +606,17 @@ describe('Layout', () => {
     expect(screen.getByRole('button', { name: /Show travel keyboard shortcuts/i })).toBeInTheDocument();
   });
 
-  it('does not render the travel keyboard-shortcuts info button on generic routes', () => {
-    renderLayout({ tenant: { id: 1, name: 'Default Org', vertical: 'generic' } });
-    expect(screen.queryByRole('button', { name: /Show travel keyboard shortcuts/i })).not.toBeInTheDocument();
+  it.each([
+    ['generic', 'Generic CRM'],
+    ['wellness', 'Wellness'],
+  ])('renders working keyboard-shortcut help for %s CRM', (vertical, label) => {
+    renderLayout({ tenant: { id: 1, name: 'Default Org', vertical } });
+    const button = screen.getByRole('button', { name: `Show ${label} keyboard shortcuts` });
+    expect(button).toBeInTheDocument();
+
+    fireEvent.click(button);
+    expect(screen.getByRole('dialog', { name: `${label} keyboard shortcuts` })).toBeInTheDocument();
+    expect(screen.getByText(/Focus page search/i)).toBeInTheDocument();
   });
 
 });

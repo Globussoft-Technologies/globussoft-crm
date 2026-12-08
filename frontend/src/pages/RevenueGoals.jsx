@@ -26,6 +26,7 @@ import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { AuthContext } from '../App';
 import SearchableSelect from '../components/ui/SearchableSelect';
+import './RevenueGoals.css';
 
 const REVENUE_GOALS_PAGE_SIZE = 12;
 
@@ -294,7 +295,7 @@ export default function RevenueGoals() {
         </div>
       )}
 
-      <div className="card revenue-goals-table-scroll" onScroll={handleGoalsTableScroll} style={{ padding: 0, maxHeight: 'calc(100vh - 26rem)', overflowY: 'auto', overflowX: 'auto', maxWidth: '100%', boxSizing: 'border-box' }}>
+      <div className="card revenue-goals-table-card revenue-goals-table-scroll" onScroll={handleGoalsTableScroll} style={{ padding: 0, maxHeight: 'calc(100vh - 26rem)', overflowY: 'auto', overflowX: 'auto', maxWidth: '100%', boxSizing: 'border-box' }}>
         <table className="revenue-goals-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
           <thead>
             <tr style={{ background: 'rgba(255,255,255,0.04)' }}>

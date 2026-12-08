@@ -38,6 +38,10 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const indexCss = readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8');
 
 const fetchApiMock = vi.fn();
 vi.mock('../utils/api', () => ({
@@ -189,6 +193,68 @@ describe('<Expenses /> — page surface', () => {
     fireEvent.click(screen.getByRole('button', { name: /New Expense/i }));
     expect(await screen.findByRole('heading', { name: /New Expense/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Submit for Approval/i })).toBeInTheDocument();
+  });
+
+  it('lets the Generic table viewport shrink inside its card so the bottom edge is not clipped', async () => {
+    renderExpenses();
+    await screen.findByText('Office stationery');
+
+    const tableViewport = document.querySelector('.expenses-page--generic .expenses-table-scroll');
+    expect(tableViewport).toHaveStyle({
+      minHeight: '0px',
+      height: 'auto',
+      maxHeight: '520px',
+      flex: '0 1 auto',
+    });
+    expect(tableViewport.closest('.finance-page__table-card')).toHaveStyle({
+      minHeight: '0px',
+      overflow: 'visible',
+    });
+  });
+
+  it('uses the same equal 1rem outer gutter as the Generic Leads page', () => {
+    expect(indexCss).toMatch(
+      /body\[data-vertical="generic"\][\s\S]*?main\.generic-expenses-page-content\s*\{[^}]*padding:\s*1rem\s*!important/s,
+    );
+  });
+
+  it('uses the remaining Generic desktop height for the table workspace', async () => {
+    renderExpenses();
+    await screen.findByText('Office stationery');
+
+    const componentCss = [...document.querySelectorAll('style')]
+      .map((style) => style.textContent)
+      .join('\n');
+    expect(componentCss).toMatch(
+      /@media \(min-width:\s*1201px\)[\s\S]*?\.expenses-page--generic\s*\{[^}]*height:\s*100%\s*!important/,
+    );
+    expect(componentCss).toMatch(
+      /\.expenses-page--generic \.finance-page__table-card\s*\{[^}]*flex:\s*1 1 auto\s*!important/,
+    );
+    expect(componentCss).toMatch(
+      /body\[data-vertical="generic"\][^{]*main\.generic-expenses-page-content[^{]*\.expenses-page--generic \.finance-page__table-card\.card\s*\{[^}]*padding-bottom:\s*0\s*!important/,
+    );
+    expect(componentCss).toMatch(
+      /\.expenses-page--generic \.expenses-table-scroll\s*\{[^}]*flex:\s*1 1 auto\s*!important[^}]*max-height:\s*none\s*!important/,
+    );
+  });
+
+  it('keeps Generic expense rows visually unchanged on hover', async () => {
+    renderExpenses();
+    await screen.findByText('Office stationery');
+
+    const componentCss = [...document.querySelectorAll('style')]
+      .map((style) => style.textContent)
+      .join('\n');
+    expect(componentCss).toMatch(
+      /\.expenses-page--generic \.expenses-table tbody tr:hover[\s\S]*?background:\s*transparent\s*!important/,
+    );
+    expect(componentCss).toMatch(
+      /\.expenses-page--generic \.finance-page__table-card\.card,[\s\S]*?\.expenses-page--generic \.finance-page__table-card\.card:hover\s*\{[^}]*transform:\s*none\s*!important[^}]*transition:\s*none\s*!important[^}]*box-shadow:\s*none\s*!important/,
+    );
+    expect(componentCss).toMatch(
+      /\.expenses-page--generic \.finance-page__table-card\.card::before,[\s\S]*?\.expenses-page--generic \.finance-page__table-card\.card:hover::before\s*\{[^}]*display:\s*none\s*!important[^}]*content:\s*none\s*!important/,
+    );
   });
 
   it('initial mount fires GET /api/expenses', async () => {

@@ -372,6 +372,12 @@ html[data-vertical="generic"] .invoices-mobile-page.invoices-generic-page > .inv
   box-shadow: var(--card-shadow, 0 2px 8px rgba(15, 23, 42, 0.08));
 }
 
+html[data-vertical="generic"] .invoices-mobile-page.invoices-generic-page > .invoice-ledger-card:hover {
+  transform: none;
+  border-color: var(--border-color);
+  box-shadow: var(--card-shadow, 0 2px 8px rgba(15, 23, 42, 0.08));
+}
+
 html[data-vertical="generic"] .invoices-mobile-page.invoices-generic-page
   > .invoice-ledger-card > h3 {
   font-size: 1rem !important;

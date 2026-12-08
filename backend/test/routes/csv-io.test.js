@@ -1264,6 +1264,32 @@ describe('POST /api/csv/contacts/import.csv with XLSX', () => {
     }));
   });
 
+  test('matches imported audit users when spreadsheet names contain invisible whitespace', async () => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 112 });
+    prisma.user.findFirst.mockImplementation(async ({ where }) => (
+      where.name === 'Sumit Ghosh' ? { id: 21 } : null
+    ));
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({
+        'Created By': 'createdById',
+        'Updated By': 'updatedById',
+      }))
+      .attach(
+        'file',
+        Buffer.from('name,email,Created By,Updated By\nImported Lead,imported@example.com,Sumit\u00a0Ghosh,Sumit\u200b Ghosh\n'),
+        { filename: 'audit-owner-whitespace.csv', contentType: 'text/csv' },
+      );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ createdById: 21, updatedById: 21 }),
+    }));
+  });
+
   test('allows Generic CRM imports to retain an inactive assigned staff member', async () => {
     prisma.contact.findFirst.mockResolvedValue(null);
     prisma.contact.create.mockResolvedValue({ id: 112 });

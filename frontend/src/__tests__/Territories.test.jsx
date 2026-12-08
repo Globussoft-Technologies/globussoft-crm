@@ -145,6 +145,13 @@ describe('<Territories /> — page surface', () => {
     expect(screen.getByRole('button', { name: /Add Territory/i })).toBeInTheDocument();
   });
 
+  it('uses the generic shell gutter without adding a second page inset', async () => {
+    const { container } = renderTerritories();
+    await screen.findByRole('heading', { name: /^Territories$/i });
+    expect(container.firstElementChild).toHaveClass('territories-page--generic');
+    expect(container.firstElementChild).toHaveStyle({ padding: '0' });
+  });
+
   it('renders generic territories in a table with all available fields', async () => {
     renderTerritories();
     expect(await screen.findByText('North America West')).toBeInTheDocument();

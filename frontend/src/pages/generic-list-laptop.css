@@ -313,3 +313,19 @@ body[data-vertical="generic"] .contacts-page .contacts-split-table table.stable-
     grid-column: auto;
   }
 }
+
+/* Set every Generic CRM Leads column header and data cell to exactly 14px on
+   small screens. Keep the declared value unchanged by viewport tier. */
+@media (max-width: 899px) {
+  body[data-vertical="generic"] .leads-page-root--generic table.leads-table :is(thead th, tbody td),
+  body[data-vertical="generic"] .leads-page-root--generic table.leads-table :is(thead th, tbody td) * {
+    font-size: 14px !important;
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1599px) {
+  body[data-vertical="generic"] .leads-page-root--generic table.leads-table :is(thead th, tbody td),
+  body[data-vertical="generic"] .leads-page-root--generic table.leads-table :is(thead th, tbody td) * {
+    font-size: 14px !important;
+  }
+}

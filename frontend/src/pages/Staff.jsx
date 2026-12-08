@@ -48,6 +48,7 @@ const STAFF_PAGE_SIZE = 12;
 // inside a laptop-height workspace without introducing a second page scroll.
 // Wellness and travel use different page chrome and retain their existing cap.
 const GENERIC_STAFF_TABLE_MAX_HEIGHT = "min(52dvh, 480px)";
+const GENERIC_STAFF_COLUMN_WIDTHS = [150, 190, 170, 130, 100, 100, 100, 160];
 const WELLNESS_STAFF_COLUMN_WIDTHS = [
   "15%",
   "26%",
@@ -775,11 +776,15 @@ export default function Staff() {
       const saved = JSON.parse(
         localStorage.getItem("generic-crm-staff-column-widths") || "null",
       );
-      return Array.isArray(saved) && saved.length === 10
-        ? saved.map((width) => Math.max(60, Number(width) || 60))
-        : [220, 260, 190, 150, 150, 170, 150, 180, 150, 260];
+      return Array.isArray(saved) &&
+        saved.length === GENERIC_STAFF_COLUMN_WIDTHS.length &&
+        saved.every(
+          (width) => Number.isFinite(Number(width)) && Number(width) >= 60,
+        )
+        ? saved.map(Number)
+        : [...GENERIC_STAFF_COLUMN_WIDTHS];
     } catch {
-      return [220, 260, 190, 150, 150, 170, 150, 180, 150, 260];
+      return [...GENERIC_STAFF_COLUMN_WIDTHS];
     }
   });
   const resizeStaffColumn = (index, event) => {
@@ -1717,10 +1722,10 @@ export default function Staff() {
           ? "travel-admin-page travel-staff-page"
           : isWellness
             ? "wellness-staff-page staff-directory-page"
-            : "staff-directory-page"
+            : "staff-directory-page staff-directory-page--generic"
       }
       style={{
-        padding: "2rem",
+        padding: isGeneric ? 0 : "2rem",
         height: "100%",
         boxSizing: "border-box",
         minWidth: isTravel ? 0 : undefined,

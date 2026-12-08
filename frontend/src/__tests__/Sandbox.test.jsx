@@ -125,6 +125,11 @@ describe('<Sandbox /> — page surface + role gate', () => {
     currentToken = ADMIN_JWT;
   });
 
+  it('exposes a stable page root for Generic CRM shell spacing', () => {
+    const { container } = renderSandbox('ADMIN');
+    expect(container.firstElementChild).toHaveClass('sandbox-page');
+  });
+
   it('ADMIN: renders heading, Create + Reset buttons, fires GET /api/sandbox on mount', async () => {
     renderSandbox('ADMIN');
     expect(

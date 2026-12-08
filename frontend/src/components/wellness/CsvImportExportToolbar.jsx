@@ -1242,7 +1242,7 @@ export default function CsvImportExportToolbar({
               <div data-testid="generic-recent-import-table-scroll" style={{ overflow: "auto", minHeight: 0, maxWidth: "100%", maxHeight: "calc(100dvh - 108px)", scrollbarGutter: "stable both-edges" }}>
                 <table data-testid="generic-recent-import-table" style={{ width: GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0), minWidth: GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0), tableLayout: "fixed", borderCollapse: "separate", borderSpacing: 0, fontSize: "0.82rem" }}>
                   <colgroup>{GENERIC_IMPORT_HISTORY_COLUMNS.map((column) => <col key={column} style={{ width: historyColumnWidths[column] }} />)}</colgroup>
-                  <thead><tr>{GENERIC_IMPORT_HISTORY_COLUMNS.map((heading) => <th key={heading} aria-label={heading} style={{ position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], textAlign: "left", padding: "0.7rem 1rem 0.7rem 0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", color: "var(--text-secondary)", whiteSpace: "nowrap", background: "var(--table-header-bg, var(--accent-bg))", opacity: 1 }}>{heading}<span role="separator" aria-orientation="vertical" aria-label={`Resize recent ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} /></th>)}</tr></thead>
+                  <thead><tr>{GENERIC_IMPORT_HISTORY_COLUMNS.map((heading) => <th key={heading} aria-label={heading} style={{ position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], textAlign: "left", padding: "0.7rem 1rem 0.7rem 0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", color: "var(--text-secondary)", whiteSpace: "nowrap", background: "#f8fafc", opacity: 1 }}>{heading}<span role="separator" aria-orientation="vertical" aria-label={`Resize recent ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} /></th>)}</tr></thead>
                   <tbody><tr>
                     <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", fontWeight: 600, overflow: "visible" }}><div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><span style={{ minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>{recentImport.fileName}</span>{(Number(recentImport.inserted || 0) + Number(recentImport.updated || 0)) > 0 && renderGenericHistoryDownloadButton(recentImport)}</div></td>
                     <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", whiteSpace: "nowrap" }}>{recentImport.inserted} {actionEye(recentImport, "created", "created")}</td>
@@ -1274,7 +1274,7 @@ export default function CsvImportExportToolbar({
               <div data-testid={genericCrm ? "generic-import-history-table-scroll" : undefined} style={{ overflowX: "auto", ...(genericCrm ? { overflowY: "auto", flex: "0 1 auto", minHeight: 0, maxWidth: "100%", maxHeight: "calc(100dvh - 112px)", scrollbarGutter: "stable both-edges" } : {}) }}>
                 <table data-testid={genericCrm ? "generic-import-history-table" : undefined} style={{ width: genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0) : "100%", minWidth: genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0) : 1280, tableLayout: genericCrm ? "fixed" : undefined, borderCollapse: genericCrm ? "separate" : "collapse", borderSpacing: genericCrm ? 0 : undefined, fontSize: "0.82rem" }}>
                   {genericCrm && <colgroup>{GENERIC_IMPORT_HISTORY_COLUMNS.map((column) => <col key={column} style={{ width: historyColumnWidths[column] }} />)}</colgroup>}
-                  <thead><tr>{(genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS : ["Import label", "Created", "Updated", "Skipped", "Errors", "Status", "Imported at", "Contacts"]).map((heading) => <th key={heading} aria-label={heading} style={{ textAlign: "left", padding: genericCrm ? "0.7rem 1rem 0.7rem 0.7rem" : "0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, color: "var(--text-secondary)", whiteSpace: "nowrap", ...(genericCrm ? { position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], background: "var(--table-header-bg, var(--accent-bg))", opacity: 1 } : {}), ...(!genericCrm && heading === "Contacts" ? { position: "sticky", right: 0, zIndex: 2, background: "var(--modal-bg, #fff)" } : {}) }}>{heading}{genericCrm && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} />}</th>)}</tr></thead>
+                  <thead><tr>{(genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS : ["Import label", "Created", "Updated", "Skipped", "Errors", "Status", "Imported at", "Contacts"]).map((heading) => <th key={heading} aria-label={heading} style={{ textAlign: "left", padding: genericCrm ? "0.7rem 1rem 0.7rem 0.7rem" : "0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, color: "var(--text-secondary)", whiteSpace: "nowrap", ...(genericCrm ? { position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], background: "#f8fafc", opacity: 1 } : {}), ...(!genericCrm && heading === "Contacts" ? { position: "sticky", right: 0, zIndex: 2, background: "var(--modal-bg, #fff)" } : {}) }}>{heading}{genericCrm && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} />}</th>)}</tr></thead>
                   <tbody>{importHistory.map((item) => <tr key={item.id}>
                     <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, fontWeight: 600, minWidth: genericCrm ? 0 : 180, maxWidth: genericCrm ? historyColumnWidths["Import label"] : 280, overflow: genericCrm ? "visible" : undefined, overflowWrap: "anywhere" }}>{genericCrm ? <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><span style={{ minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>{item.fileName}</span>{(Number(item.inserted || 0) + Number(item.updated || 0)) > 0 && renderGenericHistoryDownloadButton(item)}</div> : <><div>{item.fileName}</div>{(Number(item.inserted || 0) + Number(item.updated || 0)) > 0 && <button type="button" className="btn-secondary" title="Download created and updated records" aria-label={`Download created and updated records from ${item.fileName}`} onClick={() => downloadImportReport(item, "csv")} style={{ marginTop: 6, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, minWidth: 112, padding: "0.45rem 0.7rem" }}><Download size={14} /> Download</button>}</>}</td>
                     <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, whiteSpace: "nowrap" }}>{item.inserted} {actionEye(item, "created", "created")}</td>
@@ -1429,6 +1429,7 @@ function ImportModal({
 }) {
   const notify = useNotify();
   const fileInputRef = useRef(null);
+  const previewScrollRef = useRef(null);
   // Retain all parsed values for option inference; the ten-row preview is
   // presentation only and must not define the imported field's option set.
   const importRowsRef = useRef([]);
@@ -1483,6 +1484,12 @@ function ImportModal({
     reportingTo: "",
     rbacRoleId: "",
   });
+
+  useEffect(() => {
+    if (!genericLeadWizard || wizardStep !== 4 || !previewScrollRef.current) return;
+    previewScrollRef.current.scrollTop = 0;
+    previewScrollRef.current.scrollLeft = 0;
+  }, [genericLeadWizard, wizardStep]);
 
   const optionFieldTypes = new Set(["dropdown", "radio", "multiselect"]);
   const displayedPreviewHeaders = previewHeaders.length ? previewHeaders : expectedHeaders;
@@ -2792,7 +2799,7 @@ function ImportModal({
         </div>
       )}
       <div
-        className={`glass${genericLeadWizard ? " generic-import-wizard" : ""}`}
+        className={`glass${genericLeadWizard ? ` generic-import-wizard generic-import-wizard--step-${wizardStep}` : ""}`}
         data-testid={genericLeadWizard ? "generic-import-modal" : undefined}
         style={{
           maxWidth: genericLeadWizard ? (wizardStep === 4 ? 1000 : wizardStep === 3 ? 920 : 620) : 720,
@@ -3026,7 +3033,7 @@ function ImportModal({
 
         <p style={{ color: "var(--text-secondary)", marginBottom: "1rem", textAlign: genericLeadWizard && wizardStep === 4 ? "center" : undefined }}>
           {genericLeadWizard ? (
-            <>Upload a {formats.length > 1 ? "CSV or Excel (XLSX) file" : "CSV"}. You&apos;ll review and map its columns to CRM lead fields in the next step. Imports are processed immediately on this page.</>
+            <>Only {formats.length > 1 ? "CSV and Excel (XLSX) files are" : "CSV files are"} accepted. Review and map columns before importing.</>
           ) : (
             <>
               Upload a {formats.length > 1 ? "CSV or Excel (XLSX) file" : "CSV"} with these columns:{" "}
@@ -3041,7 +3048,10 @@ function ImportModal({
           )}
         </p>
 
-        <div style={{ marginBottom: "1rem", display: "flex", gap: "1rem", flexWrap: "wrap" }}>
+        <div
+          className={genericLeadWizard ? "generic-import-template-row" : undefined}
+          style={{ marginBottom: "1rem", display: "flex", gap: "1rem", flexWrap: "wrap" }}
+        >
           {formats.map((f) => (
             <button
               key={f}
@@ -3052,6 +3062,7 @@ function ImportModal({
               <FileText size={14} /> Download {FORMAT_META[f].label || f.toUpperCase()} template
             </button>
           ))}
+          {genericLeadWizard && file && <span className="generic-import-selected-file">Selected: {file.name}</span>}
         </div>
 
         <div style={{ marginBottom: "1rem" }}>
@@ -3068,16 +3079,30 @@ function ImportModal({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
+            className={genericLeadWizard ? "generic-import-file-picker" : undefined}
             style={filePickerBtnStyle}
           >
-            <Download size={14} />
-            {file ? "Change file" : (formats.length > 1 ? "Choose CSV or Excel file" : "Choose CSV file")}
+            {genericLeadWizard ? (
+              <>
+                <span className="generic-import-file-action">
+                  <Download size={14} />
+                  {file ? "Change file" : (formats.length > 1 ? "Choose CSV or Excel file" : "Choose CSV file")}
+                </span>
+              </>
+            ) : (
+              <>
+                <Download size={14} />
+                {file ? "Change file" : (formats.length > 1 ? "Choose CSV or Excel file" : "Choose CSV file")}
+              </>
+            )}
           </button>
-          <div style={fileMetaStyle}>
-            <span>{file ? `Selected: ${file.name}` : "No file selected yet."}</span>
-            <span>{formats.length > 1 ? "Accepted: CSV, XLSX" : "Accepted: CSV"}</span>
-          </div>
-          {file && /\.xlsx$/i.test(file.name || "") && !result && (
+          {!genericLeadWizard && (
+            <div style={fileMetaStyle}>
+              <span>{file ? `Selected: ${file.name}` : "No file selected yet."}</span>
+              <span>{formats.length > 1 ? "Accepted: CSV, XLSX" : "Accepted: CSV"}</span>
+            </div>
+          )}
+          {!genericLeadWizard && file && /\.xlsx$/i.test(file.name || "") && !result && (
             <p style={{ color: "var(--text-secondary)", fontSize: "0.8rem", marginTop: "0.4rem" }}>
               Excel file selected - column + row validation runs on the server when you click Confirm.
             </p>
@@ -3091,9 +3116,13 @@ function ImportModal({
         )}
 
         {previewRows.length > 0 && !result && (
-          <div style={{ marginBottom: "1rem" }}>
+          <div
+            className={genericLeadWizard && wizardStep === 4 ? "generic-import-preview-section" : undefined}
+            style={{ marginBottom: "1rem" }}
+          >
             <h3 style={{ fontSize: "0.95rem", marginBottom: "0.4rem" }}>Preview (first {previewRows.length} rows)</h3>
             <div
+              ref={previewScrollRef}
               data-testid={genericLeadWizard && wizardStep === 4 ? "generic-import-preview-scroll" : undefined}
               style={{
                 ...panelStyle,
@@ -3138,7 +3167,10 @@ function ImportModal({
         )}
 
         {result && (
-          <div style={{ marginBottom: "1rem" }}>
+          <div
+            className={genericLeadWizard && wizardStep === 4 ? "generic-import-result-section" : undefined}
+            style={{ marginBottom: "1rem" }}
+          >
             <div role="status" style={getAlertStyle(result.errors.length ? "warning" : "success")}>
               <CheckCircle2 size={16} style={{ verticalAlign: "middle", marginRight: 6 }} />
               Inserted <strong>{result.inserted ?? result.imported ?? 0}</strong>, updated <strong>{result.updated ?? 0}</strong>, skipped <strong>{result.skipped ?? 0}</strong>{result.errors.length ? `, errors ${result.errors.length}` : ""}
@@ -3189,7 +3221,11 @@ function ImportModal({
           </div>
         )}
 
-        <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end", marginTop: "1rem" }}>
+        <div
+          className={genericLeadWizard && wizardStep === 4 ? "generic-import-actions" : undefined}
+          data-testid={genericLeadWizard && wizardStep === 4 ? "generic-import-actions" : undefined}
+          style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end", marginTop: "1rem" }}
+        >
           {genericLeadWizard && wizardStep > 1 && !result && (
             <button type="button" onClick={() => setWizardStep((step) => Math.max(1, step - 1))} style={secondaryBtnStyle}>
               Back

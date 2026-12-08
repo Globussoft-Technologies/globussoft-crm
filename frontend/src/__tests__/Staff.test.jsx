@@ -516,6 +516,43 @@ describe('<Staff /> — Invite modal (#891)', () => {
     fetchApiMock.mockReset();
   });
 
+  it('uses the Leads-style single outer gutter only for Generic CRM', async () => {
+    const { unmount } = renderStaff('ADMIN', {}, 'generic');
+    await waitFor(() => expect(screen.getByText('Rishu Agarwal')).toBeInTheDocument());
+
+    const genericPage = screen.getByText('Staff Directory').closest('.staff-directory-page');
+    expect(genericPage).toHaveClass('staff-directory-page--generic');
+    expect(genericPage).toHaveStyle({ padding: '0' });
+
+    unmount();
+    renderStaff('ADMIN', {}, 'wellness');
+    await waitFor(() => expect(screen.getByText('Rishu Agarwal')).toBeInTheDocument());
+
+    const wellnessPage = screen.getByText('Staff Directory').closest('.staff-directory-page');
+    expect(wellnessPage).not.toHaveClass('staff-directory-page--generic');
+    expect(wellnessPage).toHaveStyle({ padding: '2rem' });
+  });
+
+  it('replaces obsolete ten-column widths with compact widths for the current eight-column table', async () => {
+    localStorage.setItem(
+      'generic-crm-staff-column-widths',
+      JSON.stringify([220, 260, 190, 150, 150, 170, 150, 180, 150, 260]),
+    );
+
+    const { unmount } = renderStaff('ADMIN', {}, 'generic');
+    await waitFor(() => expect(screen.getByText('Rishu Agarwal')).toBeInTheDocument());
+
+    expect(screen.getByRole('columnheader', { name: /Actions/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(JSON.parse(localStorage.getItem('generic-crm-staff-column-widths'))).toEqual([
+        150, 190, 170, 130, 100, 100, 100, 160,
+      ]);
+    });
+
+    unmount();
+    localStorage.removeItem('generic-crm-staff-column-widths');
+  });
+
   it('Invite Staff button is gated to ADMIN viewers only', async () => {
     renderStaff('USER');
     await waitFor(() => expect(screen.getByText('Dr. Harsh Kumar')).toBeInTheDocument());

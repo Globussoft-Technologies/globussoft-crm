@@ -138,6 +138,7 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
   it('renders the heading + Create Pipeline header button', async () => {
     render(<Pipelines />);
     expect(await screen.findByRole('heading', { name: /Sales Pipelines/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Go back' })).not.toBeInTheDocument();
     expect(fetchApiMock).toHaveBeenCalledWith('/api/pipelines/ensure-default', { method: 'POST' });
     // Header CTA — there are two "Create Pipeline" buttons total (header +
     // empty-state); on the populated path only the header one renders.

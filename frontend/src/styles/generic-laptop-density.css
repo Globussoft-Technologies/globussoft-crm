@@ -262,6 +262,8 @@
 
 /* Generic CRM Deals: keep the page fixed and scroll only the active list. */
 body[data-vertical="generic"] main.generic-page-content:has(> .generic-deals-pipeline) {
+  box-sizing: border-box;
+  padding: 1rem !important;
   height: calc(100dvh - 72px) !important;
   min-height: 0 !important;
   overflow: hidden !important;
@@ -273,6 +275,13 @@ body[data-vertical="generic"] main.generic-page-content > .generic-deals-pipelin
   display: flex;
   flex-direction: column;
   overflow: hidden !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content
+  > .generic-deals-pipeline
+  > .deals-pipeline-board {
+  flex: 1 1 auto;
+  height: auto !important;
 }
 
 body[data-vertical="generic"] main.generic-page-content > .generic-deals-pipeline .deals-pipeline-list-view {

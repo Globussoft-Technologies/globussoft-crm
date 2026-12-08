@@ -9,6 +9,7 @@ export default function LiveChat() {
   const notify = useNotify();
   const { user, tenant } = useContext(AuthContext);
   const tenantId = tenant?.id || 1;
+  const isGeneric = tenant?.vertical === 'generic';
 
   const [sessions, setSessions] = useState([]);
   const [activeId, setActiveId] = useState(null);
@@ -223,14 +224,14 @@ export default function LiveChat() {
   };
 
   return (
-    <div style={{
-      padding: tenant?.vertical === 'generic' ? '2rem' : '1.5rem',
+    <div className={`live-chat-page${isGeneric ? ' live-chat-page--generic' : ''}`} style={{
+      padding: isGeneric ? '2rem' : '1.5rem',
       color: 'var(--text-primary)',
-      height: tenant?.vertical === 'generic' ? '100%' : 'calc(100vh - 80px)',
-      maxHeight: tenant?.vertical === 'generic' ? '100%' : undefined,
-      minHeight: tenant?.vertical === 'generic' ? 0 : undefined,
-      overflow: tenant?.vertical === 'generic' ? 'hidden' : undefined,
-      boxSizing: tenant?.vertical === 'generic' ? 'border-box' : undefined,
+      height: isGeneric ? '100%' : 'calc(100vh - 80px)',
+      maxHeight: isGeneric ? '100%' : undefined,
+      minHeight: isGeneric ? 0 : undefined,
+      overflow: isGeneric ? 'hidden' : undefined,
+      boxSizing: isGeneric ? 'border-box' : undefined,
       display: 'flex',
       flexDirection: 'column',
     }}>

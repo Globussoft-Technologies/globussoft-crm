@@ -44,8 +44,8 @@ describe('Finance module UI contract', () => {
 
     expect(css).toMatch(/\[data-theme="light"\]\s*\{[\s\S]*?--surface-muted:\s*#f6f8fb;/);
     expect(css).toMatch(/\[data-theme="dark"\]\s*\{[\s\S]*?--surface-muted:\s*#171a21;/);
-    expect(css).toContain('.finance-page.commission-page');
-    expect(css).toContain('padding: clamp(16px, 2.5vw, 32px) !important;');
+    expect(css).toContain('body[data-vertical="generic"] .finance-page.commission-page');
+    expect(css).toContain('padding: 0 !important;');
     expect(page).toContain('className="finance-page commission-page"');
     expect(page).toContain('var(--modal-bg, #ffffff)');
   });

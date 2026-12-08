@@ -149,6 +149,23 @@ describe('<LandingSites /> wellness generate modal', () => {
     expect(wellness.container.querySelector('.landing-sites-page')).not.toHaveClass('landing-sites-page--generic');
   });
 
+  it('moves the Generic Landing Sites page description into a title tooltip while preserving library and wellness copy', async () => {
+    const generic = renderPage('generic');
+    await screen.findByText('Landing Sites');
+    expect(screen.queryByText('Build no-code landing sites for any sector')).not.toBeInTheDocument();
+    expect(screen.getByText('Browse, publish, and manage your generic landing sites.')).toBeInTheDocument();
+
+    const pageInfo = screen.getByRole('button', { name: 'Landing Sites help' });
+    fireEvent.mouseEnter(pageInfo);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Build no-code landing sites for any sector');
+
+    generic.unmount();
+    renderPage('wellness');
+    expect(await screen.findByText('Build no-code landing sites for any sector')).toBeInTheDocument();
+    expect(await screen.findByText('Browse, publish, and manage your wellness landing sites.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Landing Sites help' })).not.toBeInTheDocument();
+  });
+
   it('renders a fixed wellness text field instead of the sector dropdown', async () => {
     const user = userEvent.setup();
     renderPage('wellness');

@@ -51,6 +51,24 @@ beforeEach(() => {
 });
 
 describe("Travel email automation", () => {
+  test("previews meeting confirmation fields with booking examples", async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ name: "The Modern Classroom", ownerEmail: "team@example.edu" });
+    const preview = await automation.renderTravelEmailPreview({
+      tenantId: 7,
+      subBrand: "tmc",
+      template: {
+        eventKey: "meeting.confirmed",
+        subject: "Meeting for {{name}}",
+        body: automation.defaultTemplateHtml("Hi {{name}}, date {{date}}, time {{time}}, duration {{duration}}. <a href=\"{{meeting_url}}\">Join Meeting</a>"),
+      },
+    });
+    expect(preview.subject).toBe("Meeting for Travel Customer");
+    expect(preview.body).toContain("Friday, 2 October 2026");
+    expect(preview.body).toContain("10:00 AM");
+    expect(preview.body).toContain("https://zoom.us/j/123456789");
+    expect(preview.body).not.toContain("{{name}}");
+    expect(preview.templateBody).toContain("{{name}}");
+  });
   test("renders only the template HTML without injected branding or a container", () => {
     const html = automation.renderTravelEmailHtml({
       tenantId: 7,
@@ -134,7 +152,7 @@ describe("Travel email automation", () => {
   });
 
   test("catalogues exactly the requested default and optional events", () => {
-    expect(automation.ESSENTIAL_EVENTS).toHaveLength(9);
+    expect(automation.ESSENTIAL_EVENTS).toHaveLength(10);
     expect(automation.OPTIONAL_EVENTS.map(([key]) => key)).toEqual([
       "registration.started",
       "trip.completed",

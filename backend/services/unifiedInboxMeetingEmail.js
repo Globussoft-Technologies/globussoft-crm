@@ -1,6 +1,9 @@
 const prisma = require("../lib/prisma");
 const { sendEmail } = require("../lib/emailSender");
 const { formatInTenantTZ } = require("../lib/datetime");
+const { sanitizeHtmlBody } = require("../lib/sanitizeJson");
+const { normalizeTravelTemplateBody, renderText } = require("../lib/travelEmailAutomation");
+const { getNotificationEmailConfig } = require("../lib/notificationEmailCc");
 
 const MEETING_BUTTON_MARKER = "[[TMC_MEETING_BUTTON]]";
 
@@ -118,9 +121,29 @@ function meetingCcRecipients(form, primaryRecipient) {
 }
 
 async function sendMeetingConfirmation({ form, booking }) {
-  const { values, subject, text, plainText } = renderMeetingTemplate({ form, booking });
-  const html = buildMeetingHtml({ form, text, meetingUrl: values.meeting_url });
-  const cc = meetingCcRecipients(form, booking.contactEmail);
+  const template = await prisma.travelEmailTemplate.findFirst({
+    where: { tenantId: booking.tenantId, eventKey: "meeting.confirmed", isActive: true, isArchived: false,
+      OR: [{ subBrand: form.subBrand || null }, { subBrand: null }] },
+    orderBy: [{ subBrand: "desc" }, { updatedAt: "desc" }],
+  });
+  const tenant = await prisma.tenant.findUnique({ where: { id: booking.tenantId }, select: { emailRetention: true, name: true, ownerEmail: true, logoUrl: true } });
+  const brand = await prisma.brandKit.findFirst({ where: { tenantId: booking.tenantId, subBrand: form.subBrand || null, isActive: true }, select: { logoUrl: true } });
+  const brandLogoUrl = brand?.logoUrl || (form.subBrand ? (await prisma.brandKit.findFirst({ where: { tenantId: booking.tenantId, subBrand: null, isActive: true }, select: { logoUrl: true } }))?.logoUrl : null);
+  const logoUrl = brandLogoUrl || tenant?.logoUrl || form.emailLogoUrl;
+  const selectedForm = template ? { ...form, emailSubject: template.subject, emailBody: template.body } : form;
+  const { values, subject, text, plainText } = renderMeetingTemplate({ form: selectedForm, booking });
+  const html = template
+    ? sanitizeHtmlBody(renderText(normalizeTravelTemplateBody(template.body), {
+      ...values,
+      branding: { logoUrl: publicAssetUrl(logoUrl) },
+      tenant: { name: tenant?.name || "Travel CRM" },
+      sender: { email: tenant?.ownerEmail || "" },
+    }).replaceAll(MEETING_BUTTON_MARKER, values.meeting_url ? `<a href="${escapeHtml(values.meeting_url)}">Join Meeting</a>` : ""))
+    : buildMeetingHtml({ form: { ...form, emailLogoUrl: logoUrl }, text, meetingUrl: values.meeting_url });
+  const emailConfig = await getNotificationEmailConfig(prisma, booking.tenantId);
+  const cc = emailConfig.configured
+    ? meetingCcRecipients({ emailCc: emailConfig.ccRecipients }, booking.contactEmail)
+    : meetingCcRecipients(form, booking.contactEmail);
 
   // Travel CRM email always follows its SendGrid selection: the tenant's
   // customer-managed credentials when configured, otherwise the CRM-managed
@@ -130,13 +153,31 @@ async function sendMeetingConfirmation({ form, booking }) {
     to: booking.contactEmail,
     cc,
     subject,
-    text: plainText,
+    text: template ? `${html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()}${values.meeting_url ? `\n${values.meeting_url}` : ""}` : plainText,
     html,
   });
   const failureReason = result?.sent ? null : result?.reason || "email_send_failed";
+  if (template) {
+    try {
+      await prisma.travelEmailDeliveryLog.create({ data: {
+        tenantId: booking.tenantId,
+        templateId: template.id,
+        contactId: booking.contactId || null,
+        eventKey: "meeting.confirmed",
+        recipientEmail: booking.contactEmail,
+        subject,
+        bodyHtml: html,
+        status: result?.sent ? "SENT" : "FAILED",
+        provider: "sendgrid",
+        errorMessage: failureReason,
+        sentAt: result?.sent ? new Date() : null,
+      } });
+    } catch (error) {
+      console.error("[travel-meeting-email] Automation delivery log failed:", error.message);
+    }
+  }
   let emailMessageId = null;
   try {
-    const tenant = await prisma.tenant.findUnique({ where: { id: booking.tenantId }, select: { emailRetention: true } });
     if (result.sent === true && tenant?.emailRetention !== false) {
       const row = await prisma.emailMessage.create({
         data: {

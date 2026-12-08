@@ -22,6 +22,29 @@ export function resolveNotificationLink(notification, vertical) {
     return `${taskLink.pathname}${taskLink.search}${taskLink.hash}`;
   }
 
+  if (
+    entityType === 'travelmeetingbooking'
+    && Number.isInteger(entityId)
+    && entityId > 0
+    && typeof link === 'string'
+    && /^\/travel\/meeting-forms(?:[?#]|$)/.test(link)
+  ) {
+    const meetingLink = new URL(link, 'http://localhost');
+    if (!meetingLink.searchParams.has('bookingId')) meetingLink.searchParams.set('bookingId', String(entityId));
+    return `${meetingLink.pathname}${meetingLink.search}${meetingLink.hash}`;
+  }
+
+  if (
+    entityType === 'calendar_alert'
+    && vertical === 'travel'
+    && `${notification?.title || ''} ${notification?.message || ''}`.toLowerCase().includes('conversation with tmc')
+  ) {
+    const reminderLink = new URL('/calendar-sync', 'http://localhost');
+    const title = String(notification.title || '').replace(/^Meeting reminder:\s*/i, '').replace(/^Meeting starting in \d+ mins:\s*/i, '').trim();
+    if (title) reminderLink.searchParams.set('highlightTitle', title);
+    return `${reminderLink.pathname}${reminderLink.search}`;
+  }
+
   if (typeof link !== 'string' || !link) return link;
 
   if (

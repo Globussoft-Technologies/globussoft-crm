@@ -9,7 +9,12 @@ const mocks = vi.hoisted(() => {
   const emailPath = fromBackend.resolve("./lib/emailSender");
   const prisma = {
     tenant: { findUnique: vi.fn() },
+    tenantSetting: { findUnique: vi.fn().mockResolvedValue(null) },
+    brandKit: { findFirst: vi.fn().mockResolvedValue(null) },
+    user: { findMany: vi.fn() },
     emailMessage: { create: vi.fn() },
+    travelEmailTemplate: { findFirst: vi.fn().mockResolvedValue(null) },
+    travelEmailDeliveryLog: { create: vi.fn() },
   };
   const sendEmail = vi.fn();
   Module._cache[prismaPath] = { id: prismaPath, filename: prismaPath, loaded: true, exports: prisma, children: [], paths: [] };
@@ -22,9 +27,49 @@ const service = requireCJS("../../services/unifiedInboxMeetingEmail");
 afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
+  mocks.prisma.travelEmailTemplate.findFirst.mockResolvedValue(null);
+  mocks.prisma.tenantSetting.findUnique.mockResolvedValue(null);
+  mocks.prisma.brandKit.findFirst.mockResolvedValue(null);
 });
 
 describe("unifiedInboxMeetingEmail", () => {
+  it("uses Settings CC recipients and brand logo for booking confirmations", async () => {
+    mocks.prisma.tenantSetting.findUnique.mockResolvedValue({ value: JSON.stringify({ staffUserIds: [9], externalEmails: ["team@example.edu"], receiverEmail: null }) });
+    mocks.prisma.user.findMany.mockResolvedValue([{ email: "host@example.edu" }]);
+    mocks.prisma.brandKit.findFirst.mockResolvedValue({ logoUrl: "https://crm.example.edu/brand.png" });
+    mocks.prisma.tenant.findUnique.mockResolvedValue({ emailRetention: false });
+    mocks.sendEmail.mockResolvedValue({ sent: true });
+
+    await service.sendMeetingConfirmation({
+      form: { hostUserId: 5, subBrand: "tmc", durationMins: 30, emailSubject: "Confirmed", emailBody: "Hi {{name}}", emailCcJson: '["old@example.edu"]' },
+      booking: { id: 8, tenantId: 2, contactName: "Asha", contactEmail: "asha@example.edu", scheduledAt: new Date("2026-10-15T04:30:00Z"), timezone: "Asia/Kolkata" },
+    });
+
+    expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({
+      cc: ["host@example.edu", "team@example.edu"],
+      html: expect.stringContaining("https://crm.example.edu/brand.png"),
+    }));
+    expect(mocks.prisma.tenantSetting.findUnique).toHaveBeenCalledWith({
+      where: { tenantId_key: { tenantId: 2, key: "notifications.emailCcRecipients" } },
+      select: { value: true },
+    });
+  });
+  it("uses the active meeting template from Email Automation for confirmation and resend", async () => {
+    mocks.prisma.travelEmailTemplate.findFirst.mockResolvedValue({ subject: "Meeting for {{name}}", body: "<p>Join at {{time}}: <a href=\"{{meeting_url}}\">Meeting</a></p>" });
+    mocks.sendEmail.mockResolvedValue({ sent: true });
+    mocks.prisma.tenant.findUnique.mockResolvedValue({ emailRetention: false });
+    await service.sendMeetingConfirmation({
+      form: { hostUserId: 5, subBrand: "tmc", durationMins: 30, emailSubject: "Old subject", emailBody: "Old body" },
+      booking: { id: 8, tenantId: 2, contactName: "Asha", contactEmail: "asha@example.edu", scheduledAt: new Date("2026-10-15T04:30:00Z"), timezone: "Asia/Kolkata", meetingUrl: "https://zoom.us/j/1" },
+    });
+    expect(mocks.sendEmail).toHaveBeenCalledWith(expect.objectContaining({
+      subject: "Meeting for Asha",
+      html: expect.stringContaining("https://zoom.us/j/1"),
+    }));
+    expect(mocks.prisma.travelEmailDeliveryLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      eventKey: "meeting.confirmed", status: "SENT", recipientEmail: "asha@example.edu",
+    }) });
+  });
   it("CCs configured team members and excludes the customer address", async () => {
     mocks.sendEmail.mockResolvedValue({ sent: true });
     mocks.prisma.tenant.findUnique.mockResolvedValue({ emailRetention: true });

@@ -29,6 +29,8 @@ const xmlCell = (value) =>
     (character) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[character],
   );
+const PAID_SALES_CATEGORY = "Paid Sales";
+const paidSalesCostCentreName = (costCentre) => costCentre ? `Paid - ${costCentre}` : "";
 const getVoucherDefinition = (voucherTypes = [], id, fallbackLabel) =>
   voucherTypes.find((voucher) => voucher.id === id) || {
     label: ({ sales: "Sales", receipt: "Receipt", purchase: "Purchase", payment: "Payment", taxJournal: "Journal" }[fallbackLabel] || fallbackLabel),
@@ -64,13 +66,13 @@ export const buildCsv = (rows) =>
   rows.map((row) => row.map(csvCell).join(",")).join("\n");
 
 const tallyDate = (value) => dateOnly(value).replace(/-/g, "");
-const ledgerEntryXml = ({ ledger, amount, isParty = false, billReference = "", billType = "On Account", costCentre = "" }) => {
+const ledgerEntryXml = ({ ledger, amount, isParty = false, billReference = "", billType = "On Account", costCentre = "", costCentreCategory = "Primary Cost Category" }) => {
   const isDebit = amount < 0;
   const billAllocation = isParty
     ? `<BILLALLOCATIONS.LIST><NAME>${xmlCell(billReference || "On Account")}</NAME><BILLTYPE>${billType}</BILLTYPE><AMOUNT>${amount.toFixed(2)}</AMOUNT></BILLALLOCATIONS.LIST>`
     : "";
   const costCentreAllocation = costCentre
-    ? `<CATEGORYALLOCATIONS.LIST><CATEGORY>Primary Cost Category</CATEGORY><ISDEEMEDPOSITIVE>${isDebit ? "Yes" : "No"}</ISDEEMEDPOSITIVE><COSTCENTREALLOCATIONS.LIST><NAME>${xmlCell(costCentre)}</NAME><AMOUNT>${amount.toFixed(2)}</AMOUNT></COSTCENTREALLOCATIONS.LIST></CATEGORYALLOCATIONS.LIST>`
+    ? `<CATEGORYALLOCATIONS.LIST><CATEGORY>${xmlCell(costCentreCategory)}</CATEGORY><ISDEEMEDPOSITIVE>${isDebit ? "Yes" : "No"}</ISDEEMEDPOSITIVE><COSTCENTREALLOCATIONS.LIST><NAME>${xmlCell(costCentre)}</NAME><AMOUNT>${amount.toFixed(2)}</AMOUNT></COSTCENTREALLOCATIONS.LIST></CATEGORYALLOCATIONS.LIST>`
     : "";
 
   return `<LEDGERENTRIES.LIST><LEDGERNAME>${xmlCell(ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${isDebit ? "Yes" : "No"}</ISDEEMEDPOSITIVE><ISPARTYLEDGER>${isParty ? "Yes" : "No"}</ISPARTYLEDGER><ISLASTDEEMEDPOSITIVE>${isDebit ? "Yes" : "No"}</ISLASTDEEMEDPOSITIVE><AMOUNT>${amount.toFixed(2)}</AMOUNT>${billAllocation}${costCentreAllocation}</LEDGERENTRIES.LIST>`;
@@ -84,8 +86,11 @@ const masterVoucherTypeXml = (name) => {
   return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHERTYPE NAME="${xmlCell(name)}" ACTION="Create"><NAME>${xmlCell(name)}</NAME><PARENT>${xmlCell(parent)}</PARENT><NUMBERINGMETHOD>Manual</NUMBERINGMETHOD><ISOPTIONAL>No</ISOPTIONAL></VOUCHERTYPE></TALLYMESSAGE>`;
 };
 
-const masterCostCentreXml = (name) =>
-  `<TALLYMESSAGE xmlns:UDF="TallyUDF"><COSTCENTRE NAME="${xmlCell(name)}" ACTION="Create"><NAME>${xmlCell(name)}</NAME><PARENT></PARENT><CATEGORY>Primary Cost Category</CATEGORY></COSTCENTRE></TALLYMESSAGE>`;
+const masterCostCentreXml = (name, category = "Primary Cost Category") =>
+  `<TALLYMESSAGE xmlns:UDF="TallyUDF"><COSTCENTRE NAME="${xmlCell(name)}" ACTION="Create"><NAME>${xmlCell(name)}</NAME><PARENT></PARENT><CATEGORY>${xmlCell(category)}</CATEGORY></COSTCENTRE></TALLYMESSAGE>`;
+
+const masterCostCategoryXml = (name) =>
+  `<TALLYMESSAGE xmlns:UDF="TallyUDF"><COSTCATEGORY NAME="${xmlCell(name)}" ACTION="Create"><NAME>${xmlCell(name)}</NAME><ISADDABLE>Yes</ISADDABLE><ALLOCATEREVENUE>Yes</ALLOCATEREVENUE><ALLOCATENONREVENUE>Yes</ALLOCATENONREVENUE><AFFECTSSTOCK>No</AFFECTSSTOCK></COSTCATEGORY></TALLYMESSAGE>`;
 
 const tripCostCentreCode = ({ itineraryId, tripId, quoteId } = {}) => {
   if (Number(tripId) > 0) return `TMC-TRIP-${Number(tripId)}`;
@@ -94,21 +99,45 @@ const tripCostCentreCode = ({ itineraryId, tripId, quoteId } = {}) => {
   return "";
 };
 
-const tripRowCostCentreCode = (trip = {}) => {
+const tripDisplayCostCentreName = (trip = {}) => {
   if (trip.ledgerType === "tmc" || trip.tmcTripId) {
-    return tripCostCentreCode({ tripId: trip.tmcTripId || String(trip.id || "").replace(/^tmc-/, "") });
+    const tripCode = String(trip.tripCode || "").trim();
+    const destination = String(trip.destination || "").trim();
+    if (tripCode && destination) {
+      // The preview page combines these fields for display. Avoid duplicating
+      // the trip code when that combined label is passed through here.
+      if (destination.startsWith(`${tripCode} —`) || destination.startsWith(`${tripCode} -`)) {
+        return destination;
+      }
+      return `${tripCode} - ${destination}`;
+    }
+    return tripCode || destination || tripCostCentreCode({ tripId: trip.tmcTripId });
   }
   if (trip.ledgerType === "quote" || trip.quoteId) {
-    return tripCostCentreCode({ quoteId: trip.quoteId || String(trip.id || "").replace(/^quote-/, "") });
+    return trip.destination || tripCostCentreCode({ quoteId: trip.quoteId });
   }
-  return tripCostCentreCode({ itineraryId: trip.id });
+  return tripCostCentreCode({
+    itineraryId: trip.itineraryId || trip.id,
+    tripId: trip.tripId,
+    quoteId: trip.quoteId,
+  });
 };
 
-// Tally NAME is an accounting identity, not a display label. Keep the
-// established ID-based name across destination edits and repeated exports.
+const findTripForRow = (row = {}, trips = []) => trips.find((trip) => {
+  if (trip.ledgerType === "tmc" || trip.tmcTripId) {
+    return String(row.tripId || "") === String(trip.tmcTripId || String(trip.id || "").replace(/^tmc-/, ""));
+  }
+  if (trip.ledgerType === "quote" || trip.quoteId) {
+    return String(row.quoteId || "") === String(trip.quoteId || String(trip.id || "").replace(/^quote-/, ""));
+  }
+  return Number(row.itineraryId) === Number(trip.id);
+});
+
+const tripCostCentreNameForRow = (row, trips) =>
+  tripDisplayCostCentreName(findTripForRow(row, trips) || row);
 
 const shouldAllocateCostCentre = (sourceTag) =>
-  !/customer receipt|supplier payment/i.test(String(sourceTag || ""));
+  !/supplier payment/i.test(String(sourceTag || ""));
 
 const voucherRowToXml = (row, index, { educationalMode = false, alterExistingReceipts = false } = {}) => {
   const [
@@ -158,15 +187,19 @@ const voucherRowToXml = (row, index, { educationalMode = false, alterExistingRec
     ? tallyDate(educationalDate || `${dateOnly(new Date().toISOString()).slice(0, 8)}01`)
     : tallyDate(date) || tallyDate(new Date().toISOString());
   const counterIsParty = voucherType !== "Journal";
-  // Cost centres belong on the income/expense side. Receipt and supplier
-  // settlement rows move money through cash/bank and must not count the same
-  // trip income or expense a second time in Tally's cost-centre reports.
+  // Customer receipts are allocated to the trip so paid amounts can be
+  // reported from Tally's cost-centre view. Supplier settlements stay out of
+  // cost-centre reports because the supplier purchase already carries the
+  // trip expense.
   const allocatePrimaryLedger = shouldAllocateCostCentre(sourceTag);
+  const isCustomerReceipt = sourceTag === "Customer receipt";
+  const costCentreCategory = isCustomerReceipt ? PAID_SALES_CATEGORY : "Primary Cost Category";
+  const allocatedCostCentre = isCustomerReceipt ? paidSalesCostCentreName(trip) : trip;
   const shouldAlter = alterExistingReceipts && (voucherType === "Sales" || voucherType === "Receipt");
   const actionAttributes = shouldAlter
     ? ` DATE="${xmlCell(originalDate || dateOnly(new Date().toISOString()))}" TAGNAME="Voucher Number" TAGVALUE="${xmlCell(voucherNumber)}" ACTION="Alter"`
     : ` DATE="${safeDate}" ACTION="Create"`;
-  return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${xmlCell(voucherType)}"${actionAttributes} OBJVIEW="Accounting Voucher View"><DATE>${safeDate}</DATE><VOUCHERTYPENAME>${xmlCell(voucherType)}</VOUCHERTYPENAME><VOUCHERNUMBER>${xmlCell(voucherNumber)}</VOUCHERNUMBER><PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW><ISINVOICE>No</ISINVOICE><REFERENCE>${xmlCell(reference)}</REFERENCE><NARRATION>${xmlCell(fullNarration)}</NARRATION>${ledgerEntryXml({ ledger, amount: primaryAmount, costCentre: allocatePrimaryLedger ? trip : "" })}${ledgerEntryXml({ ledger: counterLedger, amount: -primaryAmount, isParty: counterIsParty, billReference: billReference || (voucherType === "Sales" || voucherType === "Purchase" ? voucherNumber : ""), billType })}</VOUCHER></TALLYMESSAGE>`;
+  return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${xmlCell(voucherType)}"${actionAttributes} OBJVIEW="Accounting Voucher View"><DATE>${safeDate}</DATE><VOUCHERTYPENAME>${xmlCell(voucherType)}</VOUCHERTYPENAME><VOUCHERNUMBER>${xmlCell(voucherNumber)}</VOUCHERNUMBER><PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW><ISINVOICE>No</ISINVOICE><REFERENCE>${xmlCell(reference)}</REFERENCE><NARRATION>${xmlCell(fullNarration)}</NARRATION>${ledgerEntryXml({ ledger, amount: primaryAmount, costCentre: allocatePrimaryLedger ? allocatedCostCentre : "", costCentreCategory })}${ledgerEntryXml({ ledger: counterLedger, amount: -primaryAmount, isParty: counterIsParty, billReference: billReference || (voucherType === "Sales" || voucherType === "Purchase" ? voucherNumber : ""), billType })}</VOUCHER></TALLYMESSAGE>`;
 };
 
 export const buildTallyXml = ({ companyName, voucherRows, educationalMode = false, alterExistingReceipts = false }) => {
@@ -223,8 +256,17 @@ export const buildTallyMastersXml = ({ companyName, voucherRows }) => {
   }).join("");
   const builtInVoucherTypes = new Set(["Sales", "Receipt", "Purchase", "Payment", "Journal", "Credit Note", "Debit Note"]);
   const voucherTypeXml = [...new Set(rows.map((row) => row[1]).filter((name) => name && !builtInVoucherTypes.has(name)))].map(masterVoucherTypeXml).join("");
-  const costCentreXml = [...new Set(rows.map((row) => String(row[4] || "").trim()).filter(Boolean))].map(masterCostCentreXml).join("");
-  return `<?xml version="1.0" encoding="UTF-8"?><ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>All Masters</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>${xmlCell(companyName || "")}</SVCURRENTCOMPANY><IMPORTDUPS>@@DUPMODIFY</IMPORTDUPS></STATICVARIABLES></REQUESTDESC><REQUESTDATA>${ledgerXml}${voucherTypeXml}${costCentreXml}</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
+  const costCategoryXml = rows.some((row) => row[9] === "Customer receipt") ? masterCostCategoryXml(PAID_SALES_CATEGORY) : "";
+  const costCentreEntries = new Map();
+  rows.forEach((row) => {
+    const originalName = String(row[4] || "").trim();
+    const name = row[9] === "Customer receipt" ? paidSalesCostCentreName(originalName) : originalName;
+    if (!name) return;
+    const category = row[9] === "Customer receipt" ? PAID_SALES_CATEGORY : "Primary Cost Category";
+    costCentreEntries.set(`${category}\u0000${name}`, { name, category });
+  });
+  const costCentreXml = [...costCentreEntries.values()].map(({ name, category }) => masterCostCentreXml(name, category)).join("");
+  return `<?xml version="1.0" encoding="UTF-8"?><ENVELOPE><HEADER><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>All Masters</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>${xmlCell(companyName || "")}</SVCURRENTCOMPANY><IMPORTDUPS>@@DUPMODIFY</IMPORTDUPS></STATICVARIABLES></REQUESTDESC><REQUESTDATA>${ledgerXml}${voucherTypeXml}${costCategoryXml}${costCentreXml}</REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
 };
 
 const createLedgerResolver = ({ ledgerRows = [], ledgerMappings = [] }) => {
@@ -324,7 +366,7 @@ export const buildVoucherRows = ({
   voucherTypes = [],
 }) => {
   const ledgerName = createLedgerResolver({ ledgerRows, ledgerMappings });
-  const tripCostCentreName = tripCostCentreCode;
+  const tripCostCentreName = (row) => tripCostCentreNameForRow(row, trips);
   const fallbackTripCostCentreName = master.tripId
     ? `TRIP-${master.tripId}`
     : "";
@@ -560,7 +602,7 @@ export const buildVoucherRows = ({
         date: dateOnly(master.to || master.from),
         ledger,
         party: counterLedger,
-        trip: tripRowCostCentreCode(trip),
+        trip: tripDisplayCostCentreName(trip),
         reference: `${ledger.toUpperCase().replace(/\s+/g, "-")}-${trip.id}`,
         debit: amount.toFixed(2),
         narration: `${ledger} for ${trip.label}`,

@@ -173,6 +173,13 @@ function setCaretOffset(element, offset) {
 const HIDDEN_TEMPLATE_EVENT_KEYS = new Set(["trip.cancelled"]);
 const brandLabel = value => value === "all" ? "All subbrands" : ({ tmc: "TMC", rfu: "RFU", travelstall: "Travel Stall", visasure: "Visa Sure" }[value] || value);
 const fields = [
+  { label: "Meeting Recipient Name", key: "name" },
+  { label: "Meeting Institution", key: "institution" },
+  { label: "Meeting Date", key: "date" },
+  { label: "Meeting Time", key: "time" },
+  { label: "Meeting Timezone", key: "timezone" },
+  { label: "Meeting Duration", key: "duration" },
+  { label: "Meeting Link", key: "meeting_url" },
   { label: "Recipient Name", key: "recipient.name" },
   { label: "Recipient Email", key: "recipient.email" },
   { label: "First Name", key: "contact.first_name" },

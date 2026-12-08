@@ -21,6 +21,7 @@ const {
 const calendar = require("../services/travelMeetingCalendar");
 const travelMeetingZoom = require("../services/travelMeetingZoom");
 const { sendMeetingConfirmation, renderMeetingTemplate } = require("../services/unifiedInboxMeetingEmail");
+const { notifyMany } = require("../lib/notificationService");
 const { normalizeBookingPayload, assertSchedulingMetadata, splitName } = require("../lib/travelMeetingPayload");
 const { uploadImage, deleteFile, extractKeyFromUrl, isLocalUrl, localKeyFromUrl } = require("../services/s3Service");
 
@@ -522,6 +523,32 @@ function dataFromBody(body, existing = null) {
   };
 }
 
+// Lock the tenant row while checking and writing the active form. This makes
+// concurrent publish requests serialize even when they target different forms.
+async function saveMeetingForm(tenantId, data, existingId = null) {
+  if (!data.isActive) {
+    return existingId
+      ? prisma.travelMeetingForm.update({ where: { id: existingId }, data })
+      : prisma.travelMeetingForm.create({ data });
+  }
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM Tenant WHERE id = ${tenantId} FOR UPDATE`;
+    const active = await tx.travelMeetingForm.findFirst({
+      where: { tenantId, subBrand: "tmc", isActive: true, ...(existingId ? { id: { not: existingId } } : {}) },
+      select: { id: true },
+    });
+    if (active) {
+      const error = new Error("Another Meeting Form is already active. Turn off Active/published on that form and save it before activating this one.");
+      error.status = 409;
+      error.code = "ACTIVE_MEETING_FORM_EXISTS";
+      throw error;
+    }
+    return existingId
+      ? tx.travelMeetingForm.update({ where: { id: existingId }, data })
+      : tx.travelMeetingForm.create({ data });
+  });
+}
+
 async function loadPublicForm(publicKey) {
   return prisma.travelMeetingForm.findFirst({
     where: { publicKey, isActive: true },
@@ -782,6 +809,66 @@ function emitTravelMeetingBooked(io, form, booking) {
   });
 }
 
+async function notifyMeetingBooked({ form, booking, io }) {
+  try {
+    const admins = await prisma.user.findMany({
+      where: {
+        tenantId: form.tenantId,
+        deactivatedAt: null,
+        OR: [{ role: "ADMIN" }, { userType: "OWNER" }],
+      },
+      select: { id: true },
+    });
+    if (!admins.length) return [];
+    return notifyMany({ ...buildMeetingBookedNotification(form, booking), userIds: admins.map((admin) => admin.id), io });
+  } catch (error) {
+    console.warn("[travel-meeting-forms] admin notification failed:", error.message);
+    return [];
+  }
+}
+
+function buildMeetingBookedNotification(form, booking) {
+  const durationMins = Math.round((new Date(booking.endsAt).getTime() - new Date(booking.scheduledAt).getTime()) / 60_000) || form.durationMins || null;
+  const scheduledAt = booking.scheduledAt ? formatInTenantTZ(booking.scheduledAt, booking.timezone, "EEEE, d MMMM yyyy 'at' h:mm a") : "Not provided";
+  const adminPath = `/travel/meeting-forms?formId=${form.id}&tab=bookings&bookingId=${booking.id}`;
+  const adminUrl = `${String(process.env.FRONTEND_URL || "https://crm.globusdemos.com").replace(/\/+$/, "")}${adminPath}`;
+  const escapeHtml = (value) => String(value == null ? "" : value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[character]));
+  const detailRows = [
+    ["Attendee", booking.contactName],
+    ["Email", booking.contactEmail],
+    ["Phone", booking.contactPhone],
+    ["Institution", booking.institution],
+    ["Designation", booking.designation],
+    ["City", booking.city],
+    ["Date and time", `${scheduledAt}${booking.timezone ? ` (${booking.timezone})` : ""}`],
+    ["Duration", durationMins ? `${durationMins} minutes` : null],
+    ["Meeting type", booking.meetingType || "Zoom"],
+    ["Meeting link", booking.meetingUrl],
+    ["Calendar", booking.calendarEventId ? `${booking.calendarProvider || "Connected"} calendar event created` : "No calendar event"],
+    ["Booking ID", booking.id],
+    ["Meeting form", form.name || form.slug || form.id],
+  ].filter(([, value]) => value != null && String(value).trim() !== "");
+  const message = `${booking.contactName || "A visitor"} booked a meeting${booking.institution ? ` from ${booking.institution}` : ""}.`;
+  const htmlRows = detailRows.map(([label, value]) => `<tr><td style="padding:8px 12px;color:#667085;font-weight:600;vertical-align:top">${escapeHtml(label)}</td><td style="padding:8px 12px">${escapeHtml(value)}</td></tr>`).join("");
+  const emailHtml = `<div style="font-family:Arial,sans-serif;color:#172b3a;max-width:680px"><h2 style="margin:0 0 18px;color:#0f766e">New meeting booked</h2><p style="font-size:15px;line-height:1.6">${escapeHtml(booking.contactName || "A visitor")} booked a meeting through <strong>${escapeHtml(form.name || form.slug || "Meeting Form")}</strong>.</p><table style="border-collapse:collapse;width:100%;border:1px solid #e5e7eb;font-size:14px">${htmlRows}</table><p style="margin:24px 0;text-align:center"><a href="${escapeHtml(adminUrl)}" style="display:inline-block;padding:12px 20px;border-radius:6px;background:#0f766e;color:#fff;text-decoration:none;font-weight:700">Open booking in CRM</a></p></div>`;
+  return {
+    tenantId: form.tenantId,
+    title: "New meeting booked",
+    message,
+    type: "info",
+    priority: "high",
+    category: "meeting_booking",
+    link: `/travel/meeting-forms?formId=${form.id}&tab=bookings`,
+    entityType: "TravelMeetingBooking",
+    entityId: booking.id,
+    emailHtml,
+    channels: ["db", "socket", "push", "email"],
+    fanoutOptionalChannels: false,
+  };
+}
+
 async function persistBookingConfirmationDelivery(form, booking, dependencies = {}) {
   const deliver = dependencies.deliver || deliverBookingConfirmation;
   const bookingModel = dependencies.bookingModel || prisma.travelMeetingBooking;
@@ -936,9 +1023,7 @@ router.post("/meeting-forms", verifyToken, requireTravelTenant, requirePermissio
     await assertHost(req.user.tenantId, data.hostUserId);
     if (data.isActive) await assertPublishable(req.user.tenantId, data);
     const apiKey = randomKey("tmcmfa_");
-    const row = await prisma.travelMeetingForm.create({
-      data: { ...data, tenantId: req.user.tenantId, publicKey: randomKey("tmcmf_"), apiKeyHash: hashKey(apiKey) },
-    });
+    const row = await saveMeetingForm(req.user.tenantId, { ...data, tenantId: req.user.tenantId, publicKey: randomKey("tmcmf_"), apiKeyHash: hashKey(apiKey) });
     await writeAudit("TravelMeetingForm", "CREATE", row.id, req.user.userId, req.user.tenantId, { name: row.name });
     res.status(201).json(serializeForm(row));
   } catch (error) {
@@ -1036,7 +1121,7 @@ router.put("/meeting-forms/:id(\\d+)", verifyToken, requireTravelTenant, require
     const data = dataFromBody(req.body || {}, existing);
     await assertHost(req.user.tenantId, data.hostUserId);
     if (data.isActive) await assertPublishable(req.user.tenantId, data);
-    const row = await prisma.travelMeetingForm.update({ where: { id: existing.id }, data });
+    const row = await saveMeetingForm(req.user.tenantId, data, existing.id);
     await writeAudit("TravelMeetingForm", "UPDATE", row.id, req.user.userId, req.user.tenantId, { name: row.name, isActive: row.isActive });
     res.json(serializeForm(row));
   } catch (error) {
@@ -1193,6 +1278,7 @@ router.post("/meeting-forms/public/:publicKey/external-bookings", publicBookingL
     booking = await finishExternalCalendarBooking(form, booking);
     if (form.sendConfirmationEmail) booking = await persistBookingConfirmationDelivery(form, booking);
     emitTravelMeetingBooked(req.io, form, booking);
+    await notifyMeetingBooked({ form, booking, io: req.io });
     const warnings = [];
     if (booking.failureCode === "CALENDAR_CREATE_FAILED") warnings.push("Booking stored, but calendar event creation failed.");
     if (form.sendConfirmationEmail && bookingDeliveryStatus(booking).status !== "SENT") warnings.push("Booking stored, but the confirmation email could not be sent. The CRM team can retry it from Bookings.");
@@ -1339,6 +1425,7 @@ router.post("/meeting-forms/public/:publicKey/book", publicBookingLimiter, async
     } catch (socketError) {
       console.warn("[travel-meeting-forms] tenant notification failed:", socketError.message);
     }
+    await notifyMeetingBooked({ form, booking, io: req.io });
     const warning = form.sendConfirmationEmail && delivery.status !== "SENT"
       ? "The meeting is confirmed, but the confirmation email could not be sent yet. The CRM team can retry it from Bookings."
       : null;
@@ -1385,4 +1472,4 @@ router.get("/meeting-forms/public/:publicKey/bookings/:confirmationToken/calenda
 });
 
 module.exports = router;
-module.exports._internal = { normalizeOrigins, normalizeEmailCc, normalizeFields, normalizeWeeklyHours, normalizeEmbedFont, validateConfiguredFieldValues, validateSplitNameSubmission, authorizeConsumer, hashKey, safeEqualHash, dataFromBody, externalBookingData, finishExternalCalendarBooking, publicConfig, publicBooking, bookingDeliveryStatus, assertSlotClaimAvailable, chooseBookingContact, resolveBookingContact, emitTravelMeetingBooked, persistBookingConfirmationDelivery, publicBookingErrorStatus };
+module.exports._internal = { normalizeOrigins, normalizeEmailCc, normalizeFields, normalizeWeeklyHours, normalizeEmbedFont, validateConfiguredFieldValues, validateSplitNameSubmission, authorizeConsumer, hashKey, safeEqualHash, dataFromBody, externalBookingData, finishExternalCalendarBooking, publicConfig, publicBooking, bookingDeliveryStatus, assertSlotClaimAvailable, chooseBookingContact, resolveBookingContact, emitTravelMeetingBooked, buildMeetingBookedNotification, notifyMeetingBooked, persistBookingConfirmationDelivery, publicBookingErrorStatus };

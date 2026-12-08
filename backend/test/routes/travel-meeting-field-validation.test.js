@@ -316,6 +316,22 @@ describe("Travel Meeting Form field validation", () => {
     });
   });
 
+  test("builds an admin notification for a newly booked meeting", () => {
+    expect(_internal.buildMeetingBookedNotification(
+      { id: 7, tenantId: 3 },
+      { id: 11, contactName: "Priya Sharma", institution: "DPS" },
+    )).toMatchObject({
+      tenantId: 3,
+      title: "New meeting booked",
+      message: "Priya Sharma booked a meeting from DPS.",
+      entityType: "TravelMeetingBooking",
+      entityId: 11,
+      link: "/travel/meeting-forms?formId=7&tab=bookings&bookingId=11",
+      channels: ["db", "socket", "push", "email"],
+      emailHtml: expect.stringContaining("Open booking in CRM"),
+    });
+  });
+
   test("serializes slot claims and rejects overlapping meeting ranges", async () => {
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ id: 9 }]),

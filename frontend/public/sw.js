@@ -33,7 +33,22 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || '/';
+  let url = (event.notification.data && event.notification.data.url) || '/';
+  const notificationTitle = event.notification.title || '';
+  if (
+    /^\/calendar-sync(?:[?#]|$)/.test(url)
+    && /conversation with tmc/i.test(notificationTitle)
+    && !/[?&]eventId=/.test(url)
+  ) {
+    const reminderTitle = notificationTitle
+      .replace(/^Meeting reminder:\s*/i, '')
+      .replace(/^Meeting starting in \d+ mins:\s*/i, '')
+      .trim();
+    if (reminderTitle) {
+      const separator = url.includes('?') ? '&' : '?';
+      url = `${url}${separator}highlightTitle=${encodeURIComponent(reminderTitle)}`;
+    }
+  }
   event.waitUntil(
     clients.matchAll({ type: 'window' }).then((windowClients) => {
       // Focus existing tab if same URL, else open new

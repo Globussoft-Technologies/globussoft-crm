@@ -28,6 +28,7 @@ const categoryOptions = [
   { key: 'leave', label: 'Leave Requests', paths: ['/wellness/leave', '/leaves'] },
   { key: 'expense', label: 'Expense Reports', paths: ['/expenses'] },
   { key: 'tmc_catalogue', label: 'TMC Catalogue Requests', paths: ['/travel/diagnostics', '/travel/tmc/catalogue'] },
+  { key: 'meeting_booking', label: 'Meeting Bookings', paths: ['/travel/meeting-forms'] },
   // Wellness vertical surfaces
   { key: 'appointment', label: 'Appointments & Bookings', paths: ['/wellness/appointments', '/wellness/my-appointments', '/wellness/my-bookings', '/wellness/book-appointment', '/wellness/calendar', '/booking-pages'] },
   { key: 'prescription', label: 'Prescriptions', paths: ['/wellness/prescriptions', '/wellness/my-prescriptions', '/wellness/prescription-requests', '/wellness/my-prescription-requests'] },

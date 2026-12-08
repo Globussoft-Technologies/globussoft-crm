@@ -26,7 +26,7 @@ async function getNotificationEmailConfig(prisma, tenantId) {
     where: { tenantId_key: { tenantId, key: SETTING_KEY } },
     select: { value: true },
   });
-  if (!row) return { ccRecipients: [], receiverEmail: null };
+  if (!row) return { ccRecipients: [], receiverEmail: null, configured: false };
 
   const config = parseRecipients(row.value);
   const staffUserIds = [...new Set(config.staffUserIds
@@ -52,6 +52,7 @@ async function getNotificationEmailConfig(prisma, tenantId) {
     ...externalEmails,
     ].filter((email) => EMAIL_PATTERN.test(email)))].slice(0, MAX_RECIPIENTS),
     receiverEmail: config.receiverEmail && EMAIL_PATTERN.test(config.receiverEmail) ? config.receiverEmail : null,
+    configured: true,
   };
 }
 

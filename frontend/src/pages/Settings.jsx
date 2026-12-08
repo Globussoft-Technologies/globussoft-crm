@@ -4707,6 +4707,7 @@ function NotificationPreferencesCard({ notify, isTravel = false, isAdmin = false
       { key: "travel_quote", label: "Travel Quotes" },
       { key: "travel_visa", label: "Visa & Passport Updates" },
       { key: "tmc_catalogue", label: "Diagnostic & Catalogue Requests" },
+      { key: "meeting_booking", label: "Meeting Bookings" },
       { key: "task", label: "Tasks" },
       { key: "ticket", label: "Support Tickets" },
       { key: "approval", label: "Approvals" },

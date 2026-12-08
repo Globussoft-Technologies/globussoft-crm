@@ -146,7 +146,7 @@ describe('#609 — Recharts Tooltip wrapperStyle.zIndex >= 9999', () => {
     expect(src).toMatch(/reports-page__overview/);
     expect(src).toMatch(/reports-page__table-shell/);
     expect(src).toMatch(/reports-page__schedule-table/);
-    const stableTableMatches = src.match(/className="[^"]*stable-table[^"]*"/g) || [];
+    const stableTableMatches = src.match(/className=[^\n]*stable-table[^\n]*/g) || [];
     expect(stableTableMatches.length).toBeGreaterThanOrEqual(2);
   });
 

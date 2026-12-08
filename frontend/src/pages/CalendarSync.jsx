@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState, useContext } from "react";
-import { useSearchParams } from "react-router-dom";
 import { createPortal } from "react-dom";
 import {
   Calendar,
@@ -559,7 +558,10 @@ export default function CalendarSync() {
 function TenantCalendarSync({ tenantVertical, storageScope }) {
   const notify = useNotify();
   const isGenericTenant = tenantVertical === "generic";
-  const [searchParams] = useSearchParams();
+  // Calendar deep-links are also consumed when this page is rendered outside
+  // the router (for example by the standalone page tests). Reading the
+  // browser URL directly keeps those links independent of router context.
+  const searchParams = new URLSearchParams(window.location.search);
   const requestedEventId = searchParams.get("eventId");
   const requestedProvider = searchParams.get("provider");
   const requestedEventKey = requestedEventId ? `${requestedProvider || "google"}:${requestedEventId}` : null;

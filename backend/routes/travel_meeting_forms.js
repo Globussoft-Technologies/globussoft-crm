@@ -860,7 +860,7 @@ function buildMeetingBookedNotification(form, booking) {
     type: "info",
     priority: "high",
     category: "meeting_booking",
-    link: `/travel/meeting-forms?formId=${form.id}&tab=bookings`,
+    link: adminPath,
     entityType: "TravelMeetingBooking",
     entityId: booking.id,
     emailHtml,

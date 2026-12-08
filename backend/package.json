@@ -95,6 +95,7 @@
     },
     "whatsapp-web.js": {
       "puppeteer": "$puppeteer"
-    }
+    },
+    "unzipper": "0.12.4"
   }
 }

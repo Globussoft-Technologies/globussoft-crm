@@ -3169,15 +3169,29 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
   }
 
   body[data-vertical="generic"] main.generic-page-content .reports-page__header-actions--chart {
-    grid-template-columns: repeat(2, max-content);
+    grid-template-columns: max-content max-content !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    justify-content: end !important;
+    box-sizing: border-box;
   }
 
-  body[data-vertical="generic"] main.generic-page-content .reports-page__header-actions--chart > :nth-child(3) {
-    grid-column: 1;
+  body[data-vertical="generic"] main.generic-page-content .reports-page__view-mode-tabs {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box;
+    justify-content: flex-end !important;
   }
 
-  body[data-vertical="generic"] main.generic-page-content .reports-page__header-actions--chart > :nth-child(4) {
-    grid-column: 2;
+  body[data-vertical="generic"] main.generic-page-content .reports-page__view-mode-switch {
+    max-width: 100%;
+    box-sizing: border-box;
+    margin-right: 0 !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__view-mode-switch button {
+    padding-left: 0.8rem !important;
+    padding-right: 0.8rem !important;
   }
 
   body[data-vertical="generic"] main.generic-page-content .reports-page__view-mode-tabs {
@@ -3186,6 +3200,37 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
 
   body[data-vertical="generic"] main.generic-page-content .reports-page__detail-tabs {
     margin-bottom: 0.6rem !important;
+  }
+}
+
+/* Generic Reports small-screen layout: stack the controls and chart and
+   keep the complete visualization inside the viewport-width card. */
+@media (max-width: 768px) {
+  body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) .reports-page__overview {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 0.75rem !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) .reports-page__overview > .card {
+    width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) .reports-page__overview > .card:first-child {
+    padding: 0.8rem !important;
+    gap: 0.7rem !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) .reports-page__chart-stage {
+    height: clamp(260px, calc(100dvh - 300px), 420px) !important;
+    min-height: 260px !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) .reports-page__chart-scroll {
+    width: 100% !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
   }
 }
 
@@ -6738,6 +6783,291 @@ table.leads-table thead th {
   }
 }
 
+/* Final Generic Reports sizing override: later shared table rules must not
+   restore the fixed 400px viewport or stretch the card into blank space. */
+@media (min-width: 769px) {
+  body[data-vertical="generic"] main.generic-page-content .reports-page:has(.reports-page__generic-table-card) > div:has(> .reports-page__generic-table-card) {
+    flex: 0 0 auto !important;
+    height: auto !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+    flex: 0 0 auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+    flex: 0 0 auto !important;
+    height: clamp(260px, calc(100dvh - 430px), 560px) !important;
+    max-height: none !important;
+    min-height: 0 !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed {
+    height: 100% !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed tbody {
+    max-height: none !important;
+  }
+}
+
+/* Generic Reports final row-fit rule: use the rendered row count for the
+   viewport height, capped responsively so pagination never gets clipped. */
+@media (min-width: 769px) {
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+    height: auto !important;
+    min-height: 0 !important;
+    margin-bottom: 0 !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+    flex: 0 0 auto !important;
+    height: var(--generic-table-height, auto) !important;
+    min-height: 96px !important;
+    max-height: clamp(260px, calc(100dvh - 260px), 560px) !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card--full {
+    height: auto !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card--full .reports-page__table-shell--generic {
+    flex: 0 0 auto !important;
+  }
+}
+
+/* Final Generic Reports viewport layout: keep pagination visible and reserve
+   only a responsive bottom gap below the card. */
+@media (min-width: 769px) {
+  body[data-vertical="generic"] main.generic-page-content .reports-page:has(.reports-page__generic-table-card) {
+    height: 100% !important;
+    min-height: 0 !important;
+    padding-bottom: clamp(1rem, 3vh, 2rem) !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page:has(.reports-page__generic-table-card) > div:has(> .reports-page__generic-table-card) {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    flex-direction: column;
+    min-height: 0 !important;
+    height: auto !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+    display: flex !important;
+    flex: 0 0 auto !important;
+    flex-direction: column;
+    min-height: 0 !important;
+    height: auto !important;
+    margin-bottom: 0 !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+    flex: 0 0 auto !important;
+    height: var(--generic-table-height, auto) !important;
+    min-height: 96px !important;
+    max-height: clamp(260px, calc(100dvh - 430px), 560px) !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-pagination {
+    flex: 0 0 auto !important;
+    margin-bottom: 0 !important;
+  }
+}
+
+/* Generic Reports keeps the card and pagination inside the available app
+   viewport. The table takes the flexible middle space, while the footer keeps
+   a small responsive gap from the bottom edge. */
+@media (min-width: 769px) {
+  body[data-vertical="generic"] main.generic-page-content .reports-page:has(.reports-page__generic-table-card) {
+    height: 100% !important;
+    min-height: 0 !important;
+    padding-bottom: clamp(1rem, 3vh, 2rem) !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page:has(.reports-page__generic-table-card) > div:has(> .reports-page__generic-table-card) {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    flex-direction: column;
+    min-height: 0 !important;
+    height: auto !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    flex-direction: column;
+    min-height: 0 !important;
+    height: auto !important;
+    margin-bottom: 0 !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+    flex: 1 1 auto !important;
+    height: auto !important;
+    min-height: 260px !important;
+    max-height: none !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-pagination {
+    flex: 0 0 auto !important;
+    margin-bottom: 0 !important;
+  }
+}
+
+/* Generic Reports: let the table viewport use the available screen height so
+   larger resolutions show more rows and high zoom levels show fewer rows
+   without leaving an oversized empty card below the pagination. */
+@media (min-width: 769px) {
+  body[data-vertical="generic"] main.generic-page-content .reports-page:has(.reports-page__generic-table-card) > div:has(> .reports-page__generic-table-card) {
+    flex: 0 0 auto !important;
+    height: auto !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+    flex: 0 0 auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+    flex: 0 0 auto !important;
+    height: clamp(260px, calc(100dvh - 430px), 560px) !important;
+    max-height: none !important;
+    min-height: 0 !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed {
+    height: 100% !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed tbody {
+    max-height: none !important;
+  }
+}
+
+/* Keep the Reports date/export/schedule controls in the header's top-right
+   slot on desktop-sized layouts, including browser zoom levels that trigger
+   the compact-width rules above. */
+@media (min-width: 769px) {
+  body[data-vertical="generic"] main.generic-page-content .reports-page__header {
+    position: relative !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) max-content !important;
+    align-items: flex-start !important;
+    flex-wrap: nowrap !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__header > :first-child {
+    min-width: 0;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__header-actions {
+    width: max-content !important;
+    max-width: none !important;
+    margin-left: 0 !important;
+    justify-self: end !important;
+    align-self: start !important;
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    justify-content: flex-end !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__header-actions > * {
+    flex: 0 0 auto !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__view-mode-tabs {
+    width: 100%;
+    justify-content: space-between !important;
+    align-items: center !important;
+    flex-wrap: nowrap !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__detail-tabs {
+    margin: 0 !important;
+    min-width: 0;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__detail-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__view-mode-switch {
+    flex: 0 0 auto;
+    margin-left: auto !important;
+  }
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__header > :first-child > p {
+  display: none;
+}
+
+/* High-zoom Generic Reports layout: keep the page fixed to the app viewport
+   and let only the report rows scroll. This preserves the bottom pagination
+   and Customize table control at 150% zoom. */
+@media (min-width: 769px) {
+  html:has(.reports-page__generic-table-card),
+  body:has(.reports-page__generic-table-card),
+  #root:has(.reports-page__generic-table-card) {
+    overflow: hidden !important;
+  }
+
+  .app-main > main.generic-page-content:has(.reports-page__generic-table-card) {
+    height: 0 !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page:has(.reports-page__generic-table-card) {
+    height: 100% !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page:has(.reports-page__generic-table-card) > div:has(> .reports-page__generic-table-card) {
+    display: flex;
+    flex: 0 0 auto !important;
+    flex-direction: column;
+    min-height: 0;
+    height: auto !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+    align-self: stretch;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+    flex: 0 0 auto;
+    height: clamp(280px, calc(100vh - 300px), 620px) !important;
+    max-height: none !important;
+    min-height: 0 !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed {
+    height: 100% !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed tbody {
+    max-height: none !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-pagination {
+    flex: 0 0 auto;
+  }
+}
+
 .leads-page-root--generic table.leads-table tbody tr:hover td {
   background: var(--surface-hover);
 }
@@ -9103,6 +9433,188 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
 
 body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed tbody::-webkit-scrollbar {
   display: none;
+}
+
+/* Keep Generic Reports detail tables flush with the card edges. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+.reports-header-info {
+  display: inline-flex;
+  align-items: center;
+}
+
+.reports-header-info-trigger {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0 !important;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: help;
+}
+
+.reports-header-info-trigger:hover,
+.reports-header-info-trigger:focus-visible {
+  background: transparent;
+  color: var(--accent-color);
+  outline: none;
+  box-shadow: none;
+}
+
+.reports-header-info-tooltip {
+  position: fixed;
+  z-index: 20050;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-color, #ffffff);
+  color: var(--text-primary);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.2);
+  font-size: 0.78rem;
+  font-weight: 400;
+  line-height: 1.45;
+  opacity: 1;
+  isolation: isolate;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  pointer-events: none;
+}
+
+.reports-custom-date-popover {
+  position: fixed;
+  top: 5.5rem;
+  right: 1rem;
+  z-index: 20040;
+  display: grid;
+  gap: 0.75rem;
+  width: min(420px, calc(100vw - 2rem));
+  box-sizing: border-box;
+  padding: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--modal-bg, #fff);
+  color: var(--text-primary);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.2);
+  opacity: 1 !important;
+  isolation: isolate;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.reports-custom-date-popover__title {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.reports-custom-date-popover__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.reports-custom-date-popover__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.reports-custom-date-popover__close:hover,
+.reports-custom-date-popover__close:focus-visible {
+  background: var(--hover-bg);
+  color: var(--text-primary);
+  outline: none;
+}
+
+/* Keep every Reports table header fixed while its table viewport scrolls. */
+.reports-page__table-shell > table.reports-page__detail-table-fixed thead th {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 30 !important;
+}
+
+/* Keep the first Reports column visible during horizontal scrolling. */
+.reports-page__table-shell > table.reports-page__detail-table-fixed th:first-child {
+  position: sticky !important;
+  left: 0 !important;
+  background: var(--modal-bg, #fff) !important;
+  z-index: 20 !important;
+}
+
+.reports-page__table-shell > table.reports-page__detail-table-fixed thead th:first-child {
+  z-index: 40 !important;
+}
+
+/* Keep Generic Reports tables flush with both card edges. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+  padding-inline: 0 !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+  margin-inline: 0 !important;
+  padding-inline: 0 !important;
+  scrollbar-gutter: auto !important;
+}
+
+.reports-custom-date-popover .reports-page__date-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.reports-custom-date-popover .input-field {
+  min-width: 0;
+  width: 100%;
+  padding: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.reports-custom-date-popover .report-error-text {
+  font-size: 0.7rem;
+}
+
+.reports-custom-date-popover__done {
+  justify-self: end;
+  padding: 0.45rem 0.8rem;
+}
+
+.reports-date-clear-button {
+  align-self: auto;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.reports-date-clear-button:hover,
+.reports-date-clear-button:focus-visible {
+  color: var(--primary-color, var(--accent-color));
+  outline: none;
+}
+
+@media (max-width: 768px) {
+  .reports-custom-date-popover {
+    top: 4.5rem;
+    right: 0.75rem;
+    left: 0.75rem;
+    width: auto;
+  }
 }
 
 body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed tbody tr {
@@ -14116,4 +14628,505 @@ body[data-vertical="generic"] .developer-api-data-scroll {
     max-height: calc(100dvh - 1.5rem);
     padding: 0.9rem !important;
   }
+}
+
+/* Generic Reports keeps a consistent breathing gap below the table card at
+   every desktop resolution without reintroducing internal empty space. */
+@media (min-width: 769px) {
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+    margin-bottom: clamp(1rem, 2vh, 1.5rem) !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-pagination-controls {
+    gap: 0.9rem !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page:has(.reports-page__generic-table-card) > div:has(> .reports-page__generic-table-card) {
+    flex: 0 0 auto !important;
+    height: auto !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+    flex: 0 0 auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+    flex: 0 0 auto !important;
+    height: clamp(260px, calc(100dvh - 430px), 560px) !important;
+    max-height: none !important;
+    min-height: 0 !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed {
+    height: 100% !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed tbody {
+    max-height: none !important;
+  }
+}
+
+/* Generic Reports final row-fit rule: use the rendered row count for the
+   viewport height, capped responsively so pagination never gets clipped. */
+@media (min-width: 769px) {
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+    height: auto !important;
+    min-height: 0 !important;
+    margin-bottom: 0 !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+    flex: 0 0 auto !important;
+    height: var(--generic-table-height, auto) !important;
+    min-height: 96px !important;
+    max-height: clamp(260px, calc(100dvh - 260px), 560px) !important;
+  }
+}
+
+/* Generic Reports full pages use the available responsive row viewport;
+   partial pages stay content-sized so they do not reserve blank rows. */
+@media (min-width: 769px) {
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card--full {
+    height: auto !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card--full .reports-page__table-shell--generic {
+    flex: 0 0 auto !important;
+    height: auto !important;
+  }
+}
+
+/* Generic Reports uses the same compact, fluid page inset as Generic Leads.
+   Keep this scoped to Reports so other Generic CRM pages retain their spacing. */
+body[data-vertical="generic"] main.generic-page-content .reports-page:has(.reports-page__generic-table-card) {
+  padding: clamp(0.5rem, 1.2vw, 1.25rem) clamp(0.5rem, 1.2vw, 1.25rem) clamp(0.5rem, 1.5vh, 1rem) !important;
+}
+
+body[data-vertical="generic"] .app-main > main.generic-page-content:has(.reports-page__generic-table-card) {
+  padding: clamp(0.25rem, 0.5vw, 0.5rem) !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page:has(.reports-page__generic-table-card) {
+  padding: clamp(0.25rem, 0.5vw, 0.5rem) !important;
+}
+
+/* Let the Generic Reports page end after its content instead of inheriting
+   the full-height inline page shell, which creates a large blank area below
+   the table on shorter result sets. Keep only a small viewport-aware inset. */
+body[data-vertical="generic"] main.generic-page-content .reports-page:has(.reports-page__generic-table-card) {
+  min-height: 0 !important;
+  height: auto !important;
+  padding-bottom: clamp(0.25rem, 0.6vh, 0.5rem) !important;
+}
+
+/* Size the Generic Reports viewport from the selected page size. The inline
+   row measurement makes small pages compact; larger pages grow until the
+   available viewport is reached, after which the row rail remains scrollable. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+  height: min(
+    var(--generic-table-height, 96px),
+    clamp(180px, calc(100dvh - 60px), 820px)
+  ) !important;
+  max-height: clamp(180px, calc(100dvh - 60px), 820px) !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed {
+  height: 100% !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-scrollbar {
+  height: 100% !important;
+  overflow-y: auto !important;
+}
+
+/* Generic Reports table keeps its surface and border, but does not cast a
+   shadow into the surrounding page. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card,
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+  box-shadow: none !important;
+}
+
+/* A full Generic Reports page size gets a larger viewport so more rows are
+   visible at once. Partial pages continue using their content-sized height. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card--full .reports-page__table-shell--generic {
+  height: min(
+    var(--generic-table-height, 320px),
+    clamp(320px, calc(100dvh - 300px), 680px)
+  ) !important;
+  max-height: clamp(320px, calc(100dvh - 300px), 680px) !important;
+}
+
+/* Keep the Generic Reports inset uniform on every side at every viewport
+   size, matching the compact spacing used by the reference Leads page. */
+body[data-vertical="generic"] main.generic-page-content .reports-page:has(.reports-page__generic-table-card) {
+  padding: 12px !important;
+  margin-bottom: 0 !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page:has(.reports-page__generic-table-card) > div:has(> .reports-page__generic-table-card),
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+  margin-bottom: 0 !important;
+}
+
+/* Keep the Generic Reports viewport and rendered rows on the same scroll
+   model. The virtual rail used a different row height and left blank space
+   after the final visible row when scrolled near the bottom. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+  display: block !important;
+  overflow: auto !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed {
+  display: table !important;
+  width: var(--generic-report-table-min-width, 100%) !important;
+  min-width: var(--generic-report-table-min-width, 100%) !important;
+  max-width: none !important;
+  height: auto !important;
+  min-height: 0 !important;
+  table-layout: fixed !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed thead {
+  display: table-header-group !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed tbody {
+  display: table-row-group !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-scrollbar {
+  display: none !important;
+}
+
+/* Final Reports header-only override. Keep the selectable header checkbox
+   sticky with the header row, but keep body checkbox cells in normal flow. */
+body[data-vertical="generic"] main.generic-page-content
+  .reports-page__table-shell--generic
+  > table.reports-page__detail-table-fixed--selectable
+  > thead > tr > th:first-child {
+  position: sticky !important;
+  top: 0 !important;
+  left: auto !important;
+  z-index: 210 !important;
+  width: 48px !important;
+  min-width: 48px !important;
+  max-width: 48px !important;
+  padding-inline: 0.5rem !important;
+  background: var(--modal-bg, #fff) !important;
+  background-color: var(--modal-bg, #fff) !important;
+  box-shadow: inset 0 -1px 0 var(--border-color) !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content
+  .reports-page__table-shell--generic
+  > table.reports-page__detail-table-fixed--selectable
+  > tbody > tr > td:first-child {
+  position: static !important;
+  left: auto !important;
+  z-index: auto !important;
+  width: 48px !important;
+  min-width: 48px !important;
+  max-width: 48px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Reports header-only fix: the older Generic laptop-density rule freezes the
+   entire first column at 340px. Selectable Reports tables only need the
+   checkbox header to remain pinned with the header row; body cells must stay
+   in the normal table flow. */
+body[data-vertical="generic"] main.generic-page-content
+  .reports-page__table-shell--generic
+  > table.reports-page__detail-table-fixed--selectable
+  > thead
+  > tr
+  > th:first-child {
+  position: sticky !important;
+  top: 0 !important;
+  left: auto !important;
+  z-index: 210 !important;
+  width: 48px !important;
+  min-width: 48px !important;
+  max-width: 48px !important;
+  padding-inline: 0.5rem !important;
+  background: var(--modal-bg, #fff) !important;
+  background-color: var(--modal-bg, #fff) !important;
+  box-shadow: inset 0 -1px 0 var(--border-color) !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content
+  .reports-page__table-shell--generic
+  > table.reports-page__detail-table-fixed--selectable
+  > tbody
+  > tr
+  > td:first-child {
+  position: static !important;
+  left: auto !important;
+  z-index: auto !important;
+  width: 48px !important;
+  min-width: 48px !important;
+  max-width: 48px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Last cascade rule: remove the card inset from Generic Reports tables. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+  padding: 0 !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card > .reports-page__table-shell--generic {
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content table.reports-page__detail-table-fixed--selectable > thead > tr > th:first-child,
+body[data-vertical="generic"] main.generic-page-content table.reports-page__detail-table-fixed--selectable > thead > tr > th:first-child {
+  position: sticky !important;
+  left: 0 !important;
+  z-index: 40 !important;
+  width: 48px !important;
+  min-width: 48px !important;
+  max-width: 48px !important;
+  padding-inline: 0.5rem !important;
+}
+
+/* Final edge-alignment override for Generic Reports detailed tables. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+  padding: 0 !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card > .reports-page__table-shell--generic {
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content table.reports-page__detail-table-fixed--selectable > thead > tr > th:first-child,
+body[data-vertical="generic"] main.generic-page-content table.reports-page__detail-table-fixed--selectable > tbody > tr > td:first-child {
+  width: 48px !important;
+  min-width: 48px !important;
+  max-width: 48px !important;
+  padding-inline: 0.5rem !important;
+}
+
+/* Let the Generic Detailed Data table reach both card edges. Keep only a
+   small inset on the pagination row so its controls remain readable. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+  padding: 0 !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+  width: 100% !important;
+  margin-inline: 0 !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-pagination {
+  padding-inline: 0.75rem !important;
+}
+
+/* Match the compact horizontal/vertical inset used by Generic Detailed Data
+   when the Reports page is showing Charts. */
+body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) {
+  padding: 12px !important;
+}
+
+/* Small screens need a little bottom breathing room so the final table row,
+   pagination controls, and chart cards do not sit against the viewport edge. */
+@media (max-width: 768px) {
+  body[data-vertical="generic"] main.generic-page-content .reports-page:has(.reports-page__generic-table-card),
+  body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) {
+    padding: 8px 8px 16px !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+    margin-bottom: 0.75rem !important;
+  }
+}
+
+/* Charts should use the same compact parent inset as Generic Detailed Data. */
+body[data-vertical="generic"] .app-main > main.generic-page-content:has(.reports-page):not(:has(.reports-page__generic-table-card)) {
+  padding: 0.25rem !important;
+}
+
+/* Keep the Generic CRM Charts cards equal in height. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__overview {
+  align-items: stretch !important;
+}
+
+/* Reduce the gap between the view switcher and the Generic CRM chart cards. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__view-mode-tabs {
+  margin-bottom: 0.25rem !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) .reports-page__header {
+  margin-bottom: 0.25rem !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) .reports-page__view-mode-tabs {
+  margin-top: 0 !important;
+  margin-bottom: 0.15rem !important;
+}
+
+/* Generic CRM Charts cards use a flat surface without modal-style shadows. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__overview > .card {
+  box-shadow: none !important;
+}
+
+/* Keep the Generic CRM chart workspace within one desktop viewport. */
+@media (min-width: 769px) {
+  html:has(.reports-page:not(:has(.reports-page__generic-table-card))),
+  body:has(.reports-page:not(:has(.reports-page__generic-table-card))),
+  #root:has(.reports-page:not(:has(.reports-page__generic-table-card))) {
+    overflow: hidden !important;
+  }
+
+  body[data-vertical="generic"] .app-main > main.generic-page-content:has(.reports-page:not(:has(.reports-page__generic-table-card))) {
+    height: 0 !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) {
+    height: 100% !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__overview {
+    flex: 1 1 auto;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__overview > .card {
+    height: auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__chart-scroll {
+    min-width: 0;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: hidden !important;
+    flex: 1 1 auto;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page__chart-stage {
+    height: 100% !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+  }
+}
+
+/* If the API returns fewer rows than the selected page size, let the table
+   shell shrink to those rendered rows instead of reserving a full viewport. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card--partial .reports-page__table-shell--generic {
+  height: auto !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  overflow: visible !important;
+}
+
+/* Generic Reports laptop layout: keep the query builder and chart in a
+   compact two-column workspace that fits the available viewport. */
+@media (min-width: 769px) and (max-width: 1200px) {
+  body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) .reports-page__overview {
+    grid-template-columns: minmax(210px, 240px) minmax(0, 1fr) !important;
+    gap: 1rem !important;
+    align-items: stretch !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) .reports-page__overview > .card {
+    min-width: 0 !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) .reports-page__overview > .card:first-child {
+    padding: 0.9rem !important;
+    gap: 0.8rem !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) .reports-page__overview > .card:first-child [role="group"] button {
+    min-height: 36px !important;
+    padding: 0.55rem 0.5rem !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) .reports-page__overview .report-aggregate-card {
+    padding: 0.75rem !important;
+  }
+
+  body[data-vertical="generic"] main.generic-page-content .reports-page:not(:has(.reports-page__generic-table-card)) .reports-page__chart-stage {
+    height: clamp(260px, calc(100dvh - 330px), 450px) !important;
+    min-height: 260px !important;
+  }
+}
+
+/* Base the viewport on the rendered table content. The maximum keeps large
+   datasets scrollable without reserving empty space for missing rows. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+  height: auto !important;
+  max-height: clamp(320px, calc(100dvh - 300px), 680px) !important;
+  min-height: 0 !important;
+}
+
+/* Final Generic Reports table model. The table itself owns the row height;
+   the shell only becomes a scroll viewport when the rendered rows exceed the
+   available height. This prevents an empty lower half when a page contains
+   fewer visible rows than the selected page-size option. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+  display: block !important;
+  height: auto !important;
+  min-height: 0 !important;
+  flex: 0 0 auto !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+  display: block !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: clamp(320px, calc(100dvh - 300px), 680px) !important;
+  overflow: auto !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed {
+  display: table !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  width: var(--generic-report-table-min-width, 100%) !important;
+  min-width: var(--generic-report-table-min-width, 100%) !important;
+  max-width: none !important;
+  table-layout: fixed !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed thead {
+  display: table-header-group !important;
+  height: auto !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed tbody {
+  display: table-row-group !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card--partial .reports-page__table-shell--generic {
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-scrollbar {
+  display: none !important;
 }

@@ -276,7 +276,7 @@ function InvoicePagination({
 }
 
 import { formatMoney, currencySymbol } from "../utils/money";
-import { formatDate } from "../utils/date";
+import { formatDate, formatDateTime } from "../utils/date";
 const formatCurrency = (value, currency = "USD") =>
   formatMoney(value, { currency, maximumFractionDigits: 2, minimumFractionDigits: 2 });
 
@@ -3678,7 +3678,7 @@ export default function Invoices() {
                         }}
                       >
                         {/* #111: Invoice schema uses issuedDate, not createdAt. */}
-                        {inv.issuedDate ? formatDate(inv.issuedDate) : "No issue date"}
+                        {inv.issuedDate ? (isGeneric ? formatDateTime(inv.issuedDate) : formatDate(inv.issuedDate)) : "No issue date"}
                       </td>
                       {!isWellness && <td
                         style={{

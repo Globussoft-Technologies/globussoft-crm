@@ -112,6 +112,10 @@ prisma.contact = prisma.contact || {};
 prisma.contact.findMany = vi.fn();
 prisma.contact.groupBy = vi.fn();
 prisma.contact.count = vi.fn();
+prisma.leadCustomFieldDefinition = prisma.leadCustomFieldDefinition || {};
+prisma.leadCustomFieldDefinition.findMany = vi.fn();
+prisma.leadCustomFieldValue = prisma.leadCustomFieldValue || {};
+prisma.leadCustomFieldValue.findMany = vi.fn();
 prisma.invoice = prisma.invoice || {};
 prisma.invoice.findMany = vi.fn();
 prisma.invoice.groupBy = vi.fn();
@@ -229,6 +233,14 @@ describe('GET /query — dynamic BI metrics', () => {
     expect(res.status).toBe(200);
     expect(prisma.deal.groupBy).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: 42, OR: [{ dealType: 'Sales' }, { dealType: null }] } }));
   });
+
+  test('filters chart data by the selected pipeline', async () => {
+    prisma.deal.groupBy.mockResolvedValue([]);
+    const res = await request(makeApp({ tenantId: 42 })).get('/api/reports/query?metric=count&groupBy=stage&pipelineId=7');
+    expect(res.status).toBe(200);
+    expect(prisma.deal.groupBy).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: 42, pipelineId: 7 } }));
+  });
+
   test('metric=revenue groupBy=stage returns _sum.amount per stage and drops 0-value buckets', async () => {
     prisma.deal.groupBy.mockResolvedValue([
       { stage: 'lead', _sum: { amount: 1000 } },
@@ -448,6 +460,24 @@ describe('GET /leaderboard — ranks users by metric', () => {
 // ─────────────────────────────────────────────────────────────────────────
 
 describe('GET /detailed/:type — raw table dumps', () => {
+  test('type=contacts attaches Generic CRM custom field values for report columns', async () => {
+    prisma.contact.findMany.mockResolvedValue([{ id: 7, name: 'Asha' }]);
+    prisma.contact.count.mockResolvedValue(1);
+    prisma.leadCustomFieldDefinition.findMany.mockResolvedValue([
+      { id: 4, fieldKey: 'budget', fieldType: 'number' },
+    ]);
+    prisma.leadCustomFieldValue.findMany.mockResolvedValue([
+      { contactId: 7, fieldId: 4, valueText: null, valueNumber: 50000, valueDate: null, valueBool: null },
+    ]);
+
+    const res = await request(makeApp({ vertical: 'generic' })).get(
+      '/api/reports/detailed/contacts?page=1&limit=10'
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.body.data[0].customFields).toEqual({ budget: 50000 });
+  });
+
   test('type=deals applies ownerId + status filters and clamps limit to 500', async () => {
     prisma.deal.findMany.mockResolvedValue([
       { id: 1, title: 'Big Deal', amount: 5000, stage: 'won', ownerId: 10 },
@@ -609,10 +639,49 @@ describe('GET /export-csv — CSV blob streaming', () => {
 
     // First line is the header
     const lines = res.text.split('\n');
-    expect(lines[0]).toBe('Title,Amount,Stage,Probability,Owner,Contact,Expected Close,Created');
+    expect(lines[0]).toBe('Title,Amount,Stage,Owner,Contact,Expected Close,Created');
     // Quote-escape: " → ""
     expect(lines[1]).toContain('"Quote ""Special"""');
     expect(lines[1]).toContain('"Alice"');
+  });
+
+  test('type=invoices exports every visible invoice column with timestamp and currency', async () => {
+    prisma.invoice.findMany.mockResolvedValue([
+      {
+        invoiceNum: 'INV-1',
+        amount: 6700000,
+        currency: 'CAD',
+        status: 'UNPAID',
+        contact: { name: 'twest' },
+        issuedDate: new Date('2026-12-15T05:30:00.000Z'),
+        dueDate: new Date('2026-12-17T00:00:00.000Z'),
+      },
+    ]);
+
+    const res = await request(makeApp({ vertical: 'generic' }))
+      .get('/api/reports/export-csv?type=invoices&currency=CAD');
+
+    expect(res.status).toBe(200);
+    expect(res.text.split('\n')[0]).toBe('Invoice,Amount,Status,Contact,Issued,Due Date');
+    expect(res.text).toContain('INV-1');
+    expect(res.text).toContain('twest');
+    expect(res.text).toMatch(/12\/15\/2026, \d{1,2}:\d{2} [AP]M/);
+    expect(res.text).toMatch(/12\/17\/2026/);
+    expect(res.text).toContain('CA$');
+
+    const xlsx = await request(makeApp({ vertical: 'generic' }))
+      .get('/api/reports/export-csv?type=invoices&currency=CAD&format=xlsx')
+      .buffer(true)
+      .parse((response, callback) => {
+        const chunks = [];
+        response.on('data', (chunk) => chunks.push(chunk));
+        response.on('end', () => callback(null, Buffer.concat(chunks)));
+      });
+    const workbook = requireCJS('xlsx').read(xlsx.body, { type: 'buffer' });
+    const rows = requireCJS('xlsx').utils.sheet_to_json(workbook.Sheets.Report, { header: 1, raw: false });
+    expect(rows[0]).toEqual(['Invoice', 'Amount', 'Status', 'Contact', 'Issued', 'Due Date']);
+    expect(rows[1][4]).toMatch(/12\/15\/2026/);
+    expect(rows[1][5]).toMatch(/12\/17\/2026/);
   });
 
   test.each(['csv', 'xlsx'])('Generic Leads %s export uses table terminology, created date, and live rows only', async (format) => {
@@ -673,6 +742,18 @@ describe('GET /export-csv — CSV blob streaming', () => {
     expect(res.text.split('\n')[0]).not.toContain('Sales Owner');
     expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { tenantId: 1 },
+    }));
+  });
+
+  test('Generic Leads CSV scopes export to selected IDs when provided', async () => {
+    prisma.contact.findMany.mockResolvedValue([]);
+
+    const res = await request(makeApp({ vertical: 'generic' }))
+      .get('/api/reports/export-csv?type=contacts&selectedIds=42,43&format=csv');
+
+    expect(res.status).toBe(200);
+    expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: 1, deletedAt: null, id: { in: [42, 43] } },
     }));
   });
 
@@ -788,6 +869,18 @@ describe('GET /export-pdf — PDF blob streaming', () => {
     } finally {
       textSpy.mockRestore();
     }
+  });
+
+  test('Generic Leads PDF scopes export to selected IDs when provided', async () => {
+    prisma.contact.findMany.mockResolvedValue([]);
+
+    const res = await request(makeApp({ vertical: 'generic' }))
+      .get('/api/reports/export-pdf?type=contacts&selectedIds=42,43');
+
+    expect(res.status).toBe(200);
+    expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: 1, deletedAt: null, id: { in: [42, 43] } },
+    }));
   });
 });
 

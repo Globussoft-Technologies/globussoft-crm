@@ -26,8 +26,8 @@
  *   9. Inverted-range guard — startDate > endDate suppresses the next query
  *      fetch (no `?from=` in URL once both fields are set inverted) AND shows
  *      the "Start date must be on or before end date" warning.
- *  10. Detail view fetch wiring — switching to "Detailed Data" triggers GET
- *      /api/reports/detailed/deals (default detail type).
+ *  10. Detail view fetch wiring — switching to "Detailed Data" opens Leads by
+ *      default and triggers GET /api/reports/detailed/contacts.
  *  11. Detail type-picker — clicking "Contacts" button triggers GET
  *      /api/reports/detailed/contacts.
  *  12. Empty detail data — "No records found for the selected period." renders.
@@ -150,17 +150,15 @@ function defaultFetchImpl(url, opts) {
 describe('<Reports /> — broad page surface', () => {
   it('includes retired-stage rows in totals when a deal type is selected', async () => {
     fetchApiMock.mockImplementation((url) => {
-      if (url === '/api/tenant-settings/generic.dealTypes') return Promise.resolve({ value: JSON.stringify([
-        { id: 'renewal', name: 'Renewal', stages: [{ name: 'Review' }] },
-      ]) });
+      if (url === '/api/pipelines?fields=summary') return Promise.resolve([{ id: 7, name: 'Renewal' }]);
       if (url.startsWith('/api/reports/query')) return Promise.resolve([{ name: 'Review', value: 2 }, { name: 'Retired Stage', value: 3 }]);
       return Promise.resolve([]);
     });
     render(<Reports />);
     fireEvent.click(screen.getByRole('button', { name: 'Deal Count' }));
     await screen.findByRole('option', { name: 'Renewal' });
-    fireEvent.change(screen.getByDisplayValue('All Deal Types'), { target: { value: 'Renewal' } });
-    await waitFor(() => expect(fetchApiMock.mock.calls.some(([url]) => url.includes('/api/reports/query?metric=count') && url.includes('dealType=Renewal'))).toBe(true));
+    fireEvent.change(screen.getByLabelText('Pipeline'), { target: { value: '7' } });
+    await waitFor(() => expect(fetchApiMock.mock.calls.some(([url]) => url.includes('/api/reports/query?metric=count') && url.includes('pipelineId=7'))).toBe(true));
     const total = screen.getByText('Aggregate Total').closest('.report-aggregate-card');
     await waitFor(() => expect(total.querySelector('h2')).toHaveTextContent(/^5$/));
   });
@@ -194,6 +192,7 @@ describe('<Reports /> — broad page surface', () => {
     expect(
       screen.getByText(/Business intelligence dashboard/i)
     ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Report description' })).toHaveAttribute('title', expect.stringContaining('Business intelligence dashboard'));
   });
 
   it('renders the Charts + Detailed Data view-mode tabs', async () => {
@@ -259,19 +258,19 @@ describe('<Reports /> — broad page surface', () => {
   it('shows Group By only for revenue, deal count, and win/loss rate', async () => {
     render(<Reports />);
     // Default metric is "revenue" → Group By visible.
-    expect(screen.getByText(/^Deal Type$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Pipeline$/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Bar Chart/i })).toBeInTheDocument();
 
     // Switch to "Win Rate" — Group By should disappear.
     fireEvent.click(screen.getByRole('button', { name: /Win\/Loss Rate/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/^Deal Type$/i)).toBeInTheDocument();
+      expect(screen.getByText(/^Pipeline$/i)).toBeInTheDocument();
     });
     // Visualization is now labelled "2." rather than "3."
     fireEvent.click(screen.getByRole('button', { name: /Invoice Status/i }));
     await waitFor(() => {
-      expect(screen.queryByText(/^Deal Type$/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Pipeline$/i)).not.toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: /Bar Chart/i })).toBeInTheDocument();
   });
@@ -311,15 +310,16 @@ describe('<Reports /> — broad page surface', () => {
     });
   });
 
-  it('switching to Detailed Data tab triggers GET /api/reports/detailed/deals', async () => {
+  it('opens Detailed Data on Leads by default', async () => {
     render(<Reports />);
     fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
     await waitFor(() => {
       const call = fetchApiMock.mock.calls.find(
-        ([url]) => typeof url === 'string' && url.startsWith('/api/reports/detailed/deals')
+        ([url]) => typeof url === 'string' && url.startsWith('/api/reports/detailed/contacts')
       );
       expect(call).toBeTruthy();
     });
+    expect(screen.getByRole('button', { name: /^Leads$/i })).toHaveStyle({ background: 'var(--primary-color, var(--accent-color))' });
   });
 
   it('converts Generic CRM deal amounts from the source currency in Detailed Data', async () => {
@@ -338,6 +338,7 @@ describe('<Reports /> — broad page surface', () => {
     });
     render(<Reports />);
     fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Deals$/i }));
     await waitFor(() => expect(screen.getByText('Euro deal')).toBeInTheDocument());
 
     const currencySelect = screen.getByRole('combobox', { name: 'Deal amount currency' });
@@ -412,7 +413,7 @@ describe('<Reports /> — broad page surface', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Leads$/i }));
 
     expect(await screen.findByRole('columnheader', { name: 'Created' })).toBeInTheDocument();
-    expect(screen.getByText('Nov 1, 2026')).toBeInTheDocument();
+    expect(screen.getByText(/2026.*\d{2}:\d{2}/)).toBeInTheDocument();
   });
 
   it('uses the Leads page status labels in the Generic CRM Leads table', async () => {
@@ -440,6 +441,37 @@ describe('<Reports /> — broad page surface', () => {
     expect(screen.queryByRole('cell', { name: 'Junk' })).not.toBeInTheDocument();
   });
 
+  it('uses the Generic Leads field configuration, including custom fields, in Reports', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url.startsWith('/api/reports/query')) return Promise.resolve(sampleData);
+      if (url.startsWith('/api/reports/detailed/contacts')) {
+        return Promise.resolve({
+          data: [{ id: 2, name: 'Kanchan Gupta', customFields: { budget: 50000 } }],
+          total: 1,
+          totalPages: 1,
+        });
+      }
+      if (url === '/api/table-column-prefs/leads') {
+        return Promise.resolve({
+          visible: ['name', 'cf_budget'],
+          availableColumns: [
+            { key: 'name', label: 'Name', lockedVisible: true },
+            { key: 'cf_budget', label: 'Budget' },
+          ],
+        });
+      }
+      return Promise.resolve([]);
+    });
+
+    render(<Reports tenant={{ vertical: 'generic' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Leads$/i }));
+
+    expect(await screen.findByRole('columnheader', { name: 'Budget' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '50000' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Email' })).not.toBeInTheDocument();
+  });
+
   it('keeps non-generic Contacts terminology and columns unchanged', async () => {
     fetchApiMock.mockImplementation((url) => {
       if (url.startsWith('/api/reports/query')) return Promise.resolve(sampleData);
@@ -461,12 +493,12 @@ describe('<Reports /> — broad page surface', () => {
   });
 
   it.each([
-    ['Deals', 'deals', { id: 1, title: 'Deal', amount: 1, stage: 'won', owner: { name: 'Rajesh' }, contact: { name: 'Kanchan' }, createdAt: '2026-11-01T00:00:00Z' }, [['Stage', 'won', 'stage'], ['Owner', 'Rajesh', 'owner'], ['Contact', 'Kanchan', 'contact']]],
-    ['Leads', 'contacts', { id: 2, name: 'Kanchan', email: 'k@example.test', status: 'Lead', source: 'Organic', assignedTo: { name: 'Rajesh' }, aiScore: 50 }, [['Status', 'Lead', 'status'], ['Source', 'Organic', 'source'], ['Sales Owner', 'Rajesh', 'assignedTo']]],
-    ['Call Logs', 'calls', { id: 3, contact: { name: 'Kanchan' }, duration: 60, direction: 'OUTBOUND', user: { name: 'Vikram' }, createdAt: '2026-11-01T00:00:00Z' }, [['Direction', 'OUTBOUND', 'direction'], ['Agent', 'Vikram', 'agent']]],
-    ['Invoices', 'invoices', { id: 4, invoiceNumber: 'INV-4', amount: 1, status: 'PAID', contact: { name: 'Li Wei' }, dueDate: '2026-11-01T00:00:00Z' }, [['Status', 'PAID', 'status'], ['Contact', 'Li Wei', 'contact']]],
-    ['Expenses', 'expenses', { id: 5, title: 'Software', amount: 1, category: 'Software', status: 'Approved', user: { name: 'Rajesh' } }, [['Category', 'Software', 'category'], ['Status', 'Approved', 'status'], ['Submitted By', 'Rajesh', 'submittedBy']]],
-  ])('filters highlighted Generic CRM %s columns through the detailed API', async (tabLabel, type, row, filters) => {
+    ['Deals', 'deals', { id: 1, title: 'Deal', amount: 1, stage: 'won', owner: { name: 'Rajesh' }, contact: { name: 'Kanchan' }, createdAt: '2026-11-01T00:00:00Z' }],
+    ['Leads', 'contacts', { id: 2, name: 'Kanchan', email: 'k@example.test', status: 'Lead', source: 'Organic', assignedTo: { name: 'Rajesh' }, aiScore: 50 }],
+    ['Call Logs', 'calls', { id: 3, contact: { name: 'Kanchan' }, duration: 60, direction: 'OUTBOUND', user: { name: 'Vikram' }, createdAt: '2026-11-01T00:00:00Z' }],
+    ['Invoices', 'invoices', { id: 4, invoiceNumber: 'INV-4', amount: 1, status: 'PAID', contact: { name: 'Li Wei' }, dueDate: '2026-11-01T00:00:00Z' }],
+    ['Expenses', 'expenses', { id: 5, title: 'Software', amount: 1, category: 'Software', status: 'Approved', user: { name: 'Rajesh' } }],
+  ])('shows one shared footer filter for Generic CRM %s', async (tabLabel, type, row) => {
     fetchApiMock.mockImplementation((url, opts) => {
       if (url.startsWith('/api/reports/query')) return Promise.resolve(sampleData);
       if (url.startsWith(`/api/reports/detailed/${type}`)) return Promise.resolve({ data: [row], total: 1, totalPages: 1 });
@@ -476,24 +508,13 @@ describe('<Reports /> — broad page surface', () => {
     });
     render(<Reports />);
     fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
-    if (tabLabel !== 'Deals') fireEvent.click(await screen.findByRole('button', { name: tabLabel }));
+    fireEvent.click(await screen.findByRole('button', { name: tabLabel }));
 
-    for (const [label, value] of filters) {
-      fireEvent.click(await screen.findByRole('button', { name: `Filter ${label}` }));
-      fireEvent.click(screen.getByRole('option', { name: value }));
-    }
-
-    await waitFor(() => {
-      const matchingCall = fetchApiMock.mock.calls.find(([url]) => {
-        if (!url.startsWith(`/api/reports/detailed/${type}?`)) return false;
-        const params = new URL(url, 'http://localhost').searchParams;
-        return filters.every(([, value, key]) => params.get(key) === value);
-      });
-      expect(matchingCall).toBeTruthy();
-    });
+    expect(await screen.findByRole('button', { name: /Filter by/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Filter by/i })).toHaveLength(1);
   });
 
-  it('renders a column-filter menu outside the clipped detail-table container', async () => {
+  it('does not render duplicate column-filter menus in the detail table', async () => {
     const deal = { id: 1, title: 'Deal', amount: 1, stage: 'won', owner: { name: 'Rajesh' }, contact: { name: 'Kanchan' }, createdAt: '2026-11-01T00:00:00Z' };
     fetchApiMock.mockImplementation((url, opts) => {
       if (url.startsWith('/api/reports/query')) return Promise.resolve(sampleData);
@@ -504,11 +525,9 @@ describe('<Reports /> — broad page surface', () => {
 
     render(<Reports />);
     fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Filter Stage' }));
-
-    const menu = screen.getByRole('listbox', { name: 'Filter Stage' });
-    expect(menu.parentElement).toBe(document.body);
-    expect(menu).toHaveStyle({ position: 'fixed' });
+    fireEvent.click(await screen.findByRole('button', { name: /^Deals$/i }));
+    expect(await screen.findByRole('button', { name: /Filter by/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Filter Stage' })).not.toBeInTheDocument();
   });
 
   it('Detailed Data view shows empty-state when no records returned', async () => {
@@ -542,6 +561,7 @@ describe('<Reports /> — broad page surface', () => {
 
     render(<Reports />);
     fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Deals$/i }));
 
     await waitFor(() => {
       expect(screen.getByText('Scrollable deal 1')).toBeInTheDocument();
@@ -620,7 +640,8 @@ describe('<Reports /> — broad page surface', () => {
 
   it('Schedule modal opens with all form fields when Schedule button clicked', async () => {
     render(<Reports />);
-    fireEvent.click(screen.getByRole('button', { name: /Schedule/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Schedule$/i }));
 
     await waitFor(() => {
       expect(
@@ -645,7 +666,8 @@ describe('<Reports /> — broad page surface', () => {
 
   it('Schedule modal: invalid email format calls notify.error and does NOT POST', async () => {
     render(<Reports />);
-    fireEvent.click(screen.getByRole('button', { name: /Schedule/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Schedule$/i }));
 
     await waitFor(() => {
       expect(
@@ -679,7 +701,8 @@ describe('<Reports /> — broad page surface', () => {
 
   it('Schedule modal: valid form POSTs /api/report-schedules with parsed recipients', async () => {
     render(<Reports />);
-    fireEvent.click(screen.getByRole('button', { name: /Schedule/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Schedule$/i }));
 
     await waitFor(() => {
       expect(
@@ -742,20 +765,21 @@ describe('<Reports /> — broad page surface', () => {
     expect(screen.getByRole('table')).toHaveStyle({ width: '100%', minWidth: '0px' });
   });
 
-  it('exports a chart PDF with the display currency rather than a default deal-detail report', async () => {
+  it('keeps Export available only in Detailed Data', async () => {
     fetchApiMock.mockImplementation((url, opts) => url.startsWith('/api/currencies')
       ? Promise.resolve([{ code: 'USD', exchangeRate: 1 }, { code: 'INR', exchangeRate: 83 }])
       : defaultFetchImpl(url, opts));
     render(<Reports />);
-    fireEvent.change(await screen.findByLabelText('Display currency'), { target: { value: 'INR' } });
-    fireEvent.click(screen.getByRole('button', { name: /PDF/i }));
+    expect(screen.queryByRole('button', { name: /^Export$/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Deals$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Export$/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /PDF/i }));
     await waitFor(() => {
       const call = fetchSpy.mock.calls.find(([url]) => url.includes('/api/reports/export-pdf'));
       expect(call).toBeTruthy();
       const params = new URL(call[0], 'http://localhost').searchParams;
-      expect(params.get('type')).toBe('chart');
-      expect(params.get('metric')).toBe('revenue');
-      expect(params.get('currency')).toBe(screen.getByLabelText('Display currency').value);
+      expect(params.get('type')).not.toBe('chart');
     });
   });
 
@@ -770,7 +794,9 @@ describe('<Reports /> — broad page surface', () => {
       ).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Excel \/ CSV/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Deals$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Export$/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: /CSV \(\.csv\)/i }));
 
     await waitFor(() => {
@@ -780,10 +806,34 @@ describe('<Reports /> — broad page surface', () => {
       expect(fetchCall).toBeTruthy();
       // Bearer header from getAuthToken().
       expect(fetchCall[1].headers.Authorization).toBe('Bearer test-token');
-      // Chart-mode params: metric + groupBy on the URL.
-      expect(fetchCall[0]).toContain('metric=revenue');
-      expect(fetchCall[0]).toContain('groupBy=stage');
-      expect(fetchCall[0]).toContain('currency=');
+      expect(fetchCall[0]).toContain('type=deals');
+    });
+  });
+
+  it('Generic CRM exports only selected leads and offers PDF in the Export menu', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url.startsWith('/api/reports/query')) return Promise.resolve(sampleData);
+      if (url.startsWith('/api/reports/detailed/contacts')) {
+        return Promise.resolve({ data: [{ id: 42, name: 'Selected Lead', email: 'selected@example.com' }], total: 1, totalPages: 1 });
+      }
+      return Promise.resolve([]);
+    });
+
+    render(<Reports tenant={{ vertical: 'generic' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Leads$/i }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select report lead Selected Lead' }));
+    expect(screen.getByText('1 row selected')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Export$/i }));
+    expect(screen.getByRole('menuitem', { name: /PDF/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: /CSV/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Export CSV' }));
+
+    await waitFor(() => {
+      const call = fetchSpy.mock.calls.find(([url]) => url.includes('/api/reports/export-csv'));
+      expect(call).toBeTruthy();
+      expect(new URL(call[0], 'http://localhost').searchParams.get('selectedIds')).toBe('42');
+      expect(JSON.parse(new URL(call[0], 'http://localhost').searchParams.get('columns'))).toEqual(expect.arrayContaining([expect.objectContaining({ key: 'name', label: 'Name' })]));
     });
   });
 });

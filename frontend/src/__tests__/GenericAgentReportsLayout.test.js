@@ -60,8 +60,8 @@ describe('Generic CRM Agent Reports table layout', () => {
     });
   });
 
-  it('removes every leaderboard hover effect from Generic CRM', () => {
-    expect(agentReportsSource).not.toMatch(/\bTooltip\b/);
+  it('removes leaderboard card hover effects without suppressing the chart tooltip', () => {
+    expect(agentReportsSource).toMatch(/<Tooltip[^/]*wrapperStyle=\{\{\s*zIndex:\s*9999/);
     expect(declarationsFor(
       'body[data-vertical="generic"] .agent-reports-leaderboard.card:hover',
     )).toMatchObject({

@@ -21,19 +21,15 @@
  * Everything else must literally match req.user.wellnessRole.
  *
  * Optional second argument `{ anyOfPermissions: [{module, action}, ...] }`
- * lets a route ALSO accept RBAC-permission-based access — any user
- * whose effective permissions include AT LEAST ONE of the listed
- * grants passes the gate, even without a matching wellnessRole. This
- * is what makes a brand-new custom role (e.g. "Receptionist") created
- * in the Roles & Permissions admin UI immediately usable: the admin
- * grants `appointments.read` to the role and the user gains access to
- * every route whose `anyOfPermissions` lists that grant — with NO
- * code changes anywhere.
+ * accepts saved permission grants as an alternative to the role list.
+ * Routes that set `permissionsAuthoritative: true` require one of those
+ * grants before considering any role name. This lets tenant admins control
+ * access for built-in and custom roles through the same permissions matrix.
  *
  * Backwards-compat: tokens minted before the JWT carries `wellnessRole`
- * lack the claim entirely. They will fail any clinical/operational gate
- * unless the caller is ADMIN or MANAGER. That is the correct behavior —
- * a USER with no wellnessRole has no clinical mandate, so 403 is right.
+ * lack the claim entirely. Legacy role-only routes still require ADMIN,
+ * MANAGER, or a matching wellnessRole; permission-authoritative routes
+ * require the saved grant instead.
  *
  * On reject we surface a stable code so the frontend / tests can
  * distinguish role denials from generic 403s. As of #590 / #591, the
@@ -120,13 +116,10 @@ function verifyWellnessRole(allowed, opts = {}) {
   const anyOfPermissions = Array.isArray(opts.anyOfPermissions)
     ? opts.anyOfPermissions.filter((p) => p && p.module && p.action)
     : [];
-  // Explicit deny list — wellnessRoles that are blocked from this gate
-  // REGARDLESS of any permission grants their RBAC role might carry.
-  // Use for sensitive surfaces (PHI read/write) where a clerical role
-  // like "helper" must never gain access via the anyOfPermissions
-  // backdoor, even if their assigned RBAC role grants e.g.
-  // appointments.read for self-service. Bypass for ADMIN/MANAGER is
-  // intentional — owners + managers always override.
+  const permissionsAuthoritative = opts.permissionsAuthoritative === true;
+  // In permission-authoritative mode, explicit grants take precedence over
+  // both the legacy role allowlist and deny list. Other call sites may keep
+  // the older role-first fallback while they are being migrated.
   const denyWellnessRoles = Array.isArray(opts.deny)
     ? opts.deny.filter((r) => typeof r === "string" && r)
     : [];
@@ -148,17 +141,45 @@ function verifyWellnessRole(allowed, opts = {}) {
         code: "WELLNESS_TENANT_REQUIRED",
       });
     }
+    // Permission-authoritative gates check saved grants before considering
+    // legacy role names. This lets admins manage built-in and custom roles
+    // from the same matrix without role-name bypasses.
+    if (permissionsAuthoritative && anyOfPermissions.length > 0) {
+      if (!req.user.tenantId || !req.user.userId) {
+        return res.status(403).json({
+          error: RBAC_DENIED_MESSAGE,
+          code: "WELLNESS_ROLE_FORBIDDEN",
+          allowed,
+        });
+      }
+      try {
+        const userPerms = await requirePermissionModule.getUserPermissions(
+          req.user.tenantId,
+          req.user.userId,
+        );
+        if (anyOfPermissions.some(({ module, action }) =>
+          userPerms.has(`${module}.${action}`),
+        )) {
+          return next();
+        }
+      } catch (_e) {
+        // Fail closed: a permissions lookup failure must never become access.
+      }
+      return res.status(403).json({
+        error: RBAC_DENIED_MESSAGE,
+        code: "WELLNESS_ROLE_FORBIDDEN",
+        allowed,
+      });
+    }
+
     if (allowed.includes("admin") && req.user.role === "ADMIN") return next();
     if (allowed.includes("manager") && req.user.role === "MANAGER")
       return next();
     if (req.user.wellnessRole && allowed.includes(req.user.wellnessRole)) {
       return next();
     }
-    // Explicit deny check runs BEFORE the anyOfPermissions backdoor so a
-    // helper with the seeded USER role (which carries appointments.read
-    // for self-service appointments) still gets 403 on PHI surfaces.
-    // Order matters: ADMIN/MANAGER bypass above is intentional, then
-    // wellnessRole allowlist, then deny gate, then permission fallback.
+    // Legacy role-only gates retain their explicit deny and clinical-role
+    // behavior until migrated to permission-bearing gates.
     if (
       denyWellnessRoles.length > 0 &&
       req.user.wellnessRole &&
@@ -182,27 +203,21 @@ function verifyWellnessRole(allowed, opts = {}) {
     ) {
       return next();
     }
-    // RBAC-permission fallback: pass if the user's effective
-    // permissions (merged from every UserRole assignment) include AT
-    // LEAST ONE of the route's `anyOfPermissions` grants. Lets an
-    // admin spin up a brand-new custom role like "Receptionist" in
-    // Roles & Permissions, grant `appointments.read`, and have the
-    // assignee immediately use the appointments UI — without needing
-    // to also pick a wellnessRole or edit any code.
+    // Compatibility mode for routes not yet migrated: any listed permission
+    // remains an alternative to the legacy role allowlist.
     if (anyOfPermissions.length > 0 && req.user.tenantId && req.user.userId) {
       try {
         const userPerms = await requirePermissionModule.getUserPermissions(
           req.user.tenantId,
           req.user.userId,
         );
-        for (const { module, action } of anyOfPermissions) {
-          if (userPerms.has(`${module}.${action}`)) {
-            return next();
-          }
+        if (anyOfPermissions.some(({ module, action }) =>
+          userPerms.has(`${module}.${action}`),
+        )) {
+          return next();
         }
       } catch (_e) {
-        // Fail-closed: if the permission lookup throws, fall through
-        // to 403 — never accidentally grant access on a DB hiccup.
+        // Fail-closed: a permissions lookup failure must never become access.
       }
     }
     // `allowed` stays in the envelope to honour the #274 contract

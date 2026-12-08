@@ -26,8 +26,8 @@
  *      is in-flight.
  *
  * Drift note: patient row-action / detail-page contracts are pinned by
- * PatientDetail.test.jsx. This file covers the roster page chrome +
- * search debounce + modal-create validation.
+ * PatientDetail.test.jsx. This file also pins the roster table's contact
+ * column sizing and the disabled row-action state for restricted roles.
  *
  * The roster was rewritten (commit 2bbcde7) to use URL-driven filters,
  * a "+ Add" dropdown, and a portaled PatientCreateModal — assertions
@@ -65,6 +65,13 @@ vi.mock('../../utils/notify', () => ({
 
 vi.mock('../../utils/date', () => ({
   formatDate: (d) => (d ? new Date(d).toISOString().slice(0, 10) : '—'),
+}));
+
+const { usePermissionsMock } = vi.hoisted(() => ({
+  usePermissionsMock: vi.fn(),
+}));
+vi.mock('../../hooks/usePermissions', () => ({
+  usePermissions: (...args) => usePermissionsMock(...args),
 }));
 
 import Patients from '../../pages/wellness/Patients';
@@ -138,6 +145,11 @@ describe('<wellness/Patients /> — page surface', () => {
     notifySuccess.mockReset();
     notifyConfirm.mockReset();
     notifyConfirm.mockResolvedValue(true);
+    usePermissionsMock.mockReset();
+    usePermissionsMock.mockReturnValue({
+      isReady: true,
+      hasPermission: () => true,
+    });
     // jsdom doesn't implement scrollIntoView; harmless stub so any code path
     // that uses it (legacy or future) doesn't blow up the render.
     if (!Element.prototype.scrollIntoView) {
@@ -219,6 +231,34 @@ describe('<wellness/Patients /> — page surface', () => {
     // Name is a Link to /wellness/patients/<id>.
     const link = screen.getByRole('link', { name: 'Anita Sharma' });
     expect(link.getAttribute('href')).toBe('/wellness/patients/1');
+  });
+
+  it('keeps contact columns and the actions column wide enough to inspect', async () => {
+    renderPatients();
+    await waitFor(() => expect(screen.getByText('Anita Sharma')).toBeInTheDocument());
+
+    const table = screen.getByRole('table');
+    expect(table.style.minWidth).toBe('1400px');
+    expect(screen.getByText('+919876543210', { exact: false }).closest('td'))
+      .toHaveAttribute('title', '+919876543210');
+    expect(screen.getByText('anita@example.com', { exact: false }).closest('td'))
+      .toHaveAttribute('title', 'anita@example.com');
+    expect(within(table).getByRole('columnheader', { name: 'Actions' }))
+      .toHaveStyle({ width: '128px' });
+  });
+
+  it('shows row actions disabled when the receptionist lacks action permissions', async () => {
+    usePermissionsMock.mockReturnValue({
+      isReady: true,
+      hasPermission: (module, action) => module === 'patients' && action === 'read',
+    });
+
+    renderPatients();
+    await waitFor(() => expect(screen.getByText('Anita Sharma')).toBeInTheDocument());
+
+    expect(screen.getByRole('button', { name: 'Call Anita Sharma' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Edit Anita Sharma' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Delete Anita Sharma' })).toBeDisabled();
   });
 
   it('renders "No patients match." when /api/wellness/patients returns []', async () => {

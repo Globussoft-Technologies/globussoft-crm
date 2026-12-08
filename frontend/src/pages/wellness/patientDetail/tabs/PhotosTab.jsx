@@ -3,12 +3,15 @@ import { Trash2, X, ZoomIn, ZoomOut, Maximize, Minimize } from 'lucide-react';
 import { fetchApi, getAuthToken } from '../../../../utils/api';
 import { useNotify } from '../../../../utils/notify';
 import { formatDate } from '../../../../utils/date';
+import { usePermissions } from '../../../../hooks/usePermissions';
 import { DateRangeFilter, resolveDateRange, EMPTY_DATE_FILTER } from '../../../../components/wellness/DateRangeFilter';
 import { labelStyle, inputStyle } from '../shared/helpers';
 
 // ── Photos tab — before/after upload per visit ────────────────────
 export default function PhotosTab({ patient, onSaved }) {
   const notify = useNotify();
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const canManagePhotos = permissionsReady && hasPermission('visits', 'update');
   const [visitId, setVisitId] = useState(patient.visits[0]?.id || '');
   const [kind, setKind] = useState('before');
   const [uploading, setUploading] = useState(false);
@@ -28,6 +31,7 @@ export default function PhotosTab({ patient, onSaved }) {
   const after  = visit?.photosAfter  ? JSON.parse(visit.photosAfter)  : [];
 
   const upload = async (e) => {
+    if (!canManagePhotos) return;
     const files = e.target.files;
     if (!files || files.length === 0 || !visitId) return;
     setUploading(true);
@@ -48,6 +52,7 @@ export default function PhotosTab({ patient, onSaved }) {
   };
 
   const remove = async (url, k) => {
+    if (!canManagePhotos) return;
     if (!await notify.confirm('Delete this photo?')) return;
     await fetchApi(`/api/wellness/visits/${visitId}/photos`, {
       method: 'DELETE', body: JSON.stringify({ url, kind: k }),
@@ -84,16 +89,18 @@ export default function PhotosTab({ patient, onSaved }) {
             <option value="after">After</option>
           </select>
         </div>
-        <label style={{ padding: '0.55rem 1rem', background: 'var(--accent-color)', color: '#fff', borderRadius: 8, cursor: 'pointer', display: 'inline-block' }}>
-          {uploading ? 'Uploading…' : 'Upload photos'}
-          <input type="file" multiple accept="image/*" onChange={upload} style={{ display: 'none' }} disabled={!visitId || uploading} />
-        </label>
+        {canManagePhotos && (
+          <label style={{ padding: '0.55rem 1rem', background: 'var(--accent-color)', color: '#fff', borderRadius: 8, cursor: 'pointer', display: 'inline-block' }}>
+            {uploading ? 'Uploading…' : 'Upload photos'}
+            <input type="file" multiple accept="image/*" onChange={upload} style={{ display: 'none' }} disabled={!visitId || uploading} />
+          </label>
+        )}
       </div>
 
       {visit && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-          <PhotoColumn title="Before" urls={before} onRemove={(u) => remove(u, 'before')} onView={setLightboxUrl} />
-          <PhotoColumn title="After"  urls={after}  onRemove={(u) => remove(u, 'after')}  onView={setLightboxUrl} />
+          <PhotoColumn title="Before" urls={before} onRemove={(u) => remove(u, 'before')} canRemove={canManagePhotos} onView={setLightboxUrl} />
+          <PhotoColumn title="After"  urls={after}  onRemove={(u) => remove(u, 'after')}  canRemove={canManagePhotos} onView={setLightboxUrl} />
         </div>
       )}
 
@@ -116,7 +123,7 @@ function displayPhotoSrc(u) {
   return u;
 }
 
-function PhotoColumn({ title, urls, onRemove, onView }) {
+function PhotoColumn({ title, urls, onRemove, canRemove, onView }) {
   return (
     <div>
       <h4 style={{ marginBottom: '0.5rem', fontSize: '0.85rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{title} ({urls.length})</h4>
@@ -131,13 +138,13 @@ function PhotoColumn({ title, urls, onRemove, onView }) {
               title="Click to view"
               style={{ width: '100%', height: 100, objectFit: 'cover', borderRadius: 6, border: '1px solid rgba(255,255,255,0.05)', cursor: onView ? 'zoom-in' : 'default' }}
             />
-            <button
+            {canRemove && <button
               onClick={(e) => { e.stopPropagation(); onRemove(u); }}
               aria-label="Delete photo"
               style={{ position: 'absolute', top: 4, right: 4, background: 'rgba(0,0,0,0.7)', border: 'none', color: '#fff', borderRadius: 4, padding: '2px 4px', cursor: 'pointer' }}
             >
               <Trash2 size={10} />
-            </button>
+            </button>}
           </div>
         ))}
       </div>

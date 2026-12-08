@@ -1,6 +1,7 @@
 const permissionModule = require('./requirePermission');
 const tenantVerticalModule = require('../lib/tenantVertical');
 const {
+  verifyRole,
   RBAC_DENIED_MESSAGE,
   RBAC_DENIED_CODE,
 } = require('./auth');
@@ -26,6 +27,11 @@ function roleOrWellnessPermission(allowedRoles, permissions) {
     const user = req.user;
     if (!user) return deny(res);
 
+    // OWNER is the explicit cross-tenant superuser capability. Every
+    // tenant-scoped role, including ADMIN and MANAGER, follows its permission
+    // rows so API actions match the Roles & Permissions matrix.
+    if (user.isOwner) return next();
+
     if (roles.has(String(user.role || '').toUpperCase())) return next();
     if (String(user.userType || '').toUpperCase() === 'CUSTOMER') return deny(res);
 
@@ -47,4 +53,37 @@ function roleOrWellnessPermission(allowedRoles, permissions) {
   };
 }
 
-module.exports = { roleOrWellnessPermission };
+/**
+ * Preserve a shared endpoint's legacy role policy outside Wellness, while
+ * using exact RBAC grants for Wellness tenant staff. This is for routers
+ * mounted at vertical-neutral paths such as /api/attendance and /api/leave.
+ */
+function roleOrWellnessPermissionForSharedRoute(allowedRoles, permissions) {
+  const legacyRoleGate = verifyRole(allowedRoles);
+  const wellnessPermissionGate = roleOrWellnessPermission([], permissions);
+
+  return async (req, res, next) => {
+    if (!req.user) return deny(res);
+    if (req.user.isOwner) return next();
+
+    try {
+      const resolution = await tenantVerticalModule.resolveTenantVerticalDetailed(
+        req.user.tenantId,
+      );
+      if (resolution.lookupFailed || !resolution.vertical) return deny(res);
+      if (resolution.vertical === 'wellness') {
+        return wellnessPermissionGate(req, res, next);
+      }
+    } catch (err) {
+      console.error('[roleOrWellnessPermissionForSharedRoute] vertical check failed:', err);
+      return deny(res);
+    }
+
+    return legacyRoleGate(req, res, next);
+  };
+}
+
+module.exports = {
+  roleOrWellnessPermission,
+  roleOrWellnessPermissionForSharedRoute,
+};

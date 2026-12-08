@@ -57,13 +57,10 @@ function requirePackageListPermission(req, res, next) {
 
 const tenantWhere = (req, extra = {}) => ({ tenantId: req.user.tenantId, ...extra });
 
-// Packages are commercial config, not PHI. Same gate shape as
-// service-categories: admin/manager by wellnessRole, with an escape hatch for
-// any custom RBAC role granted `services.write`.
-const adminGate = verifyWellnessRole(
-  ["admin", "manager"],
-  { anyOfPermissions: [{ module: "services", action: "write" }] },
-);
+// Package CRUD follows the Memberships page's explicit action grants.
+const canCreatePackage = requirePermission("wellness_packages", "write");
+const canUpdatePackage = requirePermission("wellness_packages", "update");
+const canDeletePackage = requirePermission("wellness_packages", "delete");
 
 // An optional patient assignment creates a clinical TreatmentPlan as well as
 // commercial package config. Keep that path behind the same PHI-write posture
@@ -81,6 +78,7 @@ const patientPlanWriteGate = verifyWellnessRole(
       { module: "prescriptions", action: "write" },
       { module: "consents", action: "write" },
     ],
+    permissionsAuthoritative: true,
     deny: ["helper", "telecaller"],
   },
 );
@@ -94,16 +92,8 @@ function requirePatientWriteForAssignment(req, res, next) {
 // Handling a session request is scheduling work, not catalog config, so it
 // takes the same gate as the rest of the appointment book rather than the
 // admin-only gate that guards package pricing.
-const schedulingGate = verifyWellnessRole(
-  ["clinical", "doctor", "professional", "telecaller", "admin", "manager"],
-  {
-    anyOfPermissions: [
-      { module: "calendar", action: "write" },
-      { module: "appointments", action: "write" },
-      { module: "visits", action: "write" },
-    ],
-  },
-);
+const schedulingReadGate = requirePermission("appointments", "read");
+const schedulingUpdateGate = requirePermission("appointments", "update");
 
 const MAX_SESSIONS = 60;
 const MAX_SERVICES_PER_PACKAGE = 25;
@@ -898,7 +888,7 @@ router.get("/packages", verifyToken, requirePackageListPermission, async (req, r
  * When patientId is present, the package and its active TreatmentPlan are
  * created together so a designed package cannot be saved without assignment.
  */
-router.post("/packages", adminGate, requirePatientWriteForAssignment, async (req, res) => {
+router.post("/packages", canCreatePackage, requirePatientWriteForAssignment, async (req, res) => {
   try {
     const { error, data } = normalizePackageBody(req.body || {});
     if (error) return res.status(error.status).json(error.body);
@@ -1043,7 +1033,7 @@ router.post("/packages", adminGate, requirePatientWriteForAssignment, async (req
  * flipping `isPublic` must not silently re-price a package at today's service
  * prices.
  */
-router.put("/packages/:id", adminGate, async (req, res) => {
+router.put("/packages/:id", canUpdatePackage, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const existing = await prisma.servicePackage.findFirst({ where: tenantWhere(req, { id }) });
@@ -1132,7 +1122,7 @@ router.put("/packages/:id", adminGate, async (req, res) => {
  * still resolves. `?hard=true` removes the row outright, for a draft created
  * by mistake.
  */
-router.delete("/packages/:id", adminGate, async (req, res) => {
+router.delete("/packages/:id", canDeletePackage, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const existing = await prisma.servicePackage.findFirst({ where: tenantWhere(req, { id }) });
@@ -1837,7 +1827,7 @@ router.post("/packages/plans/:planId/request-session", verifyToken, myPackagesRe
  * The clinic's queue of unanswered requests, oldest first — a queue is worked
  * from the front.
  */
-router.get("/packages/session-requests", schedulingGate, async (req, res) => {
+router.get("/packages/session-requests", schedulingReadGate, async (req, res) => {
   try {
     const rows = await prisma.visit.findMany({
       where: { tenantId: req.user.tenantId, status: "requested", treatmentPlanId: { not: null } },
@@ -1869,7 +1859,7 @@ router.get("/packages/session-requests", schedulingGate, async (req, res) => {
  *
  * Accepting does NOT spend a session — completing the visit does.
  */
-router.post("/packages/session-requests/:visitId/accept", schedulingGate, async (req, res) => {
+router.post("/packages/session-requests/:visitId/accept", schedulingUpdateGate, async (req, res) => {
   try {
     const { userId, tenantId } = req.user;
     const visitId = Number(req.params.visitId);
@@ -1930,7 +1920,7 @@ router.post("/packages/session-requests/:visitId/accept", schedulingGate, async 
  * Cancels the request. The session is untouched — nothing was spent — so the
  * patient can ask again.
  */
-router.post("/packages/session-requests/:visitId/decline", schedulingGate, async (req, res) => {
+router.post("/packages/session-requests/:visitId/decline", schedulingUpdateGate, async (req, res) => {
   try {
     const { userId, tenantId } = req.user;
     const visitId = Number(req.params.visitId);

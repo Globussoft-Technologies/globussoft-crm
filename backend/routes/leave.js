@@ -35,8 +35,16 @@
 
 const express = require("express");
 const prisma = require("../lib/prisma");
-const { verifyToken, verifyRole } = require("../middleware/auth");
-const { requirePermission } = require("../middleware/requirePermission");
+const { verifyToken } = require("../middleware/auth");
+const {
+  requirePermission,
+  userHasPermission,
+} = require("../middleware/requirePermission");
+const {
+  roleOrWellnessPermission,
+  roleOrWellnessPermissionForSharedRoute,
+} = require("../middleware/wellnessPermissionGate");
+const { resolveTenantVerticalDetailed } = require("../lib/tenantVertical");
 const { writeAudit } = require("../lib/audit");
 
 const router = express.Router();
@@ -48,17 +56,62 @@ const GROUP_LEAVE_TYPES = ["CASUAL", "SICK", "EARNED"];
 const GROUP_LEAVE_TYPE_LABELS = { CASUAL: "Casual", SICK: "Sick", EARNED: "Annual / Earned" };
 const ACCRUAL_PATTERNS = ["UPFRONT", "MONTHLY", "QUARTERLY"];
 const manageLeavePolicies = requirePermission("leave_policies", "manage");
+const leaveReadGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [{ module: "wellness_leave", action: "read" }, { module: "leave", action: "read" }],
+);
+const leaveManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "wellness_leave", action: "manage" }, { module: "leave", action: "manage" }],
+);
+const wellnessLeavePolicyManageGate = roleOrWellnessPermission(
+  [],
+  [
+    { module: "wellness_leave", action: "manage" },
+    { module: "leave", action: "manage" },
+    { module: "leave_policies", action: "manage" },
+  ],
+);
 
 function customLeaveTypeCode(displayName) {
   return `CUSTOM:${String(displayName || "").trim().normalize("NFKC").toLowerCase()}`;
 }
 
-function requireLeavePolicyManagement(req, res, next) {
-  // Preserve the legacy system-admin capability even for older tenants whose
-  // saved ADMIN permission matrix predates the leave_policies module. HR can
-  // receive the narrower leave_policies.manage grant through RBAC.
+async function requireLeavePolicyManagement(req, res, next) {
+  // Wellness page permissions are authoritative, including for ADMIN. The
+  // generic/travel Leave Policy API keeps its legacy ADMIN bypass and the
+  // existing leave_policies.manage grant for HR roles.
+  const verticalResolution = await resolveTenantVerticalDetailed(req.user?.tenantId);
+  if (verticalResolution.lookupFailed || !verticalResolution.vertical) {
+    return res.status(403).json({
+      error: "You don't have permission to perform this action. Contact your administrator.",
+      code: "RBAC_DENIED",
+    });
+  }
+  if (verticalResolution.vertical === "wellness") {
+    return wellnessLeavePolicyManageGate(req, res, next);
+  }
   if (req.user?.role === "ADMIN") return next();
   return manageLeavePolicies(req, res, next);
+}
+
+async function hasTenantWideLeaveAccess(user, action = "read") {
+  if (!user) return false;
+  const resolution = await resolveTenantVerticalDetailed(user.tenantId);
+  if (resolution.lookupFailed || !resolution.vertical) return false;
+  if (resolution.vertical !== "wellness") {
+    return ["ADMIN", "MANAGER"].includes(String(user.role || "").toUpperCase());
+  }
+  if (await userHasPermission(user, "leave", action)) return true;
+  if (action === "manage" && await userHasPermission(user, "leave_policies", "manage")) return true;
+  return false;
+}
+
+async function hasWellnessLeaveManagePermission(user) {
+  const resolution = await resolveTenantVerticalDetailed(user?.tenantId);
+  if (resolution.lookupFailed || resolution.vertical !== "wellness") return false;
+  return (await userHasPermission(user, "leave", "manage"))
+    || (await userHasPermission(user, "leave_policies", "manage"));
 }
 
 function parsePositiveIds(raw) {
@@ -248,7 +301,8 @@ async function isPolicyAssignedToUser(policy, tenantId, userId) {
   return false;
 }
 
-function canApproveRequest(request, user) {
+function canApproveRequest(request, user, hasManagePermission = false) {
+  if (hasManagePermission) return true;
   if (request.assignedApproverId != null) {
     return user.role === "ADMIN" || Number(request.assignedApproverId) === Number(user.userId);
   }
@@ -349,7 +403,7 @@ async function getOrCreateBalance(tx, tenantId, userId, policy) {
 // /policies/:id and /balances/:userId family parses don't see "stats" as
 // an :id value.
 // ==============================================================
-router.get("/stats", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.get("/stats", verifyToken, leaveReadGate, async (req, res) => {
   try {
     const where = { tenantId: req.user.tenantId };
 
@@ -774,7 +828,7 @@ router.get("/balances/me", verifyToken, async (req, res) => {
   }
 });
 
-router.get("/balances/:userId", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.get("/balances/:userId", verifyToken, leaveReadGate, async (req, res) => {
   try {
     const userId = parseInt(req.params.userId);
     if (!Number.isFinite(userId)) {
@@ -907,7 +961,7 @@ router.post("/requests", verifyToken, async (req, res) => {
 
 router.get("/requests", verifyToken, async (req, res) => {
   try {
-    const isManager = req.user.role === "ADMIN" || req.user.role === "MANAGER";
+    const isManager = await hasTenantWideLeaveAccess(req.user, "read");
     const where = { tenantId: req.user.tenantId };
     if (req.query.status) where.status = String(req.query.status);
     if (req.query.userId) {
@@ -947,7 +1001,7 @@ router.get("/requests", verifyToken, async (req, res) => {
 router.get("/requests/:id", verifyToken, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
-    const isManager = req.user.role === "ADMIN" || req.user.role === "MANAGER";
+    const isManager = await hasTenantWideLeaveAccess(req.user, "read");
     const r = await prisma.leaveRequest.findFirst({
       where: tenantWhere(req, { id }),
       include: {
@@ -973,6 +1027,7 @@ router.get("/requests/:id", verifyToken, async (req, res) => {
 router.post("/requests/:id/approve", verifyToken, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
+    const hasManagePermission = await hasWellnessLeaveManagePermission(req.user);
     const result = await prisma.$transaction(async (tx) => {
       const r = await tx.leaveRequest.findFirst({ where: { id, tenantId: req.user.tenantId } });
       if (!r) {
@@ -980,7 +1035,7 @@ router.post("/requests/:id/approve", verifyToken, async (req, res) => {
         err.statusCode = 404;
         throw err;
       }
-      if (!canApproveRequest(r, req.user)) {
+      if (!canApproveRequest(r, req.user, hasManagePermission)) {
         const err = new Error("You are not the approver for this leave request");
         err.statusCode = 403;
         err.code = "RBAC_DENIED";
@@ -1029,6 +1084,7 @@ router.post("/requests/:id/approve", verifyToken, async (req, res) => {
 router.post("/requests/:id/reject", verifyToken, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
+    const hasManagePermission = await hasWellnessLeaveManagePermission(req.user);
     const result = await prisma.$transaction(async (tx) => {
       const r = await tx.leaveRequest.findFirst({ where: { id, tenantId: req.user.tenantId } });
       if (!r) {
@@ -1036,7 +1092,7 @@ router.post("/requests/:id/reject", verifyToken, async (req, res) => {
         err.statusCode = 404;
         throw err;
       }
-      if (!canApproveRequest(r, req.user)) {
+      if (!canApproveRequest(r, req.user, hasManagePermission)) {
         const err = new Error("You are not the approver for this leave request");
         err.statusCode = 403;
         err.code = "RBAC_DENIED";
@@ -1149,7 +1205,7 @@ router.post("/requests/:id/cancel", verifyToken, async (req, res) => {
 // uses the actual server clock and is a no-op on non-FY-end days.
 const { runForTenant: runLeavePolicyForTenant } = require("../cron/leavePolicyEngine");
 
-router.post("/policy-carry-forward/run", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.post("/policy-carry-forward/run", verifyToken, leaveManageGate, async (req, res) => {
   try {
     const overrideNow = req.body?.now ? new Date(req.body.now) : new Date();
     if (Number.isNaN(overrideNow.getTime())) {
@@ -1181,7 +1237,7 @@ router.post("/policy-carry-forward/run", verifyToken, verifyRole(["ADMIN"]), asy
 // ADMIN/MANAGER can see all staff availability; others see their own
 router.get('/availability', verifyToken, async (req, res) => {
   try {
-    const isAdminOrManager = ['ADMIN', 'MANAGER'].includes(req.user.role);
+    const isAdminOrManager = await hasTenantWideLeaveAccess(req.user, "read");
 
     // Parse date parameter or default to today
     const dateParam = req.query.date || new Date().toISOString().split('T')[0];

@@ -1,7 +1,8 @@
 const express = require("express");
 const router = express.Router();
 
-const { verifyToken, verifyRole, RBAC_DENIED_MESSAGE } = require("../middleware/auth");
+const { verifyToken, RBAC_DENIED_MESSAGE } = require("../middleware/auth");
+const { requirePermission } = require("../middleware/requirePermission");
 const prisma = require("../lib/prisma");
 const {
   getTenantAiState,
@@ -36,7 +37,7 @@ async function requireWellnessTenant(req, res, next) {
   }
 }
 
-const gate = [verifyToken, requireWellnessTenant, verifyRole(["ADMIN"])];
+const gate = [verifyToken, requireWellnessTenant, requirePermission("settings", "manage")];
 
 router.get("/ai-provider-config", gate, async (req, res) => {
   try {

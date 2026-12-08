@@ -15,6 +15,8 @@ import prisma from '../../lib/prisma.js';
 prisma.patient = prisma.patient || {};
 prisma.patient.findFirst = vi.fn();
 prisma.patient.findMany = vi.fn();
+prisma.service = prisma.service || {};
+prisma.service.findMany = vi.fn().mockResolvedValue([]);
 prisma.visit = prisma.visit || {};
 prisma.visit.findMany = vi.fn();
 prisma.visit.count = vi.fn();
@@ -54,6 +56,7 @@ function makeApp() {
 beforeEach(() => {
   prisma.patient.findFirst.mockReset();
   prisma.patient.findMany.mockReset();
+  prisma.service.findMany.mockReset().mockResolvedValue([]);
   prisma.visit.findMany.mockReset();
   prisma.visit.count.mockReset();
   prisma.contact.findFirst.mockReset();
@@ -102,6 +105,93 @@ describe('GET /api/wellness/patients/:id', () => {
         id: 9001,
         status: 'PAID',
       },
+    });
+    const patientQuery = prisma.patient.findFirst.mock.calls[0][0];
+    expect(patientQuery.include.treatmentPlans).toMatchObject({
+      orderBy: { startedAt: 'desc' },
+      include: {
+        service: true,
+        servicePackage: {
+          select: {
+            id: true,
+            name: true,
+            description: true,
+            serviceIds: true,
+            serviceSessions: true,
+            sessionMode: true,
+            sessions: true,
+            validityDays: true,
+            price: true,
+            currency: true,
+            createdAt: true,
+          },
+        },
+      },
+    });
+  });
+
+  test('returns the catalog package snapshot and assignment timestamp for patient packages', async () => {
+    const assignedAt = new Date('2026-11-01T10:30:00.000Z');
+    prisma.service.findMany.mockResolvedValue([
+      { id: 11, name: 'HydraFacial Elite', durationMin: 45, isActive: false },
+      { id: 12, name: 'LED therapy', durationMin: 20, isActive: true },
+    ]);
+    prisma.patient.findFirst.mockResolvedValue({
+      id: 22,
+      visits: [],
+      prescriptions: [],
+      consents: [],
+      treatmentPlans: [{
+        id: 303,
+        patientId: 22,
+        servicePackageId: 17,
+        name: 'Skin renewal course',
+        status: 'active',
+        totalSessions: 4,
+        completedSessions: 1,
+        startedAt: assignedAt,
+        nextDueAt: new Date('2026-12-01T10:30:00.000Z'),
+        totalPrice: 4500,
+        service: { id: 11, name: 'HydraFacial Elite' },
+        servicePackage: {
+          id: 17,
+          name: 'Skin renewal course',
+          description: 'Four visit skin treatment course',
+          serviceIds: '[11,12]',
+          serviceSessions: '{"11":4,"12":2}',
+          sessionMode: 'combined',
+          sessions: 4,
+          validityDays: 30,
+          price: 4200,
+          currency: 'INR',
+          createdAt: new Date('2026-10-28T08:00:00.000Z'),
+        },
+      }],
+    });
+
+    const res = await request(makeApp()).get('/api/wellness/patients/22');
+
+    expect(res.status).toBe(200);
+    expect(res.body.treatmentPlans[0]).toMatchObject({
+      id: 303,
+      servicePackageId: 17,
+      startedAt: assignedAt.toISOString(),
+      servicePackage: {
+        id: 17,
+        name: 'Skin renewal course',
+        serviceIds: '[11,12]',
+        serviceSessions: '{"11":4,"12":2}',
+        validityDays: 30,
+        currency: 'INR',
+        services: [
+          { id: 11, name: 'HydraFacial Elite', durationMin: 45, isActive: false },
+          { id: 12, name: 'LED therapy', durationMin: 20, isActive: true },
+        ],
+      },
+    });
+    expect(prisma.service.findMany).toHaveBeenCalledWith({
+      where: { tenantId: 1, id: { in: [11, 12] } },
+      select: { id: true, name: true, durationMin: true, isActive: true },
     });
   });
 });

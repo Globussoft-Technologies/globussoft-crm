@@ -33,7 +33,6 @@ const express = require("express");
 const prisma = require("../lib/prisma");
 const { writeAudit, diffFields } = require("../lib/audit");
 const { requirePermission } = require("../middleware/requirePermission");
-const { verifyWellnessRole } = require("../middleware/wellnessRole");
 const { generateReceiptNumber } = require("../lib/inventoryReceiptNumber");
 const { ALLOWED_UNITS, isAllowedUnit, isConvertible } = require("../lib/consumptionUnits");
 // #665: shared inverted-date-range guard — see lib/validateDateRange.js.
@@ -106,11 +105,11 @@ const canUpdateInventory = requirePermission("inventory", "update");
 const canDeleteInventory = requirePermission("inventory", "delete");
 const canManageInventory = requirePermission("inventory", "manage");
 
-// Service-catalog uploads (/upload/service-image, /upload/service-category-image)
-// have no `services:manage` RBAC permission yet, so they fall back to the same
-// admin/manager wellnessRole gate used in routes/service_categories.js and
-// routes/pos.js.
-const adminGate = verifyWellnessRole(["admin", "manager"]);
+// Service image uploads follow the service catalog grants. Inventory stats
+// follow the inventory page grant; neither route depends on built-in role
+// names.
+const serviceImageUpdate = requirePermission("services", "update");
+const inventoryRead = requirePermission("inventory", "read");
 
 // ── ProductCategory CRUD ───────────────────────────────────────────
 
@@ -311,7 +310,7 @@ router.post("/upload/product-image", canWriteProducts, upload.single("file"), as
 // Service catalog + category image uploads — mirrors the product-image
 // shape above so the frontend uploader (multipart 'file' field, returns
 // `{ success, url, filename }`) is identical across both surfaces.
-router.post("/upload/service-image", adminGate, upload.single("file"), async (req, res) => {
+router.post("/upload/service-image", serviceImageUpdate, upload.single("file"), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: "file is required (multipart field 'file')" });
@@ -332,7 +331,7 @@ router.post("/upload/service-image", adminGate, upload.single("file"), async (re
   }
 });
 
-router.post("/upload/service-category-image", adminGate, upload.single("file"), async (req, res) => {
+router.post("/upload/service-category-image", serviceImageUpdate, upload.single("file"), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: "file is required (multipart field 'file')" });
@@ -827,7 +826,7 @@ router.delete("/vendors/:id", canManageInventory, async (req, res) => {
 // Express route ordering: literal-path /inventory/stats declared BEFORE
 // the /inventory/receipts, /inventory/adjustments, /inventory/movements
 // family so future /:id parametrics can't intercept it.
-router.get("/inventory/stats", adminGate, async (req, res) => {
+router.get("/inventory/stats", inventoryRead, async (req, res) => {
   try {
     // Independent validation of ?from and ?to — a bad ?from should
     // surface even if ?to is absent (and vice versa). Mirrors the

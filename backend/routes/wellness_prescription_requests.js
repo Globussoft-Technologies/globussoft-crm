@@ -38,42 +38,16 @@ const express = require("express");
 const router = express.Router();
 
 const { verifyToken } = require("../middleware/auth");
-const { verifyWellnessRole } = require("../middleware/wellnessRole");
+const { requirePermission } = require("../middleware/requirePermission");
 const renewals = require("../lib/prescriptionRenewalService");
 const { writeAudit } = require("../lib/audit");
 const { resolveStockForDrugs, summarizeStock } = require("../lib/drugStock");
 
-const readGate = [
-  verifyToken,
-  verifyWellnessRole(
-    ["admin", "manager", "doctor", "professional", "receptionist", "telecaller"],
-    {
-      anyOfPermissions: [
-        { module: "prescription_requests", action: "read" },
-        // A doctor whose grants pre-date this module still needs to open the
-        // request raised against their own prescription. `prescriptions.read`
-        // is the closest existing grant and every clinical role has it.
-        { module: "prescriptions", action: "read" },
-      ],
-      // Helpers are non-clinical runners — the queue exposes drug names and
-      // patient phone numbers.
-      deny: ["helper"],
-    },
-  ),
-];
+const readGate = [verifyToken, requirePermission("wellness_prescription_requests", "read")];
 
 // Actioning a request is a clinical decision with a patient-visible outcome,
 // so the allow list is narrower than read: no telecaller, no professional.
-const writeGate = [
-  verifyToken,
-  verifyWellnessRole(["admin", "manager", "doctor"], {
-    anyOfPermissions: [
-      { module: "prescription_requests", action: "update" },
-      { module: "prescriptions", action: "write" },
-    ],
-    deny: ["helper", "telecaller"],
-  }),
-];
+const writeGate = [verifyToken, requirePermission("wellness_prescription_requests", "update")];
 
 function sendRenewalError(res, err, context, fallback) {
   if (err && err.name === "RenewalRequestError") {

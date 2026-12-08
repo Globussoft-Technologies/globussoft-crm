@@ -817,10 +817,19 @@ describe('<Attendance /> — wellness regularisation', () => {
     await user.click(regularizationTab);
     expect(await screen.findByText('Clinic Staff')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Attendance Regularization Requests/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Approve/i })).toBeDisabled();
+    const approveButton = screen.getByRole('button', { name: /Approve/i });
+    expect(approveButton).toBeDisabled();
+    expect(approveButton.parentElement).toHaveAttribute('data-icon-tip', 'Enter a decision reason to enable this action.');
+    expect(approveButton.parentElement).toHaveAttribute('tabindex', '0');
+    await user.hover(approveButton);
+    const reviewedBeforeReason = fetchApiMock.mock.calls.some(([url, options]) => (
+      url.endsWith('/regularization-requests/77') && options?.method === 'PATCH'
+    ));
+    expect(reviewedBeforeReason).toBe(false);
     await user.type(screen.getByRole('textbox', { name: /Decision reason for Clinic Staff/i }), 'Verified against the clinic register');
-    expect(screen.getByRole('button', { name: /Approve/i })).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: /Approve/i }));
+    expect(approveButton).toBeEnabled();
+    expect(approveButton.parentElement).toHaveAttribute('data-icon-tip', 'Approve the correction and update the attendance record.');
+    await user.click(approveButton);
 
     await waitFor(() => expect(notify.success).toHaveBeenCalledWith('Attendance request approved'));
     const patchCall = fetchApiMock.mock.calls.find(([url, options]) => url.endsWith('/regularization-requests/77') && options?.method === 'PATCH');

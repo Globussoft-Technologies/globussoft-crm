@@ -19,11 +19,11 @@ const {
 const router = express.Router();
 const automationRead = verifyWellnessRole(["admin", "manager"], {
   anyOfPermissions: [{ module: "whatsapp", action: "read" }],
-  deny: ["doctor", "professional", "helper", "telecaller"],
+  permissionsAuthoritative: true,
 });
 const automationUpdate = verifyWellnessRole(["admin", "manager"], {
   anyOfPermissions: [{ module: "whatsapp", action: "write" }],
-  deny: ["doctor", "professional", "helper", "telecaller"],
+  permissionsAuthoritative: true,
 });
 
 const catalogues = new Map([

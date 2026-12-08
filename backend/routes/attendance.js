@@ -43,7 +43,10 @@ const express = require("express");
 const multer = require("multer");
 const prisma = require("../lib/prisma");
 const crypto = require("crypto");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const {
+  roleOrWellnessPermissionForSharedRoute,
+} = require("../middleware/wellnessPermissionGate");
 const { writeAudit } = require("../lib/audit");
 // CSV / XLSX import-export for the Attendance dashboard toolbar — same
 // helper pair routes/embassy_rules.js uses (RFC4180 + formula-injection
@@ -62,6 +65,36 @@ const { KEYS, getSetting } = require("../lib/tenantSettings");
 const { evaluatePunchGeofence } = require("../lib/attendanceGeofence");
 
 const router = express.Router();
+
+// /api/attendance is shared by Wellness, Travel, and Generic tenants. Keep
+// the legacy role policy outside Wellness, but use the Wellness permission
+// cards for Wellness staff so custom roles receive the access they were
+// granted in Roles & Permissions.
+const attendanceReadGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [
+    { module: "wellness_attendance", action: "read" },
+    { module: "wellness_attendance_dashboard", action: "read" },
+    { module: "attendance", action: "read" },
+    { module: "reports", action: "read" },
+  ],
+);
+const attendanceWriteGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [
+    { module: "wellness_attendance", action: "write" },
+    { module: "wellness_attendance", action: "manage" },
+    { module: "attendance", action: "write" },
+    { module: "attendance", action: "manage" },
+  ],
+);
+const attendanceManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [
+    { module: "wellness_attendance", action: "manage" },
+    { module: "attendance", action: "manage" },
+  ],
+);
 
 // Resolve the punching user's tenant vertical + effective geofence set in
 // one round trip. Returns { vertical, assignedLocations } — the name is a
@@ -627,7 +660,7 @@ router.post("/regularization-requests", verifyToken, async (req, res) => {
   }
 });
 
-router.get("/regularization-requests", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.get("/regularization-requests", verifyToken, attendanceReadGate, async (req, res) => {
   try {
     if (!(await requireWellnessAttendance(req, res))) return;
     const status = String(req.query.status || "PENDING").toUpperCase();
@@ -647,7 +680,7 @@ router.get("/regularization-requests", verifyToken, verifyRole(["ADMIN"]), async
   }
 });
 
-router.patch("/regularization-requests/:requestId", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.patch("/regularization-requests/:requestId", verifyToken, attendanceManageGate, async (req, res) => {
   try {
     if (!(await requireWellnessAttendance(req, res))) return;
     const requestId = Number.parseInt(req.params.requestId, 10);
@@ -781,7 +814,7 @@ router.get("/context", verifyToken, async (req, res) => {
   }
 });
 
-router.get("/staff/:userId", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.get("/staff/:userId", verifyToken, attendanceReadGate, async (req, res) => {
   try {
     const userId = parseInt(req.params.userId);
     if (!Number.isFinite(userId)) {
@@ -823,7 +856,7 @@ router.get("/staff/:userId", verifyToken, verifyRole(["ADMIN", "MANAGER"]), asyn
   }
 });
 
-router.get("/summary", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.get("/summary", verifyToken, attendanceReadGate, async (req, res) => {
   try {
     // #665: reject inverted / invalid date ranges (this endpoint already requires
     // both from + to, but the existing DATE_RANGE_REQUIRED check below catches
@@ -1037,7 +1070,7 @@ router.get("/summary", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req
 // employee name + arrival/departure punctuality labels (derived server-side
 // so the UI doesn't have to re-implement classifyPunctuality / classifyDeparture).
 // Used by the Attendance Dashboard table.
-router.get("/list", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.get("/list", verifyToken, attendanceReadGate, async (req, res) => {
   try {
     const dv = validateDateRange({ from: req.query.from, to: req.query.to });
     if (dv.error) return res.status(dv.error.status).json(dv.error);
@@ -1098,7 +1131,7 @@ router.get("/list", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, r
 // Declared BEFORE the /:id family below so :id="by-month" cannot reach
 // them. Same convention as /summary.
 // ==============================================================
-router.get("/by-month", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.get("/by-month", verifyToken, attendanceReadGate, async (req, res) => {
   try {
     const take = Math.min(parseInt(req.query.limit, 10) || 12, 60);
     const skip = parseInt(req.query.offset, 10) || 0;
@@ -1416,7 +1449,7 @@ function parseAttendanceStamp(value, dayAnchor) {
   return Number.isNaN(dt.getTime()) ? null : dt;
 }
 
-router.get("/import-meta", verifyToken, verifyRole(["ADMIN"]), (req, res) => {
+router.get("/import-meta", verifyToken, attendanceWriteGate, (req, res) => {
   res.json({
     entity: "attendance",
     headers: ATTENDANCE_CSV_HEADERS,
@@ -1433,7 +1466,7 @@ router.get("/import-meta", verifyToken, verifyRole(["ADMIN"]), (req, res) => {
   });
 });
 
-router.get("/import-template", verifyToken, verifyRole(["ADMIN"]), (req, res) => {
+router.get("/import-template", verifyToken, attendanceWriteGate, (req, res) => {
   try {
     if (resolveAttendanceFormat(req) === "xlsx") {
       const buf = toXlsxBuffer(
@@ -1455,7 +1488,7 @@ router.get("/import-template", verifyToken, verifyRole(["ADMIN"]), (req, res) =>
   }
 });
 
-router.get("/export", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.get("/export", verifyToken, attendanceReadGate, async (req, res) => {
   try {
     const dv = validateDateRange({ from: req.query.from, to: req.query.to });
     if (dv.error) return res.status(dv.error.status).json(dv.error);
@@ -1489,7 +1522,7 @@ router.get("/export", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req,
 router.post(
   "/import",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  attendanceWriteGate,
   attendanceUpload.single("file"),
   async (req, res) => {
     try {
@@ -1743,7 +1776,7 @@ router.post(
 // PUT /api/attendance/:id — ADMIN-only edit. Whitelisted fields: clockInAt,
 // clockOutAt, status, notes. totalMinutes is recomputed if both timestamps
 // are present.
-router.put("/:id", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.put("/:id", verifyToken, attendanceManageGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: "invalid id" });
@@ -1792,7 +1825,7 @@ router.put("/:id", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
 });
 
 // DELETE /api/attendance/:id — ADMIN-only hard delete. Audit-logged.
-router.delete("/:id", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.delete("/:id", verifyToken, attendanceManageGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (!Number.isFinite(id)) return res.status(400).json({ error: "invalid id" });
@@ -1818,7 +1851,7 @@ router.delete("/:id", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
 // Biometric devices: admin CRUD + webhook
 // ==============================================================
 
-router.get("/devices", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.get("/devices", verifyToken, attendanceReadGate, async (req, res) => {
   try {
     const items = await prisma.biometricDevice.findMany({
       where: tenantWhere(req),
@@ -1839,7 +1872,7 @@ router.get("/devices", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req
   }
 });
 
-router.post("/devices", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.post("/devices", verifyToken, attendanceManageGate, async (req, res) => {
   try {
     const { deviceId, vendor, locationId, isActive } = req.body;
     if (!deviceId || typeof deviceId !== "string" || !deviceId.trim()) {
@@ -1884,7 +1917,7 @@ router.post("/devices", verifyToken, verifyRole(["ADMIN"]), async (req, res) => 
   }
 });
 
-router.put("/devices/:id", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.put("/devices/:id", verifyToken, attendanceManageGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const existing = await prisma.biometricDevice.findFirst({ where: tenantWhere(req, { id }) });
@@ -1913,7 +1946,7 @@ router.put("/devices/:id", verifyToken, verifyRole(["ADMIN"]), async (req, res) 
   }
 });
 
-router.delete("/devices/:id", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.delete("/devices/:id", verifyToken, attendanceManageGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const existing = await prisma.biometricDevice.findFirst({ where: tenantWhere(req, { id }) });

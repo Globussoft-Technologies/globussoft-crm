@@ -39,10 +39,7 @@ vi.mock('../../utils/notify', () => ({
 
 vi.mock('../../utils/date', () => ({
   formatDate: (d) => (d ? new Date(d).toISOString().slice(0, 10) : '—'),
-}));
-
-vi.mock('../../utils/useFormAutosave', () => ({
-  useFormAutosave: (_key, initial) => [initial, () => {}, false, () => {}],
+  formatDateTime: (d) => (d ? `timestamp:${new Date(d).toISOString()}` : '—'),
 }));
 
 vi.mock('../../components/wellness/DateRangeFilter', () => ({
@@ -134,15 +131,56 @@ describe('<wellness/PatientDetail /> — page surface', () => {
         patientReads += 1;
         return Promise.resolve(patientReads === 1 ? samplePatient : {
           ...samplePatient,
-          treatmentPlans: [{ id: 77, name: 'Updated package', createdAt: '2026-09-30T10:00:00.000Z', totalSessions: 4, sessionsUsed: 0, totalPrice: 1000 }],
+          treatmentPlans: [
+            { id: 76, name: 'Legacy plan', servicePackageId: null, totalSessions: 2, completedSessions: 0 },
+            {
+              id: 77,
+              name: 'Updated package',
+              servicePackageId: 17,
+              status: 'active',
+              startedAt: '2026-09-30T10:00:00.000Z',
+              totalSessions: 4,
+              completedSessions: 1,
+              totalPrice: 1000,
+              nextDueAt: '2026-10-30T10:00:00.000Z',
+              servicePackage: {
+                id: 17,
+                name: 'Updated package',
+                description: 'Four visit skin treatment course',
+                serviceIds: '[11,12]',
+                serviceSessions: '{"11":4,"12":2}',
+                sessionMode: 'combined',
+                sessions: 4,
+                validityDays: 30,
+                currency: 'INR',
+                createdAt: '2026-09-29T10:00:00.000Z',
+              },
+            },
+          ],
         });
       }
+      if (url === '/api/wellness/services') return Promise.resolve([
+        { id: 11, name: 'HydraFacial Elite', durationMin: 45 },
+        { id: 12, name: 'LED therapy', durationMin: 20 },
+      ]);
       return defaultFetchMock(url);
     });
     renderPatientDetail();
     await screen.findByRole('heading', { name: /Anita Sharma/i });
     fireEvent.click(screen.getByRole('button', { name: /^Packages$/i }));
     expect(await screen.findByText('Updated package')).toBeInTheDocument();
+    expect(screen.getByText('HydraFacial Elite')).toBeInTheDocument();
+    expect(screen.getByText('4 sessions · 45 min each')).toBeInTheDocument();
+    expect(screen.getByText('LED therapy')).toBeInTheDocument();
+    expect(screen.getByText('2 sessions · 20 min each')).toBeInTheDocument();
+    expect(screen.getByText('Assigned timestamp:2026-09-30T10:00:00.000Z')).toBeInTheDocument();
+    expect(screen.getByText('Package created timestamp:2026-09-29T10:00:00.000Z')).toBeInTheDocument();
+    expect(screen.getByText(/Valid for 30 days/)).toBeInTheDocument();
+    expect(screen.getByText('₹1000.00')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25');
+    expect(screen.queryByText('Legacy plan')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'New package' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument();
     expect(patientReads).toBe(2);
   });
 
@@ -159,9 +197,9 @@ describe('<wellness/PatientDetail /> — page surface', () => {
     await screen.findByRole('heading', { name: /Anita Sharma/i });
     fireEvent.click(screen.getByRole('button', { name: /^Packages$/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Refresh failed');
-    expect(screen.queryByText('No packages yet.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No packages assigned to this patient yet.')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('No packages yet.')).toBeInTheDocument();
+    expect(await screen.findByText('No packages assigned to this patient yet.')).toBeInTheDocument();
     expect(patientReads).toBe(3);
   });
 

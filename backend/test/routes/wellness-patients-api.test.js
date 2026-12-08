@@ -74,6 +74,8 @@ prisma.user = prisma.user || {};
 prisma.user.findFirst = vi.fn();
 prisma.user.findUnique = vi.fn();
 prisma.user.update = vi.fn();
+prisma.userRole = prisma.userRole || {};
+prisma.userRole.findUnique = vi.fn();
 prisma.visit = prisma.visit || {};
 prisma.visit.findMany = vi.fn();
 prisma.invoice = prisma.invoice || {};
@@ -102,6 +104,7 @@ import request from 'supertest';
 import { createRequire } from 'node:module';
 const requireCJS = createRequire(import.meta.url);
 const wellnessRouter = requireCJS('../../routes/wellness');
+const permissionModule = requireCJS('../../middleware/requirePermission');
 
 function makeApp({
   tenantId = 1,
@@ -135,6 +138,8 @@ beforeEach(() => {
   prisma.user.findFirst.mockReset();
   prisma.user.findUnique.mockReset();
   prisma.user.update.mockReset();
+  prisma.userRole.findUnique.mockReset();
+  prisma.userRole.findUnique.mockResolvedValue(null);
   prisma.$transaction.mockReset();
   prisma.visit.findMany.mockReset();
   prisma.invoice.findMany.mockReset();
@@ -585,5 +590,101 @@ describe('GET /api/wellness/patients?fields=summary — S96+S100 surface firstNa
       firstName: 'Riya',
       lastName: 'Sharma',
     });
+  });
+});
+
+describe('GET /api/wellness/patients — receptionist contact details', () => {
+  test('returns contact fields, masks DOB, and audits the receptionist disclosure', async () => {
+    const patient = {
+      id: 41,
+      tenantId: 1,
+      name: 'Anita Sharma',
+      firstName: 'Anita',
+      lastName: 'Sharma',
+      phone: '+919876543210',
+      secondaryPhone: '+919111122222',
+      email: 'anita@example.com',
+      dob: new Date('1990-04-05T00:00:00Z'),
+      createdAt: new Date('2026-06-10T10:00:00Z'),
+    };
+    prisma.patient.findMany.mockResolvedValue([patient]);
+    prisma.patient.count.mockResolvedValue(1);
+    prisma.userRole.findUnique.mockResolvedValue({
+      role: { key: 'RECEPTIONIST', tenantId: 1 },
+    });
+    const cacheKey = '1::7';
+    permissionModule.PERMISSION_CACHE.set(cacheKey, {
+      permissions: new Set(['patients.read']),
+      timestamp: Date.now(),
+      vertical: 'wellness',
+    });
+
+    try {
+      const res = await request(makeApp({ role: 'USER', wellnessRole: 'receptionist' }))
+        .get('/api/wellness/patients?limit=5');
+
+      expect(res.status).toBe(200);
+      expect(res.body.patients[0]).toMatchObject({
+        name: 'Anita Sharma',
+        phone: '+919876543210',
+        secondaryPhone: '+919111122222',
+        email: 'anita@example.com',
+        dob: '****-04-05',
+      });
+      expect(prisma.userRole.findUnique).toHaveBeenCalledWith({
+        where: { userId: 7 },
+        select: { role: { select: { key: true, tenantId: true } } },
+      });
+
+      const disclosure = prisma.auditLog.create.mock.calls
+        .map(([arg]) => arg.data)
+        .find((entry) => entry.action === 'PII_DISCLOSED');
+      expect(disclosure).toBeTruthy();
+      expect(JSON.parse(disclosure.details).disclosedFields).toContain('phone');
+      expect(JSON.parse(disclosure.details).disclosedFields).toContain('email');
+      expect(JSON.parse(disclosure.details).disclosedFields).not.toContain('dob');
+    } finally {
+      permissionModule.PERMISSION_CACHE.delete(cacheKey);
+    }
+  });
+
+  test('does not reveal contact details when the receptionist assignment belongs to another tenant', async () => {
+    prisma.patient.findMany.mockResolvedValue([
+      {
+        id: 42,
+        tenantId: 1,
+        name: 'Anita Sharma',
+        phone: '+919876543210',
+        email: 'anita@example.com',
+        dob: new Date('1990-04-05T00:00:00Z'),
+        createdAt: new Date('2026-06-10T10:00:00Z'),
+      },
+    ]);
+    prisma.patient.count.mockResolvedValue(1);
+    prisma.userRole.findUnique.mockResolvedValue({
+      role: { key: 'RECEPTIONIST', tenantId: 2 },
+    });
+    const cacheKey = '1::7';
+    permissionModule.PERMISSION_CACHE.set(cacheKey, {
+      permissions: new Set(['patients.read']),
+      timestamp: Date.now(),
+      vertical: 'wellness',
+    });
+
+    try {
+      const res = await request(makeApp({ role: 'USER', wellnessRole: 'receptionist' }))
+        .get('/api/wellness/patients?limit=5');
+
+      expect(res.status).toBe(200);
+      expect(res.body.patients[0]).toMatchObject({
+        name: 'A. Sharma',
+        phone: '+919****3210',
+        email: 'a****@example.com',
+        dob: '****-04-05',
+      });
+      expect(prisma.auditLog.create).not.toHaveBeenCalled();
+    } finally {
+      permissionModule.PERMISSION_CACHE.delete(cacheKey);
+    }
   });
 });

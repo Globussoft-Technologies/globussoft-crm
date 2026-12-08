@@ -118,13 +118,8 @@ const appointmentService = require("../services/appointmentService");
 // ["admin","manager"] gates org-wide reports + catalog edits.
 const { verifyWellnessRole } = require("../middleware/wellnessRole");
 const { roleOrWellnessPermission } = require("../middleware/wellnessPermissionGate");
-const wellnessPageGate = (roles, module, action) =>
-  roleOrWellnessPermission(roles, [{ module, action }]);
-// #539: standard role-gate (orthogonal to verifyWellnessRole  checks the
-// generic role enum ADMIN/MANAGER/USER from the JWT, not the wellnessRole
-// axis). Used by DELETE /patients/:id and other admin-only operations
-// added to this file.
-const { verifyRole } = require("../middleware/auth");
+const wellnessPageGate = (_roles, module, action) =>
+  roleOrWellnessPermission([], [{ module, action }]);
 // RBAC permission gate for the staff-authed "My Prescriptions" page 
 // see GET /api/wellness/my-prescriptions below. Lets any role granted
 // `my_prescriptions.read` view their OWN linked Patient's Rx without
@@ -134,16 +129,6 @@ const {
   userHasPermission,
 } = require("../middleware/requirePermission");
 const { findDuplicateContactFull } = require("../utils/deduplication");
-// #920 slice S59  canonical PHI-read gate factory. The original inline
-// declaration of `phiReadGate` (which lived just below the `phiReadGate`
-// JSDoc block ~line 365) has been replaced with this factory call so the
-// gate's policy is defined ONCE in middleware/phiReadGate.js and reused by
-// any future route that needs the same PHI-read access semantics. The
-// JSDoc block at lines 320-365 below documents WHY the gate exists; the
-// factory call returns byte-equivalent behaviour to the prior inline
-// `verifyWellnessRole([...], { anyOfPermissions: [...], deny: ["helper"] })`
-// declaration. See middleware/phiReadGate.js for the canonical policy.
-const { makePhiReadGate } = require("../middleware/phiReadGate");
 const {
   uploadImage,
   deleteFile,
@@ -422,141 +407,24 @@ const activePatientWhere = (extra = {}) => ({
 const deletedCustomerEmail = (userId, tenantId) =>
   `deleted-customer-${tenantId}-${userId}-${Date.now()}@redacted.local`;
 
-// #527 / #533 (CRIT-02 + HI-04): PHI access gates.
-//
-// Pre-fix the wellness clinical routes were tenant-scoped but had NO
-// wellnessRole check  a JWT with role=USER and no wellnessRole still got
-// 200 on GET /patients (full tenant PII), GET /visits, GET /prescriptions,
-// PUT /patients/:id, etc. Pen-test repro: a USER-role professional editing
-// an Admin-created patient row in tenant 2 (Patient 3584).
-//
-// Two gates layered onto every previously-ungated clinical route:
-//
-//   phiReadGate   reads. Allowed: doctor, professional, telecaller, admin,
-//                  manager. Telecaller stays in because they need patient/
-//                  visit context to dispose junk leads. Helper is OUT 
-//                  helpers are non-clinical (front-desk / runner roles).
-//
-//   phiWriteGate  writes. Same minus telecaller  telecallers route leads
-//                  but don't author clinical records (Rx + consent already
-//                  use stricter gates: requireClinicalRole / verifyWellnessRole
-//                  with explicit ["doctor"]/["admin"] lists).
-//
-// Behavioural change: a USER with no wellnessRole now gets 403
-// WELLNESS_ROLE_FORBIDDEN on every clinical route instead of 200. ADMIN
-// and MANAGER pass through (the verifyWellnessRole "admin"/"manager"
-// special tokens). The cross-professional edit surface stays open by design
-//  clinics share patients across providers; the audit log already records
-// every UPDATE so cross-user edits are traceable.
-//
-// Tenant.vertical check is inherited from verifyWellnessRole  non-wellness
-// tenants get 403 WELLNESS_TENANT_REQUIRED before the role check runs.
-// "clinical" is a meta-token resolved by verifyWellnessRole against the
-// per-tenant WellnessRoleType catalog  ANY wellnessRole with
-// `canTakeVisits = true` (doctor, professional, nurse, stylist, plus any
-// future custom clinical role added in Settings  Wellness Role Types)
-// passes the gate automatically with NO code change. The literal
-// "doctor" / "professional" entries stay alongside it so existing JWTs +
-// the legacy PHI_READ_ROLES contract pinned in wellnessOwnership.test.js
-// continue to work unchanged; the literal match short-circuits the
-// catalog DB lookup for the common case.
-//
-// `anyOfPermissions` opens a SECOND door alongside the wellnessRole
-// match: any user with one of the listed RBAC permissions (granted via
-// Roles & Permissions admin) passes the gate even without a matching
-// wellnessRole. Each entry mirrors the corresponding page in the
-// backend page catalog (lib/pageCatalog.js)  granting the page's
-// listed `requiredPermissions` to a custom role makes that role
-// immediately usable end-to-end (sidebar  page  API).
-// #920 slice S59  was previously an inline `verifyWellnessRole([...], {
-// anyOfPermissions: [...], deny: ["helper"] })` declaration here. The
-// policy now lives in middleware/phiReadGate.js (imported at the top of
-// this file). `makePhiReadGate()` returns the IDENTICAL middleware the
-// inline form did  same allow list, same `anyOfPermissions` cluster,
-// same `deny: ["helper"]`. The JSDoc above documents the WHY; the
-// middleware module documents the policy contents. All 30+ callsites of
-// `phiReadGate` below continue to work unchanged.
-const phiReadGate = makePhiReadGate();
-
-// Permission check for practitioner-assignment surfaces (drag-to-reassign,
-// "Assign doctor" modal, PATCH /visits/:id/assign-doctor). Doctors must be
-// able to edit their OWN visits (vitals, notes, status) but must NOT be able
-// to assign/reassign visits to OTHER practitioners. Assignment is reserved
-// for admin / manager / receptionist / telecaller, OR any role explicitly
-// granted the new `appointments.assign` permission.
+// Clinical routes use action-specific permission gates. This keeps API
+// access aligned with the Wellness sidebar and action controls, regardless
+// of the legacy wellnessRole label.
+// Practitioner assignment requires the dedicated appointments.assign grant.
 async function canAssignPractitioner(req) {
-  if (!req.user) return false;
-  if (req.user.role === "ADMIN" || req.user.role === "MANAGER") return true;
-  const wr = String(req.user.wellnessRole || "").toLowerCase();
-  if (wr === "receptionist" || wr === "telecaller") return true;
-  // Clinical practitioners are never assignment operators, even if they
-  // somehow hold broad `appointments.write` / `calendar.write` grants.
-  if (wr === "doctor" || wr === "professional") return false;
-
   try {
-    // Primary gate: the new granular permission.
-    const hasAssign = await userHasPermission(req.user, "appointments", "assign");
-    if (hasAssign) return true;
-
-    // Fallback for existing tenants before the appointments.assign backfill
-    // runs: non-doctor staff who already have booking + calendar write perms
-    // (receptionists, telecallers) can assign. Doctors are excluded by their
-    // clinical wellnessRole even though they also hold those perms.
-    if (wr !== "doctor" && wr !== "professional") {
-      const [hasApptWrite, hasCalWrite] = await Promise.all([
-        userHasPermission(req.user, "appointments", "write"),
-        userHasPermission(req.user, "calendar", "write"),
-      ]);
-      if (hasApptWrite && hasCalWrite) return true;
-    }
+    return !!req.user && await userHasPermission(req.user, "appointments", "assign");
   } catch (_e) {
     // Fail-closed: any permission lookup error degrades to deny.
   }
   return false;
 }
 
-const phiWriteGate = verifyWellnessRole(
-  ["clinical", "doctor", "professional", "admin", "manager"],
-  {
-    anyOfPermissions: [
-      { module: "patients", action: "write" },
-      { module: "appointments", action: "write" },
-      // `book_appointment.write` + `waitlist.write` opened in v3.8.x
-      // when the `appointments` module was split per-page  a telecaller
-      // with only `book_appointment.write` still needs to call the
-      // booking endpoint, and waitlist promote needs `waitlist.write`.
-      { module: "book_appointment", action: "write" },
-      { module: "waitlist", action: "write" },
-      { module: "calendar", action: "write" },
-      { module: "visits", action: "write" },
-      { module: "prescriptions", action: "write" },
-      { module: "consents", action: "write" },
-    ],
-    // Per the documented gate intent (comment at line 261):
-    //   "phiWriteGate  writes. Same minus telecaller  telecallers
-    //    route leads but don't author clinical records"
-    // The anyOfPermissions backdoor (added in v3.8.x for custom RBAC
-    // roles) accidentally lets telecaller through via the
-    // `appointments.write` grant they have for booking-from-call. Deny
-    // them explicitly so the gate matches its documented contract.
-    // Telecaller's legitimate write paths live on their own gates:
-    //   verifyWellnessRole(["telecaller","admin","manager"]) at lines
-    //   9173+9226 for queue dispose, plus the booking-specific gates
-    //   at /resources, /book/* etc. that list telecaller explicitly.
-    // Helpers are non-clinical (front-desk / runner roles)  never get
-    // PHI write access. Pinned by memberships-api.spec.js:642+646 and
-    // wellness-rbac-regression-api.spec.js:684 (POLICY 1).
-    deny: ["helper", "telecaller"],
-  },
-);
-
-// Staff booking is a deliberately narrower surface than general patient
-// management. Admins/managers always pass; other staff need the page's
-// book_appointment.write grant. Patient portal sessions must never use this
-// gate, even if a future role assignment accidentally gives them that grant.
-const staffAppointmentBookingGate = verifyWellnessRole(
-  ["admin", "manager"],
-  { anyOfPermissions: [{ module: "book_appointment", action: "write" }] },
+// Patient portal sessions must never use the staff booking surface, even if
+// a future role assignment accidentally gives them that permission.
+const staffAppointmentBookingGate = roleOrWellnessPermission(
+  [],
+  [{ module: "book_appointment", action: "write" }],
 );
 function requireStaffAppointmentBooking(req, res, next) {
   if (isCustomerBookingSession(req.user)) {
@@ -568,18 +436,66 @@ function requireStaffAppointmentBooking(req, res, next) {
   return staffAppointmentBookingGate(req, res, next);
 }
 
-// `adminOrPerm(module, action)` is the canonical factory for admin-only
-// wellness routes that ALSO want to accept a specific RBAC permission
-// grant. Replaces every `verifyWellnessRole(["admin", "manager"])`
-// declaration with a per-route permission unlock  so a custom RBAC
-// role granted e.g. `services.write` can create services even without
-// a matching wellnessRole. The literal `["admin", "manager"]` array
-// stays so RBAC ADMIN/MANAGER continue to short-circuit before any
-// permission lookup (no DB hit on the hot path).
+// Wellness API actions use the same exact permission keys as the sidebar
+// and action controls. System roles receive their grants through the role
+// matrix; only explicit OWNER sessions bypass tenant-scoped permissions.
 const adminOrPerm = (module, action) =>
-  verifyWellnessRole(["admin", "manager"], {
-    anyOfPermissions: [{ module, action }],
-  });
+  roleOrWellnessPermission([], [{ module, action }]);
+const wellnessAnyPerm = (permissions) =>
+  roleOrWellnessPermission([], permissions);
+
+// Patient operations use the Patients permission card's exact action. The
+// shared PHI gates above intentionally include several unrelated modules for
+// clinical workflows, so they are not precise enough for the Patients page.
+const patientReadGate = adminOrPerm("patients", "read");
+const patientWriteGate = adminOrPerm("patients", "write");
+const patientUpdateGate = adminOrPerm("patients", "update");
+const patientDeleteGate = adminOrPerm("patients", "delete");
+const patientExportGate = adminOrPerm("patients", "export");
+// The visits API is shared by the Visits, Appointments, Calendar, Waitlist,
+// and My Appointments pages. Keep the accepted grants to those surfaces;
+// unrelated Patients/Prescriptions/Consents grants do not unlock visit data.
+const visitReadGate = wellnessAnyPerm([
+  { module: "visits", action: "read" },
+  { module: "appointments", action: "read" },
+  { module: "my_appointments", action: "read" },
+  { module: "calendar", action: "read" },
+  { module: "waitlist", action: "read" },
+]);
+const visitWriteGate = wellnessAnyPerm([
+  { module: "visits", action: "write" },
+  { module: "appointments", action: "write" },
+  { module: "book_appointment", action: "write" },
+  { module: "calendar", action: "write" },
+]);
+const visitUpdateGate = wellnessAnyPerm([
+  { module: "visits", action: "update" },
+  { module: "appointments", action: "update" },
+  { module: "calendar", action: "write" },
+]);
+const visitAssignGate = adminOrPerm("appointments", "assign");
+const visitPaymentGate = adminOrPerm("payments", "write");
+const visitPhotoReadGate = adminOrPerm("visits", "read");
+const visitPhotoUpdateGate = adminOrPerm("visits", "update");
+const visitInventoryReadGate = wellnessAnyPerm([
+  { module: "visits", action: "read" },
+  { module: "inventory", action: "read" },
+]);
+const visitInventoryWriteGate = wellnessAnyPerm([
+  { module: "visits", action: "update" },
+  { module: "inventory", action: "write" },
+]);
+const visitInventoryUpdateGate = wellnessAnyPerm([
+  { module: "visits", action: "update" },
+  { module: "inventory", action: "update" },
+]);
+const prescriptionReadGate = adminOrPerm("prescriptions", "read");
+const prescriptionWriteGate = adminOrPerm("prescriptions", "write");
+const prescriptionUpdateGate = adminOrPerm("prescriptions", "update");
+const consentReadGate = adminOrPerm("consents", "read");
+const consentWriteGate = adminOrPerm("consents", "write");
+const consentUpdateGate = adminOrPerm("consents", "update");
+const consentDeleteGate = adminOrPerm("consents", "delete");
 
 // Plan #PAT-FILTERS / #PAT-TAGS  querystring helpers shared by the
 // patient list + export + bulk-tag endpoints.
@@ -1205,26 +1121,21 @@ function parseTenantDateInput(input) {
 // hole #326 closed earlier today.
 router.get(
   "/activetreatment",
-  verifyWellnessRole(
-    ["clinical", "doctor", "professional", "manager", "admin"],
-    {
-      anyOfPermissions: [
-        { module: "patients", action: "read" },
-        { module: "visits", action: "read" },
-      ],
-    },
-  ),
+  wellnessAnyPerm([
+    { module: "patients", action: "read" },
+    { module: "visits", action: "read" },
+  ]),
   getAllTreatmentPlans,
 );
-router.put("/treatment-plans/:id", requireClinicalRole, updateTreatmentPlan);
+router.put("/treatment-plans/:id", patientUpdateGate, updateTreatmentPlan);
 
 // visited patients  PHI read; gate required (was ungated prior to audit).
-router.get("/reports/visit", phiReadGate, getPatientsSummary);
-router.get("/reports/visit/:id", phiReadGate, getPatientDetails);
+router.get("/reports/visit", adminOrPerm("reports", "read"), getPatientsSummary);
+router.get("/reports/visit/:id", adminOrPerm("reports", "read"), getPatientDetails);
 
 //  Patients 
 
-router.get("/patients", phiReadGate, async (req, res) => {
+router.get("/patients", patientReadGate, async (req, res) => {
   try {
     const { q, limit = 50, offset = 0, locationId, contactId } = req.query;
     const where = tenantWhere(req);
@@ -1347,11 +1258,12 @@ router.get("/patients", phiReadGate, async (req, res) => {
     });
     // #680: low-trust viewers (telecaller / helper / generic USER on wellness
     // tenant) see masked name / phone / email / dob on the list view. Admin /
-    // manager / doctor / professional see full PHI (phiReadGate above already
-    // gates the route; this further narrows what each role sees inside the
-    // payload). Unmasked-disclosure emits a PII_DISCLOSED audit row in
-    // addition to PATIENT_LIST_READ so reviewers can answer "who saw the
-    // unmasked names + phones?" without joining two log tables.
+    // manager / doctor / professional see full PHI. The receptionist role can
+    // see patient identity and contact details for front-desk operations while
+    // DOB remains masked. Its assignment is checked below because
+    // `wellnessRole` describes a separate clinical classification. Unmasked
+    // disclosure emits a PII_DISCLOSED audit row in addition to PATIENT_LIST_READ so reviewers
+    // can identify who saw unmasked patient data without joining log tables.
     //
     // S42: slim path skips the PII_DISCLOSED row (no PHI columns in
     // response = no disclosure event happened). BUT we still apply the
@@ -1375,10 +1287,42 @@ router.get("/patients", phiReadGate, async (req, res) => {
       return res.json({ patients: outPatientsSlim, total });
     }
     const piiFields = ["name", "firstName", "lastName", "displayName", "phone", "secondaryPhone", "email", "dob"];
-    const outPatients = shouldMaskForViewer(req)
-      ? maskRows(patients, piiFields)
-      : patients;
-    if (!shouldMaskForViewer(req) && patients.length > 0) {
+    let maskPatientListPii = shouldMaskForViewer(req);
+    let receptionistViewer = false;
+    if (maskPatientListPii && req.user?.userId) {
+      try {
+        // Receptionists need contact details to handle booking and front-desk
+        // work. Their RBAC role is separate from `wellnessRole`, so resolve it
+        // from the tenant-scoped assignment instead of treating every USER as
+        // a low-trust telecaller/helper. Keep fail-closed behavior on lookup
+        // errors and audit the resulting unmasked disclosure below.
+        const assignment = await prisma.userRole.findUnique({
+          where: { userId: req.user.userId },
+          select: { role: { select: { key: true, tenantId: true } } },
+        });
+        if (
+          assignment?.role?.tenantId === req.user.tenantId &&
+          String(assignment.role.key || "").toUpperCase() === "RECEPTIONIST"
+        ) {
+          maskPatientListPii = false;
+          receptionistViewer = true;
+        }
+      } catch (roleLookupError) {
+        console.warn(
+          "[wellness] patient-list role lookup failed; keeping PII masked:",
+          roleLookupError.message,
+        );
+      }
+    }
+    const outPatients = receptionistViewer
+      ? maskRows(patients, ["dob"])
+      : maskPatientListPii
+        ? maskRows(patients, piiFields)
+        : patients;
+    if (!maskPatientListPii && patients.length > 0) {
+      const disclosedFields = receptionistViewer
+        ? piiFields.filter((field) => field !== "dob")
+        : piiFields;
       writeAudit(
         "Patient",
         "PII_DISCLOSED",
@@ -1386,7 +1330,7 @@ router.get("/patients", phiReadGate, async (req, res) => {
         req.user.userId,
         req.user.tenantId,
         auditDisclosureDetails(req, "patient_list", patients, {
-          fields: piiFields,
+          fields: disclosedFields,
         }),
       ).catch((auditErr) => {
         console.warn(
@@ -1421,7 +1365,7 @@ router.get("/patients", phiReadGate, async (req, res) => {
 //
 // Every unmasked export emits a PII_DISCLOSED audit row with the row count
 // + record IDs (capped at 200)  disclosure has full traceability.
-router.get("/patients.csv", phiReadGate, async (req, res) => {
+router.get("/patients.csv", patientExportGate, async (req, res) => {
   try {
     const { q, locationId } = req.query;
     const wantMasked = req.query.masked === "1" || req.query.masked === "true";
@@ -1634,9 +1578,8 @@ async function ensureDefaultTagsSeeded(tenantId) {
 }
 
 // GET /patients/tags  list all tenant tags (used by filter panel +
-// per-row popover + bulk-action picker). Read-only; phiReadGate is the
-// correct fence because tag names are intrinsically tied to PHI lists.
-router.get("/patients/tags", phiReadGate, async (req, res) => {
+// per-row popover + bulk-action picker). Read access follows Patients.read.
+router.get("/patients/tags", patientReadGate, async (req, res) => {
   try {
     // First-visit bootstrap: if this tenant has never had any tag, seed
     // the wellness defaults so the popover isn't empty. Subsequent reads
@@ -1659,7 +1602,7 @@ router.get("/patients/tags", phiReadGate, async (req, res) => {
 // POST /patients/tags  create a new tag (or no-op return existing on
 // case-insensitive name collision). Body: { name, color? }.
 // Returns { tag: {id,name,color}, created: bool }.
-router.post("/patients/tags", phiWriteGate, async (req, res) => {
+router.post("/patients/tags", patientWriteGate, async (req, res) => {
   try {
     const rawName =
       typeof req.body.name === "string" ? req.body.name.trim() : "";
@@ -1696,7 +1639,7 @@ router.post("/patients/tags", phiWriteGate, async (req, res) => {
 // patients. Body: { patientIds: number[], tagIds: number[] }.
 // Returns { assigned: count } (rows that were newly linked; existing
 // links are silently no-op'd via skipDuplicates).
-router.post("/patients/tags/bulk", phiWriteGate, async (req, res) => {
+router.post("/patients/tags/bulk", patientWriteGate, async (req, res) => {
   try {
     const patientIds = Array.isArray(req.body.patientIds)
       ? req.body.patientIds
@@ -1769,7 +1712,7 @@ router.post("/patients/tags/bulk", phiWriteGate, async (req, res) => {
 // DELETE /patients/tags/bulk  body-shaped delete (Express + fetch both
 // support DELETE-with-body). Body: { patientIds, tagIds }.
 // Returns { removed: count }.
-router.delete("/patients/tags/bulk", phiWriteGate, async (req, res) => {
+router.delete("/patients/tags/bulk", patientWriteGate, async (req, res) => {
   try {
     const patientIds = Array.isArray(req.body.patientIds)
       ? req.body.patientIds
@@ -1885,7 +1828,7 @@ async function buildPatientExportPayload(req) {
 
 // GET /patients/export?format=csv|xlsx&<filters>  replaces the older
 // /patients.csv (which stays for back-compat). format defaults to csv.
-router.get("/patients/export", phiReadGate, async (req, res) => {
+router.get("/patients/export", patientExportGate, async (req, res) => {
   try {
     const format = (req.query.format || "csv").toString().toLowerCase();
     if (format !== "csv" && format !== "xlsx") {
@@ -1951,7 +1894,7 @@ router.get("/patients/export", phiReadGate, async (req, res) => {
 // GET /patients/import-template?format=csv|xlsx  column headers the
 // importer expects, plus one example row. Mirrors the customers entity
 // headers in lib/csvEntities.js so a downloaded template imports cleanly.
-router.get("/patients/import-template", phiReadGate, async (req, res) => {
+router.get("/patients/import-template", patientExportGate, async (req, res) => {
   try {
     const format = (req.query.format || "csv").toString().toLowerCase();
     if (format !== "csv" && format !== "xlsx") {
@@ -2015,7 +1958,7 @@ router.get("/patients/import-template", phiReadGate, async (req, res) => {
 // POST /patients/:id/tags  assign a single tag to a single patient.
 // Body: either { tagId: number } (existing) or { name: string, color? }
 // (creates the tag inline + assigns). 200 on success.
-router.post("/patients/:id/tags", phiWriteGate, async (req, res) => {
+router.post("/patients/:id/tags", patientWriteGate, async (req, res) => {
   try {
     const patientId = parseInt(req.params.id, 10);
     if (!Number.isFinite(patientId)) {
@@ -2072,7 +2015,7 @@ router.post("/patients/:id/tags", phiWriteGate, async (req, res) => {
 
 // DELETE /patients/:id/tags/:tagId  remove a single tag from a single
 // patient. Tenant-scoped via the patient join.
-router.delete("/patients/:id/tags/:tagId", phiWriteGate, async (req, res) => {
+router.delete("/patients/:id/tags/:tagId", patientWriteGate, async (req, res) => {
   try {
     const patientId = parseInt(req.params.id, 10);
     const tagId = parseInt(req.params.tagId, 10);
@@ -2098,7 +2041,7 @@ router.delete("/patients/:id/tags/:tagId", phiWriteGate, async (req, res) => {
   }
 });
 
-router.get("/patients/:id", phiReadGate, async (req, res) => {
+router.get("/patients/:id", patientReadGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const where = tenantWhere(req, { id });
@@ -2160,10 +2103,78 @@ router.get("/patients/:id", phiReadGate, async (req, res) => {
             // EXCLUDED: signatureSvg, contentSnapshot, signedPdfBlob
           },
         },
-        treatmentPlans: { include: { service: true } },
+        treatmentPlans: {
+          orderBy: { startedAt: "desc" },
+          include: {
+            service: true,
+            servicePackage: {
+              select: {
+                id: true,
+                name: true,
+                description: true,
+                serviceIds: true,
+                serviceSessions: true,
+                sessionMode: true,
+                sessions: true,
+                validityDays: true,
+                price: true,
+                currency: true,
+                createdAt: true,
+              },
+            },
+          },
+        },
       },
     });
     if (!patient) return res.status(404).json({ error: "Patient not found" });
+    const treatmentPlans = Array.isArray(patient.treatmentPlans)
+      ? patient.treatmentPlans
+      : [];
+    const packageServiceIds = [
+      ...new Set(
+        treatmentPlans.flatMap((plan) => {
+          const rawIds = plan.servicePackage?.serviceIds;
+          try {
+            const ids = Array.isArray(rawIds) ? rawIds : JSON.parse(rawIds || "[]");
+            return Array.isArray(ids)
+              ? ids.map(Number).filter((serviceId) => Number.isSafeInteger(serviceId) && serviceId > 0)
+              : [];
+          } catch (_error) {
+            return [];
+          }
+        }),
+      ),
+    ];
+    const packageServices = packageServiceIds.length
+      ? await prisma.service.findMany({
+          where: tenantWhere(req, { id: { in: packageServiceIds } }),
+          select: { id: true, name: true, durationMin: true, isActive: true },
+        })
+      : [];
+    const packageServiceById = new Map(packageServices.map((service) => [service.id, service]));
+    patient.treatmentPlans = treatmentPlans.map((plan) => {
+      if (!plan.servicePackage) return plan;
+      let serviceIds = [];
+      try {
+        const parsedIds = Array.isArray(plan.servicePackage.serviceIds)
+          ? plan.servicePackage.serviceIds
+          : JSON.parse(plan.servicePackage.serviceIds || "[]");
+        if (Array.isArray(parsedIds)) {
+          serviceIds = parsedIds
+            .map(Number)
+            .filter((serviceId) => Number.isSafeInteger(serviceId) && serviceId > 0);
+        }
+      } catch (_error) {
+        serviceIds = [];
+      }
+      return {
+        ...plan,
+        servicePackage: {
+          ...plan.servicePackage,
+          services: serviceIds.map((serviceId) => packageServiceById.get(serviceId)).filter(Boolean),
+        },
+      };
+    });
     if (patient.visits?.length) {
       patient.visits = await attachInvoiceStateToVisits(
         patient.visits,
@@ -2218,7 +2229,7 @@ router.get("/patients/:id", phiReadGate, async (req, res) => {
 // than an empty array, which would mask data-integrity bugs in the UI).
 
 // GET /patients/:id/visits  visits for a specific patient
-router.get("/patients/:id/visits", phiReadGate, async (req, res) => {
+router.get("/patients/:id/visits", patientReadGate, async (req, res) => {
   try {
     const patientId = parseInt(req.params.id);
     const patient = await prisma.patient.findFirst({
@@ -2281,7 +2292,7 @@ router.get("/patients/:id/visits", phiReadGate, async (req, res) => {
 // and write the Activity against that contactId. Mirrors the generic
 // POST /api/contacts/:id/activities handler so patient + contact meetings
 // land in the same activity stream.
-router.post("/patients/:id/activities", phiWriteGate, async (req, res) => {
+router.post("/patients/:id/activities", patientWriteGate, async (req, res) => {
   try {
     const patientId = parseInt(req.params.id);
     const patient = await prisma.patient.findFirst({
@@ -2342,7 +2353,7 @@ router.post("/patients/:id/activities", phiWriteGate, async (req, res) => {
 });
 
 // GET /patients/:id/prescriptions  Rx for a specific patient
-router.get("/patients/:id/prescriptions", phiReadGate, async (req, res) => {
+router.get("/patients/:id/prescriptions", adminOrPerm("prescriptions", "read"), async (req, res) => {
   try {
     const patientId = parseInt(req.params.id);
     const patient = await prisma.patient.findFirst({
@@ -2384,7 +2395,7 @@ router.get("/patients/:id/prescriptions", phiReadGate, async (req, res) => {
 });
 
 // GET /patients/:id/consents  signed consent forms for a specific patient
-router.get("/patients/:id/consents", phiReadGate, async (req, res) => {
+router.get("/patients/:id/consents", adminOrPerm("consents", "read"), async (req, res) => {
   try {
     const patientId = parseInt(req.params.id);
     const patient = await prisma.patient.findFirst({
@@ -2433,7 +2444,7 @@ router.get("/patients/:id/consents", phiReadGate, async (req, res) => {
 });
 
 // GET /patients/:id/treatment-plans  treatment plans for a specific patient
-router.get("/patients/:id/treatment-plans", phiReadGate, async (req, res) => {
+router.get("/patients/:id/treatment-plans", patientReadGate, async (req, res) => {
   try {
     const patientId = parseInt(req.params.id);
     const patient = await prisma.patient.findFirst({
@@ -2682,7 +2693,7 @@ const VISIT_TRANSITIONS = {
   cancelled: new Set(["cancelled"]), // terminal
 };
 
-router.post("/patients", phiWriteGate, async (req, res) => {
+router.post("/patients", patientWriteGate, async (req, res) => {
   try {
     // #213: validate FIRST so validatePatientInput can scrub HTML on body.name
     // / body.notes / body.allergies in place, then destructure the sanitised
@@ -2885,7 +2896,7 @@ router.post("/patients", phiWriteGate, async (req, res) => {
   }
 });
 
-router.put("/patients/:id", phiWriteGate, async (req, res) => {
+router.put("/patients/:id", patientUpdateGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const existing = await prisma.patient.findFirst({
@@ -3041,12 +3052,12 @@ router.put("/patients/:id", phiWriteGate, async (req, res) => {
 
 // #539 (PT-02): DELETE /patients/:id was missing  pen-test reported HTML 404
 // on a route the demo-monitor scrub script + GDPR DSAR flow both want. This
-// is admin-only because deleting clinical records has compliance + legal
-// weight. The patient row is soft-deleted (deletedAt tombstone) so FK-bound
+// requires the explicit patients.delete grant because deleting clinical
+// records has compliance + legal weight. The patient row is soft-deleted (deletedAt tombstone) so FK-bound
 // clinical children (visits/prescriptions/consents/treatment-plans/loyalty/
 // referrals) are preserved, while any linked CUSTOMER login is anonymized so
 // the email can be reused on a fresh registration.
-router.delete("/patients/:id", verifyRole(["ADMIN"]), async (req, res) => {
+router.delete("/patients/:id", patientDeleteGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (Number.isNaN(id)) {
@@ -3146,7 +3157,7 @@ router.delete("/patients/:id", verifyRole(["ADMIN"]), async (req, res) => {
 // still available. No-op (200 idempotent) if already restored.
 router.post(
   "/patients/:id/restore",
-  verifyRole(["ADMIN"]),
+  patientDeleteGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id);
@@ -3271,7 +3282,7 @@ const CLINICAL_SERVICE_CATEGORIES = [
   "slimming",
 ];
 
-router.get("/visits", phiReadGate, async (req, res) => {
+router.get("/visits", visitReadGate, async (req, res) => {
   try {
     const {
       patientId,
@@ -3552,7 +3563,7 @@ router.get("/visits", phiReadGate, async (req, res) => {
   }
 });
 
-router.get("/visits/:id", phiReadGate, async (req, res) => {
+router.get("/visits/:id", visitReadGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const visit = await prisma.visit.findFirst({
@@ -3608,7 +3619,7 @@ router.get("/visits/:id", phiReadGate, async (req, res) => {
   }
 });
 
-router.post("/visits", phiWriteGate, async (req, res) => {
+router.post("/visits", visitWriteGate, async (req, res) => {
   try {
     // Wave 11 Agent GG: resourceId + locationId added to destructure for the booking gate below.
     const {
@@ -3864,7 +3875,7 @@ router.post("/visits", phiWriteGate, async (req, res) => {
 // Assignment" bucket and into "Upcoming"  the patient's MyBookings
 // picks this up on its next focus/visibility refresh (no extra
 // notification needed for Phase 1).
-router.patch("/visits/:id/assign-doctor", phiWriteGate, async (req, res) => {
+router.patch("/visits/:id/assign-doctor", visitAssignGate, async (req, res) => {
   try {
     if (!(await canAssignPractitioner(req))) {
       return res.status(403).json({
@@ -3890,7 +3901,7 @@ router.patch("/visits/:id/assign-doctor", phiWriteGate, async (req, res) => {
   }
 });
 
-router.put("/visits/:id", phiWriteGate, async (req, res) => {
+router.put("/visits/:id", visitUpdateGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const existing = await prisma.visit.findFirst({
@@ -4336,7 +4347,7 @@ router.put("/visits/:id", phiWriteGate, async (req, res) => {
 // wellness visit. Returns { url, gateway } on success; 404 if the visit is
 // not completed/paid, 400 if it has no charge, and 502/503 for gateway
 // failures. Uses the same tenant BYOK keys as the rest of the CRM.
-router.post("/visits/:id/payment-link", phiWriteGate, async (req, res) => {
+router.post("/visits/:id/payment-link", visitPaymentGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const visit = await prisma.visit.findFirst({
@@ -4380,7 +4391,7 @@ router.post("/visits/:id/payment-link", phiWriteGate, async (req, res) => {
 // Generate/regenerate a hosted payment link and best-effort deliver it to the
 // patient over email and WhatsApp. Returns the delivery channels used so the UI
 // can toast a concise summary.
-router.post("/visits/:id/payment-link/send", phiWriteGate, async (req, res) => {
+router.post("/visits/:id/payment-link/send", visitPaymentGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const visit = await prisma.visit.findFirst({
@@ -4436,7 +4447,7 @@ function photoContentType(filename) {
   return PHOTO_MIME_BY_EXT[ext] || null;
 }
 
-router.get("/visits/:id/photos/:filename", phiReadGate, async (req, res) => {
+router.get("/visits/:id/photos/:filename", visitPhotoReadGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const filename = req.params.filename || "";
@@ -4483,7 +4494,7 @@ router.get("/visits/:id/photos/:filename", phiReadGate, async (req, res) => {
 
 router.post(
   "/visits/:id/photos",
-  phiWriteGate,
+  visitPhotoUpdateGate,
   photoUpload.array("photos", 10),
   async (req, res) => {
     try {
@@ -4555,7 +4566,7 @@ router.post(
   },
 );
 
-router.delete("/visits/:id/photos", phiWriteGate, async (req, res) => {
+router.delete("/visits/:id/photos", visitPhotoUpdateGate, async (req, res) => {
   // Body: { url, kind }
   try {
     const id = parseInt(req.params.id);
@@ -4592,7 +4603,7 @@ router.delete("/visits/:id/photos", phiWriteGate, async (req, res) => {
 
 //  Inventory consumption per visit 
 
-router.get("/visits/:id/consumptions", phiReadGate, async (req, res) => {
+router.get("/visits/:id/consumptions", visitInventoryReadGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const items = await prisma.serviceConsumption.findMany({
@@ -4663,7 +4674,7 @@ router.get("/visits/:id/consumptions", phiReadGate, async (req, res) => {
   }
 });
 
-router.post("/visits/:id/consumptions", phiWriteGate, async (req, res) => {
+router.post("/visits/:id/consumptions", visitInventoryWriteGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const visit = await prisma.visit.findFirst({
@@ -4800,7 +4811,7 @@ router.post("/visits/:id/consumptions", phiWriteGate, async (req, res) => {
 // records prior + new values so the historical state stays reconstructable.
 router.put(
   "/visits/:id/consumptions/:consumptionId",
-  phiWriteGate,
+  visitInventoryUpdateGate,
   async (req, res) => {
     try {
       const visitId = parseInt(req.params.id);
@@ -4953,27 +4964,7 @@ router.put(
 
 //  Prescriptions 
 
-// #326: clinical-write gate. The reusable verifyWellnessRole emits
-// `WELLNESS_ROLE_FORBIDDEN` which collides with non-clinical 403s
-// (catalog edits, owner reports). Prescriptions are a medico-legal
-// write  frontend + audit need a stable, distinct code so a telecaller
-// (or any non-doctor wellnessRole) hitting this route is unmistakably
-// blocked for a clinical reason. Allow only doctor wellnessRole or RBAC
-// ADMIN. MANAGER is explicitly NOT allowed: managers operate the clinic
-// but don't carry a clinical mandate.
-function requireClinicalRole(req, res, next) {
-  if (!req.user)
-    return res.status(401).json({ error: "Authentication required" });
-  if (req.user.role === "ADMIN") return next();
-  if (req.user.wellnessRole === "doctor") return next();
-  // Neutral copy + structured code  no internal role-taxonomy leakage.
-  return res.status(403).json({
-    error: "You do not have permission to perform this action",
-    code: "CLINICAL_ROLE_REQUIRED",
-  });
-}
-
-router.get("/prescriptions", phiReadGate, async (req, res) => {
+router.get("/prescriptions", prescriptionReadGate, async (req, res) => {
   try {
     const { patientId, limit = 50, skip = 0 } = req.query;
     const q = String(req.query.q || "").trim();
@@ -5111,7 +5102,7 @@ function readClinicalFields(body, { partial = false } = {}) {
   return { ok: true, data };
 }
 
-router.post("/prescriptions", requireClinicalRole, async (req, res) => {
+router.post("/prescriptions", prescriptionWriteGate, async (req, res) => {
   try {
     const { visitId, patientId, doctorId, drugs, instructions } = req.body;
     // How long this course runs. Optional — a clinician who doesn't state it
@@ -5259,7 +5250,7 @@ router.post("/prescriptions", requireClinicalRole, async (req, res) => {
 // #207/#216: same clinical gate on amend. The body still enforces "only the
 // original prescriber or an ADMIN"  this gate just keeps non-clinicals out
 // before the row lookup.
-router.put("/prescriptions/:id", requireClinicalRole, async (req, res) => {
+router.put("/prescriptions/:id", prescriptionUpdateGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const existing = await prisma.prescription.findFirst({
@@ -5267,12 +5258,6 @@ router.put("/prescriptions/:id", requireClinicalRole, async (req, res) => {
     });
     if (!existing)
       return res.status(404).json({ error: "Prescription not found" });
-    if (existing.doctorId !== req.user.userId && req.user.role !== "ADMIN") {
-      return res.status(403).json({
-        error: "Only the prescriber or an admin can amend this prescription",
-        code: "AMEND_FORBIDDEN",
-      });
-    }
     const data = {};
     if (req.body.drugs !== undefined) {
       const drugList = Array.isArray(req.body.drugs) ? req.body.drugs : [];
@@ -5374,7 +5359,7 @@ router.put("/prescriptions/:id", requireClinicalRole, async (req, res) => {
 
 //  Consent forms 
 
-router.get("/consents", phiReadGate, async (req, res) => {
+router.get("/consents", consentReadGate, async (req, res) => {
   try {
     const { patientId, limit = 50 } = req.query;
     const where = tenantWhere(req);
@@ -5433,9 +5418,7 @@ router.get("/consents", phiReadGate, async (req, res) => {
 // row level; capturedByUserId stamps the staff member who facilitated.
 router.post(
   "/consents",
-  verifyWellnessRole(["clinical", "doctor", "professional", "admin"], {
-    anyOfPermissions: [{ module: "consents", action: "write" }],
-  }),
+  consentWriteGate,
   async (req, res) => {
     try {
       const {
@@ -5598,15 +5581,11 @@ router.post(
 
 // #194: amend a consent form  only the templateName + serviceId metadata
 // can be corrected. The signatureSvg is captured-at-signing and is never
-// editable post-hoc: that's a forgery vector, not an amendment. ADMIN only.
-// #207/#216: consent metadata edits are admin-only (matches existing body
-// check). The verifyWellnessRole gate just produces a clean 403 with the
-// shared WELLNESS_ROLE_FORBIDDEN code before we touch the DB.
+// editable post-hoc: that's a forgery vector, not an amendment. This action
+// requires the explicit consents.update grant.
 router.put(
   "/consents/:id",
-  verifyWellnessRole(["admin"], {
-    anyOfPermissions: [{ module: "consents", action: "write" }],
-  }),
+  consentUpdateGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id);
@@ -5615,12 +5594,6 @@ router.put(
       });
       if (!existing)
         return res.status(404).json({ error: "Consent not found" });
-      if (req.user.role !== "ADMIN") {
-        return res.status(403).json({
-          error: "Only an admin can amend consent metadata",
-          code: "AMEND_FORBIDDEN",
-        });
-      }
       const data = {};
       if (req.body.templateName !== undefined)
         data.templateName = req.body.templateName;
@@ -5702,7 +5675,7 @@ async function ensureSeedConsentTemplates(tenantId) {
   }
 }
 
-router.get("/consent-templates", async (req, res) => {
+router.get("/consent-templates", consentReadGate, async (req, res) => {
   try {
     await ensureSeedConsentTemplates(req.user.tenantId);
     const items = await prisma.consentTemplate.findMany({
@@ -5716,7 +5689,7 @@ router.get("/consent-templates", async (req, res) => {
   }
 });
 
-router.post("/consent-templates", verifyRole(["ADMIN"]), async (req, res) => {
+router.post("/consent-templates", consentWriteGate, async (req, res) => {
   try {
     const { key, label, body, language, isActive } = req.body;
     if (!key || !String(key).trim()) {
@@ -5761,7 +5734,7 @@ router.post("/consent-templates", verifyRole(["ADMIN"]), async (req, res) => {
 
 router.put(
   "/consent-templates/:id",
-  verifyRole(["ADMIN"]),
+  consentUpdateGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id);
@@ -5794,7 +5767,7 @@ router.put(
 
 router.delete(
   "/consent-templates/:id",
-  verifyRole(["ADMIN"]),
+  consentDeleteGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id);
@@ -5829,7 +5802,7 @@ router.delete(
 // retention-policy comment block at the top of this file.
 
 // GET /treatment-plans  list (filterable by patientId / status)
-router.get("/treatment-plans", phiReadGate, async (req, res) => {
+router.get("/treatment-plans", patientReadGate, async (req, res) => {
   try {
     const { patientId, status } = req.query;
     const where = tenantWhere(req);
@@ -5872,7 +5845,7 @@ router.get("/treatment-plans", phiReadGate, async (req, res) => {
 });
 
 // GET /treatment-plans/:id  read one (tenant-scoped via findFirst)
-router.get("/treatment-plans/:id", phiReadGate, async (req, res) => {
+router.get("/treatment-plans/:id", patientReadGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     const plan = await prisma.treatmentPlan.findFirst({
@@ -5913,7 +5886,7 @@ router.get("/treatment-plans/:id", phiReadGate, async (req, res) => {
 });
 
 // POST /treatment-plans  create
-router.post("/treatment-plans", phiWriteGate, async (req, res) => {
+router.post("/treatment-plans", patientWriteGate, async (req, res) => {
   try {
     const { name, totalSessions, totalPrice, patientId, serviceId, nextDueAt } =
       req.body;
@@ -7148,7 +7121,7 @@ router.delete(
 // POST /patients/:id/memberships  purchase a membership for a patient.
 // Computes endDate from plan.durationDays, stamps initial balance from
 // plan.entitlements. Audit-logs MEMBERSHIP_PURCHASE.
-router.post("/patients/:id/memberships", phiWriteGate, async (req, res) => {
+router.post("/patients/:id/memberships", adminOrPerm("services", "write"), async (req, res) => {
   try {
     const patientId = parseInt(req.params.id, 10);
     const patient = await prisma.patient.findFirst({
@@ -7317,7 +7290,7 @@ router.post("/patients/:id/memberships", phiWriteGate, async (req, res) => {
 // GET /patients/:id/memberships  list a patient's memberships
 // (active + cancelled + expired). Includes plan name + parsed balance
 // for the UI's at-a-glance render.
-router.get("/patients/:id/memberships", phiReadGate, async (req, res) => {
+router.get("/patients/:id/memberships", adminOrPerm("services", "read"), async (req, res) => {
   try {
     const patientId = parseInt(req.params.id, 10);
     const patient = await prisma.patient.findFirst({
@@ -7352,7 +7325,7 @@ router.get("/patients/:id/memberships", phiReadGate, async (req, res) => {
 // and parse as `:id="dashboard"`  400. Express matches routes in declaration
 // order; adding the regex ensures `/memberships/dashboard` falls through to
 // the right handler regardless of order.
-router.get("/memberships/:id(\\d+)", phiReadGate, async (req, res) => {
+router.get("/memberships/:id(\\d+)", adminOrPerm("services", "read"), async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const membership = await prisma.membership.findFirst({
@@ -7393,7 +7366,7 @@ router.get("/memberships/:id(\\d+)", phiReadGate, async (req, res) => {
 // 410 chosen for expired (mirrors /api/wellness namespace's 410-for-Gone
 // pattern at the top of this file) so the frontend can distinguish "you
 // can buy a new one" from "this never existed."
-router.post("/memberships/:id/redeem", phiWriteGate, async (req, res) => {
+router.post("/memberships/:id/redeem", adminOrPerm("services", "write"), async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const { serviceId, visitId } = req.body;
@@ -7564,12 +7537,7 @@ router.post("/memberships/:id/redeem", phiWriteGate, async (req, res) => {
 // matches how the existing Memberships card describes value to admins.
 router.get(
   "/memberships/dashboard",
-  verifyWellnessRole(["admin", "manager"], {
-    anyOfPermissions: [{ module: "services", action: "read" }],
-    // This dashboard exposes organisation-wide commercial aggregates.
-    // Clinical users may read services but must not inherit finance access.
-    deny: ["doctor", "professional"],
-  }),
+  adminOrPerm("wellness_memberships", "read"),
   async (req, res) => {
     try {
       const now = new Date();
@@ -8857,6 +8825,7 @@ router.get(
         { module: "patients", action: "read" },
         { module: "visits", action: "read" },
       ],
+      permissionsAuthoritative: true,
     },
   ),
   async (req, res) => {
@@ -8886,7 +8855,7 @@ router.get(
 
 router.post(
   "/resources",
-  adminOrPerm("settings", "manage"),
+  adminOrPerm("wellness_resources", "write"),
   async (req, res) => {
     try {
       const { name, type, locationId, isActive, serviceIds } = req.body;
@@ -8947,7 +8916,7 @@ router.post(
 
 router.put(
   "/resources/:id",
-  adminOrPerm("settings", "manage"),
+  adminOrPerm("wellness_resources", "update"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -9004,7 +8973,7 @@ router.put(
 
 router.delete(
   "/resources/:id",
-  adminOrPerm("settings", "manage"),
+  adminOrPerm("wellness_resources", "delete"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -9052,6 +9021,7 @@ router.get(
         { module: "patients", action: "read" },
         { module: "visits", action: "read" },
       ],
+      permissionsAuthoritative: true,
     },
   ),
   async (req, res) => {
@@ -9129,7 +9099,7 @@ router.get(
 
 router.post(
   "/holidays",
-  adminOrPerm("settings", "manage"),
+  adminOrPerm("wellness_holidays", "write"),
   async (req, res) => {
     try {
       const { date, name, locationId, doctorId, recurringAnnually } = req.body;
@@ -9187,7 +9157,7 @@ router.post(
 
 router.delete(
   "/holidays/:id",
-  adminOrPerm("settings", "manage"),
+  adminOrPerm("wellness_holidays", "delete"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -9235,6 +9205,7 @@ router.get(
         { module: "patients", action: "read" },
         { module: "visits", action: "read" },
       ],
+      permissionsAuthoritative: true,
     },
   ),
   async (req, res) => {
@@ -9256,7 +9227,7 @@ router.get(
 
 router.put(
   "/working-hours/:doctorId",
-  adminOrPerm("settings", "manage"),
+  adminOrPerm("wellness_working_hours", "update"),
   async (req, res) => {
     try {
       const doctorId = parseInt(req.params.doctorId, 10);
@@ -11077,7 +11048,7 @@ async function computeExpenseSummary(req) {
 
 const additionalReportReadGate = verifyWellnessRole(["admin", "manager"], {
   anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
-  deny: ["doctor", "professional", "helper", "telecaller"],
+  permissionsAuthoritative: true,
 });
 
 const ADDITIONAL_REPORT_DEFINITIONS = [
@@ -11261,14 +11232,11 @@ for (const definition of ADDITIONAL_REPORT_DEFINITIONS) registerAdditionalReport
 
 router.get(
   "/reports/pnl-by-service",
-  // #207/#216 financial-leak fix: financial reports are admin/manager ONLY.
-  // Hard wellnessRole gate (NOT adminOrPerm)  the generic `reports.read`
-  // permission is held by the base "User" role (seed.js), which every
-  // wellness clinical staffer (doctor/professional/helper/telecaller) has,
-  // so a permission fallback would leak P&L/revenue data to them.
+  // Financial reports require an explicit grant on the Wellness Reports
+  // permission card. The shared legacy reports.read grant is not sufficient.
   verifyWellnessRole(["admin", "manager"], {
     anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
-    deny: ["doctor", "professional", "helper", "telecaller"],
+    permissionsAuthoritative: true,
   }),
   async (req, res) => {
     try {
@@ -11285,11 +11253,10 @@ router.get(
 
 router.get(
   "/reports/per-professional",
-  // #207/#216 financial-leak fix: built-in clinical/operational roles stay
-  // denied, while a non-denied custom role may use wellness_reports.read.
+  // Reports visibility is controlled by the explicit page permission.
   verifyWellnessRole(["admin", "manager"], {
     anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
-    deny: ["doctor", "professional", "helper", "telecaller"],
+    permissionsAuthoritative: true,
   }),
   async (req, res) => {
     try {
@@ -11308,8 +11275,7 @@ router.get(
 
 router.get(
   "/reports/attribution",
-  // #207/#216 financial-leak fix  admin/manager only (see pnl-by-service).
-  verifyWellnessRole(["admin", "manager"]),
+  adminOrPerm("wellness_reports", "read"),
   async (req, res) => {
     try {
       const result = await computeAttribution(req);
@@ -11325,8 +11291,7 @@ router.get(
 
 router.get(
   "/reports/per-location",
-  // #207/#216 financial-leak fix  admin/manager only (see pnl-by-service).
-  verifyWellnessRole(["admin", "manager"]),
+  adminOrPerm("wellness_per_location", "read"),
   async (req, res) => {
     try {
       const result = await computePerLocation(req);
@@ -12599,8 +12564,7 @@ const perProductTotalsRow = (totals) => [
 
 router.get(
   "/reports/per-product",
-  // #207/#216 financial-leak fix — admin/manager only (see pnl-by-service).
-  verifyWellnessRole(["admin", "manager"]),
+  adminOrPerm("wellness_reports", "read"),
   async (req, res) => {
     try {
       const result = await computePerProduct(req);
@@ -12795,7 +12759,7 @@ async function resolveImportedProductIds(tenantId, rows) {
 // GET /reports/per-product/imports — batches, newest period first.
 router.get(
   "/reports/per-product/imports",
-  verifyWellnessRole(["admin", "manager"]),
+  adminOrPerm("wellness_reports", "read"),
   async (req, res) => {
     try {
       const batches = await prisma.productSalesImport.findMany({
@@ -12814,7 +12778,7 @@ router.get(
 // GET /reports/per-product/import-template?format=csv|xlsx
 router.get(
   "/reports/per-product/import-template",
-  verifyWellnessRole(["admin", "manager"]),
+  adminOrPerm("wellness_reports", "export"),
   (req, res) => {
     const sample = [
       ["Hair Fact - Gold Veg (M)", "3304", "88", "228515.00", "1417.40", "216394.71", "10702.89", "227097.60"],
@@ -12859,7 +12823,7 @@ router.get(
 // every figure in the report.
 router.post(
   "/reports/per-product/imports",
-  verifyWellnessRole(["admin", "manager"]),
+  adminOrPerm("wellness_reports", "write"),
   express.text({ type: ["text/csv", "text/plain"], limit: "5mb" }),
   productSalesImportUpload.single("file"),
   async (req, res) => {
@@ -13021,7 +12985,7 @@ router.post(
 // DELETE /reports/per-product/imports/:id — rows cascade with the batch.
 router.delete(
   "/reports/per-product/imports/:id",
-  verifyWellnessRole(["admin", "manager"]),
+  adminOrPerm("wellness_reports", "delete"),
   async (req, res) => {
     try {
       const tenantId = req.user.tenantId;
@@ -13057,11 +13021,7 @@ router.delete(
 // the full clinic financials. Lock to admin/manager.
 router.get(
   "/dashboard",
-  // #207/#216 financial-leak fix  owner dashboard shows org-wide P&L, so
-  // admin/manager ONLY (hard gate). The generic `reports.read` permission is
-  // held by the base "User" role that every clinical staffer has, so a
-  // permission fallback (adminOrPerm) would leak revenue to doctors.
-  verifyWellnessRole(["admin", "manager"]),
+  adminOrPerm("wellness_owner_dashboard", "read"),
   async (req, res) => {
     try {
       const tenantId = req.user.tenantId;
@@ -15183,7 +15143,7 @@ async function resolveLogoBuffer(logoUrl) {
 // Bundles profile + case history + visits + Rx + treatment plans + wallet
 // + memberships into a single PDF so staff can hand off / archive / share
 // a complete patient record in one click. PHI-heavy  audited on every read.
-router.get("/patients/:id/summary.pdf", phiReadGate, async (req, res) => {
+router.get("/patients/:id/summary.pdf", patientExportGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (!Number.isFinite(id)) {
@@ -15500,9 +15460,7 @@ router.get("/consents/:id/pdf", async (req, res) => {
 // action; staff initiates it.
 router.post(
   "/consents/:id/archive",
-  verifyWellnessRole(["clinical", "doctor", "professional", "admin"], {
-    anyOfPermissions: [{ module: "consents", action: "write" }],
-  }),
+  consentUpdateGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id);
@@ -15593,10 +15551,7 @@ const DISPOSITION_STATUS = {
 // it; clinical staff (doctor/professional/helper) must not see this pipeline.
 router.get(
   "/telecaller/queue",
-  verifyWellnessRole(["telecaller", "admin", "manager"], {
-    anyOfPermissions: [{ module: "wellness_telecaller", action: "read" }],
-    deny: ["doctor", "professional", "helper"],
-  }),
+  adminOrPerm("wellness_telecaller", "read"),
   async (req, res) => {
     try {
       const leads = await prisma.contact.findMany({
@@ -15649,10 +15604,7 @@ router.get(
 
 router.post(
   "/telecaller/dispose",
-  verifyWellnessRole(["telecaller", "admin", "manager"], {
-    anyOfPermissions: [{ module: "wellness_telecaller", action: "update" }],
-    deny: ["doctor", "professional", "helper"],
-  }),
+  adminOrPerm("wellness_telecaller", "update"),
   async (req, res) => {
     try {
       const { contactId, disposition, notes } = req.body || {};
@@ -18219,7 +18171,7 @@ const {
   getOrCreateWallet,
 } = require("../lib/wellnessWallet");
 
-router.get("/patients/:id/wallet", phiReadGate, async (req, res) => {
+router.get("/patients/:id/wallet", adminOrPerm("patient_wallets", "read"), async (req, res) => {
   try {
     const patientId = parseInt(req.params.id, 10);
     const patient = await prisma.patient.findFirst({
@@ -18242,7 +18194,7 @@ router.get("/patients/:id/wallet", phiReadGate, async (req, res) => {
 
 router.post(
   "/wallet/:walletId/credit",
-  verifyRole(["ADMIN"]),
+  adminOrPerm("patient_wallets", "write"),
   async (req, res) => {
     try {
       const walletId = parseInt(req.params.walletId, 10);
@@ -18306,7 +18258,7 @@ router.post(
 
 router.post(
   "/wallet/:walletId/debit",
-  verifyRole(["ADMIN"]),
+  adminOrPerm("patient_wallets", "write"),
   async (req, res) => {
     try {
       const walletId = parseInt(req.params.walletId, 10);
@@ -18672,7 +18624,7 @@ router.patch(
 // indistinguishable from "wrong code" by design  the route returns the
 // same GIFTCARD_NOT_FOUND code whether the row is absent or the hash
 // mismatched, so an attacker can't enumerate which last-4 are in use.
-router.post("/giftcards/redeem", phiReadGate, async (req, res) => {
+router.post("/giftcards/redeem", adminOrPerm("gift_cards", "update"), async (req, res) => {
   try {
     const plaintext = String(req.body.code || "")
       .trim()
@@ -20107,7 +20059,7 @@ router.post("/coupons/preview", async (req, res) => {
   }
 });
 
-router.post("/coupons/apply", phiReadGate, async (req, res) => {
+router.post("/coupons/apply", adminOrPerm("marketing", "read"), async (req, res) => {
   try {
     const { code, baseAmount, invoiceId, serviceId } = req.body || {};
     const base = Number(baseAmount);
@@ -20353,7 +20305,7 @@ router.delete(
   },
 );
 
-router.post("/visits/:id/apply-cashback", phiWriteGate, async (req, res) => {
+router.post("/visits/:id/apply-cashback", adminOrPerm("wellness_cashback_rules", "update"), async (req, res) => {
   try {
     const visitId = parseInt(req.params.id, 10);
     const visit = await prisma.visit.findFirst({
@@ -21585,7 +21537,7 @@ router.get("/appointments/my", verifyToken, async (req, res) => {
 });
 
 // List active memberships the current user can apply to a booking. The
-// staff-side `/patients/:id/memberships` endpoint is phiReadGate-protected,
+// staff-side `/patients/:id/memberships` endpoint requires services.read,
 // so the self-booking page can't reach it from the patient's own session.
 // This endpoint mirrors that read but scopes by req.user  patient and
 // filters to active, non-expired rows.

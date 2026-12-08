@@ -55,6 +55,7 @@ const { writeAudit } = require("../lib/audit");
 
 const zoneGate = verifyWellnessRole(["admin", "manager"], {
   anyOfPermissions: [{ module: "settings", action: "manage" }],
+  permissionsAuthoritative: true,
 });
 
 // Mirrors backend/lib/attendanceGeofence.js DEFAULT_RADIUS_M. A zone has no

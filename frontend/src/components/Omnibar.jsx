@@ -65,6 +65,7 @@ import {
   Handshake,
   Link2,
 } from "lucide-react";
+import "./Omnibar.css";
 import { useNavigate } from "react-router-dom";
 import { AuthContext } from "../App";
 import { useActiveSubBrand } from "../utils/subBrand";
@@ -1173,6 +1174,9 @@ export default function Omnibar() {
 
   const showDropdown = isFocused && (tenant?.vertical === "travel" ? query.trim().length : query.length) >= 2;
   const activeOptionId = activeIndex >= 0 ? `omnibar-option-${flatResults[activeIndex]?.key}` : undefined;
+  const searchPlaceholder = tenant?.vertical === "travel"
+    ? "Search Travel CRM\u2026"
+    : "Search pages, contacts, deals, invoices, campaigns, sequences, surveys\u2026";
 
   useEffect(() => {
     setActiveIndex(flatResults.length > 0 ? 0 : -1);
@@ -1263,6 +1267,18 @@ export default function Omnibar() {
           color="var(--text-secondary)"
           style={{ flexShrink: 0 }}
         />
+        <div className="omnibar-input-shell">
+          {!query && !isFocused && (
+            <div
+              className="omnibar-placeholder-marquee"
+              data-testid="omnibar-placeholder-marquee"
+              aria-hidden="true"
+            >
+              <div className="omnibar-placeholder-marquee__track">
+                <span>{searchPlaceholder}</span>
+              </div>
+            </div>
+          )}
         <input
           ref={inputRef}
           type="text"
@@ -1272,7 +1288,7 @@ export default function Omnibar() {
           // search bar. `naked-input` is the documented opt-out (see
           // theme/wellness.css:213) for icon-prefixed inputs where the
           // wrapper already owns the focus chrome.
-          className="naked-input"
+          className="naked-input omnibar-search-input"
           placeholder={tenant?.vertical === "travel"
             ? "Search Travel CRM…"
             : "Search pages, contacts, deals, invoices, campaigns, sequences, surveys…"}
@@ -1300,6 +1316,7 @@ export default function Omnibar() {
             minWidth: 0,
           }}
         />
+        </div>
         {query && (
           <button
             type="button"

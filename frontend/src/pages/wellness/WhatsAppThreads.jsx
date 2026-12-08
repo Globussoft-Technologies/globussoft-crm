@@ -1370,7 +1370,7 @@ export default function WhatsAppThreads({
 
   return (
     <WhatsAppThreadsContext.Provider value={contextValue}>
-      <div className={`whatsapp-threads-page${isMeta && !isGeneric ? ' whatsapp-threads-page--wellness' : ''}`} style={{
+      <div className={`whatsapp-threads-page${isGeneric ? ' whatsapp-threads-page--generic' : ''}${isMeta && !isGeneric ? ' whatsapp-threads-page--wellness' : ''}`} style={{
         display: 'flex', flexDirection: 'column',
         height: '100%', minHeight: 0,
         animation: 'fadeIn 0.4s ease-out',

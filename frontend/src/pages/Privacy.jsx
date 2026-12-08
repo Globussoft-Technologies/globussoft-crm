@@ -190,7 +190,7 @@ export default function Privacy() {
   };
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '1100px', margin: '0 auto', animation: 'fadeIn 0.3s ease' }}>
+    <div className="privacy-page" style={{ padding: '2rem', maxWidth: '1100px', margin: '0 auto', animation: 'fadeIn 0.3s ease' }}>
       {/* Header */}
       <header style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '2rem' }}>
         <Shield size={28} style={{ color: 'var(--accent-color, #3b82f6)' }} />

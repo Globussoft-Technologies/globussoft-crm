@@ -17,6 +17,7 @@ import { formatDateMedium, formatTimestamp, tenantTimezone } from '../utils/date
 import { useNotify } from '../utils/notify';
 import CalendarRangePicker from '../components/CalendarRangePicker';
 import Pagination from '../components/ui/Pagination';
+import SettingsHelp from '../components/settings/SettingsHelp';
 
 // Chart series colours. Recharts needs literal values (it writes them into
 // SVG fill attributes, where CSS custom properties don't resolve), so these
@@ -412,10 +413,19 @@ export default function LeadReports() {
         <div className="lead-reports-page__title-group">
           <BarChart3 size={28} color="var(--primary-color, var(--accent-color))" />
           <div style={{ minWidth: 0 }}>
-            <h1 style={{ fontSize: '1.75rem', fontWeight: 700, margin: 0 }}>Lead Reports</h1>
-            <p className="lead-reports-page__panel-sub">
-              Lead creation, lifecycle, meetings, and communication activity in one view.
-            </p>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              <h1 style={{ fontSize: '1.75rem', fontWeight: 700, margin: 0 }}>Lead Reports</h1>
+              {isGeneric ? (
+                <SettingsHelp label="Lead Reports">
+                  Lead creation, lifecycle, meetings, and communication activity in one view.
+                </SettingsHelp>
+              ) : null}
+            </div>
+            {!isGeneric ? (
+              <p className="lead-reports-page__panel-sub">
+                Lead creation, lifecycle, meetings, and communication activity in one view.
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -547,6 +557,12 @@ function OverviewTab({ d, metric, onMetricChange, isGeneric }) {
     ...row,
     value: Number(isBreakdown ? row.value : row[metric]) || 0,
   }));
+  // Keep the chart structure visible when an endpoint returns no category
+  // rows. Zero-filled time-series rows remain intact so their real dates are
+  // still shown, while an empty breakdown gets one neutral axis category.
+  const chartDisplayData = isGeneric && displayData.length === 0
+    ? [{ key: 'empty', label: 'No data', value: 0 }]
+    : displayData;
 
   const chartToolbar = (
     <div className="lead-reports-page__chart-toolbar" role="group" aria-label="Chart type">
@@ -574,7 +590,7 @@ function OverviewTab({ d, metric, onMetricChange, isGeneric }) {
   let graph;
   if (chartType === 'line') {
     graph = (
-      <LineChart data={displayData} margin={{ top: 10, right: 24, left: 0, bottom: 8 }}>
+      <LineChart data={chartDisplayData} margin={{ top: 10, right: 24, left: 0, bottom: 8 }}>
         {cartesianGrid}
         <XAxis dataKey="label" stroke={AXIS} tickLine={false} axisLine={false} fontSize={11} />
         <YAxis stroke={AXIS} tickLine={false} axisLine={false} domain={[0, 'auto']} fontSize={11} width={40} allowDecimals={false} />
@@ -584,7 +600,7 @@ function OverviewTab({ d, metric, onMetricChange, isGeneric }) {
     );
   } else if (chartType === 'horizontalBar') {
     graph = (
-      <BarChart data={displayData} layout="vertical" margin={{ top: 10, right: 24, left: 12, bottom: 8 }}>
+      <BarChart data={chartDisplayData} layout="vertical" margin={{ top: 10, right: 24, left: 12, bottom: 8 }}>
         <CartesianGrid strokeDasharray="3 3" stroke={GRID} horizontal={false} />
         <XAxis type="number" stroke={AXIS} tickLine={false} axisLine={false} allowDecimals={false} />
         <YAxis type="category" dataKey="label" stroke={AXIS} tickLine={false} axisLine={false} fontSize={11} width={110} />
@@ -598,17 +614,17 @@ function OverviewTab({ d, metric, onMetricChange, isGeneric }) {
         <Tooltip contentStyle={TOOLTIP_STYLE} />
         <Legend verticalAlign="bottom" iconType="circle" />
         <Pie
-          data={displayData}
+          data={chartDisplayData}
           dataKey="value"
           nameKey="label"
           cx="50%"
           cy="45%"
           outerRadius="72%"
           innerRadius={chartType === 'donut' ? '42%' : 0}
-          paddingAngle={displayData.length > 1 ? 2 : 0}
+          paddingAngle={chartDisplayData.length > 1 ? 2 : 0}
           isAnimationActive={false}
         >
-          {displayData.map((row, index) => (
+          {chartDisplayData.map((row, index) => (
             <Cell key={row.key || row.label || index} fill={COLORS[index % COLORS.length]} />
           ))}
         </Pie>
@@ -616,7 +632,7 @@ function OverviewTab({ d, metric, onMetricChange, isGeneric }) {
     );
   } else {
     graph = (
-      <BarChart data={displayData} margin={{ top: 10, right: 24, left: 0, bottom: 8 }}>
+      <BarChart data={chartDisplayData} margin={{ top: 10, right: 24, left: 0, bottom: 8 }}>
         {cartesianGrid}
         <XAxis dataKey="label" stroke={AXIS} tickLine={false} axisLine={false} fontSize={11} />
         <YAxis stroke={AXIS} tickLine={false} axisLine={false} domain={[0, 'auto']} fontSize={11} width={40} allowDecimals={false} />
@@ -655,7 +671,7 @@ function OverviewTab({ d, metric, onMetricChange, isGeneric }) {
           <div className="lead-reports-page__aggregate">
             <span>{communicationTotalLabel || 'Aggregate total'}</span>
             <strong>{num(aggregateTotal)}</strong>
-            {isCommunication && d.from && d.to ? (
+            {(isGeneric || isCommunication) && d.from && d.to ? (
               <small>{formatReportRangeDate(d.from, d.timezone)} – {formatReportRangeDate(d.to, d.timezone)}</small>
             ) : null}
           </div>

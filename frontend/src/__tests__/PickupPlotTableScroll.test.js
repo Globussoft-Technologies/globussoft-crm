@@ -43,7 +43,10 @@ describe('Pickup & Plot table scroll cards', () => {
 
   it('keeps Generic CRM Pickup Inventory inside one bounded scroll viewport', () => {
     expect(css).toMatch(/body\[data-vertical="generic"\] \.app-main > main\.generic-page-content:has\(\.pickup-inventory-page\)\s*\{[^}]*overflow-y:\s*hidden\s*!important\s*;/s);
-    expect(css).toMatch(/body\[data-vertical="generic"\] \.pickup-inventory-page > \.pickup-plot-table-body-scroll\s*\{[^}]*flex:\s*1 1 auto\s*!important\s*;[^}]*max-height:\s*none\s*!important\s*;/s);
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.pickup-inventory-page > \.pickup-plot-table-body-scroll\s*\{[^}]*display:\s*flex\s*!important\s*;[^}]*flex-direction:\s*column\s*;[^}]*flex:\s*1 1 auto\s*!important\s*;[^}]*max-height:\s*none\s*!important\s*;[^}]*overflow-y:\s*hidden\s*!important\s*;/s);
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.pickup-inventory-page \[data-testid="pickup-inventory-table-width"\]\s*\{[^}]*flex:\s*1 1 auto\s*;[^}]*height:\s*100%\s*;[^}]*min-height:\s*0\s*;/s);
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.pickup-inventory-page table\.pickup-plot-leads-table\s*\{[^}]*display:\s*flex\s*!important\s*;[^}]*flex-direction:\s*column\s*;[^}]*height:\s*100%\s*!important\s*;/s);
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.pickup-inventory-page table\.pickup-plot-leads-table > tbody\s*\{[^}]*flex:\s*1 1 auto\s*;[^}]*min-height:\s*0\s*;[^}]*max-height:\s*none\s*!important\s*;[^}]*overflow-y:\s*auto\s*!important\s*;/s);
   });
 
   it('removes row hover styling only for Generic CRM Pickup & Plot tables', () => {

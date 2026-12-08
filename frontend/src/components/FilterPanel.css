@@ -9,10 +9,23 @@
 }
 
 .filter-panel-drawer--freshsales.filter-panel-generic {
-  width: 360px !important;
+  width: clamp(360px, 24vw, 420px) !important;
   top: 78px !important;
   bottom: 48px !important;
+  box-sizing: border-box;
+  font-size: 0.875rem;
   border-radius: 12px 0 0 12px !important;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-generic
+  .filter-panel-header strong {
+  font-size: 1rem !important;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-generic
+  .filter-panel-empty-state-art {
+  width: 116px;
+  height: 116px;
 }
 
 .filter-panel-backdrop--freshsales {
@@ -366,9 +379,33 @@
   font-size: 0.8rem;
 }
 
+/* The Generic Leads page applies a compact desktop density at browser-zoom
+   sized viewports. Its drawer is portalled to <body>, so mirror that density
+   here instead of allowing the portal controls to become disproportionately
+   large while the underlying Leads workspace stays compact. */
+@media (min-width: 900px) and (max-width: 1599px) {
+  body[data-vertical="generic"]
+    .filter-panel-drawer--freshsales.filter-panel-generic {
+    zoom: 0.85;
+  }
+}
+
 @media (max-width: 600px) {
   .filter-panel-drawer--freshsales,
   .filter-panel-backdrop--freshsales {
     top: 0 !important;
+  }
+
+  .filter-panel-drawer--freshsales.filter-panel-generic {
+    width: min(100vw, 420px) !important;
+    max-width: 100vw !important;
+    bottom: 0 !important;
+    border-radius: 0 !important;
+  }
+
+  .filter-panel-drawer--freshsales.filter-panel-generic
+    .filter-panel-empty-state {
+    min-height: 240px;
+    padding: 1.5rem 1.25rem 3rem;
   }
 }

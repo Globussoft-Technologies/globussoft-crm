@@ -65,6 +65,7 @@ export default function DataImportExport() {
 
   return (
     <div
+      className="data-import-export-page"
       style={{
         padding: 'clamp(1rem, 2vw, 2rem)',
         width: '100%',

@@ -170,6 +170,23 @@ describe('<LiveChat /> — page chrome + session list', () => {
     expect(screen.getByText('Real-time visitor conversations')).toBeInTheDocument();
   });
 
+  it('uses the Leads-spaced page surface only for Generic CRM', async () => {
+    const genericView = renderLiveChat({
+      user: { id: 1, name: 'Test Agent', role: 'ADMIN' },
+      tenant: { id: 1, name: 'Generic Tenant', vertical: 'generic' },
+    });
+    await screen.findByText('Live Chat');
+    expect(genericView.container.querySelector('.live-chat-page')).toHaveClass('live-chat-page--generic');
+
+    genericView.unmount();
+    const wellnessView = renderLiveChat({
+      user: { id: 1, name: 'Test Agent', role: 'ADMIN' },
+      tenant: { id: 2, name: 'Wellness Tenant', vertical: 'wellness' },
+    });
+    await screen.findByText('Live Chat');
+    expect(wellnessView.container.querySelector('.live-chat-page')).not.toHaveClass('live-chat-page--generic');
+  });
+
   it('renders the Online status pill as role="status" (passive indicator, #476)', async () => {
     renderLiveChat();
     const pill = await screen.findByRole('status', { name: /live chat agent status/i });

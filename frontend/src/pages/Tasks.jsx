@@ -934,7 +934,7 @@ export default function Tasks() {
   ].filter(Boolean);
 
   return (
-    <div className="tasks-page" style={{ padding: '2rem', minHeight: '100%', boxSizing: 'border-box' }}>
+    <div className={`tasks-page${isGeneric ? ' tasks-page--generic' : ''}`} style={{ padding: '2rem', minHeight: '100%', boxSizing: 'border-box', animation: 'fadeIn 0.5s ease-out' }}>
       <DashboardBackLink />
       <header style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' }}>
         <div>
@@ -1215,7 +1215,12 @@ export default function Tasks() {
       <div className="tasks-content-stack" style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
 
         {/* Active Queue */}
-        <div className="card tasks-active-queue-card" style={{ padding: '2rem' }}>
+        <div
+          className={isGeneric
+            ? 'tasks-active-queue-card tasks-active-queue-card--generic'
+            : 'card tasks-active-queue-card'}
+          style={{ padding: '2rem' }}
+        >
           <h3 style={{ fontSize: '1.15rem', fontWeight: '600', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}><Phone size={20} color="var(--danger-color)" /> Active Priority Queue</span>
             {isGeneric && filtersActive && <span className="tasks-filterbar__count">{activeTasks.length} of {allActiveTasks.length} shown</span>}
@@ -2237,7 +2242,7 @@ export default function Tasks() {
           body[data-vertical="generic"] .tasks-page { height: auto; min-height: 100%; overflow: visible; }
           body[data-vertical="generic"] .tasks-content-stack { flex: 0 0 auto; }
           .tasks-page { padding: 1rem !important; }
-          .tasks-page .card { padding: 1.25rem !important; }
+          .tasks-page :is(.card, .tasks-active-queue-card--generic) { padding: 1.25rem !important; }
           .tasks-page h3 { white-space: normal !important; }
           .tasks-page > header { flex-direction: column; align-items: stretch !important; gap: 1rem !important; }
           .tasks-page > header > div:last-child { width: 100%; justify-content: flex-start; }

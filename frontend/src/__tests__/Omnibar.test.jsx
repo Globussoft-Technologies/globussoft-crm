@@ -129,6 +129,34 @@ describe('Omnibar (inline top-bar)', () => {
     expect(screen.getByPlaceholderText(PLACEHOLDER)).toBeInTheDocument();
   });
 
+  it.each([
+    ['generic', 'Search pages, contacts, deals, invoices, campaigns, sequences, surveys…'],
+    ['wellness', 'Search pages, contacts, deals, invoices, campaigns, sequences, surveys…'],
+    ['travel', 'Search Travel CRM…'],
+  ])('marquees the empty %s CRM search hint without changing the input', async (vertical, hint) => {
+    await renderOmnibarWithAuth({
+      user: { userId: 1, role: 'ADMIN' },
+      token: 'tk',
+      tenant: { vertical },
+      loading: false,
+    });
+
+    const input = screen.getByPlaceholderText(hint);
+    const marquee = screen.getByTestId('omnibar-placeholder-marquee');
+    const track = marquee.querySelector('.omnibar-placeholder-marquee__track');
+
+    expect(input).toHaveValue('');
+    expect(marquee).toHaveAttribute('aria-hidden', 'true');
+    expect(track).toHaveTextContent(hint);
+    expect(track).toHaveClass('omnibar-placeholder-marquee__track');
+
+    act(() => input.focus());
+    await waitFor(() => {
+      expect(screen.queryByTestId('omnibar-placeholder-marquee')).not.toBeInTheDocument();
+    });
+    expect(input).toHaveFocus();
+  });
+
   it('Ctrl+K focuses the search input', async () => {
     await renderOmnibarAndWaitForPages();
     const input = screen.getByPlaceholderText(PLACEHOLDER);

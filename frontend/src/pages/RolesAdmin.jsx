@@ -906,7 +906,12 @@ export default function RolesAdmin() {
   };
 
   return (
-    <div className={tenantVertical === 'travel' ? 'travel-admin-page travel-roles-page' : undefined} style={{ padding: '1.5rem', width: '100%' }}>
+    <div
+      className={tenantVertical === 'travel'
+        ? 'roles-admin-page travel-admin-page travel-roles-page'
+        : `roles-admin-page${tenantVertical === 'generic' ? ' roles-admin-page--generic' : ''}`}
+      style={{ padding: '1.5rem', width: '100%' }}
+    >
       <div
         style={{
           display: 'flex',

@@ -557,6 +557,7 @@ export default function CalendarSync() {
 
 function TenantCalendarSync({ tenantVertical, storageScope }) {
   const notify = useNotify();
+  const isGenericTenant = tenantVertical === "generic";
   const isTravelTenant = tenantVertical === "travel";
   const manualBirthdaysKey = `${CALENDAR_SYNC_MANUAL_BIRTHDAYS_KEY}:${storageScope}`;
   const seenAlertsKey = `${CALENDAR_SYNC_SEEN_STORAGE_KEY}:${storageScope}`;
@@ -2565,7 +2566,10 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
   );
 
   return (
-    <div style={{ padding: "2rem", animation: "fadeIn 0.3s ease" }}>
+    <div
+      className={`calendar-sync-page${isGenericTenant ? " calendar-sync-page--generic" : ""}`}
+      style={{ padding: "2rem", animation: "fadeIn 0.3s ease" }}
+    >
       {toast && <Toast msg={toast} onClose={() => setToast("")} />}
 
       <header
@@ -2609,7 +2613,7 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
           return (
             <div
               key={p.key}
-              className="card"
+              className="card calendar-sync-main-card"
               style={{
                 padding: "1.5rem",
                 borderRadius: "14px",
@@ -3192,7 +3196,16 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
       )}
 
       </> : (
-        <div className="card" style={{ padding: "1.5rem", background: "var(--surface-color)", border: "1px solid var(--border-color)", borderRadius: 14 }}>
+        <div
+          className="card calendar-sync-main-card"
+          style={{
+            padding: "1.5rem",
+            background: CALENDAR_SYNC_CARD_STYLE.background,
+            border: CALENDAR_SYNC_CARD_STYLE.border,
+            borderRadius: 14,
+            boxShadow: CALENDAR_SYNC_CARD_STYLE.boxShadow,
+          }}
+        >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", marginBottom: "1rem" }}>
             <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 600 }}>Upcoming meetings</h3>
             <span style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>

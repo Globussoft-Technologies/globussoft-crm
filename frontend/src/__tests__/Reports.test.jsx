@@ -195,6 +195,18 @@ describe('<Reports /> — broad page surface', () => {
     expect(screen.getByRole('button', { name: 'Report description' })).toHaveAttribute('title', expect.stringContaining('Business intelligence dashboard'));
   });
 
+  it('uses the Leads page inset only for Generic CRM', () => {
+    const genericRender = render(<Reports tenant={{ vertical: 'generic' }} />);
+
+    expect(genericRender.container.querySelector('.reports-page')).toHaveStyle({ padding: '12px' });
+    genericRender.unmount();
+
+    const wellnessRender = render(<Reports tenant={{ vertical: 'wellness' }} />);
+
+    expect(wellnessRender.container.querySelector('.reports-page'))
+      .not.toHaveStyle({ padding: '12px' });
+  });
+
   it('renders the Charts + Detailed Data view-mode tabs', async () => {
     render(<Reports />);
     expect(screen.getByRole('button', { name: /Charts/i })).toBeInTheDocument();

@@ -1,6 +1,7 @@
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
+import postcss from 'postcss';
 
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -114,6 +115,8 @@ const FORM_FIXTURE = {
   },
 
   settings: {
+
+    autoSaveEnabled: true,
 
     submitButtonLabel: 'Submit',
 
@@ -397,7 +400,7 @@ describe('WebForms builder page', () => {
     expect(screen.queryByText('Saving…', { selector: 'span' })).not.toBeInTheDocument();
   });
 
-  test('keeps the desktop builder two-column layout while the page scrolls', async () => {
+  test('uses normal page scrolling without trapping mouse-wheel gestures in an inner pane', async () => {
     renderPage();
     await openBuilder();
 
@@ -409,8 +412,14 @@ describe('WebForms builder page', () => {
     expect(window.getComputedStyle(builderActions).display).toBe('flex');
     expect(window.getComputedStyle(builderActions).justifyContent).toBe('flex-end');
     expect(window.getComputedStyle(builderActions).gap).toBe('12px');
-    expect(builder.querySelector('.wf-builder-shell')).toHaveStyle({ overflow: 'visible' });
-    expect(builder.querySelector('.wf-builder-content-scroll')).toHaveStyle({ overflow: 'visible' });
+    expect(window.getComputedStyle(builder).overflowX).toBe('clip');
+    expect(window.getComputedStyle(builder.querySelector('.wf-builder-shell')).overflowX).toBe('visible');
+    expect(window.getComputedStyle(builder.querySelector('.wf-builder-shell')).overflowY).toBe('visible');
+    expect(window.getComputedStyle(builder.querySelector('.wf-builder-content-scroll')).position).toBe('static');
+    expect(window.getComputedStyle(builder.querySelector('.wf-builder-content-scroll')).overflowX).toBe('visible');
+    expect(window.getComputedStyle(builder.querySelector('.wf-builder-content-scroll')).overflowY).toBe('visible');
+    expect(window.getComputedStyle(builder.querySelector('.wf-builder-content-scroll')).overscrollBehavior).toBe('contain');
+    expect(window.getComputedStyle(builder.querySelector('.wf-builder-content-scroll')).touchAction).toBe('pan-y');
     expect(window.getComputedStyle(builder.querySelector('.wf-step-rail')).position).toBe('sticky');
     expect(window.getComputedStyle(builder.querySelector('.wf-step-rail')).display).toBe('grid');
     expect(window.getComputedStyle(builder.querySelector('.wf-builder-title-sticky')).position).toBe('static');
@@ -420,6 +429,37 @@ describe('WebForms builder page', () => {
     expect(builder.querySelector('.wf-builder-scroll-thumb')).toBeInTheDocument();
     expect(window.getComputedStyle(builder.querySelector('.wf-builder-scroll-rail')).display).toBe('none');
     expect(builder.querySelector('.wf-share-bar').parentElement).toHaveClass('wf-builder-workspace');
+  });
+
+  test('keeps the step rail beside the editor on laptop screens and stacks it only on phones', async () => {
+    renderPage();
+    await openBuilder();
+
+    const componentCss = Array.from(document.querySelectorAll('style'))
+      .map((style) => style.textContent)
+      .join('\n');
+    const layoutCss = componentCss.slice(
+      componentCss.indexOf('/* Builder uses the page\'s normal scrollbar.'),
+      componentCss.indexOf('.wf-autosave-toggle'),
+    );
+    const cssRoot = postcss.parse(layoutCss);
+    const builderGridColumnsByMedia = new Map();
+
+    cssRoot.walkAtRules('media', (atRule) => {
+      atRule.walkRules('.wf-builder-grid', (rule) => {
+        const columns = rule.nodes.find((node) => node.type === 'decl' && node.prop === 'grid-template-columns');
+        if (columns) builderGridColumnsByMedia.set(atRule.params.replace(/\s+/g, ' ').trim(), columns.value);
+      });
+    });
+
+    expect(componentCss).toMatch(
+      /\.wf-builder-grid\s*\{[^}]*grid-template-columns:\s*minmax\(240px,\s*260px\)\s+minmax\(0,\s*1fr\)\s*!important/s,
+    );
+    expect(builderGridColumnsByMedia.get('(max-width: 1400px)')).toBeUndefined();
+    expect(builderGridColumnsByMedia.get('(max-width: 760px)')).toBe('minmax(0, 1fr)');
+    expect(componentCss).toMatch(
+      /@media\s*\(max-width:\s*760px\)[\s\S]*?\.wf-step-rail\s*\{[^}]*position:\s*static\s*!important/s,
+    );
   });
 
   test('does not copy or restore another account draft when identity changes in the same tab', async () => {
@@ -1139,6 +1179,67 @@ describe('WebForms builder page', () => {
     vi.useRealTimers();
   });
 
+  test('keeps autosave off for a form until its own checkbox is enabled', async () => {
+    const manualSaveForm = {
+      ...FORM_FIXTURE,
+      settings: Object.fromEntries(
+        Object.entries(FORM_FIXTURE.settings).filter(([key]) => key !== 'autoSaveEnabled'),
+      ),
+    };
+    renderPage(manualSaveForm);
+    await openBuilder();
+    fetchApiMock.mockClear();
+    vi.useFakeTimers();
+
+    fireEvent.change(screen.getByDisplayValue('Name'), { target: { value: 'Manual only' } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    expect(fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT')).toHaveLength(0);
+    expect(screen.getByRole('checkbox', { name: 'Auto save this form' })).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Auto save this form' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    const updates = fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT');
+    expect(updates).toHaveLength(1);
+    expect(JSON.parse(updates[0][1].body).settings.autoSaveEnabled).toBe(true);
+    vi.useRealTimers();
+  });
+
+  test('persists turning autosave off before the form is reopened', async () => {
+    renderPage();
+    await openBuilder();
+    fetchApiMock.mockClear();
+    vi.useFakeTimers();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Auto save this form' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    const updates = fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101' && opts?.method === 'PUT');
+    expect(updates).toHaveLength(1);
+    expect(JSON.parse(updates[0][1].body).settings.autoSaveEnabled).toBe(false);
+    expect(screen.getByRole('checkbox', { name: 'Auto save this form' })).not.toBeChecked();
+    vi.useRealTimers();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to all forms' }));
+    await act(async () => { await Promise.resolve(); });
+    await openBuilder();
+    expect(screen.getByRole('checkbox', { name: 'Auto save this form' })).not.toBeChecked();
+  });
+
+  test('keeps manual Save floating at the top-right', async () => {
+    renderPage();
+    await openBuilder();
+
+    const saveButton = screen.getByRole('button', { name: /^Save$/ });
+    expect(saveButton).toHaveClass('wf-floating-save');
+    expect(saveButton.parentElement).toHaveClass('wf-page-actions');
+    expect(getComputedStyle(saveButton).position).toBe('fixed');
+    expect(getComputedStyle(saveButton).right).toBe('32px');
+    expect(getComputedStyle(saveButton).top).toBe('80px');
+    expect(getComputedStyle(saveButton).bottom).toBe('auto');
+  });
+
   test('autosaves the newest field edit immediately without clicking Save', async () => {
     renderPage();
     await openBuilder();
@@ -1724,6 +1825,30 @@ test('uses fluid grids for the library header and folder controls', async () => 
   expect(getComputedStyle(libraryHead).display).toBe('grid');
 });
 
+test('keeps each Generic form field editor on one row without widening the page', async () => {
+  renderPage({
+    ...FORM_FIXTURE,
+    scope: 'generic',
+    fields: [
+      ...FORM_FIXTURE.fields,
+      { ...FORM_FIXTURE.fields[0], id: 'field-email', sourceKey: 'email', fieldType: 'email', label: 'Email' },
+    ],
+  });
+  await openBuilder();
+
+  const fieldGrid = document.querySelector('.wf-field-grid');
+  const editorGrid = document.querySelector('.wf-generic-field-editor-grid');
+
+  expect(getComputedStyle(fieldGrid).minWidth).toBe('0px');
+  expect(getComputedStyle(fieldGrid).maxWidth).toBe('100%');
+  expect(getComputedStyle(editorGrid).minWidth).toBe('0px');
+  expect(getComputedStyle(editorGrid).maxWidth).toBe('100%');
+  expect(getComputedStyle(editorGrid).flexWrap).toBe('nowrap');
+  const emailActions = document.querySelector('.wf-email-validation-controls')?.closest('.wf-field-editor-actions');
+  expect(emailActions).not.toBeNull();
+  expect(getComputedStyle(emailActions).maxWidth).toBe('calc(100% - 16px)');
+});
+
 test('uses a smaller card title in the compact Web Forms layout', async () => {
   installFetchMock();
   render(<AuthContext.Provider value={{ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 14, vertical: 'generic' } }}><WebForms /></AuthContext.Provider>);
@@ -1740,7 +1865,7 @@ test('uses a smaller card title in the compact Web Forms layout', async () => {
   expect(compactTitleRule[1]).toMatch(/font-size:\s*0\.70rem\s*!important/);
 });
 
-test('uses the available space above the build footer', async () => {
+test('matches the Generic Leads page outer gap while using the available space above the build footer', async () => {
   const previousVertical = document.body.getAttribute('data-vertical');
   document.body.setAttribute('data-vertical', 'generic');
 
@@ -1759,7 +1884,10 @@ test('uses the available space above the build footer', async () => {
 
     const main = document.querySelector('.app-main > main.generic-page-content');
     const library = main.querySelector('.web-form-builder:has(> .wf-library-page-header)');
-    expect(getComputedStyle(main).paddingBottom).toBe('0.5rem');
+    expect(getComputedStyle(main).paddingTop).toBe('1rem');
+    expect(getComputedStyle(main).paddingRight).toBe('1rem');
+    expect(getComputedStyle(main).paddingBottom).toBe('1rem');
+    expect(getComputedStyle(main).paddingLeft).toBe('1rem');
     expect(parseFloat(getComputedStyle(library).paddingBottom)).toBe(0);
   } finally {
     if (previousVertical === null) document.body.removeAttribute('data-vertical');

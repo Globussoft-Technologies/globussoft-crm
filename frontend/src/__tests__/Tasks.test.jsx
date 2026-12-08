@@ -243,6 +243,27 @@ describe('<Tasks /> — page surface', () => {
     expect(document.querySelector('.tasks-summary-card--overdue')).toHaveTextContent('1');
   });
 
+  it('uses the stationary, Leads-spaced queue surface only for Generic CRM', async () => {
+    const genericView = renderTasks();
+    await screen.findByRole('heading', { name: /Agent Task Queue/i });
+
+    const genericPage = genericView.container.querySelector('.tasks-page');
+    const genericQueue = genericView.container.querySelector('.tasks-active-queue-card');
+    expect(genericPage).toHaveClass('tasks-page--generic');
+    expect(genericQueue).toHaveClass('tasks-active-queue-card--generic');
+    expect(genericQueue).not.toHaveClass('card');
+
+    genericView.unmount();
+    const wellnessView = renderWellnessTasks();
+    await screen.findByRole('heading', { name: /Agent Task Queue/i });
+
+    const wellnessPage = wellnessView.container.querySelector('.tasks-page');
+    const wellnessQueue = wellnessView.container.querySelector('.tasks-active-queue-card');
+    expect(wellnessPage).not.toHaveClass('tasks-page--generic');
+    expect(wellnessQueue).toHaveClass('card');
+    expect(wellnessQueue).not.toHaveClass('tasks-active-queue-card--generic');
+  });
+
   it('initial mount fires GET /api/tasks AND GET /api/staff', async () => {
     renderTasks();
     await waitFor(() => {

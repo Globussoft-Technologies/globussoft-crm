@@ -257,6 +257,8 @@ function renderSidebar({
   hiddenPagePaths = [],
   expandTravelGroups = true, // legacy fixture convenience; production defaults collapsed
   expandGenericGroups = true,
+  isMobileViewport = false,
+  mobileOpen = false,
 } = {}) {
   // Capture the catalog into a closure variable read by the default
   // mock impl set in beforeEach. This lets per-test overrides (e.g.
@@ -303,7 +305,11 @@ function renderSidebar({
         }}
       >
         <ActiveSubBrandProvider>
-          <Sidebar />
+          <Sidebar
+            isMobileViewport={isMobileViewport}
+            mobileOpen={mobileOpen}
+            onMobileClose={vi.fn()}
+          />
         </ActiveSubBrandProvider>
       </AuthContext.Provider>
     </MemoryRouter>,
@@ -417,6 +423,35 @@ afterEach(() => {
 
 describe('Sidebar — load-bearing render surface', () => {
   describe('Generic vertical', () => {
+    it('keeps the small-screen Generic CRM navigation in a permanently scrollable gutter', () => {
+      const { container } = renderSidebar({
+        vertical: 'generic',
+        role: 'ADMIN',
+        isMobileViewport: true,
+        mobileOpen: true,
+      });
+
+      const nav = container.querySelector('#app-sidebar > nav');
+      expect(nav).toHaveClass('generic-sidebar-nav--small-screen');
+      expect(nav).toHaveStyle({
+        overflowY: 'scroll',
+        scrollbarGutter: 'stable',
+        scrollbarWidth: 'auto',
+      });
+    });
+
+    it.each(['wellness', 'travel'])('does not apply the Generic CRM small-screen scrollbar to %s', (vertical) => {
+      const { container } = renderSidebar({
+        vertical,
+        role: 'ADMIN',
+        isMobileViewport: true,
+        mobileOpen: true,
+      });
+
+      expect(container.querySelector('#app-sidebar > nav'))
+        .not.toHaveClass('generic-sidebar-nav--small-screen');
+    });
+
     it('renders core generic nav items while hiding Contacts, Workflows, and Web Visitors', () => {
       renderSidebar({ vertical: 'generic', role: 'ADMIN' });
       // Core links visible to all roles — pin a representative few.

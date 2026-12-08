@@ -57,6 +57,7 @@ describe("<SalesTeams />", () => {
     render(<SalesTeams />);
 
     expect(screen.getByTestId("sales-teams-page")).not.toHaveClass("sales-teams-page--generic");
+    expect(screen.getByTestId("sales-teams-page")).toHaveStyle({ padding: "0 28px 28px" });
     expect(fetchApiMock).toHaveBeenCalledWith("/api/sales-teams", { silent: true });
     expect(await screen.findByRole("button", { name: TEAM.name })).toBeInTheDocument();
     expect(screen.getByText("Jordan Manager")).toBeInTheDocument();
@@ -81,6 +82,7 @@ describe("<SalesTeams />", () => {
     render(<SalesTeams />);
 
     expect(screen.getByTestId("sales-teams-page")).toHaveClass("sales-teams-page--generic");
+    expect(screen.getByTestId("sales-teams-page")).toHaveStyle({ padding: "0" });
     for (const heading of ["Team name", "Team manager", "Members", "Created date", "Actions"]) {
       expect(await screen.findByRole("columnheader", { name: heading })).toBeInTheDocument();
     }

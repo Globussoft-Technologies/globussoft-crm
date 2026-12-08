@@ -910,8 +910,16 @@ async function writeGenericImportedTracking(contactId, tenantId, row) {
   });
 }
 
+function normalizeImportedUserReference(value) {
+  return String(value ?? "")
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200F\u2060\uFEFF]/g, "")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
 async function resolveImportedAuditUserId(value, tenantId) {
-  const raw = String(value ?? "").trim();
+  const raw = normalizeImportedUserReference(value);
   if (!raw) return null;
   const numericId = /^\d+$/.test(raw) ? Number(raw) : null;
   const user = await prisma.user.findFirst({

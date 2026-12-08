@@ -6,6 +6,30 @@
   animation: fadeIn 0.2s ease;
 }
 
+/* Generic Field Config follows the same edge-to-edge content contract as the
+   Generic Leads list: one shell gutter, with no second page inset or centered
+   desktop width cap. Keep the shared Lead Fields layout unchanged elsewhere. */
+body[data-vertical="generic"]
+  .app-main
+  > main.generic-page-content:has(> .field-config-page) {
+  box-sizing: border-box;
+  padding: 1rem !important;
+}
+
+body[data-vertical="generic"] .field-config-page {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+}
+
+body[data-vertical="generic"]
+  .field-config-page
+  :is(.field-config-toolbar, .field-config-group, .field-config-loading) {
+  width: 100%;
+  max-width: none;
+}
+
 .field-config-page .sr-only {
   position: absolute;
   width: 1px;

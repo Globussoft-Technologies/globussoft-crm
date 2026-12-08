@@ -69,6 +69,11 @@ describe('<Privacy /> — Account Deletion confirmation modal (#584)', () => {
     notifySuccess.mockReset();
   });
 
+  it('exposes a stable page root for Generic CRM shell spacing', () => {
+    const { container } = renderPrivacy();
+    expect(container.firstElementChild).toHaveClass('privacy-page');
+  });
+
   it('does not show the confirmation modal until the trigger button is clicked', async () => {
     renderPrivacy();
     expect(screen.queryByText(/Confirm Account Deletion/i)).not.toBeInTheDocument();

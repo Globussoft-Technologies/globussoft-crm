@@ -502,24 +502,41 @@ body[data-vertical] .app-shell .app-main > main .leads-page-root
   }
 }
 
-/* Staff Directory owns its vertical scroll on desktop. The legacy responsive
- * rule hides the page scrollbar because the short directory used to fit in
- * the viewport; that prevents longer staff lists from being reachable. */
+/* Generic Staff is a fixed laptop-height workspace: keep its header, summary
+ * cards and toolbar visible while the row region consumes the remaining
+ * height. The table retains both scroll directions for resized columns and
+ * lazy row-window loading. Wellness and Travel keep their existing flow. */
 @media (min-width: 901px) {
-  .app-main > main:has(.staff-directory-page) {
+  body[data-vertical="generic"]
+    .app-main
+    > main.generic-page-content:has(.staff-directory-page--generic) {
+    overflow-y: hidden !important;
+  }
+
+  body[data-vertical="generic"] .staff-directory-page--generic {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden !important;
+  }
+
+  body[data-vertical="generic"]
+    .staff-directory-page--generic
+    .staff-team-card {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  body[data-vertical="generic"]
+    .staff-directory-page--generic
+    .staff-team-table-scroll--generic {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none !important;
+    overflow-x: auto !important;
     overflow-y: auto !important;
-    scrollbar-width: thin !important;
-    scrollbar-color: var(--scrollbar-thumb) transparent;
-  }
-
-  .app-main > main:has(.staff-directory-page)::-webkit-scrollbar {
-    display: block !important;
-    width: 8px !important;
-  }
-
-  .app-main > main:has(.staff-directory-page)::-webkit-scrollbar-thumb {
-    background: var(--scrollbar-thumb);
-    border-radius: 999px;
   }
 }
 

@@ -1166,6 +1166,7 @@ function LeadTagsCell({
   canEdit = true,
   labelForTag = (tag) => tag,
   colorForTag = () => "",
+  genericCrm = false,
 }) {
   const tags = normalizeLeadTags(lead.tags);
   const visibleTags = compact && tags.length > 0 ? tags.slice(-1) : tags;
@@ -1212,8 +1213,9 @@ function LeadTagsCell({
 
       const viewportPadding = 8;
       const gap = 6;
+      const preferredWidth = genericCrm ? 320 : 360;
       const width = Math.min(
-        360,
+        preferredWidth,
         Math.max(0, window.innerWidth - viewportPadding * 2),
       );
       const maxLeft = Math.max(
@@ -1255,7 +1257,7 @@ function LeadTagsCell({
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [open, panel, draftTags.length, searchQuery, newTagInput]);
+  }, [open, panel, draftTags.length, searchQuery, newTagInput, genericCrm]);
 
   const addDraftTag = (raw) => {
     const tag = cleanLeadTagInput(raw);
@@ -1435,7 +1437,7 @@ function LeadTagsCell({
             <div
               role="dialog"
               aria-label={`Edit Tags for ${lead.name || "lead"}`}
-              className="card lead-tags-popover"
+              className={`card lead-tags-popover${genericCrm ? " lead-tags-popover--generic" : ""}`}
               ref={popoverRef}
               style={{
                 position: "fixed",
@@ -2590,6 +2592,7 @@ function CreateLeadFieldsPicker({
 
   return createPortal(
     <div
+      className="create-lead-fields-picker-backdrop--generic"
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -2606,6 +2609,7 @@ function CreateLeadFieldsPicker({
       }}
     >
       <div
+        className="create-lead-fields-picker--generic"
         role="dialog"
         aria-modal="true"
         aria-label="Customize Create Lead fields"
@@ -2623,6 +2627,7 @@ function CreateLeadFieldsPicker({
         }}
       >
         <div
+          className="create-lead-fields-picker__header"
           style={{
             display: "flex",
             alignItems: "center",
@@ -2664,7 +2669,7 @@ function CreateLeadFieldsPicker({
             <X size={18} />
           </button>
         </div>
-        <div style={{ position: "relative", margin: "0.85rem 1.1rem 0" }}>
+        <div className="create-lead-fields-picker__search" style={{ position: "relative", margin: "0.85rem 1.1rem 0" }}>
           <Search
             size={15}
             aria-hidden="true"
@@ -2687,6 +2692,7 @@ function CreateLeadFieldsPicker({
           />
         </div>
         <div
+          className="create-lead-fields-picker__list"
           style={{
             flex: 1,
             minHeight: 0,
@@ -2701,6 +2707,7 @@ function CreateLeadFieldsPicker({
             return (
               <div
                 key={field.key}
+                className="create-lead-fields-picker__row"
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -2757,6 +2764,7 @@ function CreateLeadFieldsPicker({
           )}
         </div>
         <div
+          className="create-lead-fields-picker__footer"
           style={{
             display: "flex",
             alignItems: "center",
@@ -2767,6 +2775,7 @@ function CreateLeadFieldsPicker({
           }}
         >
           <div
+            className="create-lead-fields-picker__bulk-actions"
             style={{
               display: "flex",
               flexWrap: "nowrap",
@@ -2801,6 +2810,7 @@ function CreateLeadFieldsPicker({
             </button>
           </div>
           <div
+            className="create-lead-fields-picker__submit-actions"
             style={{
               display: "flex",
               flexWrap: "nowrap",
@@ -2936,6 +2946,7 @@ function LeadFieldCreateModal({ onClose, onCreated, notify, existingFields = [],
   return createPortal(
     <div
       role="presentation"
+      className="lead-field-create-backdrop--generic"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !saving) onClose();
       }}
@@ -2953,6 +2964,7 @@ function LeadFieldCreateModal({ onClose, onCreated, notify, existingFields = [],
     >
       <div
         role="dialog"
+        className="lead-field-create-dialog--generic"
         aria-modal="true"
         aria-labelledby="lead-field-modal-title"
         onMouseDown={(event) => event.stopPropagation()}
@@ -10466,6 +10478,7 @@ const Leads = ({ initialListState = null } = {}) => {
               onMore={isGeneric ? openGenericLeadTags : undefined}
               compact={isGeneric}
               canEdit={canLeadUpdate}
+              genericCrm={isGeneric}
               labelForTag={isTravel ? travelTagLabel : undefined}
               colorForTag={isGeneric ? (tag) => leadTagColors[tag.toLowerCase()] || fallbackTagColor(tag) : undefined}
             />

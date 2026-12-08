@@ -425,6 +425,9 @@ export default function ColumnPicker({
           ref={popoverRef}
           role="dialog"
           aria-label="Customize table columns"
+          className={density
+            ? "column-picker-popover column-picker-popover--generic-leads"
+            : "column-picker-popover"}
           style={{
             position: "fixed",
             ...popoverPos,

@@ -276,17 +276,21 @@ body:has(.leads-page-root--generic) .crm-select-popover [aria-selected="true"] {
   overflow: hidden !important;
 }
 
-/* A modal should stay visually fixed while the pointer moves over it. The
- * shared .card hover lift/shimmer is useful for dashboard cards, but feels
- * excessive on this dialog. */
-.create-lead-modal--generic::before {
-  display: none;
-}
-
-.create-lead-modal--generic:hover {
-  transform: none;
+/* A modal should stay visually fixed while the pointer moves over it. Match
+ * the shared card selector's specificity and remove its transition so the
+ * Generic CRM dialog never lifts or animates. */
+.create-lead-modal--generic.card,
+.create-lead-modal--generic.card:hover {
+  transform: none !important;
+  transition: none !important;
   border-color: var(--border-color);
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+}
+
+.create-lead-modal--generic.card::before,
+.create-lead-modal--generic.card:hover::before {
+  display: none !important;
+  content: none !important;
 }
 
 .create-lead-modal--travel {
@@ -482,6 +486,198 @@ body:has(.leads-page-root--generic) .crm-select-popover [aria-selected="true"] {
   background: var(--bg-color);
 }
 
+/* Generic CRM Create Lead field picker. Keep the page itself locked while
+ * the field list owns vertical scrolling, then stack action groups only when
+ * the viewport is too narrow to keep every control readable. */
+.create-lead-fields-picker-backdrop--generic {
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.create-lead-fields-picker--generic {
+  box-sizing: border-box;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.create-lead-fields-picker--generic .create-lead-fields-picker__header h3 {
+  font-size: 1rem !important;
+}
+
+.create-lead-fields-picker--generic .create-lead-fields-picker__header p {
+  font-size: 0.85rem !important;
+}
+
+.create-lead-fields-picker--generic .create-lead-fields-picker__header strong {
+  font-size: 0.8rem !important;
+}
+
+.create-lead-fields-picker--generic .create-lead-fields-picker__search .input-field {
+  min-height: 2.125rem;
+  padding-top: 0.4rem;
+  padding-bottom: 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+  opacity: 1;
+}
+
+.create-lead-fields-picker--generic .create-lead-fields-picker__search .input-field::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+
+.create-lead-fields-picker--generic .create-lead-fields-picker__row {
+  gap: 0.5rem !important;
+  padding: 0.4rem 0.15rem !important;
+  font-size: 0.85rem;
+}
+
+.create-lead-fields-picker--generic .create-lead-fields-picker__row label {
+  font-size: 0.85rem !important;
+  font-weight: 500;
+}
+
+.create-lead-fields-picker--generic .create-lead-fields-picker__row input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+}
+
+.create-lead-fields-picker--generic .btn-primary {
+  min-height: 2rem;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.create-lead-fields-picker--generic .btn-secondary {
+  min-height: 2rem;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.create-lead-fields-picker--generic .create-lead-fields-picker__header {
+  padding: 0.75rem 0.85rem !important;
+}
+
+.create-lead-fields-picker--generic .create-lead-fields-picker__search {
+  margin: 0.65rem 0.85rem 0 !important;
+}
+
+.create-lead-fields-picker--generic .create-lead-fields-picker__list {
+  padding: 0.55rem 0.85rem 0.7rem !important;
+}
+
+.create-lead-fields-picker--generic .create-lead-fields-picker__footer {
+  padding: 0.65rem 0.85rem !important;
+}
+
+.create-lead-fields-picker__header,
+.create-lead-fields-picker__search,
+.create-lead-fields-picker__footer {
+  flex: 0 0 auto;
+}
+
+.create-lead-fields-picker__list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.create-lead-fields-picker__bulk-actions,
+.create-lead-fields-picker__submit-actions {
+  min-width: 0;
+}
+
+/* Keep the Generic tag editor compact at every viewport size. The popover
+ * remains anchored to the Tags cell; only the saved-tag list scrolls. */
+body[data-vertical="generic"] .lead-tags-popover--generic {
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 1rem)) !important;
+}
+
+body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-mode-switch {
+  gap: 0.35rem;
+  padding: 0.65rem 0.65rem 0.45rem;
+}
+
+body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-mode-button {
+  min-height: 1.875rem;
+  padding: 0.25rem 0.45rem;
+  font-size: 0.72rem;
+}
+
+body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-label {
+  padding: 0.55rem 0.65rem 0.3rem;
+  font-size: 0.78rem;
+}
+
+body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-search-row {
+  padding: 0 0.65rem 0.45rem;
+}
+
+body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-search-row .input-field {
+  min-height: 2rem;
+  padding: 0.35rem 0.55rem;
+  font-size: 0.76rem;
+}
+
+body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-input-row {
+  padding: 0 0.65rem 0.5rem;
+}
+
+body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-input-row .input-field {
+  min-height: 2rem;
+  padding: 0.35rem 0.55rem;
+  font-size: 0.76rem;
+}
+
+body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-color-picker,
+body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-add-button {
+  flex-basis: 2rem;
+  width: 2rem;
+  height: 2rem;
+}
+
+body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-color-picker span {
+  width: 1.45rem;
+  height: 1.45rem;
+}
+
+body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-search-list {
+  gap: 0.3rem;
+  max-height: clamp(6rem, 32dvh, 13.125rem);
+  padding: 0 0.65rem 0.5rem;
+  overscroll-behavior: contain;
+}
+
+body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-option {
+  min-height: 2rem;
+  padding: 0.35rem 0.5rem;
+  font-size: 0.78rem;
+}
+
+body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-create-tip {
+  padding: 0 0.65rem 0.6rem;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-popover-actions {
+  position: static;
+  gap: 0.4rem;
+  margin-top: 0;
+  padding: 0.6rem 0.65rem;
+}
+
+body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-popover-actions button {
+  min-height: 2rem !important;
+  padding: 0.35rem 0.75rem !important;
+  font-size: 0.76rem !important;
+}
+
 /* Keep the bulk-actions surface inside the viewport. It is anchored to the
  * toolbar on wider screens, becomes right-aligned at tablet widths, and turns
  * into a bottom sheet on phones so narrow toolbars never push it off-screen. */
@@ -525,6 +721,96 @@ body:has(.leads-page-root--generic) .crm-select-popover [aria-selected="true"] {
 
   .create-lead-modal--generic .create-lead-form--generic {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .create-lead-fields-picker-backdrop--generic {
+    align-items: stretch !important;
+    padding: 0.5rem !important;
+  }
+
+  .create-lead-fields-picker--generic {
+    width: 100% !important;
+    max-height: calc(100dvh - 1rem) !important;
+    border-radius: 10px !important;
+  }
+
+  .create-lead-fields-picker__header {
+    gap: 0.5rem !important;
+    padding: 0.75rem !important;
+  }
+
+  .create-lead-fields-picker__search {
+    margin: 0.65rem 0.75rem 0 !important;
+  }
+
+  .create-lead-fields-picker__list {
+    padding: 0.55rem 0.75rem 0.75rem !important;
+  }
+
+  .create-lead-fields-picker__row {
+    gap: 0.45rem !important;
+    padding: 0.5rem 0 !important;
+  }
+
+  .create-lead-fields-picker__footer {
+    flex-direction: column;
+    align-items: stretch !important;
+    gap: 0.65rem !important;
+    padding: 0.7rem 0.75rem !important;
+  }
+
+  .create-lead-fields-picker__bulk-actions,
+  .create-lead-fields-picker__submit-actions {
+    display: flex;
+    width: 100%;
+  }
+
+  .create-lead-fields-picker__bulk-actions > button,
+  .create-lead-fields-picker__submit-actions > button {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  body[data-vertical="generic"] .lead-tags-popover--generic {
+    width: min(320px, calc(100vw - 1rem)) !important;
+    max-width: calc(100vw - 1rem) !important;
+    max-height: calc(100dvh - 1rem) !important;
+    overflow-y: auto !important;
+  }
+}
+
+@media (max-height: 700px) {
+  .create-lead-fields-picker-backdrop--generic {
+    padding: 0.5rem !important;
+  }
+
+  .create-lead-fields-picker--generic {
+    max-height: calc(100dvh - 1rem) !important;
+  }
+
+  .create-lead-fields-picker__header {
+    padding: 0.75rem 1rem !important;
+  }
+
+  .create-lead-fields-picker__search {
+    margin: 0.55rem 1rem 0 !important;
+  }
+
+  .create-lead-fields-picker__list {
+    padding: 0.5rem 1rem 0.65rem !important;
+  }
+
+  .create-lead-fields-picker__footer {
+    padding: 0.65rem 1rem !important;
+  }
+
+  body[data-vertical="generic"] .lead-tags-popover--generic {
+    max-height: calc(100dvh - 1rem) !important;
+    overflow-y: auto !important;
+  }
+
+  body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-search-list {
+    max-height: clamp(5rem, 26dvh, 10rem);
   }
 }
 
@@ -615,3 +901,34 @@ body:has(.leads-page-root--generic) .crm-select-popover [aria-selected="true"] {
     flex-wrap: wrap;
   }
 }
+
+/* Keep the Generic Customize fields dialog proportionate on desktop and
+   zoomed laptop layouts; the list remains the only scrolling region. */
+@media (min-width: 641px) {
+  .create-lead-fields-picker--generic {
+    width: min(560px, calc(100vw - 2rem)) !important;
+    max-height: min(620px, calc(100dvh - 2rem)) !important;
+  }
+}
+
+/* Browser zoom reduces the effective CSS viewport width. At the laptop
+   breakpoint keep the dialog wide enough to read, then compact its controls
+   to the requested 0.8rem scale without scaling the whole surface. */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .create-lead-fields-picker--generic {
+    width: min(560px, calc(100vw - 2rem)) !important;
+  }
+
+  .create-lead-fields-picker--generic,
+  .create-lead-fields-picker--generic .create-lead-fields-picker__header h3,
+  .create-lead-fields-picker--generic .create-lead-fields-picker__header p,
+  .create-lead-fields-picker--generic .create-lead-fields-picker__header strong,
+  .create-lead-fields-picker--generic .create-lead-fields-picker__search .input-field,
+  .create-lead-fields-picker--generic .create-lead-fields-picker__row,
+  .create-lead-fields-picker--generic .create-lead-fields-picker__row label,
+  .create-lead-fields-picker--generic .btn-primary,
+  .create-lead-fields-picker--generic .btn-secondary {
+    font-size: 0.8rem !important;
+  }
+}
+

@@ -239,8 +239,9 @@ describe('Deals and Pipelines page', () => {
   });
 
   it('renders the current page heading and primary actions', async () => {
-    renderPipeline();
+    renderGenericPipeline();
     expect(await screen.findByRole('heading', { name: 'Deals and Pipelines' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Go back' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /refresh/i })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /add deal/i }).length).toBeGreaterThan(0);
   });

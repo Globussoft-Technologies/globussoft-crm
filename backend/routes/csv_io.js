@@ -917,7 +917,7 @@ async function resolveImportedAuditUserId(value, tenantId) {
   const user = await prisma.user.findFirst({
     where: {
       tenantId,
-      ...(numericId ? { id: numericId } : { OR: [{ email: raw }, { name: raw }] }),
+      ...(numericId ? { id: numericId } : { name: raw }),
     },
     select: { id: true },
   });
@@ -1170,6 +1170,46 @@ async function exportContacts(req, res, requestedLeadIds = null) {
       }));
     }
     const selectedColumnKeys = new Set((requestedColumnResult?.columns || []).map((column) => column.key));
+    if (req.user.vertical === "generic" && selectedColumnKeys.has("plotAssign") && exportRows.length) {
+      const plotBookings = await prisma.plotBooking.findMany({
+        where: {
+          tenantId: req.user.tenantId,
+          contactId: { in: exportRows.map((contact) => contact.id) },
+          status: { not: "CANCELLED" },
+        },
+        orderBy: [{ contactId: "asc" }, { createdAt: "asc" }],
+        select: {
+          contactId: true,
+          plotSiteId: true,
+        },
+      });
+      const plotSites = plotBookings.length
+        ? await prisma.plotSite.findMany({
+            where: {
+              tenantId: req.user.tenantId,
+              id: { in: [...new Set(plotBookings.map((booking) => booking.plotSiteId))] },
+            },
+            select: { id: true, name: true, plotNumber: true },
+          })
+        : [];
+      const plotSiteById = new Map(plotSites.map((plot) => [plot.id, plot]));
+      const plotAssignByContact = new Map();
+      for (const booking of plotBookings) {
+        const plot = plotSiteById.get(booking.plotSiteId);
+        if (!plot) continue;
+        const plotLabel = plot.plotNumber
+          ? `${plot.name || ""} (Plot ${plot.plotNumber})`
+          : plot.name || "";
+        if (!plotLabel) continue;
+        const current = plotAssignByContact.get(booking.contactId) || [];
+        if (!current.includes(plotLabel)) current.push(plotLabel);
+        plotAssignByContact.set(booking.contactId, current);
+      }
+      exportRows = exportRows.map((contact) => ({
+        ...contact,
+        plotAssign: plotAssignByContact.get(contact.id)?.join(", ") || contact.plotAssign || "",
+      }));
+    }
     const contactIds = exportRows.map((contact) => contact.id);
     if (contactIds.length && (selectedColumnKeys.has("callifiedAi") || selectedColumnKeys.has("callifiedScore"))) {
       const [counts, latestLogs] = await Promise.all([

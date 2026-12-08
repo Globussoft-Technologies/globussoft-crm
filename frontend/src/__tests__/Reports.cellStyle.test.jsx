@@ -157,4 +157,12 @@ describe('#609 — Recharts Tooltip wrapperStyle.zIndex >= 9999', () => {
     expect(css).toMatch(/min-width:\s*100%/);
     expect(css).toMatch(/table-layout:\s*auto/);
   });
+
+  it('Generic Reports keeps page scrolling disabled while the table shell owns overflow', () => {
+    const css = readFileSync(path.join(REPO_ROOT, 'src/styles/generic-global-scaling.css'), 'utf8');
+    expect(css).toMatch(/\.app-main:has\(\.reports-page__generic-table-card\)[\s\S]*?overflow:\s*hidden\s*!important/);
+    expect(css).toMatch(/main\.generic-page-content:has\(\.reports-page__generic-table-card\)[\s\S]*?overflow:\s*hidden\s*!important/);
+    expect(css).toMatch(/\.reports-page__table-shell--generic[\s\S]*?overflow:\s*auto\s*!important/);
+  });
+
 });

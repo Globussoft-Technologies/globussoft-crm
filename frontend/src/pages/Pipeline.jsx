@@ -564,7 +564,12 @@ export default function Pipeline() {
       confirmText: 'Delete',
       destructive: true,
     })) return;
-    try { await fetchApi(`/api/deals/${deal.id}`, { method: 'DELETE' }); setDeals((rows) => rows.filter((row) => row.id !== deal.id)); notify.success('Deal deleted'); } catch (err) { notify.error(err?.body?.error || 'Unable to delete deal'); }
+    try {
+      await fetchApi(`/api/deals/${deal.id}`, { method: 'DELETE' });
+      setDeals((rows) => rows.filter((row) => row.id !== deal.id));
+      window.dispatchEvent(new CustomEvent('deal_deleted', { detail: { id: deal.id } }));
+      notify.success('Deal deleted');
+    } catch (err) { notify.error(err?.body?.error || 'Unable to delete deal'); }
   };
 
   return <div className={isGeneric ? 'generic-deals-pipeline' : undefined} style={isGeneric

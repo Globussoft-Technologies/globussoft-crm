@@ -409,6 +409,27 @@ describe('<DealDetails />', () => {
     expect(pageStyle).not.toContain('#f1f3f6');
   });
 
+  it('uses theme tokens for the activities modal surface and text', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === '/api/deals/42') return Promise.resolve({ ...deal, activities: [deal.activities[0]] });
+      if (url === '/api/deals/42/activities?limit=100&page=1') return Promise.resolve({ data: [deal.activities[0]], totalPages: 1 });
+      if (url === '/api/pipeline_stages') return Promise.resolve([{ id: 1, name: 'Lead' }]);
+      if (url.startsWith('/api/pipelines')) return Promise.resolve([]);
+      return Promise.resolve([]);
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Acme Expansion' });
+    fireEvent.click(screen.getByRole('button', { name: 'View all notes' }));
+
+    const modalStyle = Array.from(document.querySelectorAll('style'))
+      .map((style) => style.textContent)
+      .find((css) => css.includes('.deal-activity-modal{'));
+    expect(modalStyle).toContain('background:var(--modal-bg,#fff) !important');
+    expect(modalStyle).toContain('color:var(--text-primary)');
+    expect(modalStyle).toContain('.deal-activity-modal-list>.deal-empty{display:grid;place-items:center');
+    expect(modalStyle).not.toContain('background:#fff !important');
+  });
+
   it('opens Activities only from View all notes', async () => {
     renderPage();
     await screen.findByRole('heading', { name: 'Acme Expansion' });

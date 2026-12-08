@@ -1121,6 +1121,14 @@ describe('renderProfessionalInvoicePdf', () => {
     expect(text).toContain(`Paid $${paid}`);
     expect(text).toContain(`Balance $${balance}`);
   });
+  test('keeps a long total amount on one line', async () => {
+    const buf = await renderProfessionalInvoicePdf(
+      { invoiceNum: 'INV-LONG-TOTAL', amount: 6700000, status: 'UNPAID' },
+      { name: 'Customer' }, null, { currency: 'USD', locale: 'en-US' },
+    );
+
+    expect(extractPdfText(buf)).toContain('$6,700,000.00');
+  });
   test('uses settings-driven organization branding for a non-wellness invoice shape', async () => {
     const buf = await renderProfessionalInvoicePdf(
       {

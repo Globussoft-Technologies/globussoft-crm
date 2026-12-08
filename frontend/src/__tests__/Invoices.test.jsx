@@ -45,6 +45,7 @@ vi.mock('../utils/money', () => ({
 }));
 vi.mock('../utils/date', () => ({
   formatDate: (d) => (d ? new Date(d).toISOString().slice(0, 10) : '—'),
+  formatDateTime: (d) => (d ? new Date(d).toISOString().replace('T', ' ').slice(0, 16) : '—'),
 }));
 
 import { AuthContext } from '../App';

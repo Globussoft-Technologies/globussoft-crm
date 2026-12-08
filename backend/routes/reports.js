@@ -20,6 +20,27 @@ function formatReportPdfMoney(amount, currency, locale) {
   return formatMoney(amount, currency, locale).replace(/₹/g, 'INR ');
 }
 
+function formatExportDate(value, locale) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString(locale || 'en-US', {
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  });
+}
+
+function formatExportDateOnly(value, locale) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleDateString(locale || 'en-US', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+function formatExportMoney(value, currency, locale) {
+  return formatMoney(value, currency, locale);
+}
+
 // All queries are scoped to req.user.tenantId
 
 // #117: reject inverted date ranges with a 400 instead of silently ignoring them.
@@ -46,6 +67,221 @@ function buildWhere(req, startDate, endDate, extra = {}, field = "createdAt") {
     if (endDate) where[field].lte = new Date(endDate + 'T23:59:59.999Z');
   }
   return where;
+}
+
+function applyGenericLeadReportFilters(where, rawFilters) {
+  if (!rawFilters) return;
+  let filters;
+  try { filters = JSON.parse(String(rawFilters)); } catch (_error) { return; }
+  if (!Array.isArray(filters)) return;
+  const fieldMap = {
+    name: 'name', email: 'email', phone: 'phone', whatsappPhone: 'whatsappPhone',
+    company: 'company', status: 'status', source: 'source', medium: 'medium',
+    aiScore: 'aiScore', industry: 'industry', companySize: 'companySize',
+    website: 'website', linkedin: 'linkedin',
+    firstTouchSource: 'firstTouchSource', lastTouchSource: 'lastTouchSource',
+    createdAt: 'createdAt', lastUpdated: 'updatedAt', updatedAt: 'updatedAt',
+  };
+  const andClauses = [];
+  for (const filter of filters) {
+    const field = fieldMap[filter?.field];
+    const values = Array.isArray(filter?.values) ? filter.values.map(value => String(value).trim()).filter(Boolean) : [];
+    if (!field || values.length === 0) continue;
+    const operator = String(filter.operator || 'contains');
+    if (['createdAt', 'updatedAt'].includes(field)) {
+      const dateClauses = values.map(value => {
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return null;
+        const from = new Date(date); from.setHours(0, 0, 0, 0);
+        const to = new Date(date); to.setHours(23, 59, 59, 999);
+        return { [field]: { gte: from, lte: to } };
+      }).filter(Boolean);
+      if (dateClauses.length) andClauses.push(dateClauses.length === 1 ? dateClauses[0] : { OR: dateClauses });
+      continue;
+    }
+    if (field === 'aiScore') {
+      const numbers = values.map(Number).filter(Number.isFinite);
+      if (numbers.length) andClauses.push({ aiScore: { in: numbers } });
+      continue;
+    }
+    if (operator === 'is_empty') {
+      andClauses.push({ OR: [{ [field]: null }, { [field]: '' }] });
+    } else if (operator === 'is_not_empty') {
+      andClauses.push({ AND: [{ [field]: { not: null } }, { [field]: { not: '' } }] });
+    } else if (operator === 'not_contains') {
+      values.forEach(value => andClauses.push({ NOT: { [field]: { contains: value } } }));
+    } else {
+      andClauses.push(values.length === 1
+        ? { [field]: { contains: values[0] } }
+        : { OR: values.map(value => ({ [field]: { contains: value } })) });
+    }
+  }
+  if (andClauses.length) where.AND = [...(Array.isArray(where.AND) ? where.AND : []), ...andClauses];
+}
+
+function applyGenericDetailedReportFilters(where, rawFilters, type) {
+  if (type === 'contacts') {
+    applyGenericLeadReportFilters(where, rawFilters);
+    return;
+  }
+  let filters;
+  try { filters = JSON.parse(String(rawFilters || '')); } catch (_error) { return; }
+  if (!Array.isArray(filters)) return;
+  const fieldMap = {
+    deals: { title: ['title'], amount: ['amount'], stage: ['stage'], owner: ['owner', 'name'], contact: ['contact', 'name'], expectedClose: ['expectedClose'], createdAt: ['createdAt'] },
+    calls: { contact: ['contact', 'name'], duration: ['duration'], direction: ['direction'], agent: ['user', 'name'], createdAt: ['createdAt'] },
+    invoices: { invoiceNumber: ['invoiceNum'], amount: ['amount'], status: ['status'], contact: ['contact', 'name'], issuedDate: ['issuedDate'], dueDate: ['dueDate'] },
+    expenses: { title: ['title'], amount: ['amount'], category: ['category'], status: ['status'], submittedBy: ['user', 'name'] },
+  }[type];
+  if (!fieldMap) return;
+  const andClauses = [];
+  const nestedCondition = (path, condition) => path.slice(0, -1).reduceRight(
+    (value, key) => ({ [key]: value }),
+    { [path[path.length - 1]]: condition },
+  );
+  for (const filter of filters) {
+    const path = fieldMap[filter?.field];
+    const values = Array.isArray(filter?.values)
+      ? filter.values.map(value => String(value).trim()).filter(Boolean)
+      : [];
+    if (!path || values.length === 0) continue;
+    const operator = String(filter.operator || 'contains');
+    const leaf = path[path.length - 1];
+    if (['amount', 'duration'].includes(leaf)) {
+      const numbers = values.map(Number).filter(Number.isFinite);
+      if (numbers.length) {
+        const numericOperator = { gt: 'gt', gte: 'gte', lt: 'lt', lte: 'lte' }[operator] || 'equals';
+        const clauses = numbers.map(value => nestedCondition(path, { [numericOperator]: value }));
+        andClauses.push(clauses.length === 1 ? clauses[0] : { OR: clauses });
+      }
+      continue;
+    }
+    if (['createdAt', 'issuedDate', 'dueDate', 'expectedClose'].includes(leaf)) {
+      const dateClauses = values.map(value => {
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return null;
+        const from = new Date(date); from.setHours(0, 0, 0, 0);
+        const to = new Date(date); to.setHours(23, 59, 59, 999);
+        return nestedCondition(path, { gte: from, lte: to });
+      }).filter(Boolean);
+      if (dateClauses.length) andClauses.push(dateClauses.length === 1 ? dateClauses[0] : { OR: dateClauses });
+      continue;
+    }
+    if (operator === 'not_contains') {
+      values.forEach(value => andClauses.push({ NOT: nestedCondition(path, { contains: value }) }));
+    } else if (operator === 'is_empty' && path.length === 1) {
+      andClauses.push({ OR: [{ [path[0]]: null }, { [path[0]]: '' }] });
+    } else if (operator === 'is_not_empty' && path.length === 1) {
+      andClauses.push({ AND: [{ [path[0]]: { not: null } }, { [path[0]]: { not: '' } }] });
+    } else {
+      const clauses = values.map(value => nestedCondition(path, { contains: value }));
+      andClauses.push(clauses.length === 1 ? clauses[0] : { OR: clauses });
+    }
+  }
+  if (andClauses.length) where.AND = [...(Array.isArray(where.AND) ? where.AND : []), ...andClauses];
+}
+
+async function attachGenericLeadCustomFields(rows, tenantId) {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+  const definitions = await prisma.leadCustomFieldDefinition.findMany({
+    where: { tenantId },
+    select: { id: true, fieldKey: true, fieldType: true },
+  });
+  if (!definitions.length) return rows.map(row => ({ ...row, customFields: {} }));
+  const values = await prisma.leadCustomFieldValue.findMany({
+    where: { tenantId, contactId: { in: rows.map(row => row.id).filter(Boolean) } },
+    select: { contactId: true, fieldId: true, valueText: true, valueNumber: true, valueDate: true, valueBool: true },
+  });
+  const definitionsById = new Map(definitions.map(definition => [definition.id, definition]));
+  const valuesByContact = new Map();
+  for (const value of values) {
+    const definition = definitionsById.get(value.fieldId);
+    if (!definition) continue;
+    let raw = value.valueText;
+    if (definition.fieldType === 'number') raw = value.valueNumber;
+    if (definition.fieldType === 'date') raw = value.valueDate;
+    if (definition.fieldType === 'checkbox') raw = value.valueBool;
+    if (definition.fieldType === 'multiselect') {
+      try { raw = value.valueText ? JSON.parse(value.valueText) : null; } catch (_error) { raw = value.valueText; }
+    }
+    if (!valuesByContact.has(value.contactId)) valuesByContact.set(value.contactId, {});
+    valuesByContact.get(value.contactId)[definition.fieldKey] = raw;
+  }
+  return rows.map(row => ({ ...row, customFields: valuesByContact.get(row.id) || {} }));
+}
+
+const DEFAULT_GENERIC_LEAD_EXPORT_COLUMNS = [
+  { key: 'name', label: 'Name' },
+  { key: 'email', label: 'Email' },
+  { key: 'company', label: 'Company' },
+  { key: 'status', label: 'Status' },
+  { key: 'source', label: 'Source' },
+  { key: 'aiScore', label: 'AI Score' },
+  { key: 'assignedTo', label: 'Sales Owner' },
+  { key: 'createdAt', label: 'Created' },
+];
+
+function parseGenericLeadExportColumns(raw) {
+  if (!raw) return DEFAULT_GENERIC_LEAD_EXPORT_COLUMNS;
+  try {
+    const parsed = JSON.parse(String(raw));
+    if (!Array.isArray(parsed)) return DEFAULT_GENERIC_LEAD_EXPORT_COLUMNS;
+    const columns = parsed
+      .map(column => ({ key: String(column?.key || '').trim(), label: String(column?.label || column?.key || '').trim() }))
+      .filter(column => column.key && column.label && column.key !== 'actions');
+    return columns.length ? columns : DEFAULT_GENERIC_LEAD_EXPORT_COLUMNS;
+  } catch (_error) {
+    return DEFAULT_GENERIC_LEAD_EXPORT_COLUMNS;
+  }
+}
+
+function genericLeadExportValue(contact, key) {
+  if (key.startsWith('cf_')) return contact.customFields?.[key.slice(3)] ?? '';
+  const values = {
+    name: contact.name,
+    id: contact.id,
+    email: contact.email,
+    phone: contact.phone,
+    whatsappPhone: contact.whatsappPhone,
+    company: contact.company,
+    status: contact.status,
+    aiScore: contact.aiScore,
+    source: contact.source,
+    webForm: contact.webForm,
+    medium: contact.medium,
+    location: contact.location,
+    pickupLocation: contact.pickupLocation,
+    plotAssign: contact.plotAssign,
+    overallPickupStatus: contact.overallPickupStatus,
+    tags: Array.isArray(contact.tags) ? contact.tags.join(', ') : contact.tagsJson,
+    assignedTo: contact.assignedTo?.name,
+    createdAt: contact.createdAt,
+    createdBy: contact.createdBy?.name || contact.createdBy,
+    updatedBy: contact.updatedBy?.name || contact.updatedBy,
+    campaign: contact.callifiedCampaign?.name || contact.callifiedCampaignId,
+    callStatus: contact.callifiedLeadStatus,
+    callifiedAi: contact.callifiedAi,
+    callifiedScore: contact.callifiedScore,
+    title: contact.title,
+    firstName: contact.name?.split(/\s+/)[0],
+    lastName: contact.name?.split(/\s+/).slice(1).join(' '),
+    website: contact.website,
+    linkedin: contact.linkedin,
+    industry: contact.industry,
+    companySize: contact.companySize,
+    subBrand: contact.subBrand,
+    note: contact.note,
+    stateCode: contact.stateCode,
+    lastUpdated: contact.updatedAt,
+    firstTouchSource: contact.firstTouchSource,
+    lastTouchSource: contact.lastTouchSource,
+    pageUrl: contact.pageUrl,
+    pageTitle: contact.pageTitle,
+    pageSource: contact.pageSource,
+    referrerUrl: contact.referrerUrl,
+    landingPageUrl: contact.landingPageUrl,
+  };
+  return values[key] ?? '';
 }
 
 async function aggregateMoneyByCurrency(rows, groupBy, tenantId, requestedCurrency) {
@@ -78,15 +314,20 @@ async function aggregateMoneyByCurrency(rows, groupBy, tenantId, requestedCurren
 
 // ─── Dynamic BI Query Endpoint ───
 async function buildChartReport(req) {
-    const { metric = "revenue", groupBy = "stage", startDate, endDate, dealType } = req.query;
+    const { metric = "revenue", groupBy = "stage", startDate, endDate, dealType, pipelineId } = req.query;
     const dateErr = validateDateRange(startDate, endDate);
     if (dateErr) throw Object.assign(new Error(dateErr.error), dateErr);
     const dealTypeWhere = await reportDealTypeWhere(prisma, req.user.tenantId, dealType);
+    const parsedPipelineId = pipelineId == null || pipelineId === '' ? null : Number(pipelineId);
+    const pipelineWhere = Number.isInteger(parsedPipelineId) && parsedPipelineId > 0
+      ? { pipelineId: parsedPipelineId }
+      : {};
+    const reportWhere = { ...dealTypeWhere, ...pipelineWhere };
 
     if (metric === "revenue") {
       const data = await prisma.deal.groupBy({
         by: [...new Set([groupBy, 'currency'])],
-        where: buildWhere(req, startDate, endDate, dealTypeWhere),
+        where: buildWhere(req, startDate, endDate, reportWhere),
         _sum: { amount: true }
       });
       const formatted = (await aggregateMoneyByCurrency(data, groupBy, req.user.tenantId, req.query.currency))
@@ -97,7 +338,7 @@ async function buildChartReport(req) {
     if (metric === "count") {
       const data = await prisma.deal.groupBy({
         by: [groupBy],
-        where: buildWhere(req, startDate, endDate, dealTypeWhere),
+        where: buildWhere(req, startDate, endDate, reportWhere),
         _count: { id: true }
       });
       const formatted = data.map(d => ({
@@ -108,7 +349,7 @@ async function buildChartReport(req) {
     }
 
     if (metric === "win_rate") {
-      const baseWhere = buildWhere(req, startDate, endDate, dealTypeWhere);
+      const baseWhere = buildWhere(req, startDate, endDate, reportWhere);
       const total = await prisma.deal.count({ where: baseWhere });
       const won = await prisma.deal.count({ where: { ...baseWhere, stage: 'won' } });
       const lost = await prisma.deal.count({ where: { ...baseWhere, stage: 'lost' } });
@@ -331,6 +572,7 @@ router.get("/detailed/:type", async (req, res) => {
       if (stage || status) where.stage = String(stage || status).trim();
       if (owner) where.owner = { name: { contains: String(owner).trim() } };
       if (contact) where.contact = { name: { contains: String(contact).trim() } };
+      if ((req.user.vertical || 'generic') === 'generic') applyGenericDetailedReportFilters(where, req.query.filters, type);
       include = { contact: { select: { name: true, email: true } }, owner: { select: { name: true, email: true } } };
       countModel = prisma.deal; findModel = prisma.deal;
     } else if (type === 'contacts') {
@@ -342,6 +584,7 @@ router.get("/detailed/:type", async (req, res) => {
       if (status) where.status = status;
       if (source) where.source = String(source).trim();
       if (assignedTo) where.assignedTo = { name: { contains: String(assignedTo).trim() } };
+      if ((req.user.vertical || 'generic') === 'generic') applyGenericLeadReportFilters(where, req.query.filters);
       include = { assignedTo: { select: { name: true, email: true } } };
       countModel = prisma.contact; findModel = prisma.contact;
     } else if (type === 'tasks') {
@@ -355,6 +598,7 @@ router.get("/detailed/:type", async (req, res) => {
       if (ownerId) where.userId = parseInt(ownerId);
       if (direction) where.direction = String(direction).trim();
       if (agent) where.user = { name: { contains: String(agent).trim() } };
+      if ((req.user.vertical || 'generic') === 'generic') applyGenericDetailedReportFilters(where, req.query.filters, type);
       include = { user: { select: { name: true, email: true } }, contact: { select: { name: true } } };
       countModel = prisma.callLog; findModel = prisma.callLog;
     } else if (type === 'invoices') {
@@ -362,6 +606,7 @@ router.get("/detailed/:type", async (req, res) => {
       where = buildWhere(req, startDate, endDate, {}, 'issuedDate');
       if (status) where.status = status;
       if (contact) where.contact = { name: { contains: String(contact).trim() } };
+      if ((req.user.vertical || 'generic') === 'generic') applyGenericDetailedReportFilters(where, req.query.filters, type);
       orderBy = [{ issuedDate: 'desc' }, { id: 'desc' }];
       include = { contact: { select: { name: true, email: true } } };
       countModel = prisma.invoice; findModel = prisma.invoice;
@@ -370,13 +615,17 @@ router.get("/detailed/:type", async (req, res) => {
       if (status) where.status = status;
       if (category) where.category = String(category).trim();
       if (submittedBy) where.user = { name: { contains: String(submittedBy).trim() } };
+      if ((req.user.vertical || 'generic') === 'generic') applyGenericDetailedReportFilters(where, req.query.filters, type);
       include = { user: { select: { name: true, email: true } } };
       countModel = prisma.expense; findModel = prisma.expense;
     } else {
       return res.status(400).json({ error: 'Unsupported report type' });
     }
 
-    const data = await findModel.findMany({ where, skip: paginated ? skip : 0, take, orderBy, include });
+    let data = await findModel.findMany({ where, skip: paginated ? skip : 0, take, orderBy, include });
+    if (type === 'contacts' && (req.user.vertical || 'generic') === 'generic') {
+      data = await attachGenericLeadCustomFields(data, _tenantId);
+    }
     if (!paginated) return res.json(data);
     const total = await countModel.count({ where });
     const effPage = offset !== undefined ? Math.floor(skip / parsedLimit) + 1 : parsedPage;
@@ -401,7 +650,14 @@ router.get("/export-csv", async (req, res) => {
     const exportFormat = String(req.query.format || "csv").toLowerCase();
     const tenantId = req.user.tenantId;
     const isGeneric = (req.user.vertical || "generic") === "generic";
+    const selectedIds = String(req.query.selectedIds || "")
+      .split(",")
+      .map(value => Number.parseInt(value, 10))
+      .filter(Number.isSafeInteger);
     const baseWhere = buildWhere(req, startDate, endDate);
+    const exportTenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { defaultCurrency: true, locale: true } });
+    const exportCurrency = String(exportTenant?.defaultCurrency || 'USD').toUpperCase();
+    const exportLocale = exportTenant?.locale || undefined;
 
     if (type) {
       const { ownerId, status } = req.query;
@@ -410,51 +666,75 @@ router.get("/export-csv", async (req, res) => {
 
       if (type === 'deals') {
         const where = { ...baseWhere };
+        if (isGeneric && selectedIds.length) where.id = { in: selectedIds };
         if (ownerId) where.ownerId = parseInt(ownerId);
         if (status) where.stage = status;
         const data = await prisma.deal.findMany({
           where, orderBy: { createdAt: 'desc' },
           include: { contact: { select: { name: true } }, owner: { select: { name: true } } }
         });
-        headers = ['Title', 'Amount', 'Stage', 'Probability', 'Owner', 'Contact', 'Expected Close', 'Created'];
-        rows = data.map(d => [d.title, d.amount, d.stage, d.probability, d.owner?.name || '', d.contact?.name || '', d.expectedClose || '', d.createdAt]);
+        headers = ['Title', 'Amount', 'Stage', 'Owner', 'Contact', 'Expected Close', 'Created'];
+        rows = data.map(d => [d.title, formatExportMoney(d.amount, d.currency || exportCurrency, exportLocale), d.stage, d.owner?.name || '', d.contact?.name || '', formatExportDateOnly(d.expectedClose, exportLocale), formatExportDate(d.createdAt, exportLocale)]);
       } else if (type === 'contacts') {
         const where = { ...baseWhere };
         if (isGeneric) where.deletedAt = null;
+        if (isGeneric && selectedIds.length) where.id = { in: selectedIds };
         if (status) where.status = status;
-        const data = await prisma.contact.findMany({
+        let data = await prisma.contact.findMany({
           where, orderBy: { createdAt: 'desc' },
           include: { assignedTo: { select: { name: true } } }
         });
-        headers = ['Name', 'Email', 'Company', 'Status', 'Source', 'AI Score', isGeneric ? 'Sales Owner' : 'Assigned To', 'Created'];
-        rows = data.map(d => [d.name, d.email, d.company || '', d.status, d.source || '', d.aiScore, d.assignedTo?.name || '', d.createdAt]);
+        if (isGeneric) {
+          const columns = parseGenericLeadExportColumns(req.query.columns);
+          data = await attachGenericLeadCustomFields(data, tenantId);
+          headers = columns.map(column => column.label);
+          rows = data.map(contact => columns.map(column => {
+            const value = genericLeadExportValue(contact, column.key);
+            return ['createdAt', 'lastUpdated'].includes(column.key)
+              ? formatExportDate(value, exportLocale)
+              : value;
+          }));
+        } else {
+          headers = ['Name', 'Email', 'Company', 'Status', 'Source', 'AI Score', 'Assigned To', 'Created'];
+          rows = data.map(d => [d.name, d.email, d.company || '', d.status, d.source || '', d.aiScore, d.assignedTo?.name || '', formatExportDate(d.createdAt, exportLocale)]);
+        }
       } else if (type === 'calls') {
         const where = { ...baseWhere };
+        if (isGeneric && selectedIds.length) where.id = { in: selectedIds };
         if (ownerId) where.userId = parseInt(ownerId);
         const data = await prisma.callLog.findMany({
           where, orderBy: { createdAt: 'desc' },
           include: { contact: { select: { name: true } }, user: { select: { name: true } } },
         });
         headers = ['Contact', 'Duration (seconds)', 'Direction', 'Owner', 'Created'];
-        rows = data.map(d => [d.contact?.name || '', d.duration || 0, d.direction || '', d.user?.name || '', d.createdAt]);
+        rows = data.map(d => [d.contact?.name || '', d.duration || 0, d.direction || '', d.user?.name || '', formatExportDate(d.createdAt, exportLocale)]);
       } else if (type === 'invoices') {
         const where = buildWhere(req, startDate, endDate, {}, 'issuedDate');
+        if (isGeneric && selectedIds.length) where.id = { in: selectedIds };
         if (status) where.status = status;
         const data = await prisma.invoice.findMany({
           where, orderBy: { issuedDate: 'desc' },
           include: { contact: { select: { name: true } } },
         });
-        headers = ['Invoice', 'Amount', 'Status', 'Contact', 'Due Date'];
-        rows = data.map(d => [d.invoiceNum, d.amount, d.status, d.contact?.name || '', d.dueDate]);
+        headers = ['Invoice', 'Amount', 'Status', 'Contact', 'Issued', 'Due Date'];
+        rows = data.map(d => [
+          d.invoiceNum,
+          formatExportMoney(d.amount, d.currency || exportCurrency, exportLocale),
+          d.status,
+          d.contact?.name || '',
+          formatExportDate(d.issuedDate, exportLocale),
+          formatExportDateOnly(d.dueDate, exportLocale),
+        ]);
       } else if (type === 'expenses') {
         const where = { ...baseWhere };
+        if (isGeneric && selectedIds.length) where.id = { in: selectedIds };
         if (status) where.status = status;
         const data = await prisma.expense.findMany({
           where, orderBy: { createdAt: 'desc' },
           include: { user: { select: { name: true } } },
         });
         headers = ['Title', 'Amount', 'Category', 'Status', 'Submitted By'];
-        rows = data.map(d => [d.title, d.amount, d.category, d.status, d.user?.name || '']);
+        rows = data.map(d => [d.title, formatExportMoney(d.amount, d.currency || exportCurrency, exportLocale), d.category, d.status, d.user?.name || '']);
       } else if (type === 'agent-performance') {
         const users = await prisma.user.findMany({ where: { tenantId }, select: { id: true, name: true, email: true } });
         headers = ['Agent', 'Email', 'Deals Won', 'Revenue', 'Total Deals', 'Win Rate %', 'Tasks Done', 'Calls Made', 'Emails Sent', 'Contacts Assigned'];
@@ -589,6 +869,10 @@ router.get("/export-pdf", async (req, res) => {
     const type = req.query.type || (req.query.metric ? "chart" : "deals");
     const tenantId = req.user.tenantId;
     const isGeneric = (req.user.vertical || "generic") === "generic";
+    const selectedIds = String(req.query.selectedIds || "")
+      .split(",")
+      .map(value => Number.parseInt(value, 10))
+      .filter(Number.isSafeInteger);
     const baseWhere = buildWhere(req, startDate, endDate);
 
     // #286/#330: tenant-aware currency on report PDF — wellness/INR shows ₹.
@@ -638,7 +922,7 @@ router.get("/export-pdf", async (req, res) => {
           String(cm),
         ]);
       }
-      drawReportTable(doc, [
+      const exportPdfColumns = [
         { header: 'Agent', width: 120 },
         { header: 'Won', width: 45, align: 'right' },
         { header: 'Revenue', width: 95, align: 'right' },
@@ -646,10 +930,11 @@ router.get("/export-pdf", async (req, res) => {
         { header: 'Win %', width: 50, align: 'right' },
         { header: 'Tasks', width: 50, align: 'right' },
         { header: 'Calls', width: 50, align: 'right' },
-      ], rows, { startY: doc.y });
+      ];
+      drawReportTable(doc, exportPdfColumns, rows, { startY: doc.y });
     } else if (type === 'deals') {
       const deals = await prisma.deal.findMany({
-        where: baseWhere, orderBy: { createdAt: 'desc' }, take: 200,
+        where: { ...baseWhere, ...(isGeneric && selectedIds.length ? { id: { in: selectedIds } } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
         include: { contact: { select: { name: true } }, owner: { select: { name: true } } }
       });
       doc.fontSize(14).fillColor('#000').text(`Deals Report (${deals.length} records)`, { underline: true });
@@ -669,24 +954,37 @@ router.get("/export-pdf", async (req, res) => {
         { header: 'Contact', width: 90 },
       ], rows, { startY: doc.y });
     } else if (type === 'contacts') {
-      const contacts = await prisma.contact.findMany({
-        where: { tenantId, ...baseWhere, ...(isGeneric ? { deletedAt: null } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
+      let contacts = await prisma.contact.findMany({
+        where: { tenantId, ...baseWhere, ...(isGeneric ? { deletedAt: null, ...(selectedIds.length ? { id: { in: selectedIds } } : {}) } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
         include: { assignedTo: { select: { name: true } } }
       });
+      if (isGeneric) contacts = await attachGenericLeadCustomFields(contacts, tenantId);
       doc.fontSize(14).fillColor('#000').text(`${isGeneric ? 'Leads' : 'Contacts'} Report (${contacts.length} records)`, { underline: true });
       doc.moveDown(0.5);
-      const rows = contacts.map((c) => [
+      const exportColumns = isGeneric ? parseGenericLeadExportColumns(req.query.columns) : null;
+      const rows = isGeneric
+        ? contacts.map(contact => exportColumns.map(column => {
+          const value = genericLeadExportValue(contact, column.key);
+          return ['createdAt', 'lastUpdated'].includes(column.key) && value
+            ? new Date(value).toLocaleDateString(locale)
+            : (value || 'â€”');
+        }))
+        : contacts.map((c) => [
         c.name || '—', c.email || '—', c.status || '—', c.source || '—', c.assignedTo?.name || '—',
         ...(isGeneric ? [c.createdAt ? new Date(c.createdAt).toLocaleDateString(locale) : '—'] : []),
       ]);
-      drawReportTable(doc, [
+      const contactPdfColumns = isGeneric ? exportColumns.map(column => ({
+        header: column.label,
+        width: Math.max(45, Math.min(125, column.label.length * 6 + 28)),
+      })) : [
         { header: 'Name', width: isGeneric ? 95 : 110 },
         { header: 'Email', width: isGeneric ? 120 : 150 },
         { header: 'Status', width: isGeneric ? 60 : 70 },
         { header: 'Source', width: isGeneric ? 55 : 70 },
         { header: isGeneric ? 'Sales Owner' : 'Assigned To', width: isGeneric ? 90 : 95 },
         ...(isGeneric ? [{ header: 'Created', width: 75 }] : []),
-      ], rows, { startY: doc.y });
+      ];
+      drawReportTable(doc, contactPdfColumns, rows, { startY: doc.y });
     } else if (type === 'tasks') {
       const tasks = await prisma.task.findMany({
         where: baseWhere, orderBy: { createdAt: 'desc' }, take: 200,
@@ -710,7 +1008,7 @@ router.get("/export-pdf", async (req, res) => {
       ], rows, { startY: doc.y });
     } else if (type === 'calls') {
       const calls = await prisma.callLog.findMany({
-        where: baseWhere, orderBy: { createdAt: 'desc' }, take: 200,
+        where: { ...baseWhere, ...(isGeneric && selectedIds.length ? { id: { in: selectedIds } } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
         include: { user: { select: { name: true } }, contact: { select: { name: true } } },
       });
       doc.fontSize(14).fillColor('#000').text(`Call Logs Report (${calls.length} records)`, { underline: true });
@@ -726,23 +1024,30 @@ router.get("/export-pdf", async (req, res) => {
       ], rows, { startY: doc.y });
     } else if (type === 'invoices') {
       const invoices = await prisma.invoice.findMany({
-        where: buildWhere(req, startDate, endDate, {}, 'issuedDate'), orderBy: { issuedDate: 'desc' }, take: 200,
+        where: { ...buildWhere(req, startDate, endDate, {}, 'issuedDate'), ...(isGeneric && selectedIds.length ? { id: { in: selectedIds } } : {}) }, orderBy: { issuedDate: 'desc' }, take: 200,
         include: { contact: { select: { name: true } } },
       });
       doc.fontSize(14).fillColor('#000').text(`Invoices Report (${invoices.length} records)`, { underline: true });
       doc.moveDown(0.5);
       const rows = invoices.map((invoice) => [
-        invoice.invoiceNum || '—', formatReportPdfMoney(invoice.amount, invoice.currency || currency, locale), invoice.status || '—', invoice.contact?.name || '—',
+        invoice.invoiceNum || '—',
+        formatReportPdfMoney(invoice.amount, invoice.currency || currency, locale),
+        invoice.status || '—',
+        invoice.contact?.name || '—',
+        formatExportDate(invoice.issuedDate, locale),
+        formatExportDateOnly(invoice.dueDate, locale),
       ]);
       drawReportTable(doc, [
         { header: 'Invoice', width: 120 },
         { header: 'Amount', width: 100, align: 'right' },
         { header: 'Status', width: 90 },
-        { header: 'Contact', width: 170 },
+        { header: 'Contact', width: 130 },
+        { header: 'Issued', width: 110 },
+        { header: 'Due Date', width: 85 },
       ], rows, { startY: doc.y });
     } else if (type === 'expenses') {
       const expenses = await prisma.expense.findMany({
-        where: baseWhere, orderBy: { createdAt: 'desc' }, take: 200,
+        where: { ...baseWhere, ...(isGeneric && selectedIds.length ? { id: { in: selectedIds } } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
         include: { user: { select: { name: true } } },
       });
       doc.fontSize(14).fillColor('#000').text(`Expenses Report (${expenses.length} records)`, { underline: true });

@@ -218,7 +218,7 @@ export default function FilterPanel({
       }
       setValueSearch("");
       // Date fields never show a value list — there is nothing to fetch.
-      if (chosenKind === "date") return;
+      if (chosenKind === "date" || chosenKind === "number") return;
       if (SEARCHABLE_VALUE_FIELD_KEYS.has(field)) return;
       // Smart-open paths pass `force` because the open-effect clears the
       // value cache on every open — a stale closure hit would skip the
@@ -619,6 +619,7 @@ export default function FilterPanel({
   const activeKind = currentFieldMeta?.kind || "text";
   const activeFieldLabel = currentFieldMeta?.label || activeField || "Filters";
   const isDateField = activeKind === "date";
+  const isNumberField = activeKind === "number";
 
   const toggleValue = (value) => {
     setChecked((prev) =>
@@ -627,7 +628,7 @@ export default function FilterPanel({
   };
 
   const needsValues =
-    !isDateField && (operator === "contains" || operator === "not_contains");
+    !isDateField && (operator === "contains" || operator === "not_contains" || isNumberField);
   const needsRange = operator === "between";
   const activeFieldUsesServerSearch =
     Boolean(activeField) && SEARCHABLE_VALUE_FIELD_KEYS.has(activeField);
@@ -849,7 +850,9 @@ export default function FilterPanel({
     is_not_empty: "is not empty",
   };
   const operatorLabelsFor = (kind) =>
-    kind === "text" ? TEXT_OPERATOR_LABELS : EXACT_OPERATOR_LABELS;
+    kind === "text" ? TEXT_OPERATOR_LABELS : kind === "number"
+      ? { contains: "is", not_contains: "is not", is_empty: "is empty", is_not_empty: "is not empty", gt: "greater than", gte: "at least", lt: "less than", lte: "at most" }
+      : EXACT_OPERATOR_LABELS;
 
   const buttonActive = isSingleFieldMode
     ? filters.some((f) => f.field === fieldKey)
@@ -1919,6 +1922,14 @@ export default function FilterPanel({
                             instead, plus the empty/not-empty pair. */}
                             {isDateField ? (
                               <option value="between">is between</option>
+                            ) : isNumberField ? (
+                              <>
+                                <option value="contains">{labels.contains}</option>
+                                <option value="gt">{labels.gt}</option>
+                                <option value="gte">{labels.gte}</option>
+                                <option value="lt">{labels.lt}</option>
+                                <option value="lte">{labels.lte}</option>
+                              </>
                             ) : (
                               <>
                                 <option value="contains">
@@ -1966,7 +1977,18 @@ export default function FilterPanel({
                         </span>
                       </div>
                     )}
-                    {needsValues && (
+                    {needsValues && isNumberField ? (
+                      <div style={{ padding: "0.9rem" }}>
+                        <input
+                          type="number"
+                          value={checked[0] || ""}
+                          onChange={event => setChecked(event.target.value === "" ? [] : [event.target.value])}
+                          placeholder="Enter amount"
+                          aria-label={`Enter ${activeFieldLabel}`}
+                          style={{ width: "100%", boxSizing: "border-box", padding: "0.55rem 0.65rem", border: "1px solid var(--border-color)", borderRadius: 6, background: "var(--surface-color, #fff)", color: "var(--text-primary)" }}
+                        />
+                      </div>
+                    ) : needsValues && (
                       <>
                         <div
                           style={{

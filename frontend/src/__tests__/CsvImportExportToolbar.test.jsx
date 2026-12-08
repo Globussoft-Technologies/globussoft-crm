@@ -946,6 +946,31 @@ describe("CsvImportExportToolbar", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
+  it("prefers an exact CRM label over another field's matching internal key", async () => {
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Contacts"
+        genericLeadWizard
+        skipMeta
+        mappingFields={[
+          { key: "createdBy", fieldKey: "createdById", label: "Created By", fieldType: "text" },
+          { key: "cf_created_by_id", fieldKey: "created_by_id", label: "Created by id", fieldType: "text" },
+        ]}
+        endpoints={{ import: "/api/csv/contacts/import.csv" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Import Contacts$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
+    const csv = "Created by id\n402000000000\n";
+    const file = new File([csv], "contacts.csv", { type: "text/csv" });
+    Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue(csv) });
+    fireEvent.change(screen.getByLabelText("Select CSV file"), { target: { files: [file] } });
+
+    expect(await screen.findByRole("combobox", { name: "CRM field for Created by id" })).toHaveValue("cf_created_by_id");
+  });
+
   it("expands scientific notation in the mapping sample without changing the uploaded value", async () => {
     render(<CsvImportExportToolbar entity="contacts" label="Contacts" genericLeadWizard skipMeta
       mappingFields={[{ key: "id", fieldKey: "id", label: "Id", fieldType: "text" }]}
@@ -997,7 +1022,12 @@ describe("CsvImportExportToolbar", () => {
     expect(await screen.findByRole("combobox", { name: "CRM field for Sales owner" })).toHaveValue("assignedTo");
     fireEvent.click(screen.getByRole("button", { name: "Go to next page to see preview" }));
     const warning = await screen.findByRole("alertdialog", { name: "Sales owner(s) not found in Staff" });
-    fireEvent.click(within(warning).getByRole("button", { name: "Add staff" }));
+    expect(within(warning).getByRole("button", { name: "Assign sales owner to active staff" })).toBeInTheDocument();
+    fireEvent.click(within(warning).getByRole("button", { name: "Assign sales owner to active staff" }));
+    const assignmentDialog = await screen.findByRole("dialog", { name: "Resolve sales owner" });
+    expect(within(assignmentDialog).getByRole("button", { name: "Reassign to active staff" })).toBeInTheDocument();
+    expect(within(assignmentDialog).queryByRole("button", { name: /Keep in .*'s name/ })).not.toBeInTheDocument();
+    fireEvent.click(within(assignmentDialog).getByRole("button", { name: "Add Asha Patel to Staff" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Add staff member" });
     const requiredControls = [
@@ -1009,12 +1039,100 @@ describe("CsvImportExportToolbar", () => {
     ];
     requiredControls.forEach((control) => {
       expect(control.closest("label").querySelector('span[aria-hidden="true"]')).toHaveTextContent("*");
+      expect(control).toBeRequired();
     });
 
     ["Job title", "Work number", "Reporting to"].forEach((label) => {
       const control = within(dialog).getByLabelText(new RegExp(`^${label}$`, "i"));
       expect(control.closest("label").querySelector('span[aria-hidden="true"]')).toBeNull();
     });
+
+    fireEvent.change(within(dialog).getByLabelText(/^Work email/i), { target: { value: "asha@example.com" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Temporary password/i), { target: { value: "secret1" } });
+    fireEvent.change(within(dialog).getByRole("combobox", { name: /^Role/i }), { target: { value: "7" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add staff member" }));
+
+    expect(notify.error).toHaveBeenCalledWith("Mobile number is required.");
+    expect(fetchApiMock.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
+  });
+
+  it.each([
+    ["createdById", "Created by", "Creator User"],
+    ["updatedById", "Updated by", "Updater User"],
+  ])("prefills the Add staff name for an unmatched %s reference", async (fieldKey, label, value) => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === "/api/staff") return Promise.resolve([]);
+      if (url === "/api/roles") {
+        return Promise.resolve({ roles: [{ id: 7, key: "USER", name: "User", userType: "STAFF", isActive: true }] });
+      }
+      if (url === "/api/lead-custom-fields" || url === "/api/csv/contacts/import-history") {
+        return Promise.resolve([]);
+      }
+      return Promise.resolve({});
+    });
+
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Contacts"
+        genericLeadWizard
+        genericCrm
+        skipMeta
+        mappingFields={[{ key: fieldKey, fieldKey, label, fieldType: "text" }]}
+        endpoints={{ import: "/api/csv/contacts/import.csv" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Import Contacts$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
+    const file = new File([`${label}\n${value}\n`], "contacts.csv", { type: "text/csv" });
+    Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue(`${label}\n${value}\n`) });
+    fireEvent.change(screen.getByLabelText("Select CSV file"), { target: { files: [file] } });
+
+    expect(await screen.findByRole("combobox", { name: `CRM field for ${label}` })).toHaveValue(fieldKey);
+    fireEvent.click(screen.getByRole("button", { name: "Go to next page to see preview" }));
+    const warning = await screen.findByRole("alertdialog");
+    fireEvent.click(within(warning).getByRole("button", { name: "Add staff" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Add staff member" });
+    expect(within(dialog).getByLabelText(/^Working name/i)).toHaveValue(value);
+  });
+
+  it("opens assignment for an inactive Created by reference", async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === "/api/staff") return Promise.resolve([{ id: 9, name: "Creator User", email: "creator@example.com", deactivatedAt: "2026-01-01T00:00:00.000Z" }]);
+      if (url === "/api/lead-custom-fields" || url === "/api/csv/contacts/import-history") return Promise.resolve([]);
+      return Promise.resolve({});
+    });
+
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Contacts"
+        genericLeadWizard
+        genericCrm
+        skipMeta
+        mappingFields={[{ key: "createdById", fieldKey: "createdById", label: "Created by", fieldType: "dropdown" }]}
+        endpoints={{ import: "/api/csv/contacts/import.csv" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Import Contacts$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
+    const csv = "Created by\nCreator User\n";
+    const file = new File([csv], "contacts.csv", { type: "text/csv" });
+    Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue(csv) });
+    fireEvent.change(screen.getByLabelText("Select CSV file"), { target: { files: [file] } });
+
+    expect(await screen.findByRole("combobox", { name: "CRM field for Created by" })).toHaveValue("createdById");
+    fireEvent.click(screen.getByRole("button", { name: "Go to next page to see preview" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Resolve created by" });
+    expect(within(dialog).getByText(/Creator User is inactive/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reassign to active staff" }));
+    expect(within(dialog).getByText(/Distribute 1 created by reference/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Assign" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Add Creator User to Staff" })).not.toBeInTheDocument();
   });
 
   it("puts Add new field above CRM fields and prefills an editable CSV column name for Generic CRM", async () => {
@@ -1050,7 +1168,6 @@ describe("CsvImportExportToolbar", () => {
     expect(within(mappingOptions).getByRole("option", { name: "Lead ID" })).toBeInTheDocument();
     expect(within(mappingOptions).getByRole("option", { name: "Imported ID" })).toBeInTheDocument();
     expect(within(mappingOptions).getByRole("option", { name: "Assigned To" })).toBeInTheDocument();
-    fireEvent.click(within(mappingOptions).getByText("Choose CRM field"));
     expect(options).toEqual(expect.arrayContaining(["Lead ID", "Imported ID"]));
     expect(Array.from(crmFieldDropdown.options).map((option) => option.value)).toEqual(
       expect.arrayContaining(["id", "cf_id"]),

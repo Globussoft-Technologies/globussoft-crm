@@ -120,6 +120,12 @@ prisma.membershipPlan = {
 prisma.booking = {
   findMany: vi.fn(),
 };
+prisma.plotBooking = {
+  findMany: vi.fn(),
+};
+prisma.plotSite = {
+  findMany: vi.fn(),
+};
 prisma.leadCustomFieldDefinition = {
   findMany: vi.fn(),
   findFirst: vi.fn(),
@@ -204,6 +210,8 @@ beforeEach(() => {
   prisma.membershipPlan.create.mockReset();
   prisma.membershipPlan.update.mockReset();
   prisma.booking.findMany.mockReset();
+  prisma.plotBooking.findMany.mockReset().mockResolvedValue([]);
+  prisma.plotSite.findMany.mockReset().mockResolvedValue([]);
   prisma.leadCustomFieldDefinition.findMany.mockReset().mockResolvedValue([]);
   prisma.leadCustomFieldDefinition.findFirst.mockReset().mockResolvedValue(null);
   prisma.leadCustomFieldDefinition.create.mockReset().mockImplementation(async ({ data }) => ({ id: 99, ...data }));
@@ -381,6 +389,39 @@ describe('GET /api/csv/contacts/import-history/:id/report?format=json&scope=lead
 });
 
 describe('GET /api/csv/contacts/export.csv', () => {
+  test('generic export includes assigned plot name and plot number in Plot Assign', async () => {
+    prisma.contact.findMany.mockResolvedValue([
+      {
+        id: 10,
+        name: 'Assigned Lead',
+        email: 'assigned@example.com',
+        createdAt: new Date('2026-07-23T08:00:00.000Z'),
+      },
+    ]);
+    prisma.plotBooking.findMany.mockResolvedValue([
+      {
+        contactId: 10,
+        plotSiteId: 20,
+      },
+    ]);
+    prisma.plotSite.findMany.mockResolvedValue([
+      { id: 20, name: 'area2', plotNumber: '7855' },
+    ]);
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/export.csv')
+      .send({
+        leadIds: [10],
+        columns: [{ key: 'plotAssign', label: 'Plot Assign' }],
+      })
+      .buffer(true)
+      .parse(bufferParser);
+
+    expect(res.status).toBe(200);
+    expect(res.body.toString('utf8')).toContain('Plot Assign');
+    expect(res.body.toString('utf8')).toContain('area2 (Plot 7855)');
+  });
+
   test('generic ADMIN exports tenant-scoped contacts via the generic CSV route', async () => {
     prisma.contact.findMany.mockResolvedValue([
       {
@@ -1208,18 +1249,44 @@ describe('POST /api/csv/contacts/import.csv with XLSX', () => {
       }))
       .attach(
         'file',
-        Buffer.from('name,email,Created By,Updated By\nHistorical Owner,owner-history@example.com,creator@example.com,Updater User\n'),
+        Buffer.from('name,email,Created By,Updated By\nHistorical Owner,owner-history@example.com,Creator User,Updater User\n'),
         { filename: 'audit-owners.csv', contentType: 'text/csv' },
       );
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
     expect(prisma.user.findFirst).toHaveBeenNthCalledWith(1, {
-      where: { tenantId: 1, OR: [{ email: 'creator@example.com' }, { name: 'creator@example.com' }] },
+      where: { tenantId: 1, name: 'Creator User' },
       select: { id: true },
     });
     expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ createdById: 21, updatedById: 22 }),
+    }));
+  });
+
+  test('matches imported audit users when spreadsheet names contain invisible whitespace', async () => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 112 });
+    prisma.user.findFirst.mockImplementation(async ({ where }) => (
+      where.name === 'Sumit Ghosh' ? { id: 21 } : null
+    ));
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({
+        'Created By': 'createdById',
+        'Updated By': 'updatedById',
+      }))
+      .attach(
+        'file',
+        Buffer.from('name,email,Created By,Updated By\nImported Lead,imported@example.com,Sumit\u00a0Ghosh,Sumit\u200b Ghosh\n'),
+        { filename: 'audit-owner-whitespace.csv', contentType: 'text/csv' },
+      );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ createdById: 21, updatedById: 21 }),
     }));
   });
 

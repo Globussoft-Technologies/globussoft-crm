@@ -93,7 +93,7 @@ describe("Tally GST journal export", () => {
     expect(xml).not.toContain('<LEDGER NAME="TRIP-1"');
   });
 
-  it("allocates sales and purchases to the trip without double-counting settlements", () => {
+  it("allocates sales and customer receipts to the trip without double-counting supplier settlements", () => {
     const xml = buildTallyXml({ companyName: master.companyName, voucherRows: makeRows() });
     const sales = xml.match(/<VOUCHER VCHTYPE="Sales"[\s\S]*?<\/VOUCHER>/)?.[0] || "";
     const purchase = xml.match(/<VOUCHER VCHTYPE="Purchase"[\s\S]*?<\/VOUCHER>/)?.[0] || "";
@@ -104,8 +104,15 @@ describe("Tally GST journal export", () => {
       expect(voucher).toContain("<CATEGORYALLOCATIONS.LIST>");
       expect(voucher).toContain("<NAME>TRIP-1</NAME>");
     }
-    expect(receipt).not.toContain("COSTCENTREALLOCATIONS.LIST");
+    expect(receipt).toContain("<CATEGORY>Paid Sales</CATEGORY>");
+    expect(receipt).toContain("<NAME>Paid - TRIP-1</NAME>");
     expect(payment).not.toContain("COSTCENTREALLOCATIONS.LIST");
+  });
+
+  it("creates a separate Paid Sales cost category for customer receipts", () => {
+    const xml = buildTallyMastersXml({ companyName: master.companyName, voucherRows: makeRows() });
+    expect(xml).toContain('<COSTCATEGORY NAME="Paid Sales" ACTION="Create">');
+    expect(xml).toContain('<COSTCENTRE NAME="Paid - TRIP-1" ACTION="Create">');
   });
 
   it("groups TMC sales and purchase details under the same named trip", () => {
@@ -116,7 +123,7 @@ describe("Tally GST journal export", () => {
       trips: [{ id: "tmc-8", tmcTripId: 8, tripCode: "SCHOOL-8", destination: "Singapore", ledgerType: "tmc" }],
       tripTaxes: {}, master, selectedSubBrandLabel: "TMC",
     });
-    const name = "TMC-TRIP-8";
+    const name = "SCHOOL-8 - Singapore";
     const mastersXml = buildTallyMastersXml({ companyName: master.companyName, voucherRows: rows });
     const vouchersXml = buildTallyXml({ companyName: master.companyName, voucherRows: rows });
 

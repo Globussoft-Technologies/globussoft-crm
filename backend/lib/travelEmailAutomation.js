@@ -14,6 +14,7 @@ const REMOVED_EVENT_KEYS = new Set([
 ]);
 
 const ESSENTIAL_EVENTS = Object.freeze([
+  ["meeting.confirmed", "Meeting confirmed", "Your Conversation with TMC is Confirmed", "Hi {{name}},<br><br>Thank you for scheduling a conversation with The Modern Classroom.<br><br>Your conversation is confirmed.<br><br>Date: {{date}}<br>Time: {{time}}<br>Format: {{duration}}-minute Zoom conversation<br><br><a href=\"{{meeting_url}}\">Join Meeting</a>"],
   ["lead.created.welcome", "New lead created — welcome email", "Welcome to {{tenant.name}}", "Hello {{contact.first_name}},<br><br>Thank you for your interest. Our travel team will be in touch shortly.<br><br>Regards,<br>{{sender.name}}"],
   ["site_visit.scheduled", "Site visit scheduled", "Your site visit is scheduled for {{trip.destination}}", "Hello {{recipient.name}},<br><br>Your site visit has been scheduled.<br><br>Date and time: {{site_visit.date_time}}<br>Meeting point: {{site_visit.location}}<br>Coordinator: {{sender.name}}<br>Contact: {{sender.email}}<br><br>Please contact us at {{tenant.email}} if you need to change the appointment.<br><br>Regards,<br>{{sender.name}}<br>{{tenant.name}}"],
   ["account.created", "Travel account created", "Your {{tenant.name}} travel account is ready", "Hello {{recipient.name}},<br><br>Your travel account has been created successfully.<br><br>Sign in here: {{account.signInLink}}<br><br>For your security, we will never ask for your password by email. Contact {{tenant.email}} if you did not request this account.<br><br>Regards,<br>{{tenant.name}}<br>{{tenant.email}}"],
@@ -185,6 +186,16 @@ async function renderTravelEmailPreview({ tenantId, template, subBrand }) {
     setupLink: "https://example.com/register",
     reviewUrl: "https://example.com/review",
     paymentLink: "https://example.com/pay",
+  });
+  if (template.eventKey === "meeting.confirmed") Object.assign(context, {
+    name: "Travel Customer",
+    institution: "Sample School",
+    date: "Friday, 2 October 2026",
+    time: "10:00 AM",
+    timezone: "Asia/Kolkata",
+    duration: "30",
+    meeting_url: "https://zoom.us/j/123456789",
+    meeting_button: "Join Meeting",
   });
   const normalizedBody = normalizeTravelTemplateBody(template.body);
   return {

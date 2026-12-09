@@ -415,6 +415,7 @@ const DEFAULT_PREFERENCES = {
     leave: true,
     expense: true,
     tmc_catalogue: true,
+    meeting_booking: true,
     travel_quote: true,
     travel_visa: true,
   },

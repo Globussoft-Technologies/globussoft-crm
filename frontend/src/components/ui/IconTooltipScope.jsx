@@ -5,12 +5,43 @@ import "./IconTooltipScope.css";
 // Descendant controls opt in with data-icon-tip, data-tip-position and data-tip-tone.
 export default function IconTooltipScope({ children, ...props }) {
   const [anchor, setAnchor] = useState(null);
+  const scope = useRef(null);
   const bubble = useRef(null);
   const below = anchor?.dataset.tipPosition === "below";
   const requestedGap = Number(anchor?.dataset.tipGap);
   const gap =
     Number.isFinite(requestedGap) && requestedGap >= 0 ? requestedGap : 11;
   const find = (target) => target?.closest?.("[data-icon-tip]:not(:disabled)");
+
+  // `data-icon-tip` is the canonical tooltip surface inside this scope.
+  // Remove a duplicate native `title` while the scope is mounted so the
+  // browser cannot show its own tooltip alongside the standardized bubble.
+  // Keep the original values and restore them when the scope unmounts.
+  useLayoutEffect(() => {
+    const root = scope.current;
+    if (!root) return undefined;
+    const originalTitles = new Map();
+    const suppressNativeTitle = (element) => {
+      if (!element.matches?.('[data-icon-tip][title]')) return;
+      if (!originalTitles.has(element)) originalTitles.set(element, element.getAttribute('title'));
+      element.removeAttribute('title');
+    };
+    root.querySelectorAll('[data-icon-tip][title]').forEach(suppressNativeTitle);
+    const titleObserver = typeof MutationObserver === 'function' ? new MutationObserver(records => {
+      records.forEach(record => {
+        if (record.target.matches?.('[data-icon-tip]') && record.target.hasAttribute('title')) {
+          suppressNativeTitle(record.target);
+        }
+      });
+    }) : null;
+    titleObserver?.observe(root, { subtree: true, attributes: true, attributeFilter: ['title'] });
+    return () => {
+      titleObserver?.disconnect();
+      originalTitles.forEach((title, element) => {
+        if (!element.hasAttribute('title')) element.setAttribute('title', title);
+      });
+    };
+  }, []);
 
   useLayoutEffect(() => {
     if (!anchor) return;
@@ -50,6 +81,7 @@ export default function IconTooltipScope({ children, ...props }) {
   return (
     <div
       {...props}
+      ref={scope}
       onPointerOver={(e) => {
         if (e.pointerType !== "touch") setAnchor(find(e.target));
       }}

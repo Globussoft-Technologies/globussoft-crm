@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import postcss from 'postcss';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PickupPlotWorkAssignments from '../pages/PickupPlotWorkAssignments';
 
@@ -73,6 +76,34 @@ describe('PickupPlotWorkAssignments', () => {
     });
     expect(screen.getByRole('table', { name: 'Staff work assignments' })).toHaveStyle({ display: 'block', tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: '0px' });
     expect(screen.getByRole('columnheader', { name: 'Staff' })).toHaveStyle({ position: 'sticky', top: '0px' });
+  });
+
+  it('uses only the outer table viewport for Generic CRM scrolling', async () => {
+    const selector = 'body[data-vertical="generic"] .staff-work-assignment-page .pickup-plot-table-body-scroll > table.pickup-plot-leads-table > tbody';
+    const cssRoot = postcss.parse(readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8'));
+    let scrollRule;
+    cssRoot.walkRules((rule) => {
+      if (rule.selector.replace(/\s+/g, ' ').trim() === selector) scrollRule = rule;
+    });
+
+    const style = document.createElement('style');
+    style.textContent = scrollRule?.toString() || '';
+    document.head.appendChild(style);
+    document.body.dataset.vertical = 'generic';
+
+    render(<PickupPlotWorkAssignments />);
+    await screen.findByText('Asha Rao');
+
+    const viewport = screen.getByTestId('staff-work-assignment-table-scroll');
+    const tableBody = screen.getByRole('table', { name: 'Staff work assignments' }).querySelector('tbody');
+    expect(getComputedStyle(viewport).overflowY).toBe('auto');
+    expect(getComputedStyle(tableBody).overflowY).toBe('visible');
+
+    document.body.dataset.vertical = 'wellness';
+    expect(getComputedStyle(tableBody).overflowY).toBe('auto');
+
+    document.body.removeAttribute('data-vertical');
+    style.remove();
   });
 
   it('distinguishes an empty staff directory from a search with no matches', async () => {

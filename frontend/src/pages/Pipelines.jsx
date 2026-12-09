@@ -1,6 +1,6 @@
 import { useState, useEffect, useContext, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowUp, ArrowDown, ChevronDown, GitBranch, Plus, Edit, Trash2, Check, Star, X } from 'lucide-react';
+import { ArrowUp, ArrowDown, ChevronDown, GitBranch, Plus, Edit, Trash2, Check, Star, X } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { AuthContext } from '../appContexts';
@@ -303,7 +303,7 @@ const Pipelines = () => {
   }, [existingStagePickerOpen]);
 
   return (
-    <div style={{ padding: '2rem', animation: 'fadeIn 0.3s ease' }}>
+    <div className={isGeneric ? 'generic-pipelines-page' : undefined} style={{ padding: '2rem', animation: 'fadeIn 0.3s ease' }}>
       {isGeneric && (
         <style>{`
           .generic-pipeline-card,
@@ -326,9 +326,6 @@ const Pipelines = () => {
       {/* Header */}
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.75rem' }}>
-          <button type="button" onClick={() => { window.location.href = '/pipeline'; }} aria-label="Go back" style={backButton}>
-            <ArrowLeft size={16} /> Back
-          </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <GitBranch size={24} style={{ color: 'var(--accent-color)' }} />
             <div>
@@ -657,19 +654,6 @@ const iconBtn = {
   display: 'inline-flex',
   alignItems: 'center',
   gap: '0.3rem',
-};
-
-const backButton = {
-  padding: '0.45rem 0.7rem',
-  borderRadius: '7px',
-  border: '1px solid var(--border-color)',
-  background: 'var(--surface-color)',
-  color: 'var(--text-primary)',
-  cursor: 'pointer',
-  fontSize: '0.8rem',
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: '0.35rem',
 };
 
 const labelStyle = {

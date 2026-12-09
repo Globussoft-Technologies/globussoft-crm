@@ -88,7 +88,7 @@ function validateImportXml(value, stage) {
   if (!new RegExp(`<REPORTNAME>\\s*${expectedReport}\\s*</REPORTNAME>`, "i").test(xml)) {
     return { valid: false, reason: `The ${stage} payload has an unexpected Tally report type` };
   }
-  const allowedTypes = stage === "masters" ? new Set(["LEDGER", "VOUCHERTYPE", "COSTCENTRE"]) : new Set(["VOUCHER"]);
+  const allowedTypes = stage === "masters" ? new Set(["LEDGER", "VOUCHERTYPE", "COSTCENTRE", "COSTCATEGORY"]) : new Set(["VOUCHER"]);
   if (objectTypes.some((type) => !allowedTypes.has(type))) {
     return { valid: false, reason: `The ${stage} payload contains an unsupported Tally object` };
   }
@@ -612,6 +612,7 @@ router.__testHooks = {
   buildVoucherPresenceRequest,
   liveVoucherPresence,
   markLiveVouchersForAlter,
+  validateImportXml,
   legacyPurchasePaymentEntries,
   omitPreviouslyExportedVouchers,
   previouslyExportedVoucherKeys,

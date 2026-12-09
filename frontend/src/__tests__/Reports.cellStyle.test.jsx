@@ -146,7 +146,7 @@ describe('#609 — Recharts Tooltip wrapperStyle.zIndex >= 9999', () => {
     expect(src).toMatch(/reports-page__overview/);
     expect(src).toMatch(/reports-page__table-shell/);
     expect(src).toMatch(/reports-page__schedule-table/);
-    const stableTableMatches = src.match(/className="[^"]*stable-table[^"]*"/g) || [];
+    const stableTableMatches = src.match(/className=[^\n]*stable-table[^\n]*/g) || [];
     expect(stableTableMatches.length).toBeGreaterThanOrEqual(2);
   });
 
@@ -156,5 +156,20 @@ describe('#609 — Recharts Tooltip wrapperStyle.zIndex >= 9999', () => {
     expect(css).toMatch(/width:\s*max-content/);
     expect(css).toMatch(/min-width:\s*100%/);
     expect(css).toMatch(/table-layout:\s*auto/);
+  });
+
+  it('Generic Reports keeps page scrolling disabled while the table shell owns overflow', () => {
+    const css = readFileSync(path.join(REPO_ROOT, 'src/styles/generic-global-scaling.css'), 'utf8');
+    expect(css).toMatch(/\.app-main:has\(\.reports-page__generic-table-card\)[\s\S]*?overflow:\s*hidden\s*!important/);
+    expect(css).toMatch(/main\.generic-page-content:has\(\.reports-page__generic-table-card\)[\s\S]*?overflow:\s*hidden\s*!important/);
+    expect(css).toMatch(/\.reports-page__table-shell--generic[\s\S]*?overflow:\s*auto\s*!important/);
+  });
+
+  it('Generic Reports stretches the chart workspace to the available page height', () => {
+    const css = readFileSync(path.join(REPO_ROOT, 'src/index.css'), 'utf8');
+    expect(css).toMatch(/main\.generic-page-content:has\(> \.reports-page\)\s*\{[\s\S]*?padding:\s*1rem !important/);
+    expect(css).toMatch(/body\[data-vertical="generic"\][\s\S]*?\.reports-page\s*\{[\s\S]*?height:\s*100%/);
+    expect(css).toMatch(/body\[data-vertical="generic"\][\s\S]*?\.reports-page__overview\s*\{[\s\S]*?flex:\s*1 1 auto/);
+    expect(css).toMatch(/body\[data-vertical="generic"\][\s\S]*?\.reports-page__chart-scroll\s*\{[\s\S]*?flex:\s*1 1 auto/);
   });
 });

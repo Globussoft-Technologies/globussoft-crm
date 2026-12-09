@@ -516,6 +516,43 @@ describe('<Staff /> — Invite modal (#891)', () => {
     fetchApiMock.mockReset();
   });
 
+  it('uses the Leads-style single outer gutter only for Generic CRM', async () => {
+    const { unmount } = renderStaff('ADMIN', {}, 'generic');
+    await waitFor(() => expect(screen.getByText('Rishu Agarwal')).toBeInTheDocument());
+
+    const genericPage = screen.getByText('Staff Directory').closest('.staff-directory-page');
+    expect(genericPage).toHaveClass('staff-directory-page--generic');
+    expect(genericPage).toHaveStyle({ padding: '0' });
+
+    unmount();
+    renderStaff('ADMIN', {}, 'wellness');
+    await waitFor(() => expect(screen.getByText('Rishu Agarwal')).toBeInTheDocument());
+
+    const wellnessPage = screen.getByText('Staff Directory').closest('.staff-directory-page');
+    expect(wellnessPage).not.toHaveClass('staff-directory-page--generic');
+    expect(wellnessPage).toHaveStyle({ padding: '2rem' });
+  });
+
+  it('replaces obsolete ten-column widths with compact widths for the current eight-column table', async () => {
+    localStorage.setItem(
+      'generic-crm-staff-column-widths',
+      JSON.stringify([220, 260, 190, 150, 150, 170, 150, 180, 150, 260]),
+    );
+
+    const { unmount } = renderStaff('ADMIN', {}, 'generic');
+    await waitFor(() => expect(screen.getByText('Rishu Agarwal')).toBeInTheDocument());
+
+    expect(screen.getByRole('columnheader', { name: /Actions/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(JSON.parse(localStorage.getItem('generic-crm-staff-column-widths'))).toEqual([
+        150, 190, 170, 130, 100, 100, 100, 160,
+      ]);
+    });
+
+    unmount();
+    localStorage.removeItem('generic-crm-staff-column-widths');
+  });
+
   it('Invite Staff button is gated to ADMIN viewers only', async () => {
     renderStaff('USER');
     await waitFor(() => expect(screen.getByText('Dr. Harsh Kumar')).toBeInTheDocument());
@@ -538,6 +575,35 @@ describe('<Staff /> — Invite modal (#891)', () => {
       backdropFilter: 'none',
     });
     expect(within(createModal).queryByText(/^Pipeline$/i)).not.toBeInTheDocument();
+  });
+
+  it('renders the Role menu in a portal and caps it to the space above the trigger', async () => {
+    renderStaff('ADMIN', {}, 'travel');
+    await waitFor(() => expect(screen.getByText('Rishu Agarwal')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('staff-add-button'));
+
+    const trigger = await screen.findByTestId('staff-create-role');
+    trigger.getBoundingClientRect = () => ({
+      width: 240,
+      height: 500,
+      top: 234,
+      bottom: 734,
+      left: 40,
+      right: 280,
+      x: 40,
+      y: 500,
+      toJSON: () => ({}),
+    });
+    fireEvent.click(trigger);
+
+    const menu = await screen.findByRole('listbox');
+    expect(menu.parentElement).toBe(document.body);
+    expect(menu).toHaveStyle({
+      position: 'fixed',
+      bottom: '538px',
+      maxHeight: '218px',
+      overflowY: 'auto',
+    });
   });
 
   it('clicking Add Staff opens the modal, shows selectable sub-brands, and X closes it', async () => {

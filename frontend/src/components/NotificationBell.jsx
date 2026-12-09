@@ -406,6 +406,7 @@ const NotificationBell = () => {
                   title={`${n.title}\n${n.message}`}
                   onClick={() => {
                     if (!n.isRead) markAsRead(n.id);
+                    setNotifications((prev) => prev.filter((item) => item.id !== n.id));
                     if (notificationLink) {
                       navigate(notificationLink);
                       setOpen(false);

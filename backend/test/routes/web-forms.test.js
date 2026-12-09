@@ -513,6 +513,7 @@ describe('GET /api/forms', () => {
     expect(res.status).toBe(200);
 
     expect(res.body).toHaveLength(2);
+    expect(res.body[0].settings.autoSaveEnabled).toBe(false);
 
     expect(res.body[0].submissionCount).toBe(3);
 
@@ -704,6 +705,7 @@ describe('PUT /api/forms/:id', () => {
       },
     };
     const updatedSettings = {
+      autoSaveEnabled: true,
       formTitle: 'Updated public title',
       submitButtonLabel: 'Send request',
       successMessage: 'Received',
@@ -765,6 +767,7 @@ describe('PUT /api/forms/:id', () => {
         }),
       }),
       settings: expect.objectContaining({
+        autoSaveEnabled: true,
         submitButtonLabel: 'Send request',
         multiStepEnabled: true,
         steps: expect.arrayContaining([expect.objectContaining({ id: 'requirements', title: 'Requirements' })]),

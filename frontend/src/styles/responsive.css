@@ -676,7 +676,29 @@
   font-size: clamp(0.9375rem, calc(0.75rem + 0.5vw), 1rem);
 }
 
+/* Generic CRM only: the compact drawer contains a long enterprise menu, so
+   keep its scrollbar visible as an immediate "more content" cue. The class is
+   attached only while Layout reports a drawer-sized viewport; Wellness and
+   Travel retain their existing scrollbar treatment. */
+body[data-vertical="generic"] .generic-sidebar-nav--small-screen::-webkit-scrollbar {
+  width: 10px;
+}
+
+body[data-vertical="generic"] .generic-sidebar-nav--small-screen::-webkit-scrollbar-track {
+  background: color-mix(in srgb, var(--text-secondary) 12%, transparent);
+  border-radius: 999px;
+}
+
+body[data-vertical="generic"] .generic-sidebar-nav--small-screen::-webkit-scrollbar-thumb {
+  min-height: 40px;
+  background: color-mix(in srgb, var(--text-secondary) 58%, transparent);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+
 @media (max-width: 899px) {
+
   .app-main > main h1 {
     font-size: clamp(1.45rem, calc(1rem + 1.2vw), 2rem) !important;
     line-height: 1.25;
@@ -1272,7 +1294,7 @@ html[data-theme="dark"][data-vertical="travel"] .travel-content-frame .diagnosti
   }
 
   .app-profile-name,
-  [data-vertical="travel"] .travel-shortcuts-button,
+  .crm-shortcuts-button,
   .app-tour-label {
     display: none !important;
   }
@@ -2689,10 +2711,10 @@ html[data-theme="dark"][data-vertical="travel"] .travel-content-frame .diagnosti
   overflow: hidden !important;
 }
 
-.inbox-list-card--generic:hover {
-  transform: none;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
-  border-color: var(--border-color);
+body[data-vertical="generic"] .inbox-list-card--generic.card:hover {
+  transform: none !important;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2) !important;
+  border-color: var(--border-color) !important;
 }
 
 .inbox-list-card--generic::before {

@@ -1,4 +1,4 @@
-import { useState, useEffect, useContext, useLayoutEffect, useRef } from 'react';
+import { useState, useEffect, useContext, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend, Label, LineChart, Line } from 'recharts';
 import { fetchApi, getAuthToken } from '../utils/api';
@@ -11,15 +11,68 @@ import { useSearchParams } from "react-router-dom";
 import { readDateRange, setDateRangeParams } from '../utils/dateRangeNavigation';
 import { genericLeadStatusLabel } from '../utils/genericLeadStatus';
 import { AuthContext } from '../App';
+import ColumnPicker from '../components/ColumnPicker';
+import FilterPanel from '../components/FilterPanel';
 
-import { PieChart as PieChartIcon, CircleDot, Upload, Filter, Calendar, Table, BarChart3, AreaChart as AreaChartIcon, Clock, Mail, ArrowLeft, ChevronDown, RefreshCw, X } from 'lucide-react';
+import { PieChart as PieChartIcon, CircleDot, Upload, Filter, Calendar, Table, BarChart3, AreaChart as AreaChartIcon, Clock, Mail, ArrowLeft, ChevronDown, RefreshCw, X, Info } from 'lucide-react';
 
 const COLORS = ['#3b82f6', '#a855f7', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#6366f1', '#14b8a6'];
+const GENERIC_DETAIL_LIMIT_OPTIONS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
 const STAGE_COLORS = {
   lead: '#3b82f6', 'new-lead': '#3b82f6', contacted: '#0891b2', negotiation: '#7c3aed',
   proposal: '#f59e0b', 'proposal-sent': '#f59e0b', won: '#10b981', 'closed-won': '#10b981',
   lost: '#ef4444', 'closed-lost': '#ef4444',
 };
+
+const REPORTS_DESCRIPTION = 'Business intelligence dashboard — real-time revenue, pipeline, and deal analytics.';
+
+function ReportsInfoTooltip() {
+  const triggerRef = useRef(null);
+  const [tooltipPosition, setTooltipPosition] = useState(null);
+
+  const showTooltip = () => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const width = Math.min(320, Math.max(220, window.innerWidth - 32));
+    const left = Math.min(Math.max(16, rect.left), Math.max(16, window.innerWidth - width - 16));
+    setTooltipPosition({ top: rect.bottom + 8, left, width });
+  };
+
+  const hideTooltip = () => setTooltipPosition(null);
+
+  return (
+    <span className="reports-header-info">
+      <button
+        ref={triggerRef}
+        type="button"
+        className="reports-header-info-trigger"
+        aria-label="Report description"
+        title={REPORTS_DESCRIPTION}
+        aria-expanded={Boolean(tooltipPosition)}
+        aria-describedby={tooltipPosition ? 'reports-header-description' : undefined}
+        onMouseEnter={showTooltip}
+        onMouseLeave={hideTooltip}
+        onFocus={showTooltip}
+        onBlur={hideTooltip}
+      >
+        <Info size={18} aria-hidden="true" />
+      </button>
+      {tooltipPosition && createPortal(
+        <span
+          id="reports-header-description"
+          className="reports-header-info-tooltip"
+          role="tooltip"
+          style={tooltipPosition}
+        >
+          {REPORTS_DESCRIPTION}
+        </span>,
+        document.body,
+      )}
+    </span>
+  );
+}
+
 function chartColor(name, index) {
   return STAGE_COLORS[String(name || '').toLowerCase().trim().replace(/\s+/g, '-')] || COLORS[index % COLORS.length];
 }
@@ -37,6 +90,14 @@ function pieSliceLabel({ cx, cy, midAngle, outerRadius, name }) {
     </text>
   );
 }
+
+function getGenericDetailLimit() {
+  if (typeof window === 'undefined') return 10;
+  const target = Math.min(100, Math.max(10, Math.ceil((window.innerHeight - 300) / 52)));
+  return GENERIC_DETAIL_LIMIT_OPTIONS.reduce((best, option) => (
+    option <= target ? option : best
+  ), GENERIC_DETAIL_LIMIT_OPTIONS[0]);
+}
 function normalizeReportStage(name) {
   const key = String(name || '').toLowerCase().trim().replace(/[_\s]+/g, '-');
   if (key === 'proposal' || key === 'proposal-sent') return 'PROPOSAL-SENT';
@@ -49,69 +110,8 @@ function reportStageKey(name) {
 }
 const REPORT_STAGE_ORDER = ['NEW-LEAD', 'LEAD', 'CONTACTED', 'NEGOTIATION', 'PROPOSAL-SENT', 'WON', 'LOST'];
 const INVOICE_STATUS_VALUES = new Set(['UNPAID', 'PAID', 'OVERDUE', 'VOIDED']);
-
-function ReportHeaderFilter({ label, filterKey, value, options, activeFilter, onToggle, onChange }) {
-  const isOpen = activeFilter === filterKey;
-  const triggerRef = useRef(null);
-  const [popoverPosition, setPopoverPosition] = useState({ top: 0, left: 0 });
-
-  useLayoutEffect(() => {
-    if (!isOpen) return undefined;
-    const positionPopover = () => {
-      const rect = triggerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const popupWidth = 190;
-      setPopoverPosition({
-        top: rect.bottom + 6,
-        left: Math.max(8, Math.min(rect.left, window.innerWidth - popupWidth - 8)),
-      });
-    };
-    positionPopover();
-    window.addEventListener('resize', positionPopover);
-    window.addEventListener('scroll', positionPopover, true);
-    return () => {
-      window.removeEventListener('resize', positionPopover);
-      window.removeEventListener('scroll', positionPopover, true);
-    };
-  }, [isOpen]);
-
-  return (
-    <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', maxWidth: '100%' }}>
-      <span>{label}</span>
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-label={`Filter ${label}`}
-        aria-expanded={isOpen}
-        onClick={() => onToggle(isOpen ? null : filterKey)}
-        style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, padding: 0, flexShrink: 0, border: value ? '1px solid var(--primary-color, var(--accent-color))' : '1px solid transparent', borderRadius: '6px', background: value ? 'rgba(79, 93, 255, 0.08)' : 'transparent', color: value ? 'var(--primary-color, var(--accent-color))' : 'var(--text-secondary)', cursor: 'pointer' }}
-      >
-        <Filter size={14} aria-hidden="true" />
-      </button>
-      {isOpen && createPortal(
-        <div role="listbox" aria-label={`Filter ${label}`} style={{ position: 'fixed', top: popoverPosition.top, left: popoverPosition.left, zIndex: 10020, width: '190px', padding: '0.3rem', border: '1px solid var(--border-color)', borderRadius: '9px', background: 'var(--popover-bg, var(--surface-color))', boxShadow: '0 12px 30px rgba(15, 23, 42, 0.18)' }}>
-          {['', ...options].map(option => {
-            const optionLabel = option || `All ${label}`;
-            const isSelected = (value || '') === option;
-            return (
-              <button
-                key={optionLabel}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                onClick={() => onChange(option)}
-                style={{ display: 'block', width: '100%', padding: '0.45rem 0.55rem', border: 0, borderRadius: '6px', background: isSelected ? 'var(--primary-color, var(--accent-color))' : 'transparent', color: isSelected ? '#fff' : 'var(--text-primary)', textAlign: 'left', fontSize: '0.78rem', cursor: 'pointer' }}
-              >
-                {optionLabel}
-              </button>
-            );
-          })}
-        </div>,
-        document.body,
-      )}
-    </div>
-  );
-}
+const REPORT_HIDDEN_COLUMN_KEYS = ['actions'];
+const REPORT_LEAD_WIDTHS_STORAGE_KEY = 'reports-generic-leads-column-widths';
 
 function openDatePicker(event) {
   try {
@@ -168,11 +168,11 @@ const VISUALIZATION_OPTIONS_BY_METRIC = {
 };
 
 const DETAIL_TYPES = [
-  { value: 'deals', label: 'Deals' },
   { value: 'contacts', label: 'Contacts' },
-  { value: 'calls', label: 'Call Logs' },
+  { value: 'deals', label: 'Deals' },
   { value: 'invoices', label: 'Invoices' },
   { value: 'expenses', label: 'Expenses' },
+  { value: 'calls', label: 'Call Logs' },
 ];
 
 const REPORT_DATE_PRESETS = [
@@ -190,6 +190,12 @@ function formatReportDate(date) {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+function formatReportDateLabel(value) {
+  if (!value) return '';
+  const [year, month, day] = value.split('-');
+  return year && month && day ? `${day}-${month}-${year}` : value;
 }
 
 function reportPresetRange(preset) {
@@ -227,40 +233,67 @@ export default function Reports() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { from: startDate, to: endDate } = readDateRange(searchParams);
   const [datePreset, setDatePreset] = useState(() => reportDatePresetForRange(startDate, endDate));
+  const [showCustomDatePopover, setShowCustomDatePopover] = useState(() => reportDatePresetForRange(startDate, endDate) === 'custom');
   const updateDate = (key, value) => setSearchParams(
     setDateRangeParams(searchParams, { from: startDate, to: endDate, [key]: value }),
     { replace: true },
   );
   const updateDatePreset = (preset) => {
     setDatePreset(preset);
-    if (preset === 'custom') return;
+    if (preset === 'custom') {
+      setShowCustomDatePopover(true);
+      return;
+    }
+    setShowCustomDatePopover(false);
     setSearchParams(setDateRangeParams(searchParams, reportPresetRange(preset)), { replace: true });
   };
   const [data, setData] = useState([]);
+  const [reportRefreshKey, setReportRefreshKey] = useState(0);
   const [metric, setMetric] = useState('revenue');
   const groupBy = 'stage';
-  const [dealType, setDealType] = useState('');
-  const [dealTypes, setDealTypes] = useState([]);
+  const [pipelineId, setPipelineId] = useState('');
+  const [pipelines, setPipelines] = useState([]);
+  const defaultPipeline = pipelines.find(pipeline => pipeline.isDefault) || pipelines[0];
+  const hasActiveReportFilter = datePreset !== 'all'
+    || Boolean(defaultPipeline && pipelineId && String(defaultPipeline.id) !== String(pipelineId));
+  const [pipelineStages, setPipelineStages] = useState([]);
   const [currencies, setCurrencies] = useState([]);
   const [displayCurrency, setDisplayCurrency] = useState(() => tenantCurrency());
   const [chartType, setChartType] = useState('bar');
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState('chart'); // chart | table
-  const [detailType, setDetailType] = useState('deals');
+  const [detailType, setDetailType] = useState('contacts');
   const [detailData, setDetailData] = useState([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailPage, setDetailPage] = useState(1);
-  const [detailLimit, setDetailLimit] = useState(10);
+  const [detailLimit, setDetailLimit] = useState(() => (isGeneric ? getGenericDetailLimit() : 10));
+  const [isCustomDetailLimit, setIsCustomDetailLimit] = useState(false);
+  const [customDetailLimit, setCustomDetailLimit] = useState('');
   const [detailTotal, setDetailTotal] = useState(0);
   const [detailTotalPages, setDetailTotalPages] = useState(1);
   const [detailFilters, setDetailFilters] = useState({});
-  const [activeDetailFilter, setActiveDetailFilter] = useState(null);
+  const [reportLeadAdvancedFilters, setReportLeadAdvancedFilters] = useState([]);
+  const [reportLeadColumns, setReportLeadColumns] = useState(null);
+  const [reportLeadColumnCatalog, setReportLeadColumnCatalog] = useState([]);
+  const [selectedReportLeadIds, setSelectedReportLeadIds] = useState([]);
+  const [reportLeadColumnWidths, setReportLeadColumnWidths] = useState(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(REPORT_LEAD_WIDTHS_STORAGE_KEY) || '{}');
+      return saved && typeof saved === 'object' ? saved : {};
+    } catch (_error) {
+      return {};
+    }
+  });
+  const reportLeadResizeRef = useRef(null);
   const detailBodyScrollRef = useRef(null);
   const detailScrollbarRef = useRef(null);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [showScheduledReportsModal, setShowScheduledReportsModal] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const exportMenuRef = useRef(null);
+  const [showExportColumnDialog, setShowExportColumnDialog] = useState(false);
+  const [pendingExportFormat, setPendingExportFormat] = useState('csv');
+  const [selectedExportColumnKeys, setSelectedExportColumnKeys] = useState([]);
   const [showScheduleReportMenu, setShowScheduleReportMenu] = useState(false);
   const scheduleReportMenuRef = useRef(null);
 
@@ -298,31 +331,36 @@ export default function Reports() {
       .map(([key, value]) => `&${encodeURIComponent(key)}=${encodeURIComponent(String(value).trim())}`)
       .join('')
     : '';
-  const updateDetailFilter = (key, value) => {
-    setDetailFilters(current => ({
-      ...current,
-      [detailType]: { ...(current[detailType] || {}), [key]: value },
-    }));
-    setDetailPage(1);
-    setActiveDetailFilter(null);
-  };
-
+  const reportLeadAdvancedFilterQuery = isGeneric && reportLeadAdvancedFilters.length
+    ? `&filters=${encodeURIComponent(JSON.stringify(reportLeadAdvancedFilters.map(({ field, operator, values }) => ({ field, operator, values }))))}`
+    : '';
   // #117: skip queries entirely if the range is inverted — the backend rejects
   // these now, but bailing on the client also avoids spurious red flashes.
   const rangeInverted = !!(startDate && endDate && new Date(startDate) > new Date(endDate));
 
   useEffect(() => {
-    fetchApi('/api/tenant-settings/generic.dealTypes', { silent: true })
-      .then(setting => {
-        try {
-          const parsed = typeof setting?.value === 'string' ? JSON.parse(setting.value) : setting?.value;
-          setDealTypes(Array.isArray(parsed) ? parsed.filter(type => type?.name) : []);
-        } catch {
-          setDealTypes([]);
-        }
+    if (!isGeneric) return undefined;
+    fetchApi('/api/pipelines?fields=summary', { silent: true })
+      .then(result => {
+        const rows = Array.isArray(result) ? result.filter(pipeline => pipeline?.id && pipeline?.name) : [];
+        setPipelines(rows);
+        const defaultPipeline = rows.find(pipeline => pipeline.isDefault) || rows[0];
+        if (defaultPipeline) setPipelineId(current => current || String(defaultPipeline.id));
       })
-      .catch(() => setDealTypes([]));
-  }, []);
+      .catch(() => setPipelines([]));
+    return undefined;
+  }, [isGeneric]);
+
+  useEffect(() => {
+    if (!isGeneric || !pipelineId) {
+      setPipelineStages([]);
+      return undefined;
+    }
+    fetchApi(`/api/pipeline_stages?pipelineId=${encodeURIComponent(pipelineId)}`, { silent: true })
+      .then(result => setPipelineStages(Array.isArray(result) ? result : []))
+      .catch(() => setPipelineStages([]));
+    return undefined;
+  }, [isGeneric, pipelineId]);
 
   useEffect(() => {
     fetchApi('/api/currencies', { silent: true })
@@ -350,11 +388,17 @@ export default function Reports() {
   };
 
   useEffect(() => {
+    const refreshReports = () => setReportRefreshKey(current => current + 1);
+    window.addEventListener('deal_deleted', refreshReports);
+    return () => window.removeEventListener('deal_deleted', refreshReports);
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    const dealTypeParam = needsGroupBy && dealType ? `&dealType=${encodeURIComponent(dealType)}` : '';
+    const pipelineParam = needsGroupBy && pipelineId ? `&pipelineId=${encodeURIComponent(pipelineId)}` : '';
     const currencyParam = metric === 'revenue' || metric === 'invoices' ? `&currency=${encodeURIComponent(displayCurrency)}` : '';
-    fetchApi(`/api/reports/query?metric=${metric}&groupBy=${groupBy}${dealTypeParam}${currencyParam}${dateParams()}`)
+    fetchApi(`/api/reports/query?metric=${metric}&groupBy=${groupBy}${pipelineParam}${currencyParam}${dateParams()}`)
       .then(res => {
         if (cancelled) return;
         // Pre-fix the empty-response branch injected a fake
@@ -376,43 +420,31 @@ export default function Reports() {
             current.value += Number(row.value || 0);
             merged.set(key, current);
           });
-          const selectedType = dealTypes.find(type => type.name === dealType);
-          // Generic CRM's "All Deal Types" view must include the complete
-          // stage vocabulary across every configured deal type, including
-          // stages that currently have no records. Keep the configured order
-          // and append any legacy/custom stages returned by the API.
-          const configuredStages = isGeneric
-            ? (dealType
-              ? (selectedType?.stages || [])
-              : dealTypes.flatMap(type => Array.isArray(type?.stages) ? type.stages : []))
-            : [];
           const configuredStageMap = new Map();
-          configuredStages.forEach(stage => {
-            const stageName = typeof stage === 'string'
-              ? stage
-              : (stage?.name || stage?.title || stage?.label || stage?.id);
-            const key = reportStageKey(stageName);
-            if (stageName && !configuredStageMap.has(key)) {
-              configuredStageMap.set(key, { name: stageName, value: 0 });
-            }
-          });
+          if (isGeneric && pipelineId) {
+            pipelineStages.forEach(stage => {
+              const stageName = typeof stage === 'string'
+                ? stage
+                : (stage?.name || stage?.title || stage?.label || stage?.id);
+              const key = reportStageKey(stageName);
+              if (stageName && !configuredStageMap.has(key)) {
+                configuredStageMap.set(key, { name: normalizeReportStage(stageName), value: 0 });
+              }
+            });
+          }
           const stageData = configuredStageMap.size
             ? [
-                ...Array.from(configuredStageMap.entries()).map(([key, stage]) => {
-                  return merged.get(key) || stage;
-                }),
-                // A selected type can still have deals in retired stages.
-                // Preserve those API rows so charts and totals remain complete.
+                ...Array.from(configuredStageMap.entries()).map(([key, stage]) => merged.get(key) || stage),
                 ...[...merged.entries()]
                   .filter(([key]) => !configuredStageMap.has(key))
                   .map(([, value]) => value),
               ]
-            : [...merged.values()];
-          setData(configuredStageMap.size ? stageData : stageData.sort((a, b) => {
+            : [...merged.values()].sort((a, b) => {
             const ai = REPORT_STAGE_ORDER.indexOf(String(a.name).toUpperCase());
             const bi = REPORT_STAGE_ORDER.indexOf(String(b.name).toUpperCase());
             return (ai < 0 ? REPORT_STAGE_ORDER.length : ai) - (bi < 0 ? REPORT_STAGE_ORDER.length : bi);
-          }));
+          });
+          setData(stageData);
         } else if (metric === 'invoices') {
           setData(rows.filter(row => INVOICE_STATUS_VALUES.has(String(row.name || '').toUpperCase())));
         } else setData(rows);
@@ -427,13 +459,13 @@ export default function Reports() {
       });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dateParams is derived from the listed state deps
-  }, [metric, groupBy, dealType, dealTypes, startDate, endDate, displayCurrency]);
+  }, [metric, groupBy, pipelineId, pipelineStages, isGeneric, startDate, endDate, displayCurrency, reportRefreshKey]);
 
   useEffect(() => {
     if (viewMode === 'table') {
       setDetailLoading(true);
       const offset = (detailPage - 1) * detailLimit;
-      fetchApi(`/api/reports/detailed/${detailType}?limit=${detailLimit}&offset=${offset}&page=${detailPage}${dateParams()}${detailFilterQuery}`)
+      fetchApi(`/api/reports/detailed/${detailType}?limit=${detailLimit}&offset=${offset}&page=${detailPage}${dateParams()}${detailFilterQuery}${reportLeadAdvancedFilterQuery}`)
         .then(res => {
           if (res && Array.isArray(res.data)) {
             setDetailData(res.data);
@@ -445,7 +477,7 @@ export default function Reports() {
         .catch(() => { setDetailData([]); setDetailTotal(0); setDetailTotalPages(1); setDetailLoading(false); });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dateParams is derived from the listed state deps
-  }, [viewMode, detailType, startDate, endDate, detailPage, detailLimit, detailFilterQuery]);
+  }, [viewMode, detailType, startDate, endDate, detailPage, detailLimit, detailFilterQuery, reportLeadAdvancedFilterQuery, reportRefreshKey]);
 
   const applySchedulesResponse = (data) => {
     if (data && Array.isArray(data.data)) {
@@ -594,14 +626,12 @@ export default function Reports() {
   const donutTotalValue = isMoneyMetric
     ? formatMoneyCompact(convertedTotalValue, { currency: displayCurrency, locale: tenantLocale() })
     : totalValue;
-  const chartMinWidth = (chartType === 'bar' || chartType === 'line') && data.length > 6
-    ? `${Math.max(900, data.length * 92)}px`
-    : 0;
+  const chartMinWidth = 0;
   const stageAxisTick = data.length > 6
     ? { fontSize: 11, angle: -32, textAnchor: 'end' }
     : { fontSize: 11 };
 
-  const exportFile = (format) => {
+  const exportFile = (format, exportColumnKeys = null) => {
     const token = getAuthToken();
     // Relative path → same-origin via Vite's /api proxy. A VITE_API_URL
     // prefix would make this cross-origin (CORS preflight 401 + mixed-content
@@ -609,8 +639,17 @@ export default function Reports() {
     const endpoint = format === 'pdf' ? 'export-pdf' : 'export-csv';
     const params = viewMode === 'table'
       ? `type=${detailType}${dateParams()}`
-      : `${format === 'pdf' ? 'type=chart&' : ''}metric=${metric}&groupBy=${groupBy}&currency=${encodeURIComponent(displayCurrency)}${needsGroupBy && dealType ? `&dealType=${encodeURIComponent(dealType)}` : ''}${dateParams()}`;
-    const exportParams = `${params}&format=${encodeURIComponent(format)}`;
+      : `${format === 'pdf' ? 'type=chart&' : ''}metric=${metric}&groupBy=${groupBy}&currency=${encodeURIComponent(displayCurrency)}${needsGroupBy && pipelineId ? `&pipelineId=${encodeURIComponent(pipelineId)}` : ''}${dateParams()}`;
+    const selectedIdsQuery = isGeneric && viewMode === 'table' && selectedReportLeadIds.length
+      ? `&selectedIds=${encodeURIComponent(selectedReportLeadIds.join(','))}`
+      : '';
+    const exportColumns = isGeneric && viewMode === 'table' && detailType === 'contacts'
+      ? (Array.isArray(exportColumnKeys) ? exportColumnKeys : genericReportLeadColumns.map(column => column.key))
+      : [];
+    const columnsQuery = exportColumns.length
+      ? `&columns=${encodeURIComponent(JSON.stringify(exportColumnOptions.filter(column => exportColumns.includes(column.key)).map(column => ({ key: column.key, label: column.label })) ))}`
+      : '';
+    const exportParams = `${params}&format=${encodeURIComponent(format)}${selectedIdsQuery}${columnsQuery}`;
     fetch(`/api/reports/${endpoint}?${exportParams}`, { headers: { Authorization: `Bearer ${token}` } })
       .then(async res => {
         if (!res.ok) {
@@ -650,6 +689,21 @@ export default function Reports() {
       .catch(err => notify.error(`Failed to export ${format.toUpperCase()}: ${err.message}`));
   };
 
+  const requestExport = (format) => {
+    if (!(isGeneric && viewMode === 'table' && detailType === 'contacts')) {
+      setShowExportMenu(false);
+      exportFile(format);
+      return;
+    }
+    const options = (reportLeadColumnCatalog.length ? reportLeadColumnCatalog : genericReportLeadColumns)
+      .filter(column => column?.key && column.key !== 'actions');
+    setPendingExportFormat(format);
+    setSelectedExportColumnKeys(genericReportLeadColumns.map(column => column.key));
+    setShowExportMenu(false);
+    setShowExportColumnDialog(options.length > 0);
+    if (options.length === 0) exportFile(format);
+  };
+
   const needsGroupBy = metric === 'revenue' || metric === 'count' || metric === 'win_rate';
   const visualizationOptions = VISUALIZATION_OPTIONS_BY_METRIC[metric] || VISUALIZATION_OPTIONS_BY_METRIC.revenue;
   const isPieVisualization = chartType === 'pie' || chartType === 'donut';
@@ -673,97 +727,322 @@ export default function Reports() {
     invoices: [22, 18, 16, 22, 22],
     expenses: [24, 18, 18, 18, 22],
   };
-  const activeDetailColumnWidths = detailColumnWidths[detailType] || detailColumnWidths.deals;
-  const detailFilterValue = (row, key) => ({
+  const defaultGenericReportLeadColumns = [
+    { key: 'name', label: 'Name' },
+    { key: 'email', label: 'Email' },
+    { key: 'company', label: 'Company' },
+    { key: 'status', label: 'Status' },
+    { key: 'source', label: 'Source' },
+    { key: 'assignedTo', label: 'Sales Owner' },
+    { key: 'aiScore', label: 'Lead Score' },
+    { key: 'createdAt', label: 'Created' },
+    { key: 'lastUpdated', label: 'Last Updated' },
+  ];
+  const selectedGenericReportLeadKeys = reportLeadColumns?.length
+    ? reportLeadColumns.map(column => typeof column === 'string' ? column : column?.key).filter(Boolean)
+    : defaultGenericReportLeadColumns.map(column => column.key);
+  const genericReportLeadColumns = selectedGenericReportLeadKeys
+    .map(key => reportLeadColumnCatalog.find(column => column.key === key) || defaultGenericReportLeadColumns.find(column => column.key === key) || { key, label: key })
+    .filter(column => column.key !== 'actions');
+  const exportColumnOptions = (reportLeadColumnCatalog.length ? reportLeadColumnCatalog : genericReportLeadColumns)
+    .filter(column => column?.key && column.key !== 'actions');
+  const getReportLeadColumnWidth = key => Math.max(
+    120,
+    Number(reportLeadColumnWidths[key]) || ({ name: 240, email: 220, phone: 170, company: 190, status: 150, source: 170, assignedTo: 190, aiScore: 140, createdAt: 170 }[key] || 170),
+  );
+  const reportLeadTableMinWidth = genericReportLeadColumns.reduce(
+    (total, column) => total + getReportLeadColumnWidth(column.key),
+    0,
+  );
+  const startReportLeadColumnResize = (key, event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const headerWidth = event.currentTarget.closest('th')?.getBoundingClientRect().width;
+    const startWidth = headerWidth || getReportLeadColumnWidth(key);
+    const onMove = moveEvent => {
+      const nextWidth = Math.max(120, Math.round(startWidth + moveEvent.clientX - startX));
+      setReportLeadColumnWidths(current => ({ ...current, [key]: nextWidth }));
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      reportLeadResizeRef.current = null;
+    };
+    reportLeadResizeRef.current = { onMove, onUp };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(REPORT_LEAD_WIDTHS_STORAGE_KEY, JSON.stringify(reportLeadColumnWidths));
+    } catch (_error) {
+      // Column sizing is best-effort when storage is unavailable.
+    }
+  }, [reportLeadColumnWidths]);
+  useEffect(() => {
+    const visibleIds = new Set(detailData.map(row => row.id).filter(Boolean));
+    setSelectedReportLeadIds(current => current.filter(id => visibleIds.has(id)));
+  }, [detailData]);
+  const selectedReportLeadIdSet = new Set(selectedReportLeadIds);
+  const visibleReportLeadIds = isGeneric
+    ? detailData.map(row => row.id).filter(Boolean)
+    : [];
+  const allReportLeadsSelected = visibleReportLeadIds.length > 0 && visibleReportLeadIds.every(id => selectedReportLeadIdSet.has(id));
+  const someReportLeadsSelected = visibleReportLeadIds.some(id => selectedReportLeadIdSet.has(id));
+  const toggleReportLeadSelection = id => setSelectedReportLeadIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]);
+  const toggleAllReportLeads = () => setSelectedReportLeadIds(current => (
+    allReportLeadsSelected
+      ? current.filter(id => !visibleReportLeadIds.includes(id))
+      : [...new Set([...current, ...visibleReportLeadIds])]
+  ));
+  const activeDetailColumnWidths = detailType === 'contacts' && isGeneric
+    ? genericReportLeadColumns.map(column => getReportLeadColumnWidth(column.key))
+    : detailColumnWidths[detailType] || detailColumnWidths.deals;
+  const reportLeadCellValue = (row, key) => {
+    const customKey = key.startsWith('cf_') ? key.slice(3) : null;
+    if (customKey) return row.customFields?.[customKey] ?? '—';
+    const values = {
+      name: row.name,
+      id: row.id,
+      email: row.email,
+      phone: row.phone,
+      whatsappPhone: row.whatsappPhone,
+      company: row.company,
+      status: row.status,
+      aiScore: row.aiScore,
+      source: row.source,
+      webForm: row.webForm,
+      medium: row.medium,
+      location: row.location,
+      pickupLocation: row.pickupLocation,
+      plotAssign: row.plotAssign,
+      overallPickupStatus: row.overallPickupStatus,
+      tags: Array.isArray(row.tags) ? row.tags.join(', ') : row.tagsJson,
+      assignedTo: row.assignedTo?.name,
+      createdAt: row.createdAt ? fmtDate(row.createdAt) : '—',
+      createdBy: row.createdBy?.name || row.createdBy,
+      updatedBy: row.updatedBy?.name || row.updatedBy,
+      campaign: row.callifiedCampaign?.name || row.callifiedCampaignId,
+      callStatus: row.callifiedLeadStatus,
+      callifiedAi: row.callifiedAi,
+      callifiedScore: row.callifiedScore,
+      title: row.title,
+      firstName: row.name?.split(/\s+/)[0],
+      lastName: row.name?.split(/\s+/).slice(1).join(' '),
+      website: row.website,
+      linkedin: row.linkedin,
+      industry: row.industry,
+      companySize: row.companySize,
+      subBrand: row.subBrand,
+      note: row.note,
+      stateCode: row.stateCode,
+      lastUpdated: row.updatedAt ? fmtDate(row.updatedAt) : '—',
+      firstTouchSource: row.firstTouchSource,
+      lastTouchSource: row.lastTouchSource,
+      pageUrl: row.pageUrl,
+      pageTitle: row.pageTitle,
+      pageSource: row.pageSource,
+      referrerUrl: row.referrerUrl,
+      landingPageUrl: row.landingPageUrl,
+    };
+    const value = values[key];
+    if (value === null || value === undefined || value === '') return '—';
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+    if (Array.isArray(value)) return value.join(', ');
+    return String(value);
+  };
+  const detailHeader = label => label;
+  const reportFilterDefinitionsByType = {
+    deals: [
+      { field: 'title', label: 'Title', kind: 'text' },
+      { field: 'amount', label: 'Amount', kind: 'number' },
+      { field: 'stage', label: 'Stage', kind: 'text' },
+      { field: 'owner', label: 'Owner', kind: 'text' },
+      { field: 'contact', label: 'Contact', kind: 'text' },
+      { field: 'expectedClose', label: 'Expected Close', kind: 'text' },
+      { field: 'createdAt', label: 'Created', kind: 'text' },
+    ],
+    calls: [
+      { field: 'contact', label: 'Contact', kind: 'text' },
+      { field: 'duration', label: 'Duration', kind: 'text' },
+      { field: 'direction', label: 'Direction', kind: 'text' },
+      { field: 'agent', label: 'Agent', kind: 'text' },
+      { field: 'createdAt', label: 'Date', kind: 'text' },
+    ],
+    invoices: [
+      { field: 'invoiceNumber', label: 'Invoice #', kind: 'text' },
+      { field: 'amount', label: 'Amount', kind: 'number' },
+      { field: 'status', label: 'Status', kind: 'text' },
+      { field: 'contact', label: 'Contact', kind: 'text' },
+      { field: 'issuedDate', label: 'Issued', kind: 'text' },
+      { field: 'dueDate', label: 'Due Date', kind: 'text' },
+    ],
+    expenses: [
+      { field: 'title', label: 'Title', kind: 'text' },
+      { field: 'amount', label: 'Amount', kind: 'number' },
+      { field: 'category', label: 'Category', kind: 'text' },
+      { field: 'status', label: 'Status', kind: 'text' },
+      { field: 'submittedBy', label: 'Submitted By', kind: 'text' },
+    ],
+  };
+  const reportFilterDefinitions = reportFilterDefinitionsByType[detailType] || [];
+  const reportFilterKeys = new Set(reportFilterDefinitions.map(field => field.field));
+  const reportFilterValue = (row, field) => ({
     stage: row.stage,
+    title: row.title,
+    amount: row.amount,
     owner: row.owner?.name,
     contact: row.contact?.name,
-    status: row.status,
-    source: row.source,
-    assignedTo: row.assignedTo?.name,
+    expectedClose: row.expectedClose,
     direction: row.direction,
     agent: row.user?.name,
+    status: row.status,
     category: row.category,
     submittedBy: row.user?.name,
-  })[key];
-  const detailHeader = (label, key) => {
-    if (!isGeneric) return label;
-    const selectedValue = activeDetailFilters[key] || '';
-    const options = [...new Set([
-      selectedValue,
-      ...detailData.map(row => detailFilterValue(row, key)),
-    ].filter(Boolean).map(value => String(value)))].sort((a, b) => a.localeCompare(b));
-    return (
-      <ReportHeaderFilter
-        label={label}
-        filterKey={`${detailType}.${key}`}
-        value={selectedValue}
-        options={options}
-        activeFilter={activeDetailFilter}
-        onToggle={setActiveDetailFilter}
-        onChange={value => updateDetailFilter(key, value)}
-      />
-    );
-  };
+    invoiceNumber: row.invoiceNum || row.invoiceNumber,
+    dueDate: row.dueDate,
+    issuedDate: row.issuedDate,
+    duration: row.duration,
+    createdAt: row.createdAt,
+  }[field]);
+  const reportFilterOptions = Object.fromEntries(reportFilterDefinitions.map(field => [
+    field.field,
+    [...new Set(detailData.map(row => reportFilterValue(row, field.field)).filter(Boolean).map(value => String(value)))]
+      .sort((a, b) => a.localeCompare(b))
+      .map(value => ({ value, label: value })),
+  ]));
 
   return (
-    <div className="reports-page" style={{ padding: 'clamp(1rem, 3vw, 2rem) 2rem 0.5rem', minHeight: '100%', display: 'flex', flexDirection: 'column', animation: 'fadeIn 0.5s ease-out' }}>
+    <div className="reports-page" style={{ padding: isGeneric ? '12px' : 'clamp(1rem, 3vw, 2rem) 2rem 0.5rem', minHeight: isGeneric ? 0 : '100%', height: isGeneric ? 'auto' : undefined, display: 'flex', flexDirection: 'column', animation: 'fadeIn 0.5s ease-out' }}>
       <header className="reports-page__header" style={{ marginBottom: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             {isGeneric && <button type="button" aria-label="Go back" onClick={() => window.history.back()} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, padding: 0, border: '1px solid var(--border-color)', borderRadius: 6, background: 'var(--surface-color)', color: 'var(--text-primary)', cursor: 'pointer' }}><ArrowLeft size={16} /></button>}
             <BarChart3 size={22} color="var(--primary-color, var(--accent-color))" aria-hidden="true" />
             <h1 style={{ fontSize: '2rem', fontWeight: 'bold', margin: 0 }}>Reports & Analytics</h1>
+            {isGeneric && (
+              <ReportsInfoTooltip />
+            )}
           </div>
           <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>Business intelligence dashboard — real-time revenue, pipeline, and deal analytics.</p>
         </div>
         <div className={`reports-page__header-actions ${viewMode === 'table' ? 'reports-page__header-actions--table' : 'reports-page__header-actions--chart'}`} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+          {hasActiveReportFilter && !showCustomDatePopover && (
+            <button type="button" className="btn-secondary reports-date-clear-button" aria-label="Clear filters" onClick={() => { if (defaultPipeline) setPipelineId(String(defaultPipeline.id)); updateDatePreset('all'); }}>Clear filter</button>
+          )}
+          {viewMode === 'chart' && needsGroupBy && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+              <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: '600', whiteSpace: 'nowrap' }}>Pipeline</label>
+              <select aria-label="Pipeline" className="input-field" value={pipelineId} onChange={e => setPipelineId(e.target.value)} style={{ padding: '0.65rem 0.75rem', background: 'var(--input-bg)', minWidth: '150px', outline: 'none' }}>
+                {pipelines.map(pipeline => <option key={pipeline.id} value={pipeline.id}>{pipeline.name}</option>)}
+              </select>
+            </div>
+          )}
           <div className="reports-page__date-group" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexDirection: 'column' }}>
             <select aria-label="Date range" value={datePreset} onChange={e => updateDatePreset(e.target.value)} className="input-field" style={{ padding: '0.5rem', fontSize: '0.8rem', minWidth: '150px' }}>
-              {REPORT_DATE_PRESETS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              {REPORT_DATE_PRESETS.map(option => <option key={option.value} value={option.value}>{option.value === 'custom' && startDate && endDate ? `${formatReportDateLabel(startDate)} to ${formatReportDateLabel(endDate)}` : option.label}</option>)}
             </select>
             {datePreset === 'custom' && (
-              <div className="reports-page__date-row" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <>
+                <input type="date" aria-hidden="true" tabIndex={-1} value={startDate} onChange={e => { setDatePreset('custom'); setShowCustomDatePopover(true); updateDate('from', e.target.value); }} style={{ display: 'none' }} />
+                <input type="date" aria-hidden="true" tabIndex={-1} value={endDate} onChange={e => { setDatePreset('custom'); setShowCustomDatePopover(true); updateDate('to', e.target.value); }} style={{ display: 'none' }} />
+              </>
+            )}
+          </div>
+          {datePreset === 'custom' && showCustomDatePopover && createPortal(
+            <div className="reports-custom-date-popover" role="dialog" aria-label="Custom date range">
+              <div className="reports-custom-date-popover__header">
+                <div className="reports-custom-date-popover__title">Custom range</div>
+                <button type="button" className="reports-custom-date-popover__close" aria-label="Close custom date range" onClick={() => setShowCustomDatePopover(false)}>
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+              <div className="reports-page__date-row">
                 <Calendar size={16} color="var(--text-secondary)" style={{ flexShrink: 0 }} />
-                <input type="date" className="input-field" aria-label="Start date" aria-invalid={rangeInverted} value={startDate} onChange={e => { setDatePreset('custom'); updateDate('from', e.target.value); }} onClick={openDatePicker} onKeyDown={preventManualDateEntry} onPaste={e => e.preventDefault()} onDrop={e => e.preventDefault()} style={{ padding: '0.5rem', fontSize: '0.8rem', borderColor: rangeInverted ? '#ef4444' : undefined }} />
-                <span style={{ color: 'var(--text-secondary)' }}>to</span>
-                <input type="date" className="input-field" aria-label="End date" aria-invalid={rangeInverted} value={endDate} onChange={e => { setDatePreset('custom'); updateDate('to', e.target.value); }} onClick={openDatePicker} onKeyDown={preventManualDateEntry} onPaste={e => e.preventDefault()} onDrop={e => e.preventDefault()} style={{ padding: '0.5rem', fontSize: '0.8rem', borderColor: rangeInverted ? '#ef4444' : undefined }} />
+                <input type="date" className="input-field" aria-label="Start date" aria-invalid={rangeInverted} value={startDate} onChange={e => { setDatePreset('custom'); updateDate('from', e.target.value); }} onClick={openDatePicker} onKeyDown={preventManualDateEntry} onPaste={e => e.preventDefault()} onDrop={e => e.preventDefault()} />
+                <span>to</span>
+                <input type="date" className="input-field" aria-label="End date" aria-invalid={rangeInverted} value={endDate} onChange={e => { setDatePreset('custom'); updateDate('to', e.target.value); }} onClick={openDatePicker} onKeyDown={preventManualDateEntry} onPaste={e => e.preventDefault()} onDrop={e => e.preventDefault()} />
               </div>
-            )}
-            {rangeInverted && (
-              <span className="report-error-text" style={{ fontSize: '0.7rem', alignSelf: 'flex-start' }}>
-                Start date must be on or before end date
-              </span>
-            )}
-          </div>
-          <div ref={exportMenuRef} style={{ position: 'relative' }}>
-            <button type="button" className="btn-secondary" onClick={() => setShowExportMenu(open => !open)} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }} aria-haspopup="menu" aria-expanded={showExportMenu}>
-              <Upload size={16} /> Excel / CSV <ChevronDown size={14} />
-            </button>
-            {showExportMenu && (
-              <div role="menu" style={{ position: 'absolute', top: 'calc(100% + 0.35rem)', right: 0, zIndex: 30, minWidth: '150px', padding: '0.35rem', border: '1px solid var(--border-color)', borderRadius: '9px', background: 'var(--popover-bg, var(--modal-bg))', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.16)' }}>
-                <button type="button" role="menuitem" onClick={() => { setShowExportMenu(false); exportFile('xlsx'); }} style={{ display: 'block', width: '100%', padding: '0.5rem 0.6rem', border: 0, borderRadius: '6px', background: 'transparent', color: 'var(--text-primary)', textAlign: 'left', cursor: 'pointer' }}>Excel (.xlsx)</button>
-                <button type="button" role="menuitem" onClick={() => { setShowExportMenu(false); exportFile('csv'); }} style={{ display: 'block', width: '100%', padding: '0.5rem 0.6rem', border: 0, borderRadius: '6px', background: 'transparent', color: 'var(--text-primary)', textAlign: 'left', cursor: 'pointer' }}>CSV (.csv)</button>
+              {rangeInverted && <span className="report-error-text">Start date must be on or before end date</span>}
+              <button type="button" className="btn-primary reports-custom-date-popover__done" onClick={() => setShowCustomDatePopover(false)}>Done</button>
+            </div>,
+            document.body,
+          )}
+          {viewMode === 'table' && (isGeneric ? (
+            <div ref={exportMenuRef} style={{ position: 'relative' }}>
+              <button type="button" className="btn-primary" onClick={() => setShowExportMenu(open => !open)} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }} aria-haspopup="menu" aria-expanded={showExportMenu}>
+                <Upload size={16} /> Export <ChevronDown size={14} />
+              </button>
+              {showExportMenu && (
+                <div role="menu" style={{ position: 'absolute', top: 'calc(100% + 0.35rem)', right: 0, zIndex: 30, minWidth: '150px', padding: '0.35rem', border: '1px solid var(--border-color)', borderRadius: '9px', background: 'var(--popover-bg, var(--modal-bg))', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.16)' }}>
+                  <button type="button" role="menuitem" onClick={() => requestExport('xlsx')} style={{ display: 'block', width: '100%', padding: '0.5rem 0.6rem', border: 0, borderRadius: '6px', background: 'transparent', color: 'var(--text-primary)', textAlign: 'left', cursor: 'pointer' }}>Excel (.xlsx)</button>
+                  <button type="button" role="menuitem" onClick={() => requestExport('csv')} style={{ display: 'block', width: '100%', padding: '0.5rem 0.6rem', border: 0, borderRadius: '6px', background: 'transparent', color: 'var(--text-primary)', textAlign: 'left', cursor: 'pointer' }}>CSV (.csv)</button>
+                  <button type="button" role="menuitem" onClick={() => requestExport('pdf')} style={{ display: 'block', width: '100%', padding: '0.5rem 0.6rem', border: 0, borderRadius: '6px', background: 'transparent', color: 'var(--text-primary)', textAlign: 'left', cursor: 'pointer' }}>PDF (.pdf)</button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <div ref={exportMenuRef} style={{ position: 'relative' }}>
+                <button type="button" className="btn-secondary" onClick={() => setShowExportMenu(open => !open)} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }} aria-haspopup="menu" aria-expanded={showExportMenu}>
+                  <Upload size={16} /> Excel / CSV <ChevronDown size={14} />
+                </button>
+                {showExportMenu && (
+                  <div role="menu" style={{ position: 'absolute', top: 'calc(100% + 0.35rem)', right: 0, zIndex: 30, minWidth: '150px', padding: '0.35rem', border: '1px solid var(--border-color)', borderRadius: '9px', background: 'var(--popover-bg, var(--modal-bg))', boxShadow: '0 8px 24px rgba(15, 23, 42, 0.16)' }}>
+                    <button type="button" role="menuitem" onClick={() => { setShowExportMenu(false); exportFile('xlsx'); }} style={{ display: 'block', width: '100%', padding: '0.5rem 0.6rem', border: 0, borderRadius: '6px', background: 'transparent', color: 'var(--text-primary)', textAlign: 'left', cursor: 'pointer' }}>Excel (.xlsx)</button>
+                    <button type="button" role="menuitem" onClick={() => { setShowExportMenu(false); exportFile('csv'); }} style={{ display: 'block', width: '100%', padding: '0.5rem 0.6rem', border: 0, borderRadius: '6px', background: 'transparent', color: 'var(--text-primary)', textAlign: 'left', cursor: 'pointer' }}>CSV (.csv)</button>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          <button type="button" className="btn-primary" onClick={() => exportFile('pdf')} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Upload size={16} /> PDF
-          </button>
+              <button type="button" className="btn-primary" onClick={() => exportFile('pdf')} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Upload size={16} /> PDF
+              </button>
+            </>
+          ))}
           {isGeneric && viewMode === 'table' && (
             <button type="button" className="btn-secondary" onClick={() => setShowScheduledReportsModal(true)} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }} aria-expanded={showScheduledReportsModal}>
               <Mail size={16} /> Scheduled Reports
             </button>
           )}
-          <button type="button" className="btn-secondary" onClick={openCreateSchedule} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Clock size={16} /> Schedule
-          </button>
+          {viewMode === 'table' && (
+            <button type="button" className="btn-secondary" onClick={openCreateSchedule} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Clock size={16} /> Schedule
+            </button>
+          )}
         </div>
       </header>
 
       {/* View Mode Tabs */}
-      <div className="reports-page__view-mode-tabs" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
+      <div className="reports-page__view-mode-tabs" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
+        {viewMode === 'table' ? (
+          <div className="reports-page__detail-tabs" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {DETAIL_TYPES.map(t => (
+              <button key={t.value} onClick={() => { setDetailType(t.value); setDetailPage(1); setReportLeadAdvancedFilters([]); setDetailFilters(current => ({ ...current, [t.value]: {} })); }} style={{
+                padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer', fontWeight: '500', fontSize: '0.85rem',
+                background: detailType === t.value ? 'var(--primary-color, var(--accent-color))' : 'var(--subtle-bg)',
+                color: detailType === t.value ? '#fff' : 'var(--text-primary)', transition: 'var(--transition)'
+              }}>
+                {isGeneric && t.value === 'contacts' ? 'Leads' : t.label}
+              </button>
+            ))}
+            {isGeneric && Object.values(activeDetailFilters).some(value => String(value || '').trim()) && (
+              <button
+                type="button"
+                className="btn-secondary"
+                aria-label="Clear detailed report filters"
+                onClick={() => {
+                  setDetailFilters(current => ({ ...current, [detailType]: {} }));
+                  setDetailPage(1);
+                }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.7rem', fontSize: '0.78rem' }}
+              >
+                <X size={13} aria-hidden="true" /> Clear filters
+              </button>
+            )}
+          </div>
+        ) : <span />}
+        <div className="reports-page__view-mode-switch" style={{ display: 'flex', gap: '0.5rem', marginLeft: 'auto' }}>
           <button onClick={() => setViewMode('chart')} style={{ padding: '0.5rem 1.25rem', borderRadius: '8px', border: 'none', cursor: 'pointer', fontWeight: '500', background: viewMode === 'chart' ? 'var(--primary-color, var(--accent-color))' : 'var(--subtle-bg)', color: viewMode === 'chart' ? '#fff' : 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.4rem', transition: 'var(--transition)' }}>
             <BarChart3 size={16} /> Charts
           </button>
@@ -772,16 +1051,37 @@ export default function Reports() {
           </button>
         </div>
 
-        {viewMode === 'chart' && needsGroupBy && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: '600', whiteSpace: 'nowrap' }}>Deal Type</label>
-            <select className="input-field" value={dealType} onChange={e => setDealType(e.target.value)} style={{ padding: '0.65rem 0.75rem', background: 'var(--input-bg)', minWidth: '150px', outline: 'none' }}>
-              <option value="">All Deal Types</option>
-              {dealTypes.map(type => <option key={type.id || type.name} value={type.name}>{type.name}</option>)}
-            </select>
-          </div>
-        )}
       </div>
+
+      {showExportColumnDialog && createPortal(
+        <div role="dialog" aria-modal="true" aria-labelledby="reports-export-columns-title" onClick={() => setShowExportColumnDialog(false)} style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'grid', placeItems: 'center', padding: 16, background: 'rgba(15, 23, 42, 0.58)' }}>
+          <div onClick={event => event.stopPropagation()} style={{ width: 'min(520px, 100%)', maxHeight: 'min(720px, calc(100vh - 32px))', display: 'flex', flexDirection: 'column', overflow: 'hidden', border: '1px solid var(--border-color)', borderRadius: 12, background: 'var(--modal-bg, #fff)', color: 'var(--text-primary)', boxShadow: '0 18px 45px rgba(0,0,0,.2)' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: 20, borderBottom: '1px solid var(--border-color)' }}>
+              <div>
+                <h2 id="reports-export-columns-title" style={{ margin: 0, fontSize: '1.1rem' }}>Choose export columns</h2>
+                <p style={{ margin: '0.35rem 0 0', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Select the Leads columns to include in this export.</p>
+              </div>
+              <button type="button" className="btn-secondary" aria-label="Close export column chooser" onClick={() => setShowExportColumnDialog(false)} style={{ padding: '0.3rem 0.55rem' }}>×</button>
+            </div>
+            <div style={{ padding: '12px 20px', overflowY: 'auto', display: 'grid', gap: 2 }}>
+              {exportColumnOptions.map(column => (
+                <label key={column.key} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 38, cursor: 'pointer', fontSize: '0.9rem' }}>
+                  <input type="checkbox" checked={selectedExportColumnKeys.includes(column.key)} onChange={() => setSelectedExportColumnKeys(current => current.includes(column.key) ? current.filter(key => key !== column.key) : [...current, column.key])} aria-label={column.label} />
+                  <span>{column.label}</span>
+                </label>
+              ))}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '14px 20px', borderTop: '1px solid var(--border-color)' }}>
+              <span style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>{selectedExportColumnKeys.length} of {exportColumnOptions.length} columns selected</span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="btn-secondary" onClick={() => setShowExportColumnDialog(false)}>Cancel</button>
+                <button type="button" className="btn-primary" disabled={selectedExportColumnKeys.length === 0} onClick={() => { setShowExportColumnDialog(false); exportFile(pendingExportFormat, selectedExportColumnKeys); }}>Export {pendingExportFormat.toUpperCase()}</button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
 
       {viewMode === 'chart' ? (
         <div className="reports-page__overview">
@@ -817,7 +1117,7 @@ export default function Reports() {
                 ))}
               </div>
             </div>
-            <div className="report-aggregate-card" style={{ '--report-aggregate-font-size': aggregateAmountFontSize, alignSelf: 'stretch', width: '100%', boxSizing: 'border-box', margin: 'auto 0', padding: '1.5rem', borderRadius: '12px', textAlign: 'center', overflow: 'hidden' }}>
+            <div className="report-aggregate-card" style={{ '--report-aggregate-font-size': aggregateAmountFontSize, alignSelf: 'stretch', width: '100%', boxSizing: 'border-box', margin: 'auto 0 0', padding: '1.5rem', borderRadius: '12px', textAlign: 'center', overflow: 'hidden' }}>
               <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem', margin: '0 0 0.75rem', textAlign: 'center' }}>Aggregate Total</p>
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', minWidth: 0, width: '100%' }}>
                 {isMoneyMetric && currencies.length > 1 && (
@@ -895,7 +1195,7 @@ export default function Reports() {
               ) : (
                 <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
                   {chartType === 'bar' ? (
-                    <BarChart data={data} margin={{ top: 20, right: 30, left: 20, bottom: 20 }}>
+                    <BarChart data={data} margin={{ top: 20, right: 75, left: 20, bottom: 20 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
                       <XAxis dataKey="name" stroke="var(--text-secondary)" tickLine={false} axisLine={false} interval={0} height={data.length > 6 ? 62 : 30} tick={stageAxisTick} />
                       {/* #462 follow-up: mirror the #439 OwnerDashboard fix —
@@ -911,7 +1211,7 @@ export default function Reports() {
                       </Bar>
                     </BarChart>
                   ) : chartType === 'horizontal_bar' ? (
-                    <BarChart layout="vertical" data={data} margin={{ top: 20, right: 30, left: 20, bottom: 20 }}>
+                    <BarChart layout="vertical" data={data} margin={{ top: 20, right: 75, left: 20, bottom: 20 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" horizontal={false} />
                       <XAxis type="number" stroke="var(--text-secondary)" tickLine={false} axisLine={false} domain={[0, 'auto']} tickFormatter={val => metric === 'revenue' ? formatMoneyCompact(val, { currency: displayCurrency }) : val} />
                       <YAxis type="category" dataKey="name" stroke="var(--text-secondary)" tickLine={false} axisLine={false} width={120} />
@@ -926,10 +1226,10 @@ export default function Reports() {
                     <PieChart>
                       <Pie
                         data={visualizationData}
-                        cx="36%"
-                        cy="50%"
-                        innerRadius={chartType === 'donut' ? 112 : 0}
-                        outerRadius={165}
+                        cx="50%"
+                        cy="45%"
+                        innerRadius={chartType === 'donut' ? '36%' : 0}
+                        outerRadius="55%"
                         paddingAngle={0}
                         dataKey="value"
                         nameKey="name"
@@ -957,10 +1257,10 @@ export default function Reports() {
                       )}
                       {visualizationData.length > 0 && (
                         <Legend
-                        layout="vertical"
-                        align="right"
-                        verticalAlign="middle"
-                        wrapperStyle={{ fontSize: '0.8rem', maxWidth: '42%', overflow: 'hidden' }}
+                        layout="horizontal"
+                        align="center"
+                        verticalAlign="bottom"
+                        wrapperStyle={{ fontSize: '0.8rem', maxWidth: '92%', overflow: 'hidden' }}
                         formatter={(name) => {
                           const row = visualizationData.find((entry) => String(entry.name) === String(name));
                           const value = Math.max(0, Number(row?.value) || 0);
@@ -976,7 +1276,7 @@ export default function Reports() {
                       <Tooltip wrapperStyle={{ zIndex: 9999 }} contentStyle={{ background: 'var(--tooltip-bg)', border: '1px solid var(--border-color)', borderRadius: '8px' }} itemStyle={{ color: 'var(--text-primary)' }} />
                     </PieChart>
                   ) : (
-                    <LineChart data={data} margin={{ top: 20, right: 30, left: 20, bottom: 20 }}>
+                    <LineChart data={data} margin={{ top: 20, right: 75, left: 20, bottom: 20 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" vertical={false} />
                       <XAxis dataKey="name" stroke="var(--text-secondary)" tickLine={false} axisLine={false} interval={0} height={data.length > 6 ? 62 : 30} tick={stageAxisTick} />
                       {/* #462 follow-up: mirror the #439 OwnerDashboard fix —
@@ -997,33 +1297,6 @@ export default function Reports() {
       ) : (
         /* Detailed Data Table View */
         <div>
-          <div className="reports-page__detail-tabs" style={{ marginBottom: '1rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            {DETAIL_TYPES.map(t => (
-              <button key={t.value} onClick={() => { setDetailType(t.value); setDetailPage(1); }} style={{
-                padding: '0.5rem 1rem', borderRadius: '8px', border: 'none', cursor: 'pointer', fontWeight: '500', fontSize: '0.85rem',
-                background: detailType === t.value ? 'var(--primary-color, var(--accent-color))' : 'var(--subtle-bg)',
-                color: detailType === t.value ? '#fff' : 'var(--text-primary)', transition: 'var(--transition)'
-              }}>
-                {isGeneric && t.value === 'contacts' ? 'Leads' : t.label}
-              </button>
-            ))}
-            {isGeneric && Object.values(activeDetailFilters).some(value => String(value || '').trim()) && (
-              <button
-                type="button"
-                className="btn-secondary"
-                aria-label="Clear detailed report filters"
-                onClick={() => {
-                  setDetailFilters(current => ({ ...current, [detailType]: {} }));
-                  setDetailPage(1);
-                  setActiveDetailFilter(null);
-                }}
-                style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.45rem 0.7rem', fontSize: '0.78rem' }}
-              >
-                <X size={13} aria-hidden="true" /> Clear filters
-              </button>
-            )}
-          </div>
-
           {!isGeneric && <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.6rem' }}>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', background: 'var(--subtle-bg)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '0.3rem 0.4rem 0.3rem 0.7rem', fontSize: '0.75rem', width: 'fit-content', maxWidth: '100%' }}>
               <span style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
@@ -1037,10 +1310,15 @@ export default function Reports() {
               <button className="btn-secondary" aria-label="Next page" disabled={detailPage >= detailTotalPages} onClick={() => setDetailPage(p => Math.min(p + 1, detailTotalPages))} style={{ padding: '0.2rem 0.55rem', fontSize: '0.75rem', borderRadius: '7px', opacity: detailPage >= detailTotalPages ? 0.45 : 1, cursor: detailPage >= detailTotalPages ? 'not-allowed' : 'pointer' }}>Next ›</button>
             </div>
           </div>}
-          <div className={isGeneric ? 'card reports-page__generic-table-card' : undefined}>
+          <div className={isGeneric ? `card reports-page__generic-table-card ${detailData.length >= detailLimit ? 'reports-page__generic-table-card--full' : 'reports-page__generic-table-card--partial'}` : undefined}>
           <div className={`reports-page__table-shell${isGeneric ? ' reports-page__table-shell--generic' : ' card'}`}
             style={{
-              maxHeight: '400px',
+              height: undefined,
+              // Let the responsive CSS choose the viewport cap. The previous
+              // 560px ceiling prevented large page sizes from using the
+              // available height at higher resolutions.
+              '--generic-table-height': isGeneric ? `${Math.max(96, Math.min((detailData.length * 52) + 48, 2000))}px` : undefined,
+              maxHeight: isGeneric ? 'none' : '400px',
               overflowY: 'hidden',
               overflowX: 'auto',
               position: 'relative',
@@ -1049,15 +1327,25 @@ export default function Reports() {
           >
             {detailLoading ? (
               <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>Loading data...</div>
-            ) : detailData.length === 0 ? (
-              <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>No records found for the selected period.</div>
             ) : (
-              <table className="stable-table reports-page__detail-table-fixed" style={{ display: isGeneric ? 'table' : 'block', width: '100%', minWidth: '760px', borderCollapse: 'separate', borderSpacing: 0, tableLayout: 'fixed', textAlign: 'left', fontSize: '0.85rem', backgroundColor: 'var(--surface-color, #fff)' }}>
+              <table aria-hidden={detailData.length === 0 ? 'true' : undefined} className={`stable-table reports-page__detail-table-fixed${isGeneric && detailType === 'contacts' ? ' reports-page__detail-table-fixed--generic-contacts' : ''}${isGeneric && detailType !== 'contacts' ? ' reports-page__detail-table-fixed--selectable' : ''}`} style={{ display: isGeneric ? 'table' : 'block', width: isGeneric ? 'max-content' : '100%', minWidth: isGeneric ? '100%' : '760px', '--generic-report-table-min-width': isGeneric && detailType === 'contacts' ? `${reportLeadTableMinWidth}px` : undefined, borderCollapse: 'separate', borderSpacing: 0, tableLayout: isGeneric ? 'auto' : 'fixed', textAlign: 'left', fontSize: '0.85rem', backgroundColor: 'var(--surface-color, #fff)' }}>
                 <colgroup>
-                  {activeDetailColumnWidths.map((width, index) => <col key={`detail-column-${index}`} style={{ width: `${width}%` }} />)}
+                  {activeDetailColumnWidths.map((width, index) => <col key={`detail-column-${index}`} style={{ width: isGeneric ? 'auto' : `${width}%` }} />)}
                 </colgroup>
                 <thead style={{ display: isGeneric ? 'table-header-group' : 'table', width: isGeneric ? 'auto' : '100%', tableLayout: 'fixed', backgroundColor: 'var(--modal-bg, #fff)', opacity: 1 }}>
                   <tr style={{ display: isGeneric ? 'table-row' : 'table', width: isGeneric ? 'auto' : '100%', tableLayout: 'fixed', borderBottom: '1px solid var(--border-color)', backgroundColor: 'var(--table-header-bg)' }}>
+                    {isGeneric && detailType !== 'contacts' && (
+                      <th style={{ ...thStyle, position: 'sticky', top: 0, zIndex: 40, backgroundColor: 'var(--modal-bg)', width: 48, minWidth: 48, textAlign: 'center', verticalAlign: 'middle' }}>
+                        <input
+                          type="checkbox"
+                          style={{ display: 'block', margin: '0 auto' }}
+                          checked={allReportLeadsSelected}
+                          ref={input => { if (input) input.indeterminate = someReportLeadsSelected && !allReportLeadsSelected; }}
+                          onChange={toggleAllReportLeads}
+                          aria-label={`Select all report ${detailType}`}
+                        />
+                      </th>
+                    )}
                     {detailType === 'deals' && <>
                       <th
                         style={{
@@ -1129,6 +1417,18 @@ export default function Reports() {
                         {detailHeader('Contact', 'contact')}
                       </th>
 
+                      {isGeneric && <th
+                        style={{
+                          ...numericThStyle,
+                          position: 'sticky',
+                          top: 0,
+                          zIndex: 10,
+                          backgroundColor: 'var(--modal-bg)',
+                        }}
+                      >
+                        Expected Close
+                      </th>}
+
                       <th
                         style={{
                           ...numericThStyle,
@@ -1141,7 +1441,29 @@ export default function Reports() {
                         Created
                       </th>
                     </>}
-                    {detailType === 'contacts' && <>
+                    {detailType === 'contacts' && isGeneric && <>
+                      {genericReportLeadColumns.map(column => (
+                        <th key={column.key} style={{ ...thStyle, position: 'sticky', top: 0, zIndex: 10, backgroundColor: 'var(--modal-bg)', borderRight: '1px solid var(--border-color)', minWidth: `${getReportLeadColumnWidth(column.key)}px` }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>
+                            {column.key === 'name' && (
+                              <input
+                                type="checkbox"
+                                checked={allReportLeadsSelected}
+                                ref={input => { if (input) input.indeterminate = someReportLeadsSelected && !allReportLeadsSelected; }}
+                                onChange={toggleAllReportLeads}
+                                onClick={event => event.stopPropagation()}
+                                aria-label="Select all report leads"
+                              />
+                            )}
+                            {['status', 'source', 'assignedTo'].includes(column.key)
+                              ? detailHeader(column.label, column.key)
+                              : <span style={{ display: 'inline-block', flex: '0 0 auto', minWidth: 0, whiteSpace: 'nowrap', color: 'var(--text-primary)' }}>{column.label}</span>}
+                            <span role="separator" aria-orientation="vertical" aria-hidden="true" title={`Drag to resize ${column.label}`} onMouseDown={event => startReportLeadColumnResize(column.key, event)} style={{ flex: '0 0 auto', width: 7, height: 28, marginLeft: 'auto', cursor: 'col-resize', touchAction: 'none' }} />
+                          </span>
+                        </th>
+                      ))}
+                    </>}
+                    {detailType === 'contacts' && !isGeneric && <>
                       {/* #593: "AI Score" column → "Lead Score" — score is rules-based (leadScoringEngine.js). */}
                       <th
                         style={{
@@ -1415,6 +1737,18 @@ export default function Reports() {
                         {detailHeader('Contact', 'contact')}
                       </th>
 
+                      {isGeneric && <th
+                        style={{
+                          ...numericThStyle,
+                          position: 'sticky',
+                          top: 0,
+                          zIndex: 10,
+                          backgroundColor: 'var(--modal-bg)',
+                        }}
+                      >
+                        Issued
+                      </th>}
+
                       <th
                         style={{
                           ...numericThStyle,
@@ -1492,22 +1826,59 @@ export default function Reports() {
                 </thead>
                 <tbody
                   ref={isGeneric ? detailBodyScrollRef : undefined}
-                  onScroll={isGeneric ? event => {
-                    if (detailScrollbarRef.current) detailScrollbarRef.current.scrollTop = event.currentTarget.scrollTop;
-                  } : undefined}
                   style={{ display: isGeneric ? 'table-row-group' : 'block', width: isGeneric ? 'auto' : '100%', maxHeight: 'calc(400px - 3.5rem)', overflowY: isGeneric ? 'visible' : 'auto', overflowX: 'hidden', scrollbarGutter: 'stable' }}
                 >
+                  {detailData.length === 0 && (
+                    <tr style={{ display: isGeneric ? 'table-row' : 'table', width: isGeneric ? 'auto' : '100%', tableLayout: 'fixed' }}>
+                      <td colSpan={activeDetailColumnWidths.length + (isGeneric && detailType !== 'contacts' ? 1 : 0)} style={{ ...tdStyle, padding: '1.5rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                        No records found for the selected period.
+                      </td>
+                    </tr>
+                  )}
                   {detailData.map((row, i) => (
                     <tr key={row.id || i} style={{ display: isGeneric ? 'table-row' : 'table', width: isGeneric ? 'auto' : '100%', tableLayout: 'fixed', borderBottom: '1px solid var(--border-color)' }} className="table-row-hover">
+                      {isGeneric && detailType !== 'contacts' && (
+                        <td style={{ ...tdStyle, width: 48, minWidth: 48, textAlign: 'center', verticalAlign: 'middle' }}>
+                          <input
+                            type="checkbox"
+                            style={{ display: 'block', margin: '0 auto' }}
+                            checked={selectedReportLeadIdSet.has(row.id)}
+                            onChange={() => toggleReportLeadSelection(row.id)}
+                            aria-label={`Select report ${detailType} row ${row.id}`}
+                          />
+                        </td>
+                      )}
                       {detailType === 'deals' && <>
                         <td style={tdStyle}>{row.title}</td>
                         <td style={{ ...numericTdStyle, fontWeight: '600', color: 'var(--success-color)' }}>{formatDetailDealAmount(row)}</td>
                         <td style={tdStyle}><StageBadge stage={row.stage} /></td>
                         <td style={tdStyle}>{row.owner?.name || '—'}</td>
                         <td style={tdStyle}>{row.contact?.name || '—'}</td>
+                        {isGeneric && <td style={numericTdStyle}>{row.expectedClose ? fmtDateOnly(row.expectedClose) : '—'}</td>}
                         <td style={numericTdStyle}>{fmtDate(row.createdAt)}</td>
                       </>}
-                      {detailType === 'contacts' && <>
+                      {detailType === 'contacts' && isGeneric && <>
+                        {genericReportLeadColumns.map(column => {
+                          const value = reportLeadCellValue(row, column.key);
+                          return (
+                            <td key={column.key} style={{ ...(column.key === 'name' ? { ...tdStyle, fontWeight: '500' } : tdStyle), borderRight: '1px solid var(--border-color)', minWidth: `${getReportLeadColumnWidth(column.key)}px`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', minWidth: 0, maxWidth: '100%' }}>
+                                {column.key === 'name' && (
+                                  <input
+                                    type="checkbox"
+                                    checked={selectedReportLeadIdSet.has(row.id)}
+                                    onChange={() => toggleReportLeadSelection(row.id)}
+                                    onClick={event => event.stopPropagation()}
+                                    aria-label={`Select report lead ${row.name || row.id}`}
+                                  />
+                                )}
+                                {column.key === 'status' ? <StatusBadge status={genericLeadStatusLabel(row.status)} /> : value}
+                              </span>
+                            </td>
+                          );
+                        })}
+                      </>}
+                      {detailType === 'contacts' && !isGeneric && <>
                         <td style={{ ...tdStyle, fontWeight: '500' }}>{row.name}</td>
                         <td style={tdStyle}>{row.email}</td>
                         <td style={tdStyle}>{row.company || '—'}</td>
@@ -1536,7 +1907,8 @@ export default function Reports() {
                         <td style={{ ...numericTdStyle, fontWeight: '600' }}>{formatMoney(row.amount || 0)}</td>
                         <td style={tdStyle}><StatusBadge status={row.status} /></td>
                         <td style={tdStyle}>{row.contact?.name || '—'}</td>
-                        <td style={numericTdStyle}>{fmtDate(row.dueDate)}</td>
+                        {isGeneric && <td style={numericTdStyle}>{row.issuedDate ? fmtDate(row.issuedDate) : '—'}</td>}
+                        <td style={numericTdStyle}>{row.dueDate ? fmtDateOnly(row.dueDate) : '—'}</td>
                       </>}
                       {detailType === 'expenses' && <>
                         <td style={tdStyle}>{row.title}</td>
@@ -1550,34 +1922,95 @@ export default function Reports() {
                 </tbody>
               </table>
             )}
-            {isGeneric && detailData.length > 0 && (
-              <div
-                ref={detailScrollbarRef}
-                className="reports-page__generic-scrollbar"
-                aria-label="Scroll report rows"
-                onScroll={event => {
-                  if (detailBodyScrollRef.current) detailBodyScrollRef.current.scrollTop = event.currentTarget.scrollTop;
-                }}
-              >
-                <div style={{ height: `${Math.max(detailData.length * 52, 1)}px` }} />
-              </div>
-            )}
           </div>
           {isGeneric && !detailLoading && detailTotal > 0 && (
             <div className="reports-page__generic-pagination">
               <p>
                 Showing {(detailPage - 1) * detailLimit + 1}-{Math.min(detailPage * detailLimit, detailTotal)} of {detailTotal} records
+                {selectedReportLeadIds.length > 0 && (
+                  <span style={{ marginLeft: '0.75rem', fontWeight: 600 }}>
+                    {selectedReportLeadIds.length} {selectedReportLeadIds.length === 1 ? 'row' : 'rows'} selected
+                  </span>
+                )}
               </p>
               <div className="reports-page__generic-pagination-controls">
+                {isGeneric && (
+                  <FilterPanel
+                    fieldsUrl="/api/contacts/filter-fields"
+                    valuesUrl={field => `/api/contacts/filter-values/${field}?includeCrmStatuses=true`}
+                    filters={reportLeadAdvancedFilters}
+                    onChange={filters => { setReportLeadAdvancedFilters(filters); setDetailPage(1); }}
+                    triggerLabel="Filter by"
+                    triggerIcon={<><Filter size={14} /><ChevronDown size={12} /></>}
+                    showSelectedFilters={false}
+                    showCountBadge
+                    layoutVariant="freshsales"
+                    panelClassName="filter-panel-generic"
+                    clearSectionsOnReset
+                    promoteAddedSections
+                    pinSelectedValues
+                    preserveDraftsOnClose
+                    closeOnOutsideClick={false}
+                    allowedFieldKeys={detailType === 'contacts' ? undefined : [...reportFilterKeys]}
+                    allowedFieldDefinitions={detailType === 'contacts' ? undefined : reportFilterDefinitions}
+                    allowedValueOptions={detailType === 'contacts' ? undefined : reportFilterOptions}
+                    buttonStyle={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', padding: '0.5rem 0.75rem', border: '1px solid var(--border-color)', borderRadius: '8px', background: 'var(--surface-color)', color: 'var(--text-primary)', cursor: 'pointer', fontWeight: 600, fontSize: '0.82rem' }}
+                  />
+                )}
+                {detailType === 'contacts' && (
+                  <div className="reports-page__customize-table-slot" style={{ display: 'inline-flex', alignItems: 'center', flex: '0 0 auto', marginRight: '0.75rem' }}>
+                    <ColumnPicker
+                      tableKey="leads"
+                      triggerLabel="Customize table"
+                      hiddenColumnKeys={REPORT_HIDDEN_COLUMN_KEYS}
+                      onColumnsChange={columns => setReportLeadColumns(columns)}
+                      onAvailableColumnsChange={columns => setReportLeadColumnCatalog(columns)}
+                    />
+                  </div>
+                )}
                 <label>
                   <span>Rows per page</span>
                   <select
                     aria-label="Rows per page"
-                    value={detailLimit}
-                    onChange={e => { setDetailLimit(parseInt(e.target.value, 10) || 10); setDetailPage(1); }}
+                    value={isCustomDetailLimit ? 'custom' : detailLimit}
+                    onChange={e => {
+                      if (e.target.value === 'custom') {
+                        setCustomDetailLimit(String(detailLimit));
+                        setIsCustomDetailLimit(true);
+                        return;
+                      }
+                      setIsCustomDetailLimit(false);
+                      setDetailLimit(parseInt(e.target.value, 10) || 10);
+                      setDetailPage(1);
+                    }}
                   >
-                    {[5, 10, 20, 50].map(n => <option key={n} value={n}>{n}</option>)}
+                    {GENERIC_DETAIL_LIMIT_OPTIONS.map(n => <option key={n} value={n}>{n}</option>)}
+                    <option value="custom">Custom</option>
                   </select>
+                  {isCustomDetailLimit && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', marginLeft: '0.4rem' }}>
+                      <input
+                        type="number"
+                        min="1"
+                        max="1000"
+                        aria-label="Custom rows per page"
+                        value={customDetailLimit}
+                        onChange={e => setCustomDetailLimit(e.target.value)}
+                        style={{ width: '4.5rem' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const value = Math.min(1000, Math.max(1, parseInt(customDetailLimit, 10) || detailLimit));
+                          setDetailLimit(value);
+                          setCustomDetailLimit(String(value));
+                          setDetailPage(1);
+                        }}
+                      >
+                        Apply
+                      </button>
+                    </span>
+                  )}
                 </label>
                 <button type="button" aria-label="Previous page" disabled={detailPage <= 1} onClick={() => setDetailPage(p => Math.max(p - 1, 1))}>
                   Previous
@@ -1954,6 +2387,10 @@ const labelStyle = { display: 'block', marginBottom: '0.4rem', fontSize: '0.85re
 
 // #627: locale-aware date formatter — was hardcoded en-US.
 function fmtDate(d) {
+  return formatDateTime(d);
+}
+
+function fmtDateOnly(d) {
   return formatDateMedium(d);
 }
 

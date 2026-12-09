@@ -17,6 +17,7 @@ import { DEFAULT_WELLNESS_LANDING_LAYOUT, DEFAULT_WELLNESS_LANDING_THEME, WELLNE
 import { getWellnessColorOverrides, resolveWellnessLandingTheme } from '../utils/wellnessLandingThemes';
 import { DEFAULT_GENERIC_LANDING_LAYOUT, DEFAULT_GENERIC_LANDING_THEME, GENERIC_LANDING_LAYOUTS, GENERIC_LANDING_THEMES } from '../utils/genericLandingThemes';
 import WellnessPaletteEditor from '../components/landing-pages/WellnessPaletteEditor';
+import SettingsHelp from '../components/settings/SettingsHelp';
 
 
 
@@ -772,9 +773,18 @@ export default function LandingSites() {
 
           <div>
 
-            <h2 style={{ fontSize: '1.5rem', fontWeight: 800 }}>Landing Sites</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              <h2 style={{ fontSize: '1.5rem', fontWeight: 800 }}>Landing Sites</h2>
+              {tenantVertical === 'generic' ? (
+                <SettingsHelp label="Landing Sites">
+                  Build no-code landing sites for any sector
+                </SettingsHelp>
+              ) : null}
+            </div>
 
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>Build no-code landing sites for any sector</p>
+            {tenantVertical !== 'generic' ? (
+              <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>Build no-code landing sites for any sector</p>
+            ) : null}
 
           </div>
 

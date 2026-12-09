@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CreditCard, CheckCircle, AlertTriangle, Save, Loader2, Lock, RotateCw, X, Trash2, Eye } from 'lucide-react';
 import { fetchApi } from '../utils/api';
+import { useNotify } from '../utils/notify';
 
 // ─────────────────────────────────────────────────────────────────
 // Per-tenant Razorpay key configuration (#848 minimal slice).
@@ -56,6 +57,7 @@ function maskKeyId(keyId) {
 }
 
 export default function RazorpayGatewayCard({ onViewGatewayConfiguration }) {
+  const notify = useNotify();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -147,9 +149,14 @@ export default function RazorpayGatewayCard({ onViewGatewayConfiguration }) {
   }, [stored, applyStored]);
 
   const handleDelete = useCallback(async () => {
-    if (!window.confirm(
-      'Remove your Razorpay configuration? Customer payments (invoices, memberships, gift cards) will stop working until you add keys again. Your past payment history is preserved.'
-    )) return;
+    const confirmed = await notify.confirm({
+      title: 'Remove Razorpay configuration?',
+      message: 'Customer payments (invoices, memberships, gift cards) will stop working until you add keys again. Your past payment history is preserved.',
+      confirmText: 'Remove configuration',
+      cancelText: 'Cancel',
+      destructive: true,
+    });
+    if (!confirmed) return;
     setDeleting(true);
     setError(null);
     setNotice(null);
@@ -163,7 +170,7 @@ export default function RazorpayGatewayCard({ onViewGatewayConfiguration }) {
     } finally {
       setDeleting(false);
     }
-  }, [applyStored]);
+  }, [applyStored, notify]);
 
   const Header = (
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem', marginBottom: '1rem' }}>

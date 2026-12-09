@@ -65,6 +65,7 @@ import WhatsAppMetaConfigCard from '../components/WhatsAppMetaConfigCard';
 import { GENERIC_SEQUENCE_TRIGGERS, GENERIC_WHATSAPP_SEQUENCE_TRIGGERS } from '../utils/genericSequenceTriggers';
 import { installFormNavigationGuard } from '../utils/formNavigationGuard';
 import { usePermissions } from '../hooks/usePermissions';
+import SettingsHelp from '../components/settings/SettingsHelp';
 
 const NAME_MAX = 100;
 const SMS_BODY_MAX = 480; // 3 segments worth — provider chunks into 160-char SMSes
@@ -1048,8 +1049,17 @@ ${fields.map(f => {
       {isGeneric && <SequenceUnsavedChangesGuard active={sequenceBuilderOpen && sequenceBuilderDirty} notify={notify} onDiscard={() => setSequenceBuilderDirty(false)} />}
       <header className="marketing-page__header" style={{ marginBottom: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
         <div>
-          <h1 style={{ fontSize: '2rem', fontWeight: 'bold' }}>{wellnessWhatsAppView ? 'WhatsApp Campaigns' : pageTitle}</h1>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>{wellnessWhatsAppView ? 'Create and manage WhatsApp campaigns for your wellness practice.' : 'Manage outbound campaigns and inbound lead capture forms.'}</p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+            <h1 style={{ fontSize: '2rem', fontWeight: 'bold' }}>{wellnessWhatsAppView ? 'WhatsApp Campaigns' : pageTitle}</h1>
+            {isGeneric ? (
+              <SettingsHelp label="Marketing Sequences">
+                Manage outbound campaigns and inbound lead capture forms.
+              </SettingsHelp>
+            ) : null}
+          </div>
+          {!isGeneric ? (
+            <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>{wellnessWhatsAppView ? 'Create and manage WhatsApp campaigns for your wellness practice.' : 'Manage outbound campaigns and inbound lead capture forms.'}</p>
+          ) : null}
         </div>
 
         {/* #487: tab strip becomes overflow-x: auto on narrow viewports

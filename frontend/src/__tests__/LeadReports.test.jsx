@@ -216,9 +216,20 @@ beforeEach(() => {
 });
 
 describe('LeadReports — chrome', () => {
-  it('renders the heading without a redundant tab bar', () => {
+  it('renders the heading with its Generic CRM description in a tooltip and without a redundant tab bar', async () => {
     renderPage();
     expect(screen.getByRole('heading', { name: 'Lead Reports' })).toBeInTheDocument();
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(screen.queryByText('Lead creation, lifecycle, meetings, and communication activity in one view.')).not.toBeInTheDocument();
+
+    const pageInfo = screen.getByRole('button', { name: 'Lead Reports help' });
+    fireEvent.mouseEnter(pageInfo);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'Lead creation, lifecycle, meetings, and communication activity in one view.',
+    );
+    fireEvent.mouseLeave(pageInfo);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+
     expect(document.querySelector('.lead-reports-page__tabs')).not.toBeInTheDocument();
     ['Productivity', 'Lead Quality', 'Follow-Ups', 'Source Analysis', 'Lead Funnel', 'Meetings & Visits', 'Visited · Not Booked']
       .forEach((label) => expect(screen.queryByRole('button', { name: new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })).not.toBeInTheDocument());
@@ -257,6 +268,41 @@ describe('LeadReports — productivity tab', () => {
     const sourceMetric = within(builder).getByRole('button', { name: 'Lead by source' });
     fireEvent.click(sourceMetric);
     expect(sourceMetric).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows the selected date range below the total for every Generic overview metric', async () => {
+    renderOverviewPage();
+    const builder = await screen.findByRole('complementary', { name: 'Lead report query builder' });
+
+    for (const metric of ['Current leads created', 'Lead by source', 'Lead by status', 'Meeting', 'SMS', 'Email', 'WhatsApp']) {
+      fireEvent.click(within(builder).getByRole('button', { name: metric }));
+      expect(within(builder).getByText(/2026.*–.*2026/)).toBeInTheDocument();
+    }
+  });
+
+  it('keeps the chart frame visible for every zero-data Generic overview metric', async () => {
+    fetchApiMock.mockImplementation(buildFetchApi({
+      overview: {
+        ...OVERVIEW,
+        totals: { leadsCreated: 0, leadSources: 0, lifecycleStages: 0, meetings: 0, sms: 0, emails: 0, whatsapp: 0 },
+        series: [
+          { key: '2026-08-16', label: '16 Aug', leadsCreated: 0, meetings: 0, sms: 0, emails: 0, whatsapp: 0 },
+          { key: '2026-08-17', label: '17 Aug', leadsCreated: 0, meetings: 0, sms: 0, emails: 0, whatsapp: 0 },
+        ],
+        bySource: [],
+        byLifecycleStage: [{ key: 'new', label: 'New', value: 0 }],
+        byStatus: [{ key: 'new', label: 'New', value: 0 }],
+      },
+    }));
+
+    const { container } = renderOverviewPage();
+    await screen.findByRole('button', { name: 'Current leads created' });
+
+    for (const metric of ['Current leads created', 'Lead by source', 'Lead by status', 'Meeting', 'SMS', 'Email', 'WhatsApp']) {
+      fireEvent.click(screen.getByRole('button', { name: metric }));
+      expect(container.querySelector('.lead-reports-page__chart')).toBeInTheDocument();
+      expect(screen.queryByRole('table', { name: `${metric} data table` })).not.toBeInTheDocument();
+    }
   });
 
   it('offers every chart style for overview lead metrics', async () => {

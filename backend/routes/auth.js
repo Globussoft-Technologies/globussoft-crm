@@ -39,6 +39,28 @@ const { getFrontendUrlFromRequest } = require("../lib/requestOrigin");
 // references at require-time and bypasses any later patching).
 const s3Service = require("../services/s3Service");
 
+// Account deletion can cascade through many user-owned relations. Serialize
+// same-tenant deletions in this process so reciprocal requests do not both
+// enter Prisma's interactive transaction while one is deleting. The tenant
+// row lock inside the transaction remains the cross-process guard.
+const accountDeletionLocks = new Map();
+
+async function withAccountDeletionLock(tenantId, operation) {
+  const key = String(tenantId);
+  const previous = accountDeletionLocks.get(key);
+  let release;
+  const current = new Promise((resolve) => { release = resolve; });
+  accountDeletionLocks.set(key, current);
+
+  if (previous) await previous;
+  try {
+    return await operation();
+  } finally {
+    if (accountDeletionLocks.get(key) === current) accountDeletionLocks.delete(key);
+    release();
+  }
+}
+
 // Memory-storage multer for profile-picture uploads — 5 MB cap, image-only.
 // The route below hands the buffer to s3Service.uploadImage() which gates
 // the mimetype again, but rejecting at the multer layer gives a cleaner
@@ -3019,7 +3041,7 @@ router.delete("/me/account", verifyToken, async (req, res) => {
 
     let transferredRecords = 0;
     if (successorAdmin) {
-      transferredRecords = await prisma.$transaction(async (tx) => {
+      transferredRecords = await withAccountDeletionLock(req.user.tenantId, () => prisma.$transaction(async (tx) => {
         // Serialize self-service admin deletions within the organization.
         // Lock both users as well so concurrent demotion/deactivation cannot
         // invalidate the successor between this check and commit. Locking
@@ -3050,7 +3072,7 @@ router.delete("/me/account", verifyToken, async (req, res) => {
         // transaction defaults turn that expected wait into a dropped request.
         maxWait: 10000,
         timeout: 30000,
-      });
+      }));
     } else {
       await prisma.user.delete({ where: { id: user.id } });
     }

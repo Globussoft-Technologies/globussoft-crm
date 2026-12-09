@@ -374,9 +374,16 @@ const findAvailableMappingField = (fields, value) => {
 const findExactMappingField = (fields, value) => {
   const normalized = normalizeMappingIdentity(value);
   if (!normalized) return null;
+  // A CSV header is user-facing text. Prefer an exact display-label match
+  // before treating the header as an internal field key; otherwise a column
+  // such as `Created by id` is consumed by the system field whose key is
+  // `createdById`, even when a distinct CRM field has that exact label.
+  const exactLabel = fields.find((field) => (
+    normalizeMappingIdentity(field.label || field.name || field.fieldKey || field.key) === normalized
+  ));
+  if (exactLabel) return exactLabel;
   return fields.find((field) => (
     normalizeMappingIdentity(field.fieldKey || field.key || field.id) === normalized
-      || normalizeMappingIdentity(field.label || field.name || field.fieldKey || field.key) === normalized
   )) || null;
 };
 
@@ -446,11 +453,15 @@ function SearchableMappingFieldSelect({ value, options, onChange, ariaLabel, tit
             onChange={(event) => setQuery(event.target.value)}
             style={{ width: "100%", boxSizing: "border-box", marginBottom: 6, minHeight: 32, height: 32 }}
           />
-          <button type="button" role="option" aria-selected={!value} onClick={() => choose("")} style={{ width: "100%", padding: "0.45rem 0.5rem", border: 0, background: !value ? "var(--accent-bg, #eef2ff)" : "transparent", color: "inherit", textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}><span>{emptyLabel}</span><span style={{ color: "var(--text-secondary)", fontSize: "0.75rem", fontWeight: 600, whiteSpace: "nowrap" }}>Total fields: {options.length}</span></button>
-          <button type="button" role="option" aria-selected={value === "__add_new_field__"} onClick={() => choose("__add_new_field__")} style={{ width: "100%", padding: "0.45rem 0.5rem", border: 0, background: value === "__add_new_field__" ? "var(--accent-bg, #eef2ff)" : "transparent", color: "inherit", textAlign: "left", cursor: "pointer" }}>＋ Add new field</button>
+          <div style={{ display: "flex", gap: 12, padding: "0.2rem 0.5rem 0.45rem", color: "var(--text-secondary)", fontSize: "0.7rem" }}>
+            <span><span aria-hidden="true" style={{ display: "inline-block", width: 7, height: 7, marginRight: 4, borderRadius: "50%", background: "#374151" }} />Default field</span>
+            <span><span aria-hidden="true" style={{ display: "inline-block", width: 7, height: 7, marginRight: 4, borderRadius: "50%", background: "#4338ca" }} />Custom field</span>
+          </div>
+          <button type="button" role="option" aria-selected={value === "__add_new_field__"} onClick={() => choose("__add_new_field__")} style={{ width: "100%", padding: "0.45rem 0.5rem", border: 0, background: value === "__add_new_field__" ? "var(--accent-bg, #eef2ff)" : "transparent", color: "inherit", textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}><span>＋ Add new field</span><span style={{ color: "var(--text-secondary)", fontSize: "0.75rem", fontWeight: 600, whiteSpace: "nowrap" }}>Total fields: {options.length}</span></button>
           {filteredOptions.map((field) => {
             const fieldValue = getMappingFieldValue(field);
-            return <button key={field.id || fieldValue} type="button" role="option" aria-selected={fieldValue === value} onClick={() => choose(fieldValue)} style={{ width: "100%", padding: "0.45rem 0.5rem", border: 0, background: fieldValue === value ? "var(--accent-bg, #eef2ff)" : "transparent", color: "inherit", textAlign: "left", cursor: "pointer" }}>{getMappingFieldLabel(field)}</button>;
+            const isDefaultField = !String(field.key || "").startsWith("cf_");
+            return <button key={field.id || fieldValue} type="button" role="option" aria-selected={fieldValue === value} onClick={() => choose(fieldValue)} style={{ width: "100%", padding: "0.45rem 0.5rem", border: 0, background: fieldValue === value ? "var(--accent-bg, #eef2ff)" : "transparent", color: isDefaultField ? "inherit" : "#4338ca", fontWeight: "inherit", textAlign: "left", cursor: "pointer" }}>{getMappingFieldLabel(field)}</button>;
           })}
           {!filteredOptions.length && <div style={{ padding: "0.5rem", color: "var(--text-secondary)", fontSize: "0.85rem" }}>No CRM fields found</div>}
         </div>
@@ -1231,7 +1242,7 @@ export default function CsvImportExportToolbar({
               <div data-testid="generic-recent-import-table-scroll" style={{ overflow: "auto", minHeight: 0, maxWidth: "100%", maxHeight: "calc(100dvh - 108px)", scrollbarGutter: "stable both-edges" }}>
                 <table data-testid="generic-recent-import-table" style={{ width: GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0), minWidth: GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0), tableLayout: "fixed", borderCollapse: "separate", borderSpacing: 0, fontSize: "0.82rem" }}>
                   <colgroup>{GENERIC_IMPORT_HISTORY_COLUMNS.map((column) => <col key={column} style={{ width: historyColumnWidths[column] }} />)}</colgroup>
-                  <thead><tr>{GENERIC_IMPORT_HISTORY_COLUMNS.map((heading) => <th key={heading} aria-label={heading} style={{ position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], textAlign: "left", padding: "0.7rem 1rem 0.7rem 0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", color: "var(--text-secondary)", whiteSpace: "nowrap", background: "var(--table-header-bg, var(--accent-bg))", opacity: 1 }}>{heading}<span role="separator" aria-orientation="vertical" aria-label={`Resize recent ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} /></th>)}</tr></thead>
+                  <thead><tr>{GENERIC_IMPORT_HISTORY_COLUMNS.map((heading) => <th key={heading} aria-label={heading} style={{ position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], textAlign: "left", padding: "0.7rem 1rem 0.7rem 0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", color: "var(--text-secondary)", whiteSpace: "nowrap", background: "#f8fafc", opacity: 1 }}>{heading}<span role="separator" aria-orientation="vertical" aria-label={`Resize recent ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} /></th>)}</tr></thead>
                   <tbody><tr>
                     <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", fontWeight: 600, overflow: "visible" }}><div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><span style={{ minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>{recentImport.fileName}</span>{(Number(recentImport.inserted || 0) + Number(recentImport.updated || 0)) > 0 && renderGenericHistoryDownloadButton(recentImport)}</div></td>
                     <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", whiteSpace: "nowrap" }}>{recentImport.inserted} {actionEye(recentImport, "created", "created")}</td>
@@ -1263,7 +1274,7 @@ export default function CsvImportExportToolbar({
               <div data-testid={genericCrm ? "generic-import-history-table-scroll" : undefined} style={{ overflowX: "auto", ...(genericCrm ? { overflowY: "auto", flex: "0 1 auto", minHeight: 0, maxWidth: "100%", maxHeight: "calc(100dvh - 112px)", scrollbarGutter: "stable both-edges" } : {}) }}>
                 <table data-testid={genericCrm ? "generic-import-history-table" : undefined} style={{ width: genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0) : "100%", minWidth: genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0) : 1280, tableLayout: genericCrm ? "fixed" : undefined, borderCollapse: genericCrm ? "separate" : "collapse", borderSpacing: genericCrm ? 0 : undefined, fontSize: "0.82rem" }}>
                   {genericCrm && <colgroup>{GENERIC_IMPORT_HISTORY_COLUMNS.map((column) => <col key={column} style={{ width: historyColumnWidths[column] }} />)}</colgroup>}
-                  <thead><tr>{(genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS : ["Import label", "Created", "Updated", "Skipped", "Errors", "Status", "Imported at", "Contacts"]).map((heading) => <th key={heading} aria-label={heading} style={{ textAlign: "left", padding: genericCrm ? "0.7rem 1rem 0.7rem 0.7rem" : "0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, color: "var(--text-secondary)", whiteSpace: "nowrap", ...(genericCrm ? { position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], background: "var(--table-header-bg, var(--accent-bg))", opacity: 1 } : {}), ...(!genericCrm && heading === "Contacts" ? { position: "sticky", right: 0, zIndex: 2, background: "var(--modal-bg, #fff)" } : {}) }}>{heading}{genericCrm && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} />}</th>)}</tr></thead>
+                  <thead><tr>{(genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS : ["Import label", "Created", "Updated", "Skipped", "Errors", "Status", "Imported at", "Contacts"]).map((heading) => <th key={heading} aria-label={heading} style={{ textAlign: "left", padding: genericCrm ? "0.7rem 1rem 0.7rem 0.7rem" : "0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, color: "var(--text-secondary)", whiteSpace: "nowrap", ...(genericCrm ? { position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], background: "#f8fafc", opacity: 1 } : {}), ...(!genericCrm && heading === "Contacts" ? { position: "sticky", right: 0, zIndex: 2, background: "var(--modal-bg, #fff)" } : {}) }}>{heading}{genericCrm && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} />}</th>)}</tr></thead>
                   <tbody>{importHistory.map((item) => <tr key={item.id}>
                     <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, fontWeight: 600, minWidth: genericCrm ? 0 : 180, maxWidth: genericCrm ? historyColumnWidths["Import label"] : 280, overflow: genericCrm ? "visible" : undefined, overflowWrap: "anywhere" }}>{genericCrm ? <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><span style={{ minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>{item.fileName}</span>{(Number(item.inserted || 0) + Number(item.updated || 0)) > 0 && renderGenericHistoryDownloadButton(item)}</div> : <><div>{item.fileName}</div>{(Number(item.inserted || 0) + Number(item.updated || 0)) > 0 && <button type="button" className="btn-secondary" title="Download created and updated records" aria-label={`Download created and updated records from ${item.fileName}`} onClick={() => downloadImportReport(item, "csv")} style={{ marginTop: 6, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, minWidth: 112, padding: "0.45rem 0.7rem" }}><Download size={14} /> Download</button>}</>}</td>
                     <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, whiteSpace: "nowrap" }}>{item.inserted} {actionEye(item, "created", "created")}</td>
@@ -1418,6 +1429,7 @@ function ImportModal({
 }) {
   const notify = useNotify();
   const fileInputRef = useRef(null);
+  const previewScrollRef = useRef(null);
   // Retain all parsed values for option inference; the ten-row preview is
   // presentation only and must not define the imported field's option set.
   const importRowsRef = useRef([]);
@@ -1472,6 +1484,12 @@ function ImportModal({
     reportingTo: "",
     rbacRoleId: "",
   });
+
+  useEffect(() => {
+    if (!genericLeadWizard || wizardStep !== 4 || !previewScrollRef.current) return;
+    previewScrollRef.current.scrollTop = 0;
+    previewScrollRef.current.scrollLeft = 0;
+  }, [genericLeadWizard, wizardStep]);
 
   const optionFieldTypes = new Set(["dropdown", "radio", "multiselect"]);
   const displayedPreviewHeaders = previewHeaders.length ? previewHeaders : expectedHeaders;
@@ -1700,8 +1718,10 @@ function ImportModal({
     const findIncludedHeader = (fieldKey) => previewHeaders.find(
       (header) => !excludedHeaders.includes(header) && mappingSelections[header] === fieldKey,
     );
+    const salesOwners = findUnmatched(findIncludedHeader("assignedTo"))
+      .filter((value) => !staffResolutionChoices[`assignedTo:${normalizeMappingIdentity(value)}`]);
     return {
-      salesOwners: findUnmatched(findIncludedHeader("assignedTo")),
+      salesOwners,
       createdBy: findUnmatched(findIncludedHeader("createdById")),
       updatedBy: findUnmatched(findIncludedHeader("updatedById")),
     };
@@ -1720,16 +1740,31 @@ function ImportModal({
       .filter((item) => item !== null && item !== undefined && String(item).trim() !== "")
       .some((item) => normalizeMappingIdentity(item) === normalizeMappingIdentity(value))
   ));
-  const salesOwnerIssues = genericLeadWizard && salesOwnerHeader && staffLoaded
-    ? [...new Set(importRowsRef.current.map((row) => String(row?.[salesOwnerHeader] ?? "").trim()).filter(Boolean))]
-      .map((value) => ({ value, staff: staffForReference(value) }))
-      .filter(({ staff }) => !staff || staff.deactivatedAt)
-    : [];
-  const unresolvedSalesOwnerIssues = salesOwnerIssues.filter(({ value }) => !staffResolutionChoices[normalizeMappingIdentity(value)]);
+  const createdByHeader = previewHeaders.find((header) => (
+    !excludedHeaders.includes(header) && mappingSelections[header] === "createdById"
+  ));
+  const updatedByHeader = previewHeaders.find((header) => (
+    !excludedHeaders.includes(header) && mappingSelections[header] === "updatedById"
+  ));
+  const staffReferenceIssues = [
+    { target: "assignedTo", label: "sales owner", header: salesOwnerHeader },
+    { target: "createdById", label: "created by", header: createdByHeader },
+    { target: "updatedById", label: "updated by", header: updatedByHeader },
+  ].flatMap(({ target, label, header }) => (header
+    ? [...new Set(importRowsRef.current.map((row) => String(row?.[header] ?? "").trim()).filter(Boolean))]
+      .map((value) => ({ target, label, header, value, staff: staffForReference(value) }))
+      .filter(({ staff, target }) => (target === "assignedTo" ? !staff || staff.deactivatedAt : staff?.deactivatedAt))
+    : []));
+  const salesOwnerIssues = staffReferenceIssues;
+  const staffResolutionKey = (issue) => `${issue.target}:${normalizeMappingIdentity(issue.value)}`;
+  const staffResolutionPersonKey = (issue) => normalizeMappingIdentity(
+    issue.staff?.id || issue.staff?.email || issue.staff?.name || issue.value,
+  );
+  const unresolvedSalesOwnerIssues = salesOwnerIssues.filter((issue) => !staffResolutionChoices[staffResolutionKey(issue)]);
   const activeStaffMembers = staffMembers.filter((member) => !member.deactivatedAt);
-  const currentSalesOwnerIssue = unresolvedSalesOwnerIssues.find(({ value }) => normalizeMappingIdentity(value) === normalizeMappingIdentity(staffResolutionRef));
-  const currentSalesOwnerCount = currentSalesOwnerIssue && salesOwnerHeader
-    ? importRowsRef.current.filter((row) => normalizeMappingIdentity(row?.[salesOwnerHeader]) === normalizeMappingIdentity(currentSalesOwnerIssue.value)).length
+  const currentSalesOwnerIssue = unresolvedSalesOwnerIssues.find((issue) => staffResolutionKey(issue) === staffResolutionRef);
+  const currentSalesOwnerCount = currentSalesOwnerIssue && currentSalesOwnerIssue.header
+    ? importRowsRef.current.filter((row) => normalizeMappingIdentity(row?.[currentSalesOwnerIssue.header]) === normalizeMappingIdentity(currentSalesOwnerIssue.value)).length
     : 0;
   const assignmentTotal = staffResolutionDraft.assignments.reduce((total, assignment) => {
     const count = Number(assignment.count);
@@ -1754,8 +1789,13 @@ function ImportModal({
 
   const openInlineStaffModal = async () => {
     setShowInlineStaffPassword(false);
+    const missingStaffReference = currentSalesOwnerIssue?.value
+      || unmatchedSalesOwners[0]
+      || unmatchedStaffReferences.createdBy[0]
+      || unmatchedStaffReferences.updatedBy[0]
+      || "";
     setInlineStaffDraft({
-      name: currentSalesOwnerIssue?.value || unmatchedSalesOwners[0] || "",
+      name: missingStaffReference,
       email: "",
       password: "",
       jobTitle: "",
@@ -1776,12 +1816,12 @@ function ImportModal({
     }
   };
 
-  const openNextStaffResolution = () => {
-    const next = unresolvedSalesOwnerIssues[0];
-    const nextCount = next && salesOwnerHeader
-      ? importRowsRef.current.filter((row) => normalizeMappingIdentity(row?.[salesOwnerHeader]) === normalizeMappingIdentity(next.value)).length
+  const openNextStaffResolution = (preferredIssue = null) => {
+    const next = preferredIssue || unresolvedSalesOwnerIssues[0];
+    const nextCount = next && next.header
+      ? importRowsRef.current.filter((row) => normalizeMappingIdentity(row?.[next.header]) === normalizeMappingIdentity(next.value)).length
       : 0;
-    setStaffResolutionRef(next?.value || "");
+    setStaffResolutionRef(next ? staffResolutionKey(next) : "");
     setStaffResolutionOpen(Boolean(next));
     setStaffResolutionDraft({
       action: next?.staff?.deactivatedAt ? "keep" : "assign",
@@ -1791,9 +1831,15 @@ function ImportModal({
 
   const applyStaffResolution = () => {
     if (!currentSalesOwnerIssue) return;
-    const key = normalizeMappingIdentity(currentSalesOwnerIssue.value);
+    const key = staffResolutionKey(currentSalesOwnerIssue);
+    const relatedIssues = salesOwnerIssues.filter((issue) => (
+      staffResolutionPersonKey(issue) === staffResolutionPersonKey(currentSalesOwnerIssue)
+    ));
     if (staffResolutionDraft.action === "keep") {
-      setStaffResolutionChoices((current) => ({ ...current, [key]: { action: "keep" } }));
+      setStaffResolutionChoices((current) => relatedIssues.reduce(
+        (next, issue) => ({ ...next, [staffResolutionKey(issue)]: { action: "keep" } }),
+        { ...current, [key]: { action: "keep" } },
+      ));
       return;
     }
     const assignments = staffResolutionDraft.assignments
@@ -1803,17 +1849,26 @@ function ImportModal({
       notify.error(`Assign exactly ${currentSalesOwnerCount} lead(s) for ${currentSalesOwnerIssue.value}.`);
       return;
     }
-    setStaffResolutionChoices((current) => ({ ...current, [key]: { action: "assign", assignments } }));
+    setStaffResolutionChoices((current) => relatedIssues.reduce((next, issue) => {
+      const issueCount = issue.header
+        ? importRowsRef.current.filter((row) => normalizeMappingIdentity(row?.[issue.header]) === normalizeMappingIdentity(issue.value)).length
+        : currentSalesOwnerCount;
+      const issueAssignments = issueCount === currentSalesOwnerCount
+        ? assignments
+        : [{ userId: assignments[0].userId, count: issueCount }];
+      return { ...next, [staffResolutionKey(issue)]: { action: "assign", assignments: issueAssignments } };
+    }, { ...current, [key]: { action: "assign", assignments } }));
   };
 
   const buildGenericImportRows = () => {
-    if (!genericLeadWizard || !salesOwnerHeader || !Object.keys(staffResolutionChoices).length) return importRowsRef.current;
+    if (!genericLeadWizard || !Object.keys(staffResolutionChoices).length) return importRowsRef.current;
     const counters = {};
-    return importRowsRef.current.map((row) => {
-      const rawValue = String(row?.[salesOwnerHeader] ?? "").trim();
-      const choice = staffResolutionChoices[normalizeMappingIdentity(rawValue)];
-      if (!choice || choice.action !== "assign") return row;
-      const index = counters[normalizeMappingIdentity(rawValue)] || 0;
+    return importRowsRef.current.map((row) => staffReferenceIssues.reduce((nextRow, reference) => {
+      const rawValue = String(nextRow?.[reference.header] ?? "").trim();
+      const choice = staffResolutionChoices[`${reference.target}:${normalizeMappingIdentity(rawValue)}`];
+      if (!reference.header || !choice || choice.action !== "assign") return nextRow;
+      const counterKey = `${reference.target}:${normalizeMappingIdentity(rawValue)}`;
+      const index = counters[counterKey] || 0;
       let cursor = 0;
       let selected = choice.assignments[choice.assignments.length - 1];
       for (const assignment of choice.assignments) {
@@ -1823,18 +1878,18 @@ function ImportModal({
           break;
         }
       }
-      counters[normalizeMappingIdentity(rawValue)] = index + 1;
-      return { ...row, [salesOwnerHeader]: selected.userId };
-    });
+      counters[counterKey] = index + 1;
+      return { ...nextRow, [reference.header]: selected.userId };
+    }, row));
   };
 
   const buildGenericPreviewRows = () => {
     const rows = buildGenericImportRows();
-    if (!genericLeadWizard || !salesOwnerHeader) return rows;
-    return rows.map((row) => {
-      const staff = staffMembers.find((member) => String(member.id) === String(row?.[salesOwnerHeader]));
-      return staff ? { ...row, [salesOwnerHeader]: staff.name || staff.email || row[salesOwnerHeader] } : row;
-    });
+    if (!genericLeadWizard) return rows;
+    return rows.map((row) => staffReferenceIssues.reduce((nextRow, reference) => {
+      const staff = staffMembers.find((member) => String(member.id) === String(nextRow?.[reference.header]));
+      return staff ? { ...nextRow, [reference.header]: staff.name || staff.email || nextRow[reference.header] } : nextRow;
+    }, row));
   };
 
   const saveInlineStaff = async () => {
@@ -1845,6 +1900,7 @@ function ImportModal({
     if (inlineStaffDraft.password.length < 6) return notify.error("Password must be at least 6 characters.");
     const workNumberError = validateGenericCrmPhone(inlineStaffDraft.workNumber, "Work number");
     if (workNumberError) return notify.error(workNumberError);
+    if (genericCrm && !String(inlineStaffDraft.mobileNumber || "").trim()) return notify.error("Mobile number is required.");
     const mobileNumberError = validateGenericCrmPhone(inlineStaffDraft.mobileNumber, "Mobile number");
     if (mobileNumberError) return notify.error(mobileNumberError);
     if (!inlineStaffDraft.rbacRoleId) return notify.error("Please choose a role.");
@@ -1854,7 +1910,7 @@ function ImportModal({
       : "USER";
     setInlineStaffSaving(true);
     try {
-      await fetchApi("/api/staff", {
+      const createdStaffResponse = await fetchApi("/api/staff", {
         method: "POST",
         body: JSON.stringify({
           name,
@@ -1871,10 +1927,29 @@ function ImportModal({
       notify.success(`${name} added to the team.`);
       setShowInlineStaffModal(false);
       const staff = await fetchApi("/api/staff", { silent: true });
-      setStaffMembers(Array.isArray(staff) ? staff : []);
-      setShowOwnerWarning(false);
+      const createdStaff = createdStaffResponse?.staff || createdStaffResponse?.user || createdStaffResponse;
+      const refreshedStaffList = Array.isArray(staff) ? staff : [];
+      const createdStaffAlreadyListed = createdStaff && typeof createdStaff === "object"
+        && refreshedStaffList.some((member) => String(member.id) === String(createdStaff.id));
+      const refreshedStaff = createdStaff && typeof createdStaff === "object" && createdStaff.id && !createdStaffAlreadyListed
+        ? [...refreshedStaffList, createdStaff]
+        : refreshedStaffList;
+      const refreshedStaffKeys = new Set(refreshedStaff.flatMap((member) => (
+        [member.id, member.email, member.name]
+          .filter((item) => item !== null && item !== undefined && String(item).trim() !== "")
+          .map((item) => normalizeMappingIdentity(item))
+      )));
+      const stillMissingStaff = [salesOwnerHeader, createdByHeader, updatedByHeader]
+        .filter(Boolean)
+        .flatMap((header) => importRowsRef.current
+          .map((row) => String(row?.[header] ?? "").trim())
+          .filter(Boolean)
+          .filter((value) => !refreshedStaffKeys.has(normalizeMappingIdentity(value))))
+        .filter((value, index, values) => values.indexOf(value) === index);
+      setStaffMembers(refreshedStaff);
+      setShowOwnerWarning(stillMissingStaff.length > 0);
       setStaffResolutionRef("");
-      setStaffResolutionOpen(true);
+      setStaffResolutionOpen(stillMissingStaff.length === 0);
     } catch (error) {
       if (!error.status) notify.error(error.message || "Failed to add staff member.");
     } finally {
@@ -1900,22 +1975,36 @@ function ImportModal({
   }, [showOwnerWarning, staffLoaded, unmatchedStaffMembers.length]);
 
   useEffect(() => {
-    if (!staffResolutionOpen || !genericLeadWizard || !staffLoaded || !salesOwnerIssues.length) {
+    const missingSalesOwnerDialogOpen = Boolean(
+      staffResolutionOpen
+      && currentSalesOwnerIssue
+      && currentSalesOwnerIssue.target === "assignedTo"
+      && !currentSalesOwnerIssue.staff,
+    );
+    if (staffResolutionOpen && unmatchedStaffMembers.length > 0 && !missingSalesOwnerDialogOpen) {
+      setStaffResolutionOpen(false);
+      setStaffResolutionRef("");
+      setShowOwnerWarning(true);
+    }
+  }, [staffResolutionOpen, currentSalesOwnerIssue, unmatchedStaffMembers.length]);
+
+  useEffect(() => {
+    if (!staffResolutionOpen || !genericLeadWizard || !staffLoaded || !unresolvedSalesOwnerIssues.length) {
       setStaffResolutionRef("");
       return;
     }
-    if (!staffResolutionRef || !unresolvedSalesOwnerIssues.some(({ value }) => normalizeMappingIdentity(value) === normalizeMappingIdentity(staffResolutionRef))) {
+    if (!staffResolutionRef || !unresolvedSalesOwnerIssues.some((issue) => staffResolutionKey(issue) === staffResolutionRef)) {
       const next = unresolvedSalesOwnerIssues[0];
       if (next) {
-        const count = importRowsRef.current.filter((row) => normalizeMappingIdentity(row?.[salesOwnerHeader]) === normalizeMappingIdentity(next.value)).length;
-        setStaffResolutionRef(next.value);
+        const count = importRowsRef.current.filter((row) => normalizeMappingIdentity(row?.[next.header]) === normalizeMappingIdentity(next.value)).length;
+        setStaffResolutionRef(staffResolutionKey(next));
         setStaffResolutionDraft({
           action: next.staff?.deactivatedAt ? "keep" : "assign",
           assignments: [{ userId: activeStaffMembers[0]?.id ? String(activeStaffMembers[0].id) : "", count }],
         });
       }
     }
-  }, [staffResolutionOpen, genericLeadWizard, staffLoaded, salesOwnerIssues, unresolvedSalesOwnerIssues, staffResolutionRef, salesOwnerHeader, activeStaffMembers]);
+  }, [staffResolutionOpen, genericLeadWizard, staffLoaded, salesOwnerIssues, unresolvedSalesOwnerIssues, staffResolutionRef, activeStaffMembers]);
 
   // The custom-field request and spreadsheet parsing run independently. If
   // the file is parsed first, rematch its still-unmapped headers as soon as
@@ -2481,7 +2570,6 @@ function ImportModal({
         justifyContent: "center",
         zIndex: 1000,
       }}
-      onClick={onClose}
     >
       {showOwnerWarning && (
         <div
@@ -2528,25 +2616,50 @@ function ImportModal({
                 <div key={label} style={{ marginTop: 4, fontWeight: 700 }}>{label}: {values.join(", ")}</div>
               ))}
               {genericLeadWizard && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    openInlineStaffModal();
-                  }}
-                  style={{
-                    marginTop: 12,
-                    padding: "0.4rem 0.7rem",
-                    border: "1px solid #d97706",
-                    borderRadius: 6,
-                    background: "#ffffff",
-                    color: "#9a3412",
-                    fontSize: "0.8rem",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  Add staff
-                </button>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openInlineStaffModal();
+                    }}
+                    style={{
+                      padding: "0.4rem 0.7rem",
+                      border: "1px solid #d97706",
+                      borderRadius: 6,
+                      background: "#ffffff",
+                      color: "#9a3412",
+                      fontSize: "0.8rem",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Add staff
+                  </button>
+                  {unmatchedStaffReferences.salesOwners.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowOwnerWarning(false);
+                        const missingSalesOwnerIssue = unresolvedSalesOwnerIssues.find((issue) => (
+                          issue.target === "assignedTo" && !issue.staff
+                        ));
+                        openNextStaffResolution(missingSalesOwnerIssue);
+                      }}
+                      style={{
+                        padding: "0.4rem 0.7rem",
+                        border: "1px solid #d97706",
+                        borderRadius: 6,
+                        background: "#ffffff",
+                        color: "#9a3412",
+                        fontSize: "0.8rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Assign sales owner to active staff
+                    </button>
+                  )}
+                </div>
               )}
             </div>
             <button
@@ -2579,7 +2692,7 @@ function ImportModal({
         >
           <div style={{ width: "min(560px, 100%)", maxHeight: "90vh", overflowY: "auto", padding: "1.5rem", borderRadius: 14, background: "#fff", color: "var(--text-primary, #172033)", boxShadow: "0 20px 55px rgba(15, 23, 42, 0.3)" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-              <h2 id="sales-owner-resolution-title" style={{ margin: 0 }}>Resolve sales owner</h2>
+              <h2 id="sales-owner-resolution-title" style={{ margin: 0 }}>Resolve {currentSalesOwnerIssue.label}</h2>
               <button type="button" aria-label="Close sales owner resolution" title="Close" onClick={() => { setStaffResolutionOpen(false); setStaffResolutionRef(""); }} style={{ border: 0, background: "transparent", color: "var(--text-secondary)", cursor: "pointer", padding: 4, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
                 <X size={20} aria-hidden="true" />
               </button>
@@ -2587,7 +2700,7 @@ function ImportModal({
             <p style={{ margin: "0.6rem 0 1rem", color: "var(--text-secondary)" }}>
               {currentSalesOwnerIssue.staff?.deactivatedAt
                 ? `${currentSalesOwnerIssue.value} is inactive. Choose whether to keep the imported leads under this staff member or reassign them.`
-                : `${currentSalesOwnerIssue.value} is not in Staff. Add this person or assign these ${currentSalesOwnerCount} lead(s) to active staff.`}
+                : `${currentSalesOwnerIssue.value} is not in Staff. Add this person${currentSalesOwnerIssue.target === "assignedTo" ? ` or assign these ${currentSalesOwnerCount} lead(s) to active staff.` : "."}`}
             </p>
             {currentSalesOwnerIssue.staff?.deactivatedAt && (
               <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
@@ -2595,14 +2708,19 @@ function ImportModal({
                 <button type="button" className="btn-secondary" aria-pressed={staffResolutionDraft.action === "assign"} onClick={() => setStaffResolutionDraft((current) => ({ ...current, action: "assign" }))} style={staffResolutionDraft.action === "assign" ? { background: "var(--primary-color, var(--accent-color))", color: "#fff", borderColor: "var(--primary-color, var(--accent-color))" } : undefined}>Reassign to active staff</button>
               </div>
             )}
-            {!currentSalesOwnerIssue.staff && (
-              <button type="button" className="btn-secondary" style={{ marginBottom: 14 }} onClick={() => { setStaffResolutionOpen(false); setStaffResolutionRef(""); openInlineStaffModal(); }}>
-                Add {currentSalesOwnerIssue.value} to Staff
-              </button>
+            {!currentSalesOwnerIssue.staff && currentSalesOwnerIssue.target === "assignedTo" && (
+              <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+                <button type="button" className="btn-secondary" onClick={() => { setStaffResolutionOpen(false); setStaffResolutionRef(""); openInlineStaffModal(); }}>
+                  Add {currentSalesOwnerIssue.value} to Staff
+                </button>
+                <button type="button" className="btn-secondary" aria-pressed={staffResolutionDraft.action === "assign"} onClick={() => setStaffResolutionDraft((current) => ({ ...current, action: "assign" }))} style={staffResolutionDraft.action === "assign" ? { background: "var(--primary-color, var(--accent-color))", color: "#fff", borderColor: "var(--primary-color, var(--accent-color))" } : undefined}>
+                  Reassign to active staff
+                </button>
+              </div>
             )}
-            {staffResolutionDraft.action === "assign" && (
+            {staffResolutionDraft.action === "assign" && (currentSalesOwnerIssue.staff || currentSalesOwnerIssue.target === "assignedTo") && (
               <div style={{ display: "grid", gap: 8 }}>
-                <strong>Distribute {currentSalesOwnerCount} lead(s)</strong>
+                <strong>Distribute {currentSalesOwnerCount} {currentSalesOwnerIssue.label} reference(s)</strong>
                 {staffResolutionDraft.assignments.map((assignment, index) => (
                   <div key={`${assignment.userId}-${index}`} style={{ display: "grid", gridTemplateColumns: "1fr 110px auto", gap: 8, alignItems: "center" }}>
                     <select className="input-field" value={assignment.userId} onChange={(event) => setStaffResolutionDraft((current) => ({ ...current, assignments: current.assignments.map((item, itemIndex) => itemIndex === index ? { ...item, userId: event.target.value } : item) }))} aria-label={`Staff assignment ${index + 1}`}>
@@ -2615,14 +2733,14 @@ function ImportModal({
                 ))}
                 <button type="button" className="btn-secondary" onClick={() => setStaffResolutionDraft((current) => ({ ...current, assignments: [...current.assignments, { userId: "", count: 1 }] }))}>+ Add another active staff</button>
                 <small style={{ color: assignmentHasInvalidRows || assignmentTotal !== currentSalesOwnerCount ? "#b91c1c" : "var(--text-secondary)" }}>
-                  Assigned: {assignmentTotal} / {currentSalesOwnerCount} lead(s).
+                  Assigned: {assignmentTotal} / {currentSalesOwnerCount} {currentSalesOwnerIssue.label} reference(s).
                   {assignmentTotal !== currentSalesOwnerCount && " The total must match exactly."}
                   {assignmentHasInvalidRows && " Select an active staff member for every row and use positive whole numbers."}
                 </small>
               </div>
             )}
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
-              <button type="button" className="btn-primary" disabled={staffResolutionDraft.action === "assign" && (assignmentHasInvalidRows || assignmentTotal !== currentSalesOwnerCount)} onClick={applyStaffResolution}>Assign</button>
+              {(currentSalesOwnerIssue.staff || currentSalesOwnerIssue.target === "assignedTo") && <button type="button" className="btn-primary" disabled={staffResolutionDraft.action === "assign" && (assignmentHasInvalidRows || assignmentTotal !== currentSalesOwnerCount)} onClick={applyStaffResolution}>Assign</button>}
             </div>
           </div>
         </div>
@@ -2664,14 +2782,14 @@ function ImportModal({
               Add the missing staff account without leaving the import page.
             </p>
             <div style={{ display: "grid", gap: "0.75rem" }}>
-              <label>Working name{genericCrm && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>}<input className="input-field" autoFocus value={inlineStaffDraft.name} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, name: event.target.value }))} placeholder="e.g. Jane Smith" /></label>
-              <label>Work email{genericCrm && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>} <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>(not a personal address)</span><input className="input-field" type="email" value={inlineStaffDraft.email} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, email: event.target.value }))} placeholder="name@yourcompany.com" /></label>
-              <label>Temporary password{genericCrm && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>} <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>(min 6 characters)</span><div style={{ position: "relative", marginTop: "0.25rem" }}><input className="input-field" type={showInlineStaffPassword ? "text" : "password"} value={inlineStaffDraft.password} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, password: event.target.value }))} placeholder="Share securely with the new staff member" style={{ width: "100%", paddingRight: "2.5rem" }} /><button type="button" onClick={() => setShowInlineStaffPassword((current) => !current)} aria-label={showInlineStaffPassword ? "Hide password" : "Show password"} title={showInlineStaffPassword ? "Hide password" : "Show password"} style={{ position: "absolute", right: "0.65rem", top: "50%", transform: "translateY(-50%)", display: "inline-flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, border: "none", background: "transparent", color: "var(--text-secondary)", cursor: "pointer", padding: 0 }}>{showInlineStaffPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></label>
+              <label>Working name{genericCrm && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>}<input className="input-field" autoFocus required={genericCrm} value={inlineStaffDraft.name} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, name: event.target.value }))} placeholder="e.g. Jane Smith" /></label>
+              <label>Work email{genericCrm && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>} <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>(not a personal address)</span><input className="input-field" type="email" required={genericCrm} value={inlineStaffDraft.email} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, email: event.target.value }))} placeholder="name@yourcompany.com" /></label>
+              <label>Temporary password{genericCrm && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>} <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>(min 6 characters)</span><div style={{ position: "relative", marginTop: "0.25rem" }}><input className="input-field" type={showInlineStaffPassword ? "text" : "password"} required={genericCrm} minLength={6} value={inlineStaffDraft.password} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, password: event.target.value }))} placeholder="Share securely with the new staff member" style={{ width: "100%", paddingRight: "2.5rem" }} /><button type="button" onClick={() => setShowInlineStaffPassword((current) => !current)} aria-label={showInlineStaffPassword ? "Hide password" : "Show password"} title={showInlineStaffPassword ? "Hide password" : "Show password"} style={{ position: "absolute", right: "0.65rem", top: "50%", transform: "translateY(-50%)", display: "inline-flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, border: "none", background: "transparent", color: "var(--text-secondary)", cursor: "pointer", padding: 0 }}>{showInlineStaffPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></label>
               <label>Job title<input className="input-field" value={inlineStaffDraft.jobTitle} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, jobTitle: event.target.value }))} placeholder="e.g. SDR" /></label>
               <label>Work number<input className="input-field" inputMode="tel" pattern="[+0-9\s().-]+" aria-label="Work number" value={inlineStaffDraft.workNumber} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, workNumber: sanitizeGenericCrmPhoneInput(event.target.value) }))} onBlur={() => { const error = validateGenericCrmPhone(inlineStaffDraft.workNumber, "Work number"); if (error) notify.error(error); }} placeholder="Staff official contact number" /></label>
-              <label>Mobile number{genericCrm && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>}<input className="input-field" inputMode="tel" pattern="[+0-9\s().-]+" aria-label="Mobile number" value={inlineStaffDraft.mobileNumber} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, mobileNumber: sanitizeGenericCrmPhoneInput(event.target.value) }))} onBlur={() => { const error = validateGenericCrmPhone(inlineStaffDraft.mobileNumber, "Mobile number"); if (error) notify.error(error); }} placeholder="Staff personal mobile number" /></label>
+              <label>Mobile number{genericCrm && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>}<input className="input-field" required={genericCrm} inputMode="tel" pattern="[+0-9\s().-]+" aria-label="Mobile number" value={inlineStaffDraft.mobileNumber} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, mobileNumber: sanitizeGenericCrmPhoneInput(event.target.value) }))} onBlur={() => { const error = validateGenericCrmPhone(inlineStaffDraft.mobileNumber, "Mobile number"); if (error) notify.error(error); }} placeholder="Staff personal mobile number" /></label>
               <label>Reporting to<select className="input-field" value={inlineStaffDraft.reportingTo} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, reportingTo: event.target.value }))}><option value="">Click to select</option>{staffMembers.filter((member) => member.role === "MANAGER" || member.role === "ADMIN").map((member) => <option key={member.id} value={member.id}>{member.name || member.email}</option>)}</select></label>
-              <label>Role{genericCrm && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>}<select className="input-field" value={inlineStaffDraft.rbacRoleId} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, rbacRoleId: event.target.value }))}><option value="">— Select a role —</option>{inlineStaffRoles.map((role) => <option key={role.id} value={role.id}>{role.name || role.key}</option>)}</select></label>
+              <label>Role{genericCrm && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>}<select className="input-field" required={genericCrm} value={inlineStaffDraft.rbacRoleId} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, rbacRoleId: event.target.value }))}><option value="">— Select a role —</option>{inlineStaffRoles.map((role) => <option key={role.id} value={role.id}>{role.name || role.key}</option>)}</select></label>
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.6rem", marginTop: "1.25rem" }}>
               <button type="button" onClick={() => setShowInlineStaffModal(false)} disabled={inlineStaffSaving} style={secondaryBtnStyle}>Cancel</button>
@@ -2681,7 +2799,7 @@ function ImportModal({
         </div>
       )}
       <div
-        className={`glass${genericLeadWizard ? " generic-import-wizard" : ""}`}
+        className={`glass${genericLeadWizard ? ` generic-import-wizard generic-import-wizard--step-${wizardStep}` : ""}`}
         data-testid={genericLeadWizard ? "generic-import-modal" : undefined}
         style={{
           maxWidth: genericLeadWizard ? (wizardStep === 4 ? 1000 : wizardStep === 3 ? 920 : 620) : 720,
@@ -2915,7 +3033,7 @@ function ImportModal({
 
         <p style={{ color: "var(--text-secondary)", marginBottom: "1rem", textAlign: genericLeadWizard && wizardStep === 4 ? "center" : undefined }}>
           {genericLeadWizard ? (
-            <>Upload a {formats.length > 1 ? "CSV or Excel (XLSX) file" : "CSV"}. You&apos;ll review and map its columns to CRM lead fields in the next step. Imports are processed immediately on this page.</>
+            <>Only {formats.length > 1 ? "CSV and Excel (XLSX) files are" : "CSV files are"} accepted. Review and map columns before importing.</>
           ) : (
             <>
               Upload a {formats.length > 1 ? "CSV or Excel (XLSX) file" : "CSV"} with these columns:{" "}
@@ -2930,7 +3048,10 @@ function ImportModal({
           )}
         </p>
 
-        <div style={{ marginBottom: "1rem", display: "flex", gap: "1rem", flexWrap: "wrap" }}>
+        <div
+          className={genericLeadWizard ? "generic-import-template-row" : undefined}
+          style={{ marginBottom: "1rem", display: "flex", gap: "1rem", flexWrap: "wrap" }}
+        >
           {formats.map((f) => (
             <button
               key={f}
@@ -2941,6 +3062,7 @@ function ImportModal({
               <FileText size={14} /> Download {FORMAT_META[f].label || f.toUpperCase()} template
             </button>
           ))}
+          {genericLeadWizard && file && <span className="generic-import-selected-file">Selected: {file.name}</span>}
         </div>
 
         <div style={{ marginBottom: "1rem" }}>
@@ -2957,16 +3079,30 @@ function ImportModal({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
+            className={genericLeadWizard ? "generic-import-file-picker" : undefined}
             style={filePickerBtnStyle}
           >
-            <Download size={14} />
-            {file ? "Change file" : (formats.length > 1 ? "Choose CSV or Excel file" : "Choose CSV file")}
+            {genericLeadWizard ? (
+              <>
+                <span className="generic-import-file-action">
+                  <Download size={14} />
+                  {file ? "Change file" : (formats.length > 1 ? "Choose CSV or Excel file" : "Choose CSV file")}
+                </span>
+              </>
+            ) : (
+              <>
+                <Download size={14} />
+                {file ? "Change file" : (formats.length > 1 ? "Choose CSV or Excel file" : "Choose CSV file")}
+              </>
+            )}
           </button>
-          <div style={fileMetaStyle}>
-            <span>{file ? `Selected: ${file.name}` : "No file selected yet."}</span>
-            <span>{formats.length > 1 ? "Accepted: CSV, XLSX" : "Accepted: CSV"}</span>
-          </div>
-          {file && /\.xlsx$/i.test(file.name || "") && !result && (
+          {!genericLeadWizard && (
+            <div style={fileMetaStyle}>
+              <span>{file ? `Selected: ${file.name}` : "No file selected yet."}</span>
+              <span>{formats.length > 1 ? "Accepted: CSV, XLSX" : "Accepted: CSV"}</span>
+            </div>
+          )}
+          {!genericLeadWizard && file && /\.xlsx$/i.test(file.name || "") && !result && (
             <p style={{ color: "var(--text-secondary)", fontSize: "0.8rem", marginTop: "0.4rem" }}>
               Excel file selected - column + row validation runs on the server when you click Confirm.
             </p>
@@ -2980,9 +3116,13 @@ function ImportModal({
         )}
 
         {previewRows.length > 0 && !result && (
-          <div style={{ marginBottom: "1rem" }}>
+          <div
+            className={genericLeadWizard && wizardStep === 4 ? "generic-import-preview-section" : undefined}
+            style={{ marginBottom: "1rem" }}
+          >
             <h3 style={{ fontSize: "0.95rem", marginBottom: "0.4rem" }}>Preview (first {previewRows.length} rows)</h3>
             <div
+              ref={previewScrollRef}
               data-testid={genericLeadWizard && wizardStep === 4 ? "generic-import-preview-scroll" : undefined}
               style={{
                 ...panelStyle,
@@ -3027,7 +3167,10 @@ function ImportModal({
         )}
 
         {result && (
-          <div style={{ marginBottom: "1rem" }}>
+          <div
+            className={genericLeadWizard && wizardStep === 4 ? "generic-import-result-section" : undefined}
+            style={{ marginBottom: "1rem" }}
+          >
             <div role="status" style={getAlertStyle(result.errors.length ? "warning" : "success")}>
               <CheckCircle2 size={16} style={{ verticalAlign: "middle", marginRight: 6 }} />
               Inserted <strong>{result.inserted ?? result.imported ?? 0}</strong>, updated <strong>{result.updated ?? 0}</strong>, skipped <strong>{result.skipped ?? 0}</strong>{result.errors.length ? `, errors ${result.errors.length}` : ""}
@@ -3078,7 +3221,11 @@ function ImportModal({
           </div>
         )}
 
-        <div style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end", marginTop: "1rem" }}>
+        <div
+          className={genericLeadWizard && wizardStep === 4 ? "generic-import-actions" : undefined}
+          data-testid={genericLeadWizard && wizardStep === 4 ? "generic-import-actions" : undefined}
+          style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end", marginTop: "1rem" }}
+        >
           {genericLeadWizard && wizardStep > 1 && !result && (
             <button type="button" onClick={() => setWizardStep((step) => Math.max(1, step - 1))} style={secondaryBtnStyle}>
               Back

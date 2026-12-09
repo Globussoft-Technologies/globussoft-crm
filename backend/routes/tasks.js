@@ -538,7 +538,7 @@ function normalizeStatusFilter(raw) {
 
 router.get("/", verifyToken, async (req, res) => {
   try {
-    const { status, priority, contactId, overdue, mine } = req.query;
+    const { status, priority, contactId, overdue, mine, assignee, subBrand } = req.query;
     const travelTenant = await isTravelTenant(req);
     const genericTenant = !travelTenant && req.user.vertical === "generic";
 
@@ -546,6 +546,16 @@ router.get("/", verifyToken, async (req, res) => {
     if (status) where.status = normalizeStatusFilter(status);
     if (priority) where.priority = priority;
     if (contactId) where.contactId = parseInt(contactId);
+    if (assignee) where.userId = assignee === "unassigned" ? null : parseInt(assignee, 10);
+    if (subBrand) {
+      where.AND = [{
+        OR: [
+          { contact: { subBrand } },
+          { contact: { subBrand: null } },
+          { contact: { is: null } },
+        ],
+      }];
+    }
     if (genericTenant) {
       const role = genericTaskRole(req);
       if (role === "ADMIN" || role === "MANAGER") {

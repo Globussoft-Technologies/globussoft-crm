@@ -172,6 +172,17 @@ function HistoryProbe() {
 }
 
 describe('Contacts.jsx — top-level page contract', () => {
+  it('offers a return link when opened from the travel dashboard', () => {
+    render(
+      <AuthContext.Provider value={{ user: { role: 'ADMIN' }, tenant: { vertical: 'travel' } }}>
+        <MemoryRouter initialEntries={[{ pathname: '/contacts', search: '?assignedToId=7', state: { fromTravelDashboard: true } }]}>
+          <Contacts />
+        </MemoryRouter>
+      </AuthContext.Provider>,
+    );
+    expect(screen.getByRole('link', { name: 'Back to dashboard' })).toHaveAttribute('href', '/travel');
+  });
+
   it('restores pagination and list state from the URL and carries it into contact navigation', async () => {
     fetchApiMock.mockImplementation((url) => {
       if (isContactsListRequest(url)) {

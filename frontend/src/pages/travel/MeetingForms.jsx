@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
-import { CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy, GripVertical, ImagePlus, KeyRound, Plus, RefreshCw, Save, Search, Settings2, Trash2, X } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Copy, KeyRound, Plus, RefreshCw, Save, Search, Settings2, Trash2, X } from "lucide-react";
 import { fetchApi } from "../../utils/api";
 import { useNotify } from "../../utils/notify";
-import SearchableSelect from "../../components/ui/SearchableSelect";
 
 const DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 const GOOGLE_FONTS = [
@@ -46,17 +45,6 @@ FORMAT: {{duration}}-minute Zoom conversation
 We look forward to speaking with you.
 
 The Modern Classroom`;
-
-const EMAIL_VARIABLES = [
-  { token: "{{name}}", label: "Recipient name", example: "Asha Sharma" },
-  { token: "{{institution}}", label: "School / Institution", example: "Chennai Public School", description: "Uses the School / Institution entered by the visitor in the booking form." },
-  { token: "{{date}}", label: "Meeting date", example: "Friday, 2 October 2026" },
-  { token: "{{time}}", label: "Meeting time", example: "10:00 AM" },
-  { token: "{{timezone}}", label: "Timezone", example: "Asia/Kolkata" },
-  { token: "{{duration}}", label: "Duration", example: "30" },
-  { token: "{{meeting_url}}", label: "Meeting link", example: "https://zoom.us/j/123456789", description: "Shows the meeting URL as a clickable link." },
-  { token: "{{meeting_button}}", label: "Meeting button", example: "Join Meeting", description: "Shows a button that opens the meeting URL." },
-];
 
 function emptyDraft(hostId = "") {
   return {
@@ -259,6 +247,10 @@ function GoogleFontPicker({ value, onChange }) {
 
 export default function MeetingForms() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedFormId = Number(searchParams.get("formId"));
+  const requestedBookingId = Number(searchParams.get("bookingId"));
+  const requestedTab = searchParams.get("tab") === "bookings" ? "bookings" : "settings";
   const notify = useNotify();
   const [forms, setForms] = useState([]);
   const [hosts, setHosts] = useState([]);
@@ -272,10 +264,10 @@ export default function MeetingForms() {
   const [bookingLoading, setBookingLoading] = useState(false);
   const [bookingLoadError, setBookingLoadError] = useState("");
   const [bookingRefreshKey, setBookingRefreshKey] = useState(0);
-  const [tab, setTab] = useState("settings");
+  const [tab, setTab] = useState(requestedTab);
+  const [highlightedBookingId, setHighlightedBookingId] = useState(requestedBookingId);
   const [saving, setSaving] = useState(false);
   const [zoomConfig, setZoomConfig] = useState({ configured: false, status: "NOT_CONFIGURED", zoomHostUserId: "me" });
-  const [emailProviderStatus, setEmailProviderStatus] = useState(null);
   const [zoomDraft, setZoomDraft] = useState({ accountId: "", clientId: "", clientSecret: "", zoomHostUserId: "" });
   const [savingZoom, setSavingZoom] = useState(false);
   const [disconnectDialogOpen, setShowDisconnectConfirm] = useState(false);
@@ -285,36 +277,36 @@ export default function MeetingForms() {
   const [disconnectingZoom, setDisconnectingZoom] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const [uploadingLogo, setUploadingLogo] = useState(false);
-  const [removingLogo, setRemovingLogo] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showFormPicker, setShowFormPicker] = useState(false);
   const [bookingToDelete, setBookingToDelete] = useState(null);
   const [deletingBooking, setDeletingBooking] = useState(false);
   const [deletingForm, setDeletingForm] = useState(false);
-  const logoInputRef = useRef(null);
-  const emailBodyRef = useRef(null);
 
   const origin = typeof window === "undefined" ? "https://crm.globusdemos.com" : window.location.origin;
   const selected = useMemo(() => forms.find((form) => form.id === selectedId) || null, [forms, selectedId]);
+  const otherActiveForm = forms.find((form) => form.isActive && form.id !== selectedId);
 
   const load = useCallback(async () => {
     try {
-      const [formRows, hostRows, zoomStatus, emailStatus] = await Promise.all([
+      const [formRows, hostRows, zoomStatus] = await Promise.all([
         fetchApi("/api/travel/meeting-forms"),
         fetchApi("/api/travel/meeting-forms/hosts"),
         fetchApi("/api/travel/meeting-forms/zoom-config"),
-        fetchApi("/api/travel/email-provider").catch(() => null),
       ]);
       setForms(Array.isArray(formRows) ? formRows : []);
       setHosts(Array.isArray(hostRows) ? hostRows : []);
       setZoomConfig(zoomStatus || { configured: false, status: "NOT_CONFIGURED", zoomHostUserId: "me" });
-      setEmailProviderStatus(emailStatus);
       setZoomDraft((current) => ({ ...current, zoomHostUserId: zoomStatus?.zoomHostUserId === "me" ? "" : (zoomStatus?.zoomHostUserId || "") }));
-      if (formRows?.[0]) {
-        setSelectedId(formRows[0].id);
-        setDraft(toDraft(formRows[0]));
+      const requestedForm = Number.isInteger(requestedFormId) && requestedFormId > 0
+        ? formRows.find((form) => form.id === requestedFormId)
+        : null;
+      const initialForm = requestedForm || formRows[0];
+      if (initialForm) {
+        setSelectedId(initialForm.id);
+        setDraft(toDraft(initialForm));
         setIsCreating(false);
+        if (requestedForm && requestedTab === "bookings") setTab("bookings");
       } else {
         setSelectedId(null);
         setDraft(newFormDraft([], hostRows?.[0]?.id ? String(hostRows[0].id) : ""));
@@ -323,7 +315,7 @@ export default function MeetingForms() {
     } catch (error) {
       notify.error(error?.body?.error || error.message || "Failed to load meeting forms");
     }
-  }, [notify]);
+  }, [notify, requestedFormId, requestedTab]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
@@ -343,14 +335,29 @@ export default function MeetingForms() {
     return () => { cancelled = true; };
   }, [selectedId, bookingPage, bookingPageSize, bookingRefreshKey]);
 
+  useEffect(() => {
+    if (!Number.isInteger(requestedBookingId) || requestedBookingId <= 0 || !bookings.some((booking) => Number(booking.id) === requestedBookingId)) return;
+    const target = document.getElementById(`meeting-booking-${requestedBookingId}`);
+    if (target && typeof target.scrollIntoView === "function") target.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [bookings, requestedBookingId]);
+
+  useEffect(() => {
+    if (!Number.isInteger(requestedBookingId) || requestedBookingId <= 0) {
+      setHighlightedBookingId(null);
+      return undefined;
+    }
+    setHighlightedBookingId(requestedBookingId);
+    const timeoutId = window.setTimeout(() => setHighlightedBookingId(null), 5000);
+    return () => window.clearTimeout(timeoutId);
+  }, [requestedBookingId]);
+
   async function refreshAll() {
     setRefreshing(true);
     try {
-      const [formRowsValue, hostRowsValue, zoomStatus, emailStatus] = await Promise.all([
+      const [formRowsValue, hostRowsValue, zoomStatus] = await Promise.all([
         fetchApi("/api/travel/meeting-forms"),
         fetchApi("/api/travel/meeting-forms/hosts"),
         fetchApi("/api/travel/meeting-forms/zoom-config"),
-        fetchApi("/api/travel/email-provider").catch(() => null),
       ]);
       const formRows = Array.isArray(formRowsValue) ? formRowsValue : [];
       const hostRows = Array.isArray(hostRowsValue) ? hostRowsValue : [];
@@ -358,7 +365,6 @@ export default function MeetingForms() {
       setForms(formRows);
       setHosts(hostRows);
       setZoomConfig(zoomStatus || { configured: false, status: "NOT_CONFIGURED", zoomHostUserId: "me" });
-      setEmailProviderStatus(emailStatus);
       setZoomDraft((current) => ({ ...current, zoomHostUserId: zoomStatus?.zoomHostUserId === "me" ? "" : (zoomStatus?.zoomHostUserId || "") }));
       if (isCreating) {
         setDraft((current) => ({ ...current, hostUserId: current.hostUserId || (hostRows[0]?.id ? String(hostRows[0].id) : "") }));
@@ -388,40 +394,6 @@ export default function MeetingForms() {
   }
 
   function setValue(key, value) { setDraft((current) => ({ ...current, [key]: value })); }
-
-  function addEmailCc(email) {
-    const normalized = String(email || "").trim();
-    if (!normalized) return;
-    setDraft((current) => {
-      const recipients = current.emailCc || [];
-      if (recipients.some((value) => String(value).trim().toLowerCase() === normalized.toLowerCase())) return current;
-      return { ...current, emailCc: [...recipients, normalized] };
-    });
-  }
-
-  function insertEmailVariable(token) {
-    if (!EMAIL_VARIABLES.some((variable) => variable.token === token)) return;
-    const control = emailBodyRef.current;
-    const currentBody = String(draft.emailBody || "");
-    const start = control?.selectionStart ?? currentBody.length;
-    const end = control?.selectionEnd ?? start;
-    const before = currentBody.slice(0, start);
-    const after = currentBody.slice(end);
-    const prefix = before && !/[\s\n]$/.test(before) ? " " : "";
-    const suffix = after && !/^[\s\n.,!?)]/.test(after) ? " " : "";
-    const nextBody = `${before}${prefix}${token}${suffix}${after}`;
-    const nextCursor = start + prefix.length + token.length + suffix.length;
-    setValue("emailBody", nextBody);
-    window.setTimeout(() => {
-      emailBodyRef.current?.focus();
-      emailBodyRef.current?.setSelectionRange(nextCursor, nextCursor);
-    }, 0);
-  }
-
-  function dropEmailVariable(event) {
-    event.preventDefault();
-    insertEmailVariable(event.dataTransfer.getData("application/x-meeting-email-variable") || event.dataTransfer.getData("text/plain"));
-  }
 
   function updateWindow(day, index, key, value) {
     setDraft((current) => {
@@ -603,49 +575,6 @@ export default function MeetingForms() {
     }
   }
 
-  function applySavedForm(form) {
-    // Uploading a logo persists immediately, but must not discard other edits
-    // the operator has typed into the still-unsaved settings form.
-    setDraft((current) => ({ ...current, emailLogoUrl: form.emailLogoUrl || null }));
-    setForms((rows) => rows.map((row) => row.id === form.id ? { ...row, ...form } : row));
-  }
-
-  async function uploadEmailLogo(event) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    if (!selectedId) {
-      notify.error("Create the Meeting Form before uploading its email logo");
-      return;
-    }
-    setUploadingLogo(true);
-    try {
-      const body = new FormData();
-      body.append("logo", file);
-      const form = await fetchApi(`/api/travel/meeting-forms/${selectedId}/email-logo`, { method: "POST", body });
-      applySavedForm(form);
-      notify.success("Confirmation email logo uploaded");
-    } catch (error) {
-      notify.error(error?.body?.error || error.message || "Email logo could not be uploaded");
-    } finally {
-      setUploadingLogo(false);
-    }
-  }
-
-  async function removeEmailLogo() {
-    if (!selectedId || !draft.emailLogoUrl) return;
-    setRemovingLogo(true);
-    try {
-      const form = await fetchApi(`/api/travel/meeting-forms/${selectedId}/email-logo`, { method: "DELETE" });
-      applySavedForm(form);
-      notify.success("Confirmation email logo removed");
-    } catch (error) {
-      notify.error(error?.body?.error || error.message || "Email logo could not be removed");
-    } finally {
-      setRemovingLogo(false);
-    }
-  }
-
   async function connectZoom() {
     if (!zoomDraft.zoomHostUserId.trim() || zoomDraft.zoomHostUserId.trim().toLowerCase() === "me") {
       notify.error("Enter the licensed Zoom host's email address or Zoom user ID instead of me");
@@ -724,10 +653,11 @@ export default function MeetingForms() {
               <label style={{ width: "100%", minWidth: 0 }} title={zoomConfig.configured ? "Create a Zoom link for CRM-managed bookings" : "Connect Zoom in Zoom Setup before enabling this"} className="meeting-toolbar-toggle"><input type="checkbox" checked={draft.createZoom} disabled={!zoomConfig.configured && !draft.createZoom} onChange={(e) => { setValue("createZoom", e.target.checked); if (!e.target.checked && ['schedule', 'fields'].includes(tab)) setTab("settings"); }} /> <span>Create Zoom meeting</span></label>
               <label style={{ width: "100%", minWidth: 0 }} title="Add confirmed bookings to the selected host’s Google Calendar, including external POST bookings" className="meeting-toolbar-toggle"><input type="checkbox" checked={draft.createCalendarEvent !== false} onChange={(e) => setValue("createCalendarEvent", e.target.checked)} /> <span>Add to host calendar</span></label>
               <label style={{ width: "100%", minWidth: 0 }} title="Send the Travel CRM confirmation email for both CRM-managed and external POST bookings" className="meeting-toolbar-toggle"><input type="checkbox" checked={draft.sendConfirmationEmail !== false} onChange={(e) => setValue("sendConfirmationEmail", e.target.checked)} /> <span>Send confirmation email</span></label>
-              <label style={{ width: "100%", minWidth: 0 }} title="Make this Meeting Form available through its embed and public APIs" className="meeting-toolbar-toggle"><input type="checkbox" checked={draft.isActive} onChange={(e) => setValue("isActive", e.target.checked)} /> <span>Active/published</span></label>
+              <label style={{ width: "100%", minWidth: 0 }} title={otherActiveForm && !draft.isActive ? `Deactivate ${otherActiveForm.name} before publishing this form` : "Make this Meeting Form available through its embed and public APIs"} className="meeting-toolbar-toggle"><input type="checkbox" checked={draft.isActive} disabled={Boolean(otherActiveForm && !draft.isActive)} onChange={(e) => setValue("isActive", e.target.checked)} /> <span>Active/published</span></label>
               <button type="button" title="Save every change made across Settings, Schedule and Fields" onClick={save} disabled={saving} style={{ ...primary, width: "100%", minWidth: 0, marginLeft: 0, justifyContent: "center" }}><Save size={17} /> {saving ? "Saving…" : selectedId ? "Save Changes" : "Create Meeting Form"}</button>
             </div>
           </div>
+          {otherActiveForm && !draft.isActive && <p role="status" style={{ margin: "0 0 12px", color: "var(--text-secondary)", fontSize: 12 }}>Only one Meeting Form can be active at a time. Turn off Active/published on “{otherActiveForm.name}” and save it before activating this form.</p>}
           {draft.createCalendarEvent !== false && !hostCalendarConnected && <p role="status" style={{ margin: "0 0 12px", color: "var(--danger-color, #b91c1c)", fontSize: 12 }}>Connect Google Calendar for the selected host, or turn off “Add to host calendar” before publishing.</p>}
           {!draft.createZoom && <p style={{ margin: "0 0 12px", color: "var(--text-secondary)", fontSize: 12 }}>External booking mode: the POST API stores confirmed bookings. Calendar and CRM confirmation email are independent options. Turn off CRM email if the external scheduler already sends one.</p>}
 
@@ -752,59 +682,7 @@ export default function MeetingForms() {
               <label style={label}><FieldTitle help="Click one or more exact calendar dates to prevent bookings on those days. Blackout dates do not repeat automatically in later months.">Blackout dates</FieldTitle><MultiDatePicker value={draft.blackoutDates || []} onChange={(dates) => setValue("blackoutDates", dates)} /></label>
               <small style={{ display: "block", marginTop: 7, color: "var(--text-secondary)" }}>Website access is managed once for the tenant under CRM Settings → Embed Allowlist.</small>
             </div>
-            {draft.sendConfirmationEmail !== false ? <>
-            <label style={{ ...label, marginTop: 14 }}><FieldTitle help="Subject for the separate confirmation sent through Travel CRM SendGrid.">Confirmation email subject</FieldTitle><input style={input} value={draft.emailSubject} onChange={(e) => setValue("emailSubject", e.target.value)} /></label>
-            <div style={{ marginTop: 14 }}>
-              <FieldTitle help="Each configured person receives the same confirmation email as a CC recipient. The booking customer remains the primary recipient.">Confirmation email CC recipients</FieldTitle>
-              <small style={{ display: "block", margin: "5px 0 9px", color: "var(--text-secondary)", lineHeight: 1.45 }}>Optional. Choose someone from the Travel CRM staff list or enter any other valid email address.</small>
-              <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "end", padding: 11, marginBottom: 9, border: "1px solid var(--border-color, #d8e1e8)", borderRadius: 9, background: "var(--hover-bg, #f8fafc)" }}>
-                <div style={label}><span>Add from staff list</span><SearchableSelect ariaLabel="Add CC from staff list" value="" allowClear={false} placeholder="Search staff by name or email" emptyLabel="No matching staff members" style={input} options={hosts.map((host) => ({ value: host.email, label: host.name, hint: host.email, keywords: `${host.name} ${host.email}`, disabled: (draft.emailCc || []).some((value) => String(value).trim().toLowerCase() === String(host.email || "").toLowerCase()) }))} onChange={addEmailCc} /></div>
-                <span style={{ paddingBottom: 10, color: "var(--text-secondary)", fontSize: 12, whiteSpace: "nowrap" }}>or type below</span>
-              </div>
-              <div style={{ display: "grid", gap: 8 }}>
-                {(draft.emailCc || []).map((email, index) => <div key={`email-cc-${index}`} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: 8, alignItems: "end" }}>
-                  <label style={label}><span>CC email {index + 1}</span><input aria-label={`CC email ${index + 1}`} style={input} type="email" value={email} placeholder="name@company.com" onChange={(event) => { const next = [...(draft.emailCc || [])]; next[index] = event.target.value; setValue("emailCc", next); }} /></label>
-                  <button type="button" aria-label={`Remove CC email ${index + 1}`} style={{ ...primary, padding: "9px 11px", background: "#64748b" }} onClick={() => setValue("emailCc", (draft.emailCc || []).filter((_value, itemIndex) => itemIndex !== index))}>Remove</button>
-                </div>)}
-                <button type="button" style={{ ...primary, width: "max-content", padding: "8px 11px", background: "#475569" }} onClick={() => setValue("emailCc", [...(draft.emailCc || []), ""])}>+ Add CC recipient</button>
-              </div>
-            </div>
-            <div className="meeting-email-settings" style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(240px,300px)", gap: 14, alignItems: "start", marginTop: 14 }}>
-              <div style={{ display: "grid", gap: 8, minWidth: 0 }}>
-                <FieldTitle help="Drag or click a field below to place it in the email. The CRM replaces it with the booking's real value when sending.">Confirmation email body</FieldTitle>
-                <div className="meeting-email-variable-builder" aria-label="Email fields" style={{ padding: 11, border: "1px solid var(--border-color, #d8e1e8)", borderRadius: 9, background: "var(--hover-bg, #f8fafc)" }}>
-                  <strong style={{ display: "block", fontSize: 12 }}>Add booking details</strong>
-                  <small style={{ display: "block", margin: "3px 0 9px", color: "var(--text-secondary)", lineHeight: 1.4 }}>Drag a field into the email, or click it to insert it at the cursor. You can continue editing the text normally.</small>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
-                    {EMAIL_VARIABLES.map((variable) => <button key={variable.token} type="button" draggable="true" className="meeting-email-variable" style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "7px 9px", border: "1px solid var(--border-color, #cbd5e1)", borderRadius: 7, background: "var(--surface-color, #fff)", color: "inherit", fontSize: 12, fontWeight: 700, cursor: "grab" }} title={`${variable.description ? `${variable.description} ` : ""}Example: ${variable.example}`} aria-label={`Insert ${variable.label}`} onDragStart={(event) => { event.dataTransfer.effectAllowed = "copy"; event.dataTransfer.setData("application/x-meeting-email-variable", variable.token); event.dataTransfer.setData("text/plain", variable.token); }} onClick={() => insertEmailVariable(variable.token)}><GripVertical size={14} aria-hidden="true" /><Plus size={13} aria-hidden="true" /> {variable.label}</button>)}
-                  </div>
-                  <small style={{ display: "block", marginTop: 9, color: "var(--text-secondary)", lineHeight: 1.4 }}><strong>School / Institution</strong> is the value entered by the visitor in that field on the booking form.</small>
-                </div>
-                <textarea className="meeting-confirmation-email-body" ref={emailBodyRef} aria-label="Confirmation email body" style={{ ...input, minHeight: 180, resize: "vertical" }} value={draft.emailBody} onChange={(e) => setValue("emailBody", e.target.value)} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }} onDrop={dropEmailVariable} />
-                <small style={{ color: "var(--text-secondary)", fontWeight: 400 }}>The field chips are converted automatically when the email is sent—recipients never see the curly-bracket codes.</small>
-              </div>
-              <div style={{ display: "grid", alignContent: "start", gap: 10 }}>
-                <div style={{ display: "grid", alignContent: "start", gap: 10, padding: 14, border: "1px solid var(--border-color, #d8e1e8)", borderRadius: 9, background: "var(--hover-bg, #f8fafc)" }}>
-                  <div><FieldTitle help="PNG, JPEG or WebP, up to 2 MB. It appears after the configured text in the separate confirmation email.">Email footer logo</FieldTitle><small style={{ display: "block", marginTop: 5, color: "var(--text-secondary)", lineHeight: 1.45 }}>Shown at the bottom of the confirmation email. Recommended: a transparent logo under 180 px wide.</small></div>
-                  {draft.emailLogoUrl ? <div style={{ display: "grid", placeItems: "center", minHeight: 100, padding: 12, borderRadius: 8, background: "#fff", border: "1px solid var(--border-color, #e5e7eb)" }}><img src={draft.emailLogoUrl} alt="Current email footer logo" style={{ display: "block", maxWidth: 180, maxHeight: 72, objectFit: "contain" }} /></div> : <div style={{ display: "grid", placeItems: "center", minHeight: 100, padding: 12, borderRadius: 8, border: "1px dashed var(--border-color, #cbd5e1)", color: "var(--text-secondary)", fontSize: 12 }}>No logo uploaded</div>}
-                  <input ref={logoInputRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadEmailLogo} style={{ display: "none" }} />
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button type="button" disabled={uploadingLogo || !selectedId} title={selectedId ? "Upload or replace the footer logo" : "Create the Meeting Form first"} style={{ ...primary, padding: "8px 11px" }} onClick={() => logoInputRef.current?.click()}><ImagePlus size={16} /> {uploadingLogo ? "Uploading…" : draft.emailLogoUrl ? "Replace logo" : "Upload logo"}</button>
-                    {draft.emailLogoUrl && <button type="button" disabled={removingLogo} title="Remove the footer logo" style={{ ...primary, padding: "8px 11px", background: "#b91c1c" }} onClick={removeEmailLogo}><Trash2 size={16} /> {removingLogo ? "Removing…" : "Remove"}</button>}
-                  </div>
-                </div>
-                <div role="status" aria-label="Email delivery provider" style={{ padding: 12, border: `1px solid ${emailProviderStatus?.configured ? "color-mix(in srgb, var(--success-color) 45%, var(--border-color))" : "var(--border-color, #d8e1e8)"}`, borderRadius: 9, background: emailProviderStatus?.configured ? "color-mix(in srgb, var(--success-color) 12%, var(--surface-color))" : "var(--hover-bg, var(--subtle-bg))", color: "var(--text-primary, inherit)", fontSize: 12, lineHeight: 1.45 }}>
-                  <strong style={{ display: "block", marginBottom: 3 }}>Email delivery</strong>
-                  {emailProviderStatus === null
-                    ? "Email delivery configuration unavailable"
-                    : emailProviderStatus.configured
-                      ? "Using customer-managed SendGrid email"
-                      : "Using CRM-managed SendGrid email"}
-                </div>
-              </div>
-            </div>
-            <p style={{ margin: "10px 0 0", color: "var(--text-secondary)", fontSize: 12, lineHeight: 1.5 }}><strong>What recipients see:</strong> the confirmation email follows the subject, body, spacing and logo above. Google’s separate fixed-layout invitation email is suppressed. Travel CRM uses customer-managed SendGrid when configured, otherwise CRM-managed SendGrid. External bookings are stored only; their scheduler remains responsible for email delivery.</p>
-            </> : <div role="status" style={{ marginTop: 14, padding: 12, border: "1px solid var(--border-color)", borderRadius: 9, background: "var(--hover-bg, #f8fafc)", color: "var(--text-secondary)", fontSize: 13 }}>CRM confirmation email is disabled. Bookings submitted through the external POST API will still be stored, and the external scheduler can send its own confirmation.</div>}
+            {draft.sendConfirmationEmail === false && <div role="status" style={{ marginTop: 14, padding: 12, border: "1px solid var(--border-color)", borderRadius: 9, background: "var(--hover-bg, #f8fafc)", color: "var(--text-secondary)", fontSize: 13 }}>CRM confirmation email is disabled. Bookings submitted through the external POST API will still be stored, and the external scheduler can send its own confirmation.</div>}
           </section>}
 
           {tab === "schedule" && <section style={box}>
@@ -886,17 +764,17 @@ export default function MeetingForms() {
             {bookingLoadError && <div role="alert" style={{ padding: 12, marginBottom: 12, border: "1px solid var(--danger-color, #b91c1c)", borderRadius: 8, color: "var(--danger-color, #b91c1c)" }}>{bookingLoadError} <button type="button" onClick={() => setBookingRefreshKey((key) => key + 1)}>Retry</button></div>}
             {bookingLoading && <p role="status" style={{ color: "var(--text-secondary)" }}>Loading bookings…</p>}
             {!bookingLoading && !bookingLoadError && bookings.length === 0 ? <p style={{ color: "var(--text-secondary)" }}>No bookings have been received for this form.</p> : <div className="meeting-booking-card-list" style={{ display: "grid", gap: 12, minWidth: 0 }}>
-              {bookings.map((booking) => <article key={booking.id} className="meeting-booking-card" style={{ minWidth: 0, padding: 14, border: "1px solid var(--border-color, #d8e1e8)", borderRadius: 9, background: "var(--card-bg, #fff)", fontSize: 13 }}>
+              {bookings.map((booking) => { const isRequestedBooking = Number(booking.id) === highlightedBookingId; return <article key={booking.id} id={`meeting-booking-${booking.id}`} className="meeting-booking-card" style={{ minWidth: 0, padding: 14, border: `1px solid ${isRequestedBooking ? "var(--primary-color, #2563eb)" : "var(--border-color, #d8e1e8)"}`, borderRadius: 9, background: isRequestedBooking ? "color-mix(in srgb, var(--primary-color, #2563eb) 9%, var(--card-bg, #fff))" : "var(--card-bg, #fff)", boxShadow: isRequestedBooking ? "0 0 0 3px color-mix(in srgb, var(--primary-color, #2563eb) 22%, transparent)" : "none", fontSize: 13 }}>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 205px), 1fr))", gap: "14px 18px", minWidth: 0 }}>
                   <BookingDetail label="Contact"><strong>{booking.contactName}</strong><small style={{ display: "block", marginTop: 2, color: "var(--text-secondary)" }}>{booking.contactEmail}</small></BookingDetail>
                   <BookingDetail label="Institution">{booking.institution || "—"}</BookingDetail>
                   <BookingDetail label="When">{formatBookingWhen(booking.scheduledAt, booking.timezone || draft.timezone)}</BookingDetail>
                   <BookingDetail label="Status">{booking.status}<small style={{ display: "block", marginTop: 4, color: booking.failureCode === "CALENDAR_CREATE_FAILED" ? "var(--danger-color, #b91c1c)" : "var(--text-secondary)" }}>{booking.failureCode === "CALENDAR_CREATE_FAILED" ? "Calendar failed" : booking.calendarProvider === "external" ? "External calendar" : booking.calendarEventId ? "Calendar added" : "No calendar event"}</small>{booking.failureCode === "CALENDAR_CREATE_FAILED" && draft.createCalendarEvent === true && <button type="button" onClick={() => retryBookingCalendar(booking.id)} style={{ marginTop: 5, padding: "4px 6px", border: "1px solid var(--border-color)", borderRadius: 5, background: "var(--surface-color)", color: "inherit", cursor: "pointer" }}>Retry calendar</button>}</BookingDetail>
                   <BookingDetail label="Meeting">{booking.meetingUrl ? <a href={booking.meetingUrl} target="_blank" rel="noopener noreferrer" title={`Open ${booking.contactName}'s Zoom meeting`} style={{ ...primary, padding: "6px 8px", fontSize: 12, textDecoration: "none", width: "max-content" }}>Go to Meeting</a> : booking.zoomMeetingId ? <>Zoom event {booking.zoomMeetingId}</> : <span style={{ color: "var(--text-secondary)" }}>Not provided</span>}</BookingDetail>
-                  <BookingDetail label="Confirmation email"><div className="meeting-email-status" style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}><span>{booking.emailChannel === "external_scheduler" ? "External scheduler" : booking.emailStatus === "DISABLED" ? "Disabled" : booking.emailStatus}</span>{draft.sendConfirmationEmail !== false && booking.status === "CONFIRMED" && !["SENT", "PENDING"].includes(booking.emailStatus) && <button type="button" style={{ ...primary, padding: "5px 7px", fontSize: 11 }} onClick={() => resendConfirmation(booking.id)}>{["EXTERNAL", "DISABLED"].includes(booking.emailStatus) ? "Send via CRM" : "Resend"}</button>}</div></BookingDetail>
+                  <BookingDetail label="Confirmation email"><div className="meeting-email-status" style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}><span>{booking.emailChannel === "external_scheduler" ? "External scheduler" : booking.emailStatus === "DISABLED" ? "Disabled" : booking.emailStatus}</span>{isRequestedBooking && <strong style={{ color: "var(--primary-color, #2563eb)", fontSize: 11 }}>New booking</strong>}{draft.sendConfirmationEmail !== false && booking.status === "CONFIRMED" && !["SENT", "PENDING"].includes(booking.emailStatus) && <button type="button" style={{ ...primary, padding: "5px 7px", fontSize: 11 }} onClick={() => resendConfirmation(booking.id)}>{["EXTERNAL", "DISABLED"].includes(booking.emailStatus) ? "Send via CRM" : "Resend"}</button>}</div></BookingDetail>
                 </div>
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 16, flexWrap: "wrap", borderTop: "1px solid var(--border-color)", marginTop: 14, paddingTop: 10, minWidth: 0 }}><details style={{ minWidth: 0, flex: "1 1 210px" }}><summary style={{ cursor: "pointer", fontWeight: 700 }}>View payload</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 11, maxHeight: 220, overflow: "auto", maxWidth: "100%" }}>{JSON.stringify(booking.payload || {}, null, 2)}</pre></details><button type="button" aria-label={`Delete booking for ${booking.contactName}`} onClick={() => setBookingToDelete(booking)} style={{ padding: "5px 8px", borderRadius: 6, border: "1px solid var(--border-color)", background: "var(--surface-color)", color: "var(--danger-color, #b91c1c)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 }}><Trash2 size={13} /> Delete</button></div>
-              </article>)}
+              </article>; })}
             </div>}
             {!bookingLoading && !bookingLoadError && bookingTotal > bookingPageSize && <nav className="meeting-booking-pagination" aria-label="Bookings pages"><span>Showing {(bookingPage - 1) * bookingPageSize + 1}–{Math.min(bookingPage * bookingPageSize, bookingTotal)} of {bookingTotal}</span><div><button type="button" aria-label="First bookings page" disabled={bookingPage <= 1} onClick={() => setBookingPage(1)}>First</button><button type="button" aria-label="Previous bookings page" disabled={bookingPage <= 1} onClick={() => setBookingPage((page) => page - 1)}><ChevronLeft size={15} /> Previous</button><span aria-live="polite">Page {bookingPage} of {bookingTotalPages}</span><button type="button" aria-label="Next bookings page" disabled={bookingPage >= bookingTotalPages} onClick={() => setBookingPage((page) => page + 1)}>Next <ChevronRight size={15} /></button><button type="button" aria-label="Last bookings page" disabled={bookingPage >= bookingTotalPages} onClick={() => setBookingPage(bookingTotalPages)}>Last</button></div></nav>}
           </section>}

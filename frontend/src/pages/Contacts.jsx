@@ -6,6 +6,7 @@ import { observeSplitTableRowHeights } from '../utils/splitTableRowHeights';
 import { Search, Plus, Trash2, Pencil, RefreshCw, Download, X, FileSpreadsheet, UserCheck, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, ArrowUpDown, SlidersHorizontal, GitMerge, EyeOff, UserPlus } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import ReturnToBanner from '../components/ReturnToBanner';
+import { DashboardBackLink } from '../components/PageHeader';
 import DuplicateContactModal from '../components/DuplicateContactModal';
 import ColumnPicker from '../components/ColumnPicker';
 import FilterPanel from '../components/FilterPanel';
@@ -364,9 +365,9 @@ const Contacts = () => {
     }
     if (next.toString() !== contactParams.toString()) {
       urlSyncRef.current.written = next.toString();
-      setContactParams(next);
+      setContactParams(next, { state: location.state });
     }
-  }, [activeViewId, advancedFilters, assignedToFilter, contactParams, page, pageSize, searchTerm, scoreFilter, setContactParams, sortConfig.direction, sortConfig.key, statusFilter]);
+  }, [activeViewId, advancedFilters, assignedToFilter, contactParams, location.state, page, pageSize, searchTerm, scoreFilter, setContactParams, sortConfig.direction, sortConfig.key, statusFilter]);
   const [columnLayout, setColumnLayout] = useState(() => {
     if (typeof window === 'undefined') return { widths: {} };
     try {
@@ -1430,6 +1431,7 @@ const Contacts = () => {
 
   return (
     <div className="contacts-page" style={{ padding: isGeneric ? '2rem' : 'clamp(1rem, 3vw, 2rem)' }}>
+      <DashboardBackLink />
       {/* Renders only when this page was opened as a drill-down from a report. */}
       <ReturnToBanner />
       {/* #488: flex-wrap + gap so the action group wraps cleanly below the title

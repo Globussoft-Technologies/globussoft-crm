@@ -52,6 +52,60 @@ test('Create validation rejects an invalid host without writing a form', async (
   expect((await response.json()).code).toBe('INVALID_HOST');
 });
 
+test('Only one Meeting Form may be published for a travel tenant', async ({ request }) => {
+  test.skip(!IS_LOCAL_STACK, 'creates and deletes local Meeting Form fixtures');
+  const token = await login(request, 'yasin@travelstall.in');
+  const headers = auth(token);
+  const hostsResponse = await request.get(`${BASE_URL}/api/travel/meeting-forms/hosts`, { headers });
+  const hosts = await hostsResponse.json();
+  test.skip(!hosts[0], 'Travel tenant has no eligible staff host');
+
+  const marker = `${Date.now()}-${process.pid}`;
+  const createdIds = [];
+  const makeForm = (suffix, isActive) => ({
+    name: `Single active probe ${suffix} ${marker}`,
+    slug: `single-active-${suffix}-${marker}`,
+    hostUserId: hosts[0].id,
+    createZoom: false,
+    createCalendarEvent: false,
+    sendConfirmationEmail: false,
+    isActive,
+  });
+  try {
+    const list = await request.get(`${BASE_URL}/api/travel/meeting-forms`, { headers });
+    const existingActive = (await list.json()).find((form) => form.isActive);
+    if (!existingActive) {
+      const first = await request.post(`${BASE_URL}/api/travel/meeting-forms`, { headers, data: makeForm('first', true) });
+      expect(first.status()).toBe(201);
+      createdIds.push((await first.json()).id);
+    }
+
+    const second = await request.post(`${BASE_URL}/api/travel/meeting-forms`, { headers, data: makeForm('second', true) });
+    expect(second.status()).toBe(409);
+    expect(await second.json()).toMatchObject({ code: 'ACTIVE_MEETING_FORM_EXISTS' });
+
+    const draft = await request.post(`${BASE_URL}/api/travel/meeting-forms`, { headers, data: makeForm('draft', false) });
+    expect(draft.status()).toBe(201);
+    const draftId = (await draft.json()).id;
+    createdIds.push(draftId);
+    const publish = await request.put(`${BASE_URL}/api/travel/meeting-forms/${draftId}`, { headers, data: { isActive: true } });
+    expect(publish.status()).toBe(409);
+    expect(await publish.json()).toMatchObject({ code: 'ACTIVE_MEETING_FORM_EXISTS' });
+
+    if (!existingActive) {
+      const disableFirst = await request.put(`${BASE_URL}/api/travel/meeting-forms/${createdIds[0]}`, { headers, data: { isActive: false } });
+      expect(disableFirst.status()).toBe(200);
+      const publishDraft = await request.put(`${BASE_URL}/api/travel/meeting-forms/${draftId}`, { headers, data: { isActive: true } });
+      expect(publishDraft.status()).toBe(200);
+      expect(await publishDraft.json()).toMatchObject({ id: draftId, isActive: true });
+    }
+  } finally {
+    for (const id of createdIds.reverse()) {
+      await request.delete(`${BASE_URL}/api/travel/meeting-forms/${id}`, { headers });
+    }
+  }
+});
+
 test('Create validation rejects an enabled Select field without options', async ({ request }) => {
   const token = await login(request, 'yasin@travelstall.in');
   const hostsResponse = await request.get(`${BASE_URL}/api/travel/meeting-forms/hosts`, { headers: auth(token) });

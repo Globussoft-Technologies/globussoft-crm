@@ -70,7 +70,7 @@ export default function SalesTeams() {
       height: "fit-content",
       minHeight: 0,
       overflowY: "visible",
-      padding: "0 28px 28px",
+      padding: isGeneric ? 0 : "0 28px 28px",
       width: "100%",
       boxSizing: "border-box",
     }}

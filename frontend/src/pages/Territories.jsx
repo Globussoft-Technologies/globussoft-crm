@@ -216,7 +216,7 @@ export default function Territories() {
   };
 
   return (
-    <div className={`territories-page${isGeneric ? ' territories-page--generic' : ''}`} style={{ padding: '2rem', animation: 'fadeIn 0.5s ease-out' }}>
+    <div className={`territories-page${isGeneric ? ' territories-page--generic' : ''}`} style={{ padding: isGeneric ? 0 : '2rem', animation: 'fadeIn 0.5s ease-out' }}>
       <header className="territories-header" style={{ marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
         <div className="territories-header-main" style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
           <div className="territories-header-icon" style={{

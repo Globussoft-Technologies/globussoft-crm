@@ -1,0 +1,45 @@
+/* Keep Revenue Goals aligned with the Generic Leads workspace without
+   changing the spacing or interaction styling of other verticals. */
+body[data-vertical="generic"]
+  .app-main
+  > main.generic-page-content:has(> .revenue-goals-page) {
+  box-sizing: border-box;
+  padding: 1rem !important;
+}
+
+body[data-vertical="generic"]
+  main.generic-page-content
+  > .revenue-goals-page {
+  padding: 0 !important;
+}
+
+/* Revenue Goals is a data table, not an interactive dashboard card. Keep its
+   surface and rows stationary when the pointer moves across them. */
+body[data-vertical="generic"] .revenue-goals-table-card.card {
+  transition: none !important;
+}
+
+body[data-vertical="generic"] .revenue-goals-table-card.card:hover {
+  transform: none !important;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2) !important;
+  border-color: var(--border-color) !important;
+}
+
+body[data-vertical="generic"] .revenue-goals-table-card.card::before {
+  display: none !important;
+  content: none;
+}
+
+body[data-vertical="generic"] .revenue-goals-table tbody tr,
+body[data-vertical="generic"] .revenue-goals-table tbody td {
+  transition: none !important;
+}
+
+body[data-vertical="generic"] .revenue-goals-table tbody tr:hover {
+  background: transparent !important;
+  transform: none !important;
+}
+
+body[data-vertical="generic"] .revenue-goals-table tbody tr:hover td {
+  background: transparent !important;
+}

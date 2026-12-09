@@ -56,6 +56,35 @@ function formatReminderTime(date) {
   }
 }
 
+function escapeHtml(value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[character]));
+}
+
+function buildReminderEmailHtml(event, reminderCopy, link = "/calendar-sync") {
+  let attendees = "";
+  try {
+    const parsed = JSON.parse(event.attendees || "[]");
+    attendees = Array.isArray(parsed) ? parsed.map((item) => typeof item === "string" ? item : item.email || item.emailAddress?.address).filter(Boolean).join(", ") : "";
+  } catch {
+    attendees = String(event.attendees || "");
+  }
+  const rows = [
+    ["Meeting", event.title || "Meeting"],
+    ["Starts", formatReminderTime(event.startTime)],
+    ["Ends", event.endTime ? formatReminderTime(event.endTime) : null],
+    ["Attendee(s)", attendees],
+    ["Meeting link", event.meetingUrl],
+    ["Calendar provider", event.provider],
+    ["Calendar event ID", event.externalId || event.id],
+    ["Details", event.description],
+  ].filter(([, value]) => value != null && String(value).trim() !== "");
+  const htmlRows = rows.map(([label, value]) => `<tr><td style="padding:8px 12px;color:#667085;font-weight:600;vertical-align:top">${escapeHtml(label)}</td><td style="padding:8px 12px">${escapeHtml(value)}</td></tr>`).join("");
+  const notificationUrl = `${String(process.env.FRONTEND_URL || "https://crm.globusdemos.com").replace(/\/+$/, "")}${String(link).startsWith("/") ? link : `/${link}`}`;
+  return `<div style="font-family:Arial,sans-serif;color:#172b3a;max-width:680px"><h2 style="margin:0 0 18px;color:#0f766e">${escapeHtml(reminderCopy.title)}</h2><p style="font-size:15px;line-height:1.6">${escapeHtml(reminderCopy.message)}</p><table style="border-collapse:collapse;width:100%;border:1px solid #e5e7eb;font-size:14px">${htmlRows}</table><p style="margin:24px 0;text-align:center"><a href="${escapeHtml(notificationUrl)}" style="display:inline-block;padding:12px 20px;border-radius:6px;background:#0f766e;color:#fff;text-decoration:none;font-weight:700">Open booking in CRM</a></p></div>`;
+}
+
 function buildReminderEntityId(tenantId, userId, event, reminderKey) {
   const startIso = new Date(event.startTime).toISOString();
   return hashReminderEntityId([tenantId, userId, event.id, startIso, reminderKey].join(":"));
@@ -81,6 +110,16 @@ function buildReminderCopy(event, windowSpec) {
   };
 }
 
+async function resolveTmcBooking(event, tenantId) {
+  const text = `${event?.title || ""} ${event?.description || ""}`.toLowerCase();
+  if (!text.includes("conversation with tmc") && !text.includes("meeting with ")) return null;
+  if (!prisma.travelMeetingBooking?.findFirst || !event.externalId) return null;
+  return prisma.travelMeetingBooking.findFirst({
+    where: { tenantId, calendarEventId: String(event.externalId), status: "CONFIRMED" },
+    select: { id: true, meetingFormId: true },
+  }).catch(() => null);
+}
+
 async function runCalendarRemindersForTenant(tenantId, io = null) {
   const now = new Date();
   const horizon = new Date(now.getTime() + Math.max(...REMINDER_WINDOWS.map((w) => w.maxMs)));
@@ -98,6 +137,10 @@ async function runCalendarRemindersForTenant(tenantId, io = null) {
       userId: true,
       provider: true,
       tenantId: true,
+      endTime: true,
+      attendees: true,
+      meetingUrl: true,
+      externalId: true,
     },
   });
 
@@ -120,6 +163,9 @@ async function runCalendarRemindersForTenant(tenantId, io = null) {
       continue;
     }
 
+    const tmcBooking = await resolveTmcBooking(event, tenantId);
+    const calendarLink = `/calendar-sync?eventId=${encodeURIComponent(event.id)}&provider=${encodeURIComponent(event.provider || "")}`;
+
     for (const windowSpec of REMINDER_WINDOWS) {
       if (timeUntilStart < windowSpec.minMs || timeUntilStart > windowSpec.maxMs) continue;
 
@@ -134,7 +180,9 @@ async function runCalendarRemindersForTenant(tenantId, io = null) {
           message: reminderCopy.message,
           type: "warning",
           priority: windowSpec.key === "10m" ? "high" : "normal",
-          link: "/calendar-sync",
+          category: tmcBooking ? "meeting_booking" : undefined,
+          emailHtml: buildReminderEmailHtml(event, reminderCopy, calendarLink),
+          link: calendarLink,
           entityType: "calendar_alert",
           entityId,
           io,
@@ -192,4 +240,6 @@ module.exports = {
   initCalendarReminderCron,
   runCalendarRemindersForTenant,
   runCalendarRemindersForAllTenants,
+  buildReminderEmailHtml,
+  resolveTmcBooking,
 };

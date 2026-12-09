@@ -5,6 +5,7 @@ import { Keyboard, X } from "lucide-react";
 const MOD = "Mod";
 const SEQUENCE_TIMEOUT_MS = 900;
 export const TRAVEL_KEYBOARD_SHORTCUTS_EVENT = "travel-keyboard-shortcuts:open";
+export const CRM_KEYBOARD_SHORTCUTS_EVENT = TRAVEL_KEYBOARD_SHORTCUTS_EVENT;
 
 const NAV_SHORTCUTS = [
   { key: "G then D", label: "Travel dashboard", path: "/travel" },
@@ -21,7 +22,7 @@ const NAV_SHORTCUTS = [
 const GENERAL_SHORTCUTS = [
   { key: `${MOD} + /`, label: "Show keyboard shortcuts" },
   { key: "/", label: "Focus page search" },
-  { key: "N", label: "Create a new record on supported travel pages" },
+  { key: "N", label: "Create a new record on supported pages" },
   { key: "F", label: "Focus filters on supported travel pages" },
   { key: "C", label: "Clear focused search text" },
   { key: "Esc", label: "Close this help or clear the active field" },
@@ -166,7 +167,7 @@ function hasPageOwnedShortcutHelp(pathname) {
   return /^\/travel\/itineraries\/[^/]+\/edit$/.test(pathname);
 }
 
-export default function TravelKeyboardShortcuts({ enabled: enabledOverride }) {
+export default function TravelKeyboardShortcuts({ enabled: enabledOverride, vertical = "travel" }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [helpOpen, setHelpOpen] = useState(false);
@@ -175,6 +176,9 @@ export default function TravelKeyboardShortcuts({ enabled: enabledOverride }) {
   const isMac = useMemo(() => isMacPlatform(), []);
   const modLabel = isMac ? "Cmd" : "Ctrl";
   const enabled = enabledOverride ?? isTravelShortcutPath(location.pathname);
+  const workspaceLabel = vertical === "wellness"
+    ? "Wellness"
+    : vertical === "generic" ? "Generic CRM" : "Travel";
   const panelBg = darkTheme ? "#111317" : "#ffffff";
   const panelBorder = darkTheme ? "#303641" : "#d8dee8";
   const panelMuted = darkTheme ? "#c4cad4" : "#4b5563";
@@ -210,8 +214,8 @@ export default function TravelKeyboardShortcuts({ enabled: enabledOverride }) {
       setHelpOpen(true);
       setSequence(null);
     };
-    window.addEventListener(TRAVEL_KEYBOARD_SHORTCUTS_EVENT, onOpenRequest);
-    return () => window.removeEventListener(TRAVEL_KEYBOARD_SHORTCUTS_EVENT, onOpenRequest);
+    window.addEventListener(CRM_KEYBOARD_SHORTCUTS_EVENT, onOpenRequest);
+    return () => window.removeEventListener(CRM_KEYBOARD_SHORTCUTS_EVENT, onOpenRequest);
   }, [enabled]);
 
   useEffect(() => {
@@ -269,7 +273,7 @@ export default function TravelKeyboardShortcuts({ enabled: enabledOverride }) {
         return;
       }
 
-      if (sequence === "g") {
+      if (vertical === "travel" && sequence === "g") {
         const path = NAV_BY_KEY[key];
         setSequence(null);
         if (path) {
@@ -279,7 +283,7 @@ export default function TravelKeyboardShortcuts({ enabled: enabledOverride }) {
         return;
       }
 
-      if (key === "g") {
+      if (vertical === "travel" && key === "g") {
         setSequence("g");
         return;
       }
@@ -349,7 +353,7 @@ export default function TravelKeyboardShortcuts({ enabled: enabledOverride }) {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enabled, helpOpen, location.pathname, navigate, sequence]);
+  }, [enabled, helpOpen, location.pathname, navigate, sequence, vertical]);
 
   if (!enabled || !helpOpen) return null;
 
@@ -374,7 +378,7 @@ export default function TravelKeyboardShortcuts({ enabled: enabledOverride }) {
       <section
         role="dialog"
         aria-modal="true"
-        aria-label="Travel keyboard shortcuts"
+        aria-label={`${workspaceLabel} keyboard shortcuts`}
         onClick={(e) => e.stopPropagation()}
         style={{
           width: "min(700px, 100%)",
@@ -420,7 +424,7 @@ export default function TravelKeyboardShortcuts({ enabled: enabledOverride }) {
             <Keyboard size={19} aria-hidden />
           </span>
           <div style={{ display: "grid", gap: 3 }}>
-            <strong style={{ fontSize: 16, letterSpacing: "-0.01em" }}>Travel keyboard shortcuts</strong>
+            <strong style={{ fontSize: 16, letterSpacing: "-0.01em" }}>{workspaceLabel} keyboard shortcuts</strong>
             <span style={{ fontSize: 12, color: panelMuted }}>Navigate faster with simple key combinations</span>
           </div>
           <button
@@ -451,12 +455,14 @@ export default function TravelKeyboardShortcuts({ enabled: enabledOverride }) {
           renderKey={renderKey}
           darkTheme={darkTheme}
         />
-        <ShortcutSection
-          title="Navigation"
-          items={NAV_SHORTCUTS}
-          renderKey={renderKey}
-          darkTheme={darkTheme}
-        />
+        {vertical === "travel" && (
+          <ShortcutSection
+            title="Navigation"
+            items={NAV_SHORTCUTS}
+            renderKey={renderKey}
+            darkTheme={darkTheme}
+          />
+        )}
         <ShortcutSection
           title="Page actions"
           items={PAGE_SHORTCUTS}

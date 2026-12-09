@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { Bot, CheckCircle2, Clock3, Copy, Info, MessageSquare, Pencil, Plus, RefreshCw, Send, ShieldCheck, Trash2 } from 'lucide-react';
 import { AuthContext } from '../App';
 import { fetchApi } from '../utils/api';
+import SettingsHelp from '../components/settings/SettingsHelp';
 import './TelegramAlerts.css';
 
 const OPERATORS = { eq: 'Equals', neq: 'Does not equal', contains: 'Contains', in: 'Is one of (comma separated)', exists: 'Has a value', missing: 'Is empty', gt: 'Greater than', lt: 'Less than' };
@@ -97,7 +98,7 @@ export default function TelegramAlerts() {
   }
   if (!allowed) return <div className="telegram-alerts-page"><h1>Telegram Alerts</h1><p>Available to generic CRM administrators.</p></div>;
   return <div className="telegram-alerts-page">
-    <header className="ta-header ta-page-header"><div className="ta-page-heading"><span className="ta-page-icon" aria-hidden="true"><Send size={21} /></span><div><p className="ta-eyebrow">LEAD COMMUNICATIONS</p><h1>Telegram Alerts</h1><p>Send lead alerts to the right channels with their own filters and message templates.</p></div></div>
+    <header className="ta-header ta-page-header"><div className="ta-page-heading"><span className="ta-page-icon" aria-hidden="true"><Send size={21} /></span><div><p className="ta-eyebrow">LEAD COMMUNICATIONS</p><div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}><h1>Telegram Alerts</h1><span style={{ display: 'inline-flex', alignItems: 'center', transform: 'translateY(2px)' }}><SettingsHelp label="Telegram Alerts">Send lead alerts to the right channels with their own filters and message templates.</SettingsHelp></span></div></div></div>
       <button className="btn btn-primary ta-generate-button" disabled={busy || loading || codeLoading || !connection.configured} onClick={() => action(async () => setConnection(await fetchApi('/api/telegram-alerts/link', { method: 'POST', body: JSON.stringify({ botId: connection.botId }) })), 'New connection code generated')}><Plus size={16} aria-hidden="true" /> Generate new code</button></header>
     {error && <div role="alert" className="ta-error">{error}</div>}
     {message && <div role="status" className="ta-message">{message}</div>}

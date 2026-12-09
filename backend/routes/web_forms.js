@@ -862,6 +862,7 @@ function defaultStyle() {
 
 function defaultSettings() {
   return {
+    autoSaveEnabled: false,
     formTitle: "",
 
     createAccount: false,
@@ -1199,6 +1200,8 @@ function normalizeSettings(raw) {
     : [];
 
   return {
+    autoSaveEnabled: Boolean(settings.autoSaveEnabled),
+
     formTitle: textOr(settings.formTitle),
 
     createAccount: Boolean(settings.createAccount),

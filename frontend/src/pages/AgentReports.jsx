@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Cell, Tooltip } from 'recharts';
 import { fetchApi, getAuthToken } from '../utils/api';
 import { formatMoney } from '../utils/money';
 import TopScrollSync from '../components/TopScrollSync';
@@ -359,7 +359,6 @@ export default function AgentReports() {
                 <tr
                   key={agent.id}
                   style={{ borderBottom: '1px solid var(--border-color)', cursor: 'pointer', background: selectedAgent === agent.id ? 'rgba(59,130,246,0.06)' : undefined }}
-                  className="table-row-hover"
                   onClick={() => setSelectedAgent(selectedAgent === agent.id ? null : agent.id)}
                 >
                   <td style={{ ...tdNumStyle, fontWeight: '600', color: originalIndex < 3 ? '#f59e0b' : 'var(--text-secondary)' }}>
@@ -409,7 +408,7 @@ export default function AgentReports() {
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border-color)" horizontal={false} />
                   <XAxis type="number" stroke="var(--text-secondary)" tickLine={false} axisLine={false} tickFormatter={v => leaderMetric === 'revenue' ? formatMoney(v, { maximumFractionDigits: 0 }) : v} />
                   <YAxis dataKey="name" type="category" stroke="var(--text-secondary)" tickLine={false} axisLine={false} width={80} tick={{ fontSize: 11 }} />
-                  <Tooltip wrapperStyle={{ zIndex: 9999 }} contentStyle={{ background: 'var(--tooltip-bg)', border: '1px solid var(--border-color)', borderRadius: '8px' }} formatter={v => leaderMetric === 'revenue' ? formatMoney(v) : v} />
+                  <Tooltip wrapperStyle={{ zIndex: 9999 }} />
                   <Bar dataKey="value" radius={[0, 4, 4, 0]}>
                     {leaderboard.slice(0, 6).map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
                   </Bar>

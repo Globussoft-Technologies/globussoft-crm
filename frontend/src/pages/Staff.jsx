@@ -48,6 +48,7 @@ const STAFF_PAGE_SIZE = 12;
 // inside a laptop-height workspace without introducing a second page scroll.
 // Wellness and travel use different page chrome and retain their existing cap.
 const GENERIC_STAFF_TABLE_MAX_HEIGHT = "min(52dvh, 480px)";
+const GENERIC_STAFF_COLUMN_WIDTHS = [150, 190, 170, 130, 100, 100, 100, 160];
 const WELLNESS_STAFF_COLUMN_WIDTHS = [
   "15%",
   "26%",
@@ -524,16 +525,76 @@ function RoleSelect({
   placeholder = "— Select a role —",
 }) {
   const [open, setOpen] = useState(false);
+  const [menuPosition, setMenuPosition] = useState(null);
+  const triggerRef = useRef(null);
+  const menuRef = useRef(null);
   const ref = useRef(null);
 
   useEffect(() => {
     if (!open) return undefined;
     const onDocClick = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+      const insideTrigger = ref.current && ref.current.contains(e.target);
+      const insideMenu = menuRef.current && menuRef.current.contains(e.target);
+      if (!insideTrigger && !insideMenu) setOpen(false);
+    };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setOpen(false);
     };
     document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [open]);
+
+  const updateMenuPosition = () => {
+    const trigger = triggerRef.current;
+    if (!trigger || typeof window === "undefined") return;
+
+    const rect = trigger.getBoundingClientRect();
+    const viewportPadding = 12;
+    const gap = 4;
+    const desiredHeight = 260;
+    const availableBelow = Math.max(
+      0,
+      window.innerHeight - rect.bottom - viewportPadding - gap,
+    );
+    const availableAbove = Math.max(0, rect.top - viewportPadding - gap);
+    const opensUp =
+      availableBelow < desiredHeight && availableAbove > availableBelow;
+    const availableHeight = opensUp ? availableAbove : availableBelow;
+    const width = Math.min(
+      Math.max(rect.width, 160),
+      Math.max(0, window.innerWidth - viewportPadding * 2),
+    );
+
+    setMenuPosition({
+      left: Math.max(
+        viewportPadding,
+        Math.min(rect.left, window.innerWidth - width - viewportPadding),
+      ),
+      top: opensUp ? undefined : rect.bottom + gap,
+      bottom: opensUp ? window.innerHeight - rect.top + gap : undefined,
+      width,
+      maxHeight: Math.min(desiredHeight, availableHeight),
+      opensUp,
+    });
+  };
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setMenuPosition(null);
+      return undefined;
+    }
+    updateMenuPosition();
+    window.addEventListener("resize", updateMenuPosition);
+    window.addEventListener("scroll", updateMenuPosition, true);
+    return () => {
+      window.removeEventListener("resize", updateMenuPosition);
+      window.removeEventListener("scroll", updateMenuPosition, true);
+    };
+  }, [open, options.length]);
 
   const selected = options.find((o) => String(o.id) === String(value));
   const label = selected
@@ -549,6 +610,7 @@ function RoleSelect({
   return (
     <div ref={ref} style={{ position: "relative", marginTop: "0.25rem" }}>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((v) => !v)}
         data-testid={testId}
@@ -592,15 +654,18 @@ function RoleSelect({
           }}
         />
       </button>
-      {open && (
+      {open && menuPosition && createPortal(
         <div
+          ref={menuRef}
           role="listbox"
           style={{
-            position: "absolute",
-            bottom: "calc(100% + 4px)",
-            left: 0,
-            right: 0,
-            maxHeight: 260,
+            position: "fixed",
+            boxSizing: "border-box",
+            left: menuPosition.left,
+            top: menuPosition.top,
+            bottom: menuPosition.bottom,
+            width: menuPosition.width,
+            maxHeight: menuPosition.maxHeight,
             overflowY: "auto",
             // Layered background: --surface-color (the same charcoal/white
             // tone the modal card uses) painted over an opaque --bg-color
@@ -613,9 +678,11 @@ function RoleSelect({
             WebkitBackdropFilter: "blur(12px)",
             border: "1px solid var(--border-color)",
             borderRadius: 8,
-            boxShadow: "0 -8px 24px rgba(0, 0, 0, 0.18)",
+            boxShadow: menuPosition.opensUp
+              ? "0 -8px 24px rgba(0, 0, 0, 0.18)"
+              : "0 8px 24px rgba(0, 0, 0, 0.18)",
             padding: "0.25rem",
-            zIndex: 1100,
+            zIndex: 1400,
           }}
         >
           {options.map((opt) => {
@@ -665,7 +732,8 @@ function RoleSelect({
               </button>
             );
           })}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
@@ -708,11 +776,15 @@ export default function Staff() {
       const saved = JSON.parse(
         localStorage.getItem("generic-crm-staff-column-widths") || "null",
       );
-      return Array.isArray(saved) && saved.length === 10
-        ? saved.map((width) => Math.max(60, Number(width) || 60))
-        : [220, 260, 190, 150, 150, 170, 150, 180, 150, 260];
+      return Array.isArray(saved) &&
+        saved.length === GENERIC_STAFF_COLUMN_WIDTHS.length &&
+        saved.every(
+          (width) => Number.isFinite(Number(width)) && Number(width) >= 60,
+        )
+        ? saved.map(Number)
+        : [...GENERIC_STAFF_COLUMN_WIDTHS];
     } catch {
-      return [220, 260, 190, 150, 150, 170, 150, 180, 150, 260];
+      return [...GENERIC_STAFF_COLUMN_WIDTHS];
     }
   });
   const resizeStaffColumn = (index, event) => {
@@ -1650,10 +1722,10 @@ export default function Staff() {
           ? "travel-admin-page travel-staff-page"
           : isWellness
             ? "wellness-staff-page staff-directory-page"
-            : "staff-directory-page"
+            : "staff-directory-page staff-directory-page--generic"
       }
       style={{
-        padding: "2rem",
+        padding: isGeneric ? 0 : "2rem",
         height: "100%",
         boxSizing: "border-box",
         minWidth: isTravel ? 0 : undefined,
@@ -3634,8 +3706,8 @@ export default function Staff() {
                   (access tier + job role + wellness role). The picked RBAC
                   role's key drives all three values via saveCreate's
                   deriveAccessTier + deriveWellnessRole helpers, so admins
-                  see one decision instead of three. Uses the upward-opening
-                  RoleSelect so the menu doesn't clip past the modal edge. */}
+                  see one decision instead of three. RoleSelect positions its
+                  portal menu against the available viewport space. */}
                 <label
                   style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
                 >
@@ -4175,8 +4247,8 @@ export default function Staff() {
               {/* Single Role dropdown — replaces Access tier + Job role +
                   Wellness role. saveEdit's derivation maps the picked RBAC
                   key onto User.role + wellnessRole so the existing backend
-                  contract keeps working. Uses the upward-opening RoleSelect
-                  so the menu doesn't clip past the modal edge. */}
+                  contract keeps working. RoleSelect positions its portal menu
+                  against the available viewport space. */}
               <label
                 style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
               >

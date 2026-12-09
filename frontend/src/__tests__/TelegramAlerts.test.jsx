@@ -13,6 +13,17 @@ function mount(role = 'ADMIN', vertical = 'generic') {
 }
 beforeEach(() => { vi.clearAllMocks(); fetchApi.mockResolvedValue(data); });
 describe('Telegram Alerts', () => {
+  it('moves the Generic page description into a tooltip beside the title', async () => {
+    mount();
+    await screen.findByText('Sales');
+    expect(screen.queryByText('Send lead alerts to the right channels with their own filters and message templates.')).not.toBeInTheDocument();
+
+    const pageInfo = screen.getByRole('button', { name: 'Telegram Alerts help' });
+    expect(pageInfo.parentElement).toHaveStyle({ transform: 'translateY(2px)' });
+    fireEvent.mouseEnter(pageInfo);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Send lead alerts to the right channels with their own filters and message templates.');
+  });
+
   it('blocks non-admin and other verticals without fetching secrets', () => {
     mount('USER');
     expect(screen.getByText(/Available to generic CRM administrators/)).toBeInTheDocument();

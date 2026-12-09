@@ -557,6 +557,15 @@ export default function CalendarSync() {
 
 function TenantCalendarSync({ tenantVertical, storageScope }) {
   const notify = useNotify();
+  const isGenericTenant = tenantVertical === "generic";
+  // Calendar deep-links are also consumed when this page is rendered outside
+  // the router (for example by the standalone page tests). Reading the
+  // browser URL directly keeps those links independent of router context.
+  const searchParams = new URLSearchParams(window.location.search);
+  const requestedEventId = searchParams.get("eventId");
+  const requestedProvider = searchParams.get("provider");
+  const requestedEventKey = requestedEventId ? `${requestedProvider || "google"}:${requestedEventId}` : null;
+  const requestedMeetingTitle = searchParams.get("highlightTitle");
   const isTravelTenant = tenantVertical === "travel";
   const manualBirthdaysKey = `${CALENDAR_SYNC_MANUAL_BIRTHDAYS_KEY}:${storageScope}`;
   const seenAlertsKey = `${CALENDAR_SYNC_SEEN_STORAGE_KEY}:${storageScope}`;
@@ -570,6 +579,7 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
     outlook: { connected: false, lastSyncAt: null },
   });
   const [events, setEvents] = useState([]);
+  const [highlightedEventKey, setHighlightedEventKey] = useState(requestedEventKey);
   const [travelTrips, setTravelTrips] = useState([]);
   const [birthdayContacts, setBirthdayContacts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -578,7 +588,7 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createProvider, setCreateProvider] = useState("");
   const [activeTab, setActiveTab] = useState(() =>
-    tenantVertical === "travel" ? "trips" : "meetings",
+    tenantVertical === "travel" && !requestedEventKey && !requestedMeetingTitle ? "trips" : "meetings",
   );
   const [formData, setFormData] = useState({
     title: "",
@@ -1025,6 +1035,21 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
       return !end || end.getTime() >= now.getTime();
     });
   }, [meetingRows]);
+
+  useEffect(() => {
+    const requestedEvent = requestedEventKey
+      ? meetingRows.find((event) => `${event._provider || event.provider}:${event.id}` === requestedEventKey)
+      : requestedMeetingTitle
+        ? meetingRows.find((event) => String(event.title || "").trim() === requestedMeetingTitle.trim())
+        : null;
+    if (!requestedEvent) return;
+    const eventKey = `${requestedEvent._provider || requestedEvent.provider}:${requestedEvent.id}`;
+    setHighlightedEventKey(eventKey);
+    const target = document.getElementById(`calendar-meeting-${eventKey.replace(/[^a-zA-Z0-9_-]/g, "-")}`);
+    if (target && typeof target.scrollIntoView === "function") target.scrollIntoView({ behavior: "smooth", block: "center" });
+    const timeoutId = window.setTimeout(() => setHighlightedEventKey(null), 5000);
+    return () => window.clearTimeout(timeoutId);
+  }, [activeTab, meetingRows, requestedEventKey, requestedMeetingTitle]);
 
   const filteredMeetingRows = useMemo(() => {
     const now = new Date();
@@ -1957,11 +1982,14 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
         );
         const alertKey = meetingAlert?.key;
         const isNew = Boolean(alertKey && unreadAlerts.some((alert) => alert.key === alertKey));
+        const eventKey = `${ev._provider || ev.provider}:${ev.id}`;
+        const isRequestedEvent = eventKey === highlightedEventKey;
         const meetingStatus = getMeetingStatus(ev);
         const isInProgress = meetingStatus === "in-progress";
         return (
           <div
             key={`${ev._provider}-${ev.id}`}
+            id={`calendar-meeting-${eventKey.replace(/[^a-zA-Z0-9_-]/g, "-")}`}
             onClick={() => {
               markAlertKeysSeen([alertKey]);
               handleOpenEventDetail(ev);
@@ -1973,8 +2001,9 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
               alignItems: "center",
               padding: "0.75rem 1rem",
               borderRadius: "10px",
-              background: CALENDAR_SYNC_ITEM_STYLE.background,
-              border: CALENDAR_SYNC_ITEM_STYLE.border,
+              background: isRequestedEvent ? "color-mix(in srgb, var(--primary-color, #6366f1) 10%, var(--surface-color, #fff))" : CALENDAR_SYNC_ITEM_STYLE.background,
+              border: isRequestedEvent ? "1px solid var(--primary-color, #6366f1)" : CALENDAR_SYNC_ITEM_STYLE.border,
+              boxShadow: isRequestedEvent ? "0 0 0 3px color-mix(in srgb, var(--primary-color, #6366f1) 22%, transparent)" : "none",
               cursor: "pointer",
               transition: "all 0.2s ease",
             }}
@@ -2565,7 +2594,10 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
   );
 
   return (
-    <div style={{ padding: "2rem", animation: "fadeIn 0.3s ease" }}>
+    <div
+      className={`calendar-sync-page${isGenericTenant ? " calendar-sync-page--generic" : ""}`}
+      style={{ padding: "2rem", animation: "fadeIn 0.3s ease" }}
+    >
       {toast && <Toast msg={toast} onClose={() => setToast("")} />}
 
       <header
@@ -2609,7 +2641,7 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
           return (
             <div
               key={p.key}
-              className="card"
+              className="card calendar-sync-main-card"
               style={{
                 padding: "1.5rem",
                 borderRadius: "14px",
@@ -3192,7 +3224,16 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
       )}
 
       </> : (
-        <div className="card" style={{ padding: "1.5rem", background: "var(--surface-color)", border: "1px solid var(--border-color)", borderRadius: 14 }}>
+        <div
+          className="card calendar-sync-main-card"
+          style={{
+            padding: "1.5rem",
+            background: CALENDAR_SYNC_CARD_STYLE.background,
+            border: CALENDAR_SYNC_CARD_STYLE.border,
+            borderRadius: 14,
+            boxShadow: CALENDAR_SYNC_CARD_STYLE.boxShadow,
+          }}
+        >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", marginBottom: "1rem" }}>
             <h3 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 600 }}>Upcoming meetings</h3>
             <span style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>

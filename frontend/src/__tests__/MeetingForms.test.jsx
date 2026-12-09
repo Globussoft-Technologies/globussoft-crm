@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render as rtlRender, screen, waitFor, fireEvent, within } from "@testing-library/react";
+import { render as rtlRender, screen, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 const fetchApi = vi.fn();
@@ -110,6 +110,8 @@ describe("MeetingForms", () => {
     expect(screen.getByDisplayValue("talk-to-an-expert-2")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Embed & API" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Bookings" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Active/published" })).toBeDisabled();
+    expect(screen.getByText(/Only one Meeting Form can be active at a time/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Create Meeting Form" }));
 
@@ -147,6 +149,14 @@ describe("MeetingForms", () => {
     expect(screen.getByRole("article")).toBeInTheDocument();
     expect(container.querySelector('[data-booking-field="When"]').textContent).not.toMatch(/\d{1,2}:\d{2}:\d{2}/);
     await waitFor(() => expect(fetchApi).toHaveBeenCalledWith("/api/travel/meeting-forms/7/bookings?page=1&pageSize=10"));
+  });
+
+  it("opens the requested form and Bookings tab from a notification link", async () => {
+    rtlRender(<MemoryRouter initialEntries={["/travel/meeting-forms?formId=7&tab=bookings&bookingId=11"]}><MeetingForms /></MemoryRouter>);
+    expect(await screen.findByText("Teacher")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Bookings" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByText("CONFIRMED")).toBeInTheDocument();
+    expect(screen.getByText("New booking")).toBeInTheDocument();
   });
 
   it("paginates booking results and lets the operator change page size", async () => {
@@ -338,28 +348,6 @@ describe("MeetingForms", () => {
     expect(screen.queryByRole("option", { name: "Outlook Calendar" })).not.toBeInTheDocument();
   });
 
-  it("uploads and previews a footer logo beside the shared email template", async () => {
-    const saved = { ...FORM, emailLogoUrl: "/api/uploads/travel-meeting-email-logos/tenant-2/form-7/logo.png" };
-    const regularImplementation = fetchApi.getMockImplementation();
-    fetchApi.mockImplementation((url, options) => {
-      if (url === "/api/travel/meeting-forms/7/email-logo" && options?.method === "POST") return Promise.resolve(saved);
-      return regularImplementation(url, options);
-    });
-    const { container } = render(<MeetingForms />);
-    await screen.findByText("Talk to an Expert");
-
-    expect(screen.getByText(/Google’s separate fixed-layout invitation email is suppressed/i)).toBeInTheDocument();
-    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "logo.png", { type: "image/png" });
-    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [file] } });
-
-    await waitFor(() => expect(fetchApi).toHaveBeenCalledWith(
-      "/api/travel/meeting-forms/7/email-logo",
-      expect.objectContaining({ method: "POST", body: expect.any(FormData) }),
-    ));
-    expect(await screen.findByAltText("Current email footer logo")).toHaveAttribute("src", saved.emailLogoUrl);
-    expect(notify.success).toHaveBeenCalledWith("Confirmation email logo uploaded");
-  });
-
   it("uses an IANA timezone dropdown with Asia/Kolkata as the default selection", async () => {
     render(<MeetingForms />);
     await screen.findByText("Talk to an Expert");
@@ -387,68 +375,15 @@ describe("MeetingForms", () => {
     }
   });
 
-  it("offers draggable email fields and inserts them at the body cursor without typing template syntax", async () => {
+  it("keeps confirmation content and shared email settings out of Meeting Forms", async () => {
     render(<MeetingForms />);
     await screen.findByText("Talk to an Expert");
-    const body = screen.getByRole("textbox", { name: "Confirmation email body" });
-    fireEvent.change(body, { target: { value: "Hello " } });
-    body.setSelectionRange(6, 6);
-
-    const meetingLink = screen.getByRole("button", { name: "Insert Meeting link" });
-    expect(meetingLink).toHaveAttribute("draggable", "true");
-    expect(meetingLink).toHaveAttribute("title", expect.stringContaining("clickable link"));
-    expect(screen.getByRole("button", { name: "Insert Meeting button" })).toHaveAttribute("title", expect.stringContaining("opens the meeting URL"));
-    expect(screen.getByText((_content, element) => element.tagName === "SMALL" && element.textContent.includes("School / Institution is the value entered by the visitor"))).toBeInTheDocument();
-    expect(document.querySelector(".meeting-email-settings")).toHaveStyle({ alignItems: "start" });
-    expect(screen.getByRole("status", { name: "Email delivery provider" })).toHaveTextContent("Using CRM-managed SendGrid email");
-    fireEvent.click(meetingLink);
-
-    await waitFor(() => expect(body).toHaveValue("Hello {{meeting_url}}"));
-    fireEvent.click(screen.getByRole("button", { name: /Save Changes/i }));
-    await waitFor(() => expect(fetchApi).toHaveBeenCalledWith(
-      "/api/travel/meeting-forms/7",
-      expect.objectContaining({ method: "PUT", body: expect.stringContaining('"emailBody":"Hello {{meeting_url}}"') }),
-    ));
-  });
-
-  it("adds and removes confirmation email CC recipients without a fixed limit", async () => {
-    render(<MeetingForms />);
-    await screen.findByText("Talk to an Expert");
-    expect(screen.queryByLabelText("CC email 1")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "+ Add CC recipient" }));
-    fireEvent.click(screen.getByRole("button", { name: "+ Add CC recipient" }));
-    expect(screen.getAllByRole("textbox", { name: /^CC email \d/ })).toHaveLength(2);
-    fireEvent.change(screen.getByRole("textbox", { name: "CC email 1" }), { target: { value: "principal@school.edu" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "CC email 2" }), { target: { value: "coordinator@school.edu" } });
-    fireEvent.click(screen.getByRole("button", { name: /Save Changes/i }));
-    await waitFor(() => expect(fetchApi).toHaveBeenCalledWith(
-      "/api/travel/meeting-forms/7",
-      expect.objectContaining({ method: "PUT", body: expect.stringContaining('"emailCc":["principal@school.edu","coordinator@school.edu"') }),
-    ));
-  });
-
-  it("adds a CC recipient from the Travel CRM staff list", async () => {
-    render(<MeetingForms />);
-    await screen.findByText("Talk to an Expert");
-    const staffSelector = screen.getByRole("combobox", { name: "Add CC from staff list" });
-    fireEvent.mouseDown(staffSelector);
-    const staffList = await screen.findByRole("listbox", { name: "Add CC from staff list" });
-    fireEvent.click(within(staffList).getByRole("option", { name: /TMC Host.*host@tmc\.test/i }));
-    await waitFor(() => expect(screen.getByRole("textbox", { name: "CC email 1" })).toHaveValue("host@tmc.test"));
-    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Add CC from staff list" }));
-    const reopenedStaffList = await screen.findByRole("listbox", { name: "Add CC from staff list" });
-    expect(within(reopenedStaffList).getByRole("option", { name: /TMC Host.*host@tmc\.test/i })).toBeDisabled();
-  });
-
-  it("shows customer-managed delivery when tenant SendGrid BYOK is active", async () => {
-    const regularImplementation = fetchApi.getMockImplementation();
-    fetchApi.mockImplementation((url, options) => {
-      if (url === "/api/travel/email-provider") return Promise.resolve({ configured: true, source: "tenant" });
-      return regularImplementation(url, options);
-    });
-
-    render(<MeetingForms />);
-    expect(await screen.findByRole("status", { name: "Email delivery provider" })).toHaveTextContent("Using customer-managed SendGrid email");
+    expect(screen.queryByRole("textbox", { name: "Confirmation email body" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Confirmation email subject")).not.toBeInTheDocument();
+    expect(screen.queryByText("Confirmation email CC recipients")).not.toBeInTheDocument();
+    expect(screen.queryByText("Email footer logo")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Email delivery provider" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Edit the Meeting confirmed subject and message/)).not.toBeInTheDocument();
   });
 
   it("shows an inline error and blocks saving an invalid date range", async () => {

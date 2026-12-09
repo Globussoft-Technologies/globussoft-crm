@@ -253,6 +253,7 @@ const Sidebar = ({
   ].some(([module, action]) => hasPermission(module, action));
   const isWellness = tenant?.vertical === "wellness";
   const isTravel = tenant?.vertical === "travel";
+  const isGeneric = !isWellness && !isTravel;
   const [openWellnessGroup, setOpenWellnessGroup] = useState(null);
   const [openGenericGroup, setOpenGenericGroup] = useState(null);
   // Travel groups stay expanded by default to keep the full navigation
@@ -1283,6 +1284,7 @@ const Sidebar = ({
 
         <nav
           ref={navRef}
+          className={isGeneric && isMobileViewport ? "generic-sidebar-nav--small-screen" : undefined}
           onScroll={(e) => {
             scrollRef.current = e.currentTarget.scrollTop;
           }}
@@ -1291,7 +1293,9 @@ const Sidebar = ({
             flexDirection: "column",
             gap: "0.25rem",
             flex: 1,
-            overflowY: "auto",
+            overflowY: isGeneric && isMobileViewport ? "scroll" : "auto",
+            scrollbarGutter: "stable",
+            scrollbarWidth: isGeneric && isMobileViewport ? "auto" : undefined,
             minHeight: 0,
           }}
         >

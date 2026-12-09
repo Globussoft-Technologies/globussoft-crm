@@ -151,7 +151,14 @@ function handlePickerOnlyDateKeyDown(event) {
 
 function fmt(d) {
   if (!d) return "—";
-  return new Date(d).toLocaleDateString();
+  // Trip dates are calendar dates. Keep the date portion supplied by the API
+  // so UTC-midnight values do not shift across the user's local timezone, and
+  // match the Departure dates filter's day-month-year presentation.
+  const match = String(d).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) return `${match[3]}-${match[2]}-${match[1]}`;
+  const date = new Date(d);
+  if (Number.isNaN(date.getTime())) return "—";
+  return `${String(date.getDate()).padStart(2, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${date.getFullYear()}`;
 }
 
 function fmtMoney(amt, currency = "INR") {
@@ -1432,15 +1439,16 @@ export default function Trips() {
               Back to reports
             </Link>
           )}
-          <h1
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              margin: 0,
-              marginBottom: 4,
-            }}
-          >
+          <div className="travel-trips-page__title-row">
+            <h1
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                margin: 0,
+                marginBottom: 4,
+              }}
+            >
             <Luggage size={28} aria-hidden /> TMC Trips
             {loading ? (
               <span
@@ -1469,20 +1477,21 @@ export default function Trips() {
                 showTotal={!hasActiveFilters}
               />
             )}
-          </h1>
+            </h1>
+            <button
+              type="button"
+              onClick={openCreate}
+              style={primaryBtn}
+              aria-label="Create a new trip"
+            >
+              <Plus size={14} /> New Trip
+            </button>
+          </div>
           <p style={{ color: "var(--text-secondary)", marginTop: 0 }}>
             School educational trips. Operational view per trip — participants,
             rooming, payment plan, documents, and landing page — lives on the detail page.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          style={primaryBtn}
-          aria-label="Create a new trip"
-        >
-          <Plus size={14} /> New Trip
-        </button>
       </div>
 
       <div
@@ -2631,6 +2640,7 @@ const sortButtonStyle = {
 const primaryBtn = {
   display: "inline-flex",
   alignItems: "center",
+  justifyContent: "center",
   gap: 6,
   padding: "6px 12px",
   borderRadius: 6,

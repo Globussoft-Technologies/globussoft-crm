@@ -8177,7 +8177,20 @@ async function renderProfessionalInvoicePdf(invoice, contact, clinic, options = 
     if (label === "Total") doc.rect(summaryX, summaryY, summaryWidth, rowHeight).fill(pale);
     doc.moveTo(summaryX, summaryY + rowHeight).lineTo(right, summaryY + rowHeight).lineWidth(0.4).strokeColor(border).stroke();
     doc.font(label === "Total" ? "Helvetica-Bold" : "Helvetica").fontSize(label === "Total" ? 13 : 9.5).fillColor(label === "Total" ? accent : navy).text(label, summaryX + 12, summaryY + (label === "Total" ? 9 : 6), { width: 105 });
-    doc.font("Helvetica-Bold").fontSize(label === "Total" ? 12 : 9.5).fillColor(navy).text(value, right - 92, summaryY + (label === "Total" ? 9 : 6), { width: 80, align: "right" });
+    const valueWidth = summaryWidth - 117;
+    const valueFontSize = label === "Total"
+      ? fitReferenceInvoiceMetadataFont(doc, value, valueWidth, 12, 7.5)
+      : 9.5;
+    doc.font("Helvetica-Bold").fontSize(valueFontSize).fillColor(navy).text(
+      value,
+      summaryX + 117,
+      summaryY + (label === "Total" ? 9 : 6),
+      {
+        width: valueWidth,
+        align: "right",
+        ...(label === "Total" ? { lineBreak: false, height: rowHeight - 9 } : {}),
+      },
+    );
     summaryY += rowHeight;
   });
   doc.font("Helvetica").fontSize(8.5).fillColor(muted).text(`Paid ${money(paid)}  •  Balance ${money(balance)}`, summaryX, summaryY + 10, { width: summaryWidth, align: "right" });

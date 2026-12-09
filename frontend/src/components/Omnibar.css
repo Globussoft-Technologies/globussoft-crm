@@ -1,0 +1,67 @@
+.omnibar-input-shell {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+.omnibar-search-input {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+}
+
+.omnibar-search-input::placeholder {
+  color: transparent;
+}
+
+.omnibar-placeholder-marquee {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  pointer-events: none;
+}
+
+.omnibar-placeholder-marquee__track {
+  display: block;
+  width: max-content;
+  white-space: nowrap;
+  animation: omnibar-placeholder-marquee 10s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.omnibar-placeholder-marquee__track > span {
+  display: block;
+}
+
+@keyframes omnibar-placeholder-marquee {
+  0%,
+  15% {
+    transform: translateX(0);
+  }
+
+  85%,
+  100% {
+    transform: translateX(calc(-100% + 100cqw));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .omnibar-placeholder-marquee__track {
+    max-width: 100%;
+    animation: none;
+  }
+
+  .omnibar-placeholder-marquee__track > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+}

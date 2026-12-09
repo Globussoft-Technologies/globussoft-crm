@@ -20,7 +20,7 @@ import Omnibar from "./Omnibar";
 import Presence from "./Presence";
 // import Softphone from "./Softphone";
 import TravelKeyboardShortcuts, {
-  TRAVEL_KEYBOARD_SHORTCUTS_EVENT,
+  CRM_KEYBOARD_SHORTCUTS_EVENT,
 } from "./travel/TravelKeyboardShortcuts";
 // Wellness Admin Support Chatbot — wellness-vertical counterpart to the
 // Softphone FAB (wellness hides the softphone; it gets the help widget).
@@ -193,7 +193,8 @@ const Layout = () => {
   // Travel navigation also opens shared top-level routes (for example
   // /leads, /invoices, and /tasks). Use the active tenant rather than the
   // URL prefix so travel shortcuts remain available on every travel page.
-  const isTravelShortcutPath = isTravel;
+  const shortcutsEnabled = ["generic", "wellness", "travel"].includes(tenant?.vertical);
+  const shortcutWorkspaceLabel = isTravel ? "Travel" : isWellness ? "Wellness" : "Generic CRM";
   // T2.1 (extends #228): drawer state for the mobile/tablet sidebar (<1100px).
   // Larger desktop widths keep the sidebar statically positioned.
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -471,17 +472,17 @@ const Layout = () => {
             }}
           >
             <Omnibar />
-            {isTravelShortcutPath && (
+            {shortcutsEnabled && (
               <button
-                className="travel-shortcuts-button"
+                className={`crm-shortcuts-button${isTravel ? " travel-shortcuts-button" : ""}`}
                 type="button"
                 onClick={() => {
                   window.dispatchEvent(
-                    new Event(TRAVEL_KEYBOARD_SHORTCUTS_EVENT),
+                    new Event(CRM_KEYBOARD_SHORTCUTS_EVENT),
                   );
                 }}
                 title="Show keyboard shortcuts. You can also press Ctrl+/."
-                aria-label="Show travel keyboard shortcuts"
+                aria-label={`Show ${shortcutWorkspaceLabel} keyboard shortcuts`}
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -657,7 +658,7 @@ const Layout = () => {
             backgroundColor: "transparent",
           }}
         >
-          <TravelKeyboardShortcuts enabled={isTravelShortcutPath} />
+          <TravelKeyboardShortcuts enabled={shortcutsEnabled} vertical={tenant?.vertical} />
           {isTravel ? (
             <div className="travel-content-frame">
               <TenantPageGuard>

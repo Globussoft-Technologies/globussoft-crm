@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlignCenter, AlignLeft, AlignRight, Bold, ChevronDown, ChevronUp, Eye, Italic, Mail, Pause, Pencil, Play, Plus, RefreshCw, Save, Send, SlidersHorizontal, Sparkles, Trash2, Underline, X } from "lucide-react";
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, ChevronDown, ChevronUp, Code2, Eye, Italic, Mail, Maximize2, Minimize2, Pause, Pencil, Play, Plus, RefreshCw, Save, Send, SlidersHorizontal, Sparkles, Trash2, Underline, X } from "lucide-react";
 import { fetchApi } from "../../utils/api";
 import { useNotify } from "../../utils/notify";
 import { useActiveSubBrand } from "../../utils/subBrand";
@@ -36,11 +36,150 @@ function editableEmailDocument(body, eventTemplate) {
     : standaloneEmailDocument(source);
 }
 const HISTORY_PAGE_SIZE = 15;
+
+function formatHtmlDocument(source) {
+  const input = String(source || "").replace(/>\s*</g, "><").trim();
+  if (!input) return "";
+  const tokens = input.match(/<!--[\s\S]*?-->|<!DOCTYPE[^>]*>|<[^>]+>|[^<]+/gi) || [input];
+  const lines = [];
+  let indent = 0;
+  tokens.forEach(token => {
+    const value = token.trim();
+    if (!value) return;
+    const closing = /^<\//.test(value);
+    const opening = /^<(?!!|\/|\?)[^>]+>$/.test(value) && !/\/\s*>$/.test(value);
+    if (closing) indent = Math.max(0, indent - 1);
+    lines.push(`${"  ".repeat(indent)}${value}`);
+    if (opening && !/^<(html|head|body|meta|link|img|br|hr|input|source|area|base|col|embed|param|track|wbr)\b/i.test(value)) indent += 1;
+  });
+  return lines.join("\n");
+}
+
+const HtmlCodeEditor = forwardRef(function HtmlCodeEditor({ value, onChange, height, onSelection }, ref) {
+  const editorRef = useRef(null);
+  const gutterRef = useRef(null);
+  const fullscreenViewRef = useRef(null);
+  const [wordWrap, setWordWrap] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const lineCount = Math.max(1, String(value || "").split("\n").length);
+
+  const setEditorFullscreen = useCallback(nextFullscreen => {
+    const editor = editorRef.current;
+    if (editor) {
+      fullscreenViewRef.current = {
+        selectionStart: editor.selectionStart,
+        selectionEnd: editor.selectionEnd,
+        scrollTop: editor.scrollTop,
+        scrollLeft: editor.scrollLeft,
+      };
+    }
+    setFullscreen(nextFullscreen);
+  }, []);
+
+  useEffect(() => {
+    if (!fullscreen) return undefined;
+    const handleEscape = event => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setEditorFullscreen(false);
+    };
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
+  }, [fullscreen, setEditorFullscreen]);
+
+  useLayoutEffect(() => {
+    const editor = editorRef.current;
+    const view = fullscreenViewRef.current;
+    if (!editor || !view) return;
+    editor.setSelectionRange(view.selectionStart, view.selectionEnd);
+    editor.scrollTop = view.scrollTop;
+    editor.scrollLeft = view.scrollLeft;
+    fullscreenViewRef.current = null;
+  }, [fullscreen]);
+
+  useEffect(() => {
+    if (editorRef.current) editorRef.current.scrollLeft = 0;
+  }, [wordWrap]);
+
+  useImperativeHandle(ref, () => ({
+    focus: () => editorRef.current?.focus(),
+    get value() { return String(value || ""); },
+    get selectionStart() { return getCaretOffset(editorRef.current); },
+    get selectionEnd() { return getCaretOffset(editorRef.current); },
+    setSelectionRange: position => setCaretOffset(editorRef.current, position),
+    get scrollHeight() { return editorRef.current?.scrollHeight || height || 360; },
+  }), [height, value]);
+
+  const handleInput = event => onChange(event.currentTarget.value || "");
+  const handleScroll = event => {
+    if (gutterRef.current) gutterRef.current.scrollTop = event.currentTarget.scrollTop;
+  };
+  const handleKeyDown = event => {
+    if (event.key === "Tab") {
+      event.preventDefault();
+      const start = event.currentTarget.selectionStart;
+      const end = event.currentTarget.selectionEnd;
+      event.currentTarget.setRangeText("  ", start, end, "end");
+      onChange(event.currentTarget.value);
+    }
+  };
+  const format = () => onChange(formatHtmlDocument(value));
+
+  return <div className={`travel-code-editor${fullscreen ? " is-fullscreen" : ""}`}>
+    <div className="travel-code-editor-toolbar">
+      <span className="travel-code-editor-title"><Code2 size={15} /> HTML</span>
+      <div className="travel-code-editor-actions">
+        <button type="button" className="btn-secondary" onClick={format} title="Format HTML"><AlignJustify size={14} /> Format HTML</button>
+        <button type="button" className={`btn-secondary${wordWrap ? " active" : ""}`} onClick={() => setWordWrap(current => !current)} aria-pressed={wordWrap} title="Toggle word wrap"><AlignJustify size={14} /> Word wrap</button>
+        <button type="button" className="btn-secondary travel-code-icon-button" onClick={() => setEditorFullscreen(!fullscreen)} aria-label={fullscreen ? "Minimize fullscreen" : "Expand fullscreen"} title={fullscreen ? "Minimize fullscreen" : "Expand fullscreen"} aria-pressed={fullscreen}>{fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}</button>
+      </div>
+    </div>
+    <div className={`travel-code-editor-body${wordWrap ? " word-wrap" : ""}`} style={{ height: fullscreen ? undefined : height }}>
+      <div ref={gutterRef} className="travel-code-editor-gutter" aria-hidden="true">{Array.from({ length: lineCount }, (_, index) => <span key={index}>{index + 1}</span>)}</div>
+      <textarea ref={editorRef} className="travel-code-editor-input" role="textbox" aria-label="HTML email message" aria-multiline="true" spellCheck={false} value={value || ""} onChange={handleInput} onScroll={handleScroll} onKeyDown={handleKeyDown} onFocus={onSelection} onKeyUp={onSelection} onMouseUp={onSelection} onSelect={onSelection} />
+    </div>
+  </div>;
+});
+
+function getCaretOffset(element) {
+  if (!element) return 0;
+  if (typeof element.selectionStart === "number") return element.selectionStart;
+  const selection = window.getSelection();
+  if (!selection?.rangeCount || !element.contains(selection.anchorNode)) return String(element.textContent || "").length;
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  range.setEnd(selection.anchorNode, selection.anchorOffset);
+  return range.toString().length;
+}
+
+function setCaretOffset(element, offset) {
+  if (!element) return;
+  if (typeof element.setSelectionRange === "function") {
+    element.focus(); element.setSelectionRange(offset, offset); return;
+  }
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let node; let remaining = Math.max(0, offset);
+  while ((node = walker.nextNode())) {
+    if (remaining <= node.nodeValue.length) {
+      const range = document.createRange(); range.setStart(node, remaining); range.collapse(true);
+      const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); return;
+    }
+    remaining -= node.nodeValue.length;
+  }
+  element.focus();
+}
 // Keep the cancellation automation available to the backend, but hide its
 // template card from the operator-facing list for now.
 const HIDDEN_TEMPLATE_EVENT_KEYS = new Set(["trip.cancelled"]);
 const brandLabel = value => value === "all" ? "All subbrands" : ({ tmc: "TMC", rfu: "RFU", travelstall: "Travel Stall", visasure: "Visa Sure" }[value] || value);
 const fields = [
+  { label: "Meeting Recipient Name", key: "name" },
+  { label: "Meeting Institution", key: "institution" },
+  { label: "Meeting Date", key: "date" },
+  { label: "Meeting Time", key: "time" },
+  { label: "Meeting Timezone", key: "timezone" },
+  { label: "Meeting Duration", key: "duration" },
+  { label: "Meeting Link", key: "meeting_url" },
   { label: "Recipient Name", key: "recipient.name" },
   { label: "Recipient Email", key: "recipient.email" },
   { label: "First Name", key: "contact.first_name" },
@@ -227,7 +366,8 @@ function HtmlTravelTemplateEditor({ draft, savedTemplate, setDraft, catalog, exi
     renderedVisualSourceRef.current = visualContent.source;
   }, [mode, visualContent.source, visualContent.html]);
   useLayoutEffect(() => {
-    const editor = mode === "visual" ? visualRef.current : htmlRef.current;
+    if (mode !== "visual") return;
+    const editor = visualRef.current;
     if (editor) setEditorHeight(height => Math.max(height, editor.scrollHeight, 360));
   }, [draft.body, mode]);
   useEffect(() => {
@@ -321,7 +461,7 @@ function HtmlTravelTemplateEditor({ draft, savedTemplate, setDraft, catalog, exi
           <div className="travel-editor-heading"><div className="travel-message-label">Message *</div><details ref={personalizationRef} className="travel-personalization-dropdown"><summary>+ Personalization</summary><div className="travel-personalization-menu"><label htmlFor="travel-merge-field-search">Search merge fields</label><input id="travel-merge-field-search" className="input-field" aria-label="Filter merge fields" placeholder="Filter merge fields..." value={fieldQuery} onChange={event => setFieldQuery(event.target.value)} /><small>{fieldQuery.trim() ? `${visibleFields.length} of ${fields.length}` : `${fields.length} fields`}</small><div className="travel-personalization-fields">{visibleFields.map(item => <button type="button" key={item.key} onMouseDown={event => event.preventDefault()} onClick={() => { insertField(item.key); personalizationRef.current.open = false; }}>{item.label}</button>)}</div></div></details></div>
           <div className="travel-editor-mode-tabs"><button type="button" className={mode === "visual" ? "active" : ""} onClick={() => setMode("visual")}>Visual Editor</button><button type="button" className={mode === "html" ? "active" : ""} onClick={enterHtmlMode}>HTML Editor</button></div>
           <div className="travel-editor-toolbar"><button type="button" className="btn-secondary travel-ai-write" onClick={writeWithAi} disabled={generating}><Sparkles size={14} /> {generating ? "Writing..." : "Write with AI"}</button>{[["bold", <Bold key="bold-icon" size={14} />], ["italic", <Italic key="italic-icon" size={14} />], ["underline", <Underline key="underline-icon" size={14} />], ["justifyLeft", <AlignLeft key="left-icon" size={14} />], ["justifyCenter", <AlignCenter key="center-icon" size={14} />], ["justifyRight", <AlignRight key="right-icon" size={14} />]].map(([name, icon]) => <button key={name} type="button" className="btn-secondary" onClick={() => command(name)}>{icon}</button>)}</div>
-          {mode === "visual" ? <div ref={visualRef} style={{ height: editorHeight, ...visualContent.bodyStyle }} className="travel-rich-editor" contentEditable suppressContentEditableWarning role="textbox" aria-label="Email message" onInput={e => updateVisualBody(e.currentTarget.innerHTML)} onKeyUp={rememberVisualSelection} onMouseUp={rememberVisualSelection} /> : <textarea ref={htmlRef} style={{ height: editorHeight }} className="travel-html-editor" aria-label="HTML email message" value={draft.body || ""} onFocus={() => rememberTextSelection("html")} onSelect={() => rememberTextSelection("html")} onChange={e => { updateBody(e.target.value); rememberTextSelection("html"); }} spellCheck="false" />}
+          {mode === "visual" ? <div ref={visualRef} style={{ height: editorHeight, ...visualContent.bodyStyle }} className="travel-rich-editor" contentEditable suppressContentEditableWarning role="textbox" aria-label="Email message" onInput={e => updateVisualBody(e.currentTarget.innerHTML)} onKeyUp={rememberVisualSelection} onMouseUp={rememberVisualSelection} /> : <HtmlCodeEditor ref={htmlRef} value={draft.body || ""} height={editorHeight} onSelection={() => rememberTextSelection("html")} onChange={body => { updateBody(body); rememberTextSelection("html"); }} />}
           <p className="travel-editor-note">HTML is sanitized before saving. The preview is isolated and merge tags are replaced with sample values only in the preview.</p>
         </section>
         <aside className={`travel-template-preview ${mobileTab === "editor" ? "mobile-hidden" : ""}`}><div className="travel-preview-heading"><div><strong>Live preview</strong><small>{livePreview.subject || "Email subject"}</small></div><div className="travel-preview-controls"><button type="button" className={previewMode === "desktop" ? "active" : ""} onClick={() => setPreviewMode("desktop")}>Desktop</button><button type="button" className={previewMode === "mobile" ? "active" : ""} onClick={() => setPreviewMode("mobile")}>Mobile</button></div></div><div className={`travel-preview-canvas ${previewMode}`}><iframe title="Email live preview" sandbox="" srcDoc={livePreview.body || ""} /></div></aside>

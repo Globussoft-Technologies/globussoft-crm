@@ -221,6 +221,35 @@ describe('TravelEmailAutomation template triggers', () => {
     expect(screen.getByRole('textbox', { name: 'HTML email message' })).toHaveValue('<p>My own design</p>');
   });
 
+  it('keeps fullscreen explicit and preserves the editor view', async () => {
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    fireEvent.click(screen.getByRole('button', { name: /create new template/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'HTML Editor' }));
+
+    const editor = screen.getByRole('textbox', { name: 'HTML email message' });
+    const expand = screen.getByRole('button', { name: 'Expand fullscreen' });
+    editor.setSelectionRange(8, 14);
+    editor.scrollTop = 42;
+    editor.scrollLeft = 12;
+
+    fireEvent.click(expand);
+    expect(editor.closest('.travel-code-editor')).toHaveClass('is-fullscreen');
+    expect(screen.getByRole('button', { name: 'Minimize fullscreen' })).toHaveAttribute('aria-pressed', 'true');
+    expect(editor.selectionStart).toBe(8);
+    expect(editor.selectionEnd).toBe(14);
+    expect(editor.scrollTop).toBe(42);
+    expect(editor.scrollLeft).toBe(12);
+
+    fireEvent.mouseLeave(editor);
+    fireEvent.mouseEnter(document.body);
+    expect(editor.closest('.travel-code-editor')).toHaveClass('is-fullscreen');
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(editor.closest('.travel-code-editor')).not.toHaveClass('is-fullscreen');
+    expect(screen.getByRole('button', { name: 'Expand fullscreen' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
   it('uses custom HTML without adding the CRM email wrapper', async () => {
     renderAutomation();
     await screen.findByRole('heading', { name: 'Registration approved' });

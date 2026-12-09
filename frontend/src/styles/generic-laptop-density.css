@@ -262,6 +262,8 @@
 
 /* Generic CRM Deals: keep the page fixed and scroll only the active list. */
 body[data-vertical="generic"] main.generic-page-content:has(> .generic-deals-pipeline) {
+  box-sizing: border-box;
+  padding: 1rem !important;
   height: calc(100dvh - 72px) !important;
   min-height: 0 !important;
   overflow: hidden !important;
@@ -273,6 +275,13 @@ body[data-vertical="generic"] main.generic-page-content > .generic-deals-pipelin
   display: flex;
   flex-direction: column;
   overflow: hidden !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content
+  > .generic-deals-pipeline
+  > .deals-pipeline-board {
+  flex: 1 1 auto;
+  height: auto !important;
 }
 
 body[data-vertical="generic"] main.generic-page-content > .generic-deals-pipeline .deals-pipeline-list-view {
@@ -596,4 +605,101 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
 body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed td {
   min-width: 0 !important;
   width: auto !important;
+}
+
+/* Reports must size from the rows that are actually rendered. The older
+   block-tbody rules above reserve a fixed 400px body and create a blank area
+   after the last row. Keep one native scroll container for large pages. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card {
+  display: block !important;
+  height: auto !important;
+  min-height: 0 !important;
+  flex: 0 0 auto !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+  display: block !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: clamp(320px, calc(100dvh - 300px), 680px) !important;
+  overflow: auto !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic::after {
+  display: none !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed {
+  display: table !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  width: var(--generic-report-table-min-width, 100%) !important;
+  min-width: var(--generic-report-table-min-width, 100%) !important;
+  max-width: none !important;
+  table-layout: fixed !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed thead {
+  display: table-header-group !important;
+  width: auto !important;
+  height: auto !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed tbody {
+  display: table-row-group !important;
+  width: auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed tr {
+  display: table-row !important;
+  width: auto !important;
+  height: auto !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__generic-table-card--partial .reports-page__table-shell--generic {
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+/* Keep the Generic CRM Leads report wide enough for every configured column.
+   The shell provides horizontal scrolling; the table must not shrink its
+   columns down to a narrow grid. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed--generic-contacts {
+  display: table !important;
+  width: 1800px !important;
+  min-width: 1800px !important;
+  max-width: none !important;
+  table-layout: auto !important;
+  color: var(--text-primary) !important;
+  opacity: 1 !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed--generic-contacts th,
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed--generic-contacts td {
+  color: var(--text-primary) !important;
+  opacity: 1 !important;
+  max-width: none !important;
+  min-width: 120px !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed--generic-contacts th:first-child,
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic > table.reports-page__detail-table-fixed--generic-contacts td:first-child {
+  min-width: 220px !important;
+}
+
+/* Keep both axes available inside the report card so every configured column
+   and every rendered row can be reached without expanding the page itself. */
+body[data-vertical="generic"] main.generic-page-content .reports-page__table-shell--generic {
+  overflow-x: auto !important;
+  overflow-y: auto !important;
+  scrollbar-gutter: stable both-edges;
+  overscroll-behavior: contain;
 }

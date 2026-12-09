@@ -181,6 +181,7 @@ function verifyWellnessRole(allowed, opts = {}) {
         const userPerms = await requirePermissionModule.getUserPermissions(
           req.user.tenantId,
           req.user.userId,
+          vertical,
         );
         if (anyOfPermissions.some(({ module, action }) =>
           userPerms.has(`${module}.${action}`),
@@ -230,6 +231,7 @@ function verifyWellnessRole(allowed, opts = {}) {
         const userPerms = await requirePermissionModule.getUserPermissions(
           req.user.tenantId,
           req.user.userId,
+          vertical,
         );
         if (anyOfPermissions.some(({ module, action }) =>
           userPerms.has(`${module}.${action}`),

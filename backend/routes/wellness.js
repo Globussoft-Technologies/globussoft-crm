@@ -124,6 +124,9 @@ const WELLNESS_ROUTE_OPTIONS = {
 };
 const wellnessPageGate = (roles, module, action) =>
   roleOrWellnessPermission(roles, [{ module, action }], WELLNESS_ROUTE_OPTIONS);
+const membershipPlanWriteGate = verifyWellnessRole(["admin", "manager"], {
+  anyOfPermissions: [{ module: "services", action: "write" }],
+});
 // RBAC permission gate for the staff-authed "My Prescriptions" page 
 // see GET /api/wellness/my-prescriptions below. Lets any role granted
 // `my_prescriptions.read` view their OWN linked Patient's Rx without
@@ -485,6 +488,10 @@ const patientWriteGate = adminOrPerm("patients", "write");
 const patientUpdateGate = adminOrPerm("patients", "update");
 const patientDeleteGate = adminOrPerm("patients", "delete");
 const patientExportGate = adminOrPerm("patients", "export");
+const patientCsvExportGate = verifyWellnessRole(
+  ["telecaller", "admin", "manager"],
+  { anyOfPermissions: [{ module: "patients", action: "export" }] },
+);
 // The visits API is shared by the Visits, Appointments, Calendar, Waitlist,
 // and My Appointments pages. Keep the accepted grants to those surfaces;
 // unrelated Patients/Prescriptions/Consents grants do not unlock visit data.
@@ -495,12 +502,19 @@ const visitReadGate = wellnessAnyPerm([
   { module: "calendar", action: "read" },
   { module: "waitlist", action: "read" },
 ]);
-const visitWriteGate = wellnessAnyPerm([
-  { module: "visits", action: "write" },
-  { module: "appointments", action: "write" },
-  { module: "book_appointment", action: "write" },
-  { module: "calendar", action: "write" },
-]);
+const visitWriteGate = verifyWellnessRole(
+  ["clinical", "doctor", "professional", "telecaller", "admin", "manager"],
+  {
+    anyOfPermissions: [
+      { module: "visits", action: "write" },
+      { module: "appointments", action: "write" },
+      { module: "book_appointment", action: "write" },
+      { module: "calendar", action: "write" },
+    ],
+    permissionsAuthoritative: true,
+    deny: ["helper"],
+  },
+);
 const visitUpdateGate = wellnessAnyPerm([
   { module: "visits", action: "update" },
   { module: "appointments", action: "update" },
@@ -526,7 +540,9 @@ const prescriptionReadGate = adminOrPerm("prescriptions", "read");
 const prescriptionWriteGate = verifyWellnessRole(["doctor", "admin"], {
   denialCode: "CLINICAL_ROLE_REQUIRED",
 });
-const prescriptionUpdateGate = adminOrPerm("prescriptions", "update");
+const prescriptionUpdateGate = verifyWellnessRole(["doctor", "admin"], {
+  denialCode: "CLINICAL_ROLE_REQUIRED",
+});
 const consentReadGate = adminOrPerm("consents", "read");
 const consentWriteGate = adminOrPerm("consents", "write");
 const consentUpdateGate = adminOrPerm("consents", "update");
@@ -1414,7 +1430,7 @@ router.get("/patients", patientReadGate, async (req, res) => {
 //
 // Every unmasked export emits a PII_DISCLOSED audit row with the row count
 // + record IDs (capped at 200)  disclosure has full traceability.
-router.get("/patients.csv", patientExportGate, async (req, res) => {
+router.get("/patients.csv", patientCsvExportGate, async (req, res) => {
   try {
     const { q, locationId } = req.query;
     const wantMasked = req.query.masked === "1" || req.query.masked === "true";
@@ -6515,7 +6531,10 @@ router.get("/role-types", async (req, res) => {
 
 router.post(
   "/role-types",
-  adminOrPerm("settings", "manage"),
+  verifyWellnessRole(["admin", "manager"], {
+    anyOfPermissions: [{ module: "settings", action: "manage" }],
+    permissionsAuthoritative: true,
+  }),
   async (req, res) => {
     try {
       const { key, label, icon, color, canTakeVisits, sortOrder } =
@@ -6945,7 +6964,7 @@ router.get("/membership-plans/:id", async (req, res) => {
 // /services pattern at line 1955).
 router.post(
   "/membership-plans",
-  adminOrPerm("services", "write"),
+  membershipPlanWriteGate,
   async (req, res) => {
     try {
       const { name, description, durationDays, price, currency, entitlements } =
@@ -7037,7 +7056,7 @@ router.post(
 
 router.put(
   "/membership-plans/:id",
-  adminOrPerm("services", "write"),
+  membershipPlanWriteGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -14922,7 +14941,7 @@ router.post("/public/enquiry", publicEnquiryLimiter, async (req, res) => {
 
 router.get(
   "/my-prescriptions",
-  requirePermission("my_prescriptions", "read"),
+  requirePermission("my_prescriptions", "read", { wellnessTenantRequired: true }),
   async (req, res) => {
     try {
       const patient = await prisma.patient.findFirst({
@@ -15003,7 +15022,7 @@ router.get(
 
 router.get(
   "/my-prescriptions/:id/pdf",
-  requirePermission("my_prescriptions", "read"),
+  requirePermission("my_prescriptions", "read", { wellnessTenantRequired: true }),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -15660,10 +15679,7 @@ const DISPOSITION_STATUS = {
 // it; clinical staff (doctor/professional/helper) must not see this pipeline.
 router.get(
   "/telecaller/queue",
-  verifyWellnessRole(["telecaller", "admin", "manager"], {
-    anyOfPermissions: [{ module: "wellness_telecaller", action: "read" }],
-    deny: ["clinical", "doctor", "professional", "helper"],
-  }),
+  adminOrPerm("wellness_telecaller", "read"),
   async (req, res) => {
     try {
       const leads = await prisma.contact.findMany({
@@ -15716,10 +15732,7 @@ router.get(
 
 router.post(
   "/telecaller/dispose",
-  verifyWellnessRole(["telecaller", "admin", "manager"], {
-    anyOfPermissions: [{ module: "wellness_telecaller", action: "update" }],
-    deny: ["clinical", "doctor", "professional", "helper"],
-  }),
+  adminOrPerm("wellness_telecaller", "update"),
   async (req, res) => {
     try {
       const { contactId, disposition, notes } = req.body || {};

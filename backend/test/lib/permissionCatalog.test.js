@@ -92,6 +92,7 @@ describe('isValidPermission (union surface)', () => {
   it('accepts Generic CRM WhatsApp write permission when Wellness exposes read-only WhatsApp', () => {
     expect(getCatalogForVertical('generic').whatsapp).toContain('write');
     expect(getCatalogForVertical('wellness').whatsapp).toEqual(['read']);
+    expect(getCatalogForVertical('wellness').wellness_whatsapp_automations).toEqual(['write']);
     expect(isValidPermission('whatsapp', 'write')).toBe(true);
   });
 

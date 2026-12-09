@@ -43,11 +43,18 @@ const renewals = require("../lib/prescriptionRenewalService");
 const { writeAudit } = require("../lib/audit");
 const { resolveStockForDrugs, summarizeStock } = require("../lib/drugStock");
 
-const readGate = [verifyToken, requirePermission("wellness_prescription_requests", "read")];
+const WELLNESS_PERMISSION_OPTIONS = { wellnessTenantRequired: true };
+const readGate = [
+  verifyToken,
+  requirePermission("wellness_prescription_requests", "read", WELLNESS_PERMISSION_OPTIONS),
+];
 
 // Actioning a request is a clinical decision with a patient-visible outcome,
 // so the allow list is narrower than read: no telecaller, no professional.
-const writeGate = [verifyToken, requirePermission("wellness_prescription_requests", "update")];
+const writeGate = [
+  verifyToken,
+  requirePermission("wellness_prescription_requests", "update", WELLNESS_PERMISSION_OPTIONS),
+];
 
 function sendRenewalError(res, err, context, fallback) {
   if (err && err.name === "RenewalRequestError") {

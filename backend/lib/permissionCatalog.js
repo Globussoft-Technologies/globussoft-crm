@@ -475,6 +475,11 @@ WELLNESS_MODULES.wellness_working_hours = ["read", "update"];
 // catalog. Keep its complete mutation surface available to Wellness roles.
 WELLNESS_MODULES.wellness_field_permissions = [...GENERIC_MODULES.field_permissions];
 
+// Automation settings can trigger patient messaging. Keep that write access
+// separate from the shared WhatsApp permission, whose Wellness surface is
+// intentionally read-only.
+WELLNESS_MODULES.wellness_whatsapp_automations = ["write"];
+
 // Per-vertical catalogs (what the matrix renders for each tenant type)
 // ─────────────────────────────────────────────────────────────────────
 const PERMISSION_CATALOG_GENERIC = { ...COMMON_MODULES, ...GENERIC_MODULES };
@@ -569,6 +574,10 @@ const ADMIN_DOMAIN = {
 };
 
 const WELLNESS_DOMAINS_BODY = [
+  {
+    domain: "Wellness Communications",
+    modules: ["wellness_whatsapp_automations"],
+  },
   {
     domain: "Wellness Financial",
     modules: ["gift_cards", "patient_wallets"],

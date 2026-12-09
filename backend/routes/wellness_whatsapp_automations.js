@@ -17,16 +17,13 @@ const {
 } = require("../lib/wellnessWhatsAppAutomation");
 
 const router = express.Router();
-const automationRoleDeny = ["clinical", "doctor", "professional", "helper", "telecaller"];
 const automationRead = verifyWellnessRole(["admin", "manager"], {
   anyOfPermissions: [{ module: "whatsapp", action: "read" }],
   permissionsAuthoritative: true,
-  deny: automationRoleDeny,
 });
 const automationUpdate = verifyWellnessRole(["admin", "manager"], {
-  anyOfPermissions: [{ module: "whatsapp", action: "write" }],
+  anyOfPermissions: [{ module: "wellness_whatsapp_automations", action: "write" }],
   permissionsAuthoritative: true,
-  deny: automationRoleDeny,
 });
 
 const catalogues = new Map([

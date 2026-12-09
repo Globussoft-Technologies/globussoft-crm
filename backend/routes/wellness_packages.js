@@ -36,8 +36,9 @@ const { verifyToken } = require("../middleware/auth");
 const { requirePermission } = require("../middleware/requirePermission");
 
 const router = express.Router();
-const myPackagesReadGate = requirePermission("wellness_my_packages", "read");
-const staffPackagesReadGate = requirePermission("wellness_packages", "read");
+const WELLNESS_PERMISSION_OPTIONS = { wellnessTenantRequired: true };
+const myPackagesReadGate = requirePermission("wellness_my_packages", "read", WELLNESS_PERMISSION_OPTIONS);
+const staffPackagesReadGate = requirePermission("wellness_packages", "read", WELLNESS_PERMISSION_OPTIONS);
 
 function requireMyPackagesPermission(req, res, next) {
   const isCustomer = req.user.userType === "CUSTOMER" || req.user.role === "CUSTOMER";
@@ -58,9 +59,9 @@ function requirePackageListPermission(req, res, next) {
 const tenantWhere = (req, extra = {}) => ({ tenantId: req.user.tenantId, ...extra });
 
 // Package CRUD follows the Memberships page's explicit action grants.
-const canCreatePackage = requirePermission("wellness_packages", "write");
-const canUpdatePackage = requirePermission("wellness_packages", "update");
-const canDeletePackage = requirePermission("wellness_packages", "delete");
+const canCreatePackage = requirePermission("wellness_packages", "write", WELLNESS_PERMISSION_OPTIONS);
+const canUpdatePackage = requirePermission("wellness_packages", "update", WELLNESS_PERMISSION_OPTIONS);
+const canDeletePackage = requirePermission("wellness_packages", "delete", WELLNESS_PERMISSION_OPTIONS);
 
 // An optional patient assignment creates a clinical TreatmentPlan as well as
 // commercial package config. Keep that path behind the same PHI-write posture
@@ -92,8 +93,8 @@ function requirePatientWriteForAssignment(req, res, next) {
 // Handling a session request is scheduling work, not catalog config, so it
 // takes the same gate as the rest of the appointment book rather than the
 // admin-only gate that guards package pricing.
-const schedulingReadGate = requirePermission("appointments", "read");
-const schedulingUpdateGate = requirePermission("appointments", "update");
+const schedulingReadGate = requirePermission("appointments", "read", WELLNESS_PERMISSION_OPTIONS);
+const schedulingUpdateGate = requirePermission("appointments", "update", WELLNESS_PERMISSION_OPTIONS);
 
 const MAX_SESSIONS = 60;
 const MAX_SERVICES_PER_PACKAGE = 25;

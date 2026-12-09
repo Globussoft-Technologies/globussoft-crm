@@ -24,13 +24,14 @@ const tenantWhere = (req, extra = {}) => ({ tenantId: req.user.tenantId, ...extr
 // any future custom clinical role with canTakeVisits=true).
 // `prescriptions.write` lets a prescriber add a missing drug while full
 // catalogue management remains behind `wellness_drugs.write`.
-const readGate = requirePermission("wellness_drugs", "read");
-const writeGate = requirePermission("wellness_drugs", "write");
+const WELLNESS_PERMISSION_OPTIONS = { wellnessTenantRequired: true };
+const readGate = requirePermission("wellness_drugs", "read", WELLNESS_PERMISSION_OPTIONS);
+const writeGate = requirePermission("wellness_drugs", "write", WELLNESS_PERMISSION_OPTIONS);
 // Quick-add is a PRESCRIBER action, not catalogue admin — a doctor who finds
 // no "Paracetamol" mid-consultation has to be able to add it, or they will type
 // it as free text and the catalogue never learns about it. Narrower than
 // writeGate in what it can set (name + form only, never stock).
-const prescriberGate = requirePermission("prescriptions", "write");
+const prescriberGate = requirePermission("prescriptions", "write", WELLNESS_PERMISSION_OPTIONS);
 
 /**
  * Parse a stock count. Returns null when the value is present but unusable so

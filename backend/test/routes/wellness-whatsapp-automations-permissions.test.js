@@ -84,8 +84,8 @@ describe('Wellness WhatsApp automation authorization', () => {
     expect(prisma.tenantSetting.findUnique).not.toHaveBeenCalled();
   });
 
-  test('a telecaller with whatsapp.write can update automation settings', async () => {
-    permissionModule.getUserPermissions = vi.fn(async () => new Set(['whatsapp.write']));
+  test('a telecaller with the automation write grant can update automation settings', async () => {
+    permissionModule.getUserPermissions = vi.fn(async () => new Set(['wellness_whatsapp_automations.write']));
 
     const res = await request(makeApp())
       .put('/api/wellness/whatsapp-automations')
@@ -95,6 +95,19 @@ describe('Wellness WhatsApp automation authorization', () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(prisma.tenantSetting.upsert).toHaveBeenCalledOnce();
+  });
+
+  test('the shared whatsapp.write grant does not authorize automation changes', async () => {
+    permissionModule.getUserPermissions = vi.fn(async () => new Set(['whatsapp.write']));
+
+    const res = await request(makeApp())
+      .put('/api/wellness/whatsapp-automations')
+      .set('Authorization', bearer({ wellnessRole: 'telecaller' }))
+      .send({ settings: {} });
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(prisma.tenantSetting.upsert).not.toHaveBeenCalled();
   });
 
   test('a non-denied custom role can read settings through whatsapp.read', async () => {

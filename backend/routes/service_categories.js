@@ -16,9 +16,10 @@ const { requirePermission } = require("../middleware/requirePermission");
 const router = express.Router();
 
 const tenantWhere = (req, extra = {}) => ({ tenantId: req.user.tenantId, ...extra });
-const canCreateCategory = requirePermission("wellness_service_categories", "write");
-const canUpdateCategory = requirePermission("wellness_service_categories", "update");
-const canDeleteCategory = requirePermission("wellness_service_categories", "delete");
+const WELLNESS_PERMISSION_OPTIONS = { wellnessTenantRequired: true };
+const canCreateCategory = requirePermission("wellness_service_categories", "write", WELLNESS_PERMISSION_OPTIONS);
+const canUpdateCategory = requirePermission("wellness_service_categories", "update", WELLNESS_PERMISSION_OPTIONS);
+const canDeleteCategory = requirePermission("wellness_service_categories", "delete", WELLNESS_PERMISSION_OPTIONS);
 
 // ── ServiceCategory CRUD ───────────────────────────────────────────
 

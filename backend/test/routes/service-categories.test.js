@@ -118,6 +118,8 @@ prisma.serviceCategory.findFirst = vi.fn();
 prisma.serviceCategory.create = vi.fn();
 prisma.serviceCategory.update = vi.fn();
 prisma.serviceCategory.delete = vi.fn();
+prisma.tenant = prisma.tenant || {};
+prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'wellness' });
 prisma.$transaction = vi.fn((operations) => Promise.all(operations));
 
 import express from 'express';

@@ -61,8 +61,9 @@ const { writeAudit } = require("../lib/audit");
 // (doctor / professional / telecaller / admin / manager). Helper +
 // cashier intentionally excluded — helpers are non-clinical, cashier is
 // gated to POS-only per PRD_WELLNESS_RBAC DD-5.6.
-const phiReadGate = requirePermission("patient_wallets", "read");
-const walletReadGate = requirePermission("patient_wallets", "read");
+const WELLNESS_PERMISSION_OPTIONS = { wellnessTenantRequired: true };
+const phiReadGate = requirePermission("patient_wallets", "read", WELLNESS_PERMISSION_OPTIONS);
+const walletReadGate = requirePermission("patient_wallets", "read", WELLNESS_PERMISSION_OPTIONS);
 
 // Mirrored from routes/wellness.js:147. Centralised so every route in
 // this file applies tenant scope the same way.
@@ -579,7 +580,7 @@ const MAX_TOPUP_CENTS = 10_000_000; // ₹100,000 = ₹1L cap per single top-up
 // actually books money; doctor/professional/manager/admin can also top
 // up (e.g. an admin reconciling an offline cash bundle). Helper and
 // telecaller are excluded — see route comment block above.
-const topupGate = requirePermission("patient_wallets", "write");
+const topupGate = requirePermission("patient_wallets", "write", WELLNESS_PERMISSION_OPTIONS);
 
 // Prisma Decimal → plain Number helper. WalletBonusRule.bonusPercent is
 // `Decimal @db.Decimal(5,2)` which Prisma returns as a Decimal.js

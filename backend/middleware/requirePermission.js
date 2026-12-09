@@ -183,17 +183,6 @@ function filterPermissionsForVertical(permissions, vertical) {
   return filtered;
 }
 
-function isWellnessOnlyPermission(module, action) {
-  const wellnessCatalog = getCatalogForVertical('wellness');
-  const genericCatalog = getCatalogForVertical('generic');
-  const travelCatalog = getCatalogForVertical('travel');
-  return Boolean(
-    wellnessCatalog[module]?.includes(action) &&
-    !genericCatalog[module]?.includes(action) &&
-    !travelCatalog[module]?.includes(action),
-  );
-}
-
 async function resolveRequestPermissionVertical(req) {
   const verifiedVertical =
     req.travelTenant?.id === req.user.tenantId
@@ -210,14 +199,6 @@ function wellnessTenantRequired(res) {
   return res.status(403).json({
     error: 'This route is available only to Wellness organizations',
     code: 'WELLNESS_TENANT_REQUIRED',
-  });
-}
-
-function permissionDenied(res, message, required, wellnessOnly) {
-  return res.status(403).json({
-    error: message,
-    code: wellnessOnly ? 'WELLNESS_ROLE_FORBIDDEN' : 'RBAC_DENIED',
-    required,
   });
 }
 
@@ -545,6 +526,12 @@ async function getUserPermissions(tenantId, userId, verifiedVertical = null) {
  * Middleware factory: returns an Express middleware function that checks permission.
  *
  * Options:
+ *   wellnessTenantRequired (bool, default false)
+ *     Set for routes whose URL/contract is Wellness-only. Do not infer this
+ *     from the permission catalog: shared APIs such as generic CSV import/
+ *     export also use legacy `services` and `products` permission names.
+ *     Explicit route options preserve the vertical boundary without
+ *     misclassifying those shared endpoints.
  *   allowCustomer (bool, default false)
  *     Per-route override of the CUSTOMER blanket-deny. The central path
  *     for this is the CUSTOMER_SAFE_PERMISSIONS Set at the top of this
@@ -565,7 +552,7 @@ function requirePermission(module, action, opts = {}) {
   }
 
   const requiredPerm = `${module}.${action}`;
-  const wellnessOnly = isWellnessOnlyPermission(module, action);
+  const requiresWellnessTenant = opts.wellnessTenantRequired === true;
   const allowCustomer =
     !!opts.allowCustomer || CUSTOMER_SAFE_PERMISSIONS.has(requiredPerm);
 
@@ -601,7 +588,7 @@ function requirePermission(module, action, opts = {}) {
   return async (req, res, next) => {
     try {
       let permissionVertical = null;
-      if (wellnessOnly) {
+      if (requiresWellnessTenant) {
         if (!req.user || !req.user.tenantId) {
           return res.status(401).json({ error: 'Unauthorized' });
         }
@@ -662,7 +649,7 @@ function requirePermission(module, action, opts = {}) {
           }
           return res.status(403).json({
             error: `Access denied: requires ${module}.${action}`,
-            code: wellnessOnly ? 'WELLNESS_ROLE_FORBIDDEN' : 'RBAC_DENIED',
+            code: 'RBAC_DENIED',
             required: requiredPerm,
           });
         }
@@ -674,12 +661,11 @@ function requirePermission(module, action, opts = {}) {
       // to callers who never had permission to use the feature and masks the
       // canonical RBAC_DENIED response.
       if (!hasPermissionForRoute(userPermissions, module, action, permissionVertical)) {
-        return permissionDenied(
-          res,
-          `Access denied: requires ${module}.${action}`,
-          requiredPerm,
-          wellnessOnly,
-        );
+        return res.status(403).json({
+          error: `Access denied: requires ${module}.${action}`,
+          code: 'RBAC_DENIED',
+          required: requiredPerm,
+        });
       }
 
       // Tenant page availability is an upper bound over an otherwise valid
@@ -819,9 +805,7 @@ function requireAnyPermission(perms, opts = {}) {
     }
   }
   const requiredKeys = perms.map((p) => `${p.module}.${p.action}`);
-  const wellnessOnly = perms.every(({ module, action }) =>
-    isWellnessOnlyPermission(module, action),
-  );
+  const requiresWellnessTenant = opts.wellnessTenantRequired === true;
   // Allow CUSTOMER only when EVERY listed perm is customer-safe; if
   // any one isn't, deny CUSTOMER (matches the per-perm contract).
   const allowCustomer =
@@ -831,7 +815,7 @@ function requireAnyPermission(perms, opts = {}) {
   return async (req, res, next) => {
     try {
       let permissionVertical = null;
-      if (wellnessOnly) {
+      if (requiresWellnessTenant) {
         if (!req.user || !req.user.tenantId) {
           return res.status(401).json({ error: 'Unauthorized' });
         }
@@ -882,7 +866,7 @@ function requireAnyPermission(perms, opts = {}) {
           }
           return res.status(403).json({
             error: `Access denied: requires one of ${requiredKeys.join(', ')}`,
-            code: wellnessOnly ? 'WELLNESS_ROLE_FORBIDDEN' : 'RBAC_DENIED',
+            code: 'RBAC_DENIED',
             requiredAny: requiredKeys,
           });
         }
@@ -894,7 +878,7 @@ function requireAnyPermission(perms, opts = {}) {
       }
       return res.status(403).json({
         error: `Access denied: requires one of ${requiredKeys.join(', ')}`,
-        code: wellnessOnly ? 'WELLNESS_ROLE_FORBIDDEN' : 'RBAC_DENIED',
+        code: 'RBAC_DENIED',
         requiredAny: requiredKeys,
       });
     } catch (err) {

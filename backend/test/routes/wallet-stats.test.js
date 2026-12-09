@@ -48,6 +48,8 @@ prisma.walletTransaction.findMany = vi.fn();
 
 prisma.walletCreditBatch = prisma.walletCreditBatch || {};
 prisma.walletCreditBatch.count = vi.fn();
+prisma.tenant = prisma.tenant || {};
+prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'wellness' });
 
 prisma.revokedToken = prisma.revokedToken || {};
 prisma.revokedToken.findUnique = vi.fn().mockResolvedValue(null);

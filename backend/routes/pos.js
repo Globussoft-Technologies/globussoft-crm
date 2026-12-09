@@ -50,10 +50,11 @@ const tenantWhere = (req, extra = {}) => ({
 // configure registers / refund.
 // `anyOfPermissions` lets any RBAC role granted `pos.manage` (admin
 // surfaces — register config, refunds) reach the admin-gated endpoints.
-const adminGate = requirePermission("wellness_pos", "manage");
+const WELLNESS_PERMISSION_OPTIONS = { wellnessTenantRequired: true };
+const adminGate = requirePermission("wellness_pos", "manage", WELLNESS_PERMISSION_OPTIONS);
 // DD-5.7 round-2 RESOLVED 2026-05-25: void + refund endpoints are
 // ADMIN-only (manager explicitly denied). See the §3.9 block below.
-const strictAdminGate = requirePermission("wellness_pos", "manage");
+const strictAdminGate = requirePermission("wellness_pos", "manage", WELLNESS_PERMISSION_OPTIONS);
 // "clinical" meta-token covers ALL clinical staff (doctor, professional,
 // nurse, stylist, plus any future custom clinical role with
 // canTakeVisits=true). Telecaller + helper stay as literals because they
@@ -66,7 +67,7 @@ const strictAdminGate = requirePermission("wellness_pos", "manage");
 const cashierGate = requireAnyPermission([
   { module: "wellness_pos", action: "read" },
   { module: "wellness_pos", action: "write" },
-]);
+], WELLNESS_PERMISSION_OPTIONS);
 
 // ── Sale-side loyalty auto-credit (PRD Gap §2 item 9) ────────────────
 // Sibling of routes/wellness.js maybeAutoCreditLoyalty(visit, ...). The

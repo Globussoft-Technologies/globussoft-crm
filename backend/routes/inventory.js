@@ -94,22 +94,23 @@ const tenantWhere = (req, extra = {}) => ({ tenantId: req.user.tenantId, ...extr
 // Write / update / delete / manage stay blanket-denied for CUSTOMER —
 // none of those permissions are in CUSTOMER_SAFE_PERMISSIONS. The
 // matrix checkbox is a no-op on those even if ticked.
-const canReadProducts = requirePermission("products", "read");
-const canWriteProducts = requirePermission("products", "write");
-const canUpdateProducts = requirePermission("products", "update");
-const canDeleteProducts = requirePermission("products", "delete");
-const canManageProducts = requirePermission("products", "manage");
-const canReadInventory = requirePermission("inventory", "read");
-const canWriteInventory = requirePermission("inventory", "write");
-const canUpdateInventory = requirePermission("inventory", "update");
-const canDeleteInventory = requirePermission("inventory", "delete");
-const canManageInventory = requirePermission("inventory", "manage");
+const WELLNESS_PERMISSION_OPTIONS = { wellnessTenantRequired: true };
+const canReadProducts = requirePermission("products", "read", WELLNESS_PERMISSION_OPTIONS);
+const canWriteProducts = requirePermission("products", "write", WELLNESS_PERMISSION_OPTIONS);
+const canUpdateProducts = requirePermission("products", "update", WELLNESS_PERMISSION_OPTIONS);
+const canDeleteProducts = requirePermission("products", "delete", WELLNESS_PERMISSION_OPTIONS);
+const canManageProducts = requirePermission("products", "manage", WELLNESS_PERMISSION_OPTIONS);
+const canReadInventory = requirePermission("inventory", "read", WELLNESS_PERMISSION_OPTIONS);
+const canWriteInventory = requirePermission("inventory", "write", WELLNESS_PERMISSION_OPTIONS);
+const canUpdateInventory = requirePermission("inventory", "update", WELLNESS_PERMISSION_OPTIONS);
+const canDeleteInventory = requirePermission("inventory", "delete", WELLNESS_PERMISSION_OPTIONS);
+const canManageInventory = requirePermission("inventory", "manage", WELLNESS_PERMISSION_OPTIONS);
 
 // Service image uploads follow the service catalog grants. Inventory stats
 // follow the inventory page grant; neither route depends on built-in role
 // names.
-const serviceImageUpdate = requirePermission("services", "update");
-const inventoryRead = requirePermission("inventory", "read");
+const serviceImageUpdate = requirePermission("services", "update", WELLNESS_PERMISSION_OPTIONS);
+const inventoryRead = requirePermission("inventory", "read", WELLNESS_PERMISSION_OPTIONS);
 
 // ── ProductCategory CRUD ───────────────────────────────────────────
 

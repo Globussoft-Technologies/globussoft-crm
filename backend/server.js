@@ -593,33 +593,10 @@ const io = new Server(server, {
   },
 });
 // Socket.IO connections do not pass through Express' verifyToken middleware.
-// Notification and presence clients supply a token; validate it before
+// Notification clients supply a token; validate it before
 // joining private rooms. Other unauthenticated app sockets remain supported.
 const jwt = require("jsonwebtoken");
 const { JWT_SECRET } = require("./config/secrets");
-const presenceColors = [
-  "#ef4444",
-  "#3b82f6",
-  "#10b981",
-  "#f59e0b",
-  "#8b5cf6",
-  "#ec4899",
-];
-const activePresenceCursors = new Map();
-const PRESENCE_CURSOR_TTL_MS = 30_000;
-
-function prunePresenceCursors(tenantId, room) {
-  const now = Date.now();
-  for (const [socketId, cursor] of activePresenceCursors.entries()) {
-    if (
-      cursor.tenantId === tenantId
-      && now - cursor.updatedAt > PRESENCE_CURSOR_TTL_MS
-    ) {
-      activePresenceCursors.delete(socketId);
-      io.to(room).emit("user_left", socketId);
-    }
-  }
-}
 
 // Set global io reference for eventBus notifications
 const { setIO } = require("./lib/eventBus");
@@ -652,16 +629,6 @@ io.on("connection", (socket) => {
       const payload = jwt.verify(token, JWT_SECRET);
       if (payload.userId && !payload.patientId) {
         socket.join(`user:${payload.userId}`);
-        const userId = Number(payload.userId);
-        const tenantId = Number(payload.tenantId);
-        if (
-          Number.isSafeInteger(userId)
-          && userId > 0
-          && Number.isSafeInteger(tenantId)
-          && tenantId > 0
-        ) {
-          socket.authenticatedUser = { userId, tenantId };
-        }
       }
     } catch (_err) {
       // Non-notification sockets may connect without auth; invalid tokens do
@@ -669,74 +636,12 @@ io.on("connection", (socket) => {
     }
   }
 
-  socket.on("join_presence", async () => {
-    const identity = socket.authenticatedUser;
-    if (!identity) return;
-    try {
-      const user = await prisma.user.findFirst({
-        where: { id: identity.userId, tenantId: identity.tenantId },
-        select: { name: true },
-      });
-      if (!user) return;
-      const room = `presence:tenant:${identity.tenantId}`;
-      socket.join(room);
-      socket.userData = {
-        id: socket.id,
-        userId: identity.userId,
-        tenantId: identity.tenantId,
-        room,
-        name: user.name || "Teammate",
-        color: presenceColors[Math.floor(Math.random() * presenceColors.length)],
-      };
-      prunePresenceCursors(identity.tenantId, room);
-      for (const cursor of activePresenceCursors.values()) {
-        if (cursor.tenantId === identity.tenantId) {
-          socket.emit("cursor_update", cursor.data);
-        }
-      }
-    } catch (error) {
-      console.error("[Socket] Could not join tenant presence:", error.message);
-    }
-  });
-
-  socket.on("mouse_move", (data) => {
-    if (!socket.userData) return;
-    const rx = Number(data?.rx);
-    const ry = Number(data?.ry);
-    if (
-      !Number.isFinite(rx)
-      || !Number.isFinite(ry)
-      || rx < 0
-      || rx > 1
-      || ry < 0
-      || ry > 1
-    ) return;
-    prunePresenceCursors(socket.userData.tenantId, socket.userData.room);
-    const cursor = {
-      id: socket.id,
-      rx,
-      ry,
-      name: socket.userData.name,
-      color: socket.userData.color,
-    };
-    activePresenceCursors.set(socket.id, {
-      tenantId: socket.userData.tenantId,
-      updatedAt: Date.now(),
-      data: cursor,
-    });
-    socket.to(socket.userData.room).emit("cursor_update", cursor);
-  });
-
   socket.on("join_room", (room) => {
     socket.join(room);
   });
 
   socket.on("disconnect", () => {
     console.log(`[Socket] Client disconnected: ${socket.id}`);
-    if (socket.userData) {
-      activePresenceCursors.delete(socket.id);
-      socket.to(socket.userData.room).emit("user_left", socket.id);
-    }
   });
 });
 

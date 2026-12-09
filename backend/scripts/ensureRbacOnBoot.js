@@ -60,6 +60,7 @@ const TRAVEL_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.travelSidebarPermissions.v
 const TRAVEL_PUBLIC_LINKS_PERMISSION_MIGRATION_KEY = 'rbac.travelPublicLinksPermission.v1';
 const WELLNESS_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.wellnessSidebarPermissions.v2';
 const WELLNESS_ROUTE_PERMISSION_MIGRATION_KEY = 'rbac.wellnessRoutePermissions.v1';
+const WELLNESS_WHATSAPP_AUTOMATION_PERMISSION_MIGRATION_KEY = 'rbac.wellnessWhatsAppAutomationPermission.v1';
 const WELLNESS_MY_PACKAGES_CUSTOMER_PERMISSION_MIGRATION_KEY = 'rbac.wellnessMyPackagesCustomerPermission.v1';
 
 const MANAGER_PERMISSIONS = [
@@ -1033,6 +1034,58 @@ async function migrateWellnessRoutePermissions(stats, tenantId) {
 }
 
 /**
+ * Give existing roles that manage tenant settings the dedicated permission
+ * for changing patient WhatsApp automation settings. The shared Wellness
+ * `whatsapp` card remains read-only; write access is scoped to this feature.
+ */
+async function migrateWellnessWhatsAppAutomationPermission(stats, tenantId) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_WHATSAPP_AUTOMATION_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  const catalog = getCatalogForVertical('wellness');
+  const grants = sidebarGrantBatch(stats);
+  const roles = await prisma.role.findMany({
+    where: { tenantId },
+    include: { permissions: true },
+  });
+
+  for (const role of roles) {
+    const existing = new Set(
+      (role.permissions || []).map((permission) => `${permission.module}.${permission.action}`),
+    );
+    if (!existing.has('settings.manage')) continue;
+    if (catalog.wellness_whatsapp_automations?.includes('write')) {
+      grants.add(role.id, existing, 'wellness_whatsapp_automations', 'write');
+    }
+  }
+
+  await grants.flush();
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_WHATSAPP_AUTOMATION_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: WELLNESS_WHATSAPP_AUTOMATION_PERMISSION_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
+/**
  * Give existing customer roles the new patient-scoped My Packages grant once.
  * The general Wellness sidebar migration may already have run on a tenant,
  * so this feature gets its own marker instead of relying on that older marker.
@@ -1447,6 +1500,7 @@ async function provisionTenantRbacInternal(stats, tenantId, vertical) {
     if (isWellness) {
       await migrateWellnessSidebarPermissions(stats, tenantId);
       await migrateWellnessRoutePermissions(stats, tenantId);
+      await migrateWellnessWhatsAppAutomationPermission(stats, tenantId);
       await migrateWellnessMyPackagesCustomerPermission(stats, tenantId);
     }
     await migrateNotificationSettingsDefaults(stats, tenantId, vertical);

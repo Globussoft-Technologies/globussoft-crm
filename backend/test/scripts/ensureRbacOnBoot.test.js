@@ -321,7 +321,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('wellness_adsgpt.read');
     expect(grants).toContain('wellness_callified.read');
     expect(grants).not.toContain('wellness_my_packages.read');
-    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(4);
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(5);
   });
 
   test('focused Wellness route migration adds settings actions without replaying sidebar grants', async () => {
@@ -350,6 +350,35 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('wellness_holidays.delete');
     expect(grants).toContain('wellness_working_hours.update');
     expect(grants).not.toContain('wellness_reports.read');
+  });
+
+  test('Wellness automation write migrates only to roles with settings.manage', async () => {
+    mockPrisma.tenantSetting.findUnique.mockImplementation(async ({ where }) => {
+      if (where.tenantId_key.key === 'rbac.wellnessSidebarPermissions.v2') {
+        return { id: 990 };
+      }
+      return null;
+    });
+    mockPrisma.role.findMany.mockResolvedValue([
+      {
+        id: 509,
+        key: 'ADMIN',
+        permissions: [{ module: 'settings', action: 'manage' }],
+      },
+      {
+        id: 510,
+        key: 'TELECALLER',
+        permissions: [{ module: 'whatsapp', action: 'write' }],
+      },
+    ]);
+
+    await provisionTenantRbac(32, { vertical: 'wellness' });
+
+    const grants = mockPrisma.rolePermission.createMany.mock.calls
+      .flatMap((call) => call[0].data)
+      .map((row) => `${row.roleId}:${row.module}.${row.action}`);
+    expect(grants).toContain('509:wellness_whatsapp_automations.write');
+    expect(grants).not.toContain('510:wellness_whatsapp_automations.write');
   });
 
   test('wellness drug migration keeps prescribing writes separate from catalogue writes', async () => {

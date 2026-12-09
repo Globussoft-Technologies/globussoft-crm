@@ -14,6 +14,7 @@ import {
   pickupTripStatusStyle,
 } from "../utils/pickupCustomerStatus";
 import "./PickupCustomers.css";
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 const PLOT_FIELDS = [
   ["Plot name", "name"], ["Plot number", "plotNumber"], ["Block", "block"],
@@ -813,7 +814,7 @@ export default function PickupCustomers() {
 
   return (
     <main className="pickup-customers-page" data-testid="pickup-customers-page">
-      <header className="pickup-page-header"><div><h1><MapPin size={28} /> Customer Status</h1><p>Select a customer to review their plot, deposit, and installment details.</p></div><button type="button" className="btn-secondary pickup-refresh" onClick={load} disabled={loading || refreshing}><RefreshCw size={15} /> Refresh</button></header>
+      <header className="pickup-page-header"><div><h1><MapPin size={28} /> Customer Status<PageHeaderInfo description="Select a customer to review their plot, deposit, and installment details." /></h1></div><button type="button" className="btn-secondary pickup-refresh" onClick={load} disabled={loading || refreshing}><RefreshCw size={15} /> Refresh</button></header>
       <div className="pickup-master-detail">
         <aside className="card pickup-plot-table-scroll pickup-customer-directory" aria-label="Customer directory">
           <div className="pickup-directory-toolbar">

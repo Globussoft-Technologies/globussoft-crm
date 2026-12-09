@@ -30,6 +30,16 @@ function declarationsFor(selector) {
 }
 
 describe('Generic CRM Agent Reports table layout', () => {
+  it('keeps the date and export controls at one shared height', () => {
+    expect(declarationsFor(
+      'body[data-vertical="generic"] .agent-reports-actions :is(input[type="date"], button)',
+    )).toMatchObject({
+      'box-sizing': 'border-box',
+      height: '40px !important',
+      'min-height': '40px !important',
+    });
+  });
+
   it('matches Leads with one equal shell inset on every side', () => {
     expect(declarationsFor(
       'body[data-vertical="generic"] .app-main > main.generic-page-content:has(.agent-reports-page)',

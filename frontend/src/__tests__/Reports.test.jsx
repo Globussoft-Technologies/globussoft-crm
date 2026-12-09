@@ -184,15 +184,16 @@ describe('<Reports /> — broad page surface', () => {
     })).toBe(true));
   });
 
-  it('renders the page header title + tagline', async () => {
+  it('shows the generic page description once in the custom tooltip', async () => {
     render(<Reports />);
     expect(
       screen.getByRole('heading', { name: /Reports & Analytics/i })
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Business intelligence dashboard/i)
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Report description' })).toHaveAttribute('title', expect.stringContaining('Business intelligence dashboard'));
+    const trigger = screen.getByRole('button', { name: 'Report description' });
+    expect(trigger).not.toHaveAttribute('title');
+    expect(screen.queryByText(/Business intelligence dashboard/i)).not.toBeInTheDocument();
+    fireEvent.mouseEnter(trigger);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/Business intelligence dashboard/i);
   });
 
   it('uses the Leads page inset only for Generic CRM', () => {
@@ -482,6 +483,79 @@ describe('<Reports /> — broad page surface', () => {
     expect(await screen.findByRole('columnheader', { name: 'Budget' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: '50000' })).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: 'Email' })).not.toBeInTheDocument();
+  });
+
+  it('shows Callified campaign names in Generic CRM Leads reports with safe fallbacks', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url.startsWith('/api/reports/query')) return Promise.resolve(sampleData);
+      if (url === '/api/callified/campaigns/with-lead-counts') {
+        return Promise.resolve({ campaigns: [{ id: '989', name: 'Wellness Growth Campaign' }] });
+      }
+      if (url.startsWith('/api/reports/detailed/contacts')) {
+        return Promise.resolve({
+          data: [
+            { id: 2, name: 'Kanchan Gupta', callifiedCampaignId: 989 },
+            { id: 3, name: 'Arjun Patel', callifiedCampaignId: 1000 },
+            { id: 4, name: 'Priya Sharma', callifiedCampaignId: null },
+          ],
+          total: 3,
+          totalPages: 1,
+        });
+      }
+      if (url === '/api/table-column-prefs/leads') {
+        return Promise.resolve({
+          visible: ['name', 'campaign'],
+          availableColumns: [
+            { key: 'name', label: 'Name', lockedVisible: true },
+            { key: 'campaign', label: 'Callified Campaign' },
+          ],
+        });
+      }
+      return Promise.resolve([]);
+    });
+
+    render(<Reports tenant={{ vertical: 'generic' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Leads$/i }));
+
+    expect(await screen.findByRole('cell', { name: 'Wellness Growth Campaign' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Campaign #1000' })).toBeInTheDocument();
+    expect(screen.getAllByRole('cell', { name: '—' })).toHaveLength(1);
+    expect(screen.queryByRole('cell', { name: '989' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the Generic Leads report usable when Callified campaigns cannot load', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url.startsWith('/api/reports/query')) return Promise.resolve(sampleData);
+      if (url === '/api/callified/campaigns/with-lead-counts') return Promise.reject(new Error('Callified unavailable'));
+      if (url.startsWith('/api/reports/detailed/contacts')) {
+        return Promise.resolve({ data: [{ id: 2, name: 'Kanchan Gupta', callifiedCampaignId: 989 }], total: 1, totalPages: 1 });
+      }
+      if (url === '/api/table-column-prefs/leads') {
+        return Promise.resolve({
+          visible: ['name', 'campaign'],
+          availableColumns: [
+            { key: 'name', label: 'Name', lockedVisible: true },
+            { key: 'campaign', label: 'Callified Campaign' },
+          ],
+        });
+      }
+      return Promise.resolve([]);
+    });
+
+    render(<Reports tenant={{ vertical: 'generic' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+
+    expect(await screen.findByRole('cell', { name: 'Campaign #989' })).toBeInTheDocument();
+    expect(screen.getByText('Kanchan Gupta')).toBeInTheDocument();
+  });
+
+  it('does not load Generic Callified campaigns for non-generic reports', async () => {
+    render(<Reports tenant={{ vertical: 'wellness' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+
+    await screen.findByText('No records found for the selected period.');
+    expect(fetchApiMock.mock.calls.some(([url]) => url === '/api/callified/campaigns/with-lead-counts')).toBe(false);
   });
 
   it('keeps non-generic Contacts terminology and columns unchanged', async () => {

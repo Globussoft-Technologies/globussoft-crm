@@ -1,11 +1,12 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
-import { Network, Plus, Trash2, Edit2, X, Ban, Power, Info } from 'lucide-react';
+import { Network, Plus, Trash2, Edit2, X, Ban, Power } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { AuthContext } from '../App';
 import { TERRITORY_COUNTRIES, countryName, statesForCountry } from '../data/territoryGeo';
 import SearchableSelect from '../components/ui/SearchableSelect';
 import MultiSelectDropdown from '../components/MultiSelectDropdown';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 export default function Territories() {
   const notify = useNotify();
@@ -22,7 +23,6 @@ export default function Territories() {
   const [assignmentWarning, setAssignmentWarning] = useState('');
   const [savingAssignment, setSavingAssignment] = useState(false);
   const [toast, setToast] = useState(null);
-  const [showHelp, setShowHelp] = useState(false);
 
   const [form, setForm] = useState({
     name: '',
@@ -217,7 +217,7 @@ export default function Territories() {
 
   return (
     <div className={`territories-page${isGeneric ? ' territories-page--generic' : ''}`} style={{ padding: isGeneric ? 0 : '2rem', animation: 'fadeIn 0.5s ease-out' }}>
-      <header className="territories-header" style={{ marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
+      <header className="territories-header" style={{ marginBottom: isGeneric ? '1rem' : '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
         <div className="territories-header-main" style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
           <div className="territories-header-icon" style={{
             width: 44, height: 44, borderRadius: 12,
@@ -228,10 +228,10 @@ export default function Territories() {
             <Network size={22} color="white" />
           </div>
           <div className="territories-header-copy">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><h1 style={{ fontSize: '2rem', fontWeight: 'bold', margin: 0 }}>Territories</h1><button type="button" aria-label="About Territories" title="About Territories" onClick={() => setShowHelp(true)} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 20, height: 20, padding: 0, border: 0, background: 'transparent', color: 'var(--accent-color)', cursor: 'pointer' }}><Info size={16} /></button></div>
-            <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem', margin: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><h1 style={{ fontSize: '2rem', fontWeight: 'bold', margin: 0 }}>Territories</h1>{isGeneric && <PageHeaderInfo description={'Define geographic territories and assign sales teams. Used by routing rules with assignType "territory".'} />}</div>
+            {!isGeneric && <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem', margin: 0 }}>
               Define geographic territories and assign sales teams. Used by routing rules with assignType "territory".
-            </p>
+            </p>}
           </div>
         </div>
         <button onClick={openNew} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -448,22 +448,6 @@ export default function Territories() {
             <div data-territory-modal-region="footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', padding: isGeneric ? '1rem 1.75rem 1.75rem' : 0, borderTop: isGeneric ? '1px solid var(--border-color)' : 0, background: isGeneric ? 'var(--modal-bg)' : undefined, position: isGeneric ? 'relative' : undefined, zIndex: isGeneric ? 1 : undefined }}>
               <button onClick={() => setShowModal(false)} className="btn-secondary">Cancel</button>
               <button onClick={save} className="btn-primary">{editing ? 'Save Changes' : 'Create Territory'}</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showHelp && (
-        <div role="dialog" aria-modal="true" aria-labelledby="territories-help-title" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 240, padding: '1rem' }}>
-          <div className="card" style={{ boxSizing: 'border-box', width: '100%', maxWidth: 560, maxHeight: '85dvh', overflowY: 'auto', padding: '1.5rem', background: 'var(--modal-bg)', color: 'var(--text-primary)', backdropFilter: 'none' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: '1rem' }}><h2 id="territories-help-title" style={{ margin: 0, fontSize: '1.15rem' }}>About Territories</h2><button type="button" aria-label="Close Territories information" onClick={() => setShowHelp(false)} style={{ background: 'transparent', border: 0, color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '1.25rem' }}>×</button></div>
-            <div style={{ display: 'grid', gap: '0.9rem', fontSize: '0.88rem', lineHeight: 1.5 }}>
-              <section><strong>What is a territory?</strong><div style={{ color: 'var(--text-secondary)', marginTop: 3 }}>A territory is an area, such as a country, state, or region.</div></section>
-              <section><strong>What can I do here?</strong><div style={{ color: 'var(--text-secondary)', marginTop: 3 }}>Create areas, edit them, turn them on or off, and assign staff.</div></section>
-              <section><strong>Staff</strong><div style={{ color: 'var(--text-secondary)', marginTop: 3 }}>Use Manage staff to choose which staff members can work in each territory.</div></section>
-              <section><strong>Leads</strong><div style={{ color: 'var(--text-secondary)', marginTop: 3 }}>Leads can be sent to staff based on their territory. The Leads column shows how many leads are there.</div></section>
-              <section><strong>Teams</strong><div style={{ color: 'var(--text-secondary)', marginTop: 3 }}>A team can share one territory. Staff assigned through that team cannot be removed here until the team assignment is changed.</div></section>
-              <section><strong>Other pages</strong><div style={{ color: 'var(--text-secondary)', marginTop: 3 }}>Use Staff for individual access, Teams for shared access, and Leads to view the leads.</div></section>
             </div>
           </div>
         </div>

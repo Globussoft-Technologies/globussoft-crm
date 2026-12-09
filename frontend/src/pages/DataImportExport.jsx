@@ -14,14 +14,20 @@ const genericEndpoint = (entity, slug = entity) => ({
   import: `/api/csv/${slug}/import.csv`,
 });
 
-const GENERIC_ENTITIES = [
-  {
-    key: 'contacts',
-    label: 'Contacts',
-    description: 'CRM contact directory - name, email, phone, company, title, status, source and created date.',
-    endpoints: genericEndpoint('contacts'),
-  },
-];
+const CONTACTS_ENTITY = {
+  key: 'contacts',
+  label: 'Contacts',
+  description: 'CRM contact directory - name, email, phone, company, title, status, source and created date.',
+  endpoints: genericEndpoint('contacts'),
+};
+
+const GENERIC_ENTITIES = [{
+  ...CONTACTS_ENTITY,
+  label: 'Leads',
+  description: 'CRM lead directory - name, email, phone, company, title, status, source and created date.',
+}];
+
+const NON_GENERIC_ENTITIES = [CONTACTS_ENTITY];
 
 const WELLNESS_ENTITIES = [
   {
@@ -54,7 +60,8 @@ const WELLNESS_ENTITIES = [
 export default function DataImportExport() {
   const { tenant } = useContext(AuthContext);
   const isWellness = tenant?.vertical === 'wellness';
-  const entities = isWellness ? WELLNESS_ENTITIES : GENERIC_ENTITIES;
+  const isGeneric = tenant?.vertical === 'generic';
+  const entities = isWellness ? WELLNESS_ENTITIES : isGeneric ? GENERIC_ENTITIES : NON_GENERIC_ENTITIES;
   const [entityKey, setEntityKey] = useState(entities[0].key);
   const entity = useMemo(() => entities.find((e) => e.key === entityKey) || entities[0], [entities, entityKey]);
   const toolbarFormats = isWellness ? ['csv', 'xlsx'] : ['csv'];
@@ -74,7 +81,7 @@ export default function DataImportExport() {
         animation: 'fadeIn 0.5s ease-out',
       }}
     >
-      <PageHeader icon={Database} title={pageTitle} description={pageDescription} />
+      <PageHeader icon={Database} title={pageTitle} description={pageDescription} descriptionTooltip={isGeneric} bare={isGeneric} />
 
       {isWellness && (
         <div
@@ -122,16 +129,35 @@ export default function DataImportExport() {
             label={entity.label}
             endpoints={entity.endpoints}
             formats={toolbarFormats}
+            downloadBaseName={isGeneric ? 'leads' : undefined}
+            opaqueModal={isGeneric}
           />
         </div>
 
-        <div style={{ marginTop: '1rem', padding: '0.75rem 0.9rem', background: 'rgba(99,102,241,0.08)', border: '1px solid rgba(99,102,241,0.2)', borderRadius: 8, fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'flex', gap: '0.5rem' }}>
+        <div data-testid="dataset-description" style={{ marginTop: '1rem', padding: '0.75rem 0.9rem', background: 'rgba(99,102,241,0.08)', border: '1px solid rgba(99,102,241,0.2)', borderRadius: 8, fontSize: '0.85rem', color: 'var(--text-secondary)', display: 'flex', gap: '0.5rem' }}>
           <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-          <span>{entity.description}</span>
+          <div>
+            <span>{entity.description}</span>
+            {isGeneric && (
+              <ul style={{ paddingLeft: '1.1rem', margin: '0.55rem 0 0', lineHeight: 1.6 }}>
+                <li style={{ marginBottom: '0.3rem' }}>
+                  <Upload size={13} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 6 }} />
+                  <strong style={{ color: 'var(--text-primary)' }}>Export CSV</strong> - streams the full filtered list as a CSV download.
+                </li>
+                <li style={{ marginBottom: '0.3rem' }}>
+                  <Download size={13} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 6 }} />
+                  <strong style={{ color: 'var(--text-primary)' }}>Import CSV</strong> - opens the upload modal. Get the template first, fill in the rows, preview parses client-side, then submit.
+                </li>
+                <li>
+                  Imports are <strong style={{ color: 'var(--text-primary)' }}>upserts</strong> - existing rows get updated, new rows are inserted. Errors surface row-by-row so you can fix and re-upload only the failing rows.
+                </li>
+              </ul>
+            )}
+          </div>
         </div>
       </div>
 
-      <div className="glass" style={{ padding: '1.25rem 1.5rem' }}>
+      {!isGeneric && <div className="glass" data-testid="workflow-guidance" style={{ padding: '1.25rem 1.5rem' }}>
         <h2 style={{ fontSize: '0.95rem', fontWeight: 600, marginBottom: '0.6rem' }}>
           {isWellness ? 'How the template flow works' : 'How it works'}
         </h2>
@@ -148,7 +174,7 @@ export default function DataImportExport() {
             Imports are <strong style={{ color: 'var(--text-primary)' }}>upserts</strong> - existing rows get updated, new rows are inserted. Errors surface row-by-row so you can fix and re-upload only the failing rows.
           </li>
         </ul>
-      </div>
+      </div>}
     </div>
   );
 }

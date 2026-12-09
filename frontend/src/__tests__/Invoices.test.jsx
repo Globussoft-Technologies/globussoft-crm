@@ -214,19 +214,29 @@ describe('<Invoices /> — page surface', () => {
     fetchApiMock.mockImplementation(defaultFetchMock);
   });
 
-  it('renders the heading + Create Invoice button + Invoice Ledger, and opens the form on click', async () => {
+  it('renders the Generic CRM search beside Create Invoice without the redundant ledger heading', async () => {
     renderInvoices();
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /^Invoices$/i })).toBeInTheDocument();
     });
     expect(screen.queryByRole('heading', { name: /Create Invoice/i })).toBeNull();
-    expect(screen.getByText(/Invoice Ledger/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Invoice Ledger/i)).toBeNull();
     const invoicePage = document.querySelector('.invoices-mobile-page');
     const summaryControls = document.querySelector('.invoice-summary-controls');
+    const invoiceFilters = summaryControls.querySelector('.invoice-filters');
+    const search = screen.getByRole('search');
+    const createButton = screen.getByRole('button', { name: /Create Invoice/i });
     expect(invoicePage).toHaveClass('invoices-generic-page');
     expect(summaryControls.querySelector('.invoice-summary-badges')).toBeInTheDocument();
-    expect(summaryControls.querySelector('.invoice-filters')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Create Invoice/i })).toHaveStyle({
+    expect(invoiceFilters).toContainElement(search);
+    expect(invoiceFilters).toContainElement(createButton);
+    expect(search.nextElementSibling).toBe(createButton);
+    const matchedControlStyle = Array.from(document.querySelectorAll('style')).find((style) =>
+      style.textContent.includes('.invoice-filters > :is(.invoice-ledger-search, .invoice-create-button)'),
+    );
+    expect(matchedControlStyle?.textContent).toContain('height: 38px !important');
+    expect(matchedControlStyle?.textContent).toContain('padding-block: 0 !important');
+    expect(createButton).toHaveStyle({
       background: 'var(--primary-color, var(--accent-color))',
     });
     expect(screen.getByRole('columnheader', { name: /^Contact$/i })).toBeInTheDocument();

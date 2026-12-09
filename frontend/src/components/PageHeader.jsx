@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import CountBadge from './CountBadge';
+import PageHeaderInfo from './PageHeaderInfo';
 import { dashboardPathForState, readRefreshedDashboardNavigation, rememberDashboardNavigation } from '../utils/dashboardNavigation';
 
 export function DashboardBackLink() {
@@ -66,25 +67,29 @@ export function DashboardBackLink() {
  *                  before the description.
  *   inlineBadge  — node (optional). Renders inside the h1 next to the
  *                  title — used for permission badges like "View only".
+ *   bare         — boolean (optional). Omits the glass/card surface while
+ *                  preserving the header content and layout.
  *   children     — right-side actions (buttons, dropdowns, toolbars).
  */
 const PageHeader = ({
   icon: Icon,
   title,
   description,
+  descriptionTooltip = false,
   count,
   inlineBadge,
+  bare = false,
   children,
 }) => {
   const hasCount = typeof count === 'number' && Number.isFinite(count);
-  const hasSubtitle = hasCount || description != null;
+  const hasSubtitle = hasCount || (!descriptionTooltip && description != null);
 
   return (
     <header
-      className="glass crm-page-header"
+      className={`${bare ? '' : 'glass '}crm-page-header`}
       style={{
         marginBottom: '1.5rem',
-        padding: '1.25rem 1.5rem',
+        padding: bare ? 0 : '1.25rem 1.5rem',
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
@@ -105,9 +110,9 @@ const PageHeader = ({
           <div
             aria-hidden="true"
             style={{
-              width: 48,
-              height: 48,
-              borderRadius: 14,
+              width: bare ? 36 : 48,
+              height: bare ? 36 : 48,
+              borderRadius: bare ? 10 : 14,
               background: 'var(--primary-color, var(--accent-color))',
               color: '#fff',
               display: 'flex',
@@ -117,14 +122,14 @@ const PageHeader = ({
               boxShadow: '0 6px 16px rgba(38, 88, 85, 0.28)',
             }}
           >
-            <Icon size={24} />
+            <Icon size={bare ? 18 : 24} />
           </div>
         )}
         <div style={{ minWidth: 0 }}>
           <h1
             style={{
               fontFamily: 'var(--font-family)',
-              fontSize: '1.5rem',
+              fontSize: bare ? '1.25rem' : '1.5rem',
               fontWeight: 600,
               margin: 0,
               lineHeight: 1.2,
@@ -136,6 +141,7 @@ const PageHeader = ({
             }}
           >
             <span>{title}</span>
+            {descriptionTooltip && description && <PageHeaderInfo description={description} />}
             {inlineBadge}
           </h1>
           {hasSubtitle && (

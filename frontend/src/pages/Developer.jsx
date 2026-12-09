@@ -3,6 +3,7 @@ import { Key, Globe, Plus, Trash2, Copy, CheckCircle2, Activity, ShieldCheck, Sh
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { AuthContext } from '../App';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 // #899 — Travel-vertical sub-brand options for API key scoping. Mirrors the
 // VALID_API_KEY_SUB_BRANDS list in backend/routes/developer.js.
@@ -172,10 +173,9 @@ export default function Developer() {
 
   return (
     <div className="developer-page" style={{ padding: '2rem', width: '100%', minWidth: 0, minHeight: '100%', boxSizing: 'border-box', overflowX: 'clip', overflowY: 'visible', animation: 'fadeIn 0.5s ease-out' }}>
-      <header className="developer-page__header" style={{ marginBottom: '2.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <header className="developer-page__header" style={{ marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
-          <h1 style={{ fontSize: '2rem', fontWeight: 'bold' }}>Developer Ecosystem</h1>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>REST Extensibility, Bearer API Keys, and Outbound Webhook Streams.</p>
+          <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 4 }}>Developer Ecosystem<PageHeaderInfo description="REST Extensibility, Bearer API Keys, and Outbound Webhook Streams." /></h1>
         </div>
       </header>
 

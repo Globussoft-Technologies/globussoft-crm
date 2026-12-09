@@ -145,6 +145,34 @@ describe('<Currencies /> — page surface', () => {
     expect(screen.getByRole('button', { name: /Add Currency/i })).toBeInTheDocument();
   });
 
+  it('hides reporting-currency and pipeline-detail panels for generic CRM only', async () => {
+    render(
+      <MemoryRouter>
+        <AuthContext.Provider value={{ tenant: { vertical: 'generic', defaultCurrency: 'USD' }, setTenant: vi.fn() }}>
+          <Currencies />
+        </AuthContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('US Dollar')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /Reporting currency/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Open Pipeline by Currency/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Open pipeline \(USD\)/i)).toBeInTheDocument();
+  });
+
+  it('keeps reporting-currency and pipeline-detail panels for non-generic CRM', async () => {
+    render(
+      <MemoryRouter>
+        <AuthContext.Provider value={{ tenant: { vertical: 'wellness', defaultCurrency: 'USD' }, setTenant: vi.fn() }}>
+          <Currencies />
+        </AuthContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('combobox', { name: /Reporting currency/i })).toBeInTheDocument();
+    expect(screen.getByText(/Open Pipeline by Currency/i)).toBeInTheDocument();
+  });
+
   it('opens a read-only rate dialog and recalculates rates for the selected reference currency', async () => {
     renderCurrencies();
     await screen.findByText('US Dollar');
@@ -430,7 +458,7 @@ describe('<Currencies /> — page surface', () => {
 
     render(
       <MemoryRouter>
-        <AuthContext.Provider value={{ tenant: { defaultCurrency: 'USD' }, setTenant }}>
+        <AuthContext.Provider value={{ tenant: { vertical: 'wellness', defaultCurrency: 'USD' }, setTenant }}>
           <Currencies />
         </AuthContext.Provider>
       </MemoryRouter>,
@@ -445,7 +473,7 @@ describe('<Currencies /> — page surface', () => {
       expect(fetchApiMock).toHaveBeenCalledWith('/api/currencies/2/set-base', { method: 'POST' });
       expect(screen.getByText('Indian Rupee').closest('tr').querySelector('input[type="radio"]')).toBeChecked();
     });
-    expect(setTenant).toHaveBeenCalledWith({ defaultCurrency: 'INR' });
+    expect(setTenant).toHaveBeenCalledWith({ vertical: 'wellness', defaultCurrency: 'INR' });
     expect(fetchApiMock).not.toHaveBeenCalledWith('/api/tenants/current', expect.anything());
   });
 
@@ -454,7 +482,7 @@ describe('<Currencies /> — page surface', () => {
     const setTenant = vi.fn();
     render(
       <MemoryRouter>
-        <AuthContext.Provider value={{ tenant: { defaultCurrency: 'USD' }, setTenant }}>
+        <AuthContext.Provider value={{ tenant: { vertical: 'wellness', defaultCurrency: 'USD' }, setTenant }}>
           <Currencies />
         </AuthContext.Provider>
       </MemoryRouter>,
@@ -589,7 +617,13 @@ describe('<Currencies /> — page surface', () => {
   });
 
   it('pivot card renders with formatCurrency-formatted ₹ + $ amounts', async () => {
-    renderCurrencies();
+    render(
+      <MemoryRouter>
+        <AuthContext.Provider value={{ tenant: { vertical: 'wellness', defaultCurrency: 'USD' }, setTenant: vi.fn() }}>
+          <Currencies />
+        </AuthContext.Provider>
+      </MemoryRouter>,
+    );
     // Wait for the pivot card to mount (only renders when `pivot` resolves).
     expect(await screen.findByText(/Open Pipeline by Currency/i)).toBeInTheDocument();
     // USD 10,000 → formatCurrency('USD', 10000) = "$10,000.00"

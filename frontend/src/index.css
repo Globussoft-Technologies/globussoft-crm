@@ -285,7 +285,7 @@ html[data-theme="dark"] .login-logo--tmc-dark {
    intentionally override only this generic import flow. */
 [data-theme="dark"] .generic-import-wizard,
 html[data-theme="dark"] .generic-import-wizard {
-  background: var(--surface-color, #171a21) !important;
+  background: var(--modal-bg, #1a1c22) !important;
   color: var(--text-primary, #f3f4f6) !important;
   border-color: var(--border-color, #343945) !important;
 }
@@ -321,20 +321,20 @@ html[data-theme="dark"] .generic-import-wizard {
 html[data-theme="dark"]
   .generic-import-wizard
   > div[style*="position: absolute"] {
-  background: var(--surface-color, #171a21) !important;
+  background: var(--modal-bg, #1a1c22) !important;
   color: var(--text-primary, #f3f4f6) !important;
 }
 
 [data-theme="dark"] .generic-import-step-overlay,
 html[data-theme="dark"] .generic-import-step-overlay {
-  background: #171a21 !important;
+  background: var(--modal-bg, #1a1c22) !important;
   opacity: 1 !important;
 }
 
 [data-theme="dark"] .generic-import-step-overlay[role="dialog"],
 html[data-theme="dark"] .generic-import-step-overlay[role="dialog"] {
   z-index: 50 !important;
-  background: #171a21 !important;
+  background: var(--modal-bg, #1a1c22) !important;
   opacity: 1 !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -347,8 +347,8 @@ html[data-theme="dark"] .generic-import-step-overlay[role="dialog"] {
 html[data-theme="dark"] .generic-import-add-field {
   position: absolute !important;
   z-index: 9999 !important;
-  background: #ffffff !important;
-  color: #1f2937 !important;
+  background: var(--modal-bg, #ffffff) !important;
+  color: var(--text-primary, #1f2937) !important;
   opacity: 1 !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -360,7 +360,7 @@ html[data-theme="dark"] .generic-import-add-field {
   inset: 0;
   z-index: 0;
   border-radius: inherit;
-  background: #ffffff;
+  background: var(--modal-bg, #ffffff);
   opacity: 1;
   pointer-events: none;
 }
@@ -372,14 +372,14 @@ html[data-theme="dark"] .generic-import-add-field {
 
 [data-theme="dark"] .generic-import-add-field-surface,
 html[data-theme="dark"] .generic-import-add-field-surface {
-  background: #171a21;
+  background: var(--modal-bg, #1a1c22);
   opacity: 1;
 }
 
 [data-theme="dark"] .generic-import-add-field,
 html[data-theme="dark"] .generic-import-add-field {
-  background: #171a21 !important;
-  background-color: #171a21 !important;
+  background: var(--modal-bg, #1a1c22) !important;
+  background-color: var(--modal-bg, #1a1c22) !important;
   background-image: none !important;
   color: var(--text-primary, #f3f4f6) !important;
   opacity: 1 !important;
@@ -1216,6 +1216,45 @@ body[data-vertical="generic"]
 
 body[data-vertical="generic"] .landing-sites-page--generic {
   padding: 0 !important;
+}
+
+/* Keep the Generic Landing Sites header actions compact at every viewport.
+   This outranks the broad Generic density rules that add large button/input
+   padding with !important. */
+body[data-vertical="generic"]
+  .app-main
+  > main.generic-page-content
+  > .landing-sites-page--generic.landing-sites-page--generic
+  .landing-sites-page__header-actions
+  > button.landing-sites-page__header-control {
+  box-sizing: border-box;
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 0.7rem !important;
+  line-height: normal !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+body[data-vertical="generic"]
+  .landing-sites-page--generic
+  .landing-sites-page__header-actions
+  > button.landing-sites-page__header-control:hover {
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+body[data-vertical="generic"]
+  .app-main
+  > main.generic-page-content
+  > .landing-sites-page--generic.landing-sites-page--generic
+  .landing-sites-page__header-actions
+  select.landing-sites-page__date-filter {
+  box-sizing: border-box;
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 0.6rem !important;
+  line-height: normal !important;
 }
 
 /* Match the Generic Leads workspace inset on all four sides. Marketing owns
@@ -5596,6 +5635,13 @@ body[data-vertical="generic"] .territories-table-card table.stable-table tbody t
   box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
 }
 
+body[data-vertical="generic"] .currency-rates-dialog.card {
+  background: var(--modal-bg, #fff);
+  opacity: 1;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 .currency-rates-header {
   display: flex;
   align-items: flex-start;
@@ -6910,7 +6956,7 @@ body[data-vertical="generic"]
   margin-top: 0 !important;
   padding-top: 0.75rem;
   border-top: 1px solid var(--border-color, #e5e7eb);
-  background: #fff;
+  background: var(--modal-bg, #ffffff);
 }
 
 body[data-vertical="generic"]
@@ -12441,6 +12487,15 @@ body[data-vertical="generic"] .tasks-filterbar__refresh:hover {
   font-size: 0.75rem;
 }
 
+body[data-vertical="generic"] .staff-directory-stats .tasks-summary-card__hint {
+  display: none;
+}
+
+body[data-vertical="generic"] .staff-directory-stats .tasks-summary-card strong {
+  font-size: 0.85rem !important;
+  line-height: 1 !important;
+}
+
 .tasks-summary-card--critical {
   border-color: rgba(239, 68, 68, 0.35);
   background: linear-gradient(
@@ -13609,7 +13664,7 @@ body[data-vertical="generic"] .lead-reports-page {
   height: 100%;
   min-height: 0;
   padding: 0;
-  gap: clamp(0.75rem, 2vh, 1.25rem);
+  gap: clamp(0.5rem, 1.25vh, 0.75rem);
   overflow: hidden;
 }
 
@@ -13617,6 +13672,22 @@ body[data-vertical="generic"] .lead-reports-page__header,
 body[data-vertical="generic"] .lead-reports-page__title-group,
 body[data-vertical="generic"] .lead-reports-page__filters {
   min-width: 0;
+}
+
+/* Keep the Generic Lead Reports range selector aligned with the title on
+   every viewport. Generic laptop/mobile density rules otherwise re-expand
+   .input-field padding with !important and make this one header control tall. */
+body[data-vertical="generic"]
+  .app-main
+  > main.generic-page-content
+  > .lead-reports-page.lead-reports-page
+  .lead-reports-page__filters
+  select.input-field {
+  box-sizing: border-box;
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 0.6rem !important;
+  line-height: normal !important;
 }
 
 body[data-vertical="generic"] .lead-reports-page__sections {
@@ -14636,6 +14707,14 @@ body[data-vertical="generic"]
 
 body[data-vertical="generic"] .agent-reports-page {
   padding: 0 !important;
+}
+
+body[data-vertical="generic"]
+  .agent-reports-actions
+  :is(input[type="date"], button) {
+  box-sizing: border-box;
+  height: 40px !important;
+  min-height: 40px !important;
 }
 
 body[data-vertical="generic"] .agent-reports-table-card {

@@ -146,6 +146,69 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     expect(screen.queryByRole('button', { name: /Remove Default/i })).not.toBeInTheDocument();
   });
 
+  it('shows the Generic CRM Sales Pipelines description from an info tooltip instead of inline copy', async () => {
+    render(<Pipelines />);
+
+    const description = 'Manage multiple deal pipelines for different sales workflows.';
+    const infoButton = await screen.findByRole('button', { name: 'About this page' });
+    expect(infoButton.querySelector('svg')).toBeInTheDocument();
+    expect(screen.queryByText(description)).not.toBeInTheDocument();
+
+    vi.spyOn(infoButton, 'getBoundingClientRect').mockReturnValue({
+      left: 12,
+      width: 18,
+      top: 12,
+      bottom: 30,
+    });
+    fireEvent.pointerOver(infoButton, { pointerType: 'mouse' });
+
+    expect(screen.getByText(description)).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('keeps the Sales Pipelines description inline outside Generic CRM', async () => {
+    render(
+      <AuthContext.Provider value={{ tenant: { vertical: 'travel' } }}>
+        <Pipelines />
+      </AuthContext.Provider>,
+    );
+
+    const description = 'Manage multiple deal pipelines for different sales workflows.';
+    expect(await screen.findByText(description)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'About this page' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the Generic CRM Sales Pipelines header and action compact', async () => {
+    render(<Pipelines />);
+
+    const heading = await screen.findByRole('heading', { name: 'Sales Pipelines' });
+    expect(heading.closest('header')).toHaveStyle({ marginBottom: '0.75rem' });
+    expect(heading).toHaveStyle({ lineHeight: '1.5rem' });
+    expect(heading.parentElement).toHaveClass('generic-pipelines-header__title');
+    const createButton = screen.getByRole('button', { name: /Create Pipeline/i });
+    expect(createButton).toHaveClass('generic-pipelines-header__create');
+    expect(createButton).toHaveStyle({
+      height: '1.5rem',
+      minHeight: '1.5rem',
+      padding: '0 0.875rem',
+    });
+  });
+
+  it('preserves the existing Sales Pipelines spacing outside Generic CRM', async () => {
+    render(
+      <AuthContext.Provider value={{ tenant: { vertical: 'travel' } }}>
+        <Pipelines />
+      </AuthContext.Provider>,
+    );
+
+    const heading = await screen.findByRole('heading', { name: 'Sales Pipelines' });
+    expect(heading.closest('header')).toHaveStyle({ marginBottom: '2rem' });
+    expect(screen.getByRole('button', { name: /Create Pipeline/i })).toHaveStyle({
+      padding: '0.5rem 1rem',
+    });
+    expect(screen.getByRole('button', { name: /Create Pipeline/i })).not.toHaveClass('generic-pipelines-header__create');
+    expect(screen.getByRole('button', { name: /Create Pipeline/i }).style.height).toBe('');
+  });
+
   it('initial mount fires GET /api/pipelines exactly once and renders one card per row', async () => {
     render(<Pipelines />);
     // findByText: data-dependent text appears AFTER the mock fetch settles;

@@ -4,6 +4,8 @@ import { useNotify } from '../utils/notify';
 import { formatDate } from '../utils/date';
 import { AuthContext } from '../appContexts';
 import { Ticket, Plus, Trash2, AlertTriangle, X, MessageCircle } from 'lucide-react';
+import PageHeaderInfo from '../components/PageHeaderInfo';
+import CompactStatChip from '../components/CompactStatChip';
 import './Tickets.css';
 
 const PRIORITY_CONFIG = {
@@ -62,6 +64,7 @@ export default function Tickets() {
   const [totalTickets, setTotalTickets] = useState(0);
   const [openCount, setOpenCount] = useState(0);
   const [urgentCount, setUrgentCount] = useState(0);
+  const [summaryFilter, setSummaryFilter] = useState('all');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isTicketDetailOpen, setIsTicketDetailOpen] = useState(false);
   const [ticketDetail, setTicketDetail] = useState(null);
@@ -331,6 +334,15 @@ export default function Tickets() {
     'auto', 'auto', 'auto', 'auto', 'auto',
     'auto', 'auto', 'auto', 'auto', 'auto',
   ];
+  const visibleTickets = genericTicketLayout ? tickets.filter((ticket) => {
+    if (summaryFilter === 'open') return ticket.status === 'Open';
+    if (summaryFilter === 'urgent') return ticket.priority === 'Urgent' && ticket.status !== 'Closed';
+    return true;
+  }) : tickets;
+  const selectSummaryFilter = (next) => {
+    setSummaryFilter((current) => current === next && next !== 'all' ? 'all' : next);
+    setPage(1);
+  };
 
   useEffect(() => {
     if (genericTicketLayout && ticketsTableScrollRef.current) {
@@ -340,14 +352,17 @@ export default function Tickets() {
 
   return (
     <div className="tickets-page" style={{ padding: '2rem', minHeight: '100%', animation: 'fadeIn 0.5s ease-out' }}>
-      <header className="tickets-page-header" style={{ marginBottom: '2rem' }}>
+      <header className="tickets-page-header" style={{ marginBottom: genericTicketLayout ? '1rem' : '2rem' }}>
         <div>
           <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <Ticket size={26} color="var(--accent-color)" /> Support Tickets
+            {genericTicketLayout && <PageHeaderInfo description="Track and resolve customer support requests." />}
           </h1>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
-            Track and resolve customer support requests.
-          </p>
+          {!genericTicketLayout && (
+            <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+              Track and resolve customer support requests.
+            </p>
+          )}
         </div>
         <button
           type="button"
@@ -361,7 +376,11 @@ export default function Tickets() {
       {/* Stats bar */}
       {totalTickets > 0 && (
         <div className="tickets-summary-cards" role="group" aria-label="Ticket summary">
-          <div className="tickets-summary-card">
+          {genericTicketLayout ? <>
+            <CompactStatChip icon={Ticket} label="TOTAL TICKETS" value={totalTickets} color="var(--accent-color)" active={summaryFilter === 'all'} onClick={() => selectSummaryFilter('all')} />
+            <CompactStatChip icon={Ticket} label="OPEN TICKETS" value={openCount} color="#3b82f6" active={summaryFilter === 'open'} onClick={() => selectSummaryFilter('open')} />
+            <CompactStatChip icon={AlertTriangle} label="URGENT TICKETS" value={urgentCount} color="#ef4444" active={summaryFilter === 'urgent'} onClick={() => selectSummaryFilter('urgent')} />
+          </> : <><div className="tickets-summary-card">
             <span className="tickets-summary-card__label">TOTAL TICKETS</span>
             <strong>{totalTickets}</strong>
             <span className="tickets-summary-card__hint">All support tickets</span>
@@ -375,7 +394,7 @@ export default function Tickets() {
             <span className="tickets-summary-card__label">URGENT TICKETS</span>
             <strong>{urgentCount}</strong>
             <span className="tickets-summary-card__hint">Needs immediate attention</span>
-          </div>
+          </div></>}
         </div>
       )}
 
@@ -632,19 +651,21 @@ export default function Tickets() {
         </div>
       )}
 
-      <div className="tickets-grid" style={{ display: 'block', marginTop: '1.5rem' }}>
+      <div className="tickets-grid" style={{ display: 'block', marginTop: genericTicketLayout ? 0 : '1.5rem' }}>
 
         {/* Tickets Table */}
         <div className="card tickets-list-card" style={{ padding: '2rem', overflow: 'hidden' }}>
-          <h3 style={{ fontSize: '1.15rem', fontWeight: '600', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Ticket size={20} color="var(--accent-color)" /> All Tickets
-          </h3>
+          {!genericTicketLayout && (
+            <h3 style={{ fontSize: '1.15rem', fontWeight: '600', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Ticket size={20} color="var(--accent-color)" /> All Tickets
+            </h3>
+          )}
 
           {loading ? (
             <p style={{ color: 'var(--text-secondary)', textAlign: 'center', padding: '2rem' }}>Loading...</p>
-          ) : tickets.length === 0 ? (
+          ) : visibleTickets.length === 0 ? (
             <p style={{ color: 'var(--text-secondary)', textAlign: 'center', padding: '2rem' }}>
-              No tickets found. Create one to get started.
+              {tickets.length === 0 ? 'No tickets found. Create one to get started.' : 'No tickets match this summary filter.'}
             </p>
           ) : (
             <div
@@ -683,7 +704,7 @@ export default function Tickets() {
                   </tr>
                 </thead>
                 <tbody>
-                  {tickets.map(ticket => (
+                  {visibleTickets.map(ticket => (
                     <tr key={ticket.id} onClick={() => openTicketDetails(ticket)} style={{ borderBottom: '1px solid var(--border-color)', transition: '0.15s', cursor: 'pointer' }}
                       onMouseEnter={e => {
                         if (!isGenericVertical) e.currentTarget.style.background = 'var(--subtle-bg-2)';

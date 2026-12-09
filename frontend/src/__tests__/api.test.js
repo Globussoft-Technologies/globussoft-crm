@@ -48,7 +48,11 @@ function stubLocation() {
   Object.defineProperty(window, 'location', {
     configurable: true,
     value: new Proxy(state, {
-      get: (t, k) => (k === 'href' ? (capturedLocation ?? t.href) : originalLocation[k]),
+      get: (t, k) => {
+        if (k === 'href') return capturedLocation ?? t.href;
+        if (k === 'assign') return (value) => { capturedLocation = value; };
+        return originalLocation[k];
+      },
       set: (t, k, v) => {
         if (k === 'href') { capturedLocation = v; t.href = v; return true; }
         t[k] = v; return true;
@@ -266,6 +270,20 @@ describe('utils/api — fetchApi', () => {
       code: 'GATEWAY_UNAVAILABLE',
       status: 502,
     });
+  });
+
+  it('deep-links the actionable Razorpay setup toast to the Generic configuration modal', async () => {
+    const notifyInfo = vi.fn();
+    registerGlobalNotify({ info: notifyInfo, error: vi.fn() });
+    const message = 'Razorpay is not configured for this account. Please add your keys in Settings → Payment.';
+    mockFetch({ status: 400, body: { error: message, code: 'NO_GATEWAY' } });
+
+    await expect(fetchApi('/api/billing/1/payment-link', { method: 'POST' }))
+      .rejects.toMatchObject({ message, code: 'NO_GATEWAY' });
+
+    expect(notifyInfo).toHaveBeenCalledWith(message, expect.objectContaining({ onClick: expect.any(Function) }));
+    notifyInfo.mock.calls[0][1].onClick();
+    expect(capturedLocation).toBe('/payments?configure=razorpay');
   });
 
   it('shows the actionable WhatsApp token-expired message instead of the server-unreachable fallback', async () => {

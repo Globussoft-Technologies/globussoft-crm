@@ -259,6 +259,7 @@ export default function LandingSites() {
   const tenantId = auth?.user?.tenant?.id || auth?.tenant?.id || '';
 
   const isWellnessTenant = tenantVertical === 'wellness';
+  const isGenericTenant = tenantVertical === 'generic';
   const isCampaignTenant = tenantVertical === 'generic' || isWellnessTenant;
   const paletteOptions = isWellnessTenant ? WELLNESS_LANDING_THEMES : GENERIC_LANDING_THEMES;
   const layoutOptions = isWellnessTenant ? WELLNESS_LANDING_LAYOUTS : GENERIC_LANDING_LAYOUTS;
@@ -328,6 +329,15 @@ export default function LandingSites() {
 
   const [form, setForm] = useState(defaultFormState(isWellnessTenant));
   const liveEventSlotError = getEventSlotError(form.eventDate, form.eventTime, now);
+  const genericHeaderControlStyle = isGenericTenant
+    ? { boxSizing: 'border-box', height: '28px', padding: '0 0.7rem', lineHeight: 'normal', boxShadow: 'none' }
+    : undefined;
+  const genericHeaderTitleStyle = isGenericTenant
+    ? { fontSize: '1.625rem', lineHeight: '28px', margin: 0 }
+    : undefined;
+  const genericDateFilterStyle = isGenericTenant
+    ? { boxSizing: 'border-box', height: '28px', minHeight: '28px', padding: '0 0.6rem', lineHeight: 'normal' }
+    : undefined;
   const libraryShellStyle = useMemo(() => ({
     padding: '1.4rem',
     border: isDarkTheme ? '1px solid rgba(255,255,255,0.08)' : '1px solid rgba(200,154,78,0.16)',
@@ -765,7 +775,7 @@ export default function LandingSites() {
       style={{ padding: '2rem', height: '100%', minHeight: 0, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', overflow: 'hidden', animation: 'fadeIn 0.3s ease' }}
     >
 
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.75rem', gap: '1rem', flexWrap: 'wrap' }}>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isGenericTenant ? '0.75rem' : '1.75rem', gap: '1rem', flexWrap: 'wrap' }}>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
 
@@ -774,10 +784,10 @@ export default function LandingSites() {
           <div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-              <h2 style={{ fontSize: '1.5rem', fontWeight: 800 }}>Landing Sites</h2>
+              <h2 style={{ fontSize: '1.5rem', fontWeight: 800, ...genericHeaderTitleStyle }}>Landing Sites</h2>
               {tenantVertical === 'generic' ? (
                 <SettingsHelp label="Landing Sites">
-                  Build no-code landing sites for any sector
+                  Build no-code landing sites for any sector. Browse, publish, and manage your generic landing sites.
                 </SettingsHelp>
               ) : null}
             </div>
@@ -790,19 +800,30 @@ export default function LandingSites() {
 
         </div>
 
-        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+        <div className="landing-sites-page__header-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', marginLeft: 'auto' }}>
 
-          <button onClick={() => { setShowGenerateModal(true); setGenError(null); }} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          <button onClick={() => { setShowGenerateModal(true); setGenError(null); }} className="btn-primary landing-sites-page__header-control" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', width: 'max-content', ...genericHeaderControlStyle }}>
 
             <Sparkles size={16} /> Generate Landing Site
 
           </button>
 
-          <button onClick={handleCreateBlank} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '0.55rem 1rem', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--surface-color)', color: 'var(--text-primary)', cursor: 'pointer', fontWeight: 600 }}>
+          <button className="landing-sites-page__header-control" onClick={handleCreateBlank} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', width: 'max-content', padding: '0.55rem 1rem', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--surface-color)', color: 'var(--text-primary)', cursor: 'pointer', fontWeight: 600, ...genericHeaderControlStyle }}>
 
             <Plus size={16} /> Create Blank
 
           </button>
+
+          {isGenericTenant && (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+              <DateRangeFilter className="landing-sites-page__date-filter" value={dateFilter} onChange={setDateFilter} label={null} controlStyle={genericDateFilterStyle} />
+              {visiblePages.length !== totalLibraryPages && (
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                  {visiblePages.length} of {totalLibraryPages}
+                </span>
+              )}
+            </div>
+          )}
 
         </div>
 
@@ -814,33 +835,35 @@ export default function LandingSites() {
         className="card"
         style={libraryShellStyle}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <div style={libraryBadgeStyle}>
-              <LayoutGrid size={20} />
-            </div>
-            <div>
-              <h3 style={{ fontSize: '1rem', fontWeight: 800, marginBottom: '0.1rem' }}>Landing Site Library</h3>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>Browse, publish, and manage your {isWellnessTenant ? 'wellness' : 'generic'} landing sites.</p>
-            </div>
-          </div>
-
-          {isCampaignTenant && (
+        {!isGenericTenant && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.35rem' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                  <Calendar size={14} /> Filter by created date
-                </span>
-                <DateRangeFilter value={dateFilter} onChange={setDateFilter} label={null} />
+              <div style={libraryBadgeStyle}>
+                <LayoutGrid size={20} />
               </div>
-              {visiblePages.length !== totalLibraryPages && (
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                  {visiblePages.length} of {totalLibraryPages}
-                </span>
-              )}
+              <div>
+                <h3 style={{ fontSize: '1rem', fontWeight: 800, marginBottom: '0.1rem' }}>Landing Site Library</h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>Browse, publish, and manage your {isWellnessTenant ? 'wellness' : 'generic'} landing sites.</p>
+              </div>
             </div>
-          )}
-        </div>
+
+            {isCampaignTenant && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.35rem' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                    <Calendar size={14} /> Filter by created date
+                  </span>
+                  <DateRangeFilter value={dateFilter} onChange={setDateFilter} label={null} />
+                </div>
+                {visiblePages.length !== totalLibraryPages && (
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                    {visiblePages.length} of {totalLibraryPages}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         <div
           ref={scrollContainerRef}

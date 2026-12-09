@@ -406,6 +406,15 @@ export default function LeadReports() {
 
   const csvList = (v) => (Array.isArray(v) ? v.join(', ') : '');
   const parseCsv = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const genericHeaderFilterStyle = isGeneric
+    ? {
+      boxSizing: 'border-box',
+      height: '36px',
+      minHeight: '36px',
+      padding: '0 0.6rem',
+      lineHeight: 'normal',
+    }
+    : undefined;
 
   return (
     <div className="lead-reports-page">
@@ -433,6 +442,7 @@ export default function LeadReports() {
           {tab === 'overview' && (
             <select
               className="input-field"
+              style={genericHeaderFilterStyle}
               aria-label="Overview date range"
               value={overviewRange}
               onChange={(e) => {
@@ -447,12 +457,12 @@ export default function LeadReports() {
             </select>
           )}
           {tab === 'productivity' && (
-            <select className="input-field" aria-label="Reporting period" value={period} onChange={(e) => setPeriod(e.target.value)}>
+            <select className="input-field" style={genericHeaderFilterStyle} aria-label="Reporting period" value={period} onChange={(e) => setPeriod(e.target.value)}>
               {PERIODS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
             </select>
           )}
           {tab === 'visits' && (
-            <select className="input-field" aria-label="Visit window" value={visitScope} onChange={(e) => setVisitScope(e.target.value)}>
+            <select className="input-field" style={genericHeaderFilterStyle} aria-label="Visit window" value={visitScope} onChange={(e) => setVisitScope(e.target.value)}>
               {VISIT_SCOPES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
             </select>
           )}

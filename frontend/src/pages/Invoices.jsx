@@ -32,6 +32,7 @@ import { SUB_BRAND_IDS, subBrandShortLabel } from "../utils/travelSubBrand";
 import TopScrollSync from "../components/TopScrollSync";
 import SearchableSingleSelect from "./wellness/services/SearchableSingleSelect";
 import SearchableDropdownSelect from "./wellness/services/SearchableDropdownSelect";
+import PageHeaderInfo from '../components/PageHeaderInfo';
 const STATUS_CONFIG = {
   PAID: { color: "#10b981", bg: "rgba(16,185,129,0.15)", label: "Paid" },
   UNPAID: { color: "#f59e0b", bg: "rgba(245,158,11,0.15)", label: "Unpaid" },
@@ -1809,6 +1810,25 @@ export default function Invoices() {
     }
   };
 
+  const invoiceSearchControl = (
+    <div className="invoice-ledger-search" role="search">
+      <Search size={16} aria-hidden="true" />
+      <input
+        className="naked-input"
+        type="text"
+        value={invoiceSearch}
+        onChange={(event) => setInvoiceSearch(event.target.value)}
+        placeholder="Search invoice #, customer, phone, or item"
+        aria-label="Search invoices by invoice number, customer, phone, or item"
+      />
+      {invoiceSearch && (
+        <button type="button" onClick={() => setInvoiceSearch("")} aria-label="Clear invoice search">
+          <X size={14} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div
       className={`invoices-mobile-page generic-billing-page${
@@ -1825,7 +1845,7 @@ export default function Invoices() {
         animation: isGeneric ? undefined : "fadeIn 0.5s ease-out",
       }}
     >
-      <header style={{ marginBottom: "2rem" }}>
+      <header style={{ marginBottom: isGeneric ? "1rem" : "2rem" }}>
         <h1
           style={{
             fontSize: "2rem",
@@ -1836,10 +1856,11 @@ export default function Invoices() {
           }}
         >
           <Receipt size={26} color="var(--accent-color)" /> Invoices
+          {isGeneric && <PageHeaderInfo description="Create, track, and manage all invoices across your accounts." />}
         </h1>
-        <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+        {!isGeneric && <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
           Create, track, and manage all invoices across your accounts.
-        </p>
+        </p>}
       </header>
 
       {/* Summary Stats */}
@@ -2210,6 +2231,7 @@ export default function Invoices() {
           </>
         )}
 
+        {isGeneric && invoiceSearchControl}
         <button
           type="button"
           className="btn-primary invoice-create-button"
@@ -3104,8 +3126,9 @@ export default function Invoices() {
 
       {/* Invoice Table */}
       <div className="card invoice-ledger-card" style={{ padding: "1.5rem", minWidth: 0, overflowX: "hidden" }}>
+        {(!isGeneric || isRefreshingInvoices || hasAnyInvoiceFilter) && (
         <div className="invoice-ledger-heading">
-          <h3
+          {!isGeneric && <h3
             style={{
               fontSize: "1.15rem",
               fontWeight: "600",
@@ -3117,28 +3140,12 @@ export default function Invoices() {
           >
             <Receipt size={20} color="var(--success-color)" /> Invoice Ledger
             {isRefreshingInvoices && <span className="pickup-module-refresh-status" role="status">Refreshing data…</span>}
-          </h3>
+          </h3>}
+          {isGeneric && isRefreshingInvoices && (
+            <span className="pickup-module-refresh-status" role="status">Refreshing data…</span>
+          )}
           <div className="invoice-ledger-heading-actions">
-            <div className="invoice-ledger-search" role="search">
-              <Search size={16} aria-hidden="true" />
-              <input
-                className="naked-input"
-                type="text"
-                value={invoiceSearch}
-                onChange={(event) => setInvoiceSearch(event.target.value)}
-                placeholder="Search invoice #, customer, phone, or item"
-                aria-label="Search invoices by invoice number, customer, phone, or item"
-              />
-              {invoiceSearch && (
-                <button
-                  type="button"
-                  onClick={() => setInvoiceSearch("")}
-                  aria-label="Clear invoice search"
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              )}
-            </div>
+            {!isGeneric && invoiceSearchControl}
             {isGeneric && hasAnyInvoiceFilter && (
               <button
                 type="button"
@@ -3160,6 +3167,7 @@ export default function Invoices() {
             )}
           </div>
         </div>
+        )}
 
         {isLoadingInvoices ? (
           <div className="invoice-ledger-loading" role="status">
@@ -4349,6 +4357,13 @@ export default function Invoices() {
 
       <style>{`
         @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+        body[data-vertical="generic"] main.generic-page-content .invoices-generic-page
+          .invoice-filters > :is(.invoice-ledger-search, .invoice-create-button) {
+          height: 38px !important;
+          min-height: 38px !important;
+          box-sizing: border-box !important;
+          padding-block: 0 !important;
+        }
         .invoice-ledger-card:hover {
           transform: none;
           box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);

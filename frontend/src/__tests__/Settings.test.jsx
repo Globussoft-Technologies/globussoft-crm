@@ -519,16 +519,19 @@ describe("<Settings /> — page shell + representative card pin", () => {
     }
   });
 
-  it('renders the page header "Organization Settings" + subtitle', async () => {
+  it('renders the generic page description from the header info control', async () => {
     renderSettings();
     expect(
       screen.getByRole("heading", { name: /Organization Settings/i, level: 1 }),
     ).toBeInTheDocument();
+    const info = screen.getByRole('button', { name: 'About this page' });
+    expect(info).toHaveAttribute(
+      'data-icon-tip',
+      'Manage team members, roles, and administrative security.',
+    );
     expect(
-      screen.getByText(
-        /Manage team members, roles, and administrative security/i,
-      ),
-    ).toBeInTheDocument();
+      screen.queryByText(/Manage team members, roles, and administrative security/i),
+    ).not.toBeInTheDocument();
   });
 
   // 2 — Initial fetches on mount

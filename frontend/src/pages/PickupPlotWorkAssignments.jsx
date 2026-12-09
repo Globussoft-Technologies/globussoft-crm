@@ -3,6 +3,7 @@ import { BriefcaseBusiness, Check, Receipt, Search, Truck, UsersRound } from 'lu
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import PickupPlotEmptyState from '../components/PickupPlotEmptyState';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 const WORK_TYPES = [
   { key: 'transport', label: 'Transport', description: 'Pickup and drop-off trips', icon: Truck, color: '#2563eb' },
@@ -119,18 +120,15 @@ export default function PickupPlotWorkAssignments() {
 
   return (
     <main className="staff-work-assignment-page" data-testid="staff-work-assignment-page" style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden', padding: '2rem', boxSizing: 'border-box' }}>
-      <header style={{ flex: '0 0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 18, marginBottom: 24 }}>
+      <header style={{ flex: '0 0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 18, marginBottom: 16 }}>
         <div style={{ minWidth: 0 }}>
           <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
-            <BriefcaseBusiness size={28} aria-hidden="true" /> Staff Work Assignment
+            <BriefcaseBusiness size={28} aria-hidden="true" /> Staff Work Assignment<PageHeaderInfo description="Give staff Transport, Site Visit, or Billing work—one at a time or in any combination." />
           </h1>
-          <p style={{ margin: '7px 0 0', maxWidth: 720, color: 'var(--text-secondary)' }}>
-            Give staff Transport, Site Visit, or Billing work—one at a time or in any combination.
-          </p>
         </div>
         <div
           data-testid="staff-work-assignment-header-actions"
-          style={{ display: 'flex', flex: '1 1 100%', alignItems: 'center', justifyContent: 'flex-start', flexWrap: 'wrap', gap: 12 }}
+          style={{ display: 'flex', flex: '1 1 640px', minWidth: 0, alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 12 }}
         >
           <div className="pickup-plot-work-search-wrap" style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 280px', maxWidth: 420, minWidth: 220, padding: '0 10px', border: '1px solid var(--border-color)', borderRadius: 10, background: 'var(--input-bg)' }}>
             <Search

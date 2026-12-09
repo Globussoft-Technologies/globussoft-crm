@@ -21,6 +21,7 @@ import { ROLE_KEY_DESCRIPTION, validateRoleKey } from '../utils/roleKey';
 // future — renders identically here AND on the Settings page.
 import RoleHistoryDialog from '../components/RoleHistoryDialog';
 import SearchableSelect from '../components/ui/SearchableSelect';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 import { SUB_BRAND_LABEL, subBrandShortLabel } from '../utils/travelSubBrand';
 import { useActiveSubBrand } from '../utils/subBrand';
 import {
@@ -934,8 +935,9 @@ export default function RolesAdmin() {
             }}
           >
             <Shield size={26} color="var(--accent-color)" /> Roles &amp; permissions
+            {tenantVertical === 'generic' && <PageHeaderInfo description="Manage RBAC roles and their permission grants for this tenant. System roles cannot be modified." />}
           </h1>
-          <p
+          {tenantVertical !== 'generic' && <p
             style={{
               color: 'var(--text-secondary)',
               fontSize: '0.875rem',
@@ -944,7 +946,7 @@ export default function RolesAdmin() {
           >
             Manage RBAC roles and their permission grants for this tenant.
             System roles cannot be modified.
-          </p>
+          </p>}
           {isTravel && activeSubBrandLabel && (
             <div style={{ marginTop: '0.45rem', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
               Filtering to roles available in <strong>{activeSubBrandLabel}</strong>.

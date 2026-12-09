@@ -18,6 +18,8 @@ import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import Inbox from '../pages/Inbox';
 import CallifiedCallDialog from './CallifiedCallDialog';
+import PageHeaderInfo from './PageHeaderInfo';
+import CompactStatChip from './CompactStatChip';
 import './TransportDriverWorkspace.css';
 
 const BROKER_STEPS = [
@@ -149,32 +151,32 @@ export default function BrokerCustomerWorkspace() {
   return (
     <>
       <main className="transport-workspace" data-testid="broker-customer-workspace">
-      <header className="workspace-page-heading">
-        <h1><MapPin size={21} aria-hidden="true" /> <span>Site Visits</span></h1>
-        <p>Manage customer visits, attendance, and plot selection.</p>
+      <header className="workspace-page-heading site-visit-heading-row">
+        <h1><MapPin size={21} aria-hidden="true" /> <span>Site Visits</span><PageHeaderInfo description="Manage customer visits, attendance, and plot selection." /></h1>
+        <button type="button" role="tab" aria-selected={filter === 'history'} className={`site-visit-history-button${filter === 'history' ? ' active' : ''}`} onClick={() => setFilter('history')}>History</button>
       </header>
-      <section className="transport-summary" aria-label="Customer summary">
-        <div><span className="transport-summary-icon total"><Users size={18} /></span><span><strong>{summary.total}</strong><small>All customers</small></span></div>
-        <div><span className="transport-summary-icon done"><CheckCircle2 size={18} /></span><span><strong>{summary.completed}</strong><small>Ready for visit</small></span></div>
-        <div><span className="transport-summary-icon active"><Clock3 size={18} /></span><span><strong>{summary.waiting}</strong><small>Waiting for trip</small></span></div>
-      </section>
-
-      <div className="transport-toolbar" style={{ gap: 12, flexWrap: 'wrap' }}>
-        <div className="transport-tabs" role="tablist" aria-label="Customer filters">
-          {[
-            ['all', 'All'], ['completed', 'Trip completed'], ['waiting', 'Not completed'],
-          ].map(([key, label]) => (
-            <button key={key} type="button" role="tab" aria-selected={filter === key} className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>{label}</button>
-          ))}
-        </div>
-        <div className="site-visit-toolbar-actions">
-          <button type="button" role="tab" aria-selected={filter === 'history'} className={`site-visit-history-button${filter === 'history' ? ' active' : ''}`} onClick={() => setFilter('history')}>History</button>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 230px', maxWidth: 340, padding: '0 10px', border: '1px solid var(--border-color)', borderRadius: 11, background: 'var(--card-bg, var(--subtle-bg-2))' }}>
-          <Search size={16} aria-hidden="true" style={{ flex: '0 0 16px', color: 'var(--text-secondary)' }} />
-          <input aria-label="Search assigned customers" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search customers…" style={{ width: '100%', minWidth: 0, padding: '10px 2px', border: 0, outline: 0, background: 'transparent', color: 'var(--text-primary)' }} />
+      <section className="transport-summary site-visit-summary-row" aria-label="Customer summary" style={{ display: 'flex', alignItems: 'center', flexWrap: 'nowrap', gap: '0.65rem', margin: '1rem 0' }}>
+        <CompactStatChip icon={Users} label="All customers" value={summary.total} color="#7c3aed" active={filter === 'all'} onClick={() => setFilter('all')} />
+        <CompactStatChip icon={CheckCircle2} label="Ready for visit" value={summary.completed} color="#10b981" active={filter === 'completed'} onClick={() => setFilter(filter === 'completed' ? 'all' : 'completed')} />
+        <CompactStatChip icon={Clock3} label="Waiting for trip" value={summary.waiting} color="#2563eb" active={filter === 'waiting'} onClick={() => setFilter(filter === 'waiting' ? 'all' : 'waiting')} />
+        <nav
+          className="transport-toolbar site-visit-toolbar"
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flex: '1 1 auto', flexWrap: 'nowrap', gap: 12, minWidth: 0, margin: '0 0 0 auto' }}
+          aria-label="Site visit controls"
+        >
+          <div className="transport-tabs" role="tablist" aria-label="Customer filters">
+            {[
+              ['all', 'All'], ['completed', 'Trip completed'], ['waiting', 'Not completed'],
+            ].map(([key, label]) => (
+              <button key={key} type="button" role="tab" aria-selected={filter === key} className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>{label}</button>
+            ))}
+          </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '0 1 340px', minWidth: 210, maxWidth: 340, padding: '0 10px', border: '1px solid var(--border-color)', borderRadius: 11, background: 'var(--card-bg, var(--subtle-bg-2))' }}>
+            <Search size={16} aria-hidden="true" style={{ flex: '0 0 16px', color: 'var(--text-secondary)' }} />
+            <input aria-label="Search assigned customers" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search customers…" style={{ width: '100%', minWidth: 0, padding: '10px 2px', border: 0, outline: 0, background: 'transparent', color: 'var(--text-primary)' }} />
           </label>
-        </div>
-      </div>
+        </nav>
+      </section>
 
       {error && <div className="transport-error" role="alert">{error}</div>}
       {loading && !data && <div className="transport-loading" role="status">Loading your assigned customers…</div>}

@@ -144,6 +144,30 @@ body[data-vertical="generic"]
   white-space: nowrap;
 }
 
+/* The Pipelines heading and its primary action intentionally share one
+   1.5rem line box. Override the broad Generic control minimum/padding so the
+   Create Pipeline button does not remain taller than the heading text. */
+body[data-vertical="generic"]
+  .app-main
+  > main.generic-page-content
+  .generic-pipelines-header__create {
+  height: 1.5rem !important;
+  min-height: 1.5rem !important;
+  padding-block: 0 !important;
+  padding-inline: 0.875rem !important;
+}
+
+body[data-vertical="generic"]
+  .app-main
+  > main.generic-page-content
+  .generic-pipelines-header__title
+  .page-header-info-trigger {
+  width: 1.5rem !important;
+  height: 1.5rem !important;
+  min-height: 1.5rem !important;
+  padding: 0 !important;
+}
+
 /* The generic density rule above intentionally normalizes input padding, but
    this search has a leading icon and needs a reserved text gutter. */
 body[data-vertical="generic"] .app-main > main.generic-page-content

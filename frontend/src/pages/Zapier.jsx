@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Code, Plug, Zap, ChevronRight, Trash2, ExternalLink, Eye, X } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 export default function Zapier() {
   const notify = useNotify();
@@ -76,7 +77,7 @@ export default function Zapier() {
 
   return (
     <div className="zapier-page" style={{ padding: '2rem', width: '100%', minWidth: 0, minHeight: '100%', boxSizing: 'border-box', overflowX: 'clip', overflowY: 'visible', animation: 'fadeIn 0.5s ease-out' }}>
-      <header className="zapier-page-header" style={{ marginBottom: '2.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <header className="zapier-page-header" style={{ marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
           <div style={{
             width: 56, height: 56, borderRadius: 12,
@@ -87,10 +88,7 @@ export default function Zapier() {
             <Code size={28} color="#FF4F00" />
           </div>
           <div>
-            <h1 style={{ fontSize: '2rem', fontWeight: 'bold' }}>Zapier Integration</h1>
-            <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
-              Connect Globussoft CRM to 6,000+ apps via Zapier triggers and actions.
-            </p>
+            <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 4 }}>Zapier Integration<PageHeaderInfo description="Connect Globussoft CRM to 6,000+ apps via Zapier triggers and actions." /></h1>
           </div>
         </div>
         <a

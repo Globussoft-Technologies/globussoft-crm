@@ -46,6 +46,7 @@ describe('Generic CRM Lead Reports responsive workspace', () => {
       height: '100%',
       'min-height': '0',
       padding: '0',
+      gap: 'clamp(0.5rem, 1.25vh, 0.75rem)',
       overflow: 'hidden',
     });
   });

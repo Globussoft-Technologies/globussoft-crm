@@ -16,6 +16,7 @@ test('web form leads stay scoped during search and pagination', async ({ request
         { sourceKind: 'contact', sourceKey: 'name', label: 'Name', fieldType: 'text' },
         { sourceKind: 'contact', sourceKey: 'email', label: 'Email', fieldType: 'text' },
         { sourceKind: 'custom', sourceKey: 'spreadsheetValue', label: 'Spreadsheet Value', fieldType: 'text' },
+        { sourceKind: 'custom', sourceKey: 'internalToken', label: 'Internal Token', fieldType: 'text', hidden: true },
       ] } });
       expect(created.status()).toBe(201);
       const form = await created.json();
@@ -46,11 +47,29 @@ test('web form leads stay scoped during search and pagination', async ({ request
     expect(exported.headers()['content-disposition']).toContain('attachment');
     const csv = await exported.text();
     expect(csv.charCodeAt(0)).toBe(0xfeff);
-    expect(csv).toContain('Name,Email,Spreadsheet Value,Created,Last Updated');
+    expect(csv).toContain('Name,Email,Spreadsheet Value,Internal Token,Created,Last Updated');
     expect(csv).toContain(leadNames[0]);
     expect(csv).toContain("'=2+2");
     expect(csv).not.toContain(leadNames[1]);
     expect(csv).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
+
+    const selectedExport = await request.get(
+      `${BASE_URL}/api/forms/${ids[0]}/leads/export.csv?columns=webForm%2CcreatedAt%2ClastUpdated%2Cname%2Csource`,
+      { headers },
+    );
+    expect(selectedExport.status(), await selectedExport.text()).toBe(200);
+    const selectedCsv = await selectedExport.text();
+    expect(selectedCsv).toContain(`Web Form,Created,Last Updated,Name,Source`);
+    expect(selectedCsv).toContain(`${tag}_0`);
+    expect(selectedCsv).not.toContain('Email');
+    expect(selectedCsv).toContain('website-form');
+
+    const invalidExport = await request.get(
+      `${BASE_URL}/api/forms/${ids[0]}/leads/export.csv?columns=notAFieldConfigColumn`,
+      { headers },
+    );
+    expect(invalidExport.status()).toBe(400);
+    expect(await invalidExport.json()).toMatchObject({ code: 'INVALID_EXPORT_COLUMNS' });
 
     const exportedExcel = await request.get(`${BASE_URL}/api/forms/${ids[0]}/leads/export.xlsx`, { headers });
     expect(exportedExcel.status(), await exportedExcel.text()).toBe(200);

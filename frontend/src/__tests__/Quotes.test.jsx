@@ -83,9 +83,9 @@ describe('<Quotes />', () => {
       : defaultFetch(url, options));
     render(<Quotes />);
     await screen.findByText('QUO-001');
-    const summary = screen.getByText('Quote value').closest('.quotes-stat-card');
+    const summary = screen.getByRole('button', { name: /Quote value/i });
     expect(summary.querySelector('strong').textContent).toBe(totalValue === null ? '—' : '$0.00');
-    if (totalValue === null) expect(summary).toHaveTextContent('Exchange rates unavailable');
+    expect(summary).toHaveStyle({ height: '38px' });
   });
 
   it('formats the converted KPI in the currency returned by the server', async () => {

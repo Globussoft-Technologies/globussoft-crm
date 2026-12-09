@@ -179,20 +179,34 @@ describe('<Expenses /> — page surface', () => {
     expect(
       await screen.findByRole('heading', { name: /Expense Management/i }),
     ).toBeInTheDocument();
-    const pendingCard = screen.getByText('Total pending').parentElement;
-    const approvedCard = screen.getByText('Total approved').parentElement;
-    const reimbursedCard = screen.getByText('Total reimbursed').parentElement;
-    const totalCard = screen.getByText('Total expenses').parentElement;
-    expect(within(pendingCard).getByText('$15.00')).toBeInTheDocument();
-    expect(within(approvedCard).getByText('$42.75')).toBeInTheDocument();
-    expect(within(reimbursedCard).getByText('$1000.00')).toBeInTheDocument();
-    expect(within(totalCard).getByText('4')).toBeInTheDocument();
+    const pendingCard = screen.getByRole('button', { name: /Show pending expenses/i });
+    const approvedCard = screen.getByRole('button', { name: /Show approved expenses/i });
+    const reimbursedCard = screen.getByRole('button', { name: /Show paid-back expenses/i });
+    expect(pendingCard).toHaveStyle({ height: '38px' });
+    const totalCard = screen.getByRole('button', { name: /Show all expenses/i });
+    expect(pendingCard).toHaveTextContent('$15.00');
+    expect(approvedCard).toHaveTextContent('$42.75');
+    expect(reimbursedCard).toHaveTextContent('$1000.00');
+    expect(totalCard).toHaveTextContent('4 total expenses');
     expect(document.querySelector('.expenses-page--generic')).toBeInTheDocument();
     expect(document.querySelector('.expenses-table-scroll')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /New Expense/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /New Expense/i }));
     expect(await screen.findByRole('heading', { name: /New Expense/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Submit for Approval/i })).toBeInTheDocument();
+  });
+
+  it('places the Generic date filter beside New Expense without an expense-list heading', async () => {
+    renderExpenses();
+    await screen.findByText('Office stationery');
+
+    expect(document.querySelector('.expenses-summary-row')).toHaveStyle({ marginBottom: '1rem' });
+    const headerActions = document.querySelector('.expenses-header-actions');
+    expect(headerActions).not.toBeNull();
+    expect(within(headerActions).getByRole('combobox')).toHaveValue('all');
+    expect(within(headerActions).getByRole('button', { name: /New Expense/i })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'All Expenses' })).not.toBeInTheDocument();
+    expect(document.querySelector('.expenses-page--generic .finance-page__section-header')).toBeNull();
   });
 
   it('lets the Generic table viewport shrink inside its card so the bottom edge is not clipped', async () => {
@@ -207,6 +221,7 @@ describe('<Expenses /> — page surface', () => {
       flex: '0 1 auto',
     });
     expect(tableViewport.closest('.finance-page__table-card')).toHaveStyle({
+      padding: '0px',
       minHeight: '0px',
       overflow: 'visible',
     });
@@ -286,6 +301,9 @@ describe('<Expenses /> — page surface', () => {
 
     const pendingFilter = await screen.findByRole('button', { name: /Show pending expenses/i });
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/expenses?limit=25'));
+    const tableHeader = document.querySelector('.finance-page__section-header');
+    expect(within(tableHeader).getByRole('heading', { name: 'All Expenses' })).toBeInTheDocument();
+    expect(within(tableHeader).getByRole('combobox')).toHaveValue('all');
     fireEvent.click(pendingFilter);
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/expenses?limit=25&status=Pending'));
@@ -301,8 +319,8 @@ describe('<Expenses /> — page surface', () => {
     expect(
       await screen.findByText(/No expenses recorded yet\./i),
     ).toBeInTheDocument();
-    const totalCard = screen.getByText('Total expenses').parentElement;
-    expect(within(totalCard).getByText('0')).toBeInTheDocument();
+    const totalCard = screen.getByRole('button', { name: /Show all expenses/i });
+    expect(totalCard).toHaveTextContent('0 total expenses');
   });
 
   it('renders one row per expense with title, $-formatted amount, category, status, user-or-em-dash, date', async () => {

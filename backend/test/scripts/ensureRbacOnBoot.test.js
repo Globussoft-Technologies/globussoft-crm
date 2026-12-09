@@ -323,7 +323,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('wellness_adsgpt.read');
     expect(grants).toContain('wellness_callified.read');
     expect(grants).not.toContain('wellness_my_packages.read');
-    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(7);
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(8);
   });
 
   test('focused Wellness route migration adds settings actions without replaying sidebar grants', async () => {
@@ -614,6 +614,30 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('wellness_whatsapp_automations.read');
   });
 
+  test('existing Telecaller preset receives the explicit visits.read grant', async () => {
+    mockPrisma.role.findFirst.mockImplementation(async ({ where }) =>
+      where.key === 'TELECALLER'
+        ? { id: 902, permissions: [{ module: 'appointments', action: 'read' }] }
+        : null,
+    );
+
+    await provisionTenantRbac(35, { vertical: 'wellness' });
+
+    const grants = mockPrisma.rolePermission.createMany.mock.calls
+      .flatMap((call) => call[0].data)
+      .filter((permission) => permission.roleId === 902)
+      .map((permission) => `${permission.module}.${permission.action}`);
+    expect(grants).toContain('visits.read');
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        tenantId_key: {
+          tenantId: 35,
+          key: 'rbac.wellnessTelecallerVisitsPermission.v1',
+        },
+      },
+    }));
+  });
+
   test('fresh wellness caller roles receive both appointment call modes', async () => {
     await provisionTenantRbac(9, { vertical: 'wellness' });
 
@@ -637,6 +661,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
       .map((call) => `${call[0].data.module}.${call[0].data.action}`);
     expect(telecallerGrants).toContain('wellness_telecaller.read');
     expect(telecallerGrants).toContain('wellness_telecaller.update');
+    expect(telecallerGrants).toContain('visits.read');
 
     const managerRoleId = createdRoles.get('MANAGER');
     const managerGrants = mockPrisma.rolePermission.create.mock.calls

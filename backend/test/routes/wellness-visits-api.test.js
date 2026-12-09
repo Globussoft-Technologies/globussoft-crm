@@ -394,4 +394,18 @@ describe("Practitioner assignment guard", () => {
     expect(res.body.code).toBe("WELLNESS_ROLE_FORBIDDEN");
     expect(prisma.visit.findMany).not.toHaveBeenCalled();
   });
+
+  test("an exact visits.read grant allows Telecaller to list tenant visits", async () => {
+    prisma.visit.findMany.mockReset().mockResolvedValue([]);
+    const res = await request(makeApp({
+      role: "USER",
+      wellnessRole: "telecaller",
+      permissions: ["visits.read"],
+    })).get("/api/wellness/visits?limit=1");
+
+    expect(res.status).toBe(200);
+    expect(prisma.visit.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ tenantId: 1 }),
+    }));
+  });
 });

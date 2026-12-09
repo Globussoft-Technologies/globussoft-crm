@@ -64,6 +64,7 @@ const WELLNESS_ROUTE_PERMISSION_MIGRATION_KEY = 'rbac.wellnessRoutePermissions.v
 const WELLNESS_WHATSAPP_AUTOMATION_PERMISSION_MIGRATION_KEY = 'rbac.wellnessWhatsAppAutomationPermission.v1';
 const WELLNESS_MY_PACKAGES_CUSTOMER_PERMISSION_MIGRATION_KEY = 'rbac.wellnessMyPackagesCustomerPermission.v1';
 const WELLNESS_FEATURE_PERMISSION_MIGRATION_KEY = 'rbac.wellnessFeaturePermissions.v1';
+const WELLNESS_TELECALLER_VISITS_PERMISSION_MIGRATION_KEY = 'rbac.wellnessTelecallerVisitsPermission.v1';
 const WELLNESS_SENSITIVE_REPORT_MODULES = new Set([
   'wellness_owner_dashboard',
   'wellness_reports',
@@ -424,6 +425,7 @@ const RECEPTIONIST_PERMISSIONS = [
 
 const TELECALLER_PERMISSIONS = [
   'wellness_telecaller.read', 'wellness_telecaller.update',
+  'visits.read',
   'leads.read', 'leads.write', 'leads.update',
   'contacts.read', 'contacts.write',
   'appointments.read', 'appointments.write', 'appointments.assign',
@@ -1265,6 +1267,51 @@ async function migrateWellnessFeaturePermissions(stats, tenantId) {
   });
 }
 
+/** Give existing Telecaller presets the clinical read permission required by
+ * the established policy contract. Appointment access alone does not grant
+ * visits.read to other roles. */
+async function migrateWellnessTelecallerVisitsPermission(stats, tenantId) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_TELECALLER_VISITS_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  const telecallerRole = await prisma.role.findFirst({
+    where: { tenantId, key: 'TELECALLER' },
+    include: { permissions: true },
+  });
+  if (telecallerRole) {
+    const existing = new Set(
+      (telecallerRole.permissions || []).map((permission) => `${permission.module}.${permission.action}`),
+    );
+    const grants = sidebarGrantBatch(stats);
+    grants.add(telecallerRole.id, existing, 'visits', 'read');
+    await grants.flush();
+  }
+
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_TELECALLER_VISITS_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: WELLNESS_TELECALLER_VISITS_PERMISSION_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
 /**
  * Give existing customer roles the new patient-scoped My Packages grant once.
  * The general Wellness sidebar migration may already have run on a tenant,
@@ -1697,6 +1744,7 @@ async function provisionTenantRbacInternal(stats, tenantId, vertical) {
       await migrateWellnessRoutePermissions(stats, tenantId);
       await migrateWellnessWhatsAppAutomationPermission(stats, tenantId);
       await migrateWellnessFeaturePermissions(stats, tenantId);
+      await migrateWellnessTelecallerVisitsPermission(stats, tenantId);
       await migrateWellnessMyPackagesCustomerPermission(stats, tenantId);
     }
     await migrateNotificationSettingsDefaults(stats, tenantId, vertical);

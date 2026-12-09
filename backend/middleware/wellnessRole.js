@@ -141,6 +141,7 @@ function verifyWellnessRole(allowed, opts = {}) {
         code: "WELLNESS_TENANT_REQUIRED",
       });
     }
+    if (req.user.isOwner) return next();
     // Permission-authoritative gates check saved grants before considering
     // legacy role names. This lets admins manage built-in and custom roles
     // from the same matrix without role-name bypasses.

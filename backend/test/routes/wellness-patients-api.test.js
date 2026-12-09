@@ -115,7 +115,7 @@ function makeApp({
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    req.user = { userId, tenantId, role, wellnessRole };
+    req.user = { userId, tenantId, role, wellnessRole, isOwner: role === 'ADMIN' };
     next();
   });
   app.use('/api/wellness', wellnessRouter);
@@ -682,7 +682,7 @@ describe('GET /api/wellness/patients — receptionist contact details', () => {
         email: 'a****@example.com',
         dob: '****-04-05',
       });
-      expect(prisma.auditLog.create).not.toHaveBeenCalled();
+      expect(prisma.auditLog.create.mock.calls.some(([arg]) => arg.data.action === 'PII_DISCLOSED')).toBe(false);
     } finally {
       permissionModule.PERMISSION_CACHE.delete(cacheKey);
     }

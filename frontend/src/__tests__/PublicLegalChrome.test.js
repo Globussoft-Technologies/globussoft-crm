@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const legalPages = [
-  ['Privacy Policy', new URL('../../public/privacy-policy.html', import.meta.url)],
-  ['Terms and Conditions', new URL('../../public/terms-and-conditions.html', import.meta.url)],
+  ['Privacy Policy', 'privacy-policy.html'],
+  ['Terms and Conditions', 'terms-and-conditions.html'],
 ];
 
 describe('public legal pages use the landing page chrome', () => {
-  it.each(legalPages)('%s has the landing header and footer', (_title, url) => {
-    const html = readFileSync(url, 'utf8');
+  it.each(legalPages)('%s has the landing header and footer', (_title, filename) => {
+    const html = readFileSync(resolve(process.cwd(), 'public', filename), 'utf8');
 
     expect(html).toContain('class="legal-marketing-header"');
     expect(html).toContain('aria-label="Main navigation"');

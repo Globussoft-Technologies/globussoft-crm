@@ -53,6 +53,10 @@ vi.mock('../../utils/money', () => ({
   currencySymbol: () => '₹',
 }));
 
+vi.mock('../../hooks/usePermissions', () => ({
+  usePermissions: () => ({ isReady: true, hasPermission: () => true }),
+}));
+
 import PatientDetail from '../../pages/wellness/PatientDetail';
 
 const PATIENT_ID = 42;

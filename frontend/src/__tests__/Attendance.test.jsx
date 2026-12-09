@@ -845,7 +845,10 @@ describe('<Attendance /> — wellness regularisation', () => {
     });
 
     const user = userEvent.setup();
-    renderAttendance({ user: { ...adminUser, role: 'MANAGER' } });
+    renderAttendance({ user: {
+      ...adminUser, role: 'MANAGER', isOwner: false,
+      permissions: ['attendance.read', 'reports.read'],
+    } });
     expect(screen.queryByRole('tab', { name: /Attendance Regularisation/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: /All Staff/i }));
     expect(await screen.findByText(/All Staff — Selected Period/i)).toBeInTheDocument();

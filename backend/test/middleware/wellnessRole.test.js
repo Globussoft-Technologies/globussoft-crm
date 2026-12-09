@@ -264,6 +264,19 @@ describe('forbidden envelope (#590 / #591 canonical RBAC_DENIED copy)', () => {
 // was in the allowed list. Now the middleware refuses them with
 // WELLNESS_TENANT_REQUIRED before any role check fires.
 describe('tenant vertical gate (#325)', () => {
+  test('owner bypasses permission-authoritative grants only in a wellness tenant', async () => {
+    const mw = verifyWellnessRole(['doctor'], {
+      permissionsAuthoritative: true,
+      anyOfPermissions: [{ module: 'visits', action: 'read' }],
+    });
+    const owner = makeReqResNext({ user: { role: 'ADMIN', isOwner: true, vertical: 'wellness' } });
+    await mw(owner.req, owner.res, owner.next);
+    expect(owner.next).toHaveBeenCalledOnce();
+
+    const otherTenant = makeReqResNext({ user: { role: 'ADMIN', isOwner: true, vertical: 'generic' } });
+    await mw(otherTenant.req, otherTenant.res, otherTenant.next);
+    expect(otherTenant.res.status).toHaveBeenCalledWith(403);
+  });
   test('403 WELLNESS_TENANT_REQUIRED when vertical=generic, even for ADMIN', async () => {
     const mw = verifyWellnessRole(['admin']);
     const { req, res, next } = makeReqResNext({

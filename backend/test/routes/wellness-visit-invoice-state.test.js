@@ -46,7 +46,7 @@ function makeApp() {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    req.user = { userId: 7, tenantId: 1, role: 'ADMIN', wellnessRole: 'admin' };
+    req.user = { userId: 7, tenantId: 1, role: 'ADMIN', wellnessRole: 'admin', isOwner: true };
     next();
   });
   app.use('/api/wellness', wellnessRouter);

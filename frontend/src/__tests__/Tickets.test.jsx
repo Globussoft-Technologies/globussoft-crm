@@ -66,6 +66,7 @@ vi.mock('../utils/date', () => ({
 }));
 
 import Tickets from '../pages/Tickets';
+import { AuthContext } from '../appContexts';
 
 const sampleUsers = [
   { id: 11, name: 'Anita Sharma', email: 'anita@globussoft.com' },
@@ -154,19 +155,67 @@ describe('<Tickets /> — page surface', () => {
     notifyConfirm.mockImplementation(() => Promise.resolve(true));
   });
 
-  it('renders the page heading + Create Ticket form + All Tickets panel', async () => {
-    renderTickets();
+  it('renders the page heading + Create Ticket form and removes the redundant generic All Tickets heading', async () => {
+    const { container } = renderTickets();
     expect(
       screen.getByRole('heading', { name: /Support Tickets/i }),
     ).toBeInTheDocument();
     await openCreateTicketForm();
-    expect(
-      screen.getByRole('heading', { name: /All Tickets/i }),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /All Tickets/i })).not.toBeInTheDocument();
+    expect(container.querySelector('.tickets-grid')).toHaveStyle({ marginTop: '0' });
     // Wait for fetch to settle so React doesn't warn on un-awaited state set.
     await waitFor(() =>
       expect(screen.getByText('Login page not loading')).toBeInTheDocument(),
     );
+  });
+
+  it.each(['wellness', 'travel'])('keeps the All Tickets heading and spacing for %s tenants', async (vertical) => {
+    const { container } = render(
+      <AuthContext.Provider value={{ tenant: { vertical } }}>
+        <Tickets />
+      </AuthContext.Provider>,
+    );
+
+    expect(await screen.findByRole('heading', { name: /All Tickets/i })).toBeInTheDocument();
+    expect(container.querySelector('.tickets-grid')).toHaveStyle({ marginTop: '1.5rem' });
+  });
+
+  it('shows the Generic CRM Support Tickets description from an info tooltip instead of inline copy', async () => {
+    renderTickets();
+
+    const description = 'Track and resolve customer support requests.';
+    const infoButton = screen.getByRole('button', { name: 'About this page' });
+    expect(infoButton.querySelector('svg')).toBeInTheDocument();
+    expect(screen.queryByText(description)).not.toBeInTheDocument();
+
+    vi.spyOn(infoButton, 'getBoundingClientRect').mockReturnValue({
+      left: 12,
+      width: 18,
+      top: 12,
+      bottom: 30,
+    });
+    fireEvent.pointerOver(infoButton, { pointerType: 'mouse' });
+
+    expect(screen.getByText(description)).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it.each(['wellness', 'travel'])('keeps the Support Tickets description inline for %s tenants', async (vertical) => {
+    render(
+      <AuthContext.Provider value={{ tenant: { vertical } }}>
+        <Tickets />
+      </AuthContext.Provider>,
+    );
+
+    const description = 'Track and resolve customer support requests.';
+    expect(screen.getByText(description)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'About this page' })).not.toBeInTheDocument();
+  });
+
+  it('reduces the Generic CRM gap between the Support Tickets header and summary cards', () => {
+    renderTickets();
+
+    const heading = screen.getByRole('heading', { name: 'Support Tickets' });
+    expect(heading.closest('header')).toHaveStyle({ marginBottom: '1rem' });
   });
 
   it('initial mount fires GET /api/tickets AND GET /api/auth/users in parallel', async () => {

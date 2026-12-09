@@ -12,6 +12,7 @@ import { CheckCircle2, Phone, Calendar, Search, Plus, AlertTriangle, Clock, Flam
 import TagPickerPopover from './wellness/patients/TagPickerPopover';
 import { tagChipStyle, chipRemoveStyle, modalInputStyle, filterLabelStyle } from './wellness/patients/styles';
 import { tagColour } from './wellness/patients/constants';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 const PRIORITY_CONFIG = {
   Critical: { color: '#ef4444', bg: 'rgba(239,68,68,0.08)', border: '#ef4444', pulse: true },
@@ -936,14 +937,17 @@ export default function Tasks() {
   return (
     <div className={`tasks-page${isGeneric ? ' tasks-page--generic' : ''}`} style={{ padding: '2rem', minHeight: '100%', boxSizing: 'border-box', animation: 'fadeIn 0.5s ease-out' }}>
       <DashboardBackLink />
-      <header style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' }}>
+      <header style={{ marginBottom: isGeneric ? '1rem' : '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <Flame size={26} color="var(--accent-color)" /> Agent Task Queue
+            {isGeneric && <PageHeaderInfo description="Prioritized daily follow-ups and outbound activity directives." />}
           </h1>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
-            Prioritized daily follow-ups and outbound activity directives.
-          </p>
+          {!isGeneric && (
+            <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+              Prioritized daily follow-ups and outbound activity directives.
+            </p>
+          )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
           {isGeneric && (
@@ -1221,24 +1225,31 @@ export default function Tasks() {
             : 'card tasks-active-queue-card'}
           style={{ padding: '2rem' }}
         >
-          <h3 style={{ fontSize: '1.15rem', fontWeight: '600', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}><Phone size={20} color="var(--danger-color)" /> Active Priority Queue</span>
-            {isGeneric && filtersActive && <span className="tasks-filterbar__count">{activeTasks.length} of {allActiveTasks.length} shown</span>}
-          </h3>
+          {isGeneric ? (
+            filtersActive && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '1rem' }}>
+                <span className="tasks-filterbar__count">{activeTasks.length} of {allActiveTasks.length} shown</span>
+              </div>
+            )
+          ) : (
+            <h3 style={{ fontSize: '1.15rem', fontWeight: '600', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Phone size={20} color="var(--danger-color)" /> Active Priority Queue
+            </h3>
+          )}
           <div className="tasks-active-queue-list" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
             {activeTasks.length === 0 ? (
               // "Nothing matched" and "nothing to do" are different states —
               // showing "Excellent work" over a filter that hid everything is a
               // lie the user then has to debug.
               allActiveTasks.length > 0 ? (
-                <p id="empty-filtered-msg" style={{ color: 'var(--text-secondary)', textAlign: 'center', padding: '2rem' }}>
+                <p id="empty-filtered-msg" className={isGeneric ? 'tasks-empty-queue-message' : undefined} style={{ color: 'var(--text-secondary)', textAlign: 'center', padding: '2rem', ...(isGeneric ? { fontSize: '1.25rem', fontWeight: 600 } : {}) }}>
                   No tasks match these filters.{' '}
                   {!isGeneric && <button type="button" className="tasks-filterbar__clear" onClick={clearFilters}>
                     <X size={13} /> Clear filters
                   </button>}
                 </p>
               ) : (
-                <p id="empty-queue-msg" style={{ color: 'var(--text-secondary)', textAlign: 'center', padding: '2rem' }}>
+                <p id="empty-queue-msg" className={isGeneric ? 'tasks-empty-queue-message' : undefined} style={{ color: 'var(--text-secondary)', textAlign: 'center', padding: '2rem', ...(isGeneric ? { fontSize: '1.25rem', fontWeight: 600 } : {}) }}>
                   Queue is empty. Excellent work.
                 </p>
               )
@@ -2234,6 +2245,10 @@ export default function Tasks() {
 
       <style>{`
         .tasks-page { container-type: inline-size; }
+        body[data-vertical="generic"] .tasks-page .tasks-active-queue-list .tasks-empty-queue-message {
+          font-size: 1.25rem !important;
+          font-weight: 600 !important;
+        }
         /* #480 / #893: with the form moved to a drawer the main grid is now a single column.
            Keep the mobile padding adjustment in place so the page still breathes on narrow
            viewports; the drawer itself is full-width on mobile via maxWidth: 520 + width: 100%. */

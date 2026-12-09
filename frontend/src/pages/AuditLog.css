@@ -23,6 +23,83 @@
   min-width: 0;
 }
 
+.audit-log-header-actions {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+body[data-vertical="generic"] .travel-audit-page .audit-log-toolbar--generic {
+  flex: 1 1 540px;
+  justify-content: flex-end;
+  width: auto;
+}
+
+body[data-vertical="generic"] .travel-audit-page .audit-log-header-actions > .btn-primary {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+body[data-vertical="generic"] .travel-audit-page .audit-log-active-filters {
+  padding: 0.8rem 1rem;
+  margin-bottom: 1rem;
+}
+
+body[data-vertical="generic"] .travel-audit-page .audit-log-active-filters .audit-filter-controls {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* Generic Audit Log owns one fixed workspace. The app page must not become a
+   second vertical scroller; the records viewport below owns row scrolling. */
+body[data-vertical="generic"]
+  .app-main
+  > main.generic-page-content:has(.travel-audit-page) {
+  flex: 1 1 auto;
+  height: 0;
+  min-height: 0;
+  overflow-y: hidden !important;
+}
+
+body[data-vertical="generic"] .travel-audit-page {
+  display: flex;
+  flex-direction: column;
+  height: 100% !important;
+  min-height: 0;
+  padding-bottom: 0.75rem !important;
+  overflow: hidden !important;
+}
+
+body[data-vertical="generic"] .travel-audit-page .travel-audit-page__header,
+body[data-vertical="generic"] .travel-audit-page .audit-log-pagination {
+  flex: 0 0 auto;
+}
+
+body[data-vertical="generic"] .travel-audit-page .audit-log-active-filters {
+  flex: 0 1 auto;
+  max-height: min(12rem, 30dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+body[data-vertical="generic"] .travel-audit-page .audit-log-table-card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: clamp(120px, 25dvh, 220px);
+}
+
+body[data-vertical="generic"] .travel-audit-page .audit-log-table-card > .top-scroll-sync {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .audit-log-search {
   display: flex;
   align-items: center;
@@ -431,8 +508,10 @@ body[data-vertical="travel"] .travel-app-shell .travel-content-frame
 
 /* Generic CRM only: keep audit rows inside a stable viewport. Filtering,
    expansion, and paging remain outside or operate within this scroll area. */
-body[data-vertical="generic"] .travel-audit-page .audit-log-table-card .top-scroll-sync__bottom {
-  height: 320px;
+body[data-vertical="generic"] .travel-audit-page .audit-log-table-viewport--generic {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
@@ -451,6 +530,35 @@ body[data-vertical="generic"] .travel-audit-page .audit-log-table thead th {
 }
 
 @media (max-width: 700px) {
+  body[data-vertical="generic"] .travel-audit-page .travel-audit-page__header {
+    align-items: stretch !important;
+  }
+
+  body[data-vertical="generic"] .travel-audit-page .audit-log-header-actions,
+  body[data-vertical="generic"] .travel-audit-page .audit-log-toolbar--generic {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+
+  body[data-vertical="generic"] .travel-audit-page .audit-log-header-actions,
+  body[data-vertical="generic"] .travel-audit-page .audit-log-toolbar--generic {
+    flex-wrap: wrap;
+  }
+
+  body[data-vertical="generic"] .travel-audit-page .audit-log-toolbar--generic .audit-log-search {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
+  body[data-vertical="generic"] .travel-audit-page .audit-filter-menu--generic-header {
+    right: auto;
+    left: 0;
+    width: min(290px, calc(100vw - 2rem));
+    max-height: min(22rem, 60dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
   .card.audit-log-toolbar {
     padding: 0.65rem;
   }

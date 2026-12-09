@@ -140,7 +140,7 @@ describe('<LandingSites /> wellness generate modal', () => {
 
   it('scopes stationary cards to the Generic CRM landing-sites page', async () => {
     const { container, unmount } = renderPage('generic');
-    await waitFor(() => expect(screen.getByText('Landing Site Library')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Landing Sites' })).toBeInTheDocument());
     expect(container.querySelector('.landing-sites-page')).toHaveClass('landing-sites-page--generic');
 
     unmount();
@@ -149,21 +149,42 @@ describe('<LandingSites /> wellness generate modal', () => {
     expect(wellness.container.querySelector('.landing-sites-page')).not.toHaveClass('landing-sites-page--generic');
   });
 
-  it('moves the Generic Landing Sites page description into a title tooltip while preserving library and wellness copy', async () => {
+  it('moves all Generic Landing Sites description copy into the title tooltip while preserving wellness copy', async () => {
     const generic = renderPage('generic');
     await screen.findByText('Landing Sites');
     expect(screen.queryByText('Build no-code landing sites for any sector')).not.toBeInTheDocument();
-    expect(screen.getByText('Browse, publish, and manage your generic landing sites.')).toBeInTheDocument();
+    expect(screen.queryByText('Landing Site Library')).not.toBeInTheDocument();
+    expect(screen.queryByText('Browse, publish, and manage your generic landing sites.')).not.toBeInTheDocument();
 
     const pageInfo = screen.getByRole('button', { name: 'Landing Sites help' });
     fireEvent.mouseEnter(pageInfo);
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Build no-code landing sites for any sector');
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'Build no-code landing sites for any sector. Browse, publish, and manage your generic landing sites.',
+    );
 
     generic.unmount();
     renderPage('wellness');
     expect(await screen.findByText('Build no-code landing sites for any sector')).toBeInTheDocument();
     expect(await screen.findByText('Browse, publish, and manage your wellness landing sites.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Landing Sites help' })).not.toBeInTheDocument();
+  });
+
+  it('places the Generic CRM created-date filter beside content-sized header actions', async () => {
+    renderPage('generic');
+
+    const createBlank = await screen.findByRole('button', { name: /Create Blank/i });
+    const generate = screen.getAllByRole('button', { name: /Generate Landing Site/i })[0];
+    const header = screen.getByRole('heading', { name: 'Landing Sites' }).closest('header');
+    const dateFilter = screen.getByRole('combobox');
+
+    expect(header).toContainElement(dateFilter);
+    expect(header).toContainElement(createBlank);
+    expect(createBlank).toHaveStyle({ width: 'max-content', height: '28px', padding: '0 0.7rem', boxShadow: 'none' });
+    expect(generate).toHaveStyle({ width: 'max-content', height: '28px', padding: '0 0.7rem', boxShadow: 'none' });
+    expect(dateFilter).toHaveStyle({ height: '28px', padding: '0 0.6rem' });
+    expect(screen.getByRole('heading', { name: 'Landing Sites' })).toHaveStyle({ fontSize: '1.625rem', lineHeight: '28px' });
+    expect(header).toHaveStyle({ marginBottom: '0.75rem' });
+    expect(screen.queryByText('Filter by created date')).not.toBeInTheDocument();
   });
 
   it('renders a fixed wellness text field instead of the sector dropdown', async () => {

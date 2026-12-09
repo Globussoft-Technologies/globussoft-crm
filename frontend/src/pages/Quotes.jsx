@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -19,6 +19,9 @@ import { fetchApi, getActiveTenantId, getAuthToken } from '../utils/api';
 import { formatMoney } from '../utils/money';
 import { formatDate } from '../utils/date';
 import { useNotify } from '../utils/notify';
+import PageHeaderInfo from '../components/PageHeaderInfo';
+import CompactStatChip from '../components/CompactStatChip';
+import { AuthContext } from '../appContexts';
 import './Quotes.css';
 
 const STATUS_CONFIG = {
@@ -390,12 +393,15 @@ function QuoteForm({ contacts, deals, form, lines, saving, editing, onChange, on
 
 export default function Quotes() {
   const notify = useNotify();
+  const { tenant } = useContext(AuthContext) || {};
+  const isGeneric = !tenant?.vertical || tenant.vertical === 'generic';
   const [quotes, setQuotes] = useState([]);
   const [stats, setStats] = useState({ total: 0, byStatus: {}, totalValue: 0 });
   const [contacts, setContacts] = useState([]);
   const [deals, setDeals] = useState([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [summaryFilter, setSummaryFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ total: 0, totalPages: 0 });
   const [loading, setLoading] = useState(true);
@@ -434,6 +440,23 @@ export default function Quotes() {
   }, [page, search, statusFilter]);
 
   useEffect(() => { loadQuotes(); }, [loadQuotes, reload]);
+
+  const displayedQuotes = isGeneric && summaryFilter === 'awaiting'
+    ? quotes.filter((quote) => ['Draft', 'Sent'].includes(quote.status))
+    : quotes;
+  const selectSummaryFilter = (next) => {
+    if (next === 'draft') {
+      setSummaryFilter('draft');
+      setStatusFilter('Draft');
+    } else if (next === 'awaiting') {
+      setSummaryFilter((current) => current === 'awaiting' ? 'all' : 'awaiting');
+      setStatusFilter('all');
+    } else {
+      setSummaryFilter('all');
+      setStatusFilter('all');
+    }
+    setPage(1);
+  };
 
   useEffect(() => {
     Promise.all([
@@ -618,8 +641,7 @@ export default function Quotes() {
     <div className="quotes-page">
       <header className="quotes-page-header">
         <div className="quotes-heading-copy">
-          <div className="quotes-title-row"><span className="quotes-title-icon"><FileText size={20} /></span><h1>Quotes</h1></div>
-          <p>Create, organize, and track professional customer quotes from one workspace.</p>
+          <div className="quotes-title-row"><span className="quotes-title-icon"><FileText size={20} /></span><h1>Quotes</h1><PageHeaderInfo description="Create, organize, and track professional customer quotes from one workspace." /></div>
         </div>
         <div className="quotes-header-actions">
           <div className="quotes-import-menu">
@@ -634,10 +656,15 @@ export default function Quotes() {
       </header>
 
       <section className="quotes-stat-grid" aria-label="Quote summary">
-        <div className="quotes-stat-card"><span className="quotes-stat-label">Total quotes</span><strong>{stats.total ?? 0}</strong><span className="quotes-stat-foot"><FileText size={13} /> All records</span></div>
+        {isGeneric ? <>
+          <CompactStatChip icon={FileText} label="Total quotes" value={stats.total ?? 0} color="var(--accent-color)" active={summaryFilter === 'all' && statusFilter === 'all'} onClick={() => selectSummaryFilter('all')} />
+          <CompactStatChip icon={FileText} label="Drafts" value={stats.byStatus?.Draft || 0} color="#64748b" active={statusFilter === 'Draft'} onClick={() => selectSummaryFilter('draft')} />
+          <CompactStatChip icon={FileText} label="Awaiting response" value={(stats.byStatus?.Sent || 0) + (stats.byStatus?.Draft || 0)} color="#2563eb" active={summaryFilter === 'awaiting'} onClick={() => selectSummaryFilter('awaiting')} />
+          <CompactStatChip icon={Calculator} label="Quote value" value={stats.totalValue == null ? '—' : formatMoney(stats.totalValue, { currency: stats.currency || getDefaultCurrency(), minimumFractionDigits: 0, maximumFractionDigits: 0 })} color="#6366f1" active={false} onClick={() => selectSummaryFilter('all')} />
+        </> : <><div className="quotes-stat-card"><span className="quotes-stat-label">Total quotes</span><strong>{stats.total ?? 0}</strong><span className="quotes-stat-foot"><FileText size={13} /> All records</span></div>
         <div className="quotes-stat-card"><span className="quotes-stat-label">Drafts</span><strong>{stats.byStatus?.Draft || 0}</strong><span className="quotes-stat-foot quotes-stat-muted">Work in progress</span></div>
         <div className="quotes-stat-card"><span className="quotes-stat-label">Awaiting response</span><strong>{(stats.byStatus?.Sent || 0) + (stats.byStatus?.Draft || 0)}</strong><span className="quotes-stat-foot quotes-stat-blue">Draft + sent</span></div>
-        <div className="quotes-stat-card quotes-stat-card-accent"><span className="quotes-stat-label">Quote value</span><strong>{stats.totalValue == null ? '—' : formatMoney(stats.totalValue, { currency: stats.currency || getDefaultCurrency(), minimumFractionDigits: 0, maximumFractionDigits: 0 })}</strong><span className="quotes-stat-foot quotes-stat-purple">{stats.missingRateCount ? 'Exchange rates unavailable' : 'Across all quotes'}</span></div>
+        <div className="quotes-stat-card quotes-stat-card-accent"><span className="quotes-stat-label">Quote value</span><strong>{stats.totalValue == null ? '—' : formatMoney(stats.totalValue, { currency: stats.currency || getDefaultCurrency(), minimumFractionDigits: 0, maximumFractionDigits: 0 })}</strong><span className="quotes-stat-foot quotes-stat-purple">{stats.missingRateCount ? 'Exchange rates unavailable' : 'Across all quotes'}</span></div></>}
       </section>
 
       <section className="quotes-list-card">
@@ -645,7 +672,7 @@ export default function Quotes() {
           <div><h2>All quotes</h2><p>{pagination.total || quotes.length} customer records</p></div>
           <div className="quotes-list-controls">
             <label className="quotes-search"><Search size={16} /><input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search quotes..." aria-label="Search quotes" /></label>
-            <select className="quotes-filter-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }} aria-label="Filter quotes by status">
+            <select className="quotes-filter-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setSummaryFilter('all'); setPage(1); }} aria-label="Filter quotes by status">
               <option value="all">All statuses</option>
               {Object.keys(STATUS_CONFIG).map((status) => <option key={status} value={status}>{status}</option>)}
             </select>
@@ -656,12 +683,12 @@ export default function Quotes() {
         {error && <div className="quotes-alert" role="alert">{error}</div>}
         {loading ? (
           <div className="quotes-empty-state"><RefreshCw size={28} className="quotes-spin" /><h3>Loading quotes</h3><p>Getting the latest records from your workspace.</p></div>
-        ) : quotes.length === 0 ? (
+        ) : displayedQuotes.length === 0 ? (
           <div className="quotes-empty-state"><span className="quotes-empty-icon"><FileText size={28} /></span><h3>No quotes yet</h3><p>Create your first quote or import your existing quote register from a CSV template.</p><button type="button" className="quotes-primary-button" onClick={openCreate}><Plus size={15} /> Create your first quote</button></div>
         ) : (
           <div className="quotes-table-scroll">
             <table className="quotes-table"><thead><tr><th className="quotes-table-heading-quote"><span className="quotes-table-quote-heading-label">Quote</span></th><th>Customer</th><th>Deal</th><th>Valid until</th><th className="quotes-table-heading-number">Items</th><th className="quotes-table-heading-total">Total</th><th className="quotes-table-heading-status">Status</th><th className="quotes-table-heading-actions">Actions</th></tr></thead>
-              <tbody>{quotes.map((quote) => <tr key={quote.id}>
+              <tbody>{displayedQuotes.map((quote) => <tr key={quote.id}>
                 <td className="quotes-table-quote"><div className="quotes-primary-cell quotes-primary-cell-quote"><strong>{quote.quoteNumber || `#${quote.id}`}</strong><span>{quote.title}</span></div></td>
                 <td><div className="quotes-primary-cell"><strong>{quote.customerName || quote.contact?.name || 'No customer'}</strong><span>{quote.customerEmail || quote.contact?.email || quote.accountName || '—'}</span></div></td>
                 <td><span className="quotes-table-cell-text" title={quote.deal?.title || undefined}>{quote.deal?.title || '—'}</span></td>

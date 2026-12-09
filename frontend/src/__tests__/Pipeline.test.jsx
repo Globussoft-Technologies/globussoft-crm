@@ -89,10 +89,13 @@ function renderPipeline(initialEntry = '/pipeline') {
 }
 
 function renderGenericPipeline(initialEntry = '/pipeline') {
+  document.body.dataset.vertical = 'generic';
   return render(
-    <AuthContext.Provider value={{ user: { id: 1 }, tenant: { vertical: 'generic' } }}>
-      <MemoryRouter initialEntries={[initialEntry]}><Pipeline /></MemoryRouter>
-    </AuthContext.Provider>,
+    <main className="generic-page-content">
+      <AuthContext.Provider value={{ user: { id: 1 }, tenant: { vertical: 'generic' } }}>
+        <MemoryRouter initialEntries={[initialEntry]}><Pipeline /></MemoryRouter>
+      </AuthContext.Provider>
+    </main>,
   );
 }
 
@@ -244,6 +247,78 @@ describe('Deals and Pipelines page', () => {
     expect(screen.queryByRole('button', { name: 'Go back' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /refresh/i })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /add deal/i }).length).toBeGreaterThan(0);
+  });
+
+  it('shows the Generic CRM Deals description from an info tooltip instead of inline copy', async () => {
+    renderGenericPipeline();
+
+    const description = 'Track and manage your deals across different stages';
+    const infoButton = await screen.findByRole('button', { name: 'About this page' });
+    expect(infoButton.querySelector('svg')).toBeInTheDocument();
+    expect(screen.queryByText(description)).not.toBeInTheDocument();
+
+    vi.spyOn(infoButton, 'getBoundingClientRect').mockReturnValue({
+      left: 12,
+      width: 18,
+      top: 12,
+      bottom: 30,
+    });
+    fireEvent.pointerOver(infoButton, { pointerType: 'mouse' });
+
+    expect(screen.getByText(description)).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('keeps the Deals description inline outside Generic CRM', async () => {
+    render(
+      <AuthContext.Provider value={{ tenant: { vertical: 'travel' } }}>
+        <MemoryRouter initialEntries={['/pipeline']}><Pipeline /></MemoryRouter>
+      </AuthContext.Provider>,
+    );
+
+    const description = 'Track and manage your deals across different stages';
+    expect(await screen.findByText(description)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'About this page' })).not.toBeInTheDocument();
+  });
+
+  it('reduces the Generic CRM gap between the Deals header and toolbar', async () => {
+    renderGenericPipeline();
+
+    const heading = await screen.findByRole('heading', { name: 'Deals and Pipelines' });
+    expect(heading.closest('header')).toHaveStyle({ marginBottom: '12px' });
+  });
+
+  it('uses one visible control height across the Generic CRM deals toolbar', async () => {
+    renderGenericPipeline();
+
+    const kanban = await screen.findByRole('button', { name: 'Kanban' });
+    const viewToggle = kanban.parentElement;
+    const pipeline = screen.getByRole('button', { name: 'Pipeline' });
+    const moreFilters = screen.getByRole('button', { name: /More filters/i });
+    const dateRange = screen.getByRole('combobox', { name: 'Date range' });
+    const search = screen.getByRole('textbox', { name: 'Search deals' });
+
+    expect(viewToggle).toHaveStyle({ height: '38px', boxSizing: 'border-box' });
+    expect(kanban).toHaveStyle({
+      height: '30px',
+      minHeight: '30px',
+      boxSizing: 'border-box',
+      paddingBlock: '0px',
+    });
+    expect(screen.getByRole('button', { name: 'List' })).toHaveStyle({
+      height: '30px',
+      minHeight: '30px',
+      boxSizing: 'border-box',
+      paddingBlock: '0px',
+    });
+    const scopedOverride = Array.from(document.querySelectorAll('style')).find((style) =>
+      style.textContent.includes('.generic-deals-toolbar > div:first-child > button'),
+    );
+    expect(scopedOverride?.textContent).toContain(
+      'body[data-vertical="generic"] main.generic-page-content .generic-deals-pipeline',
+    );
+    for (const control of [pipeline, moreFilters, dateRange, search]) {
+      expect(control).toHaveStyle({ height: '38px', minHeight: '38px' });
+    }
   });
 
   it('shows a toast after refreshing deals successfully', async () => {

@@ -39,4 +39,20 @@ describe('Generic CRM Landing Sites spacing', () => {
       padding: '0 !important',
     });
   });
+
+  it('keeps only the Generic CRM header controls at the heading text height', () => {
+    expect(declarationsFor(
+      'body[data-vertical="generic"] .app-main > main.generic-page-content > .landing-sites-page--generic.landing-sites-page--generic .landing-sites-page__header-actions > button.landing-sites-page__header-control',
+    )).toMatchObject({
+      height: '28px !important',
+      'min-height': '28px !important',
+    });
+
+    expect(declarationsFor(
+      'body[data-vertical="generic"] .app-main > main.generic-page-content > .landing-sites-page--generic.landing-sites-page--generic .landing-sites-page__header-actions select.landing-sites-page__date-filter',
+    )).toMatchObject({
+      height: '28px !important',
+      'min-height': '28px !important',
+    });
+  });
 });

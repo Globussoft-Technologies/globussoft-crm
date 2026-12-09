@@ -44,6 +44,7 @@ import { Globe, Save, Plus, X, Shield, AlertCircle } from 'lucide-react';
 import { fetchApi } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
 import { AuthContext } from '../../App';
+import PageHeaderInfo from '../../components/PageHeaderInfo';
 
 // MIRROR of backend/routes/admin.js HTTPS_ORIGIN_RE_V2 (S131) — keep in sync.
 // Accepts HTTPS scheme + optional leftmost `*.` wildcard + host (no
@@ -56,8 +57,9 @@ function isValidOrigin(s) {
 
 export default function EmbedAllowlist() {
   const notify = useNotify();
-  const { user } = useContext(AuthContext) || {};
+  const { user, tenant } = useContext(AuthContext) || {};
   const tenantId = user?.tenantId;
+  const isGeneric = !tenant?.vertical || tenant.vertical === 'generic';
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [origins, setOrigins] = useState([]);
@@ -69,7 +71,9 @@ export default function EmbedAllowlist() {
 
   const load = async () => {
     if (!tenantId) {
-      setLoadError('No active tenant — please log in.');
+      const message = 'No active tenant — please log in.';
+      setLoadError(message);
+      if (isGeneric) notify.error(message);
       setLoading(false);
       return;
     }
@@ -82,7 +86,9 @@ export default function EmbedAllowlist() {
       setLastSavedJson(JSON.stringify(next));
       setDirty(false);
     } catch (e) {
-      setLoadError(e.message || 'Failed to load embed allowlist');
+      const message = e.message || 'Failed to load embed allowlist';
+      setLoadError(message);
+      if (isGeneric) notify.error(message);
     } finally {
       setLoading(false);
     }
@@ -170,7 +176,15 @@ export default function EmbedAllowlist() {
       }}
       data-testid="embed-allowlist-page"
     >
-      <header style={{ marginBottom: '1.5rem' }}>
+      <header
+        style={{
+          marginBottom: '1.5rem',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '1rem',
+        }}
+      >
         <h1
           style={{
             fontSize: '2rem',
@@ -182,25 +196,21 @@ export default function EmbedAllowlist() {
           }}
         >
           <Shield size={28} color="var(--primary-color, var(--accent-color))" /> Embed Allowlist
+          <PageHeaderInfo description={'Which partner websites are allowed to iframe-embed your CRM widgets. Each entry must be a full HTTPS origin (for example, https://partner.com) or a leftmost wildcard subdomain (for example, https://*.partner.com). An empty allowlist means no restrictions. Add at least one origin to enforce per-tenant CSP frame-ancestors control.'} />
         </h1>
-        <p
-          style={{
-            color: 'var(--text-secondary)',
-            marginTop: '0.4rem',
-            maxWidth: '760px',
-          }}
-        >
-          Which partner websites are allowed to iframe-embed your CRM widgets.
-          Each entry must be a full HTTPS origin (e.g. <code>https://partner.com</code>)
-          or a leftmost wildcard subdomain (e.g. <code>https://*.partner.com</code>,
-          which covers any subdomain of partner.com — handy when a partner has
-          10+ subdomains). An empty allowlist means <strong>no restrictions</strong>
-          (any site can embed — the wildcard fallback). Add at least one origin
-          to enforce per-tenant CSP <code>frame-ancestors</code> control.
-        </p>
+        {isGeneric && loadError && (
+          <button
+            type="button"
+            onClick={load}
+            className="btn-primary"
+            style={{ padding: '0.35rem 0.85rem', fontSize: '0.82rem', flex: '0 0 auto' }}
+          >
+            Retry
+          </button>
+        )}
       </header>
 
-      {loadError && (
+      {loadError && !isGeneric && (
         <div
           className="card"
           style={{
@@ -218,6 +228,7 @@ export default function EmbedAllowlist() {
           <AlertCircle size={18} />
           <div style={{ flex: 1 }}>{loadError}</div>
           <button
+            type="button"
             onClick={load}
             className="btn-primary"
             style={{ padding: '0.35rem 0.85rem', fontSize: '0.82rem' }}

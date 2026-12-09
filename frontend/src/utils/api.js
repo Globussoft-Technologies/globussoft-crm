@@ -411,8 +411,10 @@ const requestApi = async (url, options) => {
         const normalizedMessage = String(userMsg || '').toLowerCase();
         const integrationRoute = isAiSetupRequired || normalizedCode.includes('AI_PROVIDER')
           ? '/settings'
-          : normalizedCode === 'NO_GATEWAY' || normalizedMessage.includes('razorpay') || normalizedMessage.includes('payment gateway')
-            ? '/payments'
+          : normalizedCode === 'NO_GATEWAY'
+            ? '/payments?configure=razorpay'
+            : normalizedMessage.includes('razorpay') || normalizedMessage.includes('payment gateway')
+              ? '/payments'
             : normalizedCode.includes('DRIVE_NOT_CONNECTED') || normalizedCode.includes('KB_ROOT_NOT_CONFIGURED')
               ? '/travel/trip-knowledge'
               : normalizedMessage.includes('calendar not connected') || normalizedCode.includes('CALENDAR_NOT_CONNECTED')

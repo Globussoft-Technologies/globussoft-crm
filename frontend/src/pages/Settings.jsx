@@ -52,6 +52,7 @@ import TwilioSettingsCard from "../components/TwilioSettingsCard";
 import { buildGenericTrackingCookieSetupCode, normalizeTrackingCookieDomain } from "../utils/webForms";
 import SettingsWorkspace, { SettingsSection } from "../components/settings/SettingsWorkspace";
 import SettingsHelp from "../components/settings/SettingsHelp";
+import PageHeaderInfo from '../components/PageHeaderInfo';
 import TravelIntegrationTiles from "../components/settings/TravelIntegrationTiles";
 import NotificationEmailCcSettings from "../components/NotificationEmailCcSettings";
 
@@ -1109,14 +1110,15 @@ export default function Settings() {
       <header>
         <div className="gs-page-heading-row">
           <div>
-            <h1 style={{ fontSize: "2rem", fontWeight: "bold" }}>
+            <h1 style={{ fontSize: "2rem", fontWeight: "bold", display: "flex", alignItems: "center", gap: 4 }}>
               {canViewTenantSettings ? "Organization Settings" : "Settings"}
+              {isGenericVertical && <PageHeaderInfo description={canViewTenantSettings ? "Manage team members, roles, and administrative security." : "Manage your personal notification preferences and inbox."} />}
             </h1>
-            <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+            {!isGenericVertical && <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
               {canViewTenantSettings
                 ? "Manage team members, roles, and administrative security."
                 : "Manage your personal notification preferences and inbox."}
-            </p>
+            </p>}
           </div>
           {isOwner && <Link to="/manage-plans" className="gs-subscription-link">
             <CreditCard size={14} /> Manage Subscription Plans <ArrowRight size={13} />

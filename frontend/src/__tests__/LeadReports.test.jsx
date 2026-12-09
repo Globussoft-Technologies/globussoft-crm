@@ -234,6 +234,18 @@ describe('LeadReports — chrome', () => {
     ['Productivity', 'Lead Quality', 'Follow-Ups', 'Source Analysis', 'Lead Funnel', 'Meetings & Visits', 'Visited · Not Booked']
       .forEach((label) => expect(screen.queryByRole('button', { name: new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })).not.toBeInTheDocument());
   });
+
+  it('keeps the Generic CRM date-range filter compact without clipping its text', () => {
+    renderPage();
+
+    expect(screen.getByRole('combobox', { name: 'Overview date range' })).toHaveStyle({
+      height: '36px',
+      minHeight: '36px',
+      boxSizing: 'border-box',
+      padding: '0 0.6rem',
+      lineHeight: 'normal',
+    });
+  });
 });
 
 describe('LeadReports — productivity tab', () => {

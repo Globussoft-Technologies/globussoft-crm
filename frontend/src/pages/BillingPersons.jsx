@@ -7,6 +7,7 @@ import PickupPlotEmptyState from '../components/PickupPlotEmptyState';
 import ResizableTableHeader from '../components/ResizableTableHeader';
 import useResizableColumnWidths from '../utils/useResizableColumnWidths';
 import { validatePersonName, validatePhoneNumber } from '../utils/pickupPlotValidation';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 import {
   expandPlotGroupKeys,
   groupPlotsByName,
@@ -193,10 +194,9 @@ export default function BillingPersons() {
 
   return (
     <div className="billing-directory-page" data-testid="billing-directory-page" style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden', boxSizing: 'border-box', padding: '2rem' }}>
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16, marginBottom: '1.5rem' }}>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16, marginBottom: '1rem' }}>
         <div>
-          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}><Receipt size={28} /> Billing Persons</h1>
-          <p style={{ color: 'var(--text-secondary)', margin: '0.4rem 0 0' }}>Create billing logins and manage the people responsible for invoices and payments.</p>
+          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}><Receipt size={28} /> Billing Persons<PageHeaderInfo description="Create billing logins and manage the people responsible for invoices and payments." /></h1>
           {refreshing && <span className="pickup-module-refresh-status" role="status">Refreshing data…</span>}
         </div>
         <div className="billing-directory-controls" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flex: '1 1 500px', maxWidth: 720 }}>

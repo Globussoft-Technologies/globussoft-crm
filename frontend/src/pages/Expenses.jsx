@@ -8,6 +8,7 @@ import { formatDate } from '../utils/date';
 import { Receipt, Plus, Eye, Trash2, CheckCircle2, XCircle, IndianRupee, Filter } from 'lucide-react';
 import { DateRangeFilter, resolveDateRange, EMPTY_DATE_FILTER } from '../components/wellness/DateRangeFilter';
 import SearchableSelect from '../components/ui/SearchableSelect';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 const CATEGORY_OPTIONS = [
   'Building Rent',
@@ -398,7 +399,7 @@ export default function Expenses() {
   // that haven't backfilled expenseDate.
   const visibleExpenses = useMemo(() => (
     expenses.filter((exp) => {
-      const matchesStatus = !isTravel || statusFilter === 'all'
+      const matchesStatus = !(isTravel || isGeneric) || statusFilter === 'all'
         || String(exp.status || 'Pending').toLowerCase() === statusFilter.toLowerCase();
       if (!matchesStatus) return false;
 
@@ -408,7 +409,7 @@ export default function Expenses() {
       const ts = new Date(d).getTime();
       return ts >= rangeStart.getTime() && ts <= rangeEnd.getTime();
     })
-  ), [expenses, isTravel, rangeStart, rangeEnd, statusFilter]);
+  ), [expenses, isGeneric, isTravel, rangeStart, rangeEnd, statusFilter]);
 
   const createExpense = async (e, status = 'Pending') => {
     e.preventDefault();
@@ -607,22 +608,37 @@ export default function Expenses() {
 
   return (
     <div className={`expenses-page finance-page${isGeneric ? ' expenses-page--generic' : ''}`} style={{ padding: '2rem', height: isGeneric ? 'auto' : '100%', maxHeight: isGeneric ? 'none' : '100%', minHeight: isGeneric ? 'max-content' : 0, boxSizing: 'border-box', overflow: isGeneric ? 'visible' : 'hidden', ...(isGeneric ? { overflowY: 'visible' } : {}), display: 'flex', flexDirection: 'column', animation: 'fadeIn 0.5s ease-out' }}>
-      <header className="finance-page__header" style={{ marginBottom: '2rem', ...(isGeneric ? { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem' } : {}) }}>
+      <header className="finance-page__header" style={{ marginBottom: isGeneric ? '1rem' : '2rem', ...(isGeneric ? { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem' } : {}) }}>
         <div>
         <h1 className="finance-page__title" style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <Receipt size={26} color="var(--accent-color)" /> Expense Management
+          {isGeneric && <PageHeaderInfo description="Track, approve, and reimburse team expenses." />}
         </h1>
-        <p className="finance-page__subtitle" style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+        {!isGeneric && <p className="finance-page__subtitle" style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
           Track, approve, and reimburse team expenses.
-        </p>
+        </p>}
         </div>
-        {isGeneric && newExpenseButton}
+        {isGeneric && (
+          <div className="expenses-header-actions" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '0.65rem', flexWrap: 'wrap' }}>
+            {expenses.length > 0 && (
+              <>
+                <DateRangeFilter value={dateFilter} onChange={setDateFilter} label={null} />
+                {visibleExpenses.length !== expenses.length && (
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                    {visibleExpenses.length} of {expenses.length}
+                  </span>
+                )}
+              </>
+            )}
+            {newExpenseButton}
+          </div>
+        )}
       </header>
 
       {/* Summary Stats */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '1.75rem', flexWrap: 'wrap' }}>
+      <div className="expenses-summary-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: isGeneric ? '1rem' : '1.75rem', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', ...(isGeneric ? { flex: '1 1 auto', minWidth: 0 } : {}) }}>
-          {isTravel ? <button
+          {(isTravel || isGeneric) ? <button
               type="button"
               aria-label={`Show pending expenses (${totalPending})`}
               aria-pressed={statusFilter === 'Pending'}
@@ -630,12 +646,12 @@ export default function Expenses() {
               style={{
                 padding: '0.4rem 1rem', borderRadius: '999px', fontSize: '0.8rem', fontWeight: '600',
                 background: 'rgba(245,158,11,0.1)', color: '#f59e0b', border: '1px solid rgba(245,158,11,0.3)',
-                display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer',
+                height: 38, boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer',
                 outline: statusFilter === 'Pending' ? '2px solid #f59e0b' : 'none', outlineOffset: '2px',
               }}
             ><IndianRupee size={12} /> Pending: {totalPending}</button> : <span style={{ ...genericSummaryCardStyle, color: '#f59e0b', borderColor: 'rgba(245,158,11,0.35)' }}>
             <span style={genericSummaryLabelStyle}>Total pending</span><span style={genericSummaryValueStyle}>{totalPending}</span><span style={genericSummaryHintStyle}>Pending expenses</span></span>}
-          {isTravel ? <button
+          {(isTravel || isGeneric) ? <button
               type="button"
               aria-label={`Show approved expenses (${totalApproved})`}
               aria-pressed={statusFilter === 'Approved'}
@@ -643,12 +659,12 @@ export default function Expenses() {
               style={{
                 padding: '0.4rem 1rem', borderRadius: '999px', fontSize: '0.8rem', fontWeight: '600',
                 background: 'rgba(16,185,129,0.1)', color: '#10b981', border: '1px solid rgba(16,185,129,0.3)',
-                display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer',
+                height: 38, boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer',
                 outline: statusFilter === 'Approved' ? '2px solid #10b981' : 'none', outlineOffset: '2px',
               }}
             ><CheckCircle2 size={12} /> Approved: {totalApproved}</button> : <span style={{ ...genericSummaryCardStyle, color: '#10b981', borderColor: 'rgba(16,185,129,0.35)' }}>
             <span style={genericSummaryLabelStyle}>Total approved</span><span style={genericSummaryValueStyle}>{totalApproved}</span><span style={genericSummaryHintStyle}>Approved expenses</span></span>}
-          {isTravel ? <button
+          {(isTravel || isGeneric) ? <button
               type="button"
               aria-label={`Show paid-back expenses (${totalReimbursed})`}
               aria-pressed={statusFilter === 'Reimbursed'}
@@ -656,12 +672,12 @@ export default function Expenses() {
               style={{
                 padding: '0.4rem 1rem', borderRadius: '999px', fontSize: '0.8rem', fontWeight: '600',
                 background: 'rgba(59,130,246,0.1)', color: '#3b82f6', border: '1px solid rgba(59,130,246,0.3)',
-                display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer',
+                height: 38, boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer',
                 outline: statusFilter === 'Reimbursed' ? '2px solid #3b82f6' : 'none', outlineOffset: '2px',
               }}
             ><IndianRupee size={12} /> Reimbursed: {totalReimbursed}</button> : <span style={{ ...genericSummaryCardStyle, color: '#3b82f6', borderColor: 'rgba(59,130,246,0.35)' }}>
             <span style={genericSummaryLabelStyle}>Total reimbursed</span><span style={genericSummaryValueStyle}>{totalReimbursed}</span><span style={genericSummaryHintStyle}>Reimbursed expenses</span></span>}
-          {isTravel ? <button
+          {(isTravel || isGeneric) ? <button
               type="button"
               aria-label={`Show all expenses (${expenseStats.total ?? expenses.length})`}
               aria-pressed={statusFilter === 'all'}
@@ -669,7 +685,7 @@ export default function Expenses() {
               style={{
                 padding: '0.4rem 1rem', borderRadius: '999px', fontSize: '0.8rem', fontWeight: '600',
                 background: 'var(--subtle-bg-4)', color: 'var(--text-secondary)', border: '1px solid var(--border-color)',
-                cursor: 'pointer', outline: statusFilter === 'all' ? '2px solid var(--accent-color)' : 'none', outlineOffset: '2px',
+                height: 38, boxSizing: 'border-box', cursor: 'pointer', outline: statusFilter === 'all' ? '2px solid var(--accent-color)' : 'none', outlineOffset: '2px',
               }}
             >{expenseStats.total ?? expenses.length} total expenses</button> : <span style={genericSummaryCardStyle}>
             <span style={genericSummaryLabelStyle}>Total expenses</span><span style={genericSummaryValueStyle}>{expenseStats.total ?? expenses.length}</span><span style={genericSummaryHintStyle}>All expense records</span></span>}
@@ -958,8 +974,8 @@ export default function Expenses() {
       )}
 
       {/* Expenses Table */}
-        <div className="card finance-page__table-card" style={{ padding: '2rem', flex: isGeneric ? '0 0 auto' : 1, minHeight: 0, overflow: isGeneric ? 'visible' : 'hidden', display: 'flex', flexDirection: 'column' }}>
-          <div className="finance-page__section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1.5rem' }}>
+        <div className="card finance-page__table-card" style={{ padding: isGeneric ? 0 : '2rem', flex: isGeneric ? '0 0 auto' : 1, minHeight: 0, overflow: isGeneric ? 'visible' : 'hidden', display: 'flex', flexDirection: 'column' }}>
+          {!isGeneric && <div className="finance-page__section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1.5rem' }}>
             <h3 style={{ fontSize: '1.15rem', fontWeight: '600', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <Receipt size={20} color="var(--accent-color)" />
               {statusFilter === 'all' ? 'All Expenses' : `${statusFilter} Expenses`}
@@ -974,7 +990,7 @@ export default function Expenses() {
                 )}
               </div>
             )}
-          </div>
+          </div>}
 
           {tableError && (
             <div
@@ -1231,6 +1247,7 @@ export default function Expenses() {
         }
         .expenses-page--generic .finance-page__table-card.card,
         .expenses-page--generic .finance-page__table-card.card:hover {
+          padding: 0 !important;
           transform: none !important;
           transition: none !important;
           box-shadow: none !important;

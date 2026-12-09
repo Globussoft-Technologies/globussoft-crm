@@ -5,6 +5,7 @@ import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { AuthContext } from '../appContexts';
 import PipelineStagesManager from '../components/PipelineStagesManager';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 const emptyForm = { name: '', description: '', isDefault: false };
 const DEFAULT_PIPELINE_STAGE_NAMES = new Set(['new', 'contacted', 'qualified', 'proposal', 'negotiation', 'won', 'lost']);
@@ -324,23 +325,28 @@ const Pipelines = () => {
         `}</style>
       )}
       {/* Header */}
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isGeneric ? '0.75rem' : '2rem' }}>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.75rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <GitBranch size={24} style={{ color: 'var(--accent-color)' }} />
             <div>
-              <h2 style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>Sales Pipelines</h2>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-                Manage multiple deal pipelines for different sales workflows.
-              </p>
+              <div className={isGeneric ? 'generic-pipelines-header__title' : undefined} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <h2 style={{ fontSize: '1.5rem', fontWeight: 'bold', lineHeight: isGeneric ? '1.5rem' : undefined }}>Sales Pipelines</h2>
+                {isGeneric && <PageHeaderInfo description="Manage multiple deal pipelines for different sales workflows." />}
+              </div>
+              {!isGeneric && (
+                <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
+                  Manage multiple deal pipelines for different sales workflows.
+                </p>
+              )}
             </div>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <button
-            className="btn-primary"
+            className={`btn-primary${isGeneric ? ' generic-pipelines-header__create' : ''}`}
             onClick={openCreate}
-            style={{ padding: '0.5rem 1rem', fontSize: '0.875rem', display: 'flex', alignItems: 'center', gap: '0.375rem' }}
+            style={{ height: isGeneric ? '1.5rem' : undefined, minHeight: isGeneric ? '1.5rem' : undefined, padding: isGeneric ? '0 0.875rem' : '0.5rem 1rem', fontSize: '0.875rem', display: 'flex', alignItems: 'center', gap: '0.375rem' }}
           >
             <Plus size={15} /> Create Pipeline
           </button>

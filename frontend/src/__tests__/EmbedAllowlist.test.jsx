@@ -46,9 +46,8 @@
  *     identity stays stable across renders.
  *   - AuthContext is mocked at ../App to provide a user with tenantId=42.
  */
-import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 const fetchApiMock = vi.fn();
 vi.mock('../utils/api', () => ({
@@ -71,12 +70,17 @@ vi.mock('../utils/notify', () => ({
 // AuthContext lives in App.jsx — mock it as a simple React context so the
 // SUT can read user.tenantId. We intentionally avoid importing the real App
 // module (which pulls in the full Router + every lazy page).
+const { authContextValue } = vi.hoisted(() => ({
+  authContextValue: {
+    user: { userId: 7, tenantId: 42, role: 'ADMIN' },
+    tenant: { id: 42, vertical: 'generic' },
+  },
+}));
+
 vi.mock('../App', () => {
   const React = require('react');
   return {
-    AuthContext: React.createContext({
-      user: { userId: 7, tenantId: 42, role: 'ADMIN' },
-    }),
+    AuthContext: React.createContext(authContextValue),
   };
 });
 
@@ -95,6 +99,8 @@ describe('<EmbedAllowlist /> — S128 admin embed-allowlist editor', () => {
     fetchApiMock.mockReset();
     notifyError.mockReset();
     notifySuccess.mockReset();
+    authContextValue.user = { userId: 7, tenantId: 42, role: 'ADMIN' };
+    authContextValue.tenant = { id: 42, vertical: 'generic' };
   });
 
   it('1. renders the loading state before the first GET resolves', () => {
@@ -270,14 +276,47 @@ describe('<EmbedAllowlist /> — S128 admin embed-allowlist editor', () => {
     expect(screen.getByTestId('embed-allowlist-save')).toBeDisabled();
   });
 
-  it('13. load error → renders error banner + Retry button', async () => {
-    fetchApiMock.mockRejectedValueOnce(new Error('Forbidden'));
+  it('13. generic load error → shows a toast + header Retry without an error card', async () => {
+    fetchApiMock
+      .mockRejectedValueOnce(new Error('Forbidden'))
+      .mockResolvedValueOnce(listResponse([]));
     render(<EmbedAllowlist />);
-    expect(
-      await screen.findByTestId('embed-allowlist-load-error'),
-    ).toHaveTextContent(/Forbidden/);
-    expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument();
+    const heading = screen.getByRole('heading', { name: /Embed Allowlist/i });
+    const header = heading.closest('header');
+    const retryButton = await within(header).findByRole('button', { name: /Retry/i });
+    expect(retryButton).toBeInTheDocument();
+    expect(screen.queryByTestId('embed-allowlist-load-error')).not.toBeInTheDocument();
+    expect(notifyError).toHaveBeenCalledWith('Forbidden');
+    fireEvent.click(retryButton);
+    await waitFor(() => {
+      expect(fetchApiMock).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId('embed-allowlist-load-error')).not.toBeInTheDocument();
+    });
   });
+
+  it('shows the missing-tenant error as a toast only for Generic CRM', async () => {
+    authContextValue.user = { userId: 7, role: 'ADMIN' };
+    render(<EmbedAllowlist />);
+    await waitFor(() => {
+      expect(notifyError).toHaveBeenCalledWith('No active tenant — please log in.');
+    });
+    expect(screen.queryByTestId('embed-allowlist-load-error')).not.toBeInTheDocument();
+    const header = screen.getByRole('heading', { name: /Embed Allowlist/i }).closest('header');
+    expect(within(header).getByRole('button', { name: /Retry/i })).toBeInTheDocument();
+  });
+
+  it.each(['wellness', 'travel'])(
+    'keeps Retry in the error banner for the %s vertical',
+    async (vertical) => {
+      authContextValue.tenant = { id: 42, vertical };
+      fetchApiMock.mockRejectedValueOnce(new Error('Forbidden'));
+      render(<EmbedAllowlist />);
+      const errorBanner = await screen.findByTestId('embed-allowlist-load-error');
+      expect(within(errorBanner).getByRole('button', { name: /Retry/i })).toBeInTheDocument();
+      const header = screen.getByRole('heading', { name: /Embed Allowlist/i }).closest('header');
+      expect(within(header).queryByRole('button', { name: /Retry/i })).not.toBeInTheDocument();
+    },
+  );
 
   // ── S131 wildcard support ────────────────────────────────────────────
   it('14. add valid leftmost wildcard `https://*.example-w.test` → chip + Save enables', async () => {

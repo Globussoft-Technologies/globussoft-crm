@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Database, Plus, Trash2, Layers, CheckCircle2 } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 export default function CustomObjects() {
   const notify = useNotify();
@@ -38,10 +39,9 @@ export default function CustomObjects() {
 
   return (
     <div className="custom-objects-page" style={{ padding: '2rem', height: '100%', overflowY: 'auto', overflowX: 'hidden', width: '100%', boxSizing: 'border-box', animation: 'fadeIn 0.5s ease-out' }}>
-      <header style={{ marginBottom: '2.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <header style={{ marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
-          <h1 style={{ fontSize: '2rem', fontWeight: 'bold' }}>Custom Objects Builder</h1>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>Visually prototype custom SQL-level CRM schema objects traversing native UI wrappers.</p>
+          <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 4 }}>Custom Objects Builder<PageHeaderInfo description="Visually prototype custom SQL-level CRM schema objects traversing native UI wrappers." /></h1>
         </div>
         <button onClick={() => setShowAdd(true)} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#ec4899', color: '#fff' }}>
           <Plus size={18} /> Create Entity

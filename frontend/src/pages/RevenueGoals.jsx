@@ -26,6 +26,7 @@ import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { AuthContext } from '../App';
 import SearchableSelect from '../components/ui/SearchableSelect';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 import './RevenueGoals.css';
 
 const REVENUE_GOALS_PAGE_SIZE = 12;
@@ -100,7 +101,8 @@ function progressColor(pct) {
 
 export default function RevenueGoals() {
   const notify = useNotify();
-  const { user } = useContext(AuthContext) || {};
+  const { user, tenant } = useContext(AuthContext) || {};
+  const isGeneric = tenant?.vertical === 'generic';
   const isAdmin = user?.role === 'ADMIN';
 
   const [rows, setRows] = useState([]);
@@ -246,14 +248,15 @@ export default function RevenueGoals() {
 
   return (
     <div className="revenue-goals-page" onScroll={handleGoalsPageScroll} style={{ padding: '2rem', height: '100%', overflowY: 'auto', overflowX: 'hidden', maxWidth: '100%', boxSizing: 'border-box' }}>
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isGeneric ? '1rem' : '1.5rem', flexWrap: 'wrap', gap: '1rem' }}>
         <div>
           <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.75rem', margin: 0 }}>
             <Target size={28} color="var(--primary-color, var(--accent-color))" /> Revenue Goals
+            {isGeneric && <PageHeaderInfo description="Per-staff revenue targets. Achievement is computed live from completed sales." />}
           </h1>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+          {!isGeneric && <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
             Per-staff revenue targets. Achievement is computed live from completed sales.
-          </p>
+          </p>}
         </div>
         {isAdmin && (
           <button

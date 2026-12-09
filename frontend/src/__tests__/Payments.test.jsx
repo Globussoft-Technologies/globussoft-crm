@@ -13,8 +13,8 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 const fetchApiMock = vi.fn();
 vi.mock('../utils/api', () => ({
@@ -49,11 +49,17 @@ import Payments from '../pages/Payments';
 const ADMIN_USER = { userId: 1, name: 'Admin', email: 'a@x.com', role: 'ADMIN' };
 const REGULAR_USER = { userId: 2, name: 'User', email: 'u@x.com', role: 'USER' };
 
-function renderPayments(user = ADMIN_USER, tenant = { id: 1, vertical: 'generic', defaultCurrency: 'USD' }) {
+function LocationProbe() {
+  const location = useLocation();
+  return <output data-testid="payments-location">{`${location.pathname}${location.search}`}</output>;
+}
+
+function renderPayments(user = ADMIN_USER, tenant = { id: 1, vertical: 'generic', defaultCurrency: 'USD' }, initialEntry = '/payments') {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <AuthContext.Provider value={{ user, token: 'tk', tenant, loading: false }}>
         <Payments />
+        <LocationProbe />
       </AuthContext.Provider>
     </MemoryRouter>
   );
@@ -502,34 +508,77 @@ describe('<Payments /> — page surface', () => {
     expect(screen.queryByRole('button', { name: 'Filter Status' })).not.toBeInTheDocument();
   });
 
-  it('opens Gateway Configuration in a popup from the eye action for a Generic CRM admin', async () => {
-    renderPayments(ADMIN_USER);
+  it('opens the Razorpay account configuration from a header button for a Generic CRM admin', async () => {
+    const { container } = renderPayments(ADMIN_USER);
     await waitFor(() => expect(screen.getByText('Invoice #101')).toBeInTheDocument());
-    expect(screen.queryByRole('heading', { name: /Gateway Configuration/i })).toBeNull();
-    const gatewayAction = screen.getByRole('button', { name: /View gateway configuration/i });
-    expect(gatewayAction.closest('.razorpay-gateway-card')).toBeInTheDocument();
-    expect(gatewayAction.closest('th')).toBeNull();
-    fireEvent.click(gatewayAction);
-    const dialog = screen.getByRole('dialog', { name: /Gateway Configuration/i });
+    const configureRazorpay = screen.getByRole('button', { name: /Configure Razorpay/i });
+    expect(configureRazorpay.parentElement).toContainElement(screen.getByRole('button', { name: /^Refresh$/i }));
+    expect(container.querySelector('.finance-page > .razorpay-gateway-card')).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /Configure Razorpay/i })).toBeNull();
+
+    fireEvent.click(configureRazorpay);
+    const dialog = screen.getByRole('dialog', { name: /Configure Razorpay/i });
     expect(dialog).toBeInTheDocument();
     expect(dialog).toHaveStyle({ background: 'var(--modal-bg, #ffffff)' });
-    expect(screen.getByRole('heading', { name: /Gateway Configuration/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Close gateway configuration/i }));
+    expect(within(dialog).getByText(/Customer Payments — Your Razorpay Account/i)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: /Close Razorpay configuration/i }));
+    expect(screen.queryByRole('dialog', { name: /Configure Razorpay/i })).toBeNull();
+  });
+
+  it('opens and consumes the Razorpay configuration deep link for a Generic CRM admin', async () => {
+    renderPayments(ADMIN_USER, { id: 1, vertical: 'generic', defaultCurrency: 'USD' }, '/payments?configure=razorpay&source=invoice');
+
+    expect(await screen.findByRole('dialog', { name: /Configure Razorpay/i })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('payments-location')).toHaveTextContent('/payments?source=invoice'));
+  });
+
+  it.each([
+    ['Generic USER', REGULAR_USER, { id: 1, vertical: 'generic', defaultCurrency: 'USD' }, '/payments?configure=razorpay'],
+    ['Generic CUSTOMER', { userId: 3, role: 'CUSTOMER', userType: 'CUSTOMER' }, { id: 1, vertical: 'generic', defaultCurrency: 'USD' }, '/payments?configure=razorpay'],
+    ['Travel ADMIN', ADMIN_USER, { id: 2, vertical: 'travel', defaultCurrency: 'USD' }, '/payments?configure=razorpay'],
+    ['Wellness ADMIN', ADMIN_USER, { id: 3, vertical: 'wellness', defaultCurrency: 'INR' }, '/payments?configure=razorpay'],
+    ['unrelated query value', ADMIN_USER, { id: 1, vertical: 'generic', defaultCurrency: 'USD' }, '/payments?configure=stripe'],
+  ])('does not auto-open Razorpay configuration for %s', async (_label, user, tenant, initialEntry) => {
+    renderPayments(user, tenant, initialEntry);
+    await waitFor(() => expect(screen.getByText('Invoice #101')).toBeInTheDocument());
+    expect(screen.queryByRole('dialog', { name: /Configure Razorpay/i })).toBeNull();
+  });
+
+  it('opens Gateway Configuration from the eye action for a Generic CRM admin', async () => {
+    renderPayments(ADMIN_USER);
+    await waitFor(() => expect(screen.getByText('Invoice #101')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /Configure Razorpay/i }));
+
+    const razorpayDialog = screen.getByRole('dialog', { name: /Configure Razorpay/i });
+    fireEvent.click(within(razorpayDialog).getByRole('button', { name: /View gateway configuration/i }));
+
+    expect(screen.queryByRole('dialog', { name: /Configure Razorpay/i })).toBeNull();
+    const dialog = screen.getByRole('dialog', { name: /Gateway Configuration/i });
+    expect(within(dialog).getByText('Stripe')).toBeInTheDocument();
+    expect(within(dialog).getByText('Razorpay')).toBeInTheDocument();
+
+    // Guard against overlapping modal state: closing Gateway Configuration
+    // must also clear a Razorpay popup that was opened underneath it.
+    fireEvent.click(screen.getByRole('button', { name: /^Configure Razorpay$/i }));
+    expect(screen.getByRole('dialog', { name: /Configure Razorpay/i })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: /Close gateway configuration/i }));
     expect(screen.queryByRole('dialog', { name: /Gateway Configuration/i })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /Configure Razorpay/i })).toBeNull();
   });
 
   it('Gateway Configuration panel is HIDDEN for USER role', async () => {
     renderPayments(REGULAR_USER);
     await waitFor(() => expect(screen.getByText('Invoice #101')).toBeInTheDocument());
     expect(screen.queryByRole('heading', { name: /Gateway Configuration/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /View gateway configuration/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Configure Razorpay/i })).toBeNull();
   });
 
-  it('keeps Gateway Configuration inline and omits the eye action outside Generic CRM', async () => {
+  it('keeps Razorpay and Gateway Configuration inline outside Generic CRM', async () => {
     renderPayments(ADMIN_USER, { id: 2, vertical: 'travel', defaultCurrency: 'USD' });
     await waitFor(() => expect(screen.getByText('Invoice #101')).toBeInTheDocument());
     expect(screen.getByRole('heading', { name: /Gateway Configuration/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /View gateway configuration/i })).toBeNull();
+    expect(screen.getByText(/Customer Payments — Your Razorpay Account/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Configure Razorpay/i })).toBeNull();
   });
 
   it('keeps one table layout so the sticky header stays aligned while payment rows scroll', async () => {
@@ -705,8 +754,7 @@ describe('<Payments /> — page surface', () => {
       }
       return Promise.resolve(null);
     });
-    renderPayments(ADMIN_USER);
-    fireEvent.click(await screen.findByRole('button', { name: /View gateway configuration/i }));
+    renderPayments(ADMIN_USER, { id: 2, vertical: 'travel', defaultCurrency: 'USD' });
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Gateway Configuration/i })).toBeInTheDocument();
     });

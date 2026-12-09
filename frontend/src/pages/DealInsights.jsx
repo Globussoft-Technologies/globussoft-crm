@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fetchApi } from '../utils/api';
 import { formatMoney } from '../utils/money';
@@ -6,6 +6,9 @@ import {
   Eye, AlertTriangle, Lightbulb, ArrowRight, Check,
   RefreshCw, Sparkles, CheckCircle2,
 } from 'lucide-react';
+import { AuthContext } from '../appContexts';
+import PageHeaderInfo from '../components/PageHeaderInfo';
+import CompactStatChip from '../components/CompactStatChip';
 
 const SEVERITY_COLORS = {
   CRITICAL: { fg: '#ef4444', bg: 'rgba(239,68,68,0.12)', border: 'rgba(239,68,68,0.35)' },
@@ -32,6 +35,8 @@ function timeAgo(dateStr) {
 
 export default function DealInsights() {
   const navigate = useNavigate();
+  const { tenant } = useContext(AuthContext) || {};
+  const isGeneric = !tenant?.vertical || tenant.vertical === 'generic';
   const [insights, setInsights] = useState([]);
   // #587: dealStats replaces the prior /api/deals?limit=100 parallel fetch.
   // The old shape powered (a) the "Generate Insights (N open)" button count
@@ -68,6 +73,7 @@ export default function DealInsights() {
   const [generating, setGenerating] = useState(false);
   const [filter, setFilter] = useState('All');
   const [showResolved, setShowResolved] = useState(false);
+  const [kpiFilter, setKpiFilter] = useState('OPEN');
   const [selectedDealId, setSelectedDealId] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(5);
@@ -87,7 +93,8 @@ export default function DealInsights() {
     const resParam = showResolved ? '' : '&isResolved=false';
     setLoading(true);
     try {
-      if (filter === 'All') {
+      const needsKpiWindow = isGeneric && ['CRITICAL', 'WARNING', 'RESOLVED'].includes(kpiFilter);
+      if (filter === 'All' && !needsKpiWindow) {
         const offset = (Math.max(1, currentPage) - 1) * pageSize;
         const [rows, cnt] = await Promise.all([
           fetchApi(`/api/deal-insights?limit=${pageSize}&offset=${offset}${resParam}`),
@@ -101,7 +108,7 @@ export default function DealInsights() {
         const rows = await fetchApi(`/api/deal-insights?limit=500${resParam}`).catch(() => []);
         if (!isCurrent()) return;
         const list = Array.isArray(rows) ? rows : [];
-        const typed = list.filter(i => i.type === filter);
+        const typed = filter === 'All' ? list : list.filter(i => i.type === filter);
         setInsightTotal(typed.length);
         setInsights(typed);
       }
@@ -152,18 +159,21 @@ export default function DealInsights() {
   // Rows effect also fires on mount, so no separate initial call.
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { loadInsightRows(); }, [filter, showResolved, currentPage, pageSize]);
+  useEffect(() => { loadInsightRows(); }, [filter, showResolved, currentPage, pageSize, kpiFilter]);
 
   // Reset to first page on filter/toggle/size change (NOT on rows reload —
   // resolving or generating must not yank the user back to page 1).
-  useEffect(() => { setCurrentPage(1); }, [filter, showResolved, pageSize]);
+  useEffect(() => { setCurrentPage(1); }, [filter, showResolved, pageSize, kpiFilter]);
 
   const filtered = useMemo(() => {
     let list = insights;
     if (!showResolved) list = list.filter(i => !i.isResolved);
     if (filter !== 'All') list = list.filter(i => i.type === filter);
+    if (isGeneric && kpiFilter === 'CRITICAL') list = list.filter(i => !i.isResolved && i.severity === 'CRITICAL');
+    if (isGeneric && kpiFilter === 'WARNING') list = list.filter(i => !i.isResolved && i.severity === 'WARNING');
+    if (isGeneric && kpiFilter === 'RESOLVED') list = list.filter(i => i.isResolved);
     return list;
-  }, [insights, filter, showResolved]);
+  }, [insights, filter, showResolved, isGeneric, kpiFilter]);
 
   const grouped = useMemo(() => {
     const g = {};
@@ -215,7 +225,7 @@ export default function DealInsights() {
   // and OPEN_DEALS pages deals. The same pageSize drives all three.
   const groupedEntries = useMemo(() => Object.entries(grouped), [grouped]);
   const isOpenDealsView = filter === 'OPEN_DEALS';
-  const isBrowsing = !isOpenDealsView && filter === 'All';
+  const isBrowsing = !isOpenDealsView && filter === 'All' && (!isGeneric || kpiFilter === 'OPEN' || kpiFilter === 'ALL');
   // Backend totals (stats / ?count=1); fall back to loaded rows so footers
   // never read "of 0" with rows on screen.
   const dealsTotal = openDealCount > 0 ? openDealCount : openDeals.length;
@@ -395,23 +405,33 @@ export default function DealInsights() {
   const openTileValue = insightStats && typeof insightStats.openCount === 'number' ? insightStats.openCount : summaryStats.open;
   const resolvedTileValue = insightStats && typeof insightStats.resolvedCount === 'number' ? insightStats.resolvedCount : summaryStats.resolved;
   const KPI_CARDS = [
-    { label: 'Open Insights', value: openTileValue, color: 'var(--accent-color)', icon: <Eye size={18} color="var(--accent-color)" /> },
-    { label: 'Critical',      value: summaryStats.critical, color: '#ef4444', icon: <AlertTriangle size={18} color="#ef4444" /> },
-    { label: 'Warnings',      value: summaryStats.warnings, color: '#f59e0b', icon: <AlertTriangle size={18} color="#f59e0b" /> },
-    { label: 'Resolved',      value: resolvedTileValue, color: '#22c55e', icon: <CheckCircle2 size={18} color="#22c55e" /> },
+    { key: 'OPEN', label: 'Open Insights', value: openTileValue, color: 'var(--accent-color)', Icon: Eye, icon: <Eye size={18} color="var(--accent-color)" /> },
+    { key: 'CRITICAL', label: 'Critical', value: summaryStats.critical, color: '#ef4444', Icon: AlertTriangle, icon: <AlertTriangle size={18} color="#ef4444" /> },
+    { key: 'WARNING', label: 'Warnings', value: summaryStats.warnings, color: '#f59e0b', Icon: AlertTriangle, icon: <AlertTriangle size={18} color="#f59e0b" /> },
+    { key: 'RESOLVED', label: 'Resolved', value: resolvedTileValue, color: '#22c55e', Icon: CheckCircle2, icon: <CheckCircle2 size={18} color="#22c55e" /> },
   ];
+
+  const selectKpiFilter = (key) => {
+    const next = key !== 'OPEN' && kpiFilter === key ? 'OPEN' : key;
+    setKpiFilter(next);
+    setShowResolved(next === 'RESOLVED');
+    setCurrentPage(1);
+  };
 
   return (
     <div className="deal-insights-page" style={{ padding: '2rem', minHeight: '100%', animation: 'fadeIn 0.4s ease-out' }}>
       {/* Header */}
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.75rem', gap: '1rem', flexWrap: 'wrap' }}>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: isGeneric ? '0.75rem' : '1.75rem', gap: '1rem', flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <Eye size={28} color="var(--accent-color)" /> Deal Insights
+            {isGeneric && <PageHeaderInfo description="Rules-based risk detection, opportunities, and next-best-actions across your open pipeline." />}
           </h1>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
-            Rules-based risk detection, opportunities, and next-best-actions across your open pipeline.
-          </p>
+          {!isGeneric && (
+            <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+              Rules-based risk detection, opportunities, and next-best-actions across your open pipeline.
+            </p>
+          )}
         </div>
         <button
           onClick={generateForAll}
@@ -424,49 +444,84 @@ export default function DealInsights() {
         </button>
       </header>
 
-      {/* KPI Cards */}
-      <div className="deal-insights-kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '1.25rem', marginBottom: '1.75rem' }}>
-        {KPI_CARDS.map(k => (
-          <div key={k.label} className="card deal-insights-kpi-card" style={{ padding: '1.5rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{k.label}</span>
-              {k.icon}
+      <div className="deal-insights-toolbar" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem 1rem' }}>
+        {/* KPI Cards */}
+        <div className="deal-insights-kpi-grid" style={{ display: isGeneric ? 'flex' : 'grid', gridTemplateColumns: isGeneric ? undefined : 'repeat(4, 1fr)', gap: isGeneric ? '0.65rem' : '1.25rem', flex: isGeneric ? '0 1 auto' : '1 0 100%', flexWrap: isGeneric ? 'wrap' : undefined, marginBottom: isGeneric ? '1rem' : '1.75rem' }}>
+          {KPI_CARDS.map(k => (
+            isGeneric ? (
+              <CompactStatChip key={k.key} icon={k.Icon} label={k.label} value={k.value} color={k.color} active={kpiFilter === k.key} onClick={() => selectKpiFilter(k.key)} className="card deal-insights-kpi-card" />
+            ) : <div key={k.label} className="card deal-insights-kpi-card" style={{ padding: '1.5rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{k.label}</span>
+                {k.icon}
+              </div>
+              <div style={{ fontSize: '2rem', fontWeight: 'bold', color: k.color }}>{k.value}</div>
             </div>
-            <div style={{ fontSize: '2rem', fontWeight: 'bold', color: k.color }}>{k.value}</div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
 
-
-      {/* Filter tabs */}
-      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.25rem', alignItems: 'center', flexWrap: 'wrap' }}>
-        {TYPE_TABS.map(tab => (
-          <button
-            key={tab}
-            onClick={() => setFilter(tab)}
-            style={{
-              padding: '0.5rem 1.1rem',
-              borderRadius: '999px',
-              fontSize: '0.85rem',
-              fontWeight: 500,
-              border: '1px solid var(--border-color)',
-              background: filter === tab ? 'var(--accent-color)' : 'transparent',
-              color: filter === tab ? '#fff' : 'var(--text-primary)',
-              cursor: 'pointer',
-              transition: 'all 0.2s',
-            }}
-          >
-            {tab.replace(/_/g, ' ')}
-          </button>
-        ))}
-        <label style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-          <input
-            type="checkbox"
-            checked={showResolved}
-            onChange={e => setShowResolved(e.target.checked)}
-          />
-          Show resolved
-        </label>
+        {/* Filter tabs */}
+        <div className="deal-insights-filter-tabs" style={{ display: 'flex', flex: '1 1 32rem', gap: '0.5rem', marginBottom: isGeneric ? '0.75rem' : '1.25rem', alignItems: 'center', justifyContent: isGeneric ? 'flex-end' : undefined, flexWrap: 'wrap' }}>
+          {isGeneric ? (
+            <select
+              aria-label="Filter insights"
+              value={filter}
+              onChange={e => setFilter(e.target.value)}
+              style={{
+                height: '36px',
+                minHeight: '36px',
+                maxHeight: '36px',
+                width: '180px',
+                flex: '0 0 180px',
+                boxSizing: 'border-box',
+                padding: '0 2.25rem 0 0.85rem',
+                borderRadius: '10px',
+                border: '1px solid var(--border-color)',
+                background: 'var(--input-bg, var(--surface-color, #fff))',
+                color: 'var(--text-primary)',
+                fontSize: '0.85rem',
+                fontWeight: 500,
+                cursor: 'pointer',
+              }}
+            >
+              {TYPE_TABS.map(tab => (
+                <option key={tab} value={tab}>{tab.replace(/_/g, ' ')}</option>
+              ))}
+            </select>
+          ) : TYPE_TABS.map(tab => (
+              <button
+                key={tab}
+                onClick={() => setFilter(tab)}
+                style={{
+                  padding: '0.5rem 1.1rem',
+                  borderRadius: '999px',
+                  fontSize: '0.85rem',
+                  fontWeight: 500,
+                  border: '1px solid var(--border-color)',
+                  background: filter === tab ? 'var(--accent-color)' : 'transparent',
+                  color: filter === tab ? '#fff' : 'var(--text-primary)',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s',
+                }}
+              >
+                {tab.replace(/_/g, ' ')}
+              </button>
+            ))}
+          <label style={{ marginLeft: isGeneric ? 0 : 'auto', width: isGeneric ? 'auto' : undefined, height: isGeneric ? '36px' : undefined, minHeight: isGeneric ? '36px' : undefined, maxHeight: isGeneric ? '36px' : undefined, flex: isGeneric ? '0 0 auto' : undefined, padding: 0, border: 'none', borderRadius: 0, background: 'transparent', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              style={isGeneric ? { width: '18px', height: '18px', margin: 0, flexShrink: 0 } : undefined}
+              checked={showResolved}
+              onChange={e => {
+                setShowResolved(e.target.checked);
+                if (isGeneric) setKpiFilter(e.target.checked ? 'ALL' : 'OPEN');
+              }}
+            />
+            {isGeneric ? (
+              <span>Show resolved</span>
+            ) : 'Show resolved'}
+          </label>
+        </div>
       </div>
 
       {/* Show Open Deals list OR Insights based on filter */}
@@ -624,7 +679,7 @@ export default function DealInsights() {
           {visibleEntries.map(([dealId, items]) => {
             const deal = dealById[dealId];
             return (
-              <div key={dealId} className="card" style={{ padding: '2rem', marginBottom: '1.5rem', border: '1px solid var(--border-color)' }}>
+              <div key={dealId} className="card" style={{ padding: '2rem', marginBottom: isGeneric ? '1rem' : '1.5rem', border: '1px solid var(--border-color)' }}>
                 {/* Deal header */}
                 <div
                   className="deal-insights-group-header"

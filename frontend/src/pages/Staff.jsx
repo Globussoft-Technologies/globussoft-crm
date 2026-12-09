@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { AuthContext } from "../App";
 import { DashboardBackLink } from "../components/PageHeader";
+import PageHeaderInfo from '../components/PageHeaderInfo';
 import { usePermissions } from "../hooks/usePermissions";
 import { useActiveSubBrand } from "../utils/subBrand";
 import { formatDate } from "../utils/date";
@@ -1608,24 +1609,12 @@ export default function Staff() {
   };
   const managerCount = staff.filter((s) => s.role === "MANAGER").length;
   const userCount = staff.filter((s) => s.role === "USER").length;
-  const genericStatCardStyle = isGeneric
-    ? {
-        flex: "1 1 0",
-        minWidth: "150px",
-        minHeight: "112px",
-        padding: "1rem 1.1rem",
-        borderRadius: "12px",
-        justifyContent: "space-between",
-        alignItems: "flex-start",
-        flexDirection: "column",
-        boxShadow: "0 6px 18px rgba(15, 23, 42, 0.05)",
-        textAlign: "left",
-        fontSize: "1rem",
-        fontWeight: 400,
-        cursor: "pointer",
-        opacity: 1,
-      }
-    : {};
+  const genericStatCardStyle = isGeneric ? {
+    height: '38px', minHeight: '38px', minWidth: 0, padding: '0 0.85rem',
+    borderRadius: '999px', flex: '0 0 auto', flexDirection: 'row',
+    alignItems: 'center', justifyContent: 'center', gap: '0.38rem',
+    boxSizing: 'border-box', boxShadow: 'none', whiteSpace: 'nowrap',
+  } : {};
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredStaff = staff.filter((s) => {
@@ -1715,6 +1704,306 @@ export default function Staff() {
     setWellnessRoleFilter("");
   };
 
+  const renderStaffControls = () => (
+    staff.length > 0 && (
+                <div
+                  className={
+                    isTravel
+                      ? "travel-staff-controls"
+                      : isGeneric
+                        ? "staff-team-controls staff-team-controls--generic"
+                        : "staff-team-controls"
+                  }
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.75rem",
+                    flexWrap: "wrap",
+                    marginLeft: isGeneric ? "auto" : undefined,
+                  }}
+                >
+                  {/* Inline search â€” name + email, case-insensitive substring match. */}
+                  <div
+                    className={
+                      isTravel
+                        ? "travel-staff-search"
+                        : isGeneric
+                          ? "staff-team-search staff-team-search--generic"
+                          : "staff-team-search"
+                    }
+                    style={{ position: "relative", width: 260 }}
+                  >
+                    <Search
+                      size={14}
+                      style={{
+                        position: "absolute",
+                        left: 10,
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        color: "var(--text-secondary)",
+                        pointerEvents: "none",
+                      }}
+                    />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search by name or email…"
+                      aria-label="Search staff by name or email"
+                      data-testid="staff-search-input"
+                      className="input-field staff-search-input"
+                      style={{
+                        width: "100%",
+                        padding: "0.45rem 0.6rem 0.45rem 2rem",
+                        fontSize: "0.85rem",
+                      }}
+                    />
+                  </div>
+                  <span
+                    style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
+                  >
+                    Showing {filteredStaff.length} of {staff.length}
+                  </span>
+                  {/* Filter button + popover. Click toggles; click-outside closes.
+                      Badge surfaces the count of active in-panel filters so the
+                      user can see at a glance that the dropdown is narrowing the
+                      table beyond the inline search. */}
+                  <div
+                    ref={filterPanelRef}
+                    className={
+                      isTravel
+                        ? "travel-staff-filter-anchor"
+                        : "staff-team-filter-anchor"
+                    }
+                    style={{ position: "relative" }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setFilterOpen((v) => !v)}
+                      aria-haspopup="true"
+                      aria-expanded={filterOpen}
+                      data-testid="staff-filter-button"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.4rem",
+                        padding: "0.45rem 0.85rem",
+                        borderRadius: "6px",
+                        background:
+                          filterOpen || activeFilterCount > 0
+                            ? "rgba(38,88,85,0.12)"
+                            : "var(--subtle-bg-3)",
+                        color:
+                          activeFilterCount > 0
+                            ? "var(--primary-color, var(--accent-color))"
+                            : "var(--text-primary)",
+                        border: `1px solid ${
+                          activeFilterCount > 0
+                            ? "var(--primary-color, var(--accent-color))"
+                            : "var(--border-color)"
+                        }`,
+                        cursor: "pointer",
+                        fontSize: "0.85rem",
+                        fontWeight: 500,
+                      }}
+                    >
+                      <FilterIcon size={14} /> Filter
+                      {activeFilterCount > 0 && (
+                        <span
+                          data-testid="staff-filter-badge"
+                          style={{
+                            background: "var(--primary-color, var(--accent-color))",
+                            color: "#fff",
+                            borderRadius: "999px",
+                            padding: "0 0.4rem",
+                            fontSize: "0.7rem",
+                            fontWeight: 700,
+                            lineHeight: "1.25rem",
+                            minWidth: "1.25rem",
+                            textAlign: "center",
+                          }}
+                        >
+                          {activeFilterCount}
+                        </span>
+                      )}
+                    </button>
+                    {filterOpen && (
+                      <div
+                        data-testid="staff-filter-panel"
+                        className={
+                          isTravel
+                            ? "travel-staff-filter-panel"
+                            : "staff-team-filter-panel"
+                        }
+                        style={{
+                          position: "absolute",
+                          top: "calc(100% + 0.4rem)",
+                          right: 0,
+                          width: 300,
+                          zIndex: 50,
+                          // Solid page background + subtle blur so the panel doesn't
+                          // bleed table content through. --bg-color is the only
+                          // fully-opaque token in the theme; --subtle-bg-* are all
+                          // semi-transparent and were causing the readability bug.
+                          background: "var(--bg-color)",
+                          backdropFilter: "blur(8px)",
+                          WebkitBackdropFilter: "blur(8px)",
+                          border: "1px solid var(--border-color)",
+                          borderRadius: "8px",
+                          boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
+                          padding: "1rem",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "0.85rem",
+                        }}
+                      >
+                        {!isWellness && !isTravel && (
+                          <label
+                            style={{
+                              fontSize: "0.75rem",
+                              color: "var(--text-secondary)",
+                              fontWeight: 600,
+                            }}
+                          >
+                            Role
+                            <select
+                              value={filter || ""}
+                              onChange={(e) => setFilter(e.target.value || null)}
+                              aria-label="Filter by role"
+                              data-testid="staff-role-filter"
+                              className="input-field"
+                              style={{
+                                width: "100%",
+                                padding: "0.4rem 0.6rem",
+                                fontSize: "0.85rem",
+                                marginTop: "0.3rem",
+                              }}
+                            >
+                              <option value="">All roles</option>
+                              {availableRoles.map((role) => (
+                                <option key={role.id} value={role.key || role.id}>
+                                  {role.name || role.key}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                        <label
+                          style={{
+                            fontSize: "0.75rem",
+                            color: "var(--text-secondary)",
+                            fontWeight: 600,
+                          }}
+                        >
+                          Status
+                          <select
+                            value={statusFilter}
+                            onChange={(e) => setStatusFilter(e.target.value)}
+                            aria-label="Filter by status"
+                            data-testid="staff-status-filter"
+                            className="input-field"
+                            style={{
+                              width: "100%",
+                              padding: "0.4rem 0.6rem",
+                              fontSize: "0.85rem",
+                              marginTop: "0.3rem",
+                            }}
+                          >
+                            <option value="all">All statuses</option>
+                            <option value="active">Active only</option>
+                            <option value="inactive">Inactive only</option>
+                          </select>
+                        </label>
+                        {isWellness && wellnessRoleTypes.length > 0 && (
+                          <label
+                            style={{
+                              fontSize: "0.75rem",
+                              color: "var(--text-secondary)",
+                              fontWeight: 600,
+                            }}
+                          >
+                            Wellness role
+                            <select
+                              value={wellnessRoleFilter}
+                              onChange={(e) =>
+                                setWellnessRoleFilter(e.target.value)
+                              }
+                              aria-label="Filter by wellness role"
+                              data-testid="staff-wellness-role-filter"
+                              className="input-field"
+                              style={{
+                                width: "100%",
+                                padding: "0.4rem 0.6rem",
+                                fontSize: "0.85rem",
+                                marginTop: "0.3rem",
+                              }}
+                            >
+                              <option value="">All wellness roles</option>
+                              {wellnessRoleTypes.map((r) => (
+                                <option key={r.id} value={r.key}>
+                                  {r.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            gap: "0.5rem",
+                            borderTop: "1px solid var(--border-color)",
+                            paddingTop: "0.75rem",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={clearFilters}
+                            disabled={!hasActiveFilters}
+                            data-testid="staff-clear-filters"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.3rem",
+                              padding: "0.35rem 0.7rem",
+                              borderRadius: "6px",
+                              background: "transparent",
+                              color: "var(--text-secondary)",
+                              border: "1px solid var(--border-color)",
+                              cursor: hasActiveFilters ? "pointer" : "not-allowed",
+                              opacity: hasActiveFilters ? 1 : 0.5,
+                              fontSize: "0.8rem",
+                            }}
+                          >
+                            <X size={12} /> Clear all
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setFilterOpen(false)}
+                            style={{
+                              padding: "0.35rem 0.8rem",
+                              borderRadius: "6px",
+                              background:
+                                "var(--primary-color, var(--accent-color))",
+                              color: "#fff",
+                              border:
+                                "1px solid var(--primary-color, var(--accent-color))",
+                              cursor: "pointer",
+                              fontSize: "0.8rem",
+                              fontWeight: 600,
+                            }}
+                          >
+                            Done
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )
+  );
+
+
   return (
     <div
       className={
@@ -1737,7 +2026,7 @@ export default function Staff() {
       <DashboardBackLink />
       <header
         style={{
-          marginBottom: "2rem",
+          marginBottom: isGeneric ? "1rem" : "2rem",
           display: "flex",
           justifyContent: "space-between",
           alignItems: "flex-end",
@@ -1756,10 +2045,11 @@ export default function Staff() {
             }}
           >
             <UsersRound size={26} color="var(--accent-color)" /> Staff Directory
+            {isGeneric && <PageHeaderInfo description="Manage team members, roles, and access levels." />}
           </h1>
-          <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+          {!isGeneric && <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
             Manage team members, roles, and access levels.
-          </p>
+          </p>}
         </div>
         {isGeneric && canManageStaff && (
           <div
@@ -1833,14 +2123,14 @@ export default function Staff() {
                 : "staff-directory-stats"
           }
           style={{
-            display: isGeneric ? "grid" : "flex",
+            display: "flex",
             gridTemplateColumns: isGeneric
-              ? "repeat(4, minmax(0, 1fr))"
+              ? undefined
               : undefined,
             gap: "0.75rem",
-            marginBottom: "1.75rem",
-            flexWrap: isGeneric ? undefined : "wrap",
-            alignItems: isGeneric ? undefined : "center",
+            marginBottom: isGeneric ? "0.75rem" : "1.75rem",
+            flexWrap: "wrap",
+            alignItems: "center",
           }}
         >
           <button
@@ -1885,9 +2175,6 @@ export default function Staff() {
                 <strong style={{ fontSize: "1.65rem", lineHeight: 1 }}>
                   {adminCount}
                 </strong>
-                <span className="tasks-summary-card__hint">
-                  Team administrators
-                </span>
               </>
             ) : (
               <>
@@ -1935,7 +2222,6 @@ export default function Staff() {
                 <strong style={{ fontSize: "1.65rem", lineHeight: 1 }}>
                   {managerCount}
                 </strong>
-                <span className="tasks-summary-card__hint">Team managers</span>
               </>
             ) : (
               <>{managerCount} Managers</>
@@ -1984,7 +2270,6 @@ export default function Staff() {
                 <strong style={{ fontSize: "1.65rem", lineHeight: 1 }}>
                   {userCount}
                 </strong>
-                <span className="tasks-summary-card__hint">Team members</span>
               </>
             ) : (
               <>{userCount} Users</>
@@ -2024,14 +2309,12 @@ export default function Staff() {
                 <strong style={{ fontSize: "1.65rem", lineHeight: 1 }}>
                   {staff.length}
                 </strong>
-                <span className="tasks-summary-card__hint">
-                  All team members
-                </span>
               </>
             ) : (
               <>{staff.length} total</>
             )}
           </button>
+          {isGeneric && renderStaffControls()}
           {/* Availability toggle - only for ADMIN/MANAGER */}
           {canManageStaff && !isGeneric && (
             <div
@@ -2388,7 +2671,9 @@ export default function Staff() {
       <div
         className={isTravel ? "card travel-staff-card" : "card staff-team-card"}
         style={{
-          padding: "clamp(0.75rem, 2vw, 2rem)",
+          padding: isGeneric
+            ? "0.5rem 0.75rem 0.75rem"
+            : "clamp(0.75rem, 2vw, 2rem)",
           minWidth: isTravel ? 0 : undefined,
           // The generic Filter panel is anchored inside this card. When a
           // role filter leaves only a few rows, the card becomes shorter than
@@ -2397,7 +2682,8 @@ export default function Staff() {
           overflow: isTravel ? "hidden" : isGeneric ? "visible" : undefined,
         }}
       >
-        <div
+        {!isGeneric && (
+          <div
           className={isTravel ? "travel-staff-toolbar" : "staff-team-toolbar"}
           style={{
             display: "flex",
@@ -2408,306 +2694,23 @@ export default function Staff() {
             flexWrap: "wrap",
           }}
         >
-          <h3
-            style={{
-              fontSize: "1.15rem",
-              fontWeight: "600",
-              margin: 0,
-              display: "flex",
-              alignItems: "center",
-              gap: "0.5rem",
-            }}
-          >
-            <UsersRound size={20} color="var(--accent-color)" /> Team Members
-          </h3>
-          {staff.length > 0 && (
-            <div
-              className={
-                isTravel ? "travel-staff-controls" : "staff-team-controls"
-              }
+          {!isGeneric && (
+            <h3
               style={{
+                fontSize: "1.15rem",
+                fontWeight: "600",
+                margin: 0,
                 display: "flex",
                 alignItems: "center",
-                gap: "0.75rem",
-                flexWrap: "wrap",
+                gap: "0.5rem",
               }}
             >
-              {/* Inline search — name + email, case-insensitive substring match. */}
-              <div
-                className={
-                  isTravel ? "travel-staff-search" : "staff-team-search"
-                }
-                style={{ position: "relative", width: 260 }}
-              >
-                <Search
-                  size={14}
-                  style={{
-                    position: "absolute",
-                    left: 10,
-                    top: "50%",
-                    transform: "translateY(-50%)",
-                    color: "var(--text-secondary)",
-                    pointerEvents: "none",
-                  }}
-                />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search by name or email…"
-                  aria-label="Search staff by name or email"
-                  data-testid="staff-search-input"
-                  className="input-field"
-                  style={{
-                    width: "100%",
-                    padding: "0.45rem 0.6rem 0.45rem 2rem",
-                    fontSize: "0.85rem",
-                  }}
-                />
-              </div>
-              <span
-                style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
-              >
-                Showing {filteredStaff.length} of {staff.length}
-              </span>
-              {/* Filter button + popover. Click toggles; click-outside closes.
-                  Badge surfaces the count of active in-panel filters so the
-                  user can see at a glance that the dropdown is narrowing the
-                  table beyond the inline search. */}
-              <div
-                ref={filterPanelRef}
-                className={
-                  isTravel
-                    ? "travel-staff-filter-anchor"
-                    : "staff-team-filter-anchor"
-                }
-                style={{ position: "relative" }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setFilterOpen((v) => !v)}
-                  aria-haspopup="true"
-                  aria-expanded={filterOpen}
-                  data-testid="staff-filter-button"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "0.4rem",
-                    padding: "0.45rem 0.85rem",
-                    borderRadius: "6px",
-                    background:
-                      filterOpen || activeFilterCount > 0
-                        ? "rgba(38,88,85,0.12)"
-                        : "var(--subtle-bg-3)",
-                    color:
-                      activeFilterCount > 0
-                        ? "var(--primary-color, var(--accent-color))"
-                        : "var(--text-primary)",
-                    border: `1px solid ${
-                      activeFilterCount > 0
-                        ? "var(--primary-color, var(--accent-color))"
-                        : "var(--border-color)"
-                    }`,
-                    cursor: "pointer",
-                    fontSize: "0.85rem",
-                    fontWeight: 500,
-                  }}
-                >
-                  <FilterIcon size={14} /> Filter
-                  {activeFilterCount > 0 && (
-                    <span
-                      data-testid="staff-filter-badge"
-                      style={{
-                        background: "var(--primary-color, var(--accent-color))",
-                        color: "#fff",
-                        borderRadius: "999px",
-                        padding: "0 0.4rem",
-                        fontSize: "0.7rem",
-                        fontWeight: 700,
-                        lineHeight: "1.25rem",
-                        minWidth: "1.25rem",
-                        textAlign: "center",
-                      }}
-                    >
-                      {activeFilterCount}
-                    </span>
-                  )}
-                </button>
-                {filterOpen && (
-                  <div
-                    data-testid="staff-filter-panel"
-                    className={
-                      isTravel
-                        ? "travel-staff-filter-panel"
-                        : "staff-team-filter-panel"
-                    }
-                    style={{
-                      position: "absolute",
-                      top: "calc(100% + 0.4rem)",
-                      right: 0,
-                      width: 300,
-                      zIndex: 50,
-                      // Solid page background + subtle blur so the panel doesn't
-                      // bleed table content through. --bg-color is the only
-                      // fully-opaque token in the theme; --subtle-bg-* are all
-                      // semi-transparent and were causing the readability bug.
-                      background: "var(--bg-color)",
-                      backdropFilter: "blur(8px)",
-                      WebkitBackdropFilter: "blur(8px)",
-                      border: "1px solid var(--border-color)",
-                      borderRadius: "8px",
-                      boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
-                      padding: "1rem",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "0.85rem",
-                    }}
-                  >
-                    {!isWellness && !isTravel && (
-                      <label
-                        style={{
-                          fontSize: "0.75rem",
-                          color: "var(--text-secondary)",
-                          fontWeight: 600,
-                        }}
-                      >
-                        Role
-                        <select
-                          value={filter || ""}
-                          onChange={(e) => setFilter(e.target.value || null)}
-                          aria-label="Filter by role"
-                          data-testid="staff-role-filter"
-                          className="input-field"
-                          style={{
-                            width: "100%",
-                            padding: "0.4rem 0.6rem",
-                            fontSize: "0.85rem",
-                            marginTop: "0.3rem",
-                          }}
-                        >
-                          <option value="">All roles</option>
-                          {availableRoles.map((role) => (
-                            <option key={role.id} value={role.key || role.id}>
-                              {role.name || role.key}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                    <label
-                      style={{
-                        fontSize: "0.75rem",
-                        color: "var(--text-secondary)",
-                        fontWeight: 600,
-                      }}
-                    >
-                      Status
-                      <select
-                        value={statusFilter}
-                        onChange={(e) => setStatusFilter(e.target.value)}
-                        aria-label="Filter by status"
-                        data-testid="staff-status-filter"
-                        className="input-field"
-                        style={{
-                          width: "100%",
-                          padding: "0.4rem 0.6rem",
-                          fontSize: "0.85rem",
-                          marginTop: "0.3rem",
-                        }}
-                      >
-                        <option value="all">All statuses</option>
-                        <option value="active">Active only</option>
-                        <option value="inactive">Inactive only</option>
-                      </select>
-                    </label>
-                    {isWellness && wellnessRoleTypes.length > 0 && (
-                      <label
-                        style={{
-                          fontSize: "0.75rem",
-                          color: "var(--text-secondary)",
-                          fontWeight: 600,
-                        }}
-                      >
-                        Wellness role
-                        <select
-                          value={wellnessRoleFilter}
-                          onChange={(e) =>
-                            setWellnessRoleFilter(e.target.value)
-                          }
-                          aria-label="Filter by wellness role"
-                          data-testid="staff-wellness-role-filter"
-                          className="input-field"
-                          style={{
-                            width: "100%",
-                            padding: "0.4rem 0.6rem",
-                            fontSize: "0.85rem",
-                            marginTop: "0.3rem",
-                          }}
-                        >
-                          <option value="">All wellness roles</option>
-                          {wellnessRoleTypes.map((r) => (
-                            <option key={r.id} value={r.key}>
-                              {r.label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        gap: "0.5rem",
-                        borderTop: "1px solid var(--border-color)",
-                        paddingTop: "0.75rem",
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onClick={clearFilters}
-                        disabled={!hasActiveFilters}
-                        data-testid="staff-clear-filters"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "0.3rem",
-                          padding: "0.35rem 0.7rem",
-                          borderRadius: "6px",
-                          background: "transparent",
-                          color: "var(--text-secondary)",
-                          border: "1px solid var(--border-color)",
-                          cursor: hasActiveFilters ? "pointer" : "not-allowed",
-                          opacity: hasActiveFilters ? 1 : 0.5,
-                          fontSize: "0.8rem",
-                        }}
-                      >
-                        <X size={12} /> Clear all
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setFilterOpen(false)}
-                        style={{
-                          padding: "0.35rem 0.8rem",
-                          borderRadius: "6px",
-                          background:
-                            "var(--primary-color, var(--accent-color))",
-                          color: "#fff",
-                          border:
-                            "1px solid var(--primary-color, var(--accent-color))",
-                          cursor: "pointer",
-                          fontSize: "0.8rem",
-                          fontWeight: 600,
-                        }}
-                      >
-                        Done
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
+              <UsersRound size={20} color="var(--accent-color)" /> Team Members
+            </h3>
           )}
-        </div>
+          {renderStaffControls()}
+          </div>
+        )}
 
         {loading ? (
           <p

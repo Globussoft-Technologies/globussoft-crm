@@ -137,7 +137,7 @@ export function resolveDateRangeYmd(value) {
   return [s ? ymd(s) : null, e ? ymd(e) : null];
 }
 
-export function DateRangeFilter({ value, onChange, label = 'Filter by date', includeAllOption = true, className = '' }) {
+export function DateRangeFilter({ value, onChange, label = 'Filter by date', includeAllOption = true, className = '', controlStyle }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const v = value || EMPTY_DATE_FILTER;
   const isCustom = v.preset === 'custom';
@@ -157,7 +157,7 @@ export function DateRangeFilter({ value, onChange, label = 'Filter by date', inc
           className={className || undefined}
           value={v.preset}
           onChange={(ev) => onChange({ ...v, preset: ev.target.value })}
-          style={{ ...fieldStyle, width: 'auto', minWidth: 160, flexShrink: 0 }}
+          style={{ ...fieldStyle, width: 'auto', minWidth: 160, flexShrink: 0, ...controlStyle }}
         >
           {options.map((o) => (
             <option key={o.value} value={o.value}>{o.label}</option>
@@ -168,7 +168,7 @@ export function DateRangeFilter({ value, onChange, label = 'Filter by date', inc
             type="button"
             onClick={() => setPickerOpen(true)}
             style={{
-              ...fieldStyle, width: 'auto', padding: '0.4rem 0.75rem',
+              ...fieldStyle, width: 'auto', padding: '0.4rem 0.75rem', ...controlStyle,
               display: 'inline-flex', alignItems: 'center', gap: '0.4rem', cursor: 'pointer', flexShrink: 0,
             }}
           >

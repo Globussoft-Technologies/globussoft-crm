@@ -51,6 +51,7 @@ vi.mock('../utils/api', () => ({
 
 import { fetchApi } from '../utils/api';
 import DealInsights from '../pages/DealInsights';
+import { AuthContext } from '../appContexts';
 
 beforeEach(() => {
   fetchApi.mockReset();
@@ -71,6 +72,12 @@ function renderPage() {
       <DealInsights />
     </MemoryRouter>
   );
+}
+
+function chooseInsightFilter(value) {
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter insights' }), {
+    target: { value },
+  });
 }
 
 // Default mock: an empty page (no insights). Sufficient to assert the header
@@ -209,16 +216,45 @@ describe('<DealInsights /> — #593 rebrand pin', () => {
     expect(heading.textContent).not.toMatch(/Gemini/i);
   });
 
-  it('tagline says "Rules-based" (truth-in-labelling vs. the prior AI framing)', async () => {
+  it('shows the Generic CRM rules-based description from an info tooltip', async () => {
     mockEmpty();
     renderPage();
 
-    // The tagline below the H1 must explicitly call out the rules-based
-    // nature so a customer paying attention to the AI tier marketing doesn't
-    // get confused about what the engine actually does.
-    await waitFor(() => {
-      expect(screen.getByText(/Rules-based/i)).toBeInTheDocument();
+    const description = 'Rules-based risk detection, opportunities, and next-best-actions across your open pipeline.';
+    const infoButton = await screen.findByRole('button', { name: 'About this page' });
+    expect(infoButton.querySelector('svg')).toBeInTheDocument();
+    expect(screen.queryByText(description)).not.toBeInTheDocument();
+
+    vi.spyOn(infoButton, 'getBoundingClientRect').mockReturnValue({
+      left: 12,
+      width: 18,
+      top: 12,
+      bottom: 30,
     });
+    fireEvent.pointerOver(infoButton, { pointerType: 'mouse' });
+
+    expect(screen.getByText(description)).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('keeps the rules-based description inline outside Generic CRM', async () => {
+    mockEmpty();
+    const description = 'Rules-based risk detection, opportunities, and next-best-actions across your open pipeline.';
+    render(
+      <AuthContext.Provider value={{ tenant: { vertical: 'travel' } }}>
+        <MemoryRouter><DealInsights /></MemoryRouter>
+      </AuthContext.Provider>,
+    );
+
+    expect(await screen.findByText(description)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'About this page' })).not.toBeInTheDocument();
+  });
+
+  it('uses a compact Generic CRM gap between the Deal Insights header and KPI cards', async () => {
+    mockEmpty();
+    renderPage();
+
+    const heading = await screen.findByRole('heading', { name: 'Deal Insights' });
+    expect(heading.closest('header')).toHaveStyle({ marginBottom: '0.75rem' });
   });
 
   it('does NOT render any of the misleading "AI Predictive" / "Gemini" strings anywhere in the page', async () => {
@@ -344,6 +380,19 @@ describe('<DealInsights /> — KPI tiles', () => {
 });
 
 describe('<DealInsights /> — loaded insights list', () => {
+  it('compacts the highlighted Generic CRM gaps around cards, filters, and insight groups', async () => {
+    mockLoaded();
+    renderPage();
+
+    await screen.findByText(/No activity in 45 days/i);
+
+    const openInsightsCard = screen.getByText('Open Insights').closest('.deal-insights-kpi-card');
+    expect(openInsightsCard.parentElement).toHaveStyle({ marginBottom: '1rem' });
+    expect(openInsightsCard).toHaveStyle({ height: '38px' });
+    expect(screen.getByRole('combobox', { name: 'Filter insights' }).closest('.deal-insights-filter-tabs')).toHaveStyle({ marginBottom: '0.75rem' });
+    expect(screen.getByText(/No activity in 45 days/i).closest('.card')).toHaveStyle({ marginBottom: '1rem' });
+  });
+
   it('renders one card per dealId grouping with the insight bodies', async () => {
     mockLoaded();
     renderPage();
@@ -390,7 +439,7 @@ describe('<DealInsights /> — loaded insights list', () => {
     await screen.findByText(/No activity in 45 days/i);
 
     // Two unresolved insights → two Resolve buttons.
-    const resolveButtons = screen.getAllByRole('button', { name: /Resolve/i });
+    const resolveButtons = screen.getAllByRole('button', { name: /^Resolve$/i });
     expect(resolveButtons.length).toBeGreaterThanOrEqual(2);
 
     fireEvent.click(resolveButtons[0]);
@@ -412,6 +461,41 @@ describe('<DealInsights /> — loaded insights list', () => {
 });
 
 describe('<DealInsights /> — filter tabs + showResolved', () => {
+  it('combines Generic CRM insight types in one filter beside Show resolved', async () => {
+    mockLoaded();
+    renderPage();
+
+    await screen.findByText('Open Insights');
+    const filter = screen.getByRole('combobox', { name: 'Filter insights' });
+    const showResolved = screen.getByLabelText(/Show resolved/i);
+    const filterRow = filter.closest('.deal-insights-filter-tabs');
+
+    expect(within(filter).getByRole('option', { name: 'All' })).toBeInTheDocument();
+    expect(within(filter).getByRole('option', { name: 'RISK' })).toBeInTheDocument();
+    expect(within(filter).getByRole('option', { name: 'OPPORTUNITY' })).toBeInTheDocument();
+    expect(within(filter).getByRole('option', { name: 'NEXT BEST ACTION' })).toBeInTheDocument();
+    expect(within(filter).getByRole('option', { name: 'OPEN DEALS' })).toBeInTheDocument();
+    expect(showResolved.closest('.deal-insights-filter-tabs')).toBe(filterRow);
+    expect(filterRow).toHaveStyle({ justifyContent: 'flex-end' });
+    expect(filter).toHaveStyle({ width: '180px', height: '36px', minHeight: '36px', maxHeight: '36px', boxSizing: 'border-box' });
+    expect(showResolved.closest('label')).toHaveStyle({ width: 'auto', height: '36px', minHeight: '36px', maxHeight: '36px', background: 'transparent' });
+    expect(getComputedStyle(showResolved.closest('label')).borderStyle).toBe('none');
+    expect(showResolved).toHaveStyle({ width: '18px', height: '18px' });
+    expect(screen.queryByRole('button', { name: 'RISK' })).not.toBeInTheDocument();
+  });
+
+  it('keeps individual insight-type buttons outside Generic CRM', async () => {
+    mockLoaded();
+    render(
+      <AuthContext.Provider value={{ tenant: { vertical: 'travel' } }}>
+        <MemoryRouter><DealInsights /></MemoryRouter>
+      </AuthContext.Provider>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'RISK' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Filter insights' })).not.toBeInTheDocument();
+  });
+
   it('filtering by RISK hides non-RISK insights', async () => {
     mockLoaded();
     renderPage();
@@ -420,8 +504,7 @@ describe('<DealInsights /> — filter tabs + showResolved', () => {
     // NEXT_BEST_ACTION insight visible BEFORE filter.
     expect(screen.getByText(/Schedule a check-in call/i)).toBeInTheDocument();
 
-    // Click the RISK tab.
-    fireEvent.click(screen.getByRole('button', { name: 'RISK' }));
+    chooseInsightFilter('RISK');
 
     await waitFor(() => {
       expect(screen.queryByText(/Schedule a check-in call/i)).not.toBeInTheDocument();
@@ -453,10 +536,7 @@ describe('<DealInsights /> — OPEN_DEALS view', () => {
     mockLoaded();
     renderPage();
 
-    // Click the OPEN_DEALS tab — uses the label text "OPEN DEALS"
-    // (underscores stripped by the .replace in the JSX).
-    await screen.findByRole('button', { name: /OPEN DEALS/i });
-    fireEvent.click(screen.getByRole('button', { name: /OPEN DEALS/i }));
+    chooseInsightFilter('OPEN_DEALS');
 
     // Three open-deal cards should be visible.
     await waitFor(() => {
@@ -557,7 +637,8 @@ describe('<DealInsights /> — detail modal (See Insights)', () => {
     mockLoaded();
     renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: /OPEN DEALS/i }));
+    await screen.findByRole('combobox', { name: 'Filter insights' });
+    chooseInsightFilter('OPEN_DEALS');
     const seeButtons = await screen.findAllByText(/See Insights/i);
     expect(seeButtons.length).toBe(3);
 
@@ -577,7 +658,8 @@ describe('<DealInsights /> — detail modal (See Insights)', () => {
     mockLoaded();
     renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: /OPEN DEALS/i }));
+    await screen.findByRole('combobox', { name: 'Filter insights' });
+    chooseInsightFilter('OPEN_DEALS');
     const seeButtons = await screen.findAllByText(/See Insights/i);
     fireEvent.click(seeButtons[0]);
 
@@ -597,7 +679,8 @@ describe('<DealInsights /> — detail modal (See Insights)', () => {
     mockLoaded();
     renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: /OPEN DEALS/i }));
+    await screen.findByRole('combobox', { name: 'Filter insights' });
+    chooseInsightFilter('OPEN_DEALS');
     const seeButtons = await screen.findAllByText(/See Insights/i);
     // Gamma is the 3rd open-deal card.
     fireEvent.click(seeButtons[2]);
@@ -621,7 +704,8 @@ describe('<DealInsights /> — OPEN_DEALS empty state + scanned chips', () => {
     });
     renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: /OPEN DEALS/i }));
+    await screen.findByRole('combobox', { name: 'Filter insights' });
+    chooseInsightFilter('OPEN_DEALS');
 
     await waitFor(() => {
       expect(screen.getByText(/No open deals/i)).toBeInTheDocument();
@@ -635,7 +719,8 @@ describe('<DealInsights /> — OPEN_DEALS empty state + scanned chips', () => {
     mockLoaded();
     renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: /OPEN DEALS/i }));
+    await screen.findByRole('combobox', { name: 'Filter insights' });
+    chooseInsightFilter('OPEN_DEALS');
 
     // Acme (id=1) has 2 unresolved insights → "✓ 2" chip.
     // Beta (id=2) has 1 RESOLVED insight; when showResolved=false the allGrouped
@@ -684,8 +769,7 @@ describe('<DealInsights /> — OPPORTUNITY filter + showResolved interplay', () 
     // pool.
     fireEvent.click(screen.getByLabelText(/Show resolved/i));
 
-    // Then click the OPPORTUNITY tab.
-    fireEvent.click(screen.getByRole('button', { name: 'OPPORTUNITY' }));
+    chooseInsightFilter('OPPORTUNITY');
 
     await waitFor(() => {
       expect(screen.getByText(/High engagement detected/i)).toBeInTheDocument();
@@ -763,7 +847,7 @@ describe('<DealInsights /> — backend-synced pagination wiring', () => {
 
     await screen.findByText(/No activity in 45 days/i);
     fetchApi.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: 'RISK' }));
+    chooseInsightFilter('RISK');
 
     await waitFor(() => {
       const cappedCall = fetchApi.mock.calls.find(([u]) =>
@@ -817,7 +901,8 @@ describe('<DealInsights /> — backend-synced pagination wiring', () => {
     mockLoaded();
     renderPage();
 
-    fireEvent.click(await screen.findByRole('button', { name: /OPEN DEALS/i }));
+    await screen.findByRole('combobox', { name: 'Filter insights' });
+    chooseInsightFilter('OPEN_DEALS');
     const seeButtons = await screen.findAllByText(/See Insights/i);
     fireEvent.click(seeButtons[0]);
 

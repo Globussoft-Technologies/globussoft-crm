@@ -2,7 +2,7 @@
  * DataImportExport.test.jsx - coverage for the unified CSV hub.
  *
  * This test pins the generic CRM behavior: on a non-wellness tenant, the
- * first dropdown option should be Contacts and the toolbar must receive the
+ * first dropdown option should be Leads and the toolbar must receive the
  * generic /api/csv/contacts/* endpoints rather than the wellness PHI routes.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -47,31 +47,71 @@ describe('<DataImportExport />', () => {
     expect(container.firstElementChild).toHaveClass('data-import-export-page');
   });
 
-  it('offers only Contacts and uses its CSV endpoints for a generic tenant', () => {
+  it('offers only Leads while using the established contacts CSV endpoints for a generic tenant', () => {
     renderPage();
 
-    expect(screen.getByRole('heading', { name: /Import \/ Export Data/i })).toBeInTheDocument();
+    const heading = screen.getByRole('heading', { name: /Import \/ Export Data/i });
+    expect(heading).toBeInTheDocument();
+    expect(heading.closest('header')).not.toHaveClass('glass');
+    expect(heading).toHaveStyle({ fontSize: '1.25rem' });
+    expect(heading.closest('.crm-page-header__intro').firstElementChild).toHaveStyle({ width: '36px', height: '36px' });
     expect(screen.getAllByRole('option')).toHaveLength(1);
-    expect(screen.getByRole('option', { name: 'Contacts' })).toBeInTheDocument();
-    expect(screen.getByTestId('toolbar')).toHaveTextContent('Contacts');
+    expect(screen.getByRole('option', { name: 'Leads' })).toBeInTheDocument();
+    expect(screen.getByTestId('toolbar')).toHaveTextContent('Leads');
     expect(screen.getByTestId('toolbar')).toHaveAttribute('data-entity', 'contacts');
     expect(screen.getByTestId('toolbar')).toHaveAttribute('data-export', '/api/csv/contacts/export.csv');
     expect(screen.getByTestId('toolbar')).toHaveAttribute('data-template', '/api/csv/contacts/template.csv');
     expect(toolbarSpy).toHaveBeenCalled();
     expect(toolbarSpy.mock.calls.at(-1)[0].formats).toEqual(['csv']);
+    expect(toolbarSpy.mock.calls.at(-1)[0].downloadBaseName).toBe('leads');
+    expect(toolbarSpy.mock.calls.at(-1)[0].opaqueModal).toBe(true);
+  });
+
+  it('keeps generic import and export guidance inside the dataset description panel', () => {
+    renderPage();
+
+    const description = screen.getByTestId('dataset-description');
+    expect(description).toHaveTextContent('CRM lead directory');
+    expect(description).not.toHaveTextContent(/contact/i);
+    expect(description).toHaveTextContent('Export CSV');
+    expect(description).toHaveTextContent('Import CSV');
+    expect(description).toHaveTextContent('upserts');
+    expect(description).toHaveTextContent('Errors surface row-by-row');
+    expect(screen.queryByTestId('workflow-guidance')).not.toBeInTheDocument();
   });
 
   it('switches to the wellness patient dataset for a wellness tenant', () => {
     renderPage({ id: 2, vertical: 'wellness' });
 
-    expect(screen.getByRole('heading', { name: /Template Import \/ Export/i })).toBeInTheDocument();
+    const heading = screen.getByRole('heading', { name: /Template Import \/ Export/i });
+    expect(heading).toBeInTheDocument();
+    expect(heading.closest('header')).toHaveClass('glass');
+    expect(heading).toHaveStyle({ fontSize: '1.5rem' });
+    expect(heading.closest('.crm-page-header__intro').firstElementChild).toHaveStyle({ width: '48px', height: '48px' });
     expect(screen.getByTestId('wellness-template-guidance')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Patients' })).toBeInTheDocument();
     expect(screen.getByTestId('toolbar')).toHaveAttribute('data-entity', 'customers');
     expect(screen.getByTestId('toolbar')).toHaveTextContent('Patients');
+    expect(screen.getByTestId('workflow-guidance')).toHaveTextContent('How the template flow works');
+    expect(screen.getByTestId('dataset-description')).not.toHaveTextContent('upserts');
     expect(toolbarSpy).toHaveBeenCalled();
 
     const props = toolbarSpy.mock.calls.at(-1)[0];
     expect(props.formats).toEqual(['csv', 'xlsx']);
+  });
+
+  it('does not apply generic-only Leads styling or copy to a travel tenant', () => {
+    renderPage({ id: 3, vertical: 'travel' });
+
+    const heading = screen.getByRole('heading', { name: /Import \/ Export Data/i });
+    expect(heading.closest('header')).toHaveClass('glass');
+    expect(screen.getByRole('option', { name: 'Contacts' })).toBeInTheDocument();
+    expect(screen.getByTestId('dataset-description')).toHaveTextContent('CRM contact directory');
+    expect(screen.getByTestId('dataset-description')).not.toHaveTextContent('upserts');
+    expect(screen.getByTestId('workflow-guidance')).toHaveTextContent('How it works');
+
+    const props = toolbarSpy.mock.calls.at(-1)[0];
+    expect(props.downloadBaseName).toBeUndefined();
+    expect(props.opaqueModal).toBe(false);
   });
 });

@@ -3,7 +3,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { AuthContext } from '../appContexts';
 
 const fetchApiMock = vi.fn();
@@ -91,6 +91,37 @@ describe('<AuditLog /> — page surface', () => {
       expect(screen.getByRole('heading', { name: /Audit Log/i })).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: /Export CSV/i })).toBeInTheDocument();
+  });
+
+  it('puts search and filtering beside export only for generic CRM', async () => {
+    const genericView = renderAuditLog();
+    await waitFor(() => expect(screen.getByText('Alice Admin')).toBeInTheDocument());
+
+    const genericHeader = genericView.container.querySelector('.travel-audit-page__header');
+    expect(within(genericHeader).getByRole('searchbox', { name: 'Search audit logs' })).toBeInTheDocument();
+    expect(within(genericHeader).getByRole('button', { name: /Add filter/i })).toBeInTheDocument();
+    expect(within(genericHeader).getByRole('button', { name: /Export CSV/i })).toBeInTheDocument();
+    expect(genericView.container.querySelector('.card.audit-log-toolbar')).not.toBeInTheDocument();
+    expect(genericView.container.querySelector('.audit-log-table-viewport--generic')).toBeInTheDocument();
+
+    fireEvent.click(within(genericHeader).getByRole('button', { name: /Add filter/i }));
+    expect(within(genericHeader).getByRole('menu', { name: 'Choose a filter to add' }))
+      .toHaveClass('audit-filter-menu--generic-header');
+
+    genericView.unmount();
+
+    const wellnessView = renderAuditLog({
+      user: { id: 2, tenantId: 2, role: 'ADMIN' },
+      tenant: { id: 2, vertical: 'wellness' },
+    });
+    await waitFor(() => expect(screen.getByText('Alice Admin')).toBeInTheDocument());
+
+    const wellnessHeader = wellnessView.container.querySelector('.travel-audit-page__header');
+    expect(within(wellnessHeader).queryByRole('searchbox', { name: 'Search audit logs' })).not.toBeInTheDocument();
+    expect(within(wellnessHeader).queryByRole('button', { name: /Add filter/i })).not.toBeInTheDocument();
+    expect(within(wellnessHeader).getByRole('button', { name: /Export CSV/i })).toBeInTheDocument();
+    expect(within(wellnessView.container.querySelector('.card.audit-log-toolbar')).getByRole('searchbox', { name: 'Search audit logs' })).toBeInTheDocument();
+    expect(wellnessView.container.querySelector('.audit-log-table-viewport--generic')).not.toBeInTheDocument();
   });
 
   it('loads the event list without integrity or repair controls', async () => {

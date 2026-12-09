@@ -8,6 +8,7 @@ import InventorySpreadsheetImport from '../components/InventorySpreadsheetImport
 import useResizableColumnWidths from '../utils/useResizableColumnWidths';
 import { googleMapsCoordinateUrl, googleMapsPlaceUrl, googleMapsSearchUrl, openPreciseGoogleMap } from '../utils/googleMaps';
 import './PickupInventory.css';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 const PICKUP_INVENTORY_COLUMNS = [
   { label: 'S.No.', width: 80, minWidth: 70 },
@@ -239,10 +240,9 @@ export default function PickupInventory() {
 
   return (
     <div className="pickup-inventory-page" data-testid="pickup-inventory-page" style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden', boxSizing: 'border-box', padding: '2rem' }}>
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16, marginBottom: '1.5rem' }}>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16, marginBottom: '1rem' }}>
         <div>
-          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}><MapPin size={28} /> Pickup Inventory</h1>
-          <p style={{ margin: '0.4rem 0 0', color: 'var(--text-secondary)' }}>Track pickup-address capacity, assignments, dates, and map locations.</p>
+          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}><MapPin size={28} /> Pickup Inventory<PageHeaderInfo description="Track pickup-address capacity, assignments, dates, and map locations." /></h1>
         </div>
         <div className="pickup-inventory-controls" style={{ display: 'flex', gap: 8, flex: '1 1 620px', maxWidth: 900, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end' }}>
           <label style={{ position: 'relative', flex: '1 1 240px', minWidth: 220 }}>

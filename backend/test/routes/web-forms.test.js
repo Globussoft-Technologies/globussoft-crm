@@ -2390,9 +2390,56 @@ describe('Generic web form leads popup API', () => {
         payloadJson: true,
         filesJson: true,
         submittedAt: true,
-        contact: { select: { createdAt: true, updatedAt: true } },
+        contact: {
+          select: expect.objectContaining({
+            name: true,
+            email: true,
+            phone: true,
+            createdAt: true,
+            updatedAt: true,
+            assignedTo: { select: { name: true, email: true } },
+            createdBy: { select: { name: true, email: true } },
+            updatedBy: { select: { name: true, email: true } },
+            leadCustomFieldValues: {
+              include: { field: { select: { fieldKey: true, fieldType: true } } },
+            },
+          }),
+        },
       },
     });
+  });
+  test('exports explicitly selected web-form fields from their submitted snapshots', async () => {
+    prisma.webForm.findFirst.mockResolvedValue({
+      id: 7,
+      name: 'Brand intake',
+      scope: 'generic',
+      tenant: { locale: 'en-US' },
+      fieldsJson: JSON.stringify([
+        { id: 'full-name', sourceKind: 'contact', sourceKey: 'name', label: 'Full Name', fieldType: 'text' },
+        { id: 'visitor-note', sourceKind: 'custom', sourceKey: 'visitorNote', label: 'Visitor Note', fieldType: 'textarea' },
+      ]),
+    });
+    prisma.webFormSubmission.findMany.mockResolvedValueOnce([{
+      id: 91,
+      payloadJson: JSON.stringify({ name: 'Submitted Name', 'custom:visitorNote': 'Submitted note', phone: '9999999999' }),
+      filesJson: null,
+      submittedAt: new Date('2026-12-01T10:00:00.000Z'),
+      contact: {
+        name: 'Edited Name',
+        phone: '9999999999',
+        createdAt: new Date('2026-12-01T10:01:00.000Z'),
+        updatedAt: new Date('2026-12-02T11:00:00.000Z'),
+        leadCustomFieldValues: [],
+      },
+    }]).mockResolvedValueOnce([]);
+
+    const res = await request(makeApp()).get('/api/forms/7/leads/export.csv?columns=webForm,createdAt,lastUpdated,field%3Afull-name,field%3Avisitor-note,phone');
+
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('Web Form,Created,Last Updated,Full Name,Visitor Note,Phone');
+    expect(res.text).toContain('Brand intake');
+    expect(res.text).toContain('Submitted Name,Submitted note');
+    expect(res.text).not.toContain('Edited Name');
   });
   test('exports every selected-form submission as an Excel workbook with readable dates', async () => {
     const longText = `${'x'.repeat(32766)}😀y`;

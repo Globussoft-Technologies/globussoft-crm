@@ -311,13 +311,16 @@ describe('<Territories /> — page surface', () => {
     expect(screen.queryByRole('button', { name: 'Manage staff' })).not.toBeInTheDocument();
   });
 
-  it('opens Territories information from the heading icon', async () => {
+  it('shows the Territories description from the heading tooltip', async () => {
     renderTerritories();
     await screen.findByText('North America West');
-    fireEvent.click(screen.getByRole('button', { name: 'About Territories' }));
-    expect(screen.getByRole('dialog', { name: 'About Territories' })).toBeInTheDocument();
-    expect(screen.getByText(/A territory is an area/i)).toBeInTheDocument();
-    expect(screen.getByText(/Use Staff for individual access/i)).toBeInTheDocument();
+    const infoButton = screen.getByRole('button', { name: 'About this page' });
+    vi.spyOn(infoButton, 'getBoundingClientRect').mockReturnValue({
+      top: 10, left: 10, right: 36, bottom: 36, width: 26, height: 26, x: 10, y: 10, toJSON: () => {},
+    });
+    fireEvent.pointerOver(infoButton, { pointerType: 'mouse' });
+    expect(screen.getByText(/Define geographic territories and assign sales teams/i)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'About Territories' })).not.toBeInTheDocument();
   });
 
   it('saving with an empty name shows "Name is required" error toast and does NOT POST', async () => {

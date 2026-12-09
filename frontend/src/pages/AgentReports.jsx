@@ -1,9 +1,12 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useContext, useState, useEffect, useRef } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Cell, Tooltip } from 'recharts';
 import { fetchApi, getAuthToken } from '../utils/api';
 import { formatMoney } from '../utils/money';
 import TopScrollSync from '../components/TopScrollSync';
-import { Trophy, Users, TrendingUp, Phone, Mail, CheckSquare, Upload, Calendar } from 'lucide-react';
+import PageHeaderInfo from '../components/PageHeaderInfo';
+import CompactStatChip from '../components/CompactStatChip';
+import { AuthContext } from '../appContexts';
+import { Trophy, Users, TrendingUp, Phone, Mail, CheckSquare, Upload } from 'lucide-react';
 
 const COLORS = ['#3b82f6', '#a855f7', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#6366f1', '#14b8a6'];
 
@@ -31,25 +34,14 @@ const STAT_FILTERS = {
   tasks: { field: 'tasksCompleted', emptyLabel: 'tasks done' },
 };
 
-function StatCard({ icon: Icon, label, value, color, active, onClick }) {
-  return (
-    <button
-      type="button"
-      className="agent-reports-stat-card"
-      aria-pressed={active}
-      onClick={onClick}
-      style={{ padding: '1.25rem', background: active ? `${color}20` : `${color}10`, borderRadius: '12px', border: `1px solid ${active ? `${color}80` : `${color}25`}`, color: 'inherit', flex: 1, minWidth: '140px', textAlign: 'left', cursor: 'pointer', boxShadow: active ? `0 0 0 2px ${color}20` : 'none' }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
-        <Icon size={16} color={color} />
-        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: '500' }}>{label}</span>
-      </div>
-      <div style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>{value}</div>
-    </button>
-  );
+function StatCard({ icon: Icon, label, value, color, active, onClick, compact }) {
+  if (compact) return <CompactStatChip icon={Icon} label={label} value={value} color={color} active={active} onClick={onClick} />;
+  return <button type="button" aria-pressed={active} onClick={onClick} style={{ padding: '1.25rem', background: active ? `${color}20` : `${color}10`, borderRadius: 12, border: `1px solid ${active ? `${color}80` : `${color}25`}`, color: 'inherit', flex: 1, minWidth: 140, textAlign: 'left', cursor: 'pointer' }}><div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}><Icon size={16} color={color} /><span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 500 }}>{label}</span></div><div style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>{value}</div></button>;
 }
 
 export default function AgentReports() {
+  const { tenant } = useContext(AuthContext) || {};
+  const isGeneric = !tenant?.vertical || tenant.vertical === 'generic';
   const [agents, setAgents] = useState([]);
   const [leaderboard, setLeaderboard] = useState([]);
   const [leaderMetric, setLeaderMetric] = useState('revenue');
@@ -275,14 +267,12 @@ export default function AgentReports() {
 
   return (
     <div className="agent-reports-page" style={{ padding: '2rem', animation: 'fadeIn 0.5s ease-out' }}>
-      <header className="agent-reports-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem' }}>
+      <header className="agent-reports-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
         <div>
-          <h1 style={{ fontSize: '2rem', fontWeight: 'bold' }}>Agent Reports</h1>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>Performance analytics by sales agent — deals, calls, tasks, and more.</p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}><h1 style={{ fontSize: '2rem', fontWeight: 'bold', margin: 0 }}>Agent Reports</h1><PageHeaderInfo description="Performance analytics by sales agent — deals, calls, tasks, and more." /></div>
         </div>
         <div className="agent-reports-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <div className="agent-reports-dates" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Calendar size={16} color="var(--text-secondary)" />
             <input type="date" className="input-field" value={startDate} onChange={e => setStartDate(e.target.value)} style={{ padding: '0.5rem', fontSize: '0.8rem' }} />
             <span style={{ color: 'var(--text-secondary)' }}>to</span>
             <input type="date" className="input-field" value={endDate} onChange={e => setEndDate(e.target.value)} style={{ padding: '0.5rem', fontSize: '0.8rem' }} />
@@ -314,13 +304,13 @@ export default function AgentReports() {
 
       {/* Summary Stats */}
       {!loading && agents.length > 0 && (
-        <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
-          <StatCard icon={Users} label="Total Agents" value={agents.length} color="#3b82f6" active={statFilter === 'all'} onClick={() => handleStatFilter('all')} />
-          <StatCard icon={TrendingUp} label="Total Revenue" value={formatMoney(agents.reduce((s, a) => s + a.revenue, 0))} color="#10b981" active={statFilter === 'revenue'} onClick={() => handleStatFilter('revenue')} />
-          <StatCard icon={Trophy} label="Deals Won" value={agents.reduce((s, a) => s + a.dealsWon, 0)} color="#f59e0b" active={statFilter === 'deals'} onClick={() => handleStatFilter('deals')} />
-          <StatCard icon={Phone} label="Total Calls" value={agents.reduce((s, a) => s + a.callsMade, 0)} color="#a855f7" active={statFilter === 'calls'} onClick={() => handleStatFilter('calls')} />
-          <StatCard icon={Mail} label="Emails Sent" value={agents.reduce((s, a) => s + a.emailsSent, 0)} color="#ec4899" active={statFilter === 'emails'} onClick={() => handleStatFilter('emails')} />
-          <StatCard icon={CheckSquare} label="Tasks Done" value={agents.reduce((s, a) => s + a.tasksCompleted, 0)} color="#6366f1" active={statFilter === 'tasks'} onClick={() => handleStatFilter('tasks')} />
+        <div style={{ display: 'flex', gap: '0.65rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+          <StatCard compact={isGeneric} icon={Users} label="Total Agents" value={agents.length} color="#3b82f6" active={statFilter === 'all'} onClick={() => handleStatFilter('all')} />
+          <StatCard compact={isGeneric} icon={TrendingUp} label="Total Revenue" value={formatMoney(agents.reduce((s, a) => s + a.revenue, 0))} color="#10b981" active={statFilter === 'revenue'} onClick={() => handleStatFilter('revenue')} />
+          <StatCard compact={isGeneric} icon={Trophy} label="Deals Won" value={agents.reduce((s, a) => s + a.dealsWon, 0)} color="#f59e0b" active={statFilter === 'deals'} onClick={() => handleStatFilter('deals')} />
+          <StatCard compact={isGeneric} icon={Phone} label="Total Calls" value={agents.reduce((s, a) => s + a.callsMade, 0)} color="#a855f7" active={statFilter === 'calls'} onClick={() => handleStatFilter('calls')} />
+          <StatCard compact={isGeneric} icon={Mail} label="Emails Sent" value={agents.reduce((s, a) => s + a.emailsSent, 0)} color="#ec4899" active={statFilter === 'emails'} onClick={() => handleStatFilter('emails')} />
+          <StatCard compact={isGeneric} icon={CheckSquare} label="Tasks Done" value={agents.reduce((s, a) => s + a.tasksCompleted, 0)} color="#6366f1" active={statFilter === 'tasks'} onClick={() => handleStatFilter('tasks')} />
         </div>
       )}
 

@@ -5,6 +5,7 @@ import { useNotify } from '../utils/notify';
 import { AuthContext } from '../appContexts';
 import { ScrollText, Filter, Upload, ChevronDown, User, Search, X, Check } from 'lucide-react';
 import TopScrollSync from '../components/TopScrollSync';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 import './AuditLog.css';
 
 const ACTION_COLOR = {
@@ -634,6 +635,7 @@ function DetailsView({ raw, entity, cacheScope }) {
 
 export default function AuditLogPage() {
   const { user, tenant } = useContext(AuthContext) || {};
+  const isGeneric = (tenant?.vertical || user?.tenant?.vertical || 'generic') === 'generic';
   const cacheScope = [
     tenant?.id ?? user?.tenantId ?? 'unknown-tenant',
     tenant?.vertical ?? user?.tenant?.vertical ?? 'unknown-vertical',
@@ -643,10 +645,10 @@ export default function AuditLogPage() {
 
   // A tenant switch must remount the page so its prior tenant's rows, stats,
   // expanded details, and cached name lookups disappear before new data loads.
-  return <AuditLog key={cacheScope} cacheScope={cacheScope} />;
+  return <AuditLog key={cacheScope} cacheScope={cacheScope} isGeneric={isGeneric} />;
 }
 
-function AuditLog({ cacheScope }) {
+function AuditLog({ cacheScope, isGeneric }) {
   const notify = useNotify();
   const [logs, setLogs] = useState([]);
   const [page, setPage] = useState(1);
@@ -809,30 +811,90 @@ function AuditLog({ cacheScope }) {
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'flex-start',
-        marginBottom: '1.5rem',
+        marginBottom: isGeneric ? '1rem' : '1.5rem',
         gap: '1rem',
         flexWrap: 'wrap',
       }}>
         <div>
           <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.75rem', margin: 0 }}>
             <ScrollText size={26} color="var(--accent-color)" /> Audit Log
+            {isGeneric && <PageHeaderInfo description="Tenant-wide activity history. Admin only." />}
           </h1>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+          {!isGeneric && <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
             Tenant-wide activity history. Admin only.
-          </p>
+          </p>}
         </div>
-        <button
-          className="btn-primary"
-          onClick={handleExport}
-          style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
-        >
-          <Upload size={16} /> Export CSV
-        </button>
+        <div className="audit-log-header-actions">
+          {isGeneric && (
+            <div className="audit-log-toolbar__main audit-log-toolbar--generic">
+              <label className="audit-log-search">
+                <Search size={17} aria-hidden="true" />
+                <input
+                  type="search"
+                  placeholder="Search user, entity, or details..."
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  aria-label="Search audit logs"
+                />
+              </label>
+              {(activeFilters.length > 0 || search) && (
+                <button type="button" className="audit-filter-clear-button" onClick={clearAllFilters}>
+                  Clear all
+                </button>
+              )}
+              <div className="audit-filter-picker" ref={filterMenuRef}>
+                <button
+                  type="button"
+                  className="audit-filter-add-button"
+                  onClick={() => setFilterMenuOpen((open) => !open)}
+                  aria-expanded={filterMenuOpen}
+                  aria-haspopup="menu"
+                >
+                  <Filter size={16} />
+                  <span>Add filter</span>
+                  {activeFilters.length > 0 && <span className="audit-filter-count">{activeFilters.length}</span>}
+                </button>
+                {filterMenuOpen && (
+                  <div className="audit-filter-menu audit-filter-menu--generic-header" role="menu" aria-label="Choose a filter to add">
+                    <div className="audit-filter-menu__title">Add a filter</div>
+                    {FILTER_OPTIONS.map((option) => {
+                      const isAdded = activeFilters.includes(option.id);
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="menuitem"
+                          disabled={isAdded}
+                          className={isAdded ? 'is-added' : ''}
+                          onClick={() => addFilter(option.id)}
+                        >
+                          <span className="audit-filter-menu__copy">
+                            <strong>{option.label}</strong>
+                            <small>{option.description}</small>
+                          </span>
+                          {isAdded && <Check size={16} aria-label="Added" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          <button
+            className="btn-primary"
+            onClick={handleExport}
+            style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
+          >
+            <Upload size={16} /> Export CSV
+          </button>
+        </div>
       </header>
 
       {/* Keep search at the left; optional filters are added on demand. */}
-      <div className="card audit-log-toolbar">
-        <div className="audit-log-toolbar__main">
+      {(!isGeneric || activeFilters.length > 0) && (
+      <div className={isGeneric ? 'card audit-log-active-filters' : 'card audit-log-toolbar'}>
+        {!isGeneric && <div className="audit-log-toolbar__main">
           <label className="audit-log-search">
             <Search size={17} aria-hidden="true" />
             <input
@@ -885,7 +947,7 @@ function AuditLog({ cacheScope }) {
               </div>
             )}
           </div>
-        </div>
+        </div>}
 
         {activeFilters.length > 0 && (
           <div className="audit-filter-controls" aria-label="Active filters">
@@ -952,10 +1014,14 @@ function AuditLog({ cacheScope }) {
           </div>
         )}
       </div>
+      )}
 
       {/* Table */}
       <div className="card audit-log-table-card" style={{ padding: 0, overflow: 'hidden' }}>
-        <TopScrollSync verticalOverflow="auto">
+        <TopScrollSync
+          verticalOverflow="auto"
+          contentClassName={isGeneric ? 'audit-log-table-viewport--generic' : ''}
+        >
           <table className="audit-log-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
             <colgroup>
               <col className="audit-log-expand-column" />
@@ -1044,7 +1110,7 @@ function AuditLog({ cacheScope }) {
         </TopScrollSync>
 
         {/* Pagination */}
-        <div style={{
+        <div className="audit-log-pagination" style={{
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',

@@ -216,13 +216,46 @@ describe("<Inbox />", () => {
 
     await waitFor(() => expect(screen.getByText("Compose Email")).toBeInTheDocument());
 
-    expect(screen.getByText(/Manage all client emails from one hub/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Unified Inbox" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /call dialer/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /compose sms/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /compose whatsapp/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: /call logs/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: /^sms$/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: /whatsapp/i })).not.toBeInTheDocument();
+  });
+
+  it("shows the Generic CRM inbox description from an info tooltip instead of inline copy", async () => {
+    renderInbox();
+
+    const description = "Manage all client emails from one hub.";
+    const infoButton = await screen.findByRole("button", { name: "About this page" });
+    expect(infoButton.querySelector("svg")).toBeInTheDocument();
+    expect(screen.queryByText(description)).not.toBeInTheDocument();
+
+    vi.spyOn(infoButton, "getBoundingClientRect").mockReturnValue({
+      left: 12,
+      width: 18,
+      top: 12,
+      bottom: 30,
+    });
+    fireEvent.pointerOver(infoButton, { pointerType: "mouse" });
+
+    expect(screen.getByText(description)).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it.each(["wellness", "travel"])("keeps the inbox description inline for %s tenants", async (vertical) => {
+    renderInbox({ tenant: { vertical } });
+
+    expect(await screen.findByText("Manage all client emails from one hub.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "About this page" })).not.toBeInTheDocument();
+  });
+
+  it("reduces the Generic CRM gap between the inbox header and list", async () => {
+    renderInbox();
+
+    const heading = await screen.findByRole("heading", { name: "Unified Inbox" });
+    expect(heading.closest("header")).toHaveStyle({ marginBottom: "0.5rem" });
   });
 
   it('opens the generic compose modal with the selected customer prefilled', async () => {

@@ -648,8 +648,8 @@ test.describe('happy-path role baselines', () => {
 //              clinic semantics; audit log is the accountability surface)
 //   POLICY 3 — Helper has neither read nor write (front-desk role, no
 //              clinical training)
-//   POLICY 4 — ADMIN/MANAGER bypass via the "admin"/"manager" alias
-//              tokens (after #325 tenant-vertical gate)
+//   POLICY 4 — Updating a visit requires a saved visit or scheduling grant.
+//              The seeded Wellness Manager has clinical oversight only.
 //
 // Source of truth for the policies: backend/lib/wellnessOwnership.js.
 // Mirror at routes/wellness.js phiReadGate + phiWriteGate. Unit tests at
@@ -749,15 +749,24 @@ test.describe('#527 formalized policy contract — POLICIES 1-4', () => {
     }
   });
 
-  // POLICY 4 — ADMIN/MANAGER bypass works after the #325 tenant gate.
-  test('POLICY 4 — wellness MANAGER can PUT /wellness/visits/:id (manager alias works)', async ({ request }) => {
+  test('POLICY 4 — the default wellness MANAGER cannot edit clinical visit notes', async ({ request }) => {
     test.skip(!tokens.manager, 'manager login unavailable');
-    test.skip(!testVisitMineId, 'no visit seeded');
-    const r = await request.put(`${API}/wellness/visits/${testVisitMineId}`, {
-      headers: authHdr(tokens.manager),
+    const headers = authHdr(tokens.manager);
+    const grants = await request.get(`${API}/auth/me/permissions`, { headers, timeout: REQUEST_TIMEOUT });
+    expect(grants.status()).toBe(200);
+    const { roles, permissions } = await grants.json();
+    expect(roles).toContain('MANAGER');
+    expect(permissions).toContain('visits.read');
+    for (const grant of ['visits.update', 'appointments.update', 'calendar.write']) {
+      expect(permissions).not.toContain(grant);
+    }
+    // Authorization must run before visit lookup, even without a seeded visit.
+    const r = await request.put(`${API}/wellness/visits/${testVisitMineId || 0}`, {
+      headers,
       data: { notes: `${RUN_TAG} manager-write` },
       timeout: REQUEST_TIMEOUT,
     });
-    expect(r.status(), `manager write should pass via "manager" alias: ${(await r.text()).slice(0, 200)}`).toBe(200);
+    expect(r.status()).toBe(403);
+    expect(await r.json()).toMatchObject({ code: 'WELLNESS_ROLE_FORBIDDEN' });
   });
 });

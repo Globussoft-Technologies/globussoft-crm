@@ -264,7 +264,7 @@ export default function PatientDetail({ patientId: patientIdProp } = {}) {
 
       {refreshing && <div role="status" style={{ padding: '1rem' }}>Refreshing patient data…</div>}
       {refreshError && <div role="alert" className="glass" style={{ padding: '1rem' }}>Could not refresh patient data: {refreshError} <button type="button" onClick={refreshPatient}>Retry</button></div>}
-      {!refreshing && !refreshError && <>
+      {!refreshError && <>
         {tab === 'history' && <CaseHistoryTab patient={patient} />}
         {tab === 'prescribe' && canPrescribe && <PrescribeTab patient={patient} onSaved={load} />}
         {tab === 'consent' && canCaptureConsent && <ConsentTab patient={patient} services={services} />}

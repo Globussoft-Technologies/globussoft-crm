@@ -126,6 +126,9 @@ function defaultFetchMock(url, opts) {
   }
   if (url === '/api/wellness/locations') return Promise.resolve(sampleLocations);
   if (url === '/api/wellness/patients/tags') return Promise.resolve({ tags: [] });
+  if (url === '/api/wellness/callified/status') {
+    return Promise.resolve({ configured: true, enabled: true });
+  }
   return Promise.resolve(null);
 }
 

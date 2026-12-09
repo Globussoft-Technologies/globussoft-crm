@@ -68,6 +68,8 @@ import express from 'express';
 import request from 'supertest';
 import { createRequire } from 'node:module';
 const requireCJS = createRequire(import.meta.url);
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 const walletRouter = requireCJS('../../routes/wallet');
 
 /**
@@ -83,7 +85,15 @@ function makeApp({
   wellnessRole = null,
   vertical = 'wellness',
   noAuth = false,
+  permissions = role === 'ADMIN' ? ['patient_wallets.read'] : [],
 } = {}) {
+  seedRolePermissionCache(permissionModule, {
+    tenantId,
+    userId,
+    role,
+    vertical,
+    permissions,
+  });
   const app = express();
   app.use(express.json());
   if (!noAuth) {
@@ -180,7 +190,7 @@ describe('GET /api/wallet/:patientId/balance — (5) USER without PHI access →
       makeApp({ role: 'USER', wellnessRole: null }),
     ).get('/api/wallet/42/balance');
     expect(res.status).toBe(403);
-    expect(res.body).toMatchObject({ code: 'WELLNESS_ROLE_FORBIDDEN' });
+    expect(res.body).toMatchObject({ code: 'RBAC_DENIED' });
     // Handler body never reached.
     expect(prisma.patient.findFirst).not.toHaveBeenCalled();
   });

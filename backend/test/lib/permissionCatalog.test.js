@@ -85,6 +85,20 @@ describe('isValidPermission (union surface)', () => {
     expect(isValidPermission('whatsapp', 'write')).toBe(true);
   });
 
+  it('exposes payment-link writes to wellness role presets', () => {
+    expect(getCatalogForVertical('wellness').payments).toContain('write');
+    expect(isValidPermissionForVertical('payments', 'write', 'wellness')).toBe(true);
+  });
+
+  it('exposes Wellness report actions so custom roles can receive them', () => {
+    expect(getCatalogForVertical('wellness').wellness_reports).toEqual([
+      'read', 'write', 'delete', 'export',
+    ]);
+    expect(getCatalogForVertical('generic').wellness_reports).toBeUndefined();
+    expect(isValidPermissionForVertical('wellness_reports', 'read', 'wellness')).toBe(true);
+    expect(isValidPermissionForVertical('wellness_reports', 'read', 'generic')).toBe(false);
+  });
+
   it('accepts cross-vertical permissions regardless of tenant', () => {
     // The validation surface is intentionally the union — a wellness perm
     // must remain valid even on a travel tenant so a stale RolePermission

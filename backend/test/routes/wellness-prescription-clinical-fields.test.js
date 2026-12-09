@@ -33,12 +33,17 @@ prisma.prescription.findFirst = vi.fn();
 prisma.auditLog = prisma.auditLog || {};
 prisma.auditLog.create = vi.fn();
 prisma.auditLog.findFirst = vi.fn();
+prisma.tenant = prisma.tenant || {};
+prisma.tenant.findUnique = vi.fn();
 
 const express = requireCJS('express');
 const request = requireCJS('supertest');
 const router = requireCJS('../../routes/wellness');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
+  seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical: 'wellness' });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -80,6 +85,7 @@ beforeEach(() => {
     drugs: JSON.stringify(DRUGS),
     ...data,
   }));
+  prisma.tenant.findUnique.mockResolvedValue({ vertical: 'wellness' });
 });
 
 describe('POST /api/wellness/prescriptions — clinical narrative', () => {

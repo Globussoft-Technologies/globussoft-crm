@@ -80,7 +80,7 @@ const COMMON_MODULES = {
   // v3.8.x billing decomposition; Invoices is the cross-vertical surface).
   invoices: ["read", "write", "update", "delete", "export", "manage"],
   accounting: ["read", "write", "export"],
-  payments: ["read", "export"],
+  payments: ["read", "write", "export"],
   expenses: ["read", "write", "update", "delete", "manage"],
 
   // Analytics
@@ -206,6 +206,10 @@ const WELLNESS_MODULES = {
   // other two stay wellness-only. Identical six-action surface.
   gift_cards: ["read", "write", "update", "delete", "export", "manage"],
   patient_wallets: ["read", "write", "update", "delete", "export", "manage"],
+  // Tenant-wide clinic reports and imported report snapshots. This is a
+  // separate grant from generic CRM reports so custom Wellness roles can be
+  // given exactly the report actions they need.
+  wellness_reports: ["read", "write", "delete", "export"],
 
   patients: ["read", "write", "update", "delete", "export", "manage"],
   // Tenant-wide Appointments LIST page (/wellness/appointments) — read/
@@ -562,6 +566,10 @@ const WELLNESS_DOMAINS_BODY = [
   {
     domain: "Wellness Financial",
     modules: ["gift_cards", "patient_wallets"],
+  },
+  {
+    domain: "Wellness Reports",
+    modules: ["wellness_reports"],
   },
   {
     domain: "Wellness Clinical",

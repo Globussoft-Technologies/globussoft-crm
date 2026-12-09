@@ -95,6 +95,8 @@ import express from 'express';
 import request from 'supertest';
 import { createRequire } from 'node:module';
 const requireCJS = createRequire(import.meta.url);
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 const walletRouter = requireCJS('../../routes/wallet');
 
 function makeApp({
@@ -103,7 +105,15 @@ function makeApp({
   role = 'ADMIN',
   wellnessRole = null,
   vertical = 'wellness',
+  permissions = role === 'ADMIN' ? ['patient_wallets.write'] : [],
 } = {}) {
+  seedRolePermissionCache(permissionModule, {
+    tenantId,
+    userId,
+    role,
+    vertical,
+    permissions,
+  });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -639,7 +649,7 @@ describe('POST /api/wallet/:patientId/redeem â€” T2 USER without clinical role â
       .send({ amountCents: 100, sourceType: 'VISIT', sourceId: 1 });
 
     expect(res.status).toBe(403);
-    expect(res.body).toMatchObject({ code: 'WELLNESS_ROLE_FORBIDDEN' });
+    expect(res.body).toMatchObject({ code: 'RBAC_DENIED' });
     expect(prisma.patient.findFirst).not.toHaveBeenCalled();
     expect(prisma.walletTransaction.create).not.toHaveBeenCalled();
   });
@@ -657,7 +667,7 @@ describe('POST /api/wallet/:patientId/redeem â€” T2 USER without clinical role â
       ],
     });
     const res = await request(
-      makeApp({ role: 'USER', wellnessRole: 'cashier' }),
+      makeApp({ role: 'USER', wellnessRole: 'cashier', permissions: ['patient_wallets.write'] }),
     )
       .post('/api/wallet/42/redeem')
       .send({ amountCents: 50_000, sourceType: 'VISIT', sourceId: 1 });
@@ -674,6 +684,6 @@ describe('POST /api/wallet/:patientId/redeem â€” T2 USER without clinical role â
       .send({ amountCents: 100, sourceType: 'VISIT', sourceId: 1 });
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(res.body.code).toBe('RBAC_DENIED');
   });
 });

@@ -102,6 +102,8 @@ import express from 'express';
 import request from 'supertest';
 
 const drugsRouter = requireCJS('../../routes/drugs');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 /**
  * Build an express app with a synthetic auth middleware. Defaults to
@@ -115,6 +117,12 @@ function makeApp({
   wellnessRole,
   vertical = 'wellness',
 } = {}) {
+  seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical });
+  if (role === 'USER' && wellnessRole === 'doctor') {
+    permissionModule.PERMISSION_CACHE.set(`${tenantId}::${userId}`, {
+      permissions: new Set(['wellness_drugs.read']), timestamp: Date.now(), vertical,
+    });
+  }
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -435,7 +443,7 @@ describe('POST / — create drug', () => {
       .send({ name: 'Paracetamol' });
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(res.body.code).toBe('RBAC_DENIED');
     expect(prisma.drug.create).not.toHaveBeenCalled();
   });
 });

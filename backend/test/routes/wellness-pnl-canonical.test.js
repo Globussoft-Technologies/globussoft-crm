@@ -48,6 +48,8 @@ import { createRequire } from 'node:module';
 const requireCJS = createRequire(import.meta.url);
 const permissionModule = requireCJS('../../middleware/requirePermission');
 const realGetUserPermissions = permissionModule.getUserPermissions;
+const tenantVerticalModule = requireCJS('../../lib/tenantVertical');
+const realResolveTenantVerticalDetailed = tenantVerticalModule.resolveTenantVerticalDetailed;
 const wellnessRouter = requireCJS('../../routes/wellness');
 
 function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN', wellnessRole = 'admin' } = {}) {
@@ -64,6 +66,11 @@ function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN', wellnessRole = 'adm
 }
 
 beforeEach(() => {
+  tenantVerticalModule.resolveTenantVerticalDetailed = async () => ({
+    vertical: 'wellness',
+    lookupFailed: false,
+    error: null,
+  });
   prisma.visit.findMany.mockReset();
   prisma.visit.findMany.mockResolvedValue([]);
   prisma.service.findMany.mockReset();
@@ -82,6 +89,7 @@ beforeEach(() => {
 
 afterEach(() => {
   permissionModule.getUserPermissions = realGetUserPermissions;
+  tenantVerticalModule.resolveTenantVerticalDetailed = realResolveTenantVerticalDetailed;
 });
 
 describe('GET /api/wellness/reports/pnl-by-service — #565 (HI-16)', () => {
@@ -124,7 +132,7 @@ describe('sensitive Wellness route permission boundaries', () => {
     ['telecaller', 'wellness_reports.read', '/api/wellness/reports/per-professional'],
     ['helper', 'wellness_reports.read', '/api/wellness/reports/sales-by-customer'],
     ['professional', 'wellness_telecaller.read', '/api/wellness/telecaller/queue'],
-  ])('%s stays forbidden on %s despite the seeded page permission', async (
+  ])('%s can use the exact granted page permission %s', async (
     wellnessRole,
     permission,
     path,
@@ -136,14 +144,17 @@ describe('sensitive Wellness route permission boundaries', () => {
       wellnessRole,
     })).get(path);
 
-    expect(res.status).toBe(403);
-    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(res.status).toBe(200);
   });
 
-  test('a doctor cannot dispose telecaller work through an update permission grant', async () => {
+  test('a doctor with the exact update permission can dispose telecaller work', async () => {
     permissionModule.getUserPermissions = vi.fn(
       async () => new Set(['wellness_telecaller.update']),
     );
+    prisma.contact.findFirst.mockResolvedValue({ id: 1, status: 'Churned' });
+    prisma.contact.update = vi.fn().mockResolvedValue({ id: 1, status: 'Lead' });
+    prisma.activity = prisma.activity || {};
+    prisma.activity.create = vi.fn().mockResolvedValue({ id: 2 });
 
     const res = await request(makeApp({
       role: 'USER',
@@ -152,9 +163,16 @@ describe('sensitive Wellness route permission boundaries', () => {
       .post('/api/wellness/telecaller/dispose')
       .send({ contactId: 1, disposition: 'interested' });
 
-    expect(res.status).toBe(403);
-    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
-    expect(prisma.contact.findFirst).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ ok: true, status: 'Lead' });
+    expect(prisma.contact.findFirst).toHaveBeenCalledWith({
+      where: { tenantId: 1, id: 1 },
+    });
+    expect(prisma.contact.update).toHaveBeenCalledWith({
+      where: { id: 1 },
+      data: { status: 'Lead' },
+    });
+    expect(prisma.activity.create).toHaveBeenCalled();
   });
 
   test.each([

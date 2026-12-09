@@ -1217,16 +1217,16 @@ const primaryTealBtn = {
  * Same rule the Appointments row uses, so the two surfaces behave alike.
  */
 function PatientCallButton({ patient, canCall, callifiedReady, onCall }) {
+  if (!callifiedReady) return null;
+
   const phone = patient.phone || "";
   const dialable = phone.replace(/\D/g, "").length >= 10;
-  const disabled = !canCall || !callifiedReady || !dialable;
+  const disabled = !canCall || !dialable;
   const title = !canCall
     ? "You don't have permission to make manual calls"
-    : !callifiedReady
-      ? "Calling isn't configured for this clinic"
-      : !dialable
-        ? "No valid phone number on file"
-        : `Call ${patient.name}`;
+    : !dialable
+      ? "No valid phone number on file"
+      : `Call ${patient.name}`;
 
   return (
     <button

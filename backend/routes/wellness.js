@@ -439,8 +439,16 @@ function requireStaffAppointmentBooking(req, res, next) {
 // Wellness API actions use the same exact permission keys as the sidebar
 // and action controls. System roles receive their grants through the role
 // matrix; only explicit OWNER sessions bypass tenant-scoped permissions.
-const adminOrPerm = (module, action) =>
-  roleOrWellnessPermission([], [{ module, action }]);
+const adminOrPerm = (module, action) => {
+  const permissions = [{ module, action }];
+  // Wellness report exports historically used the shared `reports.export`
+  // grant. Accept the dedicated Wellness grant as well so the Reports page
+  // can be assigned independently without revoking existing explicit grants.
+  if (module === "reports" && action === "export") {
+    permissions.unshift({ module: "wellness_reports", action: "export" });
+  }
+  return roleOrWellnessPermission([], permissions);
+};
 const wellnessAnyPerm = (permissions) =>
   roleOrWellnessPermission([], permissions);
 
@@ -21591,6 +21599,47 @@ router.get("/appointments/my-memberships", verifyToken, async (req, res) => {
   } catch (err) {
     console.error("[wellness] my memberships failed:", err.message);
     res.status(500).json({ error: "Failed to fetch memberships" });
+  }
+});
+
+// List active, usable treatment packages assigned to the current user's own
+// patient record. Self-booking users must not need access to staff patient
+// search or the patient-scoped clinical package endpoints.
+router.get("/appointments/my-packages", verifyToken, async (req, res) => {
+  try {
+    const { userId, tenantId } = req.user;
+    const patient = await prisma.patient.findFirst({
+      where: {
+        tenant: { id: tenantId },
+        user: { id: userId },
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (!patient) return res.json([]);
+
+    const now = new Date();
+    const plans = await prisma.treatmentPlan.findMany({
+      where: { tenantId, patientId: patient.id, status: "active" },
+      select: {
+        id: true,
+        name: true,
+        totalSessions: true,
+        completedSessions: true,
+        nextDueAt: true,
+        serviceId: true,
+        service: { select: { id: true, name: true } },
+        servicePackage: { select: { id: true, name: true } },
+      },
+      orderBy: { startedAt: "desc" },
+    });
+    res.json(plans.filter((plan) => (
+      Number(plan.completedSessions) < Number(plan.totalSessions)
+      && (!plan.nextDueAt || new Date(plan.nextDueAt).getTime() >= now.getTime())
+    )));
+  } catch (err) {
+    console.error("[wellness] my packages failed:", err.message);
+    res.status(500).json({ error: "Failed to fetch packages" });
   }
 });
 

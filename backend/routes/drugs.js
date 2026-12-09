@@ -22,17 +22,15 @@ const tenantWhere = (req, extra = {}) => ({ tenantId: req.user.tenantId, ...extr
 // "clinical" meta-token resolves dynamically against the per-tenant
 // WellnessRoleType catalog (doctor / professional / nurse / stylist /
 // any future custom clinical role with canTakeVisits=true).
-// `anyOfPermissions` adds an RBAC-permission unlock: any custom role
-// granted `prescriptions.read` (the same permission that surfaces the
-// Drug Catalogue page in the sidebar, per the page catalog) hits the
-// route — no code change needed.
+// `prescriptions.write` lets a prescriber add a missing drug while full
+// catalogue management remains behind `wellness_drugs.write`.
 const readGate = requirePermission("wellness_drugs", "read");
 const writeGate = requirePermission("wellness_drugs", "write");
 // Quick-add is a PRESCRIBER action, not catalogue admin — a doctor who finds
 // no "Paracetamol" mid-consultation has to be able to add it, or they will type
 // it as free text and the catalogue never learns about it. Narrower than
 // writeGate in what it can set (name + form only, never stock).
-const prescriberGate = requirePermission("wellness_drugs", "write");
+const prescriberGate = requirePermission("prescriptions", "write");
 
 /**
  * Parse a stock count. Returns null when the value is present but unusable so

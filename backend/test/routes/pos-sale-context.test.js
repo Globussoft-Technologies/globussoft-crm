@@ -71,6 +71,8 @@ import request from 'supertest';
 import { createRequire } from 'node:module';
 const requireCJS = createRequire(import.meta.url);
 const posRouter = requireCJS('../../routes/pos');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 function makeApp({
   tenantId = 1,
@@ -80,6 +82,16 @@ function makeApp({
   vertical = 'wellness',
   skipAuth = false,
 } = {}) {
+  if (!skipAuth) {
+    seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical });
+    if (role === 'USER' && wellnessRole === 'doctor') {
+      permissionModule.PERMISSION_CACHE.set(`${tenantId}::${userId}`, {
+        permissions: new Set(['wellness_pos.read']),
+        timestamp: Date.now(),
+        vertical,
+      });
+    }
+  }
   const app = express();
   app.use(express.json());
   if (!skipAuth) {
@@ -211,7 +223,7 @@ describe('GET /api/pos/sale-context/:patientId — T2 USER without role → 403'
     ).get('/api/pos/sale-context/42');
 
     expect(res.status).toBe(403);
-    expect(res.body).toMatchObject({ code: 'WELLNESS_ROLE_FORBIDDEN' });
+    expect(res.body.code).toBe('RBAC_DENIED');
     // Gate denial fires BEFORE any prisma access — no patient lookup,
     // no wallet lookup.
     expect(prisma.patient.findFirst).not.toHaveBeenCalled();
@@ -237,7 +249,7 @@ describe('GET /api/pos/sale-context/:patientId — T3 no req.user → 401', () =
     const res = await request(makeApp({ skipAuth: true })).get('/api/pos/sale-context/42');
 
     expect(res.status).toBe(401);
-    expect(res.body).toMatchObject({ error: 'Authentication required' });
+    expect(res.body).toMatchObject({ error: 'Unauthorized' });
     expect(prisma.patient.findFirst).not.toHaveBeenCalled();
   });
 });

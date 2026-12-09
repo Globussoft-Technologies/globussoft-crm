@@ -18,13 +18,13 @@ function routeGate(routePath) {
 describe('Wellness Telecaller exact page-permission contract', () => {
   test('queue accepts wellness_telecaller.read through the Wellness role gate', () => {
     expect(routeGate('/telecaller/queue')).toContain(
-      'module: "wellness_telecaller", action: "read"',
+      'adminOrPerm("wellness_telecaller", "read")',
     );
   });
 
   test('dispose accepts wellness_telecaller.update through the Wellness role gate', () => {
     expect(routeGate('/telecaller/dispose')).toContain(
-      'module: "wellness_telecaller", action: "update"',
+      'adminOrPerm("wellness_telecaller", "update")',
     );
   });
 });

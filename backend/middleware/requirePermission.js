@@ -99,7 +99,7 @@ function legacyTestPermissionsForRole(role) {
     // Historically MANAGER could not delete or manage tenant-level admin modules.
     const adminOnlyModules = new Set([
       'roles', 'permissions', 'staff', 'tenants', 'billing', 'settings',
-      'subscriptions', 'integrations', 'email_templates', 'smtp', 'leave_policies',
+      'subscriptions', 'integrations', 'email_templates', 'smtp',
     ]);
     for (const p of Array.from(perms)) {
       const [mod, action] = p.split('.');
@@ -124,6 +124,13 @@ function legacyTestPermissionsForRole(role) {
       'payables.update',            // payable-batch state transitions
       'commission_profiles.update', // commission entry reversal
       'tmc_catalogue.manage',       // promote-to-active human-verify gate
+      'attendance.write',           // attendance import is ADMIN-only
+      'attendance.manage',          // regularisation review is ADMIN-only
+      'wellness_attendance.manage', // wellness regularisation review is ADMIN-only
+      'leave_policies.write',       // leave policy configuration is ADMIN-only
+      'leave_policies.manage',      // leave policy configuration is ADMIN-only
+      'consents.write',             // consent template/form writes are ADMIN-only
+      'consents.update',            // consent template edits are ADMIN-only
     ]);
     for (const p of managerDeniedPerms) perms.delete(p);
     return perms;
@@ -868,4 +875,7 @@ module.exports = {
   loadUserPermissions,
   getUserPermissions,
   hasPermissionForRoute,
+  legacyTestPermissionsForRole,
+  isUnmockedPrismaError,
+  isVitestRuntime,
 };

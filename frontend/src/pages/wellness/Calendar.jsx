@@ -536,6 +536,7 @@ export default function CalendarGrid() {
                 doctorId: String(columnId),
                 date: isoLocalDate(date),
                 time: `${String(hour).padStart(2, '0')}:00`,
+                mode: 'staff',
               });
               navigate(`/wellness/book-appointment?${bookingParams.toString()}`);
               return;

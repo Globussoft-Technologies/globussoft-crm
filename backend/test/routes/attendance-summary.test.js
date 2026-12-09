@@ -112,7 +112,7 @@ const JWT_SECRET = process.env.JWT_SECRET || 'enterprise_super_secret_key_2026';
 
 function tokenFor({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
   return jwt.sign(
-    { userId, tenantId, role, email: `${role.toLowerCase()}@test.local` },
+    { userId, tenantId, role, isOwner: false, userType: 'STAFF', email: `${role.toLowerCase()}@test.local` },
     JWT_SECRET,
     { expiresIn: '1h' },
   );

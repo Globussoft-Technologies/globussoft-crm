@@ -78,7 +78,7 @@ describe('roleOrWellnessPermission', () => {
     await gate(ctx.req, ctx.res, ctx.next);
 
     expect(ctx.res.statusCode).toBe(403);
-    expect(ctx.res.body.code).toBe('RBAC_DENIED');
+    expect(ctx.res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     expect(ctx.next).not.toHaveBeenCalled();
   });
 
@@ -107,7 +107,7 @@ describe('roleOrWellnessPermission', () => {
     },
   );
 
-  test('preserves existing ADMIN and MANAGER access without a permission lookup', async () => {
+  test('requires an explicit permission for tenant ADMIN and MANAGER roles', async () => {
     const { roleOrWellnessPermission } = require('../../middleware/wellnessPermissionGate');
     const gate = roleOrWellnessPermission(
       ['ADMIN', 'MANAGER'],
@@ -117,10 +117,19 @@ describe('roleOrWellnessPermission', () => {
     for (const role of ['ADMIN', 'MANAGER']) {
       const ctx = makeReqResNext({ role });
       await gate(ctx.req, ctx.res, ctx.next);
+      expect(ctx.res.statusCode).toBe(403);
+      expect(ctx.next).not.toHaveBeenCalled();
+    }
+    expect(permissionModule.getUserPermissions).toHaveBeenCalledTimes(2);
+
+    permissionModule.getUserPermissions.mockResolvedValue(
+      new Set(['wellness_telecaller.read']),
+    );
+    for (const role of ['ADMIN', 'MANAGER']) {
+      const ctx = makeReqResNext({ role });
+      await gate(ctx.req, ctx.res, ctx.next);
       expect(ctx.next).toHaveBeenCalledOnce();
     }
-    expect(tenantVerticalModule.resolveTenantVerticalDetailed).not.toHaveBeenCalled();
-    expect(permissionModule.getUserPermissions).not.toHaveBeenCalled();
   });
 
   test('fails closed for CUSTOMER users and permission lookup failures', async () => {

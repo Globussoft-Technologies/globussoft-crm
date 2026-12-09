@@ -660,7 +660,7 @@ router.post("/regularization-requests", verifyToken, async (req, res) => {
   }
 });
 
-router.get("/regularization-requests", verifyToken, attendanceReadGate, async (req, res) => {
+router.get("/regularization-requests", verifyToken, attendanceManageGate, async (req, res) => {
   try {
     if (!(await requireWellnessAttendance(req, res))) return;
     const status = String(req.query.status || "PENDING").toUpperCase();

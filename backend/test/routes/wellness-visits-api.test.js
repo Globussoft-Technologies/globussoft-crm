@@ -31,7 +31,7 @@
  *     write failure would corrupt every clinic's POST /visits flow.
  */
 
-import { describe, test, expect, beforeEach, vi } from "vitest";
+import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import prisma from "../../lib/prisma.js";
 
 // ── Prisma surface required by routes/wellness.js at require-time. ──
@@ -83,12 +83,20 @@ prisma.service.findUnique = vi.fn().mockResolvedValue({ durationMin: 30 });
 // AutomationRule + Webhook are touched by the eventBus emit tail.
 prisma.automationRule = { findMany: vi.fn().mockResolvedValue([]) };
 prisma.webhook = { findMany: vi.fn().mockResolvedValue([]) };
+prisma.tenant = prisma.tenant || {};
+prisma.tenant.findUnique = vi
+  .fn()
+  .mockResolvedValue({ id: 1, vertical: "wellness" });
 
 import express from "express";
 import request from "supertest";
 import { createRequire } from "node:module";
 const requireCJS = createRequire(import.meta.url);
 const wellnessRouter = requireCJS("../../routes/wellness");
+const permissionModule = requireCJS("../../middleware/requirePermission");
+const { seedRolePermissionCache } = requireCJS("../helpers/rbacFixtures");
+const appointmentService = requireCJS("../../services/appointmentService");
+const realAssignDoctor = appointmentService.assignDoctor;
 
 function makeApp({
   tenantId = 1,
@@ -96,7 +104,19 @@ function makeApp({
   role = "ADMIN",
   wellnessRole = "doctor",
   vertical = "wellness",
+  permissions = role === "ADMIN"
+    ? ["visits.write", "visits.update", "appointments.assign"]
+    : wellnessRole === "doctor"
+      ? ["visits.write", "visits.update"]
+      : [],
 } = {}) {
+  seedRolePermissionCache(permissionModule, {
+    tenantId,
+    userId,
+    role,
+    vertical,
+    permissions,
+  });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -122,6 +142,10 @@ beforeEach(() => {
     tenantId: 1,
   });
   prisma.patient.update.mockResolvedValue({ id: 42 });
+});
+
+afterEach(() => {
+  appointmentService.assignDoctor = realAssignDoctor;
 });
 
 describe("POST /api/wellness/visits — S94 denorm-hook", () => {
@@ -254,7 +278,6 @@ describe("POST /api/wellness/visits — S94 denorm-hook", () => {
   });
 });
 
-
 describe("Practitioner assignment guard", () => {
   beforeEach(() => {
     prisma.visit.update.mockReset();
@@ -302,13 +325,47 @@ describe("Practitioner assignment guard", () => {
 
   test("doctor cannot PATCH assign-doctor on a pending visit", async () => {
     const res = await request(
-      makeApp({ role: "USER", wellnessRole: "doctor", userId: 7 }),
+      makeApp({
+        role: "USER",
+        wellnessRole: "doctor",
+        userId: 7,
+        permissions: [],
+      }),
     )
       .patch("/api/wellness/visits/1/assign-doctor")
       .send({ doctorId: 99 });
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe("ASSIGN_PRACTITIONER_DENIED");
+    expect(res.body.code).toBe("WELLNESS_ROLE_FORBIDDEN");
+  });
+
+  test("doctor with appointments.assign can assign a pending visit", async () => {
+    appointmentService.assignDoctor = vi.fn().mockResolvedValue({
+      visit: { id: 1, doctorId: 99 },
+    });
+
+    const res = await request(
+      makeApp({
+        role: "USER",
+        wellnessRole: "doctor",
+        userId: 7,
+        permissions: ["appointments.assign"],
+      }),
+    )
+      .patch("/api/wellness/visits/1/assign-doctor")
+      .send({ doctorId: 99 });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      success: true,
+      visit: { id: 1, doctorId: 99 },
+    });
+    expect(appointmentService.assignDoctor).toHaveBeenCalledWith({
+      tenantId: 1,
+      visitId: "1",
+      doctorId: 99,
+      actor: { type: "user", id: 7 },
+    });
   });
 
   test("admin can still POST a visit assigned to any practitioner", async () => {

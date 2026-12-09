@@ -12,6 +12,11 @@ const realGetUserPermissions = permissionModule.getUserPermissions;
 
 prisma.tenantSetting = prisma.tenantSetting || {};
 prisma.tenantSetting.findUnique = vi.fn();
+prisma.tenantSetting.upsert = vi.fn().mockResolvedValue({ updatedAt: new Date('2026-01-01T00:00:00.000Z') });
+prisma.whatsAppConfig = prisma.whatsAppConfig || {};
+prisma.whatsAppConfig.findFirst = vi.fn().mockResolvedValue(null);
+prisma.whatsAppTemplate = prisma.whatsAppTemplate || {};
+prisma.whatsAppTemplate.findMany = vi.fn().mockResolvedValue([]);
 
 const router = requireCJS('../../routes/wellness_whatsapp_automations');
 
@@ -43,6 +48,9 @@ function makeApp() {
 beforeEach(() => {
   prisma.tenantSetting.findUnique.mockReset();
   prisma.tenantSetting.findUnique.mockResolvedValue(null);
+  prisma.tenantSetting.upsert.mockReset().mockResolvedValue({ updatedAt: new Date('2026-01-01T00:00:00.000Z') });
+  prisma.whatsAppConfig.findFirst.mockReset().mockResolvedValue(null);
+  prisma.whatsAppTemplate.findMany.mockReset().mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -50,15 +58,15 @@ afterEach(() => {
 });
 
 describe('Wellness WhatsApp automation authorization', () => {
-  test('a doctor stays forbidden even when the seeded role grants whatsapp.read', async () => {
+  test('a doctor with whatsapp.read can view automation settings', async () => {
     permissionModule.getUserPermissions = vi.fn(async () => new Set(['whatsapp.read']));
 
     const res = await request(makeApp())
       .get('/api/wellness/whatsapp-automations')
       .set('Authorization', bearer());
 
-    expect(res.status).toBe(403);
-    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(res.status).toBe(200);
+    expect(res.body.settings).toBeTruthy();
   });
 
   test('a generic-tenant admin is rejected before the settings handler', async () => {
@@ -76,17 +84,17 @@ describe('Wellness WhatsApp automation authorization', () => {
     expect(prisma.tenantSetting.findUnique).not.toHaveBeenCalled();
   });
 
-  test('a telecaller cannot update settings through whatsapp.write', async () => {
+  test('a telecaller with whatsapp.write can update automation settings', async () => {
     permissionModule.getUserPermissions = vi.fn(async () => new Set(['whatsapp.write']));
 
     const res = await request(makeApp())
       .put('/api/wellness/whatsapp-automations')
       .set('Authorization', bearer({ wellnessRole: 'telecaller' }))
-      .send({});
+      .send({ settings: {} });
 
-    expect(res.status).toBe(403);
-    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
-    expect(prisma.tenantSetting.findUnique).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(prisma.tenantSetting.upsert).toHaveBeenCalledOnce();
   });
 
   test('a non-denied custom role can read settings through whatsapp.read', async () => {

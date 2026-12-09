@@ -48,12 +48,16 @@ prisma.loyaltyTransaction = prisma.loyaltyTransaction || {
   findFirst: vi.fn(), aggregate: vi.fn(), findMany: vi.fn(), create: vi.fn(),
 };
 prisma.referral = prisma.referral || { findMany: vi.fn(), count: vi.fn() };
+prisma.tenant = prisma.tenant || {};
+prisma.tenant.findUnique = vi.fn().mockResolvedValue({ id: 1, vertical: 'wellness' });
 
 import express from 'express';
 import request from 'supertest';
 import { createRequire } from 'node:module';
 const requireCJS = createRequire(import.meta.url);
 const wellnessRouter = requireCJS('../../routes/wellness');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 /**
  * Mount the wellness router with an optional synthetic auth middleware.
@@ -69,7 +73,15 @@ function makeApp({
   wellnessRole = null,
   vertical = 'wellness',
   noAuth = false,
+  permissions = role === 'ADMIN' ? ['patients.export'] : [],
 } = {}) {
+  seedRolePermissionCache(permissionModule, {
+    tenantId,
+    userId,
+    role,
+    vertical,
+    permissions,
+  });
   const app = express();
   app.use(express.json());
   if (!noAuth) {

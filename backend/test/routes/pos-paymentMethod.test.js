@@ -65,6 +65,8 @@ import request from 'supertest';
 import { createRequire } from 'node:module';
 const requireCJS = createRequire(import.meta.url);
 const posRouter = requireCJS('../../routes/pos');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 function makeApp({
   tenantId = 1,
@@ -72,6 +74,14 @@ function makeApp({
   role = 'ADMIN',
   wellnessRole = 'admin',
 } = {}) {
+  seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical: 'wellness' });
+  if (role === 'USER' && wellnessRole === 'doctor') {
+    permissionModule.PERMISSION_CACHE.set(`${tenantId}::${userId}`, {
+      permissions: new Set(['wellness_pos.write']),
+      timestamp: Date.now(),
+      vertical: 'wellness',
+    });
+  }
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -229,7 +239,7 @@ describe('POST /api/pos/sales — manager override (#900 TMC instalment payments
   });
 
   test('clinical staff cannot apply manager override (403 OVERRIDE_FORBIDDEN)', async () => {
-    const res = await request(makeApp({ role: 'doctor' }))
+    const res = await request(makeApp({ role: 'USER', wellnessRole: 'doctor' }))
       .post('/api/pos/sales')
       .send(basePayload({
         managerOverride: { amount: 50, reason: 'Test' },

@@ -81,6 +81,8 @@ import request from 'supertest';
 import { createRequire } from 'node:module';
 const requireCJS = createRequire(import.meta.url);
 const posRouter = requireCJS('../../routes/pos');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 function makeApp({
   tenantId = 1,
@@ -88,6 +90,14 @@ function makeApp({
   role = 'ADMIN',
   wellnessRole = 'admin',
 } = {}) {
+  seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical: 'wellness' });
+  if (role === 'USER' && wellnessRole === 'doctor') {
+    permissionModule.PERMISSION_CACHE.set(`${tenantId}::${userId}`, {
+      permissions: new Set(['wellness_pos.read']),
+      timestamp: Date.now(),
+      vertical: 'wellness',
+    });
+  }
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -259,7 +269,7 @@ describe('POST /shifts/:id/deposit', () => {
       .post('/api/pos/shifts/42/deposit')
       .send({ amount: 100, reason: 'x' });
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(res.body.code).toBe('RBAC_DENIED');
     expect(prisma.shift.findFirst).not.toHaveBeenCalled();
   });
 

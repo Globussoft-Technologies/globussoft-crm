@@ -131,6 +131,7 @@ function makeApp() {
   // Inject the same baseline req.user the auth shim installs onto the OPEN
   // GET route (which has no middleware-applied gate) so tenantWhere works.
   app.use((req, _res, next) => {
+    if (!authState.authenticated) return next();
     req.user = {
       userId: authState.userId,
       tenantId: authState.tenantId,
@@ -416,7 +417,7 @@ describe('Auth gate — POST/PUT/DELETE rejected when wellnessRole shim refuses'
       .send({ name: 'Skin' });
 
     expect(res.status).toBe(401);
-    expect(res.body).toEqual({ error: 'Authentication required' });
+    expect(res.body).toEqual({ error: 'Unauthorized' });
     expect(prisma.serviceCategory.create).not.toHaveBeenCalled();
   });
 });

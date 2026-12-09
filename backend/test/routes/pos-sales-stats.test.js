@@ -130,7 +130,7 @@ describe('GET /api/pos/sales/stats', () => {
     ).get('/api/pos/sales/stats');
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('RBAC_DENIED');
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     // adminGate denies before the handler body — no prisma reads.
     expect(prisma.sale.findMany).not.toHaveBeenCalled();
   });

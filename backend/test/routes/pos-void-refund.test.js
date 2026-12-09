@@ -12,8 +12,8 @@
  *     V_OK_1  ADMIN voids COMPLETED sale → status='VOIDED', wallet reversed
  *             (batch.remainingCents restored, Wallet.balance bumped,
  *             WalletTransaction VOID_REVERSAL written), Invoice→VOIDED.
- *     V_403_USER   USER without `wellness_pos.manage` → 403 RBAC_DENIED.
- *     V_403_MGR    MANAGER without `wellness_pos.manage` → 403 RBAC_DENIED.
+ *     V_403_USER   USER without `wellness_pos.manage` → 403 WELLNESS_ROLE_FORBIDDEN.
+ *     V_403_MGR    MANAGER without `wellness_pos.manage` → 403 WELLNESS_ROLE_FORBIDDEN.
  *     V_PERM_MGR   MANAGER with `wellness_pos.manage` reaches the handler.
  *     V_409_ALR    Already-VOIDED sale → 409 SALE_NOT_VOIDABLE.
  *     V_404_XT     Cross-tenant sale (findFirst returns null) → 404
@@ -28,7 +28,7 @@
  *     R_OK_PART    amountCents < totalCents → status='PARTIALLY_REFUNDED',
  *                  refundedTotalCents in response.
  *     R_409_EXC    amountCents > totalCents → 409 REFUND_EXCEEDS_BALANCE.
- *     R_403_USER   USER without `wellness_pos.manage` → 403 RBAC_DENIED.
+ *     R_403_USER   USER without `wellness_pos.manage` → 403 WELLNESS_ROLE_FORBIDDEN.
  *     R_409_VOID   Refunding a VOIDED sale → 409 SALE_NOT_REFUNDABLE.
  *     R_AUDIT      writeAudit('Sale', 'POS_SALE_REFUNDED', …) called.
  *
@@ -81,7 +81,7 @@ prisma.auditLog.findFirst = vi.fn().mockResolvedValue(null);
 // maybeSelfHealAdminPermissions which queries prisma.user.findUnique.
 // We stub both: userRole.findMany to [] (no role grants) AND
 // user.findUnique to null (self-heal exits at the "user not found" early
-// return), so the middleware lands on the 403 RBAC_DENIED path when the
+// return), so the middleware lands on the 403 WELLNESS_ROLE_FORBIDDEN path when the
 // caller has no explicit `wellness_pos.manage` grant.
 prisma.userRole = prisma.userRole || {};
 prisma.userRole.findMany = vi.fn();
@@ -258,7 +258,7 @@ describe('POST /api/pos/sales/:id/void — V_403_USER USER denied', () => {
       .send({ reason: 'test' });
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('RBAC_DENIED');
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     expect(prisma.sale.findFirst).not.toHaveBeenCalled();
     expect(prisma.sale.update).not.toHaveBeenCalled();
   });
@@ -273,7 +273,7 @@ describe('POST /api/pos/sales/:id/void — V_403_MGR MANAGER denied (STRICT)', (
       .send({ reason: 'test' });
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('RBAC_DENIED');
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     expect(prisma.sale.findFirst).not.toHaveBeenCalled();
   });
 
@@ -563,7 +563,7 @@ describe('POST /api/pos/sales/:id/refund — R_403_USER USER denied', () => {
       .send({ amountCents: 10_000, reason: 'try' });
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('RBAC_DENIED');
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     expect(prisma.sale.findFirst).not.toHaveBeenCalled();
   });
 });

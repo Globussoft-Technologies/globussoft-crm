@@ -190,7 +190,7 @@ describe('GET /api/wallet/:patientId/balance — (5) USER without PHI access →
       makeApp({ role: 'USER', wellnessRole: null }),
     ).get('/api/wallet/42/balance');
     expect(res.status).toBe(403);
-    expect(res.body).toMatchObject({ code: 'RBAC_DENIED' });
+    expect(res.body).toMatchObject({ code: 'WELLNESS_ROLE_FORBIDDEN' });
     // Handler body never reached.
     expect(prisma.patient.findFirst).not.toHaveBeenCalled();
   });

@@ -502,19 +502,12 @@ const visitReadGate = wellnessAnyPerm([
   { module: "calendar", action: "read" },
   { module: "waitlist", action: "read" },
 ]);
-const visitWriteGate = verifyWellnessRole(
-  ["clinical", "doctor", "professional", "telecaller", "admin", "manager"],
-  {
-    anyOfPermissions: [
-      { module: "visits", action: "write" },
-      { module: "appointments", action: "write" },
-      { module: "book_appointment", action: "write" },
-      { module: "calendar", action: "write" },
-    ],
-    permissionsAuthoritative: true,
-    deny: ["helper"],
-  },
-);
+// Creating a clinical visit requires the Visits page's exact write grant.
+// Appointment booking and calendar access do not implicitly grant access to
+// create a clinical record; any Wellness role can receive visits.write.
+const visitWriteGate = wellnessAnyPerm([
+  { module: "visits", action: "write" },
+]);
 const visitUpdateGate = wellnessAnyPerm([
   { module: "visits", action: "update" },
   { module: "appointments", action: "update" },
@@ -544,7 +537,10 @@ const prescriptionUpdateGate = verifyWellnessRole(["doctor", "admin"], {
   denialCode: "CLINICAL_ROLE_REQUIRED",
 });
 const consentReadGate = adminOrPerm("consents", "read");
-const consentWriteGate = adminOrPerm("consents", "write");
+const consentCaptureGate = wellnessAnyPerm([
+  { module: "consents", action: "write" },
+]);
+const consentTemplateWriteGate = adminOrPerm("consents", "write");
 const consentUpdateGate = adminOrPerm("consents", "update");
 const consentDeleteGate = adminOrPerm("consents", "delete");
 
@@ -5483,7 +5479,7 @@ router.get("/consents", consentReadGate, async (req, res) => {
 // row level; capturedByUserId stamps the staff member who facilitated.
 router.post(
   "/consents",
-  consentWriteGate,
+  consentCaptureGate,
   async (req, res) => {
     try {
       const {
@@ -5754,7 +5750,7 @@ router.get("/consent-templates", consentReadGate, async (req, res) => {
   }
 });
 
-router.post("/consent-templates", consentWriteGate, async (req, res) => {
+router.post("/consent-templates", consentTemplateWriteGate, async (req, res) => {
   try {
     const { key, label, body, language, isActive } = req.body;
     if (!key || !String(key).trim()) {
@@ -6533,7 +6529,6 @@ router.post(
   "/role-types",
   verifyWellnessRole(["admin", "manager"], {
     anyOfPermissions: [{ module: "settings", action: "manage" }],
-    permissionsAuthoritative: true,
   }),
   async (req, res) => {
     try {
@@ -11144,7 +11139,6 @@ async function computeExpenseSummary(req) {
 const additionalReportReadGate = verifyWellnessRole(["admin", "manager"], {
   anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
   permissionsAuthoritative: true,
-  deny: ["clinical", "doctor", "professional", "helper", "telecaller"],
 });
 const wellnessFinancialReportDeny = [
   "clinical",
@@ -11158,7 +11152,6 @@ const wellnessFinancialReportReadGate = (module, action = "read") => verifyWelln
   {
     anyOfPermissions: [{ module, action }],
     permissionsAuthoritative: true,
-    deny: wellnessFinancialReportDeny,
   },
 );
 const wellnessFinancialReportExportGate = verifyWellnessRole(
@@ -11356,10 +11349,11 @@ router.get(
   "/reports/pnl-by-service",
   // Financial reports require an explicit grant on the Wellness Reports
   // permission card. The shared legacy reports.read grant is not sufficient.
+  // An explicit `wellness_reports.read` grant is authoritative for every
+  // role; the report queries remain scoped to the caller's tenant.
   verifyWellnessRole(["admin", "manager"], {
     anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
     permissionsAuthoritative: true,
-    deny: wellnessFinancialReportDeny,
   }),
   async (req, res) => {
     try {
@@ -11380,7 +11374,6 @@ router.get(
   verifyWellnessRole(["admin", "manager"], {
     anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
     permissionsAuthoritative: true,
-    deny: wellnessFinancialReportDeny,
   }),
   async (req, res) => {
     try {
@@ -15588,7 +15581,7 @@ router.get("/consents/:id/pdf", async (req, res) => {
 // action; staff initiates it.
 router.post(
   "/consents/:id/archive",
-  consentWriteGate,
+  consentCaptureGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id);
@@ -15674,12 +15667,12 @@ const DISPOSITION_STATUS = {
   junk: "Junk",
 };
 
-// #214: the queue is the telecaller's daily worklist. Telecaller, manager,
-// admin, or a non-denied custom role with the exact page permission may use
-// it; clinical staff (doctor/professional/helper) must not see this pipeline.
+// #214: queue access is controlled by the exact page grant. The boot-time
+// role presets grant it to Telecaller, Manager, and Admin; custom roles can
+// receive the same grant without adding a route-level role exception.
 router.get(
   "/telecaller/queue",
-  adminOrPerm("wellness_telecaller", "read"),
+  wellnessAnyPerm([{ module: "wellness_telecaller", action: "read" }]),
   async (req, res) => {
     try {
       const leads = await prisma.contact.findMany({
@@ -15732,7 +15725,7 @@ router.get(
 
 router.post(
   "/telecaller/dispose",
-  adminOrPerm("wellness_telecaller", "update"),
+  wellnessAnyPerm([{ module: "wellness_telecaller", action: "update" }]),
   async (req, res) => {
     try {
       const { contactId, disposition, notes } = req.body || {};

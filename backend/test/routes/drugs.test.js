@@ -443,7 +443,7 @@ describe('POST / — create drug', () => {
       .send({ name: 'Paracetamol' });
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('RBAC_DENIED');
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     expect(prisma.drug.create).not.toHaveBeenCalled();
   });
 });

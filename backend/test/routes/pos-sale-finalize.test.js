@@ -629,7 +629,7 @@ describe('POST /api/pos/sales/finalize — T1 cross-tenant patient → 404', () 
 // ─── T2: USER without clinical role → 403 ─────────────────────────────
 
 describe('POST /api/pos/sales/finalize — T2 USER without role → 403', () => {
-  test('role=USER without POS grants → 403 RBAC_DENIED', async () => {
+  test('role=USER without POS grants → 403 WELLNESS_ROLE_FORBIDDEN', async () => {
     const res = await request(
       makeApp({ role: 'USER', wellnessRole: null }),
     )
@@ -643,7 +643,7 @@ describe('POST /api/pos/sales/finalize — T2 USER without role → 403', () => 
       });
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('RBAC_DENIED');
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     expect(prisma.patient.findFirst).not.toHaveBeenCalled();
     expect(prisma.sale.create).not.toHaveBeenCalled();
   });

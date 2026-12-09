@@ -223,7 +223,7 @@ describe('GET /api/pos/sale-context/:patientId — T2 USER without role → 403'
     ).get('/api/pos/sale-context/42');
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('RBAC_DENIED');
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     // Gate denial fires BEFORE any prisma access — no patient lookup,
     // no wallet lookup.
     expect(prisma.patient.findFirst).not.toHaveBeenCalled();

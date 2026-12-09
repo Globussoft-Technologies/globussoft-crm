@@ -269,7 +269,7 @@ describe('POST /shifts/:id/deposit', () => {
       .post('/api/pos/shifts/42/deposit')
       .send({ amount: 100, reason: 'x' });
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('RBAC_DENIED');
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     expect(prisma.shift.findFirst).not.toHaveBeenCalled();
   });
 

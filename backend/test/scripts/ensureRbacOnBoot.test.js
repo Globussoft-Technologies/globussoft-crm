@@ -2,7 +2,7 @@
  * Regression tests for backend/scripts/ensureRbacOnBoot.js  pins the
  * vertical-aware role provisioning contract.
  *
- * Critical guarantee: wellness clinical roles (DOCTOR, NURSE,
+ * Critical guarantee: wellness clinical roles (DOCTOR, PROFESSIONAL, NURSE,
  * RECEPTIONIST, TELECALLER) must NEVER be auto-created on a travel
  * or generic tenant. The seeder gates these on
  * `if (vertical === 'wellness')`  without this test, a refactor
@@ -18,7 +18,7 @@
  *   - vertical = 'travel'    only ADMIN, MANAGER, USER, CUSTOMER created
  *   - vertical = 'generic'   same
  *   - vertical = 'wellness'  ADMIN + MANAGER + USER + CUSTOMER +
- *                             DOCTOR + NURSE + RECEPTIONIST + TELECALLER
+ *                             DOCTOR + PROFESSIONAL + NURSE + RECEPTIONIST + TELECALLER
  *
  * Why it's a regression test, not an integration test:
  *   - The bug we're guarding against is structural (gate accidentally
@@ -31,7 +31,7 @@ import { describe, test, expect, vi, beforeEach } from 'vitest';
 import prisma from '../../lib/prisma.js';
 import { provisionTenantRbac } from '../../scripts/ensureRbacOnBoot.js';
 
-const WELLNESS_CLINICAL_KEYS = ['DOCTOR', 'NURSE', 'RECEPTIONIST', 'TELECALLER'];
+const WELLNESS_CLINICAL_KEYS = ['DOCTOR', 'PROFESSIONAL', 'NURSE', 'RECEPTIONIST', 'TELECALLER'];
 
 // Singleton-patch the prisma models that ensureRbacOnBoot touches.
 // The SUT is a CJS module that requires the same singleton, so replacing
@@ -47,6 +47,7 @@ const mockPrisma = {
     findFirst: vi.fn(),
     create: vi.fn(),
     createMany: vi.fn(),
+    deleteMany: vi.fn(),
   },
   userRole: {
     findUnique: vi.fn(),
@@ -104,6 +105,7 @@ beforeEach(() => {
   // rolePermission.create + userRole.create succeed silently
   mockPrisma.rolePermission.create.mockResolvedValue({});
   mockPrisma.rolePermission.createMany.mockImplementation(async ({ data }) => ({ count: data.length }));
+  mockPrisma.rolePermission.deleteMany.mockResolvedValue({ count: 0 });
   mockPrisma.userRole.create.mockResolvedValue({});
   // roleWidget might be absent (RoleWidget table optional)  the seeder
   // wraps in try/catch so an error here doesn't crash; return a stub.
@@ -321,7 +323,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('wellness_adsgpt.read');
     expect(grants).toContain('wellness_callified.read');
     expect(grants).not.toContain('wellness_my_packages.read');
-    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(5);
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(6);
   });
 
   test('focused Wellness route migration adds settings actions without replaying sidebar grants', async () => {
@@ -486,7 +488,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     }
   });
 
-  test('wellness vertical DOES create the four wellness clinical roles', async () => {
+  test('wellness vertical creates the Wellness staff roles', async () => {
     await provisionTenantRbac(5, { vertical: 'wellness' });
 
     const keys = createdRoleKeys();
@@ -496,6 +498,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(keys).toContain('CUSTOMER');
     // Wellness vertical IS the place these roles belong.
     expect(keys).toContain('DOCTOR');
+    expect(keys).toContain('PROFESSIONAL');
     expect(keys).toContain('NURSE');
     expect(keys).toContain('RECEPTIONIST');
     expect(keys).toContain('TELECALLER');
@@ -507,6 +510,15 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
       .filter((call) => call[0].data.roleId === customerRoleId)
       .map((call) => `${call[0].data.module}.${call[0].data.action}`);
     expect(customerGrants).toContain('wellness_my_packages.read');
+
+    const professionalRoleIndex = mockPrisma.role.create.mock.calls
+      .findIndex((call) => call[0].data.key === 'PROFESSIONAL');
+    const professionalRoleId = 100 + professionalRoleIndex;
+    const professionalGrants = mockPrisma.rolePermission.create.mock.calls
+      .filter((call) => call[0].data.roleId === professionalRoleId)
+      .map((call) => `${call[0].data.module}.${call[0].data.action}`);
+    expect(professionalGrants).toContain('visits.write');
+    expect(professionalGrants).toContain('consents.write');
   });
 
   test('fresh wellness caller roles receive both appointment call modes', async () => {
@@ -525,6 +537,35 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
       expect(grants, `${roleKey} should receive AI calling`).toContain('appointments.ai_call');
       expect(grants, `${roleKey} should receive manual calling`).toContain('appointments.manual_call');
     }
+
+    const telecallerRoleId = createdRoles.get('TELECALLER');
+    const telecallerGrants = mockPrisma.rolePermission.create.mock.calls
+      .filter((call) => call[0].data.roleId === telecallerRoleId)
+      .map((call) => `${call[0].data.module}.${call[0].data.action}`);
+    expect(telecallerGrants).toContain('wellness_telecaller.read');
+    expect(telecallerGrants).toContain('wellness_telecaller.update');
+
+    const managerRoleId = createdRoles.get('MANAGER');
+    const managerGrants = mockPrisma.rolePermission.create.mock.calls
+      .filter((call) => call[0].data.roleId === managerRoleId)
+      .map((call) => `${call[0].data.module}.${call[0].data.action}`);
+    expect(managerGrants).toContain('wellness_telecaller.read');
+    expect(managerGrants).toContain('wellness_telecaller.update');
+  });
+
+  test('one-time migration removes the legacy broad queue grant from the shared USER role', async () => {
+    mockPrisma.role.findFirst.mockImplementation(async ({ where }) =>
+      where.key === 'USER' ? { id: 777 } : null,
+    );
+
+    await provisionTenantRbac(14, { vertical: 'wellness' });
+
+    expect(mockPrisma.rolePermission.deleteMany).toHaveBeenCalledWith({
+      where: { roleId: 777, module: 'wellness_telecaller' },
+    });
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId_key: { tenantId: 14, key: 'rbac.wellnessTelecallerPermissions.v1' } },
+    }));
   });
 
   test('fresh generic and travel roles do not receive wellness call modes', async () => {
@@ -579,7 +620,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
 });
 
 describe('regression: per-key landingPath shape', () => {
-  // Sanity: confirm the four wellness clinical roles land users at /home
+  // Sanity: confirm the wellness staff roles land users at /home
   // (the role-aware widget dashboard)  preserves the existing wellness
   // staff UX. Without this, a future landingPath refactor could silently
   // change DOCTOR.landingPath to e.g. /wellness, breaking practitioner
@@ -591,7 +632,7 @@ describe('regression: per-key landingPath shape', () => {
       .map((call) => call[0].data)
       .filter((d) => WELLNESS_CLINICAL_KEYS.includes(d.key));
 
-    expect(created).toHaveLength(4);
+    expect(created).toHaveLength(5);
     for (const r of created) {
       expect(r.landingPath, `${r.key} should land at /home`).toBe('/home');
     }

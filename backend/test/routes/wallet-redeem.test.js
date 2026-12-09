@@ -649,7 +649,7 @@ describe('POST /api/wallet/:patientId/redeem â€” T2 USER without clinical role â
       .send({ amountCents: 100, sourceType: 'VISIT', sourceId: 1 });
 
     expect(res.status).toBe(403);
-    expect(res.body).toMatchObject({ code: 'RBAC_DENIED' });
+    expect(res.body).toMatchObject({ code: 'WELLNESS_ROLE_FORBIDDEN' });
     expect(prisma.patient.findFirst).not.toHaveBeenCalled();
     expect(prisma.walletTransaction.create).not.toHaveBeenCalled();
   });
@@ -684,6 +684,6 @@ describe('POST /api/wallet/:patientId/redeem â€” T2 USER without clinical role â
       .send({ amountCents: 100, sourceType: 'VISIT', sourceId: 1 });
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('RBAC_DENIED');
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
   });
 });

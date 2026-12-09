@@ -649,7 +649,7 @@ function requirePermission(module, action, opts = {}) {
           }
           return res.status(403).json({
             error: `Access denied: requires ${module}.${action}`,
-            code: 'RBAC_DENIED',
+            code: requiresWellnessTenant ? 'WELLNESS_ROLE_FORBIDDEN' : 'RBAC_DENIED',
             required: requiredPerm,
           });
         }
@@ -663,7 +663,7 @@ function requirePermission(module, action, opts = {}) {
       if (!hasPermissionForRoute(userPermissions, module, action, permissionVertical)) {
         return res.status(403).json({
           error: `Access denied: requires ${module}.${action}`,
-          code: 'RBAC_DENIED',
+          code: requiresWellnessTenant ? 'WELLNESS_ROLE_FORBIDDEN' : 'RBAC_DENIED',
           required: requiredPerm,
         });
       }
@@ -866,7 +866,7 @@ function requireAnyPermission(perms, opts = {}) {
           }
           return res.status(403).json({
             error: `Access denied: requires one of ${requiredKeys.join(', ')}`,
-            code: 'RBAC_DENIED',
+            code: requiresWellnessTenant ? 'WELLNESS_ROLE_FORBIDDEN' : 'RBAC_DENIED',
             requiredAny: requiredKeys,
           });
         }
@@ -878,7 +878,7 @@ function requireAnyPermission(perms, opts = {}) {
       }
       return res.status(403).json({
         error: `Access denied: requires one of ${requiredKeys.join(', ')}`,
-        code: 'RBAC_DENIED',
+        code: requiresWellnessTenant ? 'WELLNESS_ROLE_FORBIDDEN' : 'RBAC_DENIED',
         requiredAny: requiredKeys,
       });
     } catch (err) {

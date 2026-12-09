@@ -106,7 +106,7 @@ export default function MyBookings({
   hideBookCta = false,
   // Optional override URL for the "Book a new appointment" link. Defaults
   // to the SPA's /wellness/book-appointment route.
-  bookHref = '/wellness/book-appointment',
+  bookHref = '/wellness/book-appointment?mode=self',
 }) {
   const notify = useNotify();
   const auth = useContext(AuthContext) || {};

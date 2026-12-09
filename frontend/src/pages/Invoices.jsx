@@ -1758,22 +1758,42 @@ export default function Invoices() {
 
   const voidInvoice = async (inv) => {
     const num = inv.invoiceNum || `#${inv.id}`;
+    const isPaid = String(inv.status || "").toUpperCase() === "PAID";
+    const enteredReason = await notify.prompt({
+      title: `Void invoice ${num}`,
+      message: isPaid
+        ? "Paid invoices can only be voided within 24 hours of payment. Enter a reason (5–500 characters):"
+        : "Enter a reason for voiding this invoice (5–500 characters):",
+      placeholder: "Reason for voiding",
+      confirmText: "Continue",
+    });
+    if (enteredReason === null) return;
+    const reason = String(enteredReason).trim();
+    if (reason.length < 5 || reason.length > 500) {
+      notify.error("Void reason must be between 5 and 500 characters");
+      return;
+    }
     if (
       !(await notify.confirm({
         title: `Void invoice ${num}?`,
         message:
           `This marks the invoice as VOIDED and removes it from Outstanding totals. ` +
-          `The invoice row and audit trail are preserved (no data loss).`,
+          `The invoice row, payment records, and audit trail are preserved. ` +
+          `Voiding does not refund money already received.`,
         confirmText: "Void",
         destructive: true,
       }))
     )
       return;
     try {
-      await fetchApi(`/api/billing/${inv.id}/void`, { method: "PUT" });
+      await fetchApi(`/api/billing/${inv.id}/void`, {
+        method: "PUT",
+        body: JSON.stringify({ reason }),
+        silent: true,
+      });
       loadData();
-    } catch (_err) {
-      notify.error("Failed to void invoice");
+    } catch (err) {
+      notify.error(err?.message || "Failed to void invoice");
     }
   };
 

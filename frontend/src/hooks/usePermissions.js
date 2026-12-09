@@ -29,12 +29,23 @@ function deriveTestPermissionData(user) {
     };
   }
   const role = String(user?.role || '').toUpperCase();
-  if (role === 'ADMIN' || role === 'OWNER' || role === 'MANAGER') {
+  if (role === 'OWNER' || user?.userType === 'OWNER') {
     return {
       isOwner: true,
       userType: user?.userType || null,
-      roles: [role],
+      roles: ['OWNER'],
       permissions: [],
+    };
+  }
+  if (role === 'ADMIN' || role === 'MANAGER') {
+    return {
+      isOwner: false,
+      userType: user?.userType || 'STAFF',
+      roles: [role],
+      // Test fixtures that provide only a legacy role model the grants from
+      // the seeded ADMIN/MANAGER presets. The wildcard is interpreted only
+      // by hasPermission below and never comes from the permissions API.
+      permissions: ['*'],
     };
   }
   return {
@@ -200,7 +211,17 @@ export function usePermissions() {
       if (!data) return false;
       if (data.isOwner) return true;
       const key = `${module}.${action}`;
-      return data.permissions.includes(key);
+      if (data.permissions.includes(key)) return true;
+      if (isTestEnv && data.permissions.includes('*')) {
+        if (data.roles.includes('MANAGER')) {
+          const managerDenied = action === 'delete'
+            || (module === 'attendance' && ['write', 'manage'].includes(action))
+            || ['roles', 'permissions', 'staff', 'tenants', 'billing', 'settings', 'subscriptions', 'integrations', 'email_templates', 'smtp', 'leave_policies'].includes(module);
+          return !managerDenied;
+        }
+        return data.roles.includes('ADMIN');
+      }
+      return false;
     },
     [data],
   );

@@ -3,8 +3,8 @@
  * Unit tests for backend/routes/pos.js — D17 POS New Sale Arc 1 Slice 7
  * (POST /api/pos/sales/:id/void  + POST /api/pos/sales/:id/refund).
  *
- * PRD: docs/PRD_POS_NEW_SALE.md §3.9 + DD-5.7 round-2 RESOLVED 2026-05-25
- * (STRICT mode → BOTH endpoints are ADMIN-only; manager rejected).
+ * PRD: docs/PRD_POS_NEW_SALE.md §3.9; both endpoints require the exact
+ * `wellness_pos.manage` permission, regardless of the caller's role label.
  *
  * What this file pins (≥11 cases per the slice spec)
  * ────────────────────────────────────────────────────
@@ -12,10 +12,9 @@
  *     V_OK_1  ADMIN voids COMPLETED sale → status='VOIDED', wallet reversed
  *             (batch.remainingCents restored, Wallet.balance bumped,
  *             WalletTransaction VOID_REVERSAL written), Invoice→VOIDED.
- *     V_403_USER   USER → 403 WELLNESS_ROLE_FORBIDDEN.
- *     V_403_MGR    MANAGER → 403 WELLNESS_ROLE_FORBIDDEN (STRICT mode —
- *                  the existing /sales /shifts /registers routes allow
- *                  manager via adminGate; void/refund deliberately do not).
+ *     V_403_USER   USER without `wellness_pos.manage` → 403 WELLNESS_ROLE_FORBIDDEN.
+ *     V_403_MGR    MANAGER without `wellness_pos.manage` → 403 WELLNESS_ROLE_FORBIDDEN.
+ *     V_PERM_MGR   MANAGER with `wellness_pos.manage` reaches the handler.
  *     V_409_ALR    Already-VOIDED sale → 409 SALE_NOT_VOIDABLE.
  *     V_404_XT     Cross-tenant sale (findFirst returns null) → 404
  *                  SALE_NOT_FOUND.
@@ -29,7 +28,7 @@
  *     R_OK_PART    amountCents < totalCents → status='PARTIALLY_REFUNDED',
  *                  refundedTotalCents in response.
  *     R_409_EXC    amountCents > totalCents → 409 REFUND_EXCEEDS_BALANCE.
- *     R_403_USER   USER → 403 WELLNESS_ROLE_FORBIDDEN.
+ *     R_403_USER   USER without `wellness_pos.manage` → 403 WELLNESS_ROLE_FORBIDDEN.
  *     R_409_VOID   Refunding a VOIDED sale → 409 SALE_NOT_REFUNDABLE.
  *     R_AUDIT      writeAudit('Sale', 'POS_SALE_REFUNDED', …) called.
  *
@@ -82,8 +81,8 @@ prisma.auditLog.findFirst = vi.fn().mockResolvedValue(null);
 // maybeSelfHealAdminPermissions which queries prisma.user.findUnique.
 // We stub both: userRole.findMany to [] (no role grants) AND
 // user.findUnique to null (self-heal exits at the "user not found" early
-// return), so the middleware lands on the 403 WELLNESS_ROLE_FORBIDDEN
-// path the test asserts.
+// return), so the middleware lands on the 403 WELLNESS_ROLE_FORBIDDEN path when the
+// caller has no explicit `wellness_pos.manage` grant.
 prisma.userRole = prisma.userRole || {};
 prisma.userRole.findMany = vi.fn();
 prisma.user = prisma.user || {};
@@ -97,6 +96,8 @@ import request from 'supertest';
 import { createRequire } from 'node:module';
 const requireCJS = createRequire(import.meta.url);
 const posRouter = requireCJS('../../routes/pos');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 function makeApp({
   tenantId = 1,
@@ -104,7 +105,15 @@ function makeApp({
   role = 'ADMIN',
   wellnessRole = 'admin',
   vertical = 'wellness',
+  permissions = role === 'ADMIN' ? ['wellness_pos.manage'] : [],
 } = {}) {
+  seedRolePermissionCache(permissionModule, {
+    tenantId,
+    userId,
+    role,
+    vertical,
+    permissions,
+  });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -258,7 +267,7 @@ describe('POST /api/pos/sales/:id/void — V_403_USER USER denied', () => {
 describe('POST /api/pos/sales/:id/void — V_403_MGR MANAGER denied (STRICT)', () => {
   test('role=MANAGER → 403 (only ADMIN can void per DD-5.7 STRICT mode)', async () => {
     const res = await request(
-      makeApp({ role: 'MANAGER', wellnessRole: 'manager' }),
+      makeApp({ role: 'MANAGER', wellnessRole: 'manager', permissions: [] }),
     )
       .post('/api/pos/sales/5000/void')
       .send({ reason: 'test' });
@@ -266,6 +275,28 @@ describe('POST /api/pos/sales/:id/void — V_403_MGR MANAGER denied (STRICT)', (
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     expect(prisma.sale.findFirst).not.toHaveBeenCalled();
+  });
+
+  test('a MANAGER with wellness_pos.manage reaches the sale handler', async () => {
+    prisma.sale.findFirst.mockResolvedValue({
+      id: 5000,
+      status: 'VOIDED',
+      patientId: 42,
+      invoiceNumber: 'POS-2026-0001',
+      total: 500,
+    });
+
+    const res = await request(makeApp({
+      role: 'MANAGER',
+      wellnessRole: 'manager',
+      permissions: ['wellness_pos.manage'],
+    }))
+      .post('/api/pos/sales/5000/void')
+      .send({ reason: 'manager has explicit permission' });
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('SALE_NOT_VOIDABLE');
+    expect(prisma.sale.findFirst).toHaveBeenCalled();
   });
 });
 

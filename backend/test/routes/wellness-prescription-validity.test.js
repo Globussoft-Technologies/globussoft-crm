@@ -55,10 +55,13 @@ import express from 'express';
 import request from 'supertest';
 
 const router = requireCJS('../../routes/wellness');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 // requireClinicalRole admits ADMIN outright, which keeps these tests focused
 // on the validity wiring rather than re-testing the clinical gate.
 function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
+  seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical: 'wellness' });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {

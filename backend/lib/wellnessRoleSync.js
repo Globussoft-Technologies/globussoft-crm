@@ -220,10 +220,9 @@ async function backfillWellnessRolesOnBoot() {
 //      manager who happens to also be tagged 'doctor' should stay
 //      MANAGER, not get silently demoted.
 //   2) Only fires when the tenant has the matching RBAC role provisioned
-//      (DOCTOR / NURSE / TELECALLER — ensureRbacOnBoot creates these on
-//      every wellness tenant). For catalog-only keys like 'professional'
-//      / 'stylist' / 'helper' there's no RBAC role to promote to, so the
-//      helper no-ops cleanly.
+//      (DOCTOR / PROFESSIONAL / NURSE / TELECALLER — ensureRbacOnBoot creates
+//      these on every wellness tenant). Catalog-only keys like 'stylist' or
+//      'helper' have no matching RBAC preset, so the helper no-ops cleanly.
 
 const PROMOTABLE_FROM = new Set(["USER", "CUSTOMER"]);
 
@@ -290,8 +289,8 @@ async function syncRbacRoleFromWellnessRole(
 
 /**
  * Boot-time reverse reconciliation — walk every wellness-tenant user
- * and ensure that anyone with wellnessRole='doctor' / 'nurse' /
- * 'telecaller' AND a promotable current RBAC role gets the matching
+ * and ensure that anyone with wellnessRole='doctor' / 'professional' /
+ * 'nurse' / 'telecaller' AND a promotable current RBAC role gets the matching
  * permission role attached. Idempotent.
  *
  * Pairs with backfillWellnessRolesOnBoot — together they make both

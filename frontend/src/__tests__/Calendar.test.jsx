@@ -259,6 +259,7 @@ describe('<Calendar /> — booking page handoff', () => {
       expect(params.get('doctorId')).toBe('5');
       expect(params.get('date')).toBe(isoLocalDate(new Date()));
       expect(params.get('time')).toBe('09:00');
+      expect(params.get('mode')).toBe('staff');
     });
   });
 });

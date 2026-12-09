@@ -731,6 +731,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
       returnTo: `/contacts/${contact.id}?tab=deals`,
     });
     if (contact.patientId) params.set('patientId', String(contact.patientId));
+    params.set('mode', 'staff');
     navigate(`/wellness/book-appointment?${params.toString()}`);
   };
 

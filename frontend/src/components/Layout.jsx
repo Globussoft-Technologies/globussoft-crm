@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import Sidebar from "./Sidebar";
 import Omnibar from "./Omnibar";
-import Presence from "./Presence";
 // import Softphone from "./Softphone";
 import TravelKeyboardShortcuts, {
   CRM_KEYBOARD_SHORTCUTS_EVENT,
@@ -716,7 +715,6 @@ const Layout = () => {
           on tenant.vertical === 'wellness' + authenticated user; the layout
           check avoids mounting it at all for other verticals. */}
       {isWellness && <SupportChatWidget />}
-      <Presence />
     </div>
   );
 };

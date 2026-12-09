@@ -7,7 +7,7 @@ const { auditDisclosureDetails } = require("../lib/piiMask");
 const { eligibleOccasionPatients, occasionFields } = require("../lib/wellnessOccasionPatients");
 const { sanitizeJsonForStringColumn } = require("../lib/sanitizeJson");
 const { verifyToken } = require("../middleware/auth");
-const { verifyWellnessRole } = require("../middleware/wellnessRole");
+const { roleOrWellnessPermission } = require("../middleware/wellnessPermissionGate");
 const {
   CONFIG_KEY,
   CONFIG_CATEGORY,
@@ -17,14 +17,24 @@ const {
 } = require("../lib/wellnessWhatsAppAutomation");
 
 const router = express.Router();
-const automationRead = verifyWellnessRole(["admin", "manager"], {
-  anyOfPermissions: [{ module: "whatsapp", action: "read" }],
-  deny: ["doctor", "professional", "helper", "telecaller"],
-});
-const automationUpdate = verifyWellnessRole(["admin", "manager"], {
-  anyOfPermissions: [{ module: "whatsapp", action: "write" }],
-  deny: ["doctor", "professional", "helper", "telecaller"],
-});
+const automationRead = roleOrWellnessPermission(
+  [],
+  [
+    { module: "wellness_whatsapp_automations", action: "read" },
+    { module: "wellness_whatsapp_automations", action: "write" },
+  ],
+  { wellnessTenantRequired: true },
+);
+const automationUpdate = roleOrWellnessPermission(
+  [],
+  [{ module: "wellness_whatsapp_automations", action: "write" }],
+  { wellnessTenantRequired: true },
+);
+const automationOccasionRead = roleOrWellnessPermission(
+  [],
+  [{ module: "wellness_whatsapp_automations", action: "write" }],
+  { wellnessTenantRequired: true },
+);
 
 const catalogues = new Map([
   ["serviceReminder", { model: "service", select: { basePrice: true, category: true, serviceCategory: { select: { name: true } } } }],
@@ -49,7 +59,7 @@ router.get("/whatsapp-automations/catalogue/:kind", verifyToken, automationRead,
   }
 });
 
-router.get("/whatsapp-automations/occasions/:kind/patients", verifyToken, automationRead, async (req, res) => {
+router.get("/whatsapp-automations/occasions/:kind/patients", verifyToken, automationOccasionRead, async (req, res) => {
   const { kind } = req.params;
   if (!occasionFields.has(kind)) return res.status(400).json({ error: "Unknown patient occasion.", code: "INVALID_OCCASION" });
   const page = Number(req.query.page ?? 1);

@@ -9,7 +9,7 @@
  * lastTopupAt — and the cross-cutting standing rules around it:
  *
  *   - Auth gate:    missing token → 401 (verifyToken).
- *   - RBAC:         USER role → 403 RBAC_DENIED (verifyRole(['ADMIN','MANAGER'])).
+ *   - RBAC:         USER role → 403 WELLNESS_ROLE_FORBIDDEN (Wellness-only permission gate).
  *                   ADMIN+MANAGER intentionally locked tighter than the
  *                   per-patient phiReadGate set — tenant-wide aggregate
  *                   = owner-dashboard surface, minimise PII exposure.
@@ -48,6 +48,8 @@ prisma.walletTransaction.findMany = vi.fn();
 
 prisma.walletCreditBatch = prisma.walletCreditBatch || {};
 prisma.walletCreditBatch.count = vi.fn();
+prisma.tenant = prisma.tenant || {};
+prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'wellness' });
 
 prisma.revokedToken = prisma.revokedToken || {};
 prisma.revokedToken.findUnique = vi.fn().mockResolvedValue(null);
@@ -98,13 +100,13 @@ describe('GET /api/wallet/stats', () => {
     expect(prisma.wallet.findMany).not.toHaveBeenCalled();
   });
 
-  test('2. 403 RBAC_DENIED when caller is USER role', async () => {
+  test('2. 403 WELLNESS_ROLE_FORBIDDEN when caller is USER role', async () => {
     const res = await request(makeApp())
       .get('/api/wallet/stats')
       .set('Authorization', `Bearer ${tokenFor('USER')}`);
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('RBAC_DENIED');
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     // verifyRole fires before the route handler body — no prisma reads.
     expect(prisma.wallet.findMany).not.toHaveBeenCalled();
   });

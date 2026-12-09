@@ -79,10 +79,15 @@ const EMPTY_FORM = { policyId: '', startDate: '', endDate: '', reason: '' };
 export default function Leave() {
   const notify = useNotify();
   const { user } = useContext(AuthContext) || {};
-  const { hasPermission, isOwner } = usePermissions();
+  const { hasPermission, isOwner, isReady: permissionsReady } = usePermissions();
   const currentUserId = user?.userId ?? user?.id;
-  const isManager = user?.role === 'ADMIN' || user?.role === 'MANAGER';
-  const canManagePolicies = user?.role === 'ADMIN' || isOwner || hasPermission('leave_policies', 'manage');
+  const canManageLeave = isOwner || (permissionsReady && (
+    hasPermission('leave', 'manage') || hasPermission('leave_policies', 'manage')
+  ));
+  const isManager = isOwner || (permissionsReady && (
+    hasPermission('leave', 'read') || hasPermission('leave', 'manage')
+  ));
+  const canManagePolicies = canManageLeave;
   const [activeView, setActiveView] = useState('overview');
 
   const [policies, setPolicies] = useState([]);
@@ -198,9 +203,9 @@ export default function Leave() {
   };
 
   const canDecideRequest = (request) => {
-    if (user?.role === 'ADMIN') return true;
+    if (canManageLeave) return true;
     if (request.assignedApproverId != null) return Number(request.assignedApproverId) === Number(currentUserId);
-    return user?.role === 'MANAGER';
+    return false;
   };
 
   const requestViewTitle = isManager ? 'All Leave Requests' : 'My Leave Requests & Approvals';

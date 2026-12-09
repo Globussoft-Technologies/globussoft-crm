@@ -47,8 +47,8 @@
  * the in-route assertions still flow against vi.fn() spies.
  */
 
-import { describe, test, expect, beforeEach, vi } from 'vitest';
-import prisma from '../../lib/prisma.js';
+import { describe, test, expect, beforeEach, vi } from "vitest";
+import prisma from "../../lib/prisma.js";
 
 // ── Prisma surface required by routes/wallet.js + wellnessRole gate ──
 prisma.patient = prisma.patient || {};
@@ -71,7 +71,9 @@ prisma.walletCreditBatch = prisma.walletCreditBatch || {};
 prisma.walletCreditBatch.create = vi.fn();
 
 prisma.tenant = prisma.tenant || {};
-prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'wellness', defaultCurrency: 'INR' });
+prisma.tenant.findUnique = vi
+  .fn()
+  .mockResolvedValue({ vertical: "wellness", defaultCurrency: "INR" });
 
 prisma.auditLog = { create: vi.fn().mockResolvedValue({ id: 1 }) };
 
@@ -90,26 +92,41 @@ prisma.$transaction = vi.fn(async (cb) => {
   return cb(tx);
 });
 
-import express from 'express';
-import request from 'supertest';
-import { createRequire } from 'node:module';
+import express from "express";
+import request from "supertest";
+import { createRequire } from "node:module";
 const requireCJS = createRequire(import.meta.url);
-const walletRouter = requireCJS('../../routes/wallet');
+const walletRouter = requireCJS("../../routes/wallet");
+const permissionModule = requireCJS("../../middleware/requirePermission");
+const { seedRolePermissionCache } = requireCJS("../helpers/rbacFixtures");
 
 function makeApp({
   tenantId = 1,
   userId = 7,
-  role = 'ADMIN',
+  role = "ADMIN",
   wellnessRole = null,
-  vertical = 'wellness',
+  vertical = "wellness",
 } = {}) {
+  seedRolePermissionCache(permissionModule, {
+    tenantId,
+    userId,
+    role,
+    vertical,
+  });
+  if (role === "USER" && wellnessRole === "cashier") {
+    permissionModule.PERMISSION_CACHE.set(`${tenantId}::${userId}`, {
+      permissions: new Set(["patient_wallets.write"]),
+      timestamp: Date.now(),
+      vertical,
+    });
+  }
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
     req.user = { userId, tenantId, role, wellnessRole, vertical };
     next();
   });
-  app.use('/api/wallet', walletRouter);
+  app.use("/api/wallet", walletRouter);
   return app;
 }
 
@@ -123,28 +140,38 @@ beforeEach(() => {
   prisma.walletCreditBatch.create.mockReset();
   prisma.auditLog.create.mockReset();
   prisma.auditLog.create.mockResolvedValue({ id: 1 });
-  prisma.tenant.findUnique.mockResolvedValue({ vertical: 'wellness', defaultCurrency: 'INR' });
+  prisma.tenant.findUnique.mockResolvedValue({
+    vertical: "wellness",
+    defaultCurrency: "INR",
+  });
 
   // Default-pass shapes so individual tests only override what they're
   // pinning. Wallet exists with balance 0; no bonus rules; transaction
   // + batch creates return autoincrement ids.
   prisma.patient.findFirst.mockResolvedValue({ id: 42 });
-  prisma.wallet.findFirst.mockResolvedValue({ id: 7, balance: 0, currency: 'INR' });
+  prisma.wallet.findFirst.mockResolvedValue({
+    id: 7,
+    balance: 0,
+    currency: "INR",
+  });
   prisma.walletBonusRule.findMany.mockResolvedValue([]);
   prisma.walletTransaction.create.mockResolvedValue({ id: 901 });
   prisma.walletCreditBatch.create.mockImplementation(({ data }) =>
-    Promise.resolve({ id: data.batchType === 'PRINCIPAL' ? 1001 : 1002, ...data }),
+    Promise.resolve({
+      id: data.batchType === "PRINCIPAL" ? 1001 : 1002,
+      ...data,
+    }),
   );
   prisma.wallet.update.mockResolvedValue({ id: 7 });
 });
 
 // ─── H1: Happy path, no rule ────────────────────────────────────────────
 
-describe('POST /api/wallet/:patientId/topup — H1 happy path no rule', () => {
-  test('₹1000 top-up creates 1 WalletTransaction + 1 PRINCIPAL batch (no bonus)', async () => {
+describe("POST /api/wallet/:patientId/topup — H1 happy path no rule", () => {
+  test("₹1000 top-up creates 1 WalletTransaction + 1 PRINCIPAL batch (no bonus)", async () => {
     const res = await request(makeApp())
-      .post('/api/wallet/42/topup')
-      .send({ amountCents: 100_000, paymentMethod: 'cash' });
+      .post("/api/wallet/42/topup")
+      .send({ amountCents: 100_000, paymentMethod: "cash" });
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
@@ -165,7 +192,7 @@ describe('POST /api/wallet/:patientId/topup — H1 happy path no rule', () => {
         data: expect.objectContaining({
           tenantId: 1,
           walletId: 7,
-          type: 'TOP_UP',
+          type: "TOP_UP",
           amount: 1000, // float-rupees
           balanceAfter: 1000,
           performedBy: 7,
@@ -178,7 +205,7 @@ describe('POST /api/wallet/:patientId/topup — H1 happy path no rule', () => {
     expect(prisma.walletCreditBatch.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          batchType: 'PRINCIPAL',
+          batchType: "PRINCIPAL",
           amountCents: 100_000,
           remainingCents: 100_000,
           expiresAt: null,
@@ -200,12 +227,12 @@ describe('POST /api/wallet/:patientId/topup — H1 happy path no rule', () => {
 
 // ─── H2: Happy path, with rule (10% bonus on ≥ ₹500) ────────────────────
 
-describe('POST /api/wallet/:patientId/topup — H2 happy path with bonus rule', () => {
-  test('active 10% rule + ₹1000 top-up → 1 PRINCIPAL + 1 BONUS (₹100) batch with expiresAt', async () => {
+describe("POST /api/wallet/:patientId/topup — H2 happy path with bonus rule", () => {
+  test("active 10% rule + ₹1000 top-up → 1 PRINCIPAL + 1 BONUS (₹100) batch with expiresAt", async () => {
     prisma.walletBonusRule.findMany.mockResolvedValue([
       {
         id: 50,
-        name: '10% top-up bonus',
+        name: "10% top-up bonus",
         minAmountCents: 50_000,
         bonusPercent: 10,
         validityMonths: 6,
@@ -216,8 +243,8 @@ describe('POST /api/wallet/:patientId/topup — H2 happy path with bonus rule', 
     ]);
 
     const res = await request(makeApp())
-      .post('/api/wallet/42/topup')
-      .send({ amountCents: 100_000, paymentMethod: 'upi' });
+      .post("/api/wallet/42/topup")
+      .send({ amountCents: 100_000, paymentMethod: "upi" });
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
@@ -233,12 +260,14 @@ describe('POST /api/wallet/:patientId/topup — H2 happy path with bonus rule', 
 
     // 2 batch writes: PRINCIPAL then BONUS.
     expect(prisma.walletCreditBatch.create).toHaveBeenCalledTimes(2);
-    const firstBatchData = prisma.walletCreditBatch.create.mock.calls[0][0].data;
-    const secondBatchData = prisma.walletCreditBatch.create.mock.calls[1][0].data;
-    expect(firstBatchData.batchType).toBe('PRINCIPAL');
+    const firstBatchData =
+      prisma.walletCreditBatch.create.mock.calls[0][0].data;
+    const secondBatchData =
+      prisma.walletCreditBatch.create.mock.calls[1][0].data;
+    expect(firstBatchData.batchType).toBe("PRINCIPAL");
     expect(firstBatchData.amountCents).toBe(100_000);
     expect(firstBatchData.expiresAt).toBeNull();
-    expect(secondBatchData.batchType).toBe('BONUS');
+    expect(secondBatchData.batchType).toBe("BONUS");
     expect(secondBatchData.amountCents).toBe(10_000);
     expect(secondBatchData.remainingCents).toBe(10_000);
     expect(secondBatchData.sourceRuleId).toBe(50);
@@ -249,12 +278,12 @@ describe('POST /api/wallet/:patientId/topup — H2 happy path with bonus rule', 
 
 // ─── B1: Highest-percent-wins (DD-5.2) ──────────────────────────────────
 
-describe('POST /api/wallet/:patientId/topup — B1 highest-percent-wins', () => {
-  test('two active rules (5% and 10%) → 10% applied', async () => {
+describe("POST /api/wallet/:patientId/topup — B1 highest-percent-wins", () => {
+  test("two active rules (5% and 10%) → 10% applied", async () => {
     prisma.walletBonusRule.findMany.mockResolvedValue([
       {
         id: 50,
-        name: '5% bonus',
+        name: "5% bonus",
         minAmountCents: 50_000,
         bonusPercent: 5,
         validityMonths: 6,
@@ -264,7 +293,7 @@ describe('POST /api/wallet/:patientId/topup — B1 highest-percent-wins', () => 
       },
       {
         id: 51,
-        name: '10% bonus',
+        name: "10% bonus",
         minAmountCents: 50_000,
         bonusPercent: 10,
         validityMonths: 6,
@@ -275,8 +304,8 @@ describe('POST /api/wallet/:patientId/topup — B1 highest-percent-wins', () => 
     ]);
 
     const res = await request(makeApp())
-      .post('/api/wallet/42/topup')
-      .send({ amountCents: 100_000, paymentMethod: 'card' });
+      .post("/api/wallet/42/topup")
+      .send({ amountCents: 100_000, paymentMethod: "card" });
 
     expect(res.status).toBe(200);
     expect(res.body.bonusRuleId).toBe(51);
@@ -287,16 +316,16 @@ describe('POST /api/wallet/:patientId/topup — B1 highest-percent-wins', () => 
 
 // ─── B2: Below threshold ────────────────────────────────────────────────
 
-describe('POST /api/wallet/:patientId/topup — B2 below-threshold no bonus', () => {
-  test('rule.minAmountCents=200_000, top-up 100_000 → no bonus applied', async () => {
+describe("POST /api/wallet/:patientId/topup — B2 below-threshold no bonus", () => {
+  test("rule.minAmountCents=200_000, top-up 100_000 → no bonus applied", async () => {
     // The route's Prisma `where: { minAmountCents: { lte: amountCents } }`
     // filter does the rejection — simulate by returning an empty array
     // (which is what findMany would return for this filter shape).
     prisma.walletBonusRule.findMany.mockResolvedValue([]);
 
     const res = await request(makeApp())
-      .post('/api/wallet/42/topup')
-      .send({ amountCents: 100_000, paymentMethod: 'cash' });
+      .post("/api/wallet/42/topup")
+      .send({ amountCents: 100_000, paymentMethod: "cash" });
 
     expect(res.status).toBe(200);
     expect(res.body.bonusRuleId).toBeNull();
@@ -321,13 +350,13 @@ describe('POST /api/wallet/:patientId/topup — B2 below-threshold no bonus', ()
 
 // ─── B3: Inactive rule ──────────────────────────────────────────────────
 
-describe('POST /api/wallet/:patientId/topup — B3 inactive rule not applied', () => {
-  test('the active=true filter is applied at the DB layer', async () => {
+describe("POST /api/wallet/:patientId/topup — B3 inactive rule not applied", () => {
+  test("the active=true filter is applied at the DB layer", async () => {
     prisma.walletBonusRule.findMany.mockResolvedValue([]); // inactive rules filtered server-side
 
     const res = await request(makeApp())
-      .post('/api/wallet/42/topup')
-      .send({ amountCents: 100_000, paymentMethod: 'cash' });
+      .post("/api/wallet/42/topup")
+      .send({ amountCents: 100_000, paymentMethod: "cash" });
 
     expect(res.status).toBe(200);
     expect(res.body.bonusRuleId).toBeNull();
@@ -343,13 +372,13 @@ describe('POST /api/wallet/:patientId/topup — B3 inactive rule not applied', (
 
 // ─── B4: Expired rule ───────────────────────────────────────────────────
 
-describe('POST /api/wallet/:patientId/topup — B4 expired rule not applied', () => {
-  test('validTo < now filter shows up in the SQL WHERE clause', async () => {
+describe("POST /api/wallet/:patientId/topup — B4 expired rule not applied", () => {
+  test("validTo < now filter shows up in the SQL WHERE clause", async () => {
     prisma.walletBonusRule.findMany.mockResolvedValue([]);
 
     const res = await request(makeApp())
-      .post('/api/wallet/42/topup')
-      .send({ amountCents: 100_000, paymentMethod: 'cash' });
+      .post("/api/wallet/42/topup")
+      .send({ amountCents: 100_000, paymentMethod: "cash" });
 
     expect(res.status).toBe(200);
     expect(res.body.bonusRuleId).toBeNull();
@@ -368,19 +397,19 @@ describe('POST /api/wallet/:patientId/topup — B4 expired rule not applied', ()
 
 // ─── A1: Atomic transaction — no partial rows on mid-flight failure ─────
 
-describe('POST /api/wallet/:patientId/topup — A1 atomic transaction', () => {
-  test('throw mid-transaction → 500 TOPUP_FAILED + no partial commits surfaced', async () => {
+describe("POST /api/wallet/:patientId/topup — A1 atomic transaction", () => {
+  test("throw mid-transaction → 500 TOPUP_FAILED + no partial commits surfaced", async () => {
     // Simulate a transaction-time failure: principal batch write rejects.
     prisma.walletCreditBatch.create.mockRejectedValueOnce(
-      new Error('DB constraint violation'),
+      new Error("DB constraint violation"),
     );
 
     const res = await request(makeApp())
-      .post('/api/wallet/42/topup')
-      .send({ amountCents: 100_000, paymentMethod: 'cash' });
+      .post("/api/wallet/42/topup")
+      .send({ amountCents: 100_000, paymentMethod: "cash" });
 
     expect(res.status).toBe(500);
-    expect(res.body).toMatchObject({ code: 'TOPUP_FAILED' });
+    expect(res.body).toMatchObject({ code: "TOPUP_FAILED" });
     // The wallet.update for new balance must NOT have been called —
     // the route reaches it AFTER the batch writes, so if the batch
     // throws we never reach balance mutation. (Real Prisma rolls back
@@ -391,14 +420,14 @@ describe('POST /api/wallet/:patientId/topup — A1 atomic transaction', () => {
 
 // ─── V1: amountCents = 0 ────────────────────────────────────────────────
 
-describe('POST /api/wallet/:patientId/topup — V1 amountCents=0 → 400', () => {
-  test('zero amount → 400 INVALID_AMOUNT, no DB writes', async () => {
+describe("POST /api/wallet/:patientId/topup — V1 amountCents=0 → 400", () => {
+  test("zero amount → 400 INVALID_AMOUNT, no DB writes", async () => {
     const res = await request(makeApp())
-      .post('/api/wallet/42/topup')
-      .send({ amountCents: 0, paymentMethod: 'cash' });
+      .post("/api/wallet/42/topup")
+      .send({ amountCents: 0, paymentMethod: "cash" });
 
     expect(res.status).toBe(400);
-    expect(res.body.code).toBe('INVALID_AMOUNT');
+    expect(res.body.code).toBe("INVALID_AMOUNT");
     expect(prisma.walletTransaction.create).not.toHaveBeenCalled();
     expect(prisma.walletCreditBatch.create).not.toHaveBeenCalled();
   });
@@ -406,36 +435,36 @@ describe('POST /api/wallet/:patientId/topup — V1 amountCents=0 → 400', () =>
 
 // ─── V2: amountCents > 10M ──────────────────────────────────────────────
 
-describe('POST /api/wallet/:patientId/topup — V2 amountCents > 10M → 400', () => {
-  test('amount cap exceeded → 400 INVALID_AMOUNT', async () => {
+describe("POST /api/wallet/:patientId/topup — V2 amountCents > 10M → 400", () => {
+  test("amount cap exceeded → 400 INVALID_AMOUNT", async () => {
     const res = await request(makeApp())
-      .post('/api/wallet/42/topup')
-      .send({ amountCents: 10_000_001, paymentMethod: 'cash' });
+      .post("/api/wallet/42/topup")
+      .send({ amountCents: 10_000_001, paymentMethod: "cash" });
 
     expect(res.status).toBe(400);
-    expect(res.body.code).toBe('INVALID_AMOUNT');
+    expect(res.body.code).toBe("INVALID_AMOUNT");
     expect(prisma.walletTransaction.create).not.toHaveBeenCalled();
   });
 });
 
 // ─── V3: invalid paymentMethod ──────────────────────────────────────────
 
-describe('POST /api/wallet/:patientId/topup — V3 invalid paymentMethod → 400', () => {
+describe("POST /api/wallet/:patientId/topup — V3 invalid paymentMethod → 400", () => {
   test("paymentMethod='cheque' → 400 INVALID_PAYMENT_METHOD", async () => {
     const res = await request(makeApp())
-      .post('/api/wallet/42/topup')
-      .send({ amountCents: 100_000, paymentMethod: 'cheque' });
+      .post("/api/wallet/42/topup")
+      .send({ amountCents: 100_000, paymentMethod: "cheque" });
 
     expect(res.status).toBe(400);
-    expect(res.body.code).toBe('INVALID_PAYMENT_METHOD');
+    expect(res.body.code).toBe("INVALID_PAYMENT_METHOD");
     expect(prisma.walletTransaction.create).not.toHaveBeenCalled();
   });
 
-  test('paymentMethod accepts cash/card/upi/online (positive control)', async () => {
-    for (const method of ['cash', 'card', 'upi', 'online']) {
+  test("paymentMethod accepts cash/card/upi/online (positive control)", async () => {
+    for (const method of ["cash", "card", "upi", "online"]) {
       prisma.walletTransaction.create.mockClear();
       const res = await request(makeApp())
-        .post('/api/wallet/42/topup')
+        .post("/api/wallet/42/topup")
         .send({ amountCents: 100_000, paymentMethod: method });
       expect(res.status).toBe(200);
       expect(prisma.walletTransaction.create).toHaveBeenCalledTimes(1);
@@ -445,16 +474,16 @@ describe('POST /api/wallet/:patientId/topup — V3 invalid paymentMethod → 400
 
 // ─── P1: cross-tenant patientId → 404 ───────────────────────────────────
 
-describe('POST /api/wallet/:patientId/topup — P1 cross-tenant 404', () => {
+describe("POST /api/wallet/:patientId/topup — P1 cross-tenant 404", () => {
   test("patient in tenant B → ADMIN of tenant A gets 404 (not 403)", async () => {
     prisma.patient.findFirst.mockResolvedValue(null);
 
     const res = await request(makeApp({ tenantId: 1 }))
-      .post('/api/wallet/777/topup')
-      .send({ amountCents: 100_000, paymentMethod: 'cash' });
+      .post("/api/wallet/777/topup")
+      .send({ amountCents: 100_000, paymentMethod: "cash" });
 
     expect(res.status).toBe(404);
-    expect(res.body.code).toBe('PATIENT_NOT_FOUND');
+    expect(res.body.code).toBe("PATIENT_NOT_FOUND");
     // No subsequent writes — the existence guard fires before the
     // wallet/transaction/batch surface.
     expect(prisma.walletBonusRule.findMany).not.toHaveBeenCalled();
@@ -464,38 +493,36 @@ describe('POST /api/wallet/:patientId/topup — P1 cross-tenant 404', () => {
 
 // ─── P2: USER with no wellness role → 403 ───────────────────────────────
 
-describe('POST /api/wallet/:patientId/topup — P2 USER without clinical role → 403', () => {
+describe("POST /api/wallet/:patientId/topup — P2 USER without clinical role → 403", () => {
   test("role=USER + wellnessRole=null → 403 WELLNESS_ROLE_FORBIDDEN", async () => {
-    const res = await request(makeApp({ role: 'USER', wellnessRole: null }))
-      .post('/api/wallet/42/topup')
-      .send({ amountCents: 100_000, paymentMethod: 'cash' });
+    const res = await request(makeApp({ role: "USER", wellnessRole: null }))
+      .post("/api/wallet/42/topup")
+      .send({ amountCents: 100_000, paymentMethod: "cash" });
 
     expect(res.status).toBe(403);
-    expect(res.body).toMatchObject({ code: 'WELLNESS_ROLE_FORBIDDEN' });
+    expect(res.body).toMatchObject({ code: "WELLNESS_ROLE_FORBIDDEN" });
     // Gate fires before the handler body — no patient/wallet/tx writes.
     expect(prisma.patient.findFirst).not.toHaveBeenCalled();
     expect(prisma.walletTransaction.create).not.toHaveBeenCalled();
   });
 
-  test('wellnessRole=cashier passes the gate (positive control)', async () => {
+  test("wellnessRole=cashier passes the gate (positive control)", async () => {
     const res = await request(
-      makeApp({ role: 'USER', wellnessRole: 'cashier' }),
+      makeApp({ role: "USER", wellnessRole: "cashier" }),
     )
-      .post('/api/wallet/42/topup')
-      .send({ amountCents: 100_000, paymentMethod: 'cash' });
+      .post("/api/wallet/42/topup")
+      .send({ amountCents: 100_000, paymentMethod: "cash" });
 
     expect(res.status).toBe(200);
     expect(prisma.walletTransaction.create).toHaveBeenCalledTimes(1);
   });
 
-  test('wellnessRole=helper is BLOCKED (helpers do not handle money)', async () => {
-    const res = await request(
-      makeApp({ role: 'USER', wellnessRole: 'helper' }),
-    )
-      .post('/api/wallet/42/topup')
-      .send({ amountCents: 100_000, paymentMethod: 'cash' });
+  test("wellnessRole=helper is BLOCKED (helpers do not handle money)", async () => {
+    const res = await request(makeApp({ role: "USER", wellnessRole: "helper" }))
+      .post("/api/wallet/42/topup")
+      .send({ amountCents: 100_000, paymentMethod: "cash" });
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(res.body.code).toBe("WELLNESS_ROLE_FORBIDDEN");
   });
 });

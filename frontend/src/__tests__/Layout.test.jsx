@@ -12,7 +12,6 @@ vi.mock('../components/Sidebar', () => ({
   default: ({ isMobileViewport }) => <div data-testid="sidebar-stub" data-drawer={String(isMobileViewport)} />,
 }));
 vi.mock('../components/Omnibar', () => ({ default: () => <div data-testid="omnibar-stub" /> }));
-vi.mock('../components/Presence', () => ({ default: () => <div data-testid="presence-stub" /> }));
 vi.mock('../components/Softphone', () => ({ default: () => <div data-testid="softphone-stub" /> }));
 vi.mock('../components/NotificationBell', () => ({ default: () => <div data-testid="bell-stub" /> }));
 const notifyMock = {
@@ -132,11 +131,10 @@ describe('Layout', () => {
     notifyMock.confirm.mockResolvedValue(true);
   });
 
-  it('renders Sidebar + Omnibar + Presence + NotificationBell + outlet', async () => {
+  it('renders Sidebar + Omnibar + NotificationBell + outlet', async () => {
     renderLayout();
     expect(screen.getByTestId('sidebar-stub')).toBeInTheDocument();
     expect(screen.getByTestId('omnibar-stub')).toBeInTheDocument();
-    expect(screen.getByTestId('presence-stub')).toBeInTheDocument();
     expect(screen.getByTestId('bell-stub')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId('outlet')).toBeInTheDocument());
   });

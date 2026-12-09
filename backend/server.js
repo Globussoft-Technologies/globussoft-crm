@@ -593,33 +593,10 @@ const io = new Server(server, {
   },
 });
 // Socket.IO connections do not pass through Express' verifyToken middleware.
-// Notification and presence clients supply a token; validate it before
+// Notification clients supply a token; validate it before
 // joining private rooms. Other unauthenticated app sockets remain supported.
 const jwt = require("jsonwebtoken");
 const { JWT_SECRET } = require("./config/secrets");
-const presenceColors = [
-  "#ef4444",
-  "#3b82f6",
-  "#10b981",
-  "#f59e0b",
-  "#8b5cf6",
-  "#ec4899",
-];
-const activePresenceCursors = new Map();
-const PRESENCE_CURSOR_TTL_MS = 30_000;
-
-function prunePresenceCursors(tenantId, room) {
-  const now = Date.now();
-  for (const [socketId, cursor] of activePresenceCursors.entries()) {
-    if (
-      cursor.tenantId === tenantId
-      && now - cursor.updatedAt > PRESENCE_CURSOR_TTL_MS
-    ) {
-      activePresenceCursors.delete(socketId);
-      io.to(room).emit("user_left", socketId);
-    }
-  }
-}
 
 // Set global io reference for eventBus notifications
 const { setIO } = require("./lib/eventBus");
@@ -652,16 +629,6 @@ io.on("connection", (socket) => {
       const payload = jwt.verify(token, JWT_SECRET);
       if (payload.userId && !payload.patientId) {
         socket.join(`user:${payload.userId}`);
-        const userId = Number(payload.userId);
-        const tenantId = Number(payload.tenantId);
-        if (
-          Number.isSafeInteger(userId)
-          && userId > 0
-          && Number.isSafeInteger(tenantId)
-          && tenantId > 0
-        ) {
-          socket.authenticatedUser = { userId, tenantId };
-        }
       }
     } catch (_err) {
       // Non-notification sockets may connect without auth; invalid tokens do
@@ -669,74 +636,12 @@ io.on("connection", (socket) => {
     }
   }
 
-  socket.on("join_presence", async () => {
-    const identity = socket.authenticatedUser;
-    if (!identity) return;
-    try {
-      const user = await prisma.user.findFirst({
-        where: { id: identity.userId, tenantId: identity.tenantId },
-        select: { name: true },
-      });
-      if (!user) return;
-      const room = `presence:tenant:${identity.tenantId}`;
-      socket.join(room);
-      socket.userData = {
-        id: socket.id,
-        userId: identity.userId,
-        tenantId: identity.tenantId,
-        room,
-        name: user.name || "Teammate",
-        color: presenceColors[Math.floor(Math.random() * presenceColors.length)],
-      };
-      prunePresenceCursors(identity.tenantId, room);
-      for (const cursor of activePresenceCursors.values()) {
-        if (cursor.tenantId === identity.tenantId) {
-          socket.emit("cursor_update", cursor.data);
-        }
-      }
-    } catch (error) {
-      console.error("[Socket] Could not join tenant presence:", error.message);
-    }
-  });
-
-  socket.on("mouse_move", (data) => {
-    if (!socket.userData) return;
-    const rx = Number(data?.rx);
-    const ry = Number(data?.ry);
-    if (
-      !Number.isFinite(rx)
-      || !Number.isFinite(ry)
-      || rx < 0
-      || rx > 1
-      || ry < 0
-      || ry > 1
-    ) return;
-    prunePresenceCursors(socket.userData.tenantId, socket.userData.room);
-    const cursor = {
-      id: socket.id,
-      rx,
-      ry,
-      name: socket.userData.name,
-      color: socket.userData.color,
-    };
-    activePresenceCursors.set(socket.id, {
-      tenantId: socket.userData.tenantId,
-      updatedAt: Date.now(),
-      data: cursor,
-    });
-    socket.to(socket.userData.room).emit("cursor_update", cursor);
-  });
-
   socket.on("join_room", (room) => {
     socket.join(room);
   });
 
   socket.on("disconnect", () => {
     console.log(`[Socket] Client disconnected: ${socket.id}`);
-    if (socket.userData) {
-      activePresenceCursors.delete(socket.id);
-      socket.to(socket.userData.room).emit("user_left", socket.id);
-    }
   });
 });
 
@@ -2293,73 +2198,18 @@ const runRbacBootBeforeTraffic = () => {
   return runRbacBootSync();
 };
 
+const runWellnessRoleBootBeforeTraffic = async () => {
+  if (process.env.DISABLE_WELLNESS_ROLE_BOOT_SYNC === "1") return;
+  const { runWellnessRoleBootSync } = require("./lib/wellnessRoleBootSync");
+  // The first authenticated request may need these grants. Complete both
+  // reconciliations before /api/health reports that the server is ready.
+  await runWellnessRoleBootSync();
+};
+
 const startHttpServer = () => server.listen(PORT, () => {
   console.log(
     `[Backend] Enterprise Express Server running securely on port ${PORT}`,
   );
-
-  // Reconcile User.wellnessRole against the canonical RBAC role on every
-  // wellness-tenant user. Heals any drift where a user holds a DOCTOR /
-  // NURSE / RECEPTIONIST / TELECALLER RBAC role but their wellnessRole
-  // column is stale (null, or pointing at a previous role). Without this,
-  // the /api/wellness/doctors/availability picker — which reads
-  // wellnessRole as its source of truth — silently omits the affected
-  // user. Idempotent; users already in sync are no-op reads.
-  // Set DISABLE_WELLNESS_ROLE_BOOT_SYNC=1 to opt out.
-  if (process.env.DISABLE_WELLNESS_ROLE_BOOT_SYNC !== "1") {
-    const {
-      backfillWellnessRolesOnBoot,
-      backfillRbacRolesFromWellnessRolesOnBoot,
-    } = require("./lib/wellnessRoleSync");
-
-    // Forward direction: derive wellnessRole from RBAC for users whose
-    // wellnessRole is null. Heals "promoted via Roles & Permissions but
-    // wellnessRole stayed null" cases (Dr manose).
-    backfillWellnessRolesOnBoot()
-      .then((stats) => {
-        if (!stats) return;
-        if (stats.changed > 0) {
-          console.log(
-            `[wellness-role-boot] forward — reconciled ${stats.changed} user(s) — set:${stats.set} cleared:${stats.cleared} (scanned ${stats.usersScanned} users across ${stats.tenantsScanned} tenant(s))`,
-          );
-        } else {
-          console.log(
-            `[wellness-role-boot] forward — already in sync (scanned ${stats.usersScanned} users across ${stats.tenantsScanned} tenant(s)).`,
-          );
-        }
-      })
-      .catch((err) =>
-        console.error(
-          "[wellness-role-boot] forward non-fatal error:",
-          err && err.message ? err.message : err,
-        ),
-      );
-
-    // Reverse direction: attach the matching RBAC role for users with
-    // wellnessRole='doctor'/'nurse'/'telecaller' who are still on USER /
-    // CUSTOMER / no role. Heals seeded clinical staff (Harsh / Meena /
-    // Vikas) so they have actual DOCTOR permissions, not just the tag.
-    // Won't override ADMIN / MANAGER — those are explicit admin choices.
-    backfillRbacRolesFromWellnessRolesOnBoot()
-      .then((stats) => {
-        if (!stats) return;
-        if (stats.promoted > 0) {
-          console.log(
-            `[wellness-role-boot] reverse — promoted ${stats.promoted} user(s) to matching RBAC role (scanned ${stats.usersScanned} tagged users across ${stats.tenantsScanned} tenant(s))`,
-          );
-        } else {
-          console.log(
-            `[wellness-role-boot] reverse — already in sync (scanned ${stats.usersScanned} tagged users across ${stats.tenantsScanned} tenant(s)).`,
-          );
-        }
-      })
-      .catch((err) =>
-        console.error(
-          "[wellness-role-boot] reverse non-fatal error:",
-          err && err.message ? err.message : err,
-        ),
-      );
-  }
 
   // Self-heal the SubscriptionPlan catalog so a fresh install / wiped DB /
   // partial seed always has the 3 canonical plans on /pricing. Idempotent —
@@ -2413,6 +2263,7 @@ const { ensureGenericPipelineStageAssignments } = require("./scripts/ensureGener
 const { ensureGenericContactStatuses } = require("./scripts/ensureGenericContactStatuses");
 runRbacBootBeforeTraffic()
   .then(async () => {
+    await runWellnessRoleBootBeforeTraffic();
     const stageStats = await ensureGenericPipelineStageAssignments();
     const statusStats = process.env.DISABLE_GENERIC_STATUS_BOOT_SYNC === "1"
       ? null

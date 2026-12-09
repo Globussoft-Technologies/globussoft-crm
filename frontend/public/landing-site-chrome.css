@@ -1,0 +1,332 @@
+.legal-marketing-header {
+  position: sticky;
+  top: 0;
+  z-index: 200;
+  border-bottom: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(12px);
+  transition: box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+.legal-marketing-header.scrolled {
+  box-shadow: 0 4px 24px rgba(16, 19, 42, 0.06);
+  border-color: #e6e9f5;
+}
+
+.legal-marketing-header .container,
+.legal-marketing-footer .container {
+  box-sizing: border-box;
+  width: min(1180px, calc(100% - 48px));
+  margin: 0 auto;
+}
+
+.legal-marketing-header .nav-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 72px;
+}
+
+.legal-marketing-header a,
+.legal-marketing-footer a {
+  text-decoration: none;
+}
+
+.legal-marketing-header .logo {
+  display: flex;
+  align-items: center;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.legal-marketing-header .logo-img {
+  display: block;
+  width: 125px;
+  height: 38px;
+  object-fit: contain;
+  transition: transform 0.35s ease;
+}
+
+.legal-marketing-header .logo:hover .logo-img {
+  transform: scale(1.06);
+}
+
+.legal-marketing-header .marketing-nav ul {
+  display: flex;
+  align-items: center;
+  gap: 34px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legal-marketing-header .nav-link {
+  position: relative;
+  padding: 4px 0;
+  color: #10132a;
+  font-size: 14.5px;
+  font-weight: 500;
+}
+
+.legal-marketing-header .nav-link::after {
+  position: absolute;
+  right: 0;
+  bottom: -2px;
+  left: 0;
+  width: 0;
+  height: 2px;
+  background: #3457f0;
+  content: "";
+  transition: width 0.25s ease;
+}
+
+.legal-marketing-header .nav-link:hover::after {
+  width: 100%;
+}
+
+.legal-marketing-header .nav-right {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+
+.legal-marketing-header .icon-btn {
+  display: flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: #10132a;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.legal-marketing-header .icon-btn:hover {
+  transform: translateY(-2px);
+  background: #f6f8fd;
+}
+
+.legal-marketing-header .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 22px;
+  border-radius: 10px;
+  font-size: 14.5px;
+  font-weight: 600;
+  transition: transform 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+}
+
+.legal-marketing-header .btn-primary {
+  background: #3457f0;
+  box-shadow: 0 6px 16px rgba(52, 87, 240, 0.3);
+  color: #fff;
+}
+
+.legal-marketing-header .btn-primary:hover {
+  transform: translateY(-2px);
+  background: #2743c4;
+  box-shadow: 0 10px 24px rgba(52, 87, 240, 0.4);
+}
+
+.legal-marketing-header .btn-sm {
+  padding: 9px 18px;
+  font-size: 13.5px;
+}
+
+.legal-marketing-header .hamburger {
+  display: none;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.legal-marketing-header .hamburger span {
+  width: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: #10132a;
+}
+
+.legal-marketing-footer {
+  border-top: 1px solid #e6e9f5;
+  background: #f6f8fd;
+  color: #6a7189;
+}
+
+.legal-marketing-footer p {
+  margin: 0;
+  color: #6a7189;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.legal-marketing-footer .footer-top {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 40px;
+  padding: 56px 24px 44px;
+}
+
+.legal-marketing-footer .footer-brand {
+  max-width: 340px;
+}
+
+.legal-marketing-footer .f-logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.legal-marketing-footer .footer-logo-img {
+  display: block;
+  width: 125px;
+  height: 38px;
+  object-fit: contain;
+}
+
+.legal-marketing-footer .footer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 72px;
+}
+
+.legal-marketing-footer .footer-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.legal-marketing-footer .footer-col h5 {
+  margin: 0 0 14px;
+  color: #6a7189;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.legal-marketing-footer .footer-col a {
+  position: relative;
+  width: fit-content;
+  margin-bottom: 11px;
+  color: #64748b;
+  font-size: 14px;
+  transition: color 0.2s ease;
+}
+
+.legal-marketing-footer .footer-col a::after {
+  position: absolute;
+  right: 0;
+  bottom: -2px;
+  left: 0;
+  width: 0;
+  height: 1px;
+  background: #3457f0;
+  content: "";
+  transition: width 0.25s ease;
+}
+
+.legal-marketing-footer .footer-col a:hover {
+  color: #2743c4;
+}
+
+.legal-marketing-footer .footer-col a:hover::after {
+  width: 100%;
+}
+
+.legal-marketing-footer .footer-bottom {
+  border-top: 1px solid #e6e9f5;
+}
+
+.legal-marketing-footer .footer-bottom .container {
+  padding: 20px 24px;
+}
+
+.legal-marketing-footer .footer-bottom p {
+  font-size: 13px;
+  text-align: left;
+}
+
+@media (max-width: 960px) {
+  .legal-marketing-header .marketing-nav ul {
+    gap: 18px;
+  }
+
+  .legal-marketing-header .nav-right {
+    gap: 12px;
+  }
+
+  .legal-marketing-footer .footer-nav {
+    gap: 40px;
+  }
+}
+
+@media (max-width: 760px) {
+  .legal-marketing-header .marketing-nav ul {
+    display: none;
+  }
+
+  .legal-marketing-header .marketing-nav.is-open ul {
+    position: absolute;
+    top: 72px;
+    right: 0;
+    left: 0;
+    display: flex;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 16px;
+    padding: 20px 24px;
+    background: #fff;
+    box-shadow: 0 12px 24px rgba(16, 19, 42, 0.08);
+  }
+
+  .legal-marketing-header .hamburger {
+    display: flex;
+  }
+}
+
+@media (max-width: 640px) {
+  .legal-marketing-header .container,
+  .legal-marketing-footer .container {
+    width: calc(100% - 32px);
+  }
+
+  .legal-marketing-header .nav-right {
+    gap: 8px;
+  }
+
+  .legal-marketing-header .btn-sm {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+
+  .legal-marketing-header .icon-btn {
+    display: none;
+  }
+
+  .legal-marketing-footer .footer-top {
+    flex-direction: column;
+    padding: 40px 16px 32px;
+  }
+
+  .legal-marketing-footer .footer-nav {
+    gap: 32px;
+  }
+
+  .legal-marketing-footer .footer-bottom .container {
+    padding: 18px 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .legal-marketing-header *,
+  .legal-marketing-footer * {
+    transition: none !important;
+  }
+}

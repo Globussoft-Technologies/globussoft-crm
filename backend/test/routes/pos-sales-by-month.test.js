@@ -84,6 +84,8 @@ import { createRequire } from 'node:module';
 
 const requireCJS = createRequire(import.meta.url);
 const posRouter = requireCJS('../../routes/pos');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 /**
  * Build an Express test app with a req.user-stubbing middleware in
@@ -99,6 +101,7 @@ function makeApp({
   vertical = 'wellness',
   stubUser = true,
 } = {}) {
+  if (stubUser) seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical });
   const app = express();
   app.use(express.json());
   if (stubUser) {

@@ -30,6 +30,8 @@ prisma.smsMessage = prisma.smsMessage || {};
 prisma.smsMessage.findMany = vi.fn();
 prisma.loyaltyTransaction = prisma.loyaltyTransaction || {};
 prisma.loyaltyTransaction.findMany = vi.fn();
+prisma.tenant = prisma.tenant || {};
+prisma.tenant.findUnique = vi.fn();
 prisma.auditLog = { create: vi.fn().mockResolvedValue({ id: 1 }) };
 
 import express from 'express';
@@ -38,8 +40,11 @@ import { createRequire } from 'node:module';
 
 const requireCJS = createRequire(import.meta.url);
 const wellnessRouter = requireCJS('../../routes/wellness');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN', wellnessRole = 'admin' } = {}) {
+  seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical: 'wellness' });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -61,6 +66,7 @@ beforeEach(() => {
   prisma.location.count.mockReset().mockResolvedValue(0);
   prisma.smsMessage.findMany.mockReset().mockResolvedValue([]);
   prisma.loyaltyTransaction.findMany.mockReset().mockResolvedValue([]);
+  prisma.tenant.findUnique.mockReset().mockResolvedValue({ vertical: 'wellness' });
 });
 
 describe('GET /api/wellness/dashboard — patient count mirrors Patients page scope', () => {

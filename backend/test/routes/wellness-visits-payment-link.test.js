@@ -140,6 +140,8 @@ prisma.webhook = { findMany: vi.fn().mockResolvedValue([]) };
 prisma.autoConsumptionRule = { findMany: vi.fn() };
 
 const wellnessRouter = requireCJS('../../routes/wellness');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 function makeApp({
   tenantId = 1,
@@ -148,6 +150,7 @@ function makeApp({
   wellnessRole = 'doctor',
   vertical = 'wellness',
 } = {}) {
+  seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -257,7 +260,7 @@ beforeEach(() => {
   prisma.payment.findFirst.mockResolvedValue(null);
   prisma.payment.update.mockResolvedValue({ id: 1 });
 
-  prisma.tenant.findUnique.mockResolvedValue({ id: 1, name: 'Enhanced Wellness' });
+  prisma.tenant.findUnique.mockResolvedValue({ id: 1, name: 'Enhanced Wellness', vertical: 'wellness' });
   prisma.autoConsumptionRule.findMany.mockResolvedValue([]);
 });
 

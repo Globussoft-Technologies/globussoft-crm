@@ -4,11 +4,8 @@
 // /api/wellness/drugs. Used by the prescription writer's typeahead — the
 // route exposes a `?q=` substring search across name + genericName.
 //
-// Role gates:
-//   - LIST + GET typeahead: admin / manager / doctor (the doctor needs
-//     to read the catalogue while writing a prescription).
-//   - POST / PUT / DELETE: admin / manager (operational catalogue
-//     management; doctors don't author the catalogue itself).
+// Access follows the independent Wellness Drugs permission card, so granting
+// access to prescriptions does not also grant access to the drug catalogue.
 //
 // Audit emitted on every mutation. Tenant scope inherits from
 // req.user.tenantId via tenantWhere.
@@ -16,7 +13,7 @@
 const express = require("express");
 const prisma = require("../lib/prisma");
 const { writeAudit, diffFields } = require("../lib/audit");
-const { verifyWellnessRole } = require("../middleware/wellnessRole");
+const { requirePermission } = require("../middleware/requirePermission");
 const { notifyDrugNeedsStock } = require("../lib/drugStock");
 
 const router = express.Router();
@@ -25,31 +22,16 @@ const tenantWhere = (req, extra = {}) => ({ tenantId: req.user.tenantId, ...extr
 // "clinical" meta-token resolves dynamically against the per-tenant
 // WellnessRoleType catalog (doctor / professional / nurse / stylist /
 // any future custom clinical role with canTakeVisits=true).
-// `anyOfPermissions` adds an RBAC-permission unlock: any custom role
-// granted `prescriptions.read` (the same permission that surfaces the
-// Drug Catalogue page in the sidebar, per the page catalog) hits the
-// route — no code change needed.
-const readGate = verifyWellnessRole(
-  ["admin", "manager", "clinical", "doctor"],
-  { anyOfPermissions: [{ module: "prescriptions", action: "read" }] },
-);
-const writeGate = verifyWellnessRole(
-  ["admin", "manager"],
-  {
-    anyOfPermissions: [{ module: "prescriptions", action: "write" }],
-    // Doctors use /quick-add while prescribing, but must not gain full
-    // catalogue CRUD through their prescriptions.write grant.
-    deny: ["doctor", "professional"],
-  },
-);
+// `prescriptions.write` lets a prescriber add a missing drug while full
+// catalogue management remains behind `wellness_drugs.write`.
+const WELLNESS_PERMISSION_OPTIONS = { wellnessTenantRequired: true };
+const readGate = requirePermission("wellness_drugs", "read", WELLNESS_PERMISSION_OPTIONS);
+const writeGate = requirePermission("wellness_drugs", "write", WELLNESS_PERMISSION_OPTIONS);
 // Quick-add is a PRESCRIBER action, not catalogue admin — a doctor who finds
 // no "Paracetamol" mid-consultation has to be able to add it, or they will type
 // it as free text and the catalogue never learns about it. Narrower than
 // writeGate in what it can set (name + form only, never stock).
-const prescriberGate = verifyWellnessRole(
-  ["admin", "manager", "clinical", "doctor"],
-  { anyOfPermissions: [{ module: "prescriptions", action: "write" }] },
-);
+const prescriberGate = requirePermission("prescriptions", "write", WELLNESS_PERMISSION_OPTIONS);
 
 /**
  * Parse a stock count. Returns null when the value is present but unusable so

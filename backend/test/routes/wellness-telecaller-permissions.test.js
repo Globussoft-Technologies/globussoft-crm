@@ -16,15 +16,15 @@ function routeGate(routePath) {
 }
 
 describe('Wellness Telecaller exact page-permission contract', () => {
-  test('queue accepts wellness_telecaller.read through the Wellness role gate', () => {
+  test('queue authorization depends on its exact page permission, not a role list', () => {
     expect(routeGate('/telecaller/queue')).toContain(
-      'module: "wellness_telecaller", action: "read"',
+      'wellnessAnyPerm([{ module: "wellness_telecaller", action: "read" }])',
     );
   });
 
-  test('dispose accepts wellness_telecaller.update through the Wellness role gate', () => {
+  test('disposition authorization depends on its exact update permission', () => {
     expect(routeGate('/telecaller/dispose')).toContain(
-      'module: "wellness_telecaller", action: "update"',
+      'wellnessAnyPerm([{ module: "wellness_telecaller", action: "update" }])',
     );
   });
 });

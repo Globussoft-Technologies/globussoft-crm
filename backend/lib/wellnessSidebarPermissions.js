@@ -94,8 +94,10 @@ const WELLNESS_SIDEBAR_PERMISSION_SPECS = [
   ["/wellness/events-history", "wellness_events_history", "marketing", "read"],
   ["/marketing", "wellness_marketing", "marketing", "read"],
   ["/landing-sites", "wellness_landing_sites", "marketing", "read"],
-  ["/wellness/reports", "wellness_reports", "reports", "read"],
-  ["/wellness/per-location", "wellness_per_location", "reports", "read"],
+  // Financial reporting is intentionally separate from the generic CRM
+  // reports grant. Roles must be assigned these Wellness grants explicitly.
+  ["/wellness/reports", "wellness_reports", null, "read"],
+  ["/wellness/per-location", "wellness_per_location", null, "read"],
   ["/wellness/loyalty", "wellness_loyalty", "reports", "read"],
   ["/surveys", "wellness_surveys", "surveys", "read"],
   ["/knowledge-base", "wellness_knowledge_base", "knowledge_base", "read"],

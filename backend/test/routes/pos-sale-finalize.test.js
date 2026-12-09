@@ -122,6 +122,8 @@ import request from 'supertest';
 import { createRequire } from 'node:module';
 const requireCJS = createRequire(import.meta.url);
 const posRouter = requireCJS('../../routes/pos');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 function makeApp({
   tenantId = 1,
@@ -130,6 +132,7 @@ function makeApp({
   wellnessRole = 'admin',
   vertical = 'wellness',
 } = {}) {
+  seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -626,7 +629,7 @@ describe('POST /api/pos/sales/finalize — T1 cross-tenant patient → 404', () 
 // ─── T2: USER without clinical role → 403 ─────────────────────────────
 
 describe('POST /api/pos/sales/finalize — T2 USER without role → 403', () => {
-  test('role=USER + wellnessRole=null → 403 WELLNESS_ROLE_FORBIDDEN', async () => {
+  test('role=USER without POS grants → 403 WELLNESS_ROLE_FORBIDDEN', async () => {
     const res = await request(
       makeApp({ role: 'USER', wellnessRole: null }),
     )

@@ -4,7 +4,7 @@
  * a landing-page payer before a Contact is linked. Prisma and email delivery
  * are mocked; the payment lookup reproduces the hosted-checkout payload shape.
  */
-import { describe, expect, test, vi } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 import { createRequire } from "node:module";
 const requireCJS = createRequire(import.meta.url);
 
@@ -29,7 +29,14 @@ vi.mock("../../lib/prisma", () => ({
 const prisma = requireCJS("../../lib/prisma");
 const emailSender = requireCJS("../../lib/emailSender");
 emailSender.sendEmail = mockedSendEmail;
+const originalFrontendUrl = process.env.FRONTEND_URL;
+process.env.FRONTEND_URL = "http://localhost:5173";
 const automation = requireCJS("../../lib/travelEmailAutomation");
+
+afterAll(() => {
+  if (originalFrontendUrl === undefined) delete process.env.FRONTEND_URL;
+  else process.env.FRONTEND_URL = originalFrontendUrl;
+});
 
 beforeEach(() => {
   prisma.tenant.findUnique = vi.fn();

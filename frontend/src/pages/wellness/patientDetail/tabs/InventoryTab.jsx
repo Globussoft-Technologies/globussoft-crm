@@ -3,6 +3,7 @@ import { Check, X, Pencil } from 'lucide-react';
 import { fetchApi } from '../../../../utils/api';
 import { useNotify } from '../../../../utils/notify';
 import { formatDate } from '../../../../utils/date';
+import { usePermissions } from '../../../../hooks/usePermissions';
 import { DateRangeFilter, resolveDateRange, EMPTY_DATE_FILTER } from '../../../../components/wellness/DateRangeFilter';
 import { labelStyle, inputStyle } from '../shared/helpers';
 import TopScrollSync from '../../../../components/TopScrollSync';
@@ -20,6 +21,10 @@ function emptyCell(message) {
 // ── Inventory consumption tab ─────────────────────────────────────
 export default function InventoryTab({ patient, onSaved }) {
   const notify = useNotify();
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const canEditConsumption = permissionsReady && (
+    hasPermission('visits', 'update') || hasPermission('inventory', 'update')
+  );
   const [visitId, setVisitId] = useState(patient.visits[0]?.id || '');
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -44,6 +49,7 @@ export default function InventoryTab({ patient, onSaved }) {
   }, [visitId]);
 
   const startEdit = (item) => {
+    if (!canEditConsumption) return;
     setEditingId(item.id);
     setEditForm({ productName: item.productName, qty: item.qty, unitCost: item.unitCost });
   };
@@ -52,6 +58,7 @@ export default function InventoryTab({ patient, onSaved }) {
     setEditForm({ productName: '', qty: 1, unitCost: 0 });
   };
   const saveEdit = async (item) => {
+    if (!canEditConsumption) return;
     if (!editForm.productName || !editForm.productName.trim()) {
       notify.error('Product name is required.');
       return;
@@ -181,7 +188,7 @@ export default function InventoryTab({ patient, onSaved }) {
                         <td style={numericCellStyle}>{Number(i.unitCost) > 0 ? `₹${Number(i.unitCost).toLocaleString('en-IN')}` : emptyCell('No unit cost')}</td>
                         <td style={{ ...numericCellStyle, fontWeight: 500 }}>{lineUsageValue(i) > 0 ? `₹${lineUsageValue(i).toLocaleString('en-IN')}` : emptyCell('No usage value')}</td>
                         <td style={actionCellStyle}>
-                          <button type="button" onClick={() => startEdit(i)} disabled={!!editingId} title="Edit (amend) this item" style={{ background: 'transparent', border: 'none', cursor: editingId ? 'not-allowed' : 'pointer', color: 'var(--accent-color)', padding: '0.25rem', opacity: editingId ? 0.4 : 1 }}><Pencil size={15} /></button>
+                          {canEditConsumption && <button type="button" onClick={() => startEdit(i)} disabled={!!editingId} title="Edit (amend) this item" style={{ background: 'transparent', border: 'none', cursor: editingId ? 'not-allowed' : 'pointer', color: 'var(--accent-color)', padding: '0.25rem', opacity: editingId ? 0.4 : 1 }}><Pencil size={15} /></button>}
                         </td>
                       </tr>
                     )

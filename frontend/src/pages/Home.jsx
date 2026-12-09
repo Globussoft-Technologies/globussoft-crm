@@ -17,6 +17,7 @@ import {
 import { AuthContext } from '../App';
 import { fetchApi } from '../utils/api';
 import { usePermissions } from '../hooks/usePermissions';
+import { getWellnessBookingMode, withWellnessBookingMode } from '../utils/wellnessBookingMode';
 import { getWidgetComponent } from '../components/home/widgets/index.js';
 import WidgetCard from '../components/home/WidgetCard.jsx';
 
@@ -44,7 +45,14 @@ import WidgetCard from '../components/home/WidgetCard.jsx';
  */
 export default function Home() {
   const { user, tenant } = useContext(AuthContext);
-  const { hasPermission, isReady: permsReady } = usePermissions();
+  const {
+    hasPermission,
+    isReady: permsReady,
+    roles,
+    isOwner,
+    userType: permissionUserType,
+  } = usePermissions();
+  const appointmentBookingMode = getWellnessBookingMode({ user, roles, isOwner, permissionUserType });
   const [widgets, setWidgets] = useState([]);
   const [role, setRole] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -107,9 +115,12 @@ export default function Home() {
       {
         key: 'book',
         label: 'Book Appointment',
-        sub: 'On behalf of a patient',
+        sub: appointmentBookingMode === 'staff' ? 'On behalf of a patient' : 'Book your own appointment',
         icon: CalendarPlus,
-        to: '/wellness/book-appointment',
+        to: withWellnessBookingMode(
+          '/wellness/book-appointment',
+          appointmentBookingMode,
+        ),
         check: () => hasPermission('appointments', 'write'),
       },
       {
@@ -137,7 +148,7 @@ export default function Home() {
         check: () => hasPermission('pos', 'read'),
       },
     ].filter((a) => a.check());
-  }, [hasPermission, permsReady]);
+  }, [hasPermission, permsReady, appointmentBookingMode]);
 
   const firstName = user?.name?.split(' ')[0] || '';
   const roleLabel = role?.name || user?.role || '';

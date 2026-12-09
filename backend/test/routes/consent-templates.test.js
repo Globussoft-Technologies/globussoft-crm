@@ -107,8 +107,11 @@ import { createRequire } from 'node:module';
 
 const requireCJS = createRequire(import.meta.url);
 const wellnessRouter = requireCJS('../../routes/wellness');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 function makeApp({ role = 'ADMIN', tenantId = 1, userId = 7, wellnessRole = 'admin' } = {}) {
+  seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical: 'wellness' });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {

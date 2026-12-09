@@ -597,6 +597,27 @@ function validateContactInput(
   return null;
 }
 
+// Contact ID fields are rendered by HTML selects, whose values arrive as
+// strings even when the selected option represents an integer. Call this only
+// after validateContactInput has confirmed that each supplied value is a
+// positive integer, so Prisma receives Int values rather than numeric strings.
+const CONTACT_INTEGER_ID_FIELDS = [
+  "preferredLocationId",
+  "preferredPractitionerId",
+  "callifiedCampaignId",
+];
+
+function coerceValidatedContactIds(data) {
+  for (const field of CONTACT_INTEGER_ID_FIELDS) {
+    if (data[field] === "") {
+      data[field] = null;
+    } else if (data[field] !== undefined && data[field] !== null) {
+      data[field] = Number(data[field]);
+    }
+  }
+  return data;
+}
+
 async function canViewAllLeads(req) {
   if (!req || !req.user) return false;
   const vertical = req.user.vertical || "generic";
@@ -3306,6 +3327,7 @@ router.post("/", requireContactOrLeadWrite, async (req, res) => {
           ? req.body.name.trim()
           : req.body.name,
     };
+    coerceValidatedContactIds(normalised);
     if (isGenericCrmRequest(req) && normalised.status) {
       normalised.status = normalizeGenericPersistedStatus(normalised.status);
     }
@@ -4241,6 +4263,7 @@ const updateContactById = async (req, res) => {
     if (inputErr) return res.status(inputErr.status).json(inputErr);
     // PRD Gap §1.1a/§1.1d — coerce date strings to Date objects (mirrors POST handler).
     const updateData = { ...req.body };
+    coerceValidatedContactIds(updateData);
     if (isGenericCrmRequest(req) && updateData.status) {
       updateData.status = normalizeGenericPersistedStatus(updateData.status);
     }

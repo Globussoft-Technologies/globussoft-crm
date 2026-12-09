@@ -2,13 +2,9 @@
 //
 // The module reads WELLNESS_FIELD_KEY env once and caches the result. Because
 // vitest runs all tests in this file in one process, we set a valid key
-// BEFORE importing the SUT to lock in the "enabled" path. The "disabled"
-// path is exercised in a child process via execSync to bypass the cache.
-import { describe, test, expect } from 'vitest';
-import { execSync } from 'node:child_process';
-import { writeFileSync, unlinkSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+// BEFORE importing the SUT to lock in the "enabled" path. The disabled path
+// reloads the module after changing the key so each branch gets a fresh cache.
+import { describe, test, expect, vi } from 'vitest';
 
 // 32-byte (64 hex char) key — set BEFORE import so getKey() caches the buffer.
 process.env.WELLNESS_FIELD_KEY = 'a'.repeat(64);
@@ -18,19 +14,20 @@ process.env.WELLNESS_FIELD_KEY = 'a'.repeat(64);
 const fieldEncryption = await import('../../lib/fieldEncryption.js');
 const { encrypt, decrypt, isEncrypted } = fieldEncryption.default || fieldEncryption;
 
-// Helper: spawn a child node process with a tmp script that exercises the
-// fieldEncryption module fresh. Avoids polluting the in-process cache.
-function runChild(scriptBody) {
-  const dir = mkdtempSync(path.join(tmpdir(), 'fe-'));
-  const file = path.join(dir, 'probe.js');
-  // Resolve fieldEncryption.js path relative to cwd (backend/)
-  const sutPath = path.resolve(process.cwd(), 'lib/fieldEncryption.js').replace(/\\/g, '/');
-  const wrapped = scriptBody.replace('__SUT__', JSON.stringify(sutPath));
-  writeFileSync(file, wrapped, 'utf8');
+// Re-import with a fresh module cache so key caching is tested without a
+// child process or shell dependency (which also keeps this suite portable).
+async function withFreshFieldEncryption(key, callback) {
+  const originalKey = process.env.WELLNESS_FIELD_KEY;
+  if (key === undefined) delete process.env.WELLNESS_FIELD_KEY;
+  else process.env.WELLNESS_FIELD_KEY = key;
+  vi.resetModules();
   try {
-    return execSync(`node "${file}"`, { encoding: 'utf8' });
+    const loaded = await import('../../lib/fieldEncryption.js');
+    return await callback(loaded.default || loaded);
   } finally {
-    try { unlinkSync(file); } catch (_) {}
+    if (originalKey === undefined) delete process.env.WELLNESS_FIELD_KEY;
+    else process.env.WELLNESS_FIELD_KEY = originalKey;
+    vi.resetModules();
   }
 }
 
@@ -153,46 +150,30 @@ describe('lib/fieldEncryption — decrypt', () => {
 });
 
 describe('lib/fieldEncryption — disabled path (no key)', () => {
-  // Run a child node process with no WELLNESS_FIELD_KEY to exercise the
-  // disabled / no-op branches. This is necessary because the module caches
-  // the key on first read.
-  test('encrypt is no-op when key missing', () => {
-    const stdout = runChild(`
-delete process.env.WELLNESS_FIELD_KEY;
-const { encrypt, isEncrypted } = require(__SUT__);
-const out = encrypt('hello');
-console.log(JSON.stringify({ out, encrypted: isEncrypted(out) }));
-`);
-    const result = JSON.parse(stdout.trim());
-    expect(result.out).toBe('hello');
-    expect(result.encrypted).toBe(false);
+  test('encrypt is no-op when key missing', async () => {
+    await withFreshFieldEncryption(undefined, ({ encrypt, isEncrypted }) => {
+      const out = encrypt('hello');
+      expect(out).toBe('hello');
+      expect(isEncrypted(out)).toBe(false);
+    });
   });
 
-  test('decrypt of plaintext is no-op when key missing', () => {
-    const stdout = runChild(`
-delete process.env.WELLNESS_FIELD_KEY;
-const { decrypt } = require(__SUT__);
-console.log(decrypt('plaintext'));
-`);
-    expect(stdout.trim()).toBe('plaintext');
+  test('decrypt of plaintext is no-op when key missing', async () => {
+    await withFreshFieldEncryption(undefined, ({ decrypt }) => {
+      expect(decrypt('plaintext')).toBe('plaintext');
+    });
   });
 
-  test('decrypt of ciphertext returns ciphertext unchanged when key missing', () => {
-    const stdout = runChild(`
-delete process.env.WELLNESS_FIELD_KEY;
-const { decrypt } = require(__SUT__);
-console.log(decrypt('ENC:v1:aa:bb:cc'));
-`);
-    expect(stdout.trim()).toBe('ENC:v1:aa:bb:cc');
+  test('decrypt of ciphertext returns ciphertext unchanged when key missing', async () => {
+    await withFreshFieldEncryption(undefined, ({ decrypt }) => {
+      expect(decrypt('ENC:v1:aa:bb:cc')).toBe('ENC:v1:aa:bb:cc');
+    });
   });
 
-  test('disables when key has wrong length (warns + falls through)', () => {
-    const stdout = runChild(`
-process.env.WELLNESS_FIELD_KEY = 'tooshort';
-const { encrypt } = require(__SUT__);
-console.log(encrypt('hello'));
-`);
-    // Warning goes to stderr; stdout is just the (unencrypted) plaintext
-    expect(stdout.trim()).toBe('hello');
+  test('disables when key has wrong length (warns + falls through)', async () => {
+    await withFreshFieldEncryption('tooshort', ({ encrypt }) => {
+      // Warning goes to stderr; encryption falls through to plaintext.
+      expect(encrypt('hello')).toBe('hello');
+    });
   });
 });

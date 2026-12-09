@@ -112,6 +112,8 @@ prisma.salesTeamMember = prisma.salesTeamMember || {};
 prisma.salesTeamMember.findMany = vi.fn();
 prisma.revokedToken = prisma.revokedToken || {};
 prisma.revokedToken.findUnique = vi.fn().mockResolvedValue(null);
+prisma.tenant = prisma.tenant || {};
+prisma.tenant.findUnique = vi.fn();
 
 // Patch singletons touched by the writeAudit helper (lib/audit.js) and the
 // emitEvent helper (lib/eventBus.js). Both are required transitively via
@@ -140,6 +142,8 @@ import jwt from 'jsonwebtoken';
 import { createRequire } from 'node:module';
 
 const requireCJS = createRequire(import.meta.url);
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 // Stub the leave-policy engine import so the route mount doesn't drag in
 // the real cron module. The route only ever calls runForTenant via the
@@ -163,7 +167,10 @@ const leaveRouter = requireCJS('../../routes/leave');
 // Keep in sync with backend/config/secrets.js fallback.
 const JWT_SECRET = process.env.JWT_SECRET || 'enterprise_super_secret_key_2026';
 
-function tokenFor({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
+function tokenFor({ tenantId = 1, userId = 7, role = 'ADMIN', permissions } = {}) {
+  seedRolePermissionCache(permissionModule, {
+    tenantId, userId, role, vertical: 'wellness', permissions,
+  });
   return jwt.sign(
     { userId, tenantId, role, email: `${role.toLowerCase()}@test.local` },
     JWT_SECRET,
@@ -178,12 +185,13 @@ function makeApp() {
   return app;
 }
 
-function authedReq(method, url, { tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
-  const token = tokenFor({ tenantId, userId, role });
+function authedReq(method, url, { tenantId = 1, userId = 7, role = 'ADMIN', permissions } = {}) {
+  const token = tokenFor({ tenantId, userId, role, permissions });
   return request(makeApp())[method](url).set('Authorization', `Bearer ${token}`);
 }
 
 beforeEach(() => {
+  prisma.tenant.findUnique.mockReset().mockResolvedValue({ vertical: 'wellness' });
   prisma.leavePolicy.findMany.mockReset().mockResolvedValue([]);
   prisma.leavePolicy.findFirst.mockReset();
   prisma.leavePolicy.findUnique.mockReset();
@@ -308,14 +316,43 @@ describe('/policy-groups', () => {
     expect(prisma.leavePolicyGroup.create).not.toHaveBeenCalled();
   });
 
-  test('MANAGER without the HR policy permission cannot create or edit policies', async () => {
-    const res = await authedReq('post', '/api/leave/policy-groups', { role: 'MANAGER' })
+  test('staff without leave-management permissions cannot author policies', async () => {
+    const res = await authedReq('post', '/api/leave/policy-groups', {
+      role: 'MANAGER',
+      permissions: ['leave.read', 'leave.write', 'wellness_leave.read', 'wellness_leave.write'],
+    })
       .send({ name: 'Blocked', scopeType: 'ALL', targetIds: [], approverMode: 'MANAGER', leaveTypes: [
         { leaveType: 'CASUAL', annualEntitlement: 10 },
       ] });
 
     expect(res.status).toBe(403);
     expect(prisma.leavePolicyGroup.create).not.toHaveBeenCalled();
+  });
+
+  test('a custom role with only leave_policies.manage can author policies', async () => {
+    prisma.leavePolicyGroup.create.mockImplementation(({ data }) => Promise.resolve({
+      id: 33,
+      tenantId: data.tenantId,
+      name: data.name,
+      scopeType: data.scopeType,
+      isActive: true,
+      assignments: [],
+      policies: data.policies.create.map((policy, index) => ({ id: 60 + index, ...policy })),
+    }));
+
+    const res = await authedReq('post', '/api/leave/policy-groups', {
+      role: 'USER',
+      permissions: ['leave_policies.manage'],
+    }).send({
+      name: 'HR Managed Leave',
+      scopeType: 'ALL',
+      targetIds: [],
+      approverMode: 'MANAGER',
+      leaveTypes: [{ leaveType: 'CASUAL', annualEntitlement: 10 }],
+    });
+
+    expect(res.status).toBe(201);
+    expect(prisma.leavePolicyGroup.create).toHaveBeenCalledOnce();
   });
 
   test('missing configured days are rejected instead of applying a national default', async () => {

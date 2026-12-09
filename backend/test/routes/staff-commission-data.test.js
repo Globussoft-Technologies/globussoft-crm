@@ -17,6 +17,8 @@ prisma.sale = { findMany: vi.fn() };
 prisma.invoice = { findMany: vi.fn() };
 prisma.payment = { aggregate: vi.fn(), findMany: vi.fn() };
 prisma.service = { findMany: vi.fn() };
+prisma.tenant = prisma.tenant || {};
+prisma.tenant.findUnique = vi.fn();
 
 import express from 'express';
 import request from 'supertest';
@@ -24,8 +26,11 @@ import { createRequire } from 'node:module';
 
 const requireCJS = createRequire(import.meta.url);
 const staffRouter = requireCJS('../../routes/staff');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
+  seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical: 'wellness' });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -37,6 +42,7 @@ function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
 }
 
 beforeEach(() => {
+  prisma.tenant.findUnique.mockReset().mockResolvedValue({ vertical: 'wellness' });
   prisma.staffRevenueGoal.findMany.mockReset();
   prisma.user.findMany.mockReset();
   prisma.user.findMany.mockResolvedValue([]);

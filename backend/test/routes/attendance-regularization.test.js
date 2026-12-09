@@ -45,7 +45,7 @@ function makeApp() {
 }
 
 function authed(method, path, { tenantId = 42, userId = 7, role = 'USER' } = {}) {
-  const token = jwt.sign({ userId, tenantId, role, email: `${userId}@test.local` }, JWT_SECRET, { expiresIn: '1h' });
+  const token = jwt.sign({ userId, tenantId, role, isOwner: false, userType: 'STAFF', email: `${userId}@test.local` }, JWT_SECRET, { expiresIn: '1h' });
   return request(makeApp())[method](path).set('Authorization', `Bearer ${token}`);
 }
 

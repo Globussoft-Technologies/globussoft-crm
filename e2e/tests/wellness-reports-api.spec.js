@@ -278,14 +278,13 @@ test.describe('Wellness Reports API — auth gate (no token)', () => {
 });
 
 // =====================================================================
-// 2. Wellness-role gate — non-admin/manager wellnessRole → 403
+// 2. Default clinical-role permissions — no Wellness report grant → 403
 // =====================================================================
 
-test.describe('Wellness Reports API — wellnessRole gate (#207/#216 financial-leak fix)', () => {
-  // The four wellness "low-privilege" roles must all bounce off every report
-  // — they're the org-wide P&L view, not their personal slice. Anyone with
-  // a wellnessRole that isn't admin/manager (or matching ADMIN/MANAGER role)
-  // gets 403 WELLNESS_ROLE_FORBIDDEN.
+test.describe('Wellness Reports API — default clinical grants (#207/#216 financial-leak fix)', () => {
+  // These seeded clinical roles have no explicit org-wide report permission.
+  // A custom role with wellness_reports.read is covered by the backend unit
+  // suite and may be granted access independently of its role name.
   const FORBIDDEN_ROLES = ['doctor', 'professional', 'helper', 'telecaller'];
 
   for (const role of FORBIDDEN_ROLES) {

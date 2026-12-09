@@ -104,6 +104,11 @@ function LeadsListStub() {
   );
 }
 
+function LocationProbe() {
+  const location = useLocation();
+  return <div data-testid="current-location">{`${location.pathname}${location.search}`}</div>;
+}
+
 beforeEach(() => {
   fetchApiMock.mockReset();
   notifyObj.error.mockReset();
@@ -123,6 +128,7 @@ function renderPage({ contactId = 42, state, vertical, user, listType = 'contact
         <Route path="/contacts" element={<div data-testid="contacts-list-stub">Contacts list stub</div>} />
         <Route path="/leads" element={<LeadsListStub />} />
         <Route path="/travel/diagnostics" element={<div data-testid="diagnostics-list-stub">Diagnostics list stub</div>} />
+        <Route path="*" element={<LocationProbe />} />
       </Routes>
     </MemoryRouter>
   );
@@ -961,6 +967,19 @@ describe('ContactDetail — current profile contract', () => {
     const wellnessActionBar = wellnessPage.container.querySelector('.cp-actions-bar');
     expect(within(wellnessActionBar).getByRole('button', { name: 'Add appointment' }))
       .toHaveClass('cp-action-primary');
+  });
+
+  it('opens staff appointment booking mode from a Wellness contact', async () => {
+    fetchApiMock.mockImplementation(makeFetchImpl());
+    renderPage({ vertical: 'wellness' });
+
+    const profile = await getProfile();
+    fireEvent.click(profile.getAllByRole('button', { name: 'Add appointment' })[0]);
+
+    const location = await screen.findByTestId('current-location');
+    const [path, query] = location.textContent.split('?');
+    expect(path).toBe('/wellness/book-appointment');
+    expect(new URLSearchParams(query).get('mode')).toBe('staff');
   });
 
   it('shows Generic Customize-table fields and web-form tracking in Contact details', async () => {

@@ -143,6 +143,43 @@ describe('<Home /> — empty / loading / error states', () => {
 });
 
 describe('<Home /> — widget grid', () => {
+  it.each([
+    {
+      label: 'regular USER',
+      user: {
+        id: 24,
+        name: 'Demo User',
+        role: 'USER',
+        userType: 'STAFF',
+        roles: ['USER'],
+        permissions: ['appointments.write'],
+      },
+      href: '/wellness/book-appointment?mode=self',
+      description: 'Book your own appointment',
+    },
+    {
+      label: 'assigned receptionist',
+      user: {
+        id: 25,
+        name: 'Reception Staff',
+        role: 'USER',
+        userType: 'STAFF',
+        wellnessRole: 'receptionist',
+        roles: ['RECEPTIONIST'],
+        permissions: ['appointments.write'],
+      },
+      href: '/wellness/book-appointment?mode=staff',
+      description: 'On behalf of a patient',
+    },
+  ])('routes the $label appointment quick action to the correct booking mode', async ({ user, href, description }) => {
+    fetchApi.mockResolvedValueOnce({ widgets: [], role: null });
+    renderHome({ user });
+
+    const bookingLink = await screen.findByRole('link', { name: /Book Appointment/ });
+    expect(bookingLink).toHaveAttribute('href', href);
+    expect(bookingLink).toHaveTextContent(description);
+  });
+
   it('renders one widget per server-returned entry, via the registry', async () => {
     fetchApi.mockResolvedValueOnce({
       widgets: [

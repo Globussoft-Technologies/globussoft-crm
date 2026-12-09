@@ -123,6 +123,12 @@ function renderPage(props = {}, authValue = CUSTOMER_AUTH) {
 }
 
 describe('MyBookings — page shell', () => {
+  it('links the booking CTA to self-booking mode', async () => {
+    renderPage();
+    expect(await screen.findByTestId('my-bookings-book-cta'))
+      .toHaveAttribute('href', '/wellness/book-appointment?mode=self');
+  });
+
   it('renders the heading and all four bucket tabs', async () => {
     renderPage();
     expect(await screen.findByText('My Bookings')).toBeInTheDocument();

@@ -944,7 +944,14 @@ async function migrateWellnessSidebarPermissions(stats, tenantId) {
       if (existing.has(`${legacy.module}.${legacy.action}`)) {
         grants.add(role.id, existing, target.module, target.action);
       }
-      for (const action of catalog[target.module]) {
+      // Drug catalogue management is deliberately separate from prescribing.
+      // Preserve the old read access on the new Drugs page, but do not turn
+      // `prescriptions.write` into `wellness_drugs.write`: doctors use the
+      // narrower /drugs/quick-add endpoint for that workflow.
+      const migratedActions = targetModule === 'wellness_drugs'
+        ? [target.action]
+        : catalog[target.module];
+      for (const action of migratedActions) {
         if (existing.has(`${legacy.module}.${action}`)) {
           grants.add(role.id, existing, target.module, action);
         }

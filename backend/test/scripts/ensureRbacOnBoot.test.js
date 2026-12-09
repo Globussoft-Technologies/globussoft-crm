@@ -324,6 +324,32 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(3);
   });
 
+  test('wellness drug migration keeps prescribing writes separate from catalogue writes', async () => {
+    mockPrisma.role.findMany.mockResolvedValue([{
+      id: 506,
+      key: 'DOCTOR',
+      userType: 'STAFF',
+      permissions: [
+        { module: 'prescriptions', action: 'read' },
+        { module: 'prescriptions', action: 'write' },
+        { module: 'prescriptions', action: 'update' },
+        { module: 'prescriptions', action: 'delete' },
+      ],
+    }]);
+
+    await provisionTenantRbac(29, { vertical: 'wellness' });
+
+    const grants = mockPrisma.rolePermission.createMany.mock.calls
+      .flatMap((call) => call[0].data)
+      .filter((row) => row.roleId === 506)
+      .map((row) => `${row.module}.${row.action}`);
+    expect(grants).toContain('wellness_drugs.read');
+    expect(grants).not.toContain('wellness_drugs.write');
+    expect(grants).not.toContain('wellness_drugs.update');
+    expect(grants).not.toContain('wellness_drugs.delete');
+    expect(grants).not.toContain('wellness_drugs.export');
+  });
+
   test('existing customer roles receive My Packages read without granting it to staff', async () => {
     mockPrisma.role.findMany.mockImplementation(({ where }) => {
       if (where.OR) {

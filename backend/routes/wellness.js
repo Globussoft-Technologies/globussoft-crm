@@ -455,7 +455,20 @@ const wellnessAnyPerm = (permissions) =>
 // Patient operations use the Patients permission card's exact action. The
 // shared PHI gates above intentionally include several unrelated modules for
 // clinical workflows, so they are not precise enough for the Patients page.
-const patientReadGate = adminOrPerm("patients", "read");
+const patientReadPermissionGate = verifyWellnessRole(["admin", "manager"], {
+  anyOfPermissions: [{ module: "patients", action: "read" }],
+  permissionsAuthoritative: true,
+});
+const patientReadGate = (req, res, next) =>
+  patientReadPermissionGate(req, res, () => {
+    if (String(req.user?.userType || "").toUpperCase() === "CUSTOMER") {
+      return res.status(403).json({
+        error: "You don't have permission to perform this action. Contact your administrator.",
+        code: "WELLNESS_ROLE_FORBIDDEN",
+      });
+    }
+    return next();
+  });
 const patientWriteGate = adminOrPerm("patients", "write");
 const patientUpdateGate = adminOrPerm("patients", "update");
 const patientDeleteGate = adminOrPerm("patients", "delete");
@@ -6117,7 +6130,11 @@ function normalizeSupportedBookingTypesInput(raw) {
   return { value: JSON.stringify(normalized) };
 }
 
-router.post("/services", adminOrPerm("services", "write"), async (req, res) => {
+const serviceCatalogWriteGate = verifyWellnessRole(["admin", "manager"], {
+  anyOfPermissions: [{ module: "services", action: "write" }],
+});
+
+router.post("/services", serviceCatalogWriteGate, async (req, res) => {
   try {
     const {
       name,
@@ -6275,7 +6292,7 @@ router.post("/services", adminOrPerm("services", "write"), async (req, res) => {
 
 router.put(
   "/services/:id",
-  adminOrPerm("services", "write"),
+  serviceCatalogWriteGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id);
@@ -7936,7 +7953,9 @@ router.post(
 // as such; no enforcement). verifyWellnessRole emits WELLNESS_ROLE_FORBIDDEN.
 router.post(
   "/reminders/run",
-  adminOrPerm("settings", "manage"),
+  verifyWellnessRole(["admin", "manager"], {
+    anyOfPermissions: [{ module: "settings", action: "manage" }],
+  }),
   async (req, res) => {
     try {
       const { processTenant } = require("../cron/appointmentRemindersEngine");
@@ -8809,6 +8828,9 @@ router.put(
 // Resource model, no Holiday calendar, no per-doctor WorkingHours. The
 // 4-class conflict envelope helper lives in backend/lib/bookingAvailability.js
 // and is wired into POST/PUT visits above.
+const resourceManageGate = verifyWellnessRole(["admin", "manager"], {
+  anyOfPermissions: [{ module: "wellness_resources", action: "manage" }],
+});
 
 router.get(
   "/resources",
@@ -8863,7 +8885,7 @@ router.get(
 
 router.post(
   "/resources",
-  adminOrPerm("wellness_resources", "write"),
+  resourceManageGate,
   async (req, res) => {
     try {
       const { name, type, locationId, isActive, serviceIds } = req.body;
@@ -8924,7 +8946,7 @@ router.post(
 
 router.put(
   "/resources/:id",
-  adminOrPerm("wellness_resources", "update"),
+  resourceManageGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -8981,7 +9003,7 @@ router.put(
 
 router.delete(
   "/resources/:id",
-  adminOrPerm("wellness_resources", "delete"),
+  resourceManageGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);

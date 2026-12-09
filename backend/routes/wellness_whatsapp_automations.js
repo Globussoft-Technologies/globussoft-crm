@@ -19,7 +19,10 @@ const {
 const router = express.Router();
 const automationRead = roleOrWellnessPermission(
   [],
-  [{ module: "whatsapp", action: "read" }],
+  [
+    { module: "wellness_whatsapp_automations", action: "read" },
+    { module: "wellness_whatsapp_automations", action: "write" },
+  ],
   { wellnessTenantRequired: true },
 );
 const automationUpdate = roleOrWellnessPermission(

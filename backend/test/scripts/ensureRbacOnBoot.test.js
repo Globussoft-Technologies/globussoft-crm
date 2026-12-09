@@ -295,7 +295,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     ]));
   });
 
-  test('wellness migration copies shared grants into separate sidebar modules once', async () => {
+  test('wellness sidebar migration does not turn generic reports access into financial access', async () => {
     mockPrisma.role.findMany.mockResolvedValue([{
       id: 503,
       permissions: [
@@ -314,7 +314,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
       .map((row) => `${row.module}.${row.action}`);
     expect(new Set(grants).size).toBe(grants.length);
     expect(grants).toContain('wellness_home.read');
-    expect(grants).toContain('wellness_owner_dashboard.read');
+    expect(grants).not.toContain('wellness_owner_dashboard.read');
     expect(grants).toContain('wellness_recommendations.read');
     expect(grants).toContain('wellness_services.read');
     expect(grants).toContain('wellness_packages.read');
@@ -323,7 +323,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('wellness_adsgpt.read');
     expect(grants).toContain('wellness_callified.read');
     expect(grants).not.toContain('wellness_my_packages.read');
-    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(6);
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(7);
   });
 
   test('focused Wellness route migration adds settings actions without replaying sidebar grants', async () => {
@@ -519,6 +519,99 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
       .map((call) => `${call[0].data.module}.${call[0].data.action}`);
     expect(professionalGrants).toContain('visits.write');
     expect(professionalGrants).toContain('consents.write');
+
+    const managerRoleIndex = mockPrisma.role.create.mock.calls
+      .findIndex((call) => call[0].data.key === 'MANAGER');
+    const managerRoleId = 100 + managerRoleIndex;
+    const managerGrants = mockPrisma.rolePermission.create.mock.calls
+      .filter((call) => call[0].data.roleId === managerRoleId)
+      .map((call) => `${call[0].data.module}.${call[0].data.action}`);
+    expect(managerGrants).toContain('wellness_locations.manage');
+    expect(managerGrants).toContain('wellness_reports.read');
+    expect(managerGrants).toContain('wellness_per_location.read');
+    expect(managerGrants).toContain('wellness_whatsapp_automations.read');
+  });
+
+  test('Wellness feature migration removes only inherited sensitive grants from default roles', async () => {
+    mockPrisma.role.findMany.mockResolvedValue([
+      {
+        id: 801,
+        key: 'DOCTOR',
+        permissions: [
+          { module: 'reports', action: 'read' },
+          { module: 'wellness_owner_dashboard', action: 'read' },
+          { module: 'wellness_reports', action: 'read' },
+          { module: 'wellness_per_location', action: 'read' },
+        ],
+      },
+      {
+        id: 802,
+        key: 'TELECALLER',
+        permissions: [
+          { module: 'reports', action: 'read' },
+          { module: 'wellness_owner_dashboard', action: 'read' },
+          { module: 'wellness_reports', action: 'read' },
+          { module: 'wellness_per_location', action: 'read' },
+        ],
+      },
+      {
+        id: 803,
+        key: 'finance_analyst',
+        isCustom: true,
+        permissions: [
+          { module: 'reports', action: 'read' },
+          { module: 'wellness_reports', action: 'read' },
+        ],
+      },
+    ]);
+
+    await provisionTenantRbac(33, { vertical: 'wellness' });
+
+    expect(mockPrisma.rolePermission.deleteMany).toHaveBeenCalledWith({
+      where: {
+        OR: [
+          { roleId: 801, module: 'wellness_owner_dashboard', action: 'read' },
+          { roleId: 801, module: 'wellness_reports', action: 'read' },
+          { roleId: 801, module: 'wellness_per_location', action: 'read' },
+          { roleId: 802, module: 'wellness_owner_dashboard', action: 'read' },
+          { roleId: 802, module: 'wellness_reports', action: 'read' },
+          { roleId: 802, module: 'wellness_per_location', action: 'read' },
+        ],
+      },
+    });
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId_key: { tenantId: 33, key: 'rbac.wellnessFeaturePermissions.v1' } },
+    }));
+  });
+
+  test('existing manager receives scoped operational grants from its legacy permissions', async () => {
+    mockPrisma.role.findFirst.mockImplementation(async ({ where }) =>
+      where.key === 'MANAGER'
+        ? {
+          id: 901,
+          permissions: [
+            { module: 'appointments', action: 'read' },
+            { module: 'reports', action: 'read' },
+            { module: 'reports', action: 'export' },
+            { module: 'whatsapp', action: 'read' },
+          ],
+        }
+        : null,
+    );
+
+    await provisionTenantRbac(34, { vertical: 'wellness' });
+
+    const grants = mockPrisma.rolePermission.createMany.mock.calls
+      .flatMap((call) => call[0].data)
+      .filter((permission) => permission.roleId === 901)
+      .map((permission) => `${permission.module}.${permission.action}`);
+    expect(grants).toContain('wellness_locations.manage');
+    expect(grants).toContain('visits.read');
+    expect(grants).toContain('wellness_owner_dashboard.read');
+    expect(grants).toContain('wellness_reports.read');
+    expect(grants).toContain('wellness_per_location.read');
+    expect(grants).toContain('wellness_reports.export');
+    expect(grants).toContain('wellness_whatsapp_automations.read');
   });
 
   test('fresh wellness caller roles receive both appointment call modes', async () => {

@@ -470,15 +470,18 @@ for (const [
 // permissions grantable while preserving their read-only source card.
 WELLNESS_MODULES.wellness_holidays = ["read", "write", "delete"];
 WELLNESS_MODULES.wellness_working_hours = ["read", "update"];
+// These sensitive report pages do not inherit from generic reports, but
+// still expose their full explicit Wellness action sets in the role editor.
+WELLNESS_MODULES.wellness_reports = ["read", "write", "delete", "export"];
+WELLNESS_MODULES.wellness_per_location = ["read", "write", "delete", "export"];
 
 // Field-Level Permissions is shared into Wellness from the generic page
 // catalog. Keep its complete mutation surface available to Wellness roles.
 WELLNESS_MODULES.wellness_field_permissions = [...GENERIC_MODULES.field_permissions];
 
-// Automation settings can trigger patient messaging. Keep that write access
-// separate from the shared WhatsApp permission, whose Wellness surface is
-// intentionally read-only.
-WELLNESS_MODULES.wellness_whatsapp_automations = ["write"];
+// Automation settings can trigger patient messaging. Keep read/write access
+// separate from the shared WhatsApp permission.
+WELLNESS_MODULES.wellness_whatsapp_automations = ["read", "write"];
 
 // Per-vertical catalogs (what the matrix renders for each tenant type)
 // ─────────────────────────────────────────────────────────────────────

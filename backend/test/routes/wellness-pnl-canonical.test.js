@@ -127,6 +127,19 @@ describe('GET /api/wellness/reports/pnl-by-service — #565 (HI-16)', () => {
 });
 
 describe('sensitive Wellness route permission boundaries', () => {
+  test('the shared reports.read grant cannot open tenant-wide financial reports', async () => {
+    permissionModule.getUserPermissions = vi.fn(async () => new Set(['reports.read']));
+
+    const res = await request(makeApp({
+      role: 'USER',
+      wellnessRole: 'doctor',
+    })).get('/api/wellness/reports/pnl-by-service');
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(prisma.visit.findMany).not.toHaveBeenCalled();
+  });
+
   test.each([
     ['doctor', 'wellness_reports.read', '/api/wellness/reports/pnl-by-service'],
     ['telecaller', 'wellness_reports.read', '/api/wellness/reports/per-professional'],
@@ -178,7 +191,7 @@ describe('sensitive Wellness route permission boundaries', () => {
   test.each([
     ['finance_analyst', 'wellness_reports.read', '/api/wellness/reports/pnl-by-service'],
     ['frontdesk', 'wellness_telecaller.read', '/api/wellness/telecaller/queue'],
-  ])('a non-denied custom role %s can use its exact permission', async (
+  ])('custom role %s can use its exact permission', async (
     wellnessRole,
     permission,
     path,

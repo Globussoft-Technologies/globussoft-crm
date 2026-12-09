@@ -492,15 +492,10 @@ const patientCsvExportGate = verifyWellnessRole(
   ["telecaller", "admin", "manager"],
   { anyOfPermissions: [{ module: "patients", action: "export" }] },
 );
-// The visits API is shared by the Visits, Appointments, Calendar, Waitlist,
-// and My Appointments pages. Keep the accepted grants to those surfaces;
-// unrelated Patients/Prescriptions/Consents grants do not unlock visit data.
+// A clinical visit contains PHI. Schedule access does not imply permission to
+// read the clinical record; the exact Visits read grant controls this API.
 const visitReadGate = wellnessAnyPerm([
   { module: "visits", action: "read" },
-  { module: "appointments", action: "read" },
-  { module: "my_appointments", action: "read" },
-  { module: "calendar", action: "read" },
-  { module: "waitlist", action: "read" },
 ]);
 // Creating a clinical visit requires the Visits page's exact write grant.
 // Appointment booking and calendar access do not implicitly grant access to
@@ -8260,7 +8255,7 @@ router.get("/locations", async (req, res) => {
 // #216: clinic locations are operational config  admin/manager only.
 router.post(
   "/locations",
-  adminOrPerm("settings", "manage"),
+  adminOrPerm("wellness_locations", "manage"),
   async (req, res) => {
     try {
       const {
@@ -8360,7 +8355,7 @@ router.post(
 
 router.put(
   "/locations/:id",
-  adminOrPerm("settings", "manage"),
+  adminOrPerm("wellness_locations", "manage"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id);
@@ -8464,7 +8459,7 @@ router.put(
 // Same admin-only gate as POST/PUT (clinic config is operational).
 router.delete(
   "/locations/:id",
-  adminOrPerm("settings", "manage"),
+  adminOrPerm("wellness_locations", "manage"),
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -11140,13 +11135,6 @@ const additionalReportReadGate = verifyWellnessRole(["admin", "manager"], {
   anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
   permissionsAuthoritative: true,
 });
-const wellnessFinancialReportDeny = [
-  "clinical",
-  "doctor",
-  "professional",
-  "helper",
-  "telecaller",
-];
 const wellnessFinancialReportReadGate = (module, action = "read") => verifyWellnessRole(
   ["admin", "manager"],
   {
@@ -11157,12 +11145,8 @@ const wellnessFinancialReportReadGate = (module, action = "read") => verifyWelln
 const wellnessFinancialReportExportGate = verifyWellnessRole(
   ["admin", "manager"],
   {
-    anyOfPermissions: [
-      { module: "wellness_reports", action: "export" },
-      { module: "reports", action: "export" },
-    ],
+    anyOfPermissions: [{ module: "wellness_reports", action: "export" }],
     permissionsAuthoritative: true,
-    deny: wellnessFinancialReportDeny,
   },
 );
 
@@ -13133,15 +13117,13 @@ router.delete(
 //  Owner dashboard aggregation 
 
 // #207/#216: the Owner Dashboard data endpoint exposes org-wide P&L,
-// pending-approvals counts, revenue trend, and recommendations. A doctor
-// or telecaller hitting this directly (or via stale frontend cache) sees
-// the full clinic financials. Lock to admin/manager.
+// pending-approvals counts, revenue trend, and recommendations. Require the
+// dashboard's exact page grant; generic reports access does not grant it.
 router.get(
   "/dashboard",
   verifyWellnessRole(["admin", "manager"], {
     anyOfPermissions: [{ module: "wellness_owner_dashboard", action: "read" }],
     permissionsAuthoritative: true,
-    deny: wellnessFinancialReportDeny,
   }),
   async (req, res) => {
     try {

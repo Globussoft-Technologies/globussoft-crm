@@ -63,15 +63,16 @@ afterEach(() => {
 });
 
 describe('Wellness WhatsApp automation authorization', () => {
-  test('a doctor with whatsapp.read can view automation settings', async () => {
+  test('the shared whatsapp.read grant does not authorize automation settings', async () => {
     permissionModule.getUserPermissions = vi.fn(async () => new Set(['whatsapp.read']));
 
     const res = await request(makeApp())
       .get('/api/wellness/whatsapp-automations')
       .set('Authorization', bearer());
 
-    expect(res.status).toBe(200);
-    expect(res.body.settings).toBeTruthy();
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(prisma.tenantSetting.findUnique).not.toHaveBeenCalled();
   });
 
   test('a generic-tenant admin is rejected before the settings handler', async () => {
@@ -115,8 +116,8 @@ describe('Wellness WhatsApp automation authorization', () => {
     expect(prisma.tenantSetting.upsert).not.toHaveBeenCalled();
   });
 
-  test('a non-denied custom role can read settings through whatsapp.read', async () => {
-    permissionModule.getUserPermissions = vi.fn(async () => new Set(['whatsapp.read']));
+  test('a custom role with the exact automation read grant can view settings', async () => {
+    permissionModule.getUserPermissions = vi.fn(async () => new Set(['wellness_whatsapp_automations.read']));
 
     const res = await request(makeApp())
       .get('/api/wellness/whatsapp-automations')

@@ -381,4 +381,17 @@ describe("Practitioner assignment guard", () => {
 
     expect(res.status).toBe(201);
   });
+
+  test("schedule read grants do not authorize the clinical visits list", async () => {
+    prisma.visit.findMany.mockClear();
+    const res = await request(makeApp({
+      role: "USER",
+      wellnessRole: "helper",
+      permissions: ["appointments.read", "calendar.read"],
+    })).get("/api/wellness/visits?limit=1");
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("WELLNESS_ROLE_FORBIDDEN");
+    expect(prisma.visit.findMany).not.toHaveBeenCalled();
+  });
 });

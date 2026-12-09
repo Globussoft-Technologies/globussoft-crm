@@ -59,6 +59,7 @@ const NOTIFICATION_SETTINGS_DEFAULTS_MIGRATION_KEY = 'rbac.notificationSettingsD
 const TRAVEL_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.travelSidebarPermissions.v1';
 const TRAVEL_PUBLIC_LINKS_PERMISSION_MIGRATION_KEY = 'rbac.travelPublicLinksPermission.v1';
 const WELLNESS_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.wellnessSidebarPermissions.v2';
+const WELLNESS_ROUTE_PERMISSION_MIGRATION_KEY = 'rbac.wellnessRoutePermissions.v1';
 const WELLNESS_MY_PACKAGES_CUSTOMER_PERMISSION_MIGRATION_KEY = 'rbac.wellnessMyPackagesCustomerPermission.v1';
 
 const MANAGER_PERMISSIONS = [
@@ -977,6 +978,60 @@ async function migrateWellnessSidebarPermissions(stats, tenantId) {
   });
 }
 
+async function migrateWellnessRoutePermissions(stats, tenantId) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_ROUTE_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  const catalog = getCatalogForVertical('wellness');
+  const grants = sidebarGrantBatch(stats);
+  const roles = await prisma.role.findMany({
+    where: { tenantId },
+    include: { permissions: true },
+  });
+  const settingsRoutePermissions = [
+    ['wellness_holidays', 'write'],
+    ['wellness_holidays', 'delete'],
+    ['wellness_working_hours', 'update'],
+  ];
+
+  for (const role of roles) {
+    const existing = new Set(
+      (role.permissions || []).map((permission) => `${permission.module}.${permission.action}`),
+    );
+    if (!existing.has('settings.manage')) continue;
+    for (const [module, action] of settingsRoutePermissions) {
+      if (catalog[module]?.includes(action)) {
+        grants.add(role.id, existing, module, action);
+      }
+    }
+  }
+
+  await grants.flush();
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_ROUTE_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: WELLNESS_ROUTE_PERMISSION_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
 /**
  * Give existing customer roles the new patient-scoped My Packages grant once.
  * The general Wellness sidebar migration may already have run on a tenant,
@@ -1391,6 +1446,7 @@ async function provisionTenantRbacInternal(stats, tenantId, vertical) {
 
     if (isWellness) {
       await migrateWellnessSidebarPermissions(stats, tenantId);
+      await migrateWellnessRoutePermissions(stats, tenantId);
       await migrateWellnessMyPackagesCustomerPermission(stats, tenantId);
     }
     await migrateNotificationSettingsDefaults(stats, tenantId, vertical);

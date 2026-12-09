@@ -321,7 +321,35 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('wellness_adsgpt.read');
     expect(grants).toContain('wellness_callified.read');
     expect(grants).not.toContain('wellness_my_packages.read');
-    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(3);
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(4);
+  });
+
+  test('focused Wellness route migration adds settings actions without replaying sidebar grants', async () => {
+    mockPrisma.tenantSetting.findUnique.mockImplementation(async ({ where }) => {
+      if (where.tenantId_key.key === 'rbac.wellnessSidebarPermissions.v2') {
+        return { id: 990 };
+      }
+      return null;
+    });
+    mockPrisma.role.findMany.mockResolvedValue([{
+      id: 508,
+      key: 'ADMIN',
+      permissions: [
+        { module: 'settings', action: 'manage' },
+        { module: 'reports', action: 'read' },
+      ],
+    }]);
+
+    await provisionTenantRbac(31, { vertical: 'wellness' });
+
+    const grants = mockPrisma.rolePermission.createMany.mock.calls
+      .flatMap((call) => call[0].data)
+      .filter((row) => row.roleId === 508)
+      .map((row) => `${row.module}.${row.action}`);
+    expect(grants).toContain('wellness_holidays.write');
+    expect(grants).toContain('wellness_holidays.delete');
+    expect(grants).toContain('wellness_working_hours.update');
+    expect(grants).not.toContain('wellness_reports.read');
   });
 
   test('wellness drug migration keeps prescribing writes separate from catalogue writes', async () => {

@@ -118,8 +118,12 @@ const appointmentService = require("../services/appointmentService");
 // ["admin","manager"] gates org-wide reports + catalog edits.
 const { verifyWellnessRole } = require("../middleware/wellnessRole");
 const { roleOrWellnessPermission } = require("../middleware/wellnessPermissionGate");
-const wellnessPageGate = (_roles, module, action) =>
-  roleOrWellnessPermission([], [{ module, action }]);
+const WELLNESS_ROUTE_OPTIONS = {
+  wellnessTenantRequired: true,
+  allowListedWellnessRoles: true,
+};
+const wellnessPageGate = (roles, module, action) =>
+  roleOrWellnessPermission(roles, [{ module, action }], WELLNESS_ROUTE_OPTIONS);
 // RBAC permission gate for the staff-authed "My Prescriptions" page 
 // see GET /api/wellness/my-prescriptions below. Lets any role granted
 // `my_prescriptions.read` view their OWN linked Patient's Rx without
@@ -425,6 +429,7 @@ async function canAssignPractitioner(req) {
 const staffAppointmentBookingGate = roleOrWellnessPermission(
   [],
   [{ module: "book_appointment", action: "write" }],
+  WELLNESS_ROUTE_OPTIONS,
 );
 function requireStaffAppointmentBooking(req, res, next) {
   if (isCustomerBookingSession(req.user)) {
@@ -447,17 +452,24 @@ const adminOrPerm = (module, action) => {
   if (module === "reports" && action === "export") {
     permissions.unshift({ module: "wellness_reports", action: "export" });
   }
-  return roleOrWellnessPermission([], permissions);
+  return roleOrWellnessPermission([], permissions, WELLNESS_ROUTE_OPTIONS);
 };
 const wellnessAnyPerm = (permissions) =>
-  roleOrWellnessPermission([], permissions);
+  roleOrWellnessPermission([], permissions, WELLNESS_ROUTE_OPTIONS);
 
 // Patient operations use the Patients permission card's exact action. The
 // shared PHI gates above intentionally include several unrelated modules for
 // clinical workflows, so they are not precise enough for the Patients page.
-const patientReadPermissionGate = verifyWellnessRole(["admin", "manager"], {
+const patientReadPermissionGate = verifyWellnessRole([
+  "clinical",
+  "doctor",
+  "professional",
+  "telecaller",
+  "admin",
+  "manager",
+], {
   anyOfPermissions: [{ module: "patients", action: "read" }],
-  permissionsAuthoritative: true,
+  deny: ["helper"],
 });
 const patientReadGate = (req, res, next) =>
   patientReadPermissionGate(req, res, () => {
@@ -511,7 +523,9 @@ const visitInventoryUpdateGate = wellnessAnyPerm([
   { module: "inventory", action: "update" },
 ]);
 const prescriptionReadGate = adminOrPerm("prescriptions", "read");
-const prescriptionWriteGate = adminOrPerm("prescriptions", "write");
+const prescriptionWriteGate = verifyWellnessRole(["doctor", "admin"], {
+  denialCode: "CLINICAL_ROLE_REQUIRED",
+});
 const prescriptionUpdateGate = adminOrPerm("prescriptions", "update");
 const consentReadGate = adminOrPerm("consents", "read");
 const consentWriteGate = adminOrPerm("consents", "write");
@@ -1140,15 +1154,29 @@ function parseTenantDateInput(input) {
 // (#326). Without these gates a telecaller / helper / stylist could read all
 // treatment plans and update status  same RBAC class as the prescription
 // hole #326 closed earlier today.
-router.get(
-  "/activetreatment",
-  wellnessAnyPerm([
+const activeTreatmentReadGate = verifyWellnessRole([
+  "clinical",
+  "doctor",
+  "professional",
+  "admin",
+  "manager",
+], {
+  anyOfPermissions: [
     { module: "patients", action: "read" },
     { module: "visits", action: "read" },
-  ]),
+  ],
+  deny: ["telecaller", "helper"],
+});
+const treatmentPlanUpdateGate = verifyWellnessRole(["doctor", "admin"], {
+  denialCode: "CLINICAL_ROLE_REQUIRED",
+});
+
+router.get(
+  "/activetreatment",
+  activeTreatmentReadGate,
   getAllTreatmentPlans,
 );
-router.put("/treatment-plans/:id", patientUpdateGate, updateTreatmentPlan);
+router.put("/treatment-plans/:id", treatmentPlanUpdateGate, updateTreatmentPlan);
 
 // visited patients  PHI read; gate required (was ungated prior to audit).
 router.get("/reports/visit", adminOrPerm("reports", "read"), getPatientsSummary);
@@ -7146,7 +7174,20 @@ router.delete(
 // POST /patients/:id/memberships  purchase a membership for a patient.
 // Computes endDate from plan.durationDays, stamps initial balance from
 // plan.entitlements. Audit-logs MEMBERSHIP_PURCHASE.
-router.post("/patients/:id/memberships", adminOrPerm("services", "write"), async (req, res) => {
+const staffMembershipWriteGate = verifyWellnessRole([
+  "clinical",
+  "doctor",
+  "professional",
+  "admin",
+  "manager",
+], {
+  anyOfPermissions: [
+    { module: "patients", action: "write" },
+    { module: "services", action: "write" },
+  ],
+});
+
+router.post("/patients/:id/memberships", staffMembershipWriteGate, async (req, res) => {
   try {
     const patientId = parseInt(req.params.id, 10);
     const patient = await prisma.patient.findFirst({
@@ -7391,7 +7432,7 @@ router.get("/memberships/:id(\\d+)", adminOrPerm("services", "read"), async (req
 // 410 chosen for expired (mirrors /api/wellness namespace's 410-for-Gone
 // pattern at the top of this file) so the frontend can distinguish "you
 // can buy a new one" from "this never existed."
-router.post("/memberships/:id/redeem", adminOrPerm("services", "write"), async (req, res) => {
+router.post("/memberships/:id/redeem", staffMembershipWriteGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const { serviceId, visitId } = req.body;
@@ -7562,7 +7603,10 @@ router.post("/memberships/:id/redeem", adminOrPerm("services", "write"), async (
 // matches how the existing Memberships card describes value to admins.
 router.get(
   "/memberships/dashboard",
-  adminOrPerm("wellness_memberships", "read"),
+  verifyWellnessRole(["admin", "manager"], {
+    anyOfPermissions: [{ module: "wellness_memberships", action: "read" }],
+    deny: ["clinical", "doctor", "professional", "helper", "telecaller"],
+  }),
   async (req, res) => {
     try {
       const now = new Date();
@@ -7996,7 +8040,9 @@ router.post(
   },
 );
 
-router.post("/ops/run", adminOrPerm("settings", "manage"), async (req, res) => {
+router.post("/ops/run", verifyWellnessRole(["admin", "manager"], {
+  anyOfPermissions: [{ module: "settings", action: "manage" }],
+}), async (req, res) => {
   try {
     const {
       runNpsForTenant,
@@ -11079,7 +11125,34 @@ async function computeExpenseSummary(req) {
 const additionalReportReadGate = verifyWellnessRole(["admin", "manager"], {
   anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
   permissionsAuthoritative: true,
+  deny: ["clinical", "doctor", "professional", "helper", "telecaller"],
 });
+const wellnessFinancialReportDeny = [
+  "clinical",
+  "doctor",
+  "professional",
+  "helper",
+  "telecaller",
+];
+const wellnessFinancialReportReadGate = (module, action = "read") => verifyWellnessRole(
+  ["admin", "manager"],
+  {
+    anyOfPermissions: [{ module, action }],
+    permissionsAuthoritative: true,
+    deny: wellnessFinancialReportDeny,
+  },
+);
+const wellnessFinancialReportExportGate = verifyWellnessRole(
+  ["admin", "manager"],
+  {
+    anyOfPermissions: [
+      { module: "wellness_reports", action: "export" },
+      { module: "reports", action: "export" },
+    ],
+    permissionsAuthoritative: true,
+    deny: wellnessFinancialReportDeny,
+  },
+);
 
 const ADDITIONAL_REPORT_DEFINITIONS = [
   {
@@ -11267,6 +11340,7 @@ router.get(
   verifyWellnessRole(["admin", "manager"], {
     anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
     permissionsAuthoritative: true,
+    deny: wellnessFinancialReportDeny,
   }),
   async (req, res) => {
     try {
@@ -11287,6 +11361,7 @@ router.get(
   verifyWellnessRole(["admin", "manager"], {
     anyOfPermissions: [{ module: "wellness_reports", action: "read" }],
     permissionsAuthoritative: true,
+    deny: wellnessFinancialReportDeny,
   }),
   async (req, res) => {
     try {
@@ -11305,7 +11380,7 @@ router.get(
 
 router.get(
   "/reports/attribution",
-  adminOrPerm("wellness_reports", "read"),
+  wellnessFinancialReportReadGate("wellness_reports"),
   async (req, res) => {
     try {
       const result = await computeAttribution(req);
@@ -11321,7 +11396,7 @@ router.get(
 
 router.get(
   "/reports/per-location",
-  adminOrPerm("wellness_per_location", "read"),
+  wellnessFinancialReportReadGate("wellness_per_location"),
   async (req, res) => {
     try {
       const result = await computePerLocation(req);
@@ -11960,7 +12035,7 @@ const fmtMoney = (n) => {
 
 router.get(
   "/reports/pnl-by-service.csv",
-  adminOrPerm("reports", "export"),
+  wellnessFinancialReportExportGate,
   async (req, res) => {
     try {
       const result = await computePnlByService(req);
@@ -12004,7 +12079,7 @@ router.get(
 
 router.get(
   "/reports/pnl-by-service.pdf",
-  adminOrPerm("reports", "export"),
+  wellnessFinancialReportExportGate,
   async (req, res) => {
     try {
       const result = await computePnlByService(req);
@@ -12067,7 +12142,7 @@ router.get(
 
 router.get(
   "/reports/pnl-by-service.xlsx",
-  adminOrPerm("reports", "export"),
+  wellnessFinancialReportExportGate,
   async (req, res) => {
     try {
       const result = await computePnlByService(req);
@@ -12120,7 +12195,7 @@ router.get(
 
 router.get(
   "/reports/per-professional.csv",
-  adminOrPerm("reports", "export"),
+  wellnessFinancialReportExportGate,
   async (req, res) => {
     try {
       const result = await computePerProfessional(req);
@@ -12150,7 +12225,7 @@ router.get(
 
 router.get(
   "/reports/per-professional.pdf",
-  adminOrPerm("reports", "export"),
+  wellnessFinancialReportExportGate,
   async (req, res) => {
     try {
       const result = await computePerProfessional(req);
@@ -12196,7 +12271,7 @@ router.get(
 
 router.get(
   "/reports/per-professional.xlsx",
-  adminOrPerm("reports", "export"),
+  wellnessFinancialReportExportGate,
   async (req, res) => {
     try {
       const result = await computePerProfessional(req);
@@ -12235,7 +12310,7 @@ router.get(
 
 router.get(
   "/reports/per-location.csv",
-  adminOrPerm("reports", "export"),
+  wellnessFinancialReportExportGate,
   async (req, res) => {
     try {
       const result = await computePerLocation(req);
@@ -12279,7 +12354,7 @@ router.get(
 
 router.get(
   "/reports/per-location.pdf",
-  adminOrPerm("reports", "export"),
+  wellnessFinancialReportExportGate,
   async (req, res) => {
     try {
       const result = await computePerLocation(req);
@@ -12342,7 +12417,7 @@ router.get(
 
 router.get(
   "/reports/per-location.xlsx",
-  adminOrPerm("reports", "export"),
+  wellnessFinancialReportExportGate,
   async (req, res) => {
     try {
       const result = await computePerLocation(req);
@@ -12395,7 +12470,7 @@ router.get(
 
 router.get(
   "/reports/attribution.csv",
-  adminOrPerm("reports", "export"),
+  wellnessFinancialReportExportGate,
   async (req, res) => {
     try {
       const result = await computeAttribution(req);
@@ -12442,7 +12517,7 @@ router.get(
 
 router.get(
   "/reports/attribution.pdf",
-  adminOrPerm("reports", "export"),
+  wellnessFinancialReportExportGate,
   async (req, res) => {
     try {
       const result = await computeAttribution(req);
@@ -12509,7 +12584,7 @@ router.get(
 
 router.get(
   "/reports/attribution.xlsx",
-  adminOrPerm("reports", "export"),
+  wellnessFinancialReportExportGate,
   async (req, res) => {
     try {
       const result = await computeAttribution(req);
@@ -12594,7 +12669,7 @@ const perProductTotalsRow = (totals) => [
 
 router.get(
   "/reports/per-product",
-  adminOrPerm("wellness_reports", "read"),
+  wellnessFinancialReportReadGate("wellness_reports"),
   async (req, res) => {
     try {
       const result = await computePerProduct(req);
@@ -12610,7 +12685,7 @@ router.get(
 
 router.get(
   "/reports/per-product.csv",
-  adminOrPerm("reports", "export"),
+  wellnessFinancialReportExportGate,
   async (req, res) => {
     try {
       const result = await computePerProduct(req);
@@ -12634,7 +12709,7 @@ router.get(
 
 router.get(
   "/reports/per-product.pdf",
-  adminOrPerm("reports", "export"),
+  wellnessFinancialReportExportGate,
   async (req, res) => {
     try {
       const result = await computePerProduct(req);
@@ -12673,7 +12748,7 @@ router.get(
 
 router.get(
   "/reports/per-product.xlsx",
-  adminOrPerm("reports", "export"),
+  wellnessFinancialReportExportGate,
   async (req, res) => {
     try {
       const result = await computePerProduct(req);
@@ -12789,7 +12864,7 @@ async function resolveImportedProductIds(tenantId, rows) {
 // GET /reports/per-product/imports — batches, newest period first.
 router.get(
   "/reports/per-product/imports",
-  adminOrPerm("wellness_reports", "read"),
+  wellnessFinancialReportReadGate("wellness_reports"),
   async (req, res) => {
     try {
       const batches = await prisma.productSalesImport.findMany({
@@ -12808,7 +12883,7 @@ router.get(
 // GET /reports/per-product/import-template?format=csv|xlsx
 router.get(
   "/reports/per-product/import-template",
-  adminOrPerm("wellness_reports", "export"),
+  wellnessFinancialReportExportGate,
   (req, res) => {
     const sample = [
       ["Hair Fact - Gold Veg (M)", "3304", "88", "228515.00", "1417.40", "216394.71", "10702.89", "227097.60"],
@@ -12853,7 +12928,7 @@ router.get(
 // every figure in the report.
 router.post(
   "/reports/per-product/imports",
-  adminOrPerm("wellness_reports", "write"),
+  wellnessFinancialReportReadGate("wellness_reports", "write"),
   express.text({ type: ["text/csv", "text/plain"], limit: "5mb" }),
   productSalesImportUpload.single("file"),
   async (req, res) => {
@@ -13015,7 +13090,7 @@ router.post(
 // DELETE /reports/per-product/imports/:id — rows cascade with the batch.
 router.delete(
   "/reports/per-product/imports/:id",
-  adminOrPerm("wellness_reports", "delete"),
+  wellnessFinancialReportReadGate("wellness_reports", "delete"),
   async (req, res) => {
     try {
       const tenantId = req.user.tenantId;
@@ -13051,7 +13126,11 @@ router.delete(
 // the full clinic financials. Lock to admin/manager.
 router.get(
   "/dashboard",
-  adminOrPerm("wellness_owner_dashboard", "read"),
+  verifyWellnessRole(["admin", "manager"], {
+    anyOfPermissions: [{ module: "wellness_owner_dashboard", action: "read" }],
+    permissionsAuthoritative: true,
+    deny: wellnessFinancialReportDeny,
+  }),
   async (req, res) => {
     try {
       const tenantId = req.user.tenantId;
@@ -15490,7 +15569,7 @@ router.get("/consents/:id/pdf", async (req, res) => {
 // action; staff initiates it.
 router.post(
   "/consents/:id/archive",
-  consentUpdateGate,
+  consentWriteGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id);
@@ -15581,7 +15660,10 @@ const DISPOSITION_STATUS = {
 // it; clinical staff (doctor/professional/helper) must not see this pipeline.
 router.get(
   "/telecaller/queue",
-  adminOrPerm("wellness_telecaller", "read"),
+  verifyWellnessRole(["telecaller", "admin", "manager"], {
+    anyOfPermissions: [{ module: "wellness_telecaller", action: "read" }],
+    deny: ["clinical", "doctor", "professional", "helper"],
+  }),
   async (req, res) => {
     try {
       const leads = await prisma.contact.findMany({
@@ -15634,7 +15716,10 @@ router.get(
 
 router.post(
   "/telecaller/dispose",
-  adminOrPerm("wellness_telecaller", "update"),
+  verifyWellnessRole(["telecaller", "admin", "manager"], {
+    anyOfPermissions: [{ module: "wellness_telecaller", action: "update" }],
+    deny: ["clinical", "doctor", "professional", "helper"],
+  }),
   async (req, res) => {
     try {
       const { contactId, disposition, notes } = req.body || {};

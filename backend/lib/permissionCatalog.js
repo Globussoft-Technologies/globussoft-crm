@@ -465,6 +465,12 @@ for (const [
   WELLNESS_MODULES[targetModule] = [...sourceActions];
 }
 
+// The Holidays and Working Hours route contracts use mutation verbs rather
+// than the generic Settings card's `manage` action. Keep those exact route
+// permissions grantable while preserving their read-only source card.
+WELLNESS_MODULES.wellness_holidays = ["read", "write", "delete"];
+WELLNESS_MODULES.wellness_working_hours = ["read", "update"];
+
 // Field-Level Permissions is shared into Wellness from the generic page
 // catalog. Keep its complete mutation surface available to Wellness roles.
 WELLNESS_MODULES.wellness_field_permissions = [...GENERIC_MODULES.field_permissions];

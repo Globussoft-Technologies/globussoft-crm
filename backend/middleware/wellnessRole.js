@@ -117,12 +117,12 @@ function verifyWellnessRole(allowed, opts = {}) {
     ? opts.anyOfPermissions.filter((p) => p && p.module && p.action)
     : [];
   const permissionsAuthoritative = opts.permissionsAuthoritative === true;
-  // In permission-authoritative mode, explicit grants take precedence over
-  // both the legacy role allowlist and deny list. Other call sites may keep
-  // the older role-first fallback while they are being migrated.
+  // Explicit deny rules protect clinical/operational roles from sensitive
+  // surfaces even if an old sidebar migration left them a broad permission.
   const denyWellnessRoles = Array.isArray(opts.deny)
     ? opts.deny.filter((r) => typeof r === "string" && r)
     : [];
+  const denialCode = opts.denialCode || "WELLNESS_ROLE_FORBIDDEN";
   return async (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({ error: "Authentication required" });
@@ -142,9 +142,33 @@ function verifyWellnessRole(allowed, opts = {}) {
       });
     }
     if (req.user.isOwner) return next();
+
+    // Legacy role-first routes keep their explicit ADMIN/MANAGER and direct
+    // role allowlists. Permission-authoritative routes deliberately skip
+    // these shortcuts and require the saved grant below.
+    if (!permissionsAuthoritative) {
+      if (allowed.includes("admin") && req.user.role === "ADMIN") return next();
+      if (allowed.includes("manager") && req.user.role === "MANAGER") return next();
+    }
+
+    const explicitlyDenied = Boolean(
+      req.user.wellnessRole &&
+      denyWellnessRoles.includes(req.user.wellnessRole),
+    );
+    const deniedClinicalRole = !explicitlyDenied &&
+      denyWellnessRoles.includes("clinical") &&
+      await isCatalogClinical(req, req.user.wellnessRole);
+    if (explicitlyDenied || deniedClinicalRole) {
+      return res.status(403).json({
+        error: RBAC_DENIED_MESSAGE,
+        code: denialCode,
+        allowed,
+      });
+    }
+
     // Permission-authoritative gates check saved grants before considering
-    // legacy role names. This lets admins manage built-in and custom roles
-    // from the same matrix without role-name bypasses.
+    // legacy role names. Explicit deny rules above remain a security boundary
+    // for known clinical/operational roles.
     if (permissionsAuthoritative && anyOfPermissions.length > 0) {
       if (!req.user.tenantId || !req.user.userId) {
         return res.status(403).json({
@@ -177,29 +201,15 @@ function verifyWellnessRole(allowed, opts = {}) {
       }
       return res.status(403).json({
         error: RBAC_DENIED_MESSAGE,
-        code: "WELLNESS_ROLE_FORBIDDEN",
+        code: denialCode,
         allowed,
       });
     }
 
     if (allowed.includes("admin") && req.user.role === "ADMIN") return next();
-    if (allowed.includes("manager") && req.user.role === "MANAGER")
-      return next();
+    if (allowed.includes("manager") && req.user.role === "MANAGER") return next();
     if (req.user.wellnessRole && allowed.includes(req.user.wellnessRole)) {
       return next();
-    }
-    // Legacy role-only gates retain their explicit deny and clinical-role
-    // behavior until migrated to permission-bearing gates.
-    if (
-      denyWellnessRoles.length > 0 &&
-      req.user.wellnessRole &&
-      denyWellnessRoles.includes(req.user.wellnessRole)
-    ) {
-      return res.status(403).json({
-        error: RBAC_DENIED_MESSAGE,
-        code: "WELLNESS_ROLE_FORBIDDEN",
-        allowed,
-      });
     }
     // "clinical" meta-token: passes any wellnessRole the tenant's
     // WellnessRoleType catalog marks as `canTakeVisits = true`. This
@@ -237,7 +247,7 @@ function verifyWellnessRole(allowed, opts = {}) {
     // technical metadata, not user-visible toast copy.
     return res.status(403).json({
       error: RBAC_DENIED_MESSAGE,
-      code: "WELLNESS_ROLE_FORBIDDEN",
+      code: denialCode,
       allowed,
     });
   };

@@ -76,6 +76,16 @@ describe('PERMISSION_CATALOG shape', () => {
       }
     }
   });
+
+  it('catalogs the exact Wellness Holidays and Working Hours route actions', () => {
+    const wellness = getCatalogForVertical('wellness');
+
+    expect(wellness.wellness_holidays).toEqual(['read', 'write', 'delete']);
+    expect(wellness.wellness_working_hours).toEqual(['read', 'update']);
+    expect(isValidPermissionForVertical('wellness_holidays', 'write', 'wellness')).toBe(true);
+    expect(isValidPermissionForVertical('wellness_working_hours', 'update', 'wellness')).toBe(true);
+    expect(isValidPermissionForVertical('wellness_holidays', 'write', 'generic')).toBe(false);
+  });
 });
 
 describe('isValidPermission (union surface)', () => {

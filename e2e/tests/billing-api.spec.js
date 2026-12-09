@@ -410,7 +410,11 @@ test.describe("Billing API — PATCH /:id terminal-status guard (#202, #304)", (
   }) => {
     test.skip(!token || !seedContactId, "auth/seed unavailable");
     const inv = await createValidInvoice(request);
-    await authPost(request, `/api/billing/${inv.id}/void`, {});
+    const voidRes = await authPost(request, `/api/billing/${inv.id}/void`, {
+      reason: "Terminal status regression setup",
+    });
+    expect(voidRes.status()).toBe(200);
+    expect((await voidRes.json()).status).toBe("VOIDED");
 
     // PATCH must refuse — the route's terminal-status guard returns
     // 422 with code INVALID_INVOICE_TRANSITION. Pre-#304, the legacy

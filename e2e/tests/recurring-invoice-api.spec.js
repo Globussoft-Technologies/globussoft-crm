@@ -370,7 +370,9 @@ test.afterAll(async ({ request }) => {
   if (tokens.admin) {
     for (const id of createdInvoiceIds) {
       await request.post(`${API}/billing/${id}/void`, {
-        headers: authHeader(tokens.admin), data: {}, timeout: REQUEST_TIMEOUT,
+        headers: authHeader(tokens.admin),
+        data: { reason: 'E2E cleanup' },
+        timeout: REQUEST_TIMEOUT,
       }).catch(() => { /* best-effort */ });
     }
     for (const id of createdContactIds) {
@@ -382,7 +384,9 @@ test.afterAll(async ({ request }) => {
   if (tokens.wellnessAdmin) {
     for (const id of createdWellnessInvoiceIds) {
       await request.post(`${API}/billing/${id}/void`, {
-        headers: authHeader(tokens.wellnessAdmin), data: {}, timeout: REQUEST_TIMEOUT,
+        headers: authHeader(tokens.wellnessAdmin),
+        data: { reason: 'E2E cleanup' },
+        timeout: REQUEST_TIMEOUT,
       }).catch(() => { /* best-effort */ });
     }
     for (const id of createdWellnessContactIds) {
@@ -570,8 +574,11 @@ test.describe('Recurring Invoice Engine — voided source exemption', () => {
     const past = new Date(Date.now() - 3600 * 1000).toISOString();
     await backdateNextRecur(inv.id, past);
     // Use the public POST /:id/void endpoint — it writes status='VOIDED'.
-    const voidRes = await authPost(request, tokens.admin, `/billing/${inv.id}/void`, {});
+    const voidRes = await authPost(request, tokens.admin, `/billing/${inv.id}/void`, {
+      reason: 'Recurring source skip regression setup',
+    });
     expect(voidRes.status()).toBe(200);
+    expect((await voidRes.json()).status).toBe('VOIDED');
 
     const before = await findChildInvoices(inv.id, inv.tenantId);
     const beforeCount = before.length;

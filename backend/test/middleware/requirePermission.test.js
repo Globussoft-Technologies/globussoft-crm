@@ -21,6 +21,7 @@ const {
   getUserPermissions,
   clearAllCache,
   requirePermission,
+  requireAnyPermission,
   hasPermissionForRoute,
 } = require('../../middleware/requirePermission');
 
@@ -380,6 +381,70 @@ describe('requirePermission', () => {
 
     expect(res.status).toHaveBeenCalledWith(403);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'RBAC_DENIED' }));
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  test('Wellness-only permission returns WELLNESS_TENANT_REQUIRED outside Wellness', async () => {
+    prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'generic' });
+    const next = vi.fn();
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+
+    await requirePermission('patient_wallets', 'read')(
+      { user: { userId: 7, tenantId: 12, role: 'ADMIN' } },
+      res,
+      next,
+    );
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      code: 'WELLNESS_TENANT_REQUIRED',
+    }));
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  test('Wellness-only permission returns WELLNESS_ROLE_FORBIDDEN when a Wellness user lacks it', async () => {
+    prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'wellness' });
+    prisma.userRole.findMany = vi.fn().mockResolvedValue([]);
+    const next = vi.fn();
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+
+    await requirePermission('patient_wallets', 'read')(
+      { user: { userId: 7, tenantId: 12, role: 'USER' } },
+      res,
+      next,
+    );
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+      code: 'WELLNESS_ROLE_FORBIDDEN',
+    }));
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  test('Wellness-only any-permission gates return the vertical and role denial codes', async () => {
+    const gate = requireAnyPermission([
+      { module: 'wellness_pos', action: 'read' },
+      { module: 'wellness_pos', action: 'write' },
+    ]);
+    const next = vi.fn();
+    const genericRes = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'travel' });
+
+    await gate({ user: { userId: 7, tenantId: 12, role: 'ADMIN' } }, genericRes, next);
+
+    expect(genericRes.json).toHaveBeenCalledWith(expect.objectContaining({
+      code: 'WELLNESS_TENANT_REQUIRED',
+    }));
+    expect(next).not.toHaveBeenCalled();
+
+    prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'wellness' });
+    prisma.userRole.findMany = vi.fn().mockResolvedValue([]);
+    const wellnessRes = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    await gate({ user: { userId: 7, tenantId: 12, role: 'USER' } }, wellnessRes, next);
+
+    expect(wellnessRes.json).toHaveBeenCalledWith(expect.objectContaining({
+      code: 'WELLNESS_ROLE_FORBIDDEN',
+    }));
     expect(next).not.toHaveBeenCalled();
   });
 

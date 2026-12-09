@@ -571,6 +571,48 @@ describe('anyOfPermissions (RBAC fallback)', () => {
     expect(requirePermissionModule.getUserPermissions).not.toHaveBeenCalled();
   });
 
+  test('explicit deny wins over a grant in permission-authoritative mode', async () => {
+    const mw = verifyWellnessRole(
+      ['admin', 'manager'],
+      {
+        anyOfPermissions: [{ module: 'wellness_reports', action: 'read' }],
+        permissionsAuthoritative: true,
+        deny: ['doctor', 'professional'],
+      },
+    );
+    const { req, res, next } = makeReq({
+      user: {
+        role: 'USER',
+        wellnessRole: 'doctor',
+        userId: 42,
+        tenantId: 1,
+      },
+      perms: ['wellness_reports.read'],
+    });
+
+    await mw(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(requirePermissionModule.getUserPermissions).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  test('supports route-specific denial codes for clinical-only actions', async () => {
+    const mw = verifyWellnessRole(['doctor', 'admin'], {
+      denialCode: 'CLINICAL_ROLE_REQUIRED',
+    });
+    const { req, res, next } = makeReq({
+      user: { role: 'MANAGER', userId: 42, tenantId: 1 },
+    });
+
+    await mw(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.body.code).toBe('CLINICAL_ROLE_REQUIRED');
+    expect(next).not.toHaveBeenCalled();
+  });
+
   test('omitting anyOfPermissions leaves behaviour identical to before (literal-only)', async () => {
     // No 2nd argument → no RBAC fallback. USER with no wellnessRole and
     // appointments.read grant still gets 403 because the gate has no

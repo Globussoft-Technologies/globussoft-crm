@@ -20,35 +20,53 @@ function denyWellnessRole(res) {
   });
 }
 
+function denyWellnessTenant(res) {
+  return res.status(403).json({
+    error: RBAC_DENIED_MESSAGE,
+    code: 'WELLNESS_TENANT_REQUIRED',
+  });
+}
+
 /**
  * Preserve an existing role gate while allowing an exact page permission for
  * staff in an authoritative Wellness tenant. This is intentionally not a
  * general replacement for verifyRole: generic/travel tenants and customers
  * retain the original role-only behaviour.
  */
-function roleOrWellnessPermission(allowedRoles, permissions) {
+function roleOrWellnessPermission(allowedRoles, permissions, opts = {}) {
   const roles = new Set((allowedRoles || []).map((role) => String(role).toUpperCase()));
   const requiredKeys = (permissions || []).map(({ module, action }) => `${module}.${action}`);
+  const wellnessTenantRequired = opts.wellnessTenantRequired === true;
 
   return async (req, res, next) => {
     const user = req.user;
     if (!user) return res.status(401).json({ error: 'Unauthorized' });
     let wellnessTenant = false;
-
-    // OWNER is the explicit cross-tenant superuser capability. Every
-    // tenant-scoped role, including ADMIN and MANAGER, follows its permission
-    // rows so API actions match the Roles & Permissions matrix.
-    if (user.isOwner) return next();
+    if (user.isOwner && !wellnessTenantRequired) return next();
 
     try {
       const resolved = await tenantVerticalModule.resolveTenantVerticalDetailed(user.tenantId);
-      if (resolved.lookupFailed || !resolved.vertical) return deny(res);
+      if (resolved.lookupFailed || !resolved.vertical) {
+        return wellnessTenantRequired ? denyWellnessTenant(res) : deny(res);
+      }
       if (resolved.vertical !== 'wellness') {
+        if (wellnessTenantRequired) return denyWellnessTenant(res);
+        if (user.isOwner) return next();
         if (String(user.userType || '').toUpperCase() === 'CUSTOMER') return deny(res);
         return roles.has(String(user.role || '').toUpperCase()) ? next() : deny(res);
       }
       wellnessTenant = true;
+      // OWNER is the explicit cross-tenant superuser capability, but the
+      // route's vertical boundary still applies before that bypass.
+      if (user.isOwner) return next();
       if (String(user.userType || '').toUpperCase() === 'CUSTOMER') return denyWellnessRole(res);
+      // Preserve explicit legacy role allowlists only where the route opts
+      // into them. Exact-matrix routes continue to require saved grants for
+      // ADMIN and MANAGER too.
+      if (
+        opts.allowListedWellnessRoles === true &&
+        roles.has(String(user.role || '').toUpperCase())
+      ) return next();
 
       const effectivePermissions = await permissionModule.getUserPermissions(
         user.tenantId,

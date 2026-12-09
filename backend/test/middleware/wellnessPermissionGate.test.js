@@ -132,6 +132,42 @@ describe('roleOrWellnessPermission', () => {
     }
   });
 
+  test('preserves an explicit page-role allowlist in a Wellness tenant', async () => {
+    const { roleOrWellnessPermission } = require('../../middleware/wellnessPermissionGate');
+    const gate = roleOrWellnessPermission(
+      ['ADMIN', 'MANAGER'],
+      [{ module: 'wellness_giftcards', action: 'update' }],
+      { wellnessTenantRequired: true, allowListedWellnessRoles: true },
+    );
+
+    const ctx = makeReqResNext({ role: 'MANAGER' });
+    await gate(ctx.req, ctx.res, ctx.next);
+
+    expect(ctx.next).toHaveBeenCalledOnce();
+    expect(permissionModule.getUserPermissions).not.toHaveBeenCalled();
+  });
+
+  test('Wellness-specific wrappers return WELLNESS_TENANT_REQUIRED on other verticals', async () => {
+    const { roleOrWellnessPermission } = require('../../middleware/wellnessPermissionGate');
+    tenantVerticalModule.resolveTenantVerticalDetailed.mockResolvedValue({
+      vertical: 'generic',
+      lookupFailed: false,
+      error: null,
+    });
+    const gate = roleOrWellnessPermission(
+      ['ADMIN'],
+      [{ module: 'wellness_giftcards', action: 'read' }],
+      { wellnessTenantRequired: true },
+    );
+    const ctx = makeReqResNext({ role: 'ADMIN' });
+
+    await gate(ctx.req, ctx.res, ctx.next);
+
+    expect(ctx.res.statusCode).toBe(403);
+    expect(ctx.res.body.code).toBe('WELLNESS_TENANT_REQUIRED');
+    expect(ctx.next).not.toHaveBeenCalled();
+  });
+
   test('fails closed for CUSTOMER users and permission lookup failures', async () => {
     const { roleOrWellnessPermission } = require('../../middleware/wellnessPermissionGate');
     const gate = roleOrWellnessPermission(

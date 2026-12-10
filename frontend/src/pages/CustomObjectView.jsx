@@ -50,7 +50,7 @@ export default function CustomObjectView() {
   if (!entity) return <div style={{ padding: '3rem', textAlign: 'center', color: '#ef4444' }}>Entity Schema "{entityName}" restricted or undefined.</div>;
 
   return (
-    <div style={{ padding: '2rem', height: '100%', display: 'flex', flexDirection: 'column', animation: 'fadeIn 0.5s ease-out' }}>
+    <div className="custom-object-view-page" style={{ padding: '2rem', height: '100%', display: 'flex', flexDirection: 'column', animation: 'fadeIn 0.5s ease-out' }}>
       <header style={{ marginBottom: '2.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '1.5rem' }}>
           <Link to="/objects" style={{ color: 'var(--text-secondary)', textDecoration: 'none', background: 'var(--subtle-bg)', padding: '0.75rem', borderRadius: '8px', display: 'flex' }}>
@@ -71,7 +71,7 @@ export default function CustomObjectView() {
         </div>
       </header>
 
-      <div className="card" style={{ flex: 1, overflow: 'auto', background: 'var(--table-header-bg)', padding: '0' }}>
+      <div className="card custom-object-records-card" style={{ flex: 1, overflow: 'auto', background: 'var(--table-header-bg)', padding: '0' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
           <thead>
             <tr style={{ background: 'var(--subtle-bg-2)', borderBottom: '1px solid var(--border-color)' }}>
@@ -86,7 +86,7 @@ export default function CustomObjectView() {
           </thead>
           <tbody>
             {records.map(r => (
-              <tr key={r.id} style={{ borderBottom: '1px solid var(--border-color)', transition: 'background 0.2s' }} onMouseOver={e=>e.currentTarget.style.background='var(--subtle-bg-2)'} onMouseOut={e=>e.currentTarget.style.background='transparent'}>
+              <tr key={r.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
                 <td style={{ padding: '1rem 1.5rem', fontSize: '0.875rem', fontFamily: 'monospace', color: 'var(--text-secondary)' }}>EAV-{r.id}</td>
                 {entity.fields.map(f => (
                   <td key={f.id} style={{ padding: '1rem 1.5rem', fontSize: '0.875rem' }}>
@@ -106,8 +106,8 @@ export default function CustomObjectView() {
       </div>
 
       {showAdd && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(15, 23, 42, 0.9)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, animation: 'fadeIn 0.2s ease-out' }}>
-          <div className="card" style={{ padding: '2.5rem', width: '500px', border: '1px solid rgba(236, 72, 153, 0.4)', boxShadow: '0 25px 50px rgba(0,0,0,0.8)' }}>
+        <div className="custom-object-record-backdrop" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(15, 23, 42, 0.9)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, animation: 'fadeIn 0.2s ease-out' }}>
+          <div className="card custom-object-record-modal" style={{ padding: '2.5rem', width: '500px', border: '1px solid rgba(236, 72, 153, 0.4)', boxShadow: '0 25px 50px rgba(0,0,0,0.8)' }}>
             <h3 style={{ fontSize: '1.5rem', fontWeight: 'bold', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
               <Plus size={24} color="#ec4899"/> Add New {entity.name.slice(0,-1)}
             </h3>
@@ -133,7 +133,7 @@ export default function CustomObjectView() {
               ))}
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '1rem' }}>
-                <button type="button" onClick={()=>setShowAdd(false)} style={{ background: 'transparent', color: 'var(--text-secondary)', border: 'none', cursor: 'pointer' }}>Cancel</button>
+                <button type="button" className="custom-object-record-modal__cancel" onClick={()=>setShowAdd(false)} style={{ cursor: 'pointer' }}>Cancel</button>
                 <button type="submit" className="btn-primary" style={{ background: '#ec4899', border: 'none', color: '#fff' }}>Insert Database Record</button>
               </div>
             </form>

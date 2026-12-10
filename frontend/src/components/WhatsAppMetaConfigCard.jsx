@@ -222,7 +222,7 @@ function CopyRow({ label, value, hint, compactHints }) {
   );
 }
 
-export default function WhatsAppMetaConfigCard({ embedded = false, compactHints = false, onConnectionStatusChange }) {
+export default function WhatsAppMetaConfigCard({ embedded = false, compactHints = false, onConnectionStatusChange, onCancel }) {
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -429,6 +429,7 @@ export default function WhatsAppMetaConfigCard({ embedded = false, compactHints 
           )}
 
           <form className="wa-meta-config-form" onSubmit={handleConnect}>
+            <div className="wa-meta-config-form__body">
             <ConfigSection
               number="01"
               title="WhatsApp Business account"
@@ -489,8 +490,19 @@ export default function WhatsAppMetaConfigCard({ embedded = false, compactHints 
                 </div>
               </div>
             </ConfigSection>
+            </div>
 
+            <div className="wa-meta-config-form__footer">
             <div className="wa-config-actions">
+              {onCancel && (
+                <button
+                  type="button"
+                  className="wa-config-secondary-button"
+                  onClick={onCancel}
+                >
+                  Cancel
+                </button>
+              )}
               <button
                 type="submit"
                 className="wa-config-primary-button"
@@ -547,6 +559,7 @@ export default function WhatsAppMetaConfigCard({ embedded = false, compactHints 
               Nothing is activated until Meta confirms these credentials. Saved tokens are encrypted and only
               ever shown masked.
             </p>
+            </div>
           </form>
 
           {connected && (

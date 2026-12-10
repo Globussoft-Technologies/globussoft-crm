@@ -996,8 +996,18 @@ body[data-vertical="generic"]
     min-height: 0;
     max-width: 100%;
     box-sizing: border-box;
+    overflow: hidden;
+  }
+
+  .marketing-page--generic-sequence .marketing-sequence-scroll-region {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    box-sizing: border-box;
     overflow-x: hidden;
-    overflow-y: scroll;
+    overflow-y: auto;
     scrollbar-width: thin;
     scrollbar-gutter: stable;
     scrollbar-color: var(--scrollbar-thumb) var(--subtle-bg-2);
@@ -1005,26 +1015,36 @@ body[data-vertical="generic"]
   }
 
   .marketing-page--generic-sequence
-    > .marketing-page__sequence-surface::-webkit-scrollbar {
+    .marketing-sequence-scroll-region::-webkit-scrollbar {
     display: block;
     width: 10px;
   }
 
   .marketing-page--generic-sequence
-    > .marketing-page__sequence-surface::-webkit-scrollbar-track {
+    .marketing-sequence-scroll-region::-webkit-scrollbar-track {
     background: var(--subtle-bg-2);
   }
 
   .marketing-page--generic-sequence
-    > .marketing-page__sequence-surface::-webkit-scrollbar-thumb {
+    .marketing-sequence-scroll-region::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb);
     border: 2px solid var(--subtle-bg-2);
     border-radius: 8px;
   }
 
   .marketing-page--generic-sequence
-    > .marketing-page__sequence-surface::-webkit-scrollbar-thumb:hover {
+    .marketing-sequence-scroll-region::-webkit-scrollbar-thumb:hover {
     background: var(--scrollbar-thumb-hover);
+  }
+
+  .marketing-page--generic-sequence .marketing-sequence-actions--generic {
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    min-width: 0;
+    padding: 0;
+    background: var(--bg-color);
+    border: 0;
+    box-shadow: none;
   }
 
   .marketing-page--generic-sequence .generic-sequence-canvas::-webkit-scrollbar {
@@ -1064,6 +1084,33 @@ body[data-vertical="generic"]
     scrollbar-gutter: auto !important;
   }
 
+  .marketing-page--generic-templates {
+    height: 100% !important;
+    min-height: 0;
+    overflow: hidden !important;
+  }
+
+  .marketing-page--generic-templates > .generic-campaign-templates {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .marketing-page--generic-templates
+    .generic-campaign-templates__header {
+    flex: 0 0 auto;
+  }
+
+  .marketing-page--generic-templates
+    .generic-campaign-templates__scroll-region {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
   .marketing-page--generic:has(> .workflow-page) {
     overflow: hidden;
   }
@@ -1092,6 +1139,137 @@ body[data-vertical="generic"]
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
   }
+}
+
+.marketing-channel-config-dialog--whatsapp {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: min(92vh, 900px);
+  min-height: 0;
+  overflow: hidden !important;
+}
+
+.marketing-channel-config-dialog--whatsapp
+  .marketing-channel-config-dialog__close {
+  position: absolute;
+  top: 1.25rem;
+  right: 1.25rem;
+  z-index: 2;
+}
+
+.marketing-channel-config-dialog--whatsapp .wa-meta-config-card-header {
+  padding-right: 3.5rem;
+}
+
+.marketing-channel-config-dialog--whatsapp
+  .marketing-channel-config-dialog__header {
+  flex: 0 0 auto;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.marketing-channel-config-dialog--whatsapp
+  .marketing-channel-config-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.marketing-channel-config-dialog--whatsapp .wa-meta-config-card--embedded {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.marketing-channel-config-dialog--whatsapp .wa-meta-config-form {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.marketing-channel-config-dialog--whatsapp .wa-meta-config-form__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-right: 0.25rem;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.marketing-channel-config-dialog--whatsapp .wa-meta-config-form__footer {
+  flex: 0 0 auto;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+  background: var(--modal-bg);
+}
+
+.marketing-channel-config-dialog--whatsapp
+  .wa-meta-config-form__footer
+  .wa-config-actions {
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* Generic Inbox dialogs keep their controls visible while only the form
+   fields scroll. The modifier is rendered only for Generic CRM tenants. */
+.inbox-modal--generic {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden !important;
+}
+
+.inbox-modal--generic > .inbox-modal__header {
+  flex: 0 0 auto;
+  margin-bottom: 1rem !important;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.inbox-modal--generic .inbox-modal__form {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.inbox-modal--generic .inbox-modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding-right: 0.25rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.inbox-modal--generic .inbox-modal__footer {
+  flex: 0 0 auto;
+  margin-top: 0 !important;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+  background: var(--modal-bg);
+}
+
+.inbox-modal--generic.card,
+.inbox-modal--generic.card:hover {
+  transform: none !important;
+  transition: none !important;
+}
+
+.inbox-modal--generic.card::before,
+.inbox-modal--generic.card:hover::before {
+  display: none !important;
+  content: none !important;
 }
 
 /* Generic Leads must be able to grow beyond a short laptop viewport. Layout
@@ -1516,7 +1694,11 @@ body[data-vertical="generic"]
 }
 
 body[data-vertical="generic"] [data-testid="embed-allowlist-page"] {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
   padding: 0 !important;
+  overflow-x: hidden !important;
 }
 
 body[data-vertical="generic"]
@@ -1552,6 +1734,45 @@ body[data-vertical="generic"] .sandbox-page {
   padding: 0 !important;
 }
 
+body[data-vertical="generic"] .sandbox-snapshots-card.card,
+body[data-vertical="generic"] .sandbox-snapshots-card.card:hover {
+  transform: none !important;
+  transition: none !important;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+  border-color: var(--border-color);
+}
+
+body[data-vertical="generic"] .sandbox-snapshots-card.card::before,
+body[data-vertical="generic"] .sandbox-snapshots-card.card:hover::before {
+  display: none !important;
+  content: none !important;
+}
+
+body[data-vertical="generic"] .sandbox-modal-backdrop,
+body[data-vertical="generic"] .sandbox-modal-backdrop:hover {
+  opacity: 1 !important;
+  background: rgba(15, 23, 42, 0.5) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: none !important;
+}
+
+body[data-vertical="generic"] .sandbox-modal-card.card,
+body[data-vertical="generic"] .sandbox-modal-card.card:hover {
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  background: var(--modal-bg, #fff) !important;
+  border-color: var(--border-color) !important;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18) !important;
+}
+
+body[data-vertical="generic"] .sandbox-modal-card.card::before,
+body[data-vertical="generic"] .sandbox-modal-card.card:hover::before {
+  display: none !important;
+  content: none !important;
+}
+
 body[data-vertical="generic"]
   .app-main
   > main.generic-page-content:has(.custom-objects-page) {
@@ -1563,6 +1784,156 @@ body[data-vertical="generic"] .custom-objects-page {
   padding: 0 !important;
 }
 
+.custom-objects-page .custom-object-entity-card.card,
+.custom-objects-page .custom-object-entity-card.card:hover {
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  border-color: var(--border-color) !important;
+  box-shadow: none !important;
+}
+
+.custom-objects-page .custom-object-entity-card.card::before,
+.custom-objects-page .custom-object-entity-card.card:hover::before {
+  display: none !important;
+  content: none !important;
+}
+
+.custom-objects-page .custom-object-field-badge {
+  color: var(--text-primary) !important;
+  background: var(--input-bg, var(--surface-color)) !important;
+}
+
+body[data-vertical="generic"] .custom-object-view-page .card,
+body[data-vertical="generic"] .custom-object-view-page .card:hover {
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  border-color: var(--border-color) !important;
+  box-shadow: none !important;
+}
+
+body[data-vertical="generic"] .custom-object-view-page .card::before,
+body[data-vertical="generic"] .custom-object-view-page .card:hover::before {
+  display: none !important;
+  content: none !important;
+}
+
+body[data-vertical="generic"] .custom-object-record-backdrop,
+body[data-vertical="generic"] .custom-object-record-backdrop:hover {
+  box-sizing: border-box;
+  padding: 1rem;
+  opacity: 1 !important;
+  background: rgba(15, 23, 42, 0.55) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: none !important;
+}
+
+body[data-vertical="generic"] .custom-object-record-modal.card,
+body[data-vertical="generic"] .custom-object-record-modal.card:hover {
+  box-sizing: border-box;
+  width: min(500px, 100%) !important;
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  background: var(--modal-bg, var(--surface-color, #ffffff)) !important;
+  border-color: var(--border-color) !important;
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.22) !important;
+}
+
+body[data-vertical="generic"] .custom-object-record-modal.card::before,
+body[data-vertical="generic"] .custom-object-record-modal.card:hover::before {
+  display: none !important;
+  content: none !important;
+}
+
+body[data-vertical="generic"] .custom-object-record-modal__cancel {
+  min-height: 38px;
+  padding: 0.5rem 1rem;
+  color: var(--text-primary) !important;
+  background: var(--input-bg, var(--surface-color)) !important;
+  border: 1px solid var(--border-color) !important;
+  border-radius: 8px;
+  opacity: 1 !important;
+}
+
+/* Generic Custom Objects uses a stable dialog shell: the title and actions
+   remain visible while only long schema fields scroll. The overlay dims the
+   page without blurring it, and the global card hover animation is disabled. */
+body[data-vertical="generic"] .custom-object-create-backdrop,
+body[data-vertical="generic"] .custom-object-create-backdrop:hover {
+  box-sizing: border-box;
+  padding: 1rem;
+  opacity: 1 !important;
+  background: rgba(15, 23, 42, 0.55) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: none !important;
+}
+
+body[data-vertical="generic"] .custom-object-create-modal.card,
+body[data-vertical="generic"] .custom-object-create-modal.card:hover {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(600px, 100%) !important;
+  max-height: min(90dvh, 720px) !important;
+  min-height: 0;
+  padding: 0 !important;
+  overflow: hidden !important;
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  background: var(--modal-bg, var(--surface-color, #ffffff)) !important;
+  border-color: var(--border-color) !important;
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.22) !important;
+}
+
+body[data-vertical="generic"] .custom-object-create-modal.card::before,
+body[data-vertical="generic"] .custom-object-create-modal.card:hover::before {
+  display: none !important;
+  content: none !important;
+}
+
+body[data-vertical="generic"] .custom-object-create-modal__header {
+  flex: 0 0 auto;
+  padding: 1.5rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+body[data-vertical="generic"] .custom-object-create-modal__form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+body[data-vertical="generic"] .custom-object-create-modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 1.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+body[data-vertical="generic"] .custom-object-create-modal__footer {
+  flex: 0 0 auto;
+  padding: 1rem 1.5rem;
+  background: var(--modal-bg, var(--surface-color, #ffffff));
+  border-top: 1px solid var(--border-color);
+}
+
+body[data-vertical="generic"] .custom-object-create-modal__cancel {
+  min-height: 38px;
+  padding: 0.5rem 1rem;
+  color: var(--text-primary) !important;
+  background: var(--input-bg, var(--surface-color)) !important;
+  border: 1px solid var(--border-color) !important;
+  border-radius: 8px;
+  opacity: 1 !important;
+}
+
 body[data-vertical="generic"]
   .app-main
   > main.generic-page-content:has(.zapier-page) {
@@ -1572,6 +1943,37 @@ body[data-vertical="generic"]
 
 body[data-vertical="generic"] .zapier-page {
   padding: 0 !important;
+}
+
+/* Zapier and Developer Ecosystem are static Generic CRM work surfaces.
+   Neutralize presentation-only hover motion without touching controls or
+   their event handlers. */
+body[data-vertical="generic"] .zapier-page div,
+body[data-vertical="generic"] .zapier-page div:hover,
+body[data-vertical="generic"] .developer-page div,
+body[data-vertical="generic"] .developer-page div:hover {
+  transform: none !important;
+  filter: none !important;
+  transition: none !important;
+}
+
+body[data-vertical="generic"] .zapier-page .card,
+body[data-vertical="generic"] .zapier-page .card:hover,
+body[data-vertical="generic"] .developer-page .card,
+body[data-vertical="generic"] .developer-page .card:hover {
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  border-color: var(--border-color) !important;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2) !important;
+}
+
+body[data-vertical="generic"] .zapier-page .card::before,
+body[data-vertical="generic"] .zapier-page .card:hover::before,
+body[data-vertical="generic"] .developer-page .card::before,
+body[data-vertical="generic"] .developer-page .card:hover::before {
+  display: none !important;
+  content: none !important;
 }
 
 body[data-vertical="generic"]
@@ -1751,11 +2153,84 @@ body[data-vertical="generic"]
 }
 
 body[data-vertical="generic"] .deal-insights-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0 !important;
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
   padding: 0 !important;
-  overflow-x: clip;
+  overflow: hidden;
+}
+
+body[data-vertical="generic"] .deal-insights-fixed-header {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+body[data-vertical="generic"] .deal-insights-scroll-region {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+body[data-vertical="generic"]
+  .generic-import-wizard
+  .generic-import-mapping-picker-header {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+body[data-vertical="generic"]
+  .generic-import-wizard
+  .generic-import-mapping-picker-legend,
+body[data-vertical="generic"]
+  .generic-import-wizard
+  .generic-import-mapping-picker-add {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+body[data-vertical="generic"]
+  .generic-import-wizard
+  .generic-import-mapping-picker-options {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+body[data-vertical="generic"] .deal-insights-group-card.card {
+  transform: none;
+  transition: none;
+  border-color: var(--border-color);
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+}
+
+body[data-vertical="generic"] .deal-insights-group-card.card:hover {
+  transform: none;
+  transition: none;
+  border-color: var(--border-color);
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+}
+
+body[data-vertical="generic"] .deal-insights-group-card.card::before {
+  display: none;
+  content: none;
+}
+
+body[data-vertical="generic"] .deal-insights-group-card.card:hover::before {
+  display: none;
+  content: none;
 }
 
 /* Keep Generic CRM Sales Pipelines aligned with Leads. The page carries a
@@ -1765,10 +2240,32 @@ body[data-vertical="generic"]
   > main.generic-page-content:has(.generic-pipelines-page) {
   box-sizing: border-box;
   padding: 1rem !important;
+  min-height: 0;
+  overflow: hidden !important;
 }
 
 body[data-vertical="generic"] .generic-pipelines-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
   padding: 0 !important;
+  overflow: hidden;
+}
+
+body[data-vertical="generic"] .generic-pipelines-header {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+body[data-vertical="generic"] .generic-pipelines-scroll-region {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .expenses-page > .card,
@@ -1896,6 +2393,49 @@ button {
   max-width: 100%;
   white-space: normal !important;
   overflow-wrap: anywhere;
+}
+
+body[data-vertical="generic"] .landing-site-generate-modal--generic {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
+}
+
+body[data-vertical="generic"]
+  .landing-site-generate-modal--generic
+  .landing-site-generate-modal__header {
+  flex: 0 0 auto;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+body[data-vertical="generic"]
+  .landing-site-generate-modal--generic
+  .landing-site-generate-modal__header
+  > p {
+  margin-bottom: 0 !important;
+}
+
+body[data-vertical="generic"]
+  .landing-site-generate-modal--generic
+  .landing-site-generate-modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 1rem 0.25rem 1rem 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+body[data-vertical="generic"]
+  .landing-site-generate-modal--generic
+  .landing-site-generate-modal__footer {
+  flex: 0 0 auto;
+  margin-top: 0 !important;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+  background: var(--modal-bg, #fff);
 }
 
 @media (max-width: 520px) {
@@ -3874,18 +4414,144 @@ body[data-vertical="generic"] .staff-directory-page .staff-team-card:hover::befo
   opacity: 1 !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+  transform: none !important;
+  transition: none !important;
 }
 
 .staff-create-card--generic:hover {
-  transform: none;
-  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18);
-  border-color: var(--border-color);
+  transform: none !important;
+  transition: none !important;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18) !important;
+  border-color: var(--border-color) !important;
 }
 
 .staff-create-card--generic::before,
 .staff-create-card--generic:hover::before {
   display: none;
   content: none;
+}
+
+.staff-create-card--generic .staff-create-card__header {
+  flex: 0 0 auto;
+  padding: 1.5rem 2.25rem 1rem;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--modal-bg, #fff);
+}
+
+.staff-create-card--generic .staff-create-card__header > p {
+  margin-bottom: 0 !important;
+}
+
+.staff-create-card--generic .staff-create-card__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 1rem 2.25rem;
+}
+
+.staff-create-card--generic .staff-create-card__footer {
+  flex: 0 0 auto;
+  margin-top: 0 !important;
+  padding: 1rem 2.25rem;
+  border-top: 1px solid var(--border-color);
+  background: var(--modal-bg, #fff);
+}
+
+.staff-availability-panel--generic,
+.staff-availability-panel--generic:hover,
+.staff-availability-card--generic,
+.staff-availability-card--generic:hover {
+  transform: none !important;
+  transition: none !important;
+}
+
+.staff-availability-panel--generic:hover {
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28) !important;
+  border-color: var(--border-color) !important;
+}
+
+.staff-availability-panel--generic::before,
+.staff-availability-panel--generic:hover::before,
+.staff-availability-card--generic::before,
+.staff-availability-card--generic:hover::before {
+  display: none !important;
+  content: none !important;
+}
+
+body[data-vertical="generic"] .pickup-plot-modal--generic,
+body[data-vertical="generic"] .pickup-person-modal--generic {
+  display: flex;
+  flex-direction: column;
+  padding: 0 !important;
+  overflow: hidden !important;
+  transform: none !important;
+  transition: none !important;
+}
+
+body[data-vertical="generic"] .pickup-plot-modal--generic:hover,
+body[data-vertical="generic"] .pickup-person-modal--generic:hover {
+  transform: none !important;
+  transition: none !important;
+  border-color: var(--border-color) !important;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18) !important;
+}
+
+body[data-vertical="generic"] .pickup-plot-modal--generic::before,
+body[data-vertical="generic"] .pickup-plot-modal--generic:hover::before,
+body[data-vertical="generic"] .pickup-person-modal--generic::before,
+body[data-vertical="generic"] .pickup-person-modal--generic:hover::before {
+  display: none !important;
+  content: none !important;
+}
+
+body[data-vertical="generic"] .pickup-plot-modal__header,
+body[data-vertical="generic"] .pickup-person-modal__header {
+  flex: 0 0 auto;
+  margin-bottom: 0 !important;
+  padding: 1.25rem 1.5rem 1rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+body[data-vertical="generic"] .pickup-plot-modal__body,
+body[data-vertical="generic"] .pickup-person-modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 1rem 1.5rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+body[data-vertical="generic"] .pickup-plot-modal__footer,
+body[data-vertical="generic"] .pickup-person-modal__footer {
+  flex: 0 0 auto;
+  margin-top: 0 !important;
+  padding: 1rem 1.5rem;
+  border-top: 1px solid var(--border-color);
+  background: var(--modal-bg, #fff);
+}
+
+body[data-vertical="generic"] .billing-person-modal--generic,
+body[data-vertical="generic"] .billing-person-modal--generic:hover {
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  border-color: var(--border-color) !important;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18) !important;
+}
+
+body[data-vertical="generic"] .billing-person-modal--generic::before,
+body[data-vertical="generic"] .billing-person-modal--generic:hover::before {
+  display: none !important;
+  content: none !important;
 }
 
 /* Generic Edit Staff is an opaque, stationary form surface. */
@@ -4026,6 +4692,56 @@ body[data-vertical="generic"] .generic-template-card:not(:hover) {
 
 body[data-vertical="generic"] .generic-template-card:hover {
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+}
+
+body[data-vertical="generic"] .generic-template-modal {
+  display: flex !important;
+  flex-direction: column;
+  overflow: hidden !important;
+}
+
+body[data-vertical="generic"]
+  .generic-template-modal
+  .generic-template-modal__header {
+  flex: 0 0 auto;
+  margin-bottom: 0 !important;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+body[data-vertical="generic"]
+  .generic-template-modal
+  .generic-template-modal__layout {
+  flex: 1 1 auto;
+  min-height: 0 !important;
+  padding: 1rem 0.25rem 1rem 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+body[data-vertical="generic"]
+  .generic-template-modal
+  .generic-template-modal__footer {
+  flex: 0 0 auto;
+  margin-top: 0 !important;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+  background: var(--modal-bg, var(--surface-color));
+}
+
+body[data-vertical="generic"] .generic-template-modal.card,
+body[data-vertical="generic"] .generic-template-modal.card:hover {
+  transform: none !important;
+  transition: none !important;
+  border-color: var(--border-color);
+}
+
+body[data-vertical="generic"] .generic-template-modal.card::before,
+body[data-vertical="generic"] .generic-template-modal.card:hover::before {
+  display: none !important;
+  content: none !important;
 }
 
 body[data-vertical="generic"]
@@ -12195,6 +12911,56 @@ body[data-vertical="generic"]
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.workflow-embedded-page.workflow-page--generic .workflow-main {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.workflow-embedded-page.workflow-page--generic .workflow-list-shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.workflow-embedded-page.workflow-page--generic .workflow-list-summary--generic {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 1rem;
+}
+.workflow-embedded-page.workflow-page--generic
+  .workflow-list-summary--generic
+  .workflow-heading {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  margin: 0 0 12px;
+  padding-right: 12rem;
+}
+.workflow-embedded-page.workflow-page--generic
+  .workflow-list-summary--generic
+  .workflow-heading h1 {
+  margin-bottom: 4px;
+}
+.workflow-embedded-page.workflow-page--generic
+  .workflow-list-summary--generic
+  .workflow-usage {
+  grid-column: 2;
+  grid-row: 1;
+  z-index: 1;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+}
+.workflow-embedded-page.workflow-page--generic
+  .workflow-list-scroll-region--generic {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
 [data-theme="dark"] .workflow-page:not(.workflow-editor-page) .workflow-topbar,
 [data-theme="dark"]
   .workflow-page:not(.workflow-editor-page)
@@ -12447,6 +13213,308 @@ body[data-vertical="generic"] .tasks-filterbar__refresh {
 body[data-vertical="generic"] .tasks-filterbar__refresh:hover {
   color: var(--text-primary);
   background: var(--subtle-bg);
+}
+
+.tasks-controls-stack {
+  display: contents;
+}
+
+body[data-vertical="generic"] .tasks-controls-row--generic {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  width: 100%;
+  margin-bottom: 1.75rem;
+  overflow-x: hidden;
+  overflow-y: hidden;
+}
+
+body[data-vertical="generic"] .tasks-summary-chips--generic {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  margin-bottom: 0;
+  padding: 2px 2px 4px;
+  overflow: visible;
+}
+
+body[data-vertical="generic"] .tasks-summary-chips--generic > .compact-stat-chip {
+  flex: 0 0 auto;
+  min-width: max-content;
+  padding-inline: 0.35rem !important;
+  gap: 0.2rem !important;
+  font-size: clamp(0.6rem, 0.66vw, 0.72rem) !important;
+}
+
+body[data-vertical="generic"] .tasks-summary-chips--generic > .compact-stat-chip svg {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+}
+
+body[data-vertical="generic"] .tasks-summary-chips--generic > .compact-stat-chip strong {
+  font-size: inherit !important;
+}
+
+body[data-vertical="generic"] .tasks-filterbar--generic {
+  flex: 0 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  margin-left: auto;
+  margin-bottom: 0;
+  padding-bottom: 4px;
+  overflow: visible;
+}
+
+body[data-vertical="generic"] .tasks-filterbar--generic .tasks-filterbar__search {
+  flex: 1 1 280px;
+  min-width: 220px;
+}
+
+body[data-vertical="generic"] .tasks-header-search--generic {
+  flex: 0 1 280px;
+  width: 280px;
+  min-width: 220px;
+  max-width: 320px;
+}
+
+body[data-vertical="generic"] .task-rules-modal {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  transform: none;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--modal-bg, #fff);
+  box-shadow: var(--shadow-lg, 0 18px 45px rgba(0, 0, 0, 0.24));
+  transition: none;
+}
+
+body[data-vertical="generic"] .task-rules-modal:hover {
+  transform: none;
+  border-color: var(--border-color);
+  box-shadow: var(--shadow-lg, 0 18px 45px rgba(0, 0, 0, 0.24));
+}
+
+body[data-vertical="generic"] .task-rules-modal::before,
+body[data-vertical="generic"] .task-rules-modal:hover::before {
+  display: none;
+  content: none;
+}
+
+body[data-vertical="generic"] .task-history-modal.card {
+  transform: none;
+  transition: none;
+  border-color: var(--border-color);
+  box-shadow: var(--shadow-lg, 0 18px 45px rgba(0, 0, 0, 0.24));
+}
+
+body[data-vertical="generic"] .task-history-modal.card:hover {
+  transform: none;
+  transition: none;
+  border-color: var(--border-color);
+  box-shadow: var(--shadow-lg, 0 18px 45px rgba(0, 0, 0, 0.24));
+}
+
+body[data-vertical="generic"] .task-history-modal.card::before {
+  display: none;
+  content: none;
+}
+
+body[data-vertical="generic"] .task-history-modal.card:hover::before {
+  display: none;
+  content: none;
+}
+
+body[data-vertical="generic"] .task-rules-modal__header {
+  flex: 0 0 auto;
+  padding: 1.5rem 1.5rem 1rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+body[data-vertical="generic"] .task-rules-modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 1rem 1.5rem;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+body[data-vertical="generic"] .task-rules-modal__footer {
+  flex: 0 0 auto;
+  padding: 1rem 1.5rem 1.25rem;
+  border-top: 1px solid var(--border-color);
+  background: var(--modal-bg, #fff);
+}
+
+body[data-vertical="generic"] .tasks-filterbar--generic .input-field {
+  flex: 0 1 clamp(98px, 6.7vw, 112px);
+  width: clamp(98px, 6.7vw, 112px);
+  min-width: 0;
+  box-sizing: border-box;
+  padding-inline: 0.45rem;
+}
+
+/* Keep task-details scrolling inside the fixed header/footer without showing a rail. */
+.generic-task-details-dialog {
+  overflow: hidden !important;
+  overflow-x: hidden !important;
+  overflow-y: hidden !important;
+  scrollbar-width: none !important;
+  scrollbar-gutter: auto !important;
+  -ms-overflow-style: none !important;
+}
+
+.generic-task-details-dialog::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.generic-task-details-body {
+  scrollbar-width: none !important;
+  scrollbar-gutter: auto !important;
+  -ms-overflow-style: none !important;
+}
+
+.generic-task-details-body::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.invoice-pdf-preview--generic.card,
+.invoice-pdf-preview--generic.card:hover {
+  transform: none !important;
+  transition: none !important;
+  border-color: var(--border-color) !important;
+  box-shadow: 0 24px 70px rgba(15, 23, 42, 0.28) !important;
+}
+
+.invoice-pdf-preview--generic.card::before,
+.invoice-pdf-preview--generic.card:hover::before {
+  display: none !important;
+  content: none !important;
+}
+
+.invoice-recurring-modal--generic.card,
+.invoice-recurring-modal--generic.card:hover {
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  background: var(--bg-color, #fff) !important;
+  border-color: var(--border-color) !important;
+  box-shadow: 0 18px 45px rgba(15, 23, 42, 0.24) !important;
+  backdrop-filter: none !important;
+}
+
+.invoice-recurring-modal--generic.card::before,
+.invoice-recurring-modal--generic.card:hover::before {
+  display: none !important;
+  content: none !important;
+}
+
+.invoice-recurring-backdrop--generic,
+.invoice-recurring-backdrop--generic:hover {
+  opacity: 1 !important;
+  background: rgba(0, 0, 0, 0.5) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: none !important;
+}
+
+.expense-create-backdrop--generic {
+  align-items: center !important;
+  overflow: hidden !important;
+  background: rgba(15, 23, 42, 0.5) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.expense-create-modal--generic {
+  height: auto !important;
+  max-height: calc(100dvh - 2rem) !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden !important;
+}
+
+.expense-create-modal--generic .expense-create-modal__header {
+  flex: 0 0 auto;
+  margin: 0 !important;
+  padding: 1.25rem 1.5rem 1rem;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--modal-bg, var(--bg-color));
+}
+
+.expense-create-modal--generic .expense-create-modal__form {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.expense-create-modal--generic .expense-create-modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1rem 1.5rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.expense-create-modal--generic .expense-create-modal__body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.expense-create-modal--generic .expense-create-modal__footer {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 1rem 1.5rem 1.25rem;
+  border-top: 1px solid var(--border-color);
+  background: var(--modal-bg, var(--bg-color));
+}
+
+.expense-details-backdrop--generic,
+.expense-details-backdrop--generic:hover {
+  opacity: 1 !important;
+  background: rgba(15, 23, 42, 0.5) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition: none !important;
+}
+
+.expense-details-modal--generic,
+.expense-details-modal--generic:hover {
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  box-shadow: none !important;
+}
+
+.expense-details-modal--generic::before,
+.expense-details-modal--generic:hover::before {
+  display: none !important;
+  content: none !important;
 }
 
 .tasks-summary-cards {

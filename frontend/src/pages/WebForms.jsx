@@ -19296,6 +19296,16 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           padding: 20px 22px 22px;
           background: var(--surface-color);
         }
+        .web-form-builder-generic :is(
+          .wf-embed-modal,
+          .wf-embed-modal-head,
+          .wf-embed-modal-body
+        ) {
+          background: var(--modal-bg, #ffffff) !important;
+          opacity: 1;
+          backdrop-filter: none;
+          -webkit-backdrop-filter: none;
+        }
         .wf-copy-field {
           display: grid;
           gap: 8px;

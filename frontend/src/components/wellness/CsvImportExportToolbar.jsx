@@ -442,28 +442,32 @@ function SearchableMappingFieldSelect({ value, options, onChange, ariaLabel, tit
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       {open && (
-        <div role="listbox" aria-label={`${ariaLabel} options`} style={{ position: "absolute", zIndex: 1, top: "calc(100% + 4px)", left: 0, right: 0, minWidth: 220, maxHeight: 280, overflowY: "auto", padding: 6, border: "1px solid var(--border-color)", borderRadius: 8, background: "var(--popover-bg, var(--surface-color, #fff))", color: "var(--text-primary, inherit)", opacity: 1, boxShadow: "0 12px 28px rgba(0,0,0,.18)" }}>
-          <input
-            type="search"
-            autoFocus
-            className="input-field"
-            placeholder="Search fields"
-            aria-label={`${ariaLabel} search`}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            style={{ width: "100%", boxSizing: "border-box", marginBottom: 6, minHeight: 32, height: 32 }}
-          />
-          <div style={{ display: "flex", gap: 12, padding: "0.2rem 0.5rem 0.45rem", color: "var(--text-secondary)", fontSize: "0.7rem" }}>
+        <div className="generic-import-mapping-picker" role="listbox" aria-label={`${ariaLabel} options`} style={{ position: "absolute", zIndex: 1, top: "calc(100% + 4px)", left: 0, right: "auto", width: "max(100%, 240px)", minWidth: 240, maxWidth: "min(270px, calc(100vw - 2rem))", maxHeight: 280, overflow: "hidden", padding: 6, border: "1px solid var(--border-color)", borderRadius: 8, background: "var(--popover-bg, var(--surface-color, #fff))", color: "var(--text-primary, inherit)", opacity: 1, boxShadow: "0 12px 28px rgba(0,0,0,.18)", display: "flex", flexDirection: "column" }}>
+          <div className="generic-import-mapping-picker-header">
+            <input
+              type="search"
+              autoFocus
+              className="input-field"
+              placeholder="Search fields"
+              aria-label={`${ariaLabel} search`}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              style={{ width: "100%", boxSizing: "border-box", marginBottom: 6, minHeight: 32, height: 32 }}
+            />
+          <div className="generic-import-mapping-picker-legend" style={{ display: "flex", gap: 12, padding: "0.2rem 0.5rem 0.45rem", color: "var(--text-secondary)", fontSize: "0.7rem" }}>
             <span><span aria-hidden="true" style={{ display: "inline-block", width: 7, height: 7, marginRight: 4, borderRadius: "50%", background: "#374151" }} />Default field</span>
             <span><span aria-hidden="true" style={{ display: "inline-block", width: 7, height: 7, marginRight: 4, borderRadius: "50%", background: "#4338ca" }} />Custom field</span>
           </div>
-          <button type="button" role="option" aria-selected={value === "__add_new_field__"} onClick={() => choose("__add_new_field__")} style={{ width: "100%", padding: "0.45rem 0.5rem", border: 0, background: value === "__add_new_field__" ? "var(--accent-bg, #eef2ff)" : "transparent", color: "inherit", textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}><span>＋ Add new field</span><span style={{ color: "var(--text-secondary)", fontSize: "0.75rem", fontWeight: 600, whiteSpace: "nowrap" }}>Total fields: {options.length}</span></button>
+          <button className="generic-import-mapping-picker-add" type="button" role="option" aria-selected={value === "__add_new_field__"} onClick={() => choose("__add_new_field__")} style={{ width: "100%", padding: "0.45rem 0.35rem", border: 0, background: value === "__add_new_field__" ? "var(--accent-bg, #eef2ff)" : "transparent", color: "inherit", textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}><span style={{ whiteSpace: "nowrap" }}>＋ Add new field</span><span style={{ color: "var(--text-secondary)", fontSize: "0.7rem", fontWeight: 600, whiteSpace: "nowrap" }}>Total fields: {options.length}</span></button>
+          </div>
+          <div className="generic-import-mapping-picker-options" data-testid="generic-import-mapping-picker-options">
           {filteredOptions.map((field) => {
             const fieldValue = getMappingFieldValue(field);
             const isDefaultField = !String(field.key || "").startsWith("cf_");
             return <button key={field.id || fieldValue} type="button" role="option" aria-selected={fieldValue === value} onClick={() => choose(fieldValue)} style={{ width: "100%", padding: "0.45rem 0.5rem", border: 0, background: fieldValue === value ? "var(--accent-bg, #eef2ff)" : "transparent", color: isDefaultField ? "inherit" : "#4338ca", fontWeight: "inherit", textAlign: "left", cursor: "pointer" }}>{getMappingFieldLabel(field)}</button>;
           })}
           {!filteredOptions.length && <div style={{ padding: "0.5rem", color: "var(--text-secondary)", fontSize: "0.85rem" }}>No CRM fields found</div>}
+          </div>
         </div>
       )}
     </div>

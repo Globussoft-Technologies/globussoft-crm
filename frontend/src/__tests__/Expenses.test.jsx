@@ -194,6 +194,14 @@ describe('<Expenses /> — page surface', () => {
     fireEvent.click(screen.getByRole('button', { name: /New Expense/i }));
     expect(await screen.findByRole('heading', { name: /New Expense/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Submit for Approval/i })).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Create Expense' });
+    const modal = dialog.querySelector('.expense-create-modal--generic');
+    const body = modal.querySelector('.expense-create-modal__body');
+    const footer = modal.querySelector('.expense-create-modal__footer');
+    expect(dialog).toHaveClass('expense-create-backdrop--generic');
+    expect(modal).toContainElement(body);
+    expect(modal).toContainElement(footer);
+    expect(body).not.toContainElement(footer);
   });
 
   it('places the Generic date filter beside New Expense without an expense-list heading', async () => {
@@ -373,6 +381,11 @@ describe('<Expenses /> — page surface', () => {
       'title',
       'Software/Tech Expenses',
     );
+
+    fireEvent.click(paymentLabel);
+    const detailsDialog = screen.getByRole('dialog', { name: /Expense details for/i });
+    expect(detailsDialog).toHaveClass('expense-details-backdrop--generic');
+    expect(detailsDialog.querySelector('.expense-details-modal--generic')).toBeInTheDocument();
   });
 
   it('Category dropdown defaults to "Building Rent" and lists the canonical 21-item CATEGORY_OPTIONS', async () => {

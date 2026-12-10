@@ -292,11 +292,19 @@ describe('<Marketing /> — Generic campaign workflow', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Configure WhatsApp' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Configure WhatsApp' });
+    expect(dialog).toHaveClass('marketing-channel-config-dialog--whatsapp');
+    expect(dialog.querySelector('.marketing-channel-config-dialog__header')).not.toBeInTheDocument();
+    expect(dialog.querySelector('.marketing-channel-config-dialog__close')).toBeInTheDocument();
+    expect(dialog.querySelector('.marketing-channel-config-dialog__body')).toBeInTheDocument();
     expect(dialog.parentElement).toHaveStyle({ background: 'transparent', backdropFilter: 'none' });
     expect(dialog).not.toHaveClass('card');
     expect(dialog).toHaveStyle({ background: 'var(--modal-bg)', color: 'var(--text-primary)', opacity: '1', backdropFilter: 'none' });
     expect(dialog.querySelector(':scope > .card')).not.toBeInTheDocument();
     expect(await within(dialog).findByText('WhatsApp / Meta Configuration')).toBeInTheDocument();
+    expect(dialog.querySelector('.wa-meta-config-form__body')).toBeInTheDocument();
+    expect(dialog.querySelector('.wa-meta-config-form__footer')).toBeInTheDocument();
+    expect(dialog.querySelector('.marketing-channel-config-dialog__header h2')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     expect(within(dialog).queryByText('Twilio SMS')).not.toBeInTheDocument();
     expect(fetchApiMock).toHaveBeenCalledWith('/api/whatsapp/config/status', { silent: true });
 
@@ -307,7 +315,8 @@ describe('<Marketing /> — Generic campaign workflow', () => {
     const smsDialog = screen.getByRole('dialog', { name: 'Configure SMS' });
     expect(smsDialog).toHaveStyle({ maxHeight: 'none', overflowY: 'visible' });
     expect(smsDialog.querySelector(':scope > .card')).not.toBeInTheDocument();
-    expect(await within(smsDialog).findByText('Twilio SMS')).toBeInTheDocument();
+    expect(within(smsDialog).queryByText('Twilio SMS')).not.toBeInTheDocument();
+    expect(within(smsDialog).queryByText(/available under Communication Channels/i)).not.toBeInTheDocument();
     expect(within(smsDialog).queryByText('WhatsApp / Meta Configuration')).not.toBeInTheDocument();
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/sms/config', { silent: true }));
 
@@ -354,6 +363,10 @@ describe('<Marketing /> — Generic campaign workflow', () => {
     }
 
     expect(await screen.findByRole('button', { name: 'Add a condition' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add a condition' }).parentElement).toHaveClass(
+      'marketing-sequence-actions--generic',
+    );
+    expect(document.querySelector('.marketing-campaign-grid').closest('.marketing-sequence-scroll-region')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Select drafts' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create Sequence' })).not.toBeInTheDocument();
   });
@@ -378,6 +391,7 @@ describe('<Marketing /> — Generic campaign workflow', () => {
 
     const templatesTab = await screen.findByRole('button', { name: 'Templates' });
     const emailTab = screen.getByRole('button', { name: 'Email Sequences' });
+    expect(templatesTab.closest('.marketing-page')).toHaveClass('marketing-page--generic-templates');
     expect(templatesTab.style.background).toBe('var(--primary-color, var(--accent-color))');
     expect(emailTab.style.background).toBe('transparent');
     expect(templatesTab.closest('.marketing-page')).not.toHaveClass('marketing-page--generic-sequence');

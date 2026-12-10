@@ -242,6 +242,32 @@
   text-decoration: none;
 }
 .gs-app:hover { border-color: var(--settings-accent); }
+
+/* Generic CRM settings surfaces are stationary work areas. Keep the global
+   card shimmer/lift and the integration-tile border animation from changing
+   their appearance as the pointer crosses forms or tile content. Interactive
+   controls retain their own focus, selected, and pressed states. */
+.gs-page[data-settings-vertical="generic"] .gs-section > .card,
+.gs-page[data-settings-vertical="generic"] .gs-section > .card:hover {
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  border-color: var(--border-color) !important;
+  box-shadow: 0 2px 5px rgb(0 0 0 / 2%) !important;
+}
+.gs-page[data-settings-vertical="generic"] .gs-section > .card::before,
+.gs-page[data-settings-vertical="generic"] .gs-section > .card:hover::before {
+  display: none !important;
+  content: none !important;
+}
+.gs-page[data-settings-vertical="generic"] .gs-app,
+.gs-page[data-settings-vertical="generic"] .gs-app:hover {
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  border-color: var(--border-color) !important;
+  box-shadow: none !important;
+}
 .gs-app-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; margin-bottom: 17px; background: color-mix(in srgb, currentColor 12%, transparent); }
 .gs-app-icon--violet { color: #8b5cf6; }
 .gs-app-icon--blue { color: #3b82f6; }

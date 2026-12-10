@@ -399,10 +399,10 @@ export default function Tickets() {
       )}
 
       {isCreateModalOpen && (
-        <div className="tickets-modal-backdrop" role="presentation" onMouseDown={(e) => {
+        <div className="tickets-modal-backdrop tickets-create-ticket-backdrop" role="presentation" onMouseDown={(e) => {
           if (e.target === e.currentTarget) setIsCreateModalOpen(false);
         }}>
-          <div className="card tickets-create-modal" role="dialog" aria-modal="true" aria-labelledby="create-ticket-title">
+          <div className="card tickets-create-modal tickets-create-ticket-modal" role="dialog" aria-modal="true" aria-labelledby="create-ticket-title">
             <div className="tickets-modal-header">
               <h2 id="create-ticket-title">
                 <Plus size={20} color="var(--accent-color)" /> Create Ticket
@@ -418,7 +418,7 @@ export default function Tickets() {
             </div>
           <form onSubmit={createTicket} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>Subject</label>
+              <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>Subject <span className="tickets-required-marker" aria-hidden="true">*</span></label>
               <input
                 type="text" required className="input-field" placeholder="e.g. Login page not loading"
                 value={form.subject} onChange={e => updateField('subject', e.target.value)}

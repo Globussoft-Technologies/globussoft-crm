@@ -179,9 +179,19 @@ describe('Generic CRM template personalization', () => {
     expect(screen.getByLabelText('Template Name')).toHaveValue('');
   });
 
+  it('keeps the Generic template modal header and footer outside the scrolling editor body', async () => {
+    render(<GenericCampaignTemplates />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create New Template' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Create campaign template' });
+    expect(dialog.querySelector('.generic-template-modal__header')).toBeInTheDocument();
+    expect(dialog.querySelector('.generic-template-modal__layout')).toBeInTheDocument();
+    expect(dialog.querySelector('.generic-template-modal__footer')).toBeInTheDocument();
+  });
+
   it('offers an All filter and shows CRM and Meta WhatsApp templates together', async () => {
     fetchApiMock.mockImplementation((url) => {
-      if (url === '/api/email-templates?paginate=1&page=1&limit=10') {
+      if (url === '/api/email-templates?paginate=1&page=1&limit=12') {
         return Promise.resolve({
           items: [
             { id: 1, name: 'Email welcome', subject: 'Welcome', channel: 'EMAIL' },
@@ -210,7 +220,10 @@ describe('Generic CRM template personalization', () => {
     expect(screen.getByText('SMS reminder')).toBeInTheDocument();
     expect(await screen.findByText('meta_notice')).toBeInTheDocument();
     expect(screen.getByTestId('generic-all-template-grid')).toHaveStyle({ display: 'grid' });
-    expect(fetchApiMock).toHaveBeenCalledWith('/api/email-templates?paginate=1&page=1&limit=10');
+    expect(fetchApiMock).toHaveBeenCalledWith('/api/email-templates?paginate=1&page=1&limit=12');
+
+    expect(screen.getByRole('heading', { name: 'Templates' }).closest('.generic-campaign-templates__header')).toBeInTheDocument();
+    expect(screen.getByTestId('generic-all-template-grid').closest('.generic-campaign-templates__scroll-region')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Create New Template' }));
     expect(screen.getByRole('combobox', { name: 'Template Type' })).toHaveValue('EMAIL');
@@ -483,9 +496,34 @@ describe('Generic CRM template personalization', () => {
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/whatsapp/templates/sync', {
       method: 'POST',
       body: JSON.stringify({}),
+      silent: true,
     }));
     expect(await screen.findByLabelText('Meta approval status: Approved')).toBeInTheDocument();
     expect(notifyObj.info).toHaveBeenCalledWith('Synced 1 WhatsApp template from Meta');
+  });
+
+  it('explains that Meta must be connected before Generic CRM templates can sync', async () => {
+    window.history.pushState({}, '', '/marketing?tab=templates&templateChannel=WHATSAPP');
+    const notConnected = Object.assign(new Error('WhatsApp template sync failed.'), {
+      code: 'NOT_CONNECTED',
+      status: 404,
+    });
+    fetchApiMock.mockImplementation((url, options = {}) => {
+      if (String(url).startsWith('/api/email-templates?paginate=1')) return Promise.resolve({ items: [], pagination: { totalPages: 1 } });
+      if (url === '/api/whatsapp/templates/sync' && options.method === 'POST') return Promise.reject(notConnected);
+      if (url === '/api/whatsapp/templates' && !options.method) return Promise.resolve([]);
+      if (String(url).startsWith('/api/contacts')) return Promise.resolve({ data: [] });
+      return Promise.resolve({ fields: [] });
+    });
+
+    render(<GenericCampaignTemplates />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync from Meta' }));
+
+    const message = 'Meta is not connected. Connect your WhatsApp Business account before syncing templates.';
+    await waitFor(() => expect(notifyObj.error).toHaveBeenCalledWith(message));
+    expect(notifyObj.error).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Something went wrong on our end/i)).not.toBeInTheDocument();
   });
 
   it('syncs and reuses a Meta template when the selected default already exists', async () => {
@@ -564,7 +602,7 @@ describe('Generic CRM template personalization', () => {
     render(<GenericCampaignTemplates />);
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith(
-      '/api/email-templates?paginate=1&page=1&limit=10&channel=EMAIL',
+      '/api/email-templates?paginate=1&page=1&limit=12&channel=EMAIL',
     ));
 
     fireEvent.click(await screen.findByRole('button', { name: /create new template/i }));

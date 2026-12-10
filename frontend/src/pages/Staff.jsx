@@ -2375,7 +2375,7 @@ export default function Staff() {
           }}
         >
           <div
-            className="card staff-availability-panel"
+            className={`card staff-availability-panel${isGeneric ? " staff-availability-panel--generic" : ""}`}
             style={{
               width: isGeneric ? "min(1100px, 100%)" : undefined,
               maxHeight: isGeneric ? "85vh" : undefined,
@@ -2585,6 +2585,7 @@ export default function Staff() {
                 {availability.map((member) => (
                   <div
                     key={member.id}
+                    className={isGeneric ? "staff-availability-card--generic" : undefined}
                     style={{
                       padding: "0.75rem",
                       borderRadius: "6px",
@@ -2592,7 +2593,7 @@ export default function Staff() {
                         ? "rgba(34,197,94,0.08)"
                         : "rgba(239,68,68,0.08)",
                       border: `1px solid ${member.available ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.2)"}`,
-                      transition: "all 0.2s",
+                      transition: isGeneric ? "none" : "all 0.2s",
                     }}
                   >
                     <div
@@ -3321,6 +3322,7 @@ export default function Staff() {
                 boxShadow: "0 16px 36px rgba(15, 23, 42, 0.18)",
               }}
             >
+              <div className="staff-create-card__header">
               <div
                 style={{
                   display: "flex",
@@ -3368,6 +3370,8 @@ export default function Staff() {
                 The new member will be added to your organization and can sign
                 in immediately with the credentials below.
               </p>
+              </div>
+              <div className="staff-create-card__body">
               <div
                 style={{
                   display: "flex",
@@ -3774,7 +3778,9 @@ export default function Staff() {
                   </label>
                 )}
               </div>
+              </div>
               <div
+                className="staff-create-card__footer"
                 style={{
                   display: "flex",
                   gap: "0.5rem",

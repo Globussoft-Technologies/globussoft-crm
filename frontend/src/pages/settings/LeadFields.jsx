@@ -1445,9 +1445,11 @@ export default function LeadFields({
           </div>
         </div>
 
+        <div className="field-config-scroll-region">
         {loading ? (
           <div className="field-config-loading"><Loader size={18} className="spin" /> Loading fields…</div>
         ) : groupEntries.map((group) => renderConfigGroup(group.name, group.fields, { custom: group.custom, groupKey: group.key, customGroup: group.customGroup, totalCount: group.totalCount }))}
+        </div>
 
         {creating && (
           <section className="field-config-create" aria-label="Add field">

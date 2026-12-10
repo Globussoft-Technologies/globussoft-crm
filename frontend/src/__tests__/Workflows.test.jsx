@@ -98,6 +98,24 @@ describe("Workflows page", () => {
     expect(fetchApiMock).toHaveBeenCalledWith("/api/workflows");
   });
 
+  it("separates the Generic embedded webhook summary from the scrolling workflow rows", async () => {
+    render(
+      <AuthContext.Provider value={{ tenant: { vertical: "generic" }, user: null }}>
+        <Workflows webhookOnly embedded />
+      </AuthContext.Provider>,
+    );
+
+    const heading = await screen.findByRole("heading", { name: "All workflows" });
+    const summary = heading.closest(".workflow-list-summary");
+    const usage = summary.querySelector(".workflow-usage");
+    const scrollRegion = summary.nextElementSibling;
+
+    expect(summary).toBeInTheDocument();
+    expect(summary).toHaveClass("workflow-list-summary--generic");
+    expect(usage).toHaveTextContent(/active workflows/i);
+    expect(scrollRegion).toHaveClass("workflow-list-scroll-region--generic");
+  });
+
   it("shows Contact-backed records as Leads in the Generic CRM workflow type", async () => {
     fetchApiMock.mockImplementation((path) => mockApi(path, {
       "/api/workflows": [{

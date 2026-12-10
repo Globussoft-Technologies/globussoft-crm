@@ -18,10 +18,10 @@ describe('Generic CRM filled input contrast', () => {
     const css = readFileSync(join(process.cwd(), 'src/pages/Leads.css'), 'utf8');
 
     expect(css).toMatch(
-      /\.create-lead-form--generic\.create-lead-form--scrollable\s*\{[^}]*overflow-y:\s*auto;/s,
+      /\.create-lead-form--generic\.create-lead-form--scrollable\s+\.create-lead-form__body\s*\{[^}]*overflow-y:\s*auto;/s,
     );
     expect(css).toMatch(
-      /\.create-lead-form--generic \.create-lead-form__actions\s*\{[^}]*position:\s*sticky;/s,
+      /\.create-lead-form--generic \.create-lead-form__actions\s*\{[^}]*flex:\s*0 0 auto;[^}]*position:\s*static;/s,
     );
   });
 

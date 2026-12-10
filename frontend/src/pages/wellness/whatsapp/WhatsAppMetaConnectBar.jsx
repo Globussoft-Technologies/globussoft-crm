@@ -26,7 +26,7 @@ const SEVERITY = {
   error: { bg: "rgba(239, 68, 68, 0.14)", fg: "var(--danger-color)" },
 };
 
-export default function WhatsAppMetaConnectBar({ isAdmin }) {
+export default function WhatsAppMetaConnectBar({ isAdmin, isGeneric = false }) {
   const [state, setState] = useState(null);
   const [loaded, setLoaded] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
@@ -147,31 +147,37 @@ export default function WhatsAppMetaConnectBar({ isAdmin }) {
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="whatsapp-inbox-config-title"
-            className="modal wa-config-dialog"
+            aria-label={isGeneric ? "Configure WhatsApp" : undefined}
+            aria-labelledby={isGeneric ? undefined : "whatsapp-inbox-config-title"}
+            className={`modal wa-config-dialog${isGeneric ? " wa-config-dialog--generic" : ""}`}
             onClick={(event) => event.stopPropagation()}
             style={{
               background: "var(--modal-bg)",
               color: "var(--text-primary)",
             }}
           >
-            <div className="wa-config-dialog-header">
-              <div>
-                <h2 id="whatsapp-inbox-config-title">Configure WhatsApp</h2>
-                <p>
-                  Connect the WhatsApp Business account used by your Wellness CRM messages and automations.
-                </p>
+            {!isGeneric && (
+              <div className="wa-config-dialog-header">
+                <div>
+                  <h2 id="whatsapp-inbox-config-title">Configure WhatsApp</h2>
+                  <p>
+                    Connect the WhatsApp Business account used by your Wellness CRM messages and automations.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary wa-config-close"
+                  onClick={() => setConfigOpen(false)}
+                  aria-label="Close WhatsApp configuration"
+                >
+                  <X size={18} />
+                </button>
               </div>
-              <button
-                type="button"
-                className="btn-secondary wa-config-close"
-                onClick={() => setConfigOpen(false)}
-                aria-label="Close WhatsApp configuration"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <WhatsAppMetaConfigCard embedded />
+            )}
+            <WhatsAppMetaConfigCard
+              embedded
+              onCancel={isGeneric ? () => setConfigOpen(false) : undefined}
+            />
           </div>
         </div>
       )}

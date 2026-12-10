@@ -275,6 +275,12 @@ describe('role key editing', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /Widgets/i }));
     const dialog = await screen.findByRole('dialog', { name: /Dashboard widgets: Administrator/i });
+    const body = dialog.querySelector('[data-modal-region="body"]');
+    const footer = dialog.querySelector('[data-modal-region="footer"]');
+    expect(body).toBeInTheDocument();
+    expect(footer).toBeInTheDocument();
+    expect(within(footer).getByRole('button', { name: 'Save layout' })).toBeInTheDocument();
+    expect(within(body).queryByRole('button', { name: 'Save layout' })).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
 
     expect(within(dialog).getByRole('status')).toHaveTextContent(

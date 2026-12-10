@@ -227,7 +227,7 @@ export default function Sandbox() {
       </div>
 
       {/* Snapshots Table */}
-      <div className="card" style={{ padding: '0', overflow: 'hidden' }}>
+      <div className="card sandbox-snapshots-card" style={{ padding: '0', overflow: 'hidden' }}>
         <div style={{
           padding: '1rem 1.25rem', borderBottom: '1px solid var(--border-color)',
           display: 'flex', justifyContent: 'space-between', alignItems: 'center',
@@ -465,6 +465,7 @@ export default function Sandbox() {
 function Modal({ children, onClose, title, icon }) {
   return (
     <div
+      className="sandbox-modal-backdrop"
       onClick={onClose}
       style={{
         position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
@@ -474,7 +475,7 @@ function Modal({ children, onClose, title, icon }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="card"
+        className="card sandbox-modal-card"
         style={{
           width: '100%', maxWidth: '520px', padding: '1.5rem',
           borderRadius: '14px', maxHeight: '90vh', overflowY: 'auto',

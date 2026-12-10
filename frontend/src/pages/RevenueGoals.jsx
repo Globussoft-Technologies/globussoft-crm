@@ -272,7 +272,7 @@ export default function RevenueGoals() {
 
       {/* Progress widget — top three under-target goals */}
       {!loading && rows.length > 0 && (
-        <div className="card" style={{ padding: '1rem 1.25rem', marginBottom: '1.5rem', maxWidth: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
+        <div className="card revenue-goals-progress-card" style={{ padding: '1rem 1.25rem', marginBottom: '1.5rem', maxWidth: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
           <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '0.75rem', fontWeight: 600 }}>
             Progress at a glance
           </div>
@@ -353,7 +353,7 @@ export default function RevenueGoals() {
 
       {editing && (
         <div
-          className="revenue-goal-modal-backdrop"
+          className={`revenue-goal-modal-backdrop${isGeneric ? ' revenue-goal-modal-backdrop--generic' : ''}`}
           onClick={(e) => { if (e.target === e.currentTarget) setEditing(null); }}
           style={{
             position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)',
@@ -361,7 +361,7 @@ export default function RevenueGoals() {
             zIndex: 1000, padding: '1rem',
           }}
         >
-          <div className="card revenue-goal-modal" style={{ width: '100%', maxWidth: 540, padding: '1.5rem' }}>
+          <div className={`card revenue-goal-modal${isGeneric ? ' revenue-goal-modal--generic' : ''}`} style={{ width: '100%', maxWidth: 540, padding: '1.5rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
               <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 600 }}>
                 {editing.id ? 'Edit revenue goal' : 'New revenue goal'}
@@ -384,7 +384,7 @@ export default function RevenueGoals() {
                 content sizing (CLAUDE.md "ellipsis on flex/grid children
                 needs min-width: 0 at every nesting level"). */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-              <Field label="Staff member">
+              <Field label="Staff member" required={isGeneric}>
                 <SearchableSelect
                   value={editing.userId}
                   onChange={(userId) => setEditing({ ...editing, userId })}
@@ -408,7 +408,7 @@ export default function RevenueGoals() {
                 />
               </Field>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.75rem' }}>
-                <Field label="Period">
+                <Field label="Period" required={isGeneric}>
                   <select
                     className="input-field"
                     value={editing.period}
@@ -420,7 +420,7 @@ export default function RevenueGoals() {
                     ))}
                   </select>
                 </Field>
-                <Field label="Target amount">
+                <Field label="Target amount" required={isGeneric}>
                   <input
                     type="number"
                     min="0"
@@ -434,7 +434,7 @@ export default function RevenueGoals() {
                 </Field>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.75rem' }}>
-                <Field label="Period start">
+                <Field label="Period start" required={isGeneric}>
                   <input
                     type="date"
                     className="input-field"
@@ -445,7 +445,7 @@ export default function RevenueGoals() {
                     style={{ width: '100%', marginTop: '0.25rem' }}
                   />
                 </Field>
-                <Field label="Period end">
+                <Field label="Period end" required={isGeneric}>
                   <input
                     type="date"
                     className="input-field"
@@ -457,7 +457,7 @@ export default function RevenueGoals() {
                   />
                 </Field>
               </div>
-              <Field label="Scope">
+              <Field label="Scope" required={isGeneric}>
                 <select
                   className="input-field"
                   value={editing.scope}
@@ -520,7 +520,7 @@ export default function RevenueGoals() {
   );
 }
 
-function Field({ label, children }) {
+function Field({ label, children, required = false }) {
   // #718 — `display: block` + `minWidth: 0` keep the wrapper from collapsing
   // to its intrinsic width when it lands inside a grid cell. A bare <label>
   // inherits inline-level layout in some browsers and lets the grid track
@@ -531,6 +531,7 @@ function Field({ label, children }) {
   return (
     <label style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', minWidth: 0 }}>
       {label}
+      {required && <span className="revenue-goal-required-marker" aria-hidden="true"> *</span>}
       {children}
     </label>
   );

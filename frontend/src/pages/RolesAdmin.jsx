@@ -3683,7 +3683,8 @@ function SensitiveGrantsConfirmModal({ roleName, grants, isLoading, onCancel, on
 
 function WidgetsModal({ role, onClose, onSaved }) {
   const { tenant } = useContext(AuthContext);
-  const widgetSurface = tenant?.vertical === 'generic' ? '/dashboard' : '/home';
+  const isGeneric = tenant?.vertical === 'generic';
+  const widgetSurface = isGeneric ? '/dashboard' : '/home';
   // catalog: the full list of available widgets from /api/widgets/catalog
   // layout:  array of { widgetKey, position, isEnabled } in display order
   const [catalog, setCatalog] = useState([]);
@@ -3806,13 +3807,24 @@ function WidgetsModal({ role, onClose, onSaved }) {
   };
 
   const widgetMetaByKey = (key) => catalog.find((c) => c.key === key) || null;
+  const actions = (
+    <>
+      <button type="button" onClick={onClose} className="btn-secondary" disabled={isSaving}>
+        Cancel
+      </button>
+      <button type="button" onClick={save} className="btn-primary" disabled={isSaving || isLoading}>
+        {isSaving ? 'Saving…' : 'Save layout'}
+      </button>
+    </>
+  );
 
   return (
     <ModalShell
-      title={`${tenant?.vertical === 'generic' ? 'Dashboard' : 'Home'} widgets: ${role.name}`}
+      title={`${isGeneric ? 'Dashboard' : 'Home'} widgets: ${role.name}`}
       subtitle={`Pick which widgets appear on ${widgetSurface} for this role, and in what order.`}
       onClose={onClose}
       width={760}
+      footer={isGeneric ? actions : null}
     >
       {isLoading ? (
         <div style={{ padding: '1rem', color: 'var(--text-secondary)' }}>Loading widgets…</div>
@@ -3934,6 +3946,7 @@ function WidgetsModal({ role, onClose, onSaved }) {
 
       {warning && <div role="status" style={warningBoxStyle}>{warning}</div>}
       {error && <div role="alert" style={errBoxStyle}>{error}</div>}
+      {!isGeneric && (
       <ModalActions>
         <button type="button" onClick={onClose} className="btn-secondary" disabled={isSaving}>
           Cancel
@@ -3942,6 +3955,7 @@ function WidgetsModal({ role, onClose, onSaved }) {
           {isSaving ? 'Saving…' : 'Save layout'}
         </button>
       </ModalActions>
+      )}
     </ModalShell>
   );
 }

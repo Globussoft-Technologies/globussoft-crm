@@ -343,6 +343,27 @@ describe('<LandingSites /> wellness generate modal', () => {
     expect(screen.queryByText('Custom wellness colors')).not.toBeInTheDocument();
   });
 
+  it('uses fixed chrome around the scrolling Generic generate form only', async () => {
+    const user = userEvent.setup();
+    const generic = renderPage('generic');
+    await user.click((await screen.findAllByRole('button', { name: /Generate Landing Site/i }))[0]);
+
+    const genericDialog = screen.getByRole('dialog', { name: 'Generate Landing Site' });
+    const genericSurface = genericDialog.querySelector('.landing-site-generate-modal');
+    expect(genericSurface).toHaveClass('landing-site-generate-modal--generic');
+    expect(genericSurface.querySelector('.landing-site-generate-modal__header')).toBeInTheDocument();
+    expect(genericSurface.querySelector('.landing-site-generate-modal__body')).toBeInTheDocument();
+    expect(genericSurface.querySelector('.landing-site-generate-modal__footer')).toBeInTheDocument();
+
+    generic.unmount();
+    renderPage('wellness');
+    await user.click((await screen.findAllByRole('button', { name: /Generate Landing Site/i }))[0]);
+    expect(
+      screen.getByRole('dialog', { name: 'Generate Landing Site' })
+        .querySelector('.landing-site-generate-modal'),
+    ).not.toHaveClass('landing-site-generate-modal--generic');
+  });
+
   it('filters wellness landing sites by created date and keeps the live page pinned first', async () => {
     fetchApiMock.mockImplementation((url, opts) => {
       const method = (opts && opts.method) || 'GET';

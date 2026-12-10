@@ -1470,7 +1470,7 @@ export default function Inbox({
           }}
         >
           <div
-            className="card modal"
+            className={`card modal inbox-compose-modal${tenant?.vertical === "generic" ? " inbox-modal--generic" : ""}`}
             style={{
               padding: "1.5rem",
               width: "min(760px, calc(100vw - 2rem))",
@@ -1486,6 +1486,7 @@ export default function Inbox({
             }}
           >
             <div
+              className="inbox-modal__header"
               style={{
                 display: "flex",
                 justifyContent: "space-between",
@@ -1524,9 +1525,11 @@ export default function Inbox({
             </div>
 
             <form
+              className="inbox-modal__form"
               onSubmit={handleSendEmail}
               style={{ display: "flex", flexDirection: "column", gap: "1rem", minHeight: 0 }}
             >
+              <div className="inbox-modal__body">
               <div>
                 <div
                   style={{
@@ -1890,7 +1893,10 @@ export default function Inbox({
                 </div>
               )}
 
+              </div>
+
               <div
+                className="inbox-modal__footer"
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
@@ -1989,7 +1995,7 @@ export default function Inbox({
           }}
         >
           <div
-            className="card modal"
+            className={`card modal inbox-meeting-modal${tenant?.vertical === "generic" ? " inbox-modal--generic" : ""}`}
             style={{
               padding: "2.5rem",
               width: "min(560px, calc(100vw - 2rem))",
@@ -2002,6 +2008,7 @@ export default function Inbox({
             }}
           >
             <h3
+              className="inbox-modal__header"
               style={{
                 marginBottom: "1.5rem",
                 fontSize: "1.5rem",
@@ -2014,7 +2021,8 @@ export default function Inbox({
               <Calendar size={24} color="var(--accent-color)" /> Schedule Meeting
             </h3>
 
-            <form onSubmit={handleScheduleMeeting} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+            <form className="inbox-modal__form" onSubmit={handleScheduleMeeting} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+              <div className="inbox-modal__body">
               <div>
                 <label
                   style={{
@@ -2187,7 +2195,10 @@ export default function Inbox({
                 </div>
               )}
 
+              </div>
+
               <div
+                className="inbox-modal__footer"
                 style={{
                   display: "flex",
                   justifyContent: "flex-end",
@@ -2197,8 +2208,9 @@ export default function Inbox({
               >
                 <button
                   type="button"
+                  className={tenant?.vertical === "generic" ? "btn-secondary inbox-modal__cancel" : undefined}
                   onClick={() => closeMeet()}
-                  style={{
+                  style={tenant?.vertical === "generic" ? undefined : {
                     background: "transparent",
                     color: "var(--text-secondary)",
                     border: "none",

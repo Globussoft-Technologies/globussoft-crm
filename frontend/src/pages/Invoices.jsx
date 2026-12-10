@@ -1806,7 +1806,15 @@ export default function Invoices() {
       setLinkCopied(false);
       setLinkModal({ inv, url: result.url });
     } catch (err) {
-      notify.error(err?.message || "Failed to generate payment link");
+      const isGenericGatewaySetupNotice = isGeneric && (
+        String(err?.code || "").toUpperCase() === "NO_GATEWAY" ||
+        /razorpay is not configured|payment gateway/i.test(String(err?.message || ""))
+      );
+      // fetchApi already shows the actionable blue setup notice for this
+      // Generic CRM error. Avoid stacking a duplicate red toast above it.
+      if (!isGenericGatewaySetupNotice) {
+        notify.error(err?.message || "Failed to generate payment link");
+      }
     }
   };
 
@@ -3927,6 +3935,7 @@ export default function Invoices() {
       {/* #124: Recur modal — replaces the old prompt(). */}
       {recurInvoice && (
         <div
+          className={isGeneric ? "invoice-recurring-backdrop--generic" : undefined}
           onClick={() => setRecurInvoice(null)}
           style={{
             position: "fixed",
@@ -3940,7 +3949,7 @@ export default function Invoices() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="card"
+            className={`card${isGeneric ? " invoice-recurring-modal--generic" : ""}`}
             style={{
               background: "var(--surface-color)",
               color: "var(--text-primary)",
@@ -4103,7 +4112,7 @@ export default function Invoices() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="card"
+            className={`card${isGeneric ? " invoice-pdf-preview--generic" : ""}`}
             role="dialog"
             aria-modal="true"
             aria-label={`Invoice preview ${pdfPreview.invoiceNum}`}

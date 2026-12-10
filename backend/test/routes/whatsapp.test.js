@@ -615,6 +615,23 @@ describe('DELETE /opt-outs/:id — DPDP §11 reason-required', () => {
 // ─── Templates CRUD ─────────────────────────────────────────────────────────
 
 describe('POST /templates — validation', () => {
+  test('uploads a PDF sample and submits the returned handle for review', async () => {
+    prisma.whatsAppConfig.findFirst.mockResolvedValue({ appId: '123', businessAccountId: 'waba', accessToken: 'token' });
+    const upload = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 'upload:abc' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ h: 'review-handle' }) });
+    providerMod.submitTemplateToMeta.mockResolvedValue({ ok: true, data: { id: 'template' } });
+    try {
+      const res = await request(makeApp()).post('/api/whatsapp/templates')
+        .field('name', 'visit_guide').field('body', 'Your guide').field('headerType', 'DOCUMENT')
+        .attach('file', Buffer.from('%PDF-1.7 sample'), { filename: 'guide.pdf', contentType: 'application/pdf' });
+      expect(res.status).toBe(201);
+      expect(upload).toHaveBeenCalledTimes(2);
+      expect(providerMod.submitTemplateToMeta).toHaveBeenCalledWith(expect.objectContaining({
+        mediaHeader: { format: 'DOCUMENT', handle: 'review-handle' },
+      }));
+    } finally { upload.mockRestore(); }
+  });
   test('400 when name or body is missing', async () => {
     const app = makeApp();
     const res = await request(app)

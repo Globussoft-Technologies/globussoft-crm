@@ -35,7 +35,8 @@
 const cronRegistry = require("../lib/cronRegistry");
 const prisma = require("../lib/prisma");
 const { decryptCredential } = require("../lib/credentialMasking");
-const { sendText, sendTemplate } = require("../services/whatsappProvider");
+const { sendText, sendTemplate, uploadMessageMedia } = require("../services/whatsappProvider");
+const campaignStorage = require("../services/s3Service");
 const { loadAudience } = require("../lib/wellnessCampaignAudience");
 const { normalizeGenericWhatsAppThreadPhone } = require("../lib/phoneFormatting");
 const { isTemplateApprovedForCurrentAccount } = require("../lib/whatsappTemplateSyncState");
@@ -216,7 +217,24 @@ function classifyError(err) {
   return { retryable: false, reason: "PERMANENT" };
 }
 
-async function processJob(job, config, campaignAudiences = new Map()) {
+async function campaignHeader(attachment, tenantId, phoneNumberId, accessToken) {
+  const { url, type, mime, filename } = attachment;
+  const local = campaignStorage.isLocalUrl(url);
+  const key = local ? campaignStorage.localKeyFromUrl(url) : campaignStorage.extractKeyFromUrl(url);
+  if (!key?.startsWith(`whatsapp/${tenantId}/campaigns/`) || !["image", "video", "document"].includes(type)) throw new Error("Invalid campaign attachment.");
+  let media;
+  if (local) {
+    const buffer = await campaignStorage.readLocalFile(url);
+    if (!buffer) throw new Error("Campaign attachment could not be read.");
+    media = { id: await uploadMessageMedia({ phoneNumberId, accessToken, buffer, mime, filename }) };
+  } else {
+    media = { link: await campaignStorage.getSignedUrl(key) };
+  }
+  if (type === "document") media.filename = filename;
+  return { type: "header", parameters: [{ type, [type]: media }] };
+}
+
+async function processJob(job, config, campaignAudiences = new Map(), campaignHeaders = new Map()) {
   const msg = job.message;
 
   // Pre-flight: config must exist, not be disconnected, not restricted,
@@ -308,11 +326,18 @@ async function processJob(job, config, campaignAudiences = new Map()) {
         phoneNumberId: config.phoneNumberId,
         accessTokenLast4: accessToken ? `…${String(accessToken).slice(-4)}` : null,
       });
+      const components = msg.wellnessCampaignId ? [...(payload?.components || [])] : [];
+      if (msg.wellnessCampaignId && payload.attachment) {
+        const key = `${job.tenantId}:${msg.wellnessCampaignId}:${config.phoneNumberId}`;
+        if (!campaignHeaders.has(key)) campaignHeaders.set(key, campaignHeader(payload.attachment, job.tenantId, config.phoneNumberId, accessToken));
+        components.unshift(await campaignHeaders.get(key));
+      }
       result = await sendTemplate({
         to: msg.to,
         templateName: msg.templateName,
         language: tpl?.language || "en_US",
         parameters,
+        ...(components.length && { templateComponents: components }),
         phoneNumberId: config.phoneNumberId,
         accessToken,
       });
@@ -506,9 +531,10 @@ async function tick() {
     }
 
     const campaignAudiences = new Map();
+    const campaignHeaders = new Map();
     for (const item of [...processable, ...stalled]) {
       try {
-        const outcome = await processJob(item.job, item.config, campaignAudiences);
+        const outcome = await processJob(item.job, item.config, campaignAudiences, campaignHeaders);
         await finishJob(item.job, outcome);
       } catch (err) {
         await finishJob(item.job, {

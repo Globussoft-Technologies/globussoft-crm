@@ -2,6 +2,15 @@ import { describe, expect, it } from "vitest";
 import service from "../../lib/wellnessWhatsAppCampaign.js";
 
 describe("Wellness WhatsApp campaign reporting", () => {
+  it("requires media matching the approved header and the dynamic button suffix", () => {
+    const tpl = { body: "Our guide", headerType: "DOCUMENT", buttons: [{ type: "URL", text: "Visit", url: "https://example.com/{{1}}" }] };
+    const pdf = { size: 100, mimetype: "application/pdf", buffer: Buffer.from("%PDF-1.7") };
+    expect(() => service.validateVariables(tpl, [], {}, pdf)).toThrow(/suffix/);
+    expect(() => service.validateVariables(tpl, [], {}, { ...pdf, mimetype: "image/png" })).toThrow(/document/);
+    expect(service.validateVariables(tpl, [], { buttonValues: { 0: "clinic" } }, pdf)).toEqual([
+      { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: "clinic" }] },
+    ]);
+  });
   it("counts unique recipients and uses cumulative delivery milestones", () => {
     const groups = [["QUEUED", 2], ["SENT", 1], ["DELIVERED", 2], ["READ", 4], ["FAILED", 1]]
       .map(([status, n]) => ({ status, _count: { _all: n } }));

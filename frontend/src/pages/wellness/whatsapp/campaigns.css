@@ -53,6 +53,8 @@
 .wac-search input { min-width: 0; flex: 1; padding: 0; color: inherit; font: inherit; }
 .wac-state { text-align: center; padding: 2rem 1rem; color: var(--wac-muted); }
 .wac-scroll { overflow-x: auto; }
+.wac-campaign-row { cursor: pointer; }
+.wac-campaign-row:hover, .wac-campaign-row:focus-within { background: var(--wac-base); }
 .wac-scroll table { border-collapse: collapse; width: 100%; font-size: .84rem; }
 .wac-scroll th, .wac-scroll td { text-align: left; padding: .75rem; vertical-align: top; border-bottom: 1px solid var(--wac-line); }
 .wac-scroll th { font-weight: 600; color: var(--wac-muted); background: var(--wac-base); }

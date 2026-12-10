@@ -42,6 +42,7 @@ const {
   sendTemplate,
   sendText,
   submitTemplateToMeta,
+  uploadTemplateSample,
   deleteTemplateFromMeta,
 } = require("../services/whatsappProvider");
 const { toE164 } = require("../utils/deduplication");
@@ -103,6 +104,7 @@ const GENERIC_TEMPLATE_FALLBACK_MAPPING = Object.freeze({
 });
 
 const WELLNESS_AUTOMATION_TEMPLATE_CATEGORIES = Object.freeze({
+  bookingReminder: "Upcoming booking reminder",
   serviceReminder: "Service reminder",
   productReminder: "Product reminder",
   bookingConfirmation: "Booking confirmation",
@@ -137,7 +139,7 @@ async function resolveTemplateOrganization(tenantId, purpose, purposeCategoryKey
   if (normalizedPurpose === "AUTOMATION") {
     const categoryName = WELLNESS_AUTOMATION_TEMPLATE_CATEGORIES[purposeCategoryKey];
     if (!categoryName) {
-      return { error: "Choose one of the seven Wellness automations.", code: "INVALID_AUTOMATION_CATEGORY" };
+      return { error: "Choose a Wellness automation category.", code: "INVALID_AUTOMATION_CATEGORY" };
     }
     return { purpose: normalizedPurpose, purposeCategoryKey, purposeCategoryName: categoryName };
   }
@@ -2355,7 +2357,14 @@ router.post("/templates/:id/use-for-generic-web-forms", verifyToken, verifyRole(
 });
 
 // ─── Create WhatsApp Template ──────────────────────────────────────────────
-router.post("/templates", verifyToken, async (req, res) => {
+const sampleTypes = { IMAGE: ["image/jpeg", "image/png"], VIDEO: ["video/mp4"], DOCUMENT: ["application/pdf"] };
+const templateUpload = multer({ storage: multer.memoryStorage(), limits: { files: 1, fileSize: 16 * 1024 * 1024, fields: 16, fieldSize: 65536 } }).single("file");
+router.post("/templates", verifyToken, (req, res, next) => {
+  templateUpload(req, res, error => {
+    if (error) return res.status(400).json({ error: error.code === "LIMIT_FILE_SIZE" ? "Choose a sample file of 16 MB or less." : "Invalid sample upload.", code: "INVALID_SAMPLE_UPLOAD" });
+    next();
+  });
+}, async (req, res) => {
   try {
     const {
       name,
@@ -2385,7 +2394,7 @@ router.post("/templates", verifyToken, async (req, res) => {
     }
     let safeButtons;
     try {
-      safeButtons = normalizeWhatsAppTemplateButtons(buttons);
+      safeButtons = normalizeWhatsAppTemplateButtons(req.is("multipart/form-data") && typeof buttons === "string" ? JSON.parse(buttons) : buttons);
     } catch (error) {
       return res.status(400).json({ error: error.message, code: "INVALID_TEMPLATE_BUTTONS" });
     }
@@ -2432,7 +2441,18 @@ router.post("/templates", verifyToken, async (req, res) => {
     const accessToken = decryptCredential(cfg.accessToken);
 
     const mediaHeader = ["IMAGE", "VIDEO", "DOCUMENT"].includes(headerType);
-    const headerExampleHandle = req.body.headerExampleHandle;
+    let headerExampleHandle = req.body.headerExampleHandle;
+    if (req.file) {
+      if (!mediaHeader || !sampleTypes[headerType].includes(req.file.mimetype) || !req.file.size || (headerType === "IMAGE" && req.file.size > 5 * 1024 * 1024)) {
+        return res.status(400).json({ error: "Choose a JPEG or PNG up to 5 MB, or an MP4 or PDF up to 16 MB, matching the header format.", code: "INVALID_HEADER_SAMPLE" });
+      }
+      if (!cfg.appId) return res.status(400).json({ error: "Connect the Meta App ID before uploading a template sample.", code: "META_APP_ID_REQUIRED" });
+      try {
+        headerExampleHandle = await uploadTemplateSample({ appId: cfg.appId, accessToken, file: req.file });
+      } catch (error) {
+        return res.status(422).json({ error: `Sample upload failed: ${error.message}`, code: "HEADER_UPLOAD_FAILED" });
+      }
+    }
     if (mediaHeader && (typeof headerExampleHandle !== "string" || !headerExampleHandle.trim())) {
       return res.status(400).json({ error: "Add a Meta sample upload handle for the media header.", code: "HEADER_EXAMPLE_REQUIRED" });
     }

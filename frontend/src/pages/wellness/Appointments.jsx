@@ -1,4 +1,7 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import CreatedDateFilter from '../../components/landing-pages/CreatedDateFilter';
+import { EMPTY_DATE_FILTER, resolveDateRange } from '../../components/wellness/DateRangeFilter';
+import '../LandingPagesList.css';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Calendar, Search, Filter, RefreshCw, UserPlus, Phone, Package, ChevronLeft, ChevronRight } from 'lucide-react';
 import { fetchApi } from '../../utils/api';
@@ -61,10 +64,7 @@ export default function Appointments() {
   const [callifiedReady, setCallifiedReady] = useState(null);
   const [callTarget, setCallTarget] = useState(null);
 
-  const today = useMemo(() => todayLocalDate(), []);
-  const oneWeekFromToday = useMemo(() => addDaysLocal(today, 7), [today]);
-  const [from, setFrom] = useState(today);
-  const [to, setTo] = useState(oneWeekFromToday);
+  const [dateFilter, setDateFilter] = useState(EMPTY_DATE_FILTER);
   const [doctorId, setDoctorId] = useState('');
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState(
@@ -93,13 +93,9 @@ export default function Appointments() {
 
     try {
       const qs = new URLSearchParams();
-      // An empty date box means "no bound", not "midnight on nothing".
-      // Sending it unconditionally produced `from=T00:00:00+05:30`, which the
-      // route fed straight to `new Date()` — an Invalid Date that Prisma threw
-      // on, so clearing the filter answered with a 500 instead of the
-      // unfiltered list.
-      if (from) qs.set('from', `${from}T00:00:00${localTzOffset()}`);
-      if (to) qs.set('to', `${to}T23:59:59${localTzOffset()}`);
+      const [from, to] = resolveDateRange(dateFilter);
+      if (from) qs.set('from', from.toISOString());
+      if (to) qs.set('to', to.toISOString());
       qs.set('paginate', 'true');
       qs.set('page', String(page));
       qs.set('limit', String(PAGE_SIZE));
@@ -139,7 +135,7 @@ export default function Appointments() {
         setLoading(false);
       }
     }
-  }, [from, to, doctorId, status, search, page]);
+  }, [dateFilter, doctorId, status, search, page]);
 
   useEffect(() => {
     loadVisits();
@@ -244,32 +240,13 @@ export default function Appointments() {
           background: 'var(--subtle-bg-2)',
         }}
       >
-        <label style={fieldLabel}>
-          From
-          <input
-            type="date"
-            className="input-field"
-            value={from}
-            onChange={(e) => {
-              setFrom(e.target.value);
-              setPage(1);
-            }}
-            style={{ width: '100%' }}
-          />
-        </label>
-        <label style={fieldLabel}>
-          To
-          <input
-            type="date"
-            className="input-field"
-            value={to}
-            onChange={(e) => {
-              setTo(e.target.value);
-              setPage(1);
-            }}
-            style={{ width: '100%' }}
-          />
-        </label>
+        <div style={fieldLabel}>
+          <label htmlFor="appointment-date-filter">Appointment date</label>
+          <CreatedDateFilter inputId="appointment-date-filter" fieldLabel="Appointment date" value={dateFilter} onChange={value => {
+            setDateFilter(value);
+            setPage(1);
+          }} />
+        </div>
         {isOrg && (
           <label style={fieldLabel}>
             Doctor
@@ -280,7 +257,7 @@ export default function Appointments() {
                 setDoctorId(e.target.value);
                 setPage(1);
               }}
-              style={{ width: '100%' }}
+              style={filterSelectStyle}
             >
               <option value="">All doctors</option>
               {doctors.map((d) => (
@@ -300,7 +277,7 @@ export default function Appointments() {
               setStatus(e.target.value);
               setPage(1);
             }}
-            style={{ width: '100%' }}
+            style={filterSelectStyle}
           >
             {STATUS_OPTIONS.map((opt) => (
               <option key={opt.value || 'any'} value={opt.value}>
@@ -695,31 +672,6 @@ function CallAction({ visit, callifiedReady, onCall }) {
   );
 }
 
-function todayLocalDate() {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
-
-function addDaysLocal(yyyymmdd, days) {
-  const [y, m, d] = yyyymmdd.split('-').map(Number);
-  const dt = new Date(y, m - 1, d);
-  dt.setDate(dt.getDate() + days);
-  const yyyy = dt.getFullYear();
-  const mm = String(dt.getMonth() + 1).padStart(2, '0');
-  const dd = String(dt.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
-
-function localTzOffset() {
-  const off = -new Date().getTimezoneOffset();
-  const sign = off >= 0 ? '+' : '-';
-  const abs = Math.abs(off);
-  return `${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
-}
-
 function isoLocalDate(input) {
   const d = input instanceof Date ? input : new Date(input);
   if (Number.isNaN(d.getTime())) return '';
@@ -762,6 +714,15 @@ function StatusBadge({ status }) {
     </span>
   );
 }
+
+const filterSelectStyle = {
+  width: '100%',
+  appearance: 'none',
+  paddingRight: '2rem',
+  backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")",
+  backgroundRepeat: 'no-repeat',
+  backgroundPosition: 'right 0.65rem center',
+};
 
 const fieldLabel = {
   fontSize: '0.75rem',

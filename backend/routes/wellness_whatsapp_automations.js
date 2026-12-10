@@ -92,24 +92,6 @@ router.get("/whatsapp-automations/occasions/:kind/patients", verifyToken, automa
   }
 });
 
-function getEnabledTemplateIds(config) {
-  const ids = [];
-  const add = (branch) => {
-    if (branch?.enabled && branch.templateId) ids.push(Number(branch.templateId));
-  };
-  for (const key of ["bookingReminder", "serviceReminder", "productReminder", "packageExpiry", "membershipExpiry"]) {
-    if (config[key].rules) config[key].rules.forEach(add);
-    else add(config[key]);
-  }
-  for (const key of ["bookingConfirmation", "bookingCompleted", "cancellation"]) {
-    add(config[key]?.customer);
-    add(config[key]?.owner);
-  }
-  add(config.birthday);
-  add(config.anniversary);
-  return [...new Set(ids)];
-}
-
 router.get("/whatsapp-automations", verifyToken, automationRead, async (req, res) => {
   try {
     const settings = await getAutomationConfig(req.user.tenantId);
@@ -153,19 +135,24 @@ router.put("/whatsapp-automations", verifyToken, automationUpdate, async (req, r
         return res.status(400).json({ error: "One or more selected items are no longer available in your catalogue.", code: "INVALID_CATALOGUE_SELECTION" });
       }
     }
-    const templateIds = getEnabledTemplateIds(config);
-    if (templateIds.length) {
+    const selections = Object.keys(input).filter(key => Object.hasOwn(config, key)).flatMap(key => {
+      const branch = config[key];
+      const nodes = branch.rules || (branch.customer ? [branch.customer, branch.owner] : [branch]);
+      return nodes.filter(node => node?.enabled && node.templateId)
+        .map(node => ({ key, id: Number(node.templateId) }));
+    });
+    if (selections.length) {
       const approved = await prisma.whatsAppTemplate.findMany({
-        where: { tenantId: req.user.tenantId, id: { in: templateIds }, status: "APPROVED" },
-        select: { id: true },
+        where: { tenantId: req.user.tenantId, id: { in: [...new Set(selections.map(item => item.id))] }, status: "APPROVED", purpose: "AUTOMATION" },
+        select: { id: true, purposeCategoryKey: true },
       });
-      const approvedIds = new Set(approved.map((template) => template.id));
-      const missing = templateIds.filter((id) => !approvedIds.has(id));
+      const categories = new Map(approved.map(template => [template.id, template.purposeCategoryKey]));
+      const missing = selections.filter(item => categories.get(item.id) !== item.key);
       if (missing.length) {
         return res.status(400).json({
-          error: "Every enabled automation needs a template approved for this WhatsApp account.",
+          error: "Choose an approved Automation template in the matching automation category.",
           code: "TEMPLATE_NOT_APPROVED",
-          templateIds: missing,
+          templateIds: [...new Set(missing.map(item => item.id))],
         });
       }
     }
@@ -230,5 +217,4 @@ router.put("/whatsapp-automations", verifyToken, automationUpdate, async (req, r
 });
 
 module.exports = router;
-module.exports.getEnabledTemplateIds = getEnabledTemplateIds;
 module.exports.findOwnerPhoneConflict = findOwnerPhoneConflict;

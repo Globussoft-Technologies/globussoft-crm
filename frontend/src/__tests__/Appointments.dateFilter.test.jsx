@@ -1,16 +1,3 @@
-/**
- * Clearing a date bound on the Appointments list.
- *
- * The page defaults From/To to today→+7d. Clearing a box means "no bound", but
- * the query was built unconditionally, so an empty input produced
- *
- *     from=T00:00:00+05:30
- *
- * which the route handed to `new Date()`. That is an Invalid Date, Prisma
- * throws on it, and the page answered with "Something went wrong on our end"
- * plus an empty table — instead of the all-time list the user was asking for.
- */
-
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -81,68 +68,44 @@ beforeEach(() => {
   Element.prototype.scrollTo = vi.fn();
 });
 
-describe('<Appointments /> — clearing a date bound', () => {
-  it('sends both bounds while the defaults are in place', async () => {
-    renderPage();
-    await waitFor(() => expect(visitUrls().length).toBeGreaterThan(0));
+describe('Appointment date filter', () => {
+  const query = () => new URL(visitUrls().at(-1), 'http://localhost').searchParams;
+  const choose = name => fireEvent.click(screen.getByRole('button', { name }));
 
-    const first = visitUrls()[0];
-    expect(first).toContain('from=');
-    expect(first).toContain('to=');
+  it('starts at All time and applies Today to the paginated visit query', async () => {
+    renderPage();
+    await screen.findByText('Basic FUE');
+    expect(query().has('from')).toBe(false);
+    expect(query().has('to')).toBe(false);
+    choose(/Appointment date All time/);
+    choose('Today');
+    const start = new Date(), end = new Date(start);
+    start.setHours(0, 0, 0, 0);
+    end.setHours(23, 59, 59, 999);
+    await waitFor(() => expect(query().get('from')).toBe(start.toISOString()));
+    expect(query().get('to')).toBe(end.toISOString());
+    expect(query().get('paginate')).toBe('true');
   });
 
-  it('omits `from` entirely once the From box is cleared', async () => {
+  it('applies an inclusive custom range and clears both bounds', async () => {
     renderPage();
-    await waitFor(() => expect(visitUrls().length).toBeGreaterThan(0));
-    const before = visitUrls().length;
-
-    fireEvent.change(screen.getByLabelText(/^from$/i), { target: { value: '' } });
-
-    await waitFor(() => expect(visitUrls().length).toBeGreaterThan(before));
-    const latest = visitUrls().at(-1);
-    expect(latest).not.toContain('from=');
-    // Never the malformed bound that produced the 500.
-    expect(latest).not.toContain('T00%3A00%3A00');
-    expect(latest).toContain('to=');
-  });
-
-  it('omits `to` once the To box is cleared', async () => {
-    renderPage();
-    await waitFor(() => expect(visitUrls().length).toBeGreaterThan(0));
-    const before = visitUrls().length;
-
-    fireEvent.change(screen.getByLabelText(/^to$/i), { target: { value: '' } });
-
-    await waitFor(() => expect(visitUrls().length).toBeGreaterThan(before));
-    const latest = visitUrls().at(-1);
-    expect(latest).not.toContain('to=');
-    expect(latest).toContain('from=');
-  });
-
-  it('asks for the all-time list when both bounds are cleared', async () => {
-    renderPage();
-    await waitFor(() => expect(visitUrls().length).toBeGreaterThan(0));
-
-    fireEvent.change(screen.getByLabelText(/^from$/i), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText(/^to$/i), { target: { value: '' } });
-
-    await waitFor(() => {
-      const latest = visitUrls().at(-1);
-      expect(latest).not.toContain('from=');
-      expect(latest).not.toContain('to=');
-    });
-    // Still a real query — pagination and the rest survive.
-    expect(visitUrls().at(-1)).toContain('paginate=true');
-  });
-
-  it('shows the rows rather than an error once the bounds are cleared', async () => {
-    renderPage();
-    await waitFor(() => expect(screen.getByText('Basic FUE')).toBeInTheDocument());
-
-    fireEvent.change(screen.getByLabelText(/^from$/i), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText(/^to$/i), { target: { value: '' } });
-
-    await waitFor(() => expect(screen.getByText('Basic FUE')).toBeInTheDocument());
-    expect(screen.queryByText(/Something went wrong on our end/i)).not.toBeInTheDocument();
+    await screen.findByText('Basic FUE');
+    choose(/Appointment date All time/);
+    choose('Custom range');
+    const now = new Date();
+    const day = n => new Date(now.getFullYear(), now.getMonth(), n);
+    const dayLabel = n => day(n).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+    choose(dayLabel(3));
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    choose(dayLabel(7));
+    choose('Apply');
+    const end = day(7);
+    end.setHours(23, 59, 59, 999);
+    await waitFor(() => expect(query().get('to')).toBe(end.toISOString()));
+    expect(query().get('from')).toBe(day(3).toISOString());
+    choose(/Appointment date/);
+    choose('Clear');
+    await waitFor(() => expect(query().has('from')).toBe(false));
+    expect(query().has('to')).toBe(false);
   });
 });

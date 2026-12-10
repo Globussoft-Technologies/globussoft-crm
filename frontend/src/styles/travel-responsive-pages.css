@@ -1,4 +1,8 @@
 is that the sidebar text and icon will reduce based on viewport/* Travel pages with controls that need a defined row order at narrow widths. */
+.travel-trips-page {
+  padding-top: 0 !important;
+}
+
 .travel-trips-page__search {
   flex: 0 1 240px;
   width: 240px;

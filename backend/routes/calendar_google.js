@@ -411,6 +411,31 @@ router.post("/sync", verifyToken, async (req, res) => {
 });
 
 // GET /events — list synced events for current user/tenant
+// GET /account — safe metadata for the connected primary calendar.
+// Never expose OAuth tokens or the full integration row to the browser.
+router.get("/account", verifyToken, async (req, res) => {
+  try {
+    const userId = req.user.userId;
+    const tenantId = req.user.tenantId || 1;
+    const { client, integration } = await getAuthorizedClientForUser(userId, tenantId);
+    const calendar = google.calendar({ version: "v3", auth: client });
+    const response = await calendar.calendarList.get({
+      calendarId: integration.calendarId || "primary",
+    });
+    const calendarId = String(response.data?.id || "").trim();
+    return res.json({
+      emailAddress: /@/.test(calendarId) ? calendarId : null,
+      displayName: response.data?.summary || null,
+    });
+  } catch (err) {
+    if (err?.status === 404) {
+      return res.status(404).json({ error: err.message || "Google Calendar not connected" });
+    }
+    console.error("[calendar_google] /account error:", err);
+    return res.status(502).json({ error: "Failed to load connected Google account" });
+  }
+});
+
 router.get("/events", verifyToken, async (req, res) => {
   try {
     const userId = req.user.userId;

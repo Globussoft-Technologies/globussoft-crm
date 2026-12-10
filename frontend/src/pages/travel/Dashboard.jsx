@@ -34,6 +34,7 @@ import { useNotify } from "../../utils/notify";
 import { useActiveSubBrand } from "../../utils/subBrand";
 import { accessibleSubBrands } from "../../utils/travelSubBrand";
 import TopScrollSync from "../../components/TopScrollSync";
+import IconTooltipScope from "../../components/ui/IconTooltipScope";
 import { dashboardNavigationState } from "../../utils/dashboardNavigation";
 
 export default function TravelDashboard() {
@@ -183,7 +184,7 @@ export default function TravelDashboard() {
   }, [data]);
 
   return (
-    <div className="travel-dashboard-page" style={{ padding: 24, width: "100%", maxWidth: 1480, margin: "0 auto", boxSizing: "border-box" }}>
+    <IconTooltipScope className="travel-dashboard-page" style={{ padding: 24, width: "100%", maxWidth: 1480, margin: "0 auto", boxSizing: "border-box" }}>
       <div className="travel-dashboard-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
         <div>
           <h1 className="travel-dashboard-title" style={{ display: "flex", alignItems: "center", gap: 10, margin: 0 }}>
@@ -231,7 +232,10 @@ export default function TravelDashboard() {
                     to={upcomingTripsHref}
                     state={dashboardNavigationState("travel")}
                     onClick={(event) => event.stopPropagation()}
+                    className="travel-dashboard-text-link"
                     aria-label={`Show ${data.trips.upcoming30d} TMC trips departing in the next 30 days`}
+                    data-icon-tip={`${data.trips.upcoming30d} departing in 30 days`}
+                    data-tip-position="below"
                     style={{ color: "var(--text-secondary)", textDecoration: "none", fontWeight: "inherit" }}
                   >
                     {data.trips.upcoming30d} departing in 30 days
@@ -348,7 +352,14 @@ export default function TravelDashboard() {
                   {(data.recentTrips || []).map((t) => (
                     <tr key={t.id} style={trStyle}>
                       <td style={td}>
-                        <Link to={`/travel/trips/${t.id}`} state={dashboardNavigationState('travel')} style={tripLink}>
+                        <Link
+                          className="travel-dashboard-text-link"
+                          to={`/travel/trips/${t.id}`}
+                          state={dashboardNavigationState('travel')}
+                          data-icon-tip="Open trip"
+                          data-tip-position="below"
+                          style={tripLink}
+                        >
                           <code>{t.tripCode}</code>
                         </Link>
                       </td>
@@ -390,6 +401,7 @@ export default function TravelDashboard() {
                       <tr key={r.userId} style={trStyle}>
                         <td style={td}>
                           <Link
+                            className="travel-dashboard-text-link"
                             to={`/staff?highlight=${encodeURIComponent(String(r.userId))}`}
                             state={dashboardNavigationState('travel')}
                             style={{
@@ -397,7 +409,8 @@ export default function TravelDashboard() {
                               fontWeight: 600,
                               textDecoration: "none",
                             }}
-                            title="Open Staff page"
+                            data-icon-tip="Open Staff page"
+                            data-tip-position="below"
                             aria-label={`Open staff page for ${r.name || r.email || `User #${r.userId}`}`}
                           >
                             {r.name || r.email || `User #${r.userId}`}
@@ -448,7 +461,7 @@ export default function TravelDashboard() {
           )}
         </>
       )}
-    </div>
+    </IconTooltipScope>
   );
 }
 
@@ -496,7 +509,14 @@ function Tile({ icon: Icon, label, value, footer, accent, link, statusLinks, onC
         {value ?? 0}
       </div>
       {accent != null && accent !== "" && (
-        <div className="travel-dashboard-kpi-accent" style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>{accent}</div>
+        <div
+          className="travel-dashboard-kpi-accent"
+          data-icon-tip={typeof accent === "string" ? accent : undefined}
+          data-tip-position="below"
+          style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}
+        >
+          {accent}
+        </div>
       )}
     {footer && (
       <div
@@ -589,7 +609,8 @@ function Tile({ icon: Icon, label, value, footer, accent, link, statusLinks, onC
                   <span
                     key={index}
                     className="travel-dashboard-kpi-status-item"
-                    title={`${displayLabel}: ${value}`}
+                    data-icon-tip={`${displayLabel}: ${value}`}
+                    data-tip-position="below"
                     style={{
                       minWidth: 0,
                       color: colorMap[rawKey] || "var(--text-secondary)",
@@ -607,6 +628,7 @@ function Tile({ icon: Icon, label, value, footer, accent, link, statusLinks, onC
                 const statusLink = statusLinks?.[rawKey];
                 return statusLink ? (
                   <Link
+                    className="travel-dashboard-text-link"
                     key={index}
                     to={statusLink}
                     state={dashboardNavigationState('travel')}
@@ -747,7 +769,8 @@ function ReadinessTileFooter({ checks }) {
             borderLeft: index % 2 === 1 ? "1px solid var(--border-color)" : "none",
             paddingLeft: index % 2 === 1 ? 10 : 0,
           }}
-          title={`${check.label}: ${check.ready ? "Connected" : "Needs attention"}`}
+          data-icon-tip={`${check.label}: ${check.ready ? "Connected" : "Needs attention"}`}
+          data-tip-position="below"
         >
           <span
             style={{
@@ -760,7 +783,8 @@ function ReadinessTileFooter({ checks }) {
           />
           <span
             className="travel-dashboard-readiness-label"
-            title={check.label}
+            data-icon-tip={check.label}
+            data-tip-position="below"
             style={{
               color: "var(--text-secondary)",
               minWidth: 0,
@@ -774,7 +798,7 @@ function ReadinessTileFooter({ checks }) {
           </span>
         </div>
       ))}
-    </div>
+      </div>
   );
 }
 
@@ -890,6 +914,7 @@ function taskWorkloadHref(userId, subBrand) {
 function TaskWorkloadLink({ userId, subBrand, label }) {
   return (
     <Link
+      className="travel-dashboard-text-link"
       to={taskWorkloadHref(userId, subBrand)}
       state={dashboardNavigationState("travel")}
       style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--primary-color)", fontWeight: 600, textDecoration: "none", whiteSpace: "nowrap" }}
@@ -912,6 +937,7 @@ function brandSplitLinks(by, userId) {
   const total = entries.reduce((sum, [, value]) => sum + Number(value.count ?? value.open ?? 0), 0);
   return (
     <Link
+      className="travel-dashboard-text-link"
       to={contactWorkloadHref(userId)}
       state={dashboardNavigationState("travel")}
       style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--primary-color)", fontWeight: 600, textDecoration: "none", whiteSpace: "nowrap" }}

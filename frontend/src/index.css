@@ -15846,8 +15846,17 @@ body[data-vertical="generic"] .agent-reports-table-head th {
   background: var(--popover-bg, #ffffff);
 }
 
-/* Generic CRM Developer Ecosystem keeps the live-activity panel and its
-   column headers fixed while new activity rows scroll inside the card. */
+/* Developer Ecosystem keeps the live-activity panel and its column headers
+   fixed while new activity rows scroll inside the card. */
+body .developer-page,
+body .developer-activity-card,
+body .developer-activity-table-scroll {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden !important;
+}
+
 body[data-vertical="generic"] .developer-activity-card {
   box-sizing: border-box;
   display: flex;
@@ -15869,11 +15878,38 @@ body[data-vertical="generic"] .developer-activity-table-scroll {
   scrollbar-gutter: stable;
 }
 
+body[data-vertical="generic"] .developer-activity-table th,
+body[data-vertical="generic"] .developer-activity-table td {
+  min-width: 0;
+}
+
+body[data-vertical="generic"] .developer-activity-table th:nth-child(1),
+body[data-vertical="generic"] .developer-activity-table td:nth-child(1) {
+  width: 11%;
+}
+
+body[data-vertical="generic"] .developer-activity-table th:nth-child(2),
+body[data-vertical="generic"] .developer-activity-table td:nth-child(2) {
+  width: 18%;
+}
+
+body[data-vertical="generic"] .developer-activity-table th:nth-child(3),
+body[data-vertical="generic"] .developer-activity-table td:nth-child(3) {
+  width: 12%;
+}
+
+body[data-vertical="generic"] .developer-activity-table td:nth-child(4) {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 body[data-vertical="generic"] .developer-activity-table thead th {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--popover-bg, var(--modal-bg, var(--surface-color)));
+  /* Keep rows from showing through the sticky header. --surface-color is
+     intentionally translucent, so use the opaque popover surface here. */
+  background-color: var(--popover-bg, #ffffff);
 }
 
 body[data-vertical="generic"] .developer-activity-card__empty {

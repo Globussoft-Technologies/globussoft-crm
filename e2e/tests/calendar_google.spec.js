@@ -65,6 +65,19 @@ test.describe('Google Calendar — /api/calendar/google', () => {
     }
   });
 
+  test('GET /account returns safe connected account metadata OR 404 if not connected', async ({ request }) => {
+    const res = await request.get(`${API}/calendar/google/account`, { headers: auth() });
+    expect([200, 404]).toContain(res.status());
+    const body = await res.json();
+    if (res.status() === 200) {
+      expect(Object.prototype.hasOwnProperty.call(body, 'emailAddress')).toBe(true);
+      expect(body).not.toHaveProperty('accessToken');
+      expect(body).not.toHaveProperty('refreshToken');
+    } else {
+      expect(body.error).toMatch(/not connected/i);
+    }
+  });
+
   test('POST /sync without an integration returns 404', async ({ request }) => {
     const res = await request.post(`${API}/calendar/google/sync`, { headers: auth() });
     // 404 (not connected) or 200 (connected). Both are valid for an admin

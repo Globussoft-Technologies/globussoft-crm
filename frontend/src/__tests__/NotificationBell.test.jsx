@@ -109,7 +109,8 @@ describe('<NotificationBell />', () => {
     const btn = screen.getByRole('button', { name: /notifications/i });
     expect(btn).toBeInTheDocument();
     expect(btn).toHaveAttribute('aria-label', 'Notifications');
-    expect(btn).toHaveAttribute('title', 'Open notifications');
+    expect(btn).toHaveAttribute('data-icon-tip', 'Open notifications');
+    expect(btn).toHaveAttribute('data-tip-position', 'below');
     expect(btn).toHaveAttribute('aria-expanded', 'false');
   });
 

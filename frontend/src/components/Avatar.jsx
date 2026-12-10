@@ -84,6 +84,7 @@ const Avatar = ({
   color,
   roleBadge,
   title,
+  disableTitle = false,
   imageUrl,
 }) => {
   const safeName = (name || '').toString();
@@ -109,7 +110,7 @@ const Avatar = ({
       data-testid="avatar"
       data-avatar-name={safeName || undefined}
       data-avatar-role={roleKey || undefined}
-      title={title || (roleBadge ? `${safeName || 'User'} · ${roleBadge}` : safeName || undefined)}
+      title={disableTitle ? undefined : (title || (roleBadge ? `${safeName || 'User'} · ${roleBadge}` : safeName || undefined))}
       style={{
         position: 'relative',
         display: 'inline-flex',

@@ -101,6 +101,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const fetchApiMock = vi.fn();
 vi.mock('../utils/api', () => ({
@@ -137,6 +139,16 @@ vi.mock('../utils/subBrand', () => ({
 
 import { AuthContext } from '../App';
 import TravelDashboard from '../pages/travel/Dashboard';
+
+describe('Travel Dashboard text-link styling', () => {
+  it('keeps the hover underline scoped to the dashboard text-link class', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/styles/travel-global-scaling.css'), 'utf8');
+    expect(css).toContain('.travel-dashboard-page a.travel-dashboard-text-link:hover');
+    expect(css).toContain('text-decoration: underline !important');
+    expect(css).toContain('text-decoration-color: currentColor');
+    expect(css).toContain('.travel-dashboard-kpi-status-item');
+  });
+});
 
 const ADMIN_USER = { userId: 1, name: 'Alice Admin', email: 'alice@x.com', role: 'ADMIN' };
 const MANAGER_NO_NAME = { userId: 2, name: '', email: 'mgr@x.com', role: 'MANAGER' };
@@ -383,8 +395,8 @@ describe('<TravelDashboard /> — KPI tiles', () => {
 
     const linksCard = await screen.findByRole('link', { name: /^Links/i });
     expect(within(linksCard).getByText('14')).toBeInTheDocument(); // 8 forms + 6 pages
-    expect(within(linksCard).getByTitle('Forms: 8')).toBeInTheDocument();
-    expect(within(linksCard).getByTitle('Pages: 6')).toBeInTheDocument();
+    expect(linksCard.querySelector('[data-icon-tip="Forms: 8"]')).toBeInTheDocument();
+    expect(linksCard.querySelector('[data-icon-tip="Pages: 6"]')).toBeInTheDocument();
     expect(within(linksCard).queryByText('Open')).not.toBeInTheDocument();
   });
 
@@ -427,7 +439,7 @@ describe('<TravelDashboard /> — KPI tiles', () => {
     const to = new Date(`${upcomingUrl.searchParams.get('departTo')}T00:00:00Z`);
     expect((to - from) / 86_400_000).toBe(30);
     // DASHBOARD_DEFAULT has landingPages: { total: 8, published: 5 }
-    expect(screen.getByTitle('Published: 5')).toBeInTheDocument();
+    expect(document.querySelector('[data-icon-tip="Published: 5"]')).toBeInTheDocument();
   });
 
   it('renders landing pages footer with correct published count', async () => {
@@ -438,16 +450,18 @@ describe('<TravelDashboard /> — KPI tiles', () => {
       },
     });
     renderPage();
-    await screen.findByTitle('Published: 3');
+    await waitFor(() => {
+      expect(document.querySelector('[data-icon-tip="Published: 3"]')).toBeInTheDocument();
+    });
   });
 
   it('renders the web check-ins footer breakdown without a duplicate missed accent', async () => {
     installFetchMock();
     renderPage();
     await screen.findByText('Web check-ins');
-    expect(screen.getByTitle('Delivered: 5')).toBeInTheDocument();
-    expect(screen.getByTitle('Pending: 3')).toBeInTheDocument();
-    expect(screen.getByTitle('Missed: 1')).toBeInTheDocument();
+    expect(document.querySelector('[data-icon-tip="Delivered: 5"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-icon-tip="Pending: 3"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-icon-tip="Missed: 1"]')).toBeInTheDocument();
     expect(screen.queryByText('1 missed')).not.toBeInTheDocument();
   });
 
@@ -460,9 +474,9 @@ describe('<TravelDashboard /> — KPI tiles', () => {
     });
     renderPage();
     await screen.findByText('Web check-ins');
-    expect(screen.getByTitle('Delivered: 2')).toBeInTheDocument();
-    expect(screen.getByTitle('Pending: 1')).toBeInTheDocument();
-    expect(screen.getByTitle('Missed: 0')).toBeInTheDocument();
+    expect(document.querySelector('[data-icon-tip="Delivered: 2"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-icon-tip="Pending: 1"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-icon-tip="Missed: 0"]')).toBeInTheDocument();
     // The footer owns the missed count; no separate accent is rendered.
     expect(screen.queryByText('0 missed')).not.toBeInTheDocument();
   });
@@ -500,7 +514,7 @@ describe('<TravelDashboard /> — KPI tiles', () => {
 
     // Cost master → /travel/cost-master
     expect(screen.getByText('Cost master (active rates)').closest('[role="link"]')).toBeTruthy();
-    expect(screen.getByTitle('TMC: 50').closest('a')).toHaveAttribute(
+    expect(document.querySelector('[data-icon-tip="TMC: 50"]').closest('a')).toHaveAttribute(
       'href',
       '/travel/cost-master?subBrand=tmc',
     );

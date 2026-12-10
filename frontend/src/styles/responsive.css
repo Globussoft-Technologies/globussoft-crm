@@ -2587,6 +2587,28 @@ html[data-theme="dark"][data-vertical="travel"] .travel-content-frame .diagnosti
   min-width: 0;
 }
 
+/* The Travel card is the mail scrollport. Its shared responsive card padding
+   uses !important, so an inline padding override leaves a strip above the
+   sticky toolbar where scrolled messages remain visible. */
+body[data-vertical="travel"] .travel-content-frame .inbox-list-card {
+  padding-top: 0 !important;
+}
+
+body[data-vertical="travel"] .travel-content-frame .inbox-toolbar {
+  padding: 10px 16px !important;
+  align-items: center !important;
+  gap: 12px !important;
+}
+
+body[data-vertical="travel"] .travel-content-frame .inbox-toolbar > :is(.inbox-folder-tabs, .inbox-search, .inbox-date-filter, .inbox-toolbar-actions) {
+  align-self: center;
+}
+
+body[data-vertical="travel"] .travel-content-frame .inbox-toolbar :is(.inbox-folder-tabs, .inbox-search, .inbox-date-filter input, .inbox-toolbar-actions > button, .inbox-toolbar-actions > div > button) {
+  height: 40px;
+  box-sizing: border-box;
+}
+
 .inbox-search:focus-within {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color, var(--accent-color)) 24%, transparent);
 }
@@ -2748,6 +2770,57 @@ body[data-vertical="generic"] .inbox-list-card--generic.card:hover {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* Inbox messages can contain HTML authored for email clients. Keep branded
+ * logos and fixed-width layout tables inside the detail modal instead of
+ * letting their intrinsic dimensions overflow the dialog. */
+.inbox-email-body img,
+.inbox-email-body table {
+  max-width: 100%;
+}
+
+.inbox-email-body img {
+  height: auto;
+}
+
+.inbox-email-body table {
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
+/* Gmail rows have four flex items (avatar, sender, summary, date). Keep the
+ * summary shrinkable so long headers/snippets cannot crowd the date or unread
+ * marker out of the row. */
+.gmail-message-row {
+  box-sizing: border-box;
+}
+
+.gmail-message-row__sender {
+  flex: 0 1 clamp(112px, 18vw, 180px) !important;
+  width: clamp(112px, 18vw, 180px) !important;
+}
+
+.gmail-message-row__summary {
+  min-width: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 720px) {
+  .gmail-message-row {
+    gap: 0.5rem !important;
+    padding-inline: 0.65rem !important;
+  }
+
+  .gmail-message-row__sender {
+    flex-basis: 104px !important;
+    width: 104px !important;
+  }
+
+  .gmail-message-row__date {
+    width: 58px !important;
+    font-size: 0.72rem !important;
+  }
 }
 
 .generic-template-modal__group-trigger,

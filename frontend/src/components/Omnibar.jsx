@@ -1175,7 +1175,7 @@ export default function Omnibar() {
   const showDropdown = isFocused && (tenant?.vertical === "travel" ? query.trim().length : query.length) >= 2;
   const activeOptionId = activeIndex >= 0 ? `omnibar-option-${flatResults[activeIndex]?.key}` : undefined;
   const searchPlaceholder = tenant?.vertical === "travel"
-    ? "Search Travel CRM\u2026"
+    ? "Search trips, contacts, leads, and more..."
     : "Search pages, contacts, deals, invoices, campaigns, sequences, surveys\u2026";
 
   useEffect(() => {
@@ -1268,7 +1268,7 @@ export default function Omnibar() {
           style={{ flexShrink: 0 }}
         />
         <div className="omnibar-input-shell">
-          {!query && !isFocused && (
+          {tenant?.vertical !== "travel" && !query && !isFocused && (
             <div
               className="omnibar-placeholder-marquee"
               data-testid="omnibar-placeholder-marquee"
@@ -1288,10 +1288,8 @@ export default function Omnibar() {
           // search bar. `naked-input` is the documented opt-out (see
           // theme/wellness.css:213) for icon-prefixed inputs where the
           // wrapper already owns the focus chrome.
-          className="naked-input omnibar-search-input"
-          placeholder={tenant?.vertical === "travel"
-            ? "Search Travel CRM…"
-            : "Search pages, contacts, deals, invoices, campaigns, sequences, surveys…"}
+          className={`naked-input omnibar-search-input${tenant?.vertical === "travel" ? " omnibar-search-input--travel" : ""}`}
+          placeholder={searchPlaceholder}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);

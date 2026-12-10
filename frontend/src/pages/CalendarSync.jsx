@@ -576,8 +576,8 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
     tenantVertical === "travel" ? p.key === "google" : true,
   );
   const [status, setStatus] = useState({
-    google: { connected: false, lastSyncAt: null },
-    outlook: { connected: false, lastSyncAt: null },
+    google: { connected: false, lastSyncAt: null, emailAddress: null },
+    outlook: { connected: false, lastSyncAt: null, emailAddress: null },
   });
   const [events, setEvents] = useState([]);
   const [highlightedEventKey, setHighlightedEventKey] = useState(requestedEventKey);
@@ -680,8 +680,8 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
   const loadAll = async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
     const next = {
-      google: { connected: false, lastSyncAt: null },
-      outlook: { connected: false, lastSyncAt: null },
+      google: { connected: false, lastSyncAt: null, emailAddress: null },
+      outlook: { connected: false, lastSyncAt: null, emailAddress: null },
     };
     const collected = [];
     const nextTrips = [];
@@ -699,6 +699,15 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
           const evs = await fetchApi(`/api/calendar/${p.key}/events`);
           if (Array.isArray(evs)) {
             next[p.key].connected = true;
+            if (p.key === "google") {
+              try {
+                const account = await fetchApi("/api/calendar/google/account", { silent: true });
+                next.google.emailAddress = account?.emailAddress || null;
+              } catch {
+                // Account metadata is additive; connection state still works
+                // against older backends without this endpoint.
+              }
+            }
             // Find most recent event's update for "last sync" fallback
             evs.forEach((e) => collected.push({ ...e, _provider: p.key }));
             // Try to fetch integration metadata if route exposes it later, fallback: most recent event time
@@ -2716,6 +2725,23 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
                       />
                       {s.connected ? "Connected" : "Not connected"}
                     </div>
+                    {s.connected && s.emailAddress && (
+                      <div
+                        data-testid={`${p.key}-connected-account`}
+                        title={s.emailAddress}
+                        style={{
+                          marginTop: "0.25rem",
+                          maxWidth: "min(280px, 100%)",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                          color: "var(--text-secondary)",
+                          fontSize: "0.75rem",
+                        }}
+                      >
+                        {s.emailAddress}
+                      </div>
+                    )}
                   </div>
                 </div>
 

@@ -648,6 +648,7 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     openDrawer();
 
     const genericDialog = screen.getByRole('dialog', { name: 'Create Lead' });
+    expect(genericDialog.parentElement).toBe(document.body);
     expect(genericDialog).toHaveClass('create-lead-backdrop--generic');
     expect(genericDialog.querySelector('.create-lead-modal--generic')).toBeInTheDocument();
     expect(genericDialog.querySelector('.create-lead-form--generic')).toBeInTheDocument();

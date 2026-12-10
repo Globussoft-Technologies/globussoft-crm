@@ -26,6 +26,7 @@ import TravelKeyboardShortcuts, {
 import SupportChatWidget from "./SupportChatWidget";
 import PageAccessGuard from "./PageAccessGuard";
 import NotificationBell from "./NotificationBell";
+import IconTooltipScope from "./ui/IconTooltipScope";
 import Avatar from "./Avatar";
 import TenantPageGuard from "./TenantPageGuard";
 import { AuthContext, ThemeContext } from "../App";
@@ -85,7 +86,8 @@ function TenantChip({ tenant }) {
         lineHeight: 1,
         maxWidth: 280,
       }}
-      title={`Locked to ${tenant?.name || "this tenant"} for session — log out to switch`}
+      data-icon-tip={`Locked to ${tenant?.name || "this tenant"} for session — log out to switch`}
+      data-tip-position="below"
     >
       {/* Branded mark — small inset tile holds the tenant icon. Using a
           translucent overlay on top of --accent-bg keeps the tile readable
@@ -396,11 +398,13 @@ const Layout = () => {
         background: "var(--bg-color)",
       }}
     >
-      <Sidebar
-        mobileOpen={sidebarOpen}
-        onMobileClose={() => setSidebarOpen(false)}
-        isMobileViewport={isMobileViewport}
-      />
+      <IconTooltipScope style={{ display: "contents" }}>
+        <Sidebar
+          mobileOpen={sidebarOpen}
+          onMobileClose={() => setSidebarOpen(false)}
+          isMobileViewport={isMobileViewport}
+        />
+      </IconTooltipScope>
       <div
         className="app-main"
         style={{
@@ -426,6 +430,7 @@ const Layout = () => {
             flexShrink: 0,
           }}
         >
+          <IconTooltipScope style={{ display: "contents" }}>
           {/* T2.1: hamburger toggle. Visibility is controlled entirely by the
               .sidebar-toggle class in responsive.css (hidden on desktop,
               inline-flex below 1100px with 44x44 touch target). The inline
@@ -439,9 +444,10 @@ const Layout = () => {
             aria-label={
               sidebarOpen ? "Close navigation menu" : "Open navigation menu"
             }
-            title={
+            data-icon-tip={
               sidebarOpen ? "Close navigation menu" : "Open navigation menu"
             }
+            data-tip-position="below"
             aria-expanded={sidebarOpen}
             aria-controls="app-sidebar"
             style={{
@@ -480,7 +486,8 @@ const Layout = () => {
                     new Event(CRM_KEYBOARD_SHORTCUTS_EVENT),
                   );
                 }}
-                title="Show keyboard shortcuts. You can also press Ctrl+/."
+                data-icon-tip="Show keyboard shortcuts. You can also press Ctrl+/."
+                data-tip-position="below"
                 aria-label={`Show ${shortcutWorkspaceLabel} keyboard shortcuts`}
                 style={{
                   display: "flex",
@@ -515,7 +522,8 @@ const Layout = () => {
               className="app-tour-launcher"
               type="button"
               onClick={startCurrentTour}
-              title={`Tour ${currentFeature.label}`}
+              data-icon-tip={`Tour ${currentFeature.label}`}
+              data-tip-position="below"
               aria-label={`Tour this page: ${currentFeature.label}`}
               data-tour="tour-launcher"
               style={{
@@ -541,6 +549,8 @@ const Layout = () => {
             className="app-profile-button"
             onClick={() => navigate("/profile")}
             aria-label="Open profile"
+            data-icon-tip="Open profile"
+            data-tip-position="below"
             style={{
               display: "flex",
               alignItems: "center",
@@ -568,6 +578,7 @@ const Layout = () => {
               size={28}
               roleBadge={user?.role || undefined}
               imageUrl={user?.profilePicture || undefined}
+              disableTitle
             />
             <span className="app-profile-name">
               {user?.name || user?.email || "User"}
@@ -583,7 +594,8 @@ const Layout = () => {
               type="button"
               className="app-theme-toggle"
               onClick={toggleTheme}
-              title={`Theme: ${theme === "light" ? "Light" : theme === "dark" ? "Dark" : "System"} — click to cycle`}
+              data-icon-tip={`Theme: ${theme === "light" ? "Light" : theme === "dark" ? "Dark" : "System"} — click to cycle`}
+              data-tip-position="below"
               aria-label={`Switch theme (currently ${theme || "system"})`}
               style={{
                 display: "flex",
@@ -617,7 +629,8 @@ const Layout = () => {
           <button
             className="app-logout-button"
             onClick={handleLogout}
-            title="Logout"
+            data-icon-tip="Logout"
+            data-tip-position="below"
             aria-label="Log out of your account"
             style={{
               display: "flex",
@@ -643,6 +656,7 @@ const Layout = () => {
           >
             <LogOut size={16} />
           </button>
+          </IconTooltipScope>
         </header>
         <main
           data-tour="page-content"

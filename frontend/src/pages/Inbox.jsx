@@ -713,6 +713,51 @@ export default function Inbox({
     );
   };
 
+  const renderTravelEmailRow = (email) => {
+    const subject = getInboxPreviewText(email.subject);
+    const preview = getInboxPreviewText(email.body);
+    const showPreview = preview && preview !== subject;
+
+    return (
+      <div
+        key={email.id}
+        className={`travel-inbox-email-row${email.read ? " is-read" : ""}`}
+        onClick={() => openEmail(email)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openEmail(email);
+          }
+        }}
+      >
+        <div className="travel-inbox-email-row__avatar" aria-hidden="true">
+          <User size={20} color="#fff" />
+          {!email.read && <span className="travel-inbox-email-row__unread-dot" />}
+        </div>
+        <div className="travel-inbox-email-row__content">
+          <div className="travel-inbox-email-row__meta">
+            <div className="travel-inbox-email-row__addresses" title={`${email.from || ""} → ${email.to || ""}`}>
+              <span>{email.from || "Unknown sender"}</span>
+              <ArrowRight size={14} aria-hidden="true" />
+              <span>{email.to || "Unknown recipient"}</span>
+            </div>
+            <time className="travel-inbox-email-row__date" dateTime={email.createdAt}>
+              <span className="travel-inbox-email-row__date-full">{new Date(email.createdAt).toLocaleString()}</span>
+              <span className="travel-inbox-email-row__date-short">{formatMobileInboxDate(email.createdAt)}</span>
+            </time>
+          </div>
+          <p className="travel-inbox-email-row__summary">
+            {subject && <strong title={subject}>{subject}</strong>}
+            {subject && showPreview && <span className="travel-inbox-email-row__separator">—</span>}
+            {(showPreview || !subject) && <span className="travel-inbox-email-row__preview">{preview || "(No email content)"}</span>}
+          </p>
+        </div>
+      </div>
+    );
+  };
+
   const composeRecipientOptions = [
     ...contacts.map((contact) => ({
       key: `contact-${contact.id}`,
@@ -1139,15 +1184,15 @@ export default function Inbox({
   return (
     <div
       data-testid="inbox-page-shell"
-      className={`inbox-page-shell${isGeneric ? " inbox-page-shell--generic" : ""}`}
+      className={`inbox-page-shell${isGeneric ? " inbox-page-shell--generic" : ""}${isTravel && !composeOnly ? " inbox-page-shell--travel" : ""}`}
       style={{
         width: "100%",
         maxWidth: isGeneric ? "100%" : 1480,
         margin: isGeneric ? 0 : "0 auto",
         padding: isGeneric ? 0 : "2rem",
         boxSizing: "border-box",
-        height: isGeneric ? "100%" : undefined,
-        minHeight: isGeneric ? 0 : undefined,
+        height: isGeneric || (isTravel && !composeOnly) ? "100%" : undefined,
+        minHeight: isGeneric || (isTravel && !composeOnly) ? 0 : undefined,
         overflowX: "hidden",
         overflowY: isGeneric ? "hidden" : undefined,
         animation: "fadeIn 0.5s ease-out",
@@ -1197,16 +1242,16 @@ export default function Inbox({
       <div
         className={`card inbox-list-card${isGeneric ? " inbox-list-card--generic" : ""}`}
         data-testid="inbox-list-card"
-        ref={isGeneric ? undefined : inboxScrollRef}
-        onScroll={isGeneric ? undefined : handleInboxScroll}
+        ref={isGeneric || isTravel ? undefined : inboxScrollRef}
+        onScroll={isGeneric || isTravel ? undefined : handleInboxScroll}
         style={{
           width: "100%",
-          flex: isGeneric ? "1 1 auto" : "0 0 auto",
-          minHeight: isGeneric ? 0 : undefined,
-          maxHeight: isGeneric ? "none" : "calc(100vh - 320px)",
-          overflowY: isGeneric ? "hidden" : "auto",
+          flex: isGeneric || isTravel ? "1 1 auto" : "0 0 auto",
+          minHeight: isGeneric || isTravel ? 0 : undefined,
+          maxHeight: isGeneric || isTravel ? "none" : "calc(100vh - 320px)",
+          overflowY: isGeneric || isTravel ? "hidden" : "auto",
           overflowX: "hidden",
-          padding: "1.25rem",
+          padding: isTravel ? "0 1.25rem 1.25rem" : "1.25rem",
         }}
       >
         {loading ? (
@@ -1220,8 +1265,8 @@ export default function Inbox({
             Syncing communications...
           </p>
         ) : (
-          <div className={isGeneric ? "inbox-list-content" : undefined} style={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
-             <div className={`inbox-toolbar${isGeneric ? " inbox-toolbar--generic" : ""}`} style={{ position: "sticky", top: isGeneric ? 0 : "-1.25rem", zIndex: 3, display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap", margin: isGeneric ? 0 : "-1.25rem 0 0", padding: isGeneric ? "0 0 0.75rem" : "1.25rem 0 0.75rem", background: "var(--modal-bg, #ffffff)" }}>
+          <div className={isGeneric ? "inbox-list-content" : isTravel ? "travel-inbox-list-content" : undefined} style={{ display: "flex", flexDirection: "column", gap: "1rem", minWidth: 0 }}>
+             <div className={`inbox-toolbar${isGeneric ? " inbox-toolbar--generic" : ""}`} style={{ position: isTravel ? "relative" : "sticky", top: isGeneric ? 0 : isTravel ? undefined : "-1.25rem", zIndex: 3, display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap", margin: isGeneric || isTravel ? 0 : "-1.25rem 0 0", padding: isGeneric || isTravel ? "0 0 0.75rem" : "1.25rem 0 0.75rem", background: "var(--modal-bg, #ffffff)" }}>
               <>
                 <div className={`inbox-search${isGeneric ? " inbox-search--generic" : ""}`} style={{ display: "flex", alignItems: "center", gap: "0.6rem", flex: "0 1 320px", marginLeft: "auto", order: 2, padding: "0.55rem 0.75rem", border: "1px solid var(--border-color)", borderRadius: "8px", background: "var(--subtle-bg-2)" }}>
                   <Search size={18} color="var(--text-secondary)" />
@@ -1314,10 +1359,10 @@ export default function Inbox({
             </div>
 
             <div
-              className={isGeneric ? "inbox-message-scroll--generic" : undefined}
-              ref={isGeneric ? inboxScrollRef : undefined}
-              onScroll={isGeneric ? handleInboxScroll : undefined}
-              style={{ display: "flex", flex: isGeneric ? "1 1 auto" : undefined, flexDirection: "column", gap: "1rem", minWidth: 0, minHeight: isGeneric ? 0 : undefined, overflowY: isGeneric ? "auto" : undefined, overflowX: isGeneric ? "hidden" : undefined }}
+              className={isGeneric ? "inbox-message-scroll--generic" : isTravel ? "travel-inbox-message-list" : undefined}
+              ref={isGeneric || isTravel ? inboxScrollRef : undefined}
+              onScroll={isGeneric || isTravel ? handleInboxScroll : undefined}
+              style={{ display: "flex", flex: isGeneric || isTravel ? "1 1 auto" : undefined, flexDirection: "column", gap: "1rem", minWidth: 0, minHeight: isGeneric || isTravel ? 0 : undefined, overflowY: isGeneric || isTravel ? "auto" : undefined, overflowX: isGeneric || isTravel ? "hidden" : undefined }}
             >
             {emails.length === 0 ? (
               <p
@@ -1331,6 +1376,8 @@ export default function Inbox({
               </p>
             ) : isGeneric ? (
               visibleInboxEmails.length > 0 ? visibleInboxEmails.map(renderEmailRow) : <p style={{ color: "var(--text-secondary)", textAlign: "center", padding: "2rem" }}>No matching emails.</p>
+            ) : isTravel ? (
+              emails.map(renderTravelEmailRow)
             ) : (
               emails.map((email) => (
                 <div
@@ -2379,11 +2426,14 @@ export default function Inbox({
               </p>
 
               <div
+                className="inbox-email-body"
                 style={{
                   borderTop: "1px solid var(--border-color)",
                   paddingTop: "1.25rem",
                   whiteSpace: "pre-wrap",
                   wordWrap: "break-word",
+                  overflowWrap: "anywhere",
+                  minWidth: 0,
                   lineHeight: 1.65,
                   color: "var(--text-primary)",
                 }}

@@ -289,6 +289,22 @@ describe('<CalendarSync /> — provider cards, OAuth-trigger, sync, event CRUD',
     expect(googleCard.parentElement).toHaveStyle({ marginBottom: '1.5rem' });
   });
 
+  it('shows the connected Google account email under the provider status', async () => {
+    const events = makeGoogleOnlineMock();
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/calendar/google/account') {
+        return Promise.resolve({ emailAddress: 'calendar-owner@example.com' });
+      }
+      return events(url, opts);
+    });
+
+    render(<CalendarSync />);
+
+    expect(await screen.findByTestId('google-connected-account')).toHaveTextContent(
+      'calendar-owner@example.com',
+    );
+  });
+
   it('uses the active generic tenant even when the user record says travel', async () => {
     fetchApiMock.mockImplementation(makeOfflineMock());
     render(

@@ -52,6 +52,9 @@ export default function IconTooltipScope({ children, ...props }) {
         setAnchor(null);
         return;
       }
+      if (tip.dataset.wrap === "true") {
+        tip.style.maxWidth = `${Math.max(0, document.documentElement.clientWidth - 16)}px`;
+      }
       const center = rect.left + rect.width / 2;
       const left = Math.max(
         4,
@@ -61,8 +64,11 @@ export default function IconTooltipScope({ children, ...props }) {
         ),
       );
       tip.style.left = left + "px";
-      tip.style.top =
-        (below ? rect.bottom + gap : rect.top - gap - tip.offsetHeight) + "px";
+      const desiredTop = below
+        ? rect.bottom + gap
+        : rect.top - gap - tip.offsetHeight;
+      const maxTop = Math.max(4, window.innerHeight - tip.offsetHeight - 4);
+      tip.style.top = `${Math.max(4, Math.min(desiredTop, maxTop))}px`;
       tip.style.setProperty("--arrow-x", center - left + "px");
     };
     place();

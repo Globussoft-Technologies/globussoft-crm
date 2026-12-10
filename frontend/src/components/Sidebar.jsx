@@ -12,6 +12,7 @@ import {
 } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { createPortal } from "react-dom";
+import { clearDashboardNavigation } from "../utils/dashboardNavigation";
 import { io } from "socket.io-client";
 import {
   Users,
@@ -786,6 +787,7 @@ const Sidebar = ({
     return (
       <NavLink
         to={datedTo}
+        onClick={clearDashboardNavigation}
         data-tour-nav={activeTarget}
         end={end}
         className={({ isActive }) => {
@@ -1269,7 +1271,8 @@ const Sidebar = ({
               type="button"
               className="travel-sidebar-collapse"
               aria-label={isMobileViewport ? "Close navigation menu" : isTravelRailCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              title={isMobileViewport ? "Close navigation menu" : isTravelRailCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              data-icon-tip={isMobileViewport ? "Close navigation menu" : isTravelRailCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              data-tip-position="below"
               onClick={isMobileViewport ? onMobileClose : () => setIsTravelCollapsed((value) => !value)}
             >
               {isMobileViewport ? <X size={20} /> : isTravelRailCollapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}

@@ -110,6 +110,9 @@ const oauth2State = {
   on: vi.fn(),
 };
 const calendarState = {
+  calendarList: {
+    get: vi.fn(),
+  },
   events: {
     list: vi.fn(),
     insert: vi.fn(),
@@ -133,6 +136,9 @@ googleapis.google.auth.OAuth2 = function FakeOAuth2() {
 // Replace google.calendar to return our stub each call.
 googleapis.google.calendar = function fakeCalendar() {
   return {
+    calendarList: {
+      get: (...args) => calendarState.calendarList.get(...args),
+    },
     events: {
       list: (...args) => calendarState.events.list(...args),
       insert: (...args) => calendarState.events.insert(...args),
@@ -192,6 +198,7 @@ beforeEach(() => {
   oauth2State.getToken.mockReset();
   oauth2State.setCredentials.mockReset();
   oauth2State.on.mockReset();
+  calendarState.calendarList.get.mockReset();
   calendarState.events.list.mockReset();
   calendarState.events.insert.mockReset();
   calendarState.freebusy.query.mockReset();
@@ -576,6 +583,37 @@ describe('POST /api/calendar/google/sync', () => {
 });
 
 // ─── GET /events — list synced events ─────────────────────────────
+
+describe('GET /api/calendar/google/account', () => {
+  test('returns the connected primary calendar email without OAuth credentials', async () => {
+    prisma.calendarIntegration.findUnique.mockResolvedValue({
+      id: 1,
+      accessToken: 'secret-access-token',
+      refreshToken: 'secret-refresh-token',
+      calendarId: 'primary',
+    });
+    calendarState.calendarList.get.mockResolvedValue({
+      data: { id: 'calendar-owner@example.com', summary: 'Calendar Owner' },
+    });
+
+    const res = await request(makeApp()).get('/api/calendar/google/account');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      emailAddress: 'calendar-owner@example.com',
+      displayName: 'Calendar Owner',
+    });
+    expect(JSON.stringify(res.body)).not.toContain('secret-access-token');
+    expect(calendarState.calendarList.get).toHaveBeenCalledWith({ calendarId: 'primary' });
+  });
+
+  test('returns the canonical not-connected response when no integration exists', async () => {
+    prisma.calendarIntegration.findUnique.mockResolvedValue(null);
+    const res = await request(makeApp()).get('/api/calendar/google/account');
+    expect(res.status).toBe(404);
+    expect(res.body.error).toMatch(/not connected/i);
+  });
+});
 
 describe('GET /api/calendar/google/events', () => {
   test('404s when no integration row exists', async () => {

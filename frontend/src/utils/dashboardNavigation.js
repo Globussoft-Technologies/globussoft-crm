@@ -1,5 +1,14 @@
 const DASHBOARD_NAVIGATION_STORAGE_KEY = 'crm-dashboard-navigation';
 
+export function clearDashboardNavigation() {
+  if (typeof sessionStorage === 'undefined') return;
+  try {
+    sessionStorage.removeItem(DASHBOARD_NAVIGATION_STORAGE_KEY);
+  } catch {
+    // Navigation remains correct when storage is unavailable.
+  }
+}
+
 export function dashboardNavigationState(vertical) {
   if (vertical === 'wellness') return { fromWellnessDashboard: true };
   if (vertical === 'travel') return { fromTravelDashboard: true };

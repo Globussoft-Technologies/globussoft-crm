@@ -51,7 +51,8 @@ const GMAIL_BLUE = '#1a73e8';
 const COMPOSE_HEADER = '#202124'; // Gmail's compose-window header grey
 
 function Toast({ msg, onClose }) {
-  const isError = /\b(fail|error|expired|reconnect|couldn|could not|denied|invalid|unable|not connected|not configured|not enabled)\b/i.test(msg || '');
+  const isError = /\b(fail|error|expired|reconnect|couldn|could not|denied|invalid|unable|not connected|not configured|not enabled|wrong|no mailbox|gmail enabled)\b/i.test(msg || '')
+    || /doesn['’]t have.*gmail/i.test(msg || '');
   useEffect(() => {
     const t = setTimeout(onClose, isError ? 7000 : 3500);
     return () => clearTimeout(t);
@@ -91,6 +92,26 @@ function fmtFull(iso) {
       weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
     });
   } catch { return iso; }
+}
+
+function decodeHtmlEntities(value) {
+  const source = String(value ?? '');
+  if (!source || typeof document === 'undefined') return source;
+  const textarea = document.createElement('textarea');
+  textarea.innerHTML = source;
+  return textarea.value;
+}
+
+function normalizeGmailMessage(message) {
+  if (!message || typeof message !== 'object') return message;
+  return {
+    ...message,
+    from: decodeHtmlEntities(message.from),
+    to: decodeHtmlEntities(message.to),
+    subject: decodeHtmlEntities(message.subject),
+    snippet: decodeHtmlEntities(message.snippet),
+    text: decodeHtmlEntities(message.text),
+  };
 }
 
 // "Display Name <addr@host>" → display name (or the address). For the avatar + row.
@@ -185,7 +206,7 @@ export default function GmailInbox() {
       const q = [base, (searchTerm || '').trim()].filter(Boolean).join(' ');
       const qs = q ? `&q=${encodeURIComponent(q)}` : '';
       const res = await fetchApi(`/api/gmail/messages?maxResults=25${qs}`, { silent: true });
-      setMessages(Array.isArray(res?.messages) ? res.messages : []);
+      setMessages(Array.isArray(res?.messages) ? res.messages.map(normalizeGmailMessage) : []);
     } catch (e) {
       if (/reconnect|expired/i.test(e.message || '')) setToast('Your Gmail connection expired. Please reconnect.');
       else setToast(e.message || 'Failed to load messages');
@@ -255,7 +276,7 @@ export default function GmailInbox() {
         method: 'POST',
         silent: true,
       });
-      setSelected(full);
+      setSelected(normalizeGmailMessage(full));
       // Clear the unread emphasis after Gmail has persisted the read state.
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, unread: false } : m)));
     } catch (e) {
@@ -514,24 +535,26 @@ export default function GmailInbox() {
               <button
                 key={m.id}
                 onClick={() => openMessage(m.id)}
+                className="gmail-message-row"
                 style={{
                   width: '100%', textAlign: 'left', cursor: 'pointer', border: 'none',
                   borderBottom: '1px solid var(--border-color)',
                   background: m.unread ? 'var(--hover-bg, rgba(255,255,255,0.04))' : 'transparent',
-                  display: 'flex', alignItems: 'center', gap: '0.85rem', padding: '0.7rem 1rem',
+                  display: 'flex', alignItems: 'center', gap: '0.85rem', padding: '0.7rem 1rem', minWidth: 0,
                   transition: 'background 0.12s ease',
                 }}
                 onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-hover, rgba(255,255,255,0.07))'; }}
                 onMouseLeave={(e) => { e.currentTarget.style.background = m.unread ? 'var(--hover-bg, rgba(255,255,255,0.04))' : 'transparent'; }}
               >
                 <Avatar from={m.from} />
-                <span style={{
-                  width: 180, flexShrink: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                <span className="gmail-message-row__sender" style={{
+                  width: 'clamp(112px, 18vw, 180px)', flex: '0 1 clamp(112px, 18vw, 180px)', minWidth: 0,
+                  whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
                   fontSize: '0.88rem', fontWeight: m.unread ? 700 : 500, color: 'var(--text-primary)',
                 }}>
                   {senderName(m.from)}
                 </span>
-                <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '0.88rem' }}>
+                <span className="gmail-message-row__summary" style={{ flex: 1, minWidth: 0, display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '0.88rem' }}>
                   <span style={{ fontWeight: m.unread ? 700 : 500, color: 'var(--text-primary)' }}>
                     {m.subject || '(no subject)'}
                   </span>
@@ -542,7 +565,7 @@ export default function GmailInbox() {
                 {m.unread && (
                   <span style={{ width: 8, height: 8, borderRadius: '50%', background: GMAIL_RED, flexShrink: 0 }} />
                 )}
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', flexShrink: 0, width: 70, textAlign: 'right',
+                <span className="gmail-message-row__date" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', flexShrink: 0, width: 70, minWidth: 0, textAlign: 'right',
                   fontWeight: m.unread ? 700 : 400 }}>
                   {fmtListDate(m.date)}
                 </span>

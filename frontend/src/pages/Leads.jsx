@@ -16447,7 +16447,7 @@ const Leads = ({ initialListState = null } = {}) => {
             above), and clicking on the dark overlay outside the drawer body.
             The form fields + submit handler are unchanged from the previous
             inline form  only the trigger surface moved. */}
-      {creating && (
+      {creating && createPortal(
         <div
           className={`create-lead-backdrop${isGeneric ? " create-lead-backdrop--generic" : ""}`}
           onClick={(e) => {
@@ -17090,7 +17090,8 @@ const Leads = ({ initialListState = null } = {}) => {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {leadDuplicate && (

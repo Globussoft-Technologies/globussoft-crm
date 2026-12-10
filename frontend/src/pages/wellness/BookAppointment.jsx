@@ -8,6 +8,7 @@ import { AuthContext } from "../../App";
 import PageHeader from "../../components/PageHeader";
 import SearchableSelect from "../../components/ui/SearchableSelect";
 import { usePermissions } from "../../hooks/usePermissions";
+import { isWellnessStaffBookingIdentity } from "../../utils/wellnessBookingMode";
 
 // Half-hour slots from 09:00 to 19:00 — used when the patient hasn't picked a
 // preferred doctor. Once a doctor IS chosen we use that doctor's actual
@@ -124,32 +125,36 @@ export default function BookAppointment() {
   const {
     hasPermission,
     isOwner,
-    isReady: permissionsReady,
     userType: permissionUserType,
+    roles,
   } = usePermissions();
   const currentUserType = String(permissionUserType || user?.userType || "").toUpperCase();
   const userRole = String(user?.role || "").toUpperCase();
-  const isStaffBooking = currentUserType !== "CUSTOMER"
-    && userRole !== "CUSTOMER"
-    && (
-      currentUserType === "STAFF"
-      || currentUserType === "OWNER"
-      || isOwner
-      || hasPermission("book_appointment", "write")
-      || userRole === "ADMIN"
-      || userRole === "MANAGER"
-    );
-  const canStaffBookForPatient = isStaffBooking && (
+  const isCustomerSession = currentUserType === "CUSTOMER" || userRole === "CUSTOMER";
+  const [searchParams] = useSearchParams();
+  const requestedBookingMode = String(searchParams.get("mode") || "").toLowerCase();
+  const isStaffIdentity = isWellnessStaffBookingIdentity({
+    user,
+    roles,
+    isOwner,
+    permissionUserType,
+  });
+  const canStaffBookForPatient = !isCustomerSession && isStaffIdentity && (
     isOwner
+    || currentUserType === "OWNER"
     || userRole === "ADMIN"
     || userRole === "MANAGER"
     || hasPermission("book_appointment", "write")
   );
+  // The shared route has two explicit UX modes. A USER/customer account stays
+  // in self-booking even if it has a broad appointment permission; custom
+  // staff roles keep patient booking when entering through the staff link.
+  const isStaffBooking = requestedBookingMode === "self"
+    ? false
+    : canStaffBookForPatient && (requestedBookingMode !== "staff" || isStaffIdentity);
   // #service-catalog "Book service" deep-link: ?serviceId=<id> pre-selects the
   // service the user tapped in the catalog. They fill in the rest (date/time/
   // doctor) as usual.
-  const [searchParams] = useSearchParams();
-
   const [doctors, setDoctors] = useState([]);
   const [services, setServices] = useState([]);
   const [memberships, setMemberships] = useState([]);
@@ -260,7 +265,7 @@ export default function BookAppointment() {
 
   useEffect(() => {
     loadData();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isStaffBooking]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!isStaffBooking || !canStaffBookForPatient || !patientId || selectedPatient) return;
@@ -378,11 +383,12 @@ export default function BookAppointment() {
   const loadData = async () => {
     try {
       setLoading(true);
-      const [servicesData, appointmentsData, membershipsData] =
+      const [servicesData, appointmentsData, membershipsData, packagesData] =
         await Promise.all([
           fetchApi("/api/wellness/services").catch(() => []),
           isStaffBooking ? Promise.resolve([]) : fetchApi("/api/wellness/appointments/my").catch(() => []),
           isStaffBooking ? Promise.resolve([]) : fetchApi("/api/wellness/appointments/my-memberships").catch(() => []),
+          isStaffBooking ? Promise.resolve([]) : fetchApi("/api/wellness/appointments/my-packages").catch(() => []),
         ]);
 
       setServices(
@@ -395,6 +401,10 @@ export default function BookAppointment() {
       );
       if (!isStaffBooking) {
         setMemberships(Array.isArray(membershipsData) ? membershipsData : []);
+        setTreatmentPlans(Array.isArray(packagesData) ? packagesData : []);
+      } else {
+        setMemberships([]);
+        setTreatmentPlans([]);
       }
     } catch (err) {
       console.error("Failed to load data:", err);
@@ -667,7 +677,9 @@ export default function BookAppointment() {
               membershipId: formData.membershipId
                 ? parseInt(formData.membershipId)
                 : null,
-              ...(patientId ? { patientId: parseInt(patientId) } : {}),
+              ...(isStaffBooking && selectedPatient
+                ? { patientId: Number(selectedPatient.id) }
+                : {}),
               appointmentDate: formData.appointmentDate,
               appointmentTime: formData.appointmentTime,
               bookingType: "CLINIC_VISIT",
@@ -760,8 +772,8 @@ export default function BookAppointment() {
             : null,
           ...(isStaffBooking && selectedPatient
             ? { patientId: Number(selectedPatient.id) }
-            : patientId ? { patientId: parseInt(patientId) } : {}),
-          ...(isStaffBooking && formData.treatmentPlanId
+            : {}),
+          ...(formData.treatmentPlanId
             ? { treatmentPlanId: Number(formData.treatmentPlanId) }
             : {}),
           appointmentDate: formData.appointmentDate,
@@ -814,14 +826,6 @@ export default function BookAppointment() {
     return (
       <div style={{ padding: "2rem", textAlign: "center" }}>
         <div style={{ color: "var(--text-secondary)" }}>Loading...</div>
-      </div>
-    );
-  }
-
-  if (isStaffBooking && permissionsReady && !canStaffBookForPatient) {
-    return (
-      <div role="alert" style={{ padding: "2rem", color: "var(--text-secondary)" }}>
-        You do not have permission to book appointments for patients.
       </div>
     );
   }
@@ -1101,7 +1105,7 @@ export default function BookAppointment() {
               />
             </div>
 
-            {isStaffBooking && (
+            {(isStaffBooking || treatmentPlans.length > 0) && (
               <div>
                 <label
                   htmlFor="appointment-package"
@@ -1136,8 +1140,8 @@ export default function BookAppointment() {
                       loadTimeSlots(formData.doctorId, formData.appointmentDate, serviceId);
                     }
                   }}
-                  disabled={treatmentPlans.length === 0}
-                  style={{ ...FIELD_STYLE, opacity: treatmentPlans.length === 0 ? 0.6 : 1 }}
+                  disabled={treatmentPlans.length === 0 || !!formData.membershipId}
+                  style={{ ...FIELD_STYLE, opacity: treatmentPlans.length === 0 || formData.membershipId ? 0.6 : 1 }}
                 >
                   <option value="">{treatmentPlans.length === 0 ? "— No available packages —" : "— None —"}</option>
                   {treatmentPlans.map((plan) => {
@@ -1173,19 +1177,21 @@ export default function BookAppointment() {
                 >
                   Membership (Optional)
                 </label>
-                <Link
-                  to="/wellness/memberships"
-                  style={{
-                    fontSize: "0.78rem",
-                    color: "var(--primary-color, var(--accent-color, #6366f1))",
-                    textDecoration: "none",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "0.25rem",
-                  }}
-                >
-                  <Sparkles size={12} /> Manage memberships
-                </Link>
+                {isStaffBooking && (
+                  <Link
+                    to="/wellness/memberships"
+                    style={{
+                      fontSize: "0.78rem",
+                      color: "var(--primary-color, var(--accent-color, #6366f1))",
+                      textDecoration: "none",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.25rem",
+                    }}
+                  >
+                    <Sparkles size={12} /> Manage memberships
+                  </Link>
+                )}
               </div>
               <select
                 aria-label="Membership"
@@ -1197,11 +1203,11 @@ export default function BookAppointment() {
                     treatmentPlanId: e.target.value ? "" : formData.treatmentPlanId,
                   })
                 }
-                disabled={memberships.length === 0 || (isStaffBooking && !!formData.treatmentPlanId)}
+                disabled={memberships.length === 0 || !!formData.treatmentPlanId}
                 style={{
                   ...FIELD_STYLE,
-                  opacity: memberships.length === 0 || (isStaffBooking && !!formData.treatmentPlanId) ? 0.6 : 1,
-                  cursor: memberships.length === 0 || (isStaffBooking && !!formData.treatmentPlanId) ? "not-allowed" : "pointer",
+                  opacity: memberships.length === 0 || formData.treatmentPlanId ? 0.6 : 1,
+                  cursor: memberships.length === 0 || formData.treatmentPlanId ? "not-allowed" : "pointer",
                 }}
               >
                 <option value="">

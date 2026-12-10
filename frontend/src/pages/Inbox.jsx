@@ -17,6 +17,7 @@ import {
   Lightbulb,
 } from "lucide-react";
 import MultiSelectDropdown from "../components/MultiSelectDropdown";
+import PageHeaderInfo from "../components/PageHeaderInfo";
 import { AuthContext } from "../App";
 import { fetchApi } from "../utils/api";
 import { useNotify } from "../utils/notify";
@@ -1160,14 +1161,19 @@ export default function Inbox({
           alignItems: "center",
           flexWrap: "wrap",
           gap: "1rem",
-          marginBottom: isGeneric ? "1rem" : "2.25rem",
+          marginBottom: isGeneric ? "0.5rem" : "2.25rem",
         }}
       >
         <div style={{ minWidth: 0, flex: "1 1 240px" }}>
-          <h1 style={{ fontSize: "2rem", fontWeight: "bold" }}>Unified Inbox</h1>
-          <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
-            Manage all client emails from one hub.
-          </p>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <h1 style={{ fontSize: "2rem", fontWeight: "bold" }}>Unified Inbox</h1>
+            {isGeneric && <PageHeaderInfo description="Manage all client emails from one hub." />}
+          </div>
+          {!isGeneric && (
+            <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+              Manage all client emails from one hub.
+            </p>
+          )}
         </div>
 
         <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>

@@ -24,6 +24,10 @@ vi.mock('../utils/notify', () => ({
   useNotify: () => notifyObj,
 }));
 
+vi.mock('../hooks/usePermissions', () => ({
+  usePermissions: () => ({ isReady: true, hasPermission: () => true }),
+}));
+
 import { fetchApi } from '../utils/api';
 import PatientDetail from '../pages/wellness/PatientDetail';
 
@@ -747,31 +751,34 @@ describe('<PatientDetail />', () => {
   // ──────────────────────────────────────────────────────────────────
 
   describe('Packages tab', () => {
-    // Validate just the surface that the SUT actually exposes.
     it('shows empty-state and form fields when patient has no plans', async () => {
       const user = userEvent.setup();
       renderPage();
       await waitFor(() => expect(screen.getByRole('button', { name: /^Packages$/i })).toBeInTheDocument());
       await user.click(screen.getByRole('button', { name: /^Packages$/i }));
 
-      expect(screen.getByText(/No packages yet/i)).toBeInTheDocument();
-      expect(screen.getByPlaceholderText(/Package name/i)).toBeInTheDocument();
-      expect(screen.getByPlaceholderText(/Sessions/i)).toBeInTheDocument();
-      expect(screen.getByPlaceholderText(/Total price/i)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /^Add$/i })).toBeInTheDocument();
+      expect(await screen.findByText(/No packages assigned to this patient yet/i)).toBeInTheDocument();
     });
 
-    it('renders existing packages with progress bar + service name', async () => {
+    it('renders assigned catalog packages with progress and service details', async () => {
       const patientWithPlans = {
         ...patient,
         treatmentPlans: [
           {
             id: 501,
             name: 'PRP 6-session package',
+            servicePackageId: 17,
             totalSessions: 6,
             completedSessions: 2,
             totalPrice: 45000,
-            service: { id: 1, name: 'PRP Scalp' },
+            servicePackage: {
+              name: 'PRP 6-session package',
+              serviceIds: '[1]',
+              serviceSessions: '{"1":6}',
+              sessions: 6,
+              validityDays: 30,
+              currency: 'INR',
+            },
           },
         ],
       };
@@ -788,38 +795,36 @@ describe('<PatientDetail />', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: /^Packages$/i })).toBeInTheDocument());
       await user.click(screen.getByRole('button', { name: /^Packages$/i }));
 
-      expect(screen.getByText(/PRP 6-session package/i)).toBeInTheDocument();
-      expect(screen.getByText(/Session 2\/6/)).toBeInTheDocument();
-      expect(screen.getByText(/PRP Scalp/)).toBeInTheDocument();
+      expect(await screen.findByText(/PRP 6-session package/i)).toBeInTheDocument();
+      expect(screen.getByText(/2 of 6 visits completed/)).toBeInTheDocument();
+      expect(screen.getByText(/Hair Transplant/)).toBeInTheDocument();
+      expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '33');
     });
 
-    it('submitting a new plan POSTs to /api/wellness/treatment-plans', async () => {
-      const user = userEvent.setup();
-      const postSpy = vi.fn(() => Promise.resolve({ id: 99 }));
+    it('keeps the current package panel visible while the patient refreshes', async () => {
+      let resolveRefresh;
+      let patientReads = 0;
       fetchApi.mockReset();
-      fetchApi.mockImplementation((url, opts) => {
-        if (opts && opts.method === 'POST' && url === '/api/wellness/treatment-plans') return postSpy(url, opts);
-        if (url.startsWith('/api/wellness/patients/')) return Promise.resolve(patient);
+      fetchApi.mockImplementation((url) => {
+        if (url.startsWith('/api/wellness/patients/')) {
+          patientReads += 1;
+          if (patientReads === 2) return new Promise((resolve) => { resolveRefresh = resolve; });
+          return Promise.resolve(patient);
+        }
         if (url === '/api/wellness/services') return Promise.resolve(services);
         if (url === '/api/staff') return Promise.resolve(staff);
         return Promise.resolve([]);
       });
 
+      const user = userEvent.setup();
       renderPage();
       await waitFor(() => expect(screen.getByRole('button', { name: /^Packages$/i })).toBeInTheDocument());
       await user.click(screen.getByRole('button', { name: /^Packages$/i }));
 
-      await user.type(screen.getByPlaceholderText(/Package name/i), 'PRP starter');
-      // submit via the Add button (form-submit path)
-      await user.click(screen.getByRole('button', { name: /^Add$/i }));
-
-      await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
-      const [, opts] = postSpy.mock.calls[0];
-      const body = JSON.parse(opts.body);
-      expect(body.patientId).toBe(patient.id);
-      expect(body.name).toBe('PRP starter');
-      // totalSessions defaults to 4 in INITIAL_PLAN
-      expect(body.totalSessions).toBe(4);
+      expect(await screen.findByRole('status')).toHaveTextContent(/Refreshing patient data/i);
+      expect(screen.getByText(/No packages assigned to this patient yet/i)).toBeInTheDocument();
+      resolveRefresh(patient);
+      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
     });
   });
 
@@ -1790,7 +1795,7 @@ describe('<PatientDetail />', () => {
       { name: /Case history/i,    anchor: () => screen.getByText(/First visit/) },
       { name: /New prescription/i, anchor: () => screen.getByRole('heading', { name: /New prescription/i }) },
       { name: /Consent form/i,    anchor: () => screen.getByRole('heading', { name: /Find consent PDF/i }) },
-      { name: /^Packages$/i, anchor: () => screen.getByText(/No packages yet/i) },
+      { name: /^Packages$/i, anchor: () => screen.getByText(/No packages assigned to this patient yet/i) },
       { name: /Log visit/i,       anchor: () => screen.getByRole('heading', { name: /Log a visit/i }) },
       { name: /Photos/i,          anchor: () => screen.getByRole('heading', { name: /Visit photos/i }) },
       { name: /Inventory used/i,  anchor: () => screen.getByRole('heading', { name: /Inventory used/i }) },
@@ -1944,37 +1949,6 @@ describe('<PatientDetail />', () => {
       expect(save).toHaveAttribute('title', expect.stringMatching(/Patient must sign/i));
       // The clear-signature button is always present too.
       expect(screen.getByRole('button', { name: /Clear signature/i })).toBeInTheDocument();
-    });
-  });
-
-  describe('Packages — submit debounce guard (#225)', () => {
-    it('Add button shows "Adding…" and is disabled while POST is in flight', async () => {
-      // Hold the POST promise open so the in-flight state is observable.
-      let resolvePost;
-      const postPromise = new Promise((r) => { resolvePost = r; });
-      fetchApi.mockReset();
-      fetchApi.mockImplementation((url, opts) => {
-        if (opts && opts.method === 'POST' && url === '/api/wellness/treatment-plans') return postPromise;
-        if (url.startsWith('/api/wellness/patients/')) return Promise.resolve(patient);
-        if (url === '/api/wellness/services') return Promise.resolve(services);
-        if (url === '/api/staff') return Promise.resolve(staff);
-        return Promise.resolve([]);
-      });
-
-      const user = userEvent.setup();
-      renderPage();
-      await waitFor(() => expect(screen.getByRole('button', { name: /^Packages$/i })).toBeInTheDocument());
-      await user.click(screen.getByRole('button', { name: /^Packages$/i }));
-
-      await user.type(screen.getByPlaceholderText(/Package name/i), 'PRP 4-session');
-      const addBtn = screen.getByRole('button', { name: /^Add$/i });
-      await user.click(addBtn);
-
-      // Mid-flight: button label flips to "Adding…" and is disabled.
-      await waitFor(() => expect(screen.getByRole('button', { name: /Adding…/i })).toBeDisabled());
-
-      // Resolve so the test cleanly tears down.
-      resolvePost({ id: 99 });
     });
   });
 

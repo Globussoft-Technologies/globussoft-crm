@@ -3,6 +3,7 @@ import { Eye, UsersRound, Plus, Pencil, Trash2, X, Globe2 } from "lucide-react";
 import { fetchApi } from "../utils/api";
 import { useNotify } from "../utils/notify";
 import { AuthContext } from "../appContexts";
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 const text = (value, fallback = "") => typeof value === "string" ? value : fallback;
 
@@ -75,19 +76,20 @@ export default function SalesTeams() {
       boxSizing: "border-box",
     }}
   >
-    <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--text-muted, #64748b)", fontSize: 13 }}>
-      <span style={{ color: "var(--accent-color, #4f46e5)" }}>Admin Settings</span><span aria-hidden="true">›</span><strong>Teams</strong>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, color: "var(--text-muted, #64748b)", fontSize: 13 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ color: "var(--accent-color, #4f46e5)" }}>Admin Settings</span><span aria-hidden="true">›</span><strong>Teams</strong>{isGeneric && <PageHeaderInfo description="Teams help you bring all team members together. This makes collaboration easier: you can track team members' performance, set up meetings, and quickly share reports and automations with them." />}</div>
+      {isGeneric && <button type="button" className="btn-primary sales-teams-create-button" style={{ padding: "10px 16px", whiteSpace: "nowrap" }} onClick={openCreate}><Plus size={15} /> Create team</button>}
     </div>
-    <section className="card sales-teams-intro" style={{ padding: 24 }}>
+    {!isGeneric && <section className="card sales-teams-intro" style={{ padding: 24 }}>
       <div className="sales-teams-intro-row" style={{ display: "flex", justifyContent: "space-between", gap: 24, alignItems: "flex-start" }}>
         <div style={{ minWidth: 0 }}>
           <h1 style={{ display: "flex", alignItems: "center", gap: 10, margin: 0 }}><UsersRound size={25} /> Teams</h1>
-          <p style={{ maxWidth: 900, lineHeight: 1.55 }}>{isGeneric ? "Teams help you bring all team members together. This makes collaboration easier: you can track team members' performance, set up meetings, and quickly share reports and automations with them." : "Teams help you bring together different kinds of sales personnel like sales reps, account executives, and even VPs of sales. This makes collaboration easier: you can track team members' performance, set up meetings, and quickly share reports and automations with them."}</p>
+          <p style={{ maxWidth: 900, lineHeight: 1.55 }}>Teams help you bring together different kinds of sales personnel like sales reps, account executives, and even VPs of sales. This makes collaboration easier: you can track team members' performance, set up meetings, and quickly share reports and automations with them.</p>
           <button type="button" className="btn-secondary" style={{ padding: "8px 14px", color: "var(--accent-color, #4f46e5)" }} onClick={() => notify.info("Teams help you organize sales representatives and leaders.")}>ⓘ&nbsp; Learn more</button>
         </div>
         <button type="button" className="btn-primary sales-teams-create-button" style={{ padding: "10px 16px", whiteSpace: "nowrap" }} onClick={openCreate}><Plus size={15} /> Create team</button>
       </div>
-    </section>
+    </section>}
     <section className="card sales-teams-table" data-testid="sales-teams-table" style={{ padding: 0, width: "100%", minWidth: 0, maxWidth: "100%", overflowX: "hidden", overflowY: "hidden" }}>
       <table className="stable-table" style={{ width: "100%", maxWidth: "100%", tableLayout: "fixed", borderCollapse: "collapse", minWidth: 0 }}>
         <thead><tr>{(isGeneric ? ["Team name", "Team manager", "Members", "Created date", "Actions"] : ["Team name", "Team manager(s)", "Team members", "Created by", "Updated by", "Actions"]).map((heading) => <th key={heading} style={{ textAlign: "left", padding: "14px 20px", borderBottom: "1px solid var(--border-color)", fontSize: 12, textTransform: "uppercase", letterSpacing: ".02em" }}>{heading}</th>)}</tr></thead>

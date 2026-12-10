@@ -34,6 +34,28 @@ beforeEach(() => {
 });
 
 describe('<TransportDriverWorkspace />', () => {
+  it('places the trip filters on the right side of the summary row', async () => {
+    fetchApi.mockResolvedValueOnce(driverData);
+
+    render(<TransportDriverWorkspace />);
+
+    const summary = await screen.findByRole('region', { name: 'Trip summary' });
+    const filters = screen.getByRole('tablist', { name: 'Trip filters' });
+
+    expect(summary).toContainElement(filters);
+    expect(filters).toHaveClass('transport-summary-controls');
+    expect(filters.parentElement).toBe(summary);
+  });
+
+  it('omits the separate trip count row above the results', async () => {
+    fetchApi.mockResolvedValueOnce(driverData);
+
+    render(<TransportDriverWorkspace />);
+
+    await screen.findByRole('region', { name: 'Trip summary' });
+    expect(screen.queryByText('1 trip', { selector: '.transport-trip-count' })).toBeNull();
+  });
+
   it('shows all assigned staff data read-only for a Generic CRM admin', async () => {
     fetchApi
       .mockResolvedValueOnce({

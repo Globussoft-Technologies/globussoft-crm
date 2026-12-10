@@ -10,7 +10,10 @@ const { createCampaign, summary, statuses } = require("../lib/wellnessWhatsAppCa
 
 const router = express.Router();
 const pageSize = 50;
-const access = action => verifyWellnessRole(["admin", "manager"], { anyOfPermissions: [{ module: "marketing", action }] });
+const access = (action) => verifyWellnessRole(["admin", "manager"], {
+  anyOfPermissions: [{ module: "marketing", action }],
+  permissionsAuthoritative: true,
+});
 function offset(query) {
   const page = Number(query.page || 1);
   return Number.isSafeInteger(page) && page > 0 ? (Math.min(page, 1000000) - 1) * pageSize : 0;

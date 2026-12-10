@@ -434,7 +434,7 @@ describe("Generic CRM Leads filter drawer density contract", () => {
       /\.generic-import-wizard--step-4\s+\[data-testid="generic-import-preview-scroll"\]\s*\{[^}]*height:\s*auto\s*!important[^}]*flex:\s*1\s+1\s+auto[^}]*min-height:\s*0[^}]*overflow-x:\s*scroll\s*!important/s,
     );
     expect(pageCss).toMatch(
-      /\.generic-import-wizard--step-4\s+\.generic-import-actions\s*\{[^}]*position:\s*absolute[^}]*left:\s*clamp\(1rem,\s*2\.5vw,\s*2rem\)[^}]*right:\s*clamp\(1rem,\s*2\.5vw,\s*2rem\)[^}]*bottom:\s*clamp\(1rem,\s*2\.5vw,\s*2rem\)[^}]*z-index:\s*3[^}]*background:\s*#fff/s,
+      /\.generic-import-wizard--step-4\s+\.generic-import-actions\s*\{[^}]*position:\s*absolute[^}]*left:\s*clamp\(1rem,\s*2\.5vw,\s*2rem\)[^}]*right:\s*clamp\(1rem,\s*2\.5vw,\s*2rem\)[^}]*bottom:\s*clamp\(1rem,\s*2\.5vw,\s*2rem\)[^}]*z-index:\s*3[^}]*background:\s*var\(--modal-bg,\s*#ffffff\)/s,
     );
     expect(pageCss).toMatch(
       /\.generic-import-wizard--step-4\s+\.generic-import-result-section\s*\{[^}]*flex:\s*1\s+1\s+auto[^}]*min-height:\s*0[^}]*overflow:\s*auto/s,

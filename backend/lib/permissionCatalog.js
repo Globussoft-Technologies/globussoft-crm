@@ -80,7 +80,7 @@ const COMMON_MODULES = {
   // v3.8.x billing decomposition; Invoices is the cross-vertical surface).
   invoices: ["read", "write", "update", "delete", "export", "manage"],
   accounting: ["read", "write", "export"],
-  payments: ["read", "export"],
+  payments: ["read", "write", "export"],
   expenses: ["read", "write", "update", "delete", "manage"],
 
   // Analytics
@@ -206,6 +206,10 @@ const WELLNESS_MODULES = {
   // other two stay wellness-only. Identical six-action surface.
   gift_cards: ["read", "write", "update", "delete", "export", "manage"],
   patient_wallets: ["read", "write", "update", "delete", "export", "manage"],
+  // Tenant-wide clinic reports and imported report snapshots. This is a
+  // separate grant from generic CRM reports so custom Wellness roles can be
+  // given exactly the report actions they need.
+  wellness_reports: ["read", "write", "delete", "export"],
 
   patients: ["read", "write", "update", "delete", "export", "manage"],
   // Tenant-wide Appointments LIST page (/wellness/appointments) — read/
@@ -461,9 +465,23 @@ for (const [
   WELLNESS_MODULES[targetModule] = [...sourceActions];
 }
 
+// The Holidays and Working Hours route contracts use mutation verbs rather
+// than the generic Settings card's `manage` action. Keep those exact route
+// permissions grantable while preserving their read-only source card.
+WELLNESS_MODULES.wellness_holidays = ["read", "write", "delete"];
+WELLNESS_MODULES.wellness_working_hours = ["read", "update"];
+// These sensitive report pages do not inherit from generic reports, but
+// still expose their full explicit Wellness action sets in the role editor.
+WELLNESS_MODULES.wellness_reports = ["read", "write", "delete", "export"];
+WELLNESS_MODULES.wellness_per_location = ["read", "write", "delete", "export"];
+
 // Field-Level Permissions is shared into Wellness from the generic page
 // catalog. Keep its complete mutation surface available to Wellness roles.
 WELLNESS_MODULES.wellness_field_permissions = [...GENERIC_MODULES.field_permissions];
+
+// Automation settings can trigger patient messaging. Keep read/write access
+// separate from the shared WhatsApp permission.
+WELLNESS_MODULES.wellness_whatsapp_automations = ["read", "write"];
 
 // Per-vertical catalogs (what the matrix renders for each tenant type)
 // ─────────────────────────────────────────────────────────────────────
@@ -560,8 +578,16 @@ const ADMIN_DOMAIN = {
 
 const WELLNESS_DOMAINS_BODY = [
   {
+    domain: "Wellness Communications",
+    modules: ["wellness_whatsapp_automations"],
+  },
+  {
     domain: "Wellness Financial",
     modules: ["gift_cards", "patient_wallets"],
+  },
+  {
+    domain: "Wellness Reports",
+    modules: ["wellness_reports"],
   },
   {
     domain: "Wellness Clinical",

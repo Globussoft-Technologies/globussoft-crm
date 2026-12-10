@@ -179,6 +179,37 @@
   text-indent: 0.75rem !important;
 }
 
+/* The Generic CRM Staff directory keeps this search beside compact stat
+   chips. Give the icon its own flex slot instead of overlaying it on the
+   input, so shared density rules can never pull text underneath it. */
+.staff-team-search--generic {
+  display: flex !important;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.75rem;
+  box-sizing: border-box;
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+}
+
+.staff-team-search--generic > svg {
+  position: static !important;
+  flex: 0 0 auto;
+  transform: none !important;
+}
+
+.staff-team-search--generic > input.staff-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  text-indent: 0 !important;
+  border: 0 !important;
+  background: transparent;
+  box-shadow: none !important;
+}
+
 @media (min-width: 900px) and (max-width: 1199px) {
   .currencies-table {
     width: 100% !important;

@@ -531,6 +531,8 @@ export default function CsvImportExportToolbar({
   getExportBody = null,
   exportColumnOptions = [],
   leadCountForMenu = null,
+  downloadBaseName = null,
+  opaqueModal = false,
 }) {
   const notify = useNotify();
   const [exporting, setExporting] = useState(false);
@@ -803,7 +805,7 @@ export default function CsvImportExportToolbar({
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       const ext = FORMAT_META[format].ext || "csv";
-      a.download = `${entity}-${new Date().toISOString().slice(0, 10)}.${ext}`;
+      a.download = `${downloadBaseName || entity}-${new Date().toISOString().slice(0, 10)}.${ext}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -1242,7 +1244,7 @@ export default function CsvImportExportToolbar({
               <div data-testid="generic-recent-import-table-scroll" style={{ overflow: "auto", minHeight: 0, maxWidth: "100%", maxHeight: "calc(100dvh - 108px)", scrollbarGutter: "stable both-edges" }}>
                 <table data-testid="generic-recent-import-table" style={{ width: GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0), minWidth: GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0), tableLayout: "fixed", borderCollapse: "separate", borderSpacing: 0, fontSize: "0.82rem" }}>
                   <colgroup>{GENERIC_IMPORT_HISTORY_COLUMNS.map((column) => <col key={column} style={{ width: historyColumnWidths[column] }} />)}</colgroup>
-                  <thead><tr>{GENERIC_IMPORT_HISTORY_COLUMNS.map((heading) => <th key={heading} aria-label={heading} style={{ position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], textAlign: "left", padding: "0.7rem 1rem 0.7rem 0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", color: "var(--text-secondary)", whiteSpace: "nowrap", background: "#f8fafc", opacity: 1 }}>{heading}<span role="separator" aria-orientation="vertical" aria-label={`Resize recent ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} /></th>)}</tr></thead>
+                  <thead><tr>{GENERIC_IMPORT_HISTORY_COLUMNS.map((heading) => <th key={heading} aria-label={heading} style={{ position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], textAlign: "left", padding: "0.7rem 1rem 0.7rem 0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", color: "var(--text-primary)", whiteSpace: "nowrap", background: "var(--modal-bg, #ffffff)", opacity: 1 }}>{heading}<span role="separator" aria-orientation="vertical" aria-label={`Resize recent ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} /></th>)}</tr></thead>
                   <tbody><tr>
                     <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", fontWeight: 600, overflow: "visible" }}><div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><span style={{ minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>{recentImport.fileName}</span>{(Number(recentImport.inserted || 0) + Number(recentImport.updated || 0)) > 0 && renderGenericHistoryDownloadButton(recentImport)}</div></td>
                     <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid var(--border-color)", whiteSpace: "nowrap" }}>{recentImport.inserted} {actionEye(recentImport, "created", "created")}</td>
@@ -1274,7 +1276,7 @@ export default function CsvImportExportToolbar({
               <div data-testid={genericCrm ? "generic-import-history-table-scroll" : undefined} style={{ overflowX: "auto", ...(genericCrm ? { overflowY: "auto", flex: "0 1 auto", minHeight: 0, maxWidth: "100%", maxHeight: "calc(100dvh - 112px)", scrollbarGutter: "stable both-edges" } : {}) }}>
                 <table data-testid={genericCrm ? "generic-import-history-table" : undefined} style={{ width: genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0) : "100%", minWidth: genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0) : 1280, tableLayout: genericCrm ? "fixed" : undefined, borderCollapse: genericCrm ? "separate" : "collapse", borderSpacing: genericCrm ? 0 : undefined, fontSize: "0.82rem" }}>
                   {genericCrm && <colgroup>{GENERIC_IMPORT_HISTORY_COLUMNS.map((column) => <col key={column} style={{ width: historyColumnWidths[column] }} />)}</colgroup>}
-                  <thead><tr>{(genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS : ["Import label", "Created", "Updated", "Skipped", "Errors", "Status", "Imported at", "Contacts"]).map((heading) => <th key={heading} aria-label={heading} style={{ textAlign: "left", padding: genericCrm ? "0.7rem 1rem 0.7rem 0.7rem" : "0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, color: "var(--text-secondary)", whiteSpace: "nowrap", ...(genericCrm ? { position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], background: "#f8fafc", opacity: 1 } : {}), ...(!genericCrm && heading === "Contacts" ? { position: "sticky", right: 0, zIndex: 2, background: "var(--modal-bg, #fff)" } : {}) }}>{heading}{genericCrm && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} />}</th>)}</tr></thead>
+                  <thead><tr>{(genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS : ["Import label", "Created", "Updated", "Skipped", "Errors", "Status", "Imported at", "Contacts"]).map((heading) => <th key={heading} aria-label={heading} style={{ textAlign: "left", padding: genericCrm ? "0.7rem 1rem 0.7rem 0.7rem" : "0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, color: genericCrm ? "var(--text-primary)" : "var(--text-secondary)", whiteSpace: "nowrap", ...(genericCrm ? { position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], background: "var(--modal-bg, #ffffff)", opacity: 1 } : {}), ...(!genericCrm && heading === "Contacts" ? { position: "sticky", right: 0, zIndex: 2, background: "var(--modal-bg, #fff)" } : {}) }}>{heading}{genericCrm && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} />}</th>)}</tr></thead>
                   <tbody>{importHistory.map((item) => <tr key={item.id}>
                     <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, fontWeight: 600, minWidth: genericCrm ? 0 : 180, maxWidth: genericCrm ? historyColumnWidths["Import label"] : 280, overflow: genericCrm ? "visible" : undefined, overflowWrap: "anywhere" }}>{genericCrm ? <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><span style={{ minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>{item.fileName}</span>{(Number(item.inserted || 0) + Number(item.updated || 0)) > 0 && renderGenericHistoryDownloadButton(item)}</div> : <><div>{item.fileName}</div>{(Number(item.inserted || 0) + Number(item.updated || 0)) > 0 && <button type="button" className="btn-secondary" title="Download created and updated records" aria-label={`Download created and updated records from ${item.fileName}`} onClick={() => downloadImportReport(item, "csv")} style={{ marginTop: 6, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, minWidth: 112, padding: "0.45rem 0.7rem" }}><Download size={14} /> Download</button>}</>}</td>
                     <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, whiteSpace: "nowrap" }}>{item.inserted} {actionEye(item, "created", "created")}</td>
@@ -1388,6 +1390,8 @@ export default function CsvImportExportToolbar({
           onClose={() => setShowImport(false)}
           genericLeadWizard={genericLeadWizard}
           genericCrm={genericCrm}
+          opaqueModal={opaqueModal}
+          downloadBaseName={downloadBaseName}
           mappingFields={mappingFields}
           refreshImportHistory={() => fetchApi("/api/csv/contacts/import-history", { silent: true })
             .then((rows) => {
@@ -1424,6 +1428,8 @@ function ImportModal({
   initialExpectedHeaders = [],
   genericLeadWizard = false,
   genericCrm = false,
+  opaqueModal = false,
+  downloadBaseName = null,
   mappingFields = [],
   refreshImportHistory = null,
 }) {
@@ -2082,7 +2088,7 @@ function ImportModal({
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       const ext = FORMAT_META[format].ext || "csv";
-      a.download = `${entity}-template.${ext}`;
+      a.download = `${downloadBaseName || entity}-template.${ext}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -2540,7 +2546,7 @@ function ImportModal({
     const blob = new Blob(["" + lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `${entity}-import-errors-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `${downloadBaseName || entity}-import-errors-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -2690,7 +2696,7 @@ function ImportModal({
           style={{ position: "fixed", inset: 0, zIndex: 1250, display: "grid", placeItems: "center", padding: 16, background: "rgba(0, 0, 0, 0.45)" }}
           onClick={(event) => event.stopPropagation()}
         >
-          <div style={{ width: "min(560px, 100%)", maxHeight: "90vh", overflowY: "auto", padding: "1.5rem", borderRadius: 14, background: "#fff", color: "var(--text-primary, #172033)", boxShadow: "0 20px 55px rgba(15, 23, 42, 0.3)" }}>
+          <div style={{ width: "min(560px, 100%)", maxHeight: "90vh", overflowY: "auto", padding: "1.5rem", borderRadius: 14, background: "var(--modal-bg, #ffffff)", color: "var(--text-primary, #172033)", border: "1px solid var(--border-color, rgba(0,0,0,0.1))", boxShadow: "0 20px 55px rgba(15, 23, 42, 0.3)" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <h2 id="sales-owner-resolution-title" style={{ margin: 0 }}>Resolve {currentSalesOwnerIssue.label}</h2>
               <button type="button" aria-label="Close sales owner resolution" title="Close" onClick={() => { setStaffResolutionOpen(false); setStaffResolutionRef(""); }} style={{ border: 0, background: "transparent", color: "var(--text-secondary)", cursor: "pointer", padding: 4, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
@@ -2769,8 +2775,9 @@ function ImportModal({
               overflowY: "auto",
               padding: "1.5rem 1.75rem",
               borderRadius: 14,
-              background: "#ffffff",
+              background: "var(--modal-bg, #ffffff)",
               color: "var(--text-primary, #172033)",
+              border: "1px solid var(--border-color, rgba(0,0,0,0.1))",
               boxShadow: "0 20px 55px rgba(15, 23, 42, 0.3)",
             }}
           >
@@ -2813,7 +2820,14 @@ function ImportModal({
           overflow: genericLeadWizard && wizardStep === 1 ? "hidden" : "auto",
           padding: "2rem",
           position: "relative",
-          background: genericLeadWizard ? "var(--modal-bg, var(--surface-color, #ffffff))" : "var(--surface-color, rgba(250, 246, 237, 0.95))",
+          background: genericLeadWizard
+            ? "var(--modal-bg, #ffffff)"
+            : opaqueModal
+              ? "var(--modal-bg, #ffffff)"
+              : "var(--surface-color, rgba(250, 246, 237, 0.95))",
+          opacity: opaqueModal || genericLeadWizard ? 1 : undefined,
+          backdropFilter: opaqueModal || genericLeadWizard ? "none" : undefined,
+          WebkitBackdropFilter: opaqueModal || genericLeadWizard ? "none" : undefined,
           color: "var(--text-primary, inherit)",
           border: "1px solid var(--border-color, rgba(0,0,0,0.1))",
           boxShadow: "var(--shadow-lg, 0 24px 60px rgba(0,0,0,0.25))",
@@ -2828,7 +2842,7 @@ function ImportModal({
               const completed = wizardStep > stepNumber;
               const current = wizardStep === stepNumber;
               return <div key={step} style={{ flex: 1, display: "flex", position: "relative", zIndex: 1, flexDirection: "column", alignItems: "center", gap: 7, textAlign: "center", fontWeight: current || completed ? 700 : 500, color: current || completed ? "var(--accent-color)" : "var(--text-secondary)" }}>
-                <span style={{ display: "grid", placeItems: "center", width: 30, height: 30, borderRadius: "50%", border: `2px solid ${current || completed ? "var(--accent-color)" : "var(--border-color, #d8dee9)"}`, background: completed ? "var(--accent-color)" : "#ffffff", color: completed ? "#ffffff" : current ? "var(--accent-color)" : "var(--text-secondary)", fontWeight: 700 }}>{completed ? "✓" : stepNumber}</span>
+                <span style={{ display: "grid", placeItems: "center", width: 30, height: 30, borderRadius: "50%", border: `2px solid ${current || completed ? "var(--accent-color)" : "var(--border-color, #d8dee9)"}`, background: completed ? "var(--accent-color)" : "var(--modal-bg, #ffffff)", color: completed ? "#ffffff" : current ? "var(--accent-color)" : "var(--text-secondary)", fontWeight: 700 }}>{completed ? "✓" : stepNumber}</span>
                 <span>{step}</span>
               </div>;
             })}
@@ -3142,7 +3156,8 @@ function ImportModal({
                           position: "sticky",
                           top: 0,
                           zIndex: 2,
-                          background: "#f8fafc",
+                          background: "var(--modal-bg, #ffffff)",
+                          color: "var(--text-primary, inherit)",
                           opacity: 1,
                           boxShadow: "0 1px 0 var(--border-color, rgba(0,0,0,0.1))",
                         } : tableHeaderCellStyle}
@@ -3224,7 +3239,7 @@ function ImportModal({
         <div
           className={genericLeadWizard && wizardStep === 4 ? "generic-import-actions" : undefined}
           data-testid={genericLeadWizard && wizardStep === 4 ? "generic-import-actions" : undefined}
-          style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end", marginTop: "1rem" }}
+          style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end", marginTop: "1rem", background: genericLeadWizard && wizardStep === 4 ? "var(--modal-bg, #ffffff)" : undefined }}
         >
           {genericLeadWizard && wizardStep > 1 && !result && (
             <button type="button" onClick={() => setWizardStep((step) => Math.max(1, step - 1))} style={secondaryBtnStyle}>

@@ -6,10 +6,13 @@ import { formatCurrency } from '../utils/currency';
 import TopScrollSync from '../components/TopScrollSync';
 import ScrollableSelect from '../components/ScrollableSelect';
 import { AuthContext } from '../appContexts';
+import PageHeaderInfo from '../components/PageHeaderInfo';
+import CompactStatChip from '../components/CompactStatChip';
 
 export default function Currencies() {
   const notify = useNotify();
   const { tenant, setTenant } = useContext(AuthContext);
+  const isGeneric = (tenant?.vertical || 'generic') === 'generic';
   const [currencies, setCurrencies] = useState([]);
   const [pivot, setPivot] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -26,6 +29,7 @@ export default function Currencies() {
   const [manualEntry, setManualEntry] = useState(false);
   const [error, setError] = useState('');
   const [savingReportingCurrency, setSavingReportingCurrency] = useState(false);
+  const [summaryFilter, setSummaryFilter] = useState('active');
   const seedPromiseRef = useRef(null);
 
   // #473: the prior heuristic — `currencies[0].id > 0` — assumed the backend
@@ -246,12 +250,12 @@ export default function Currencies() {
 
   return (
     <div className="currencies-page" style={{ padding: '2rem', animation: 'fadeIn 0.3s ease' }}>
-      <header style={{ marginBottom: '2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+      <header style={{ marginBottom: isGeneric ? '1rem' : '2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <DollarSign size={24} style={{ color: 'var(--accent-color)' }} />
           <div>
-            <h2 style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>Currencies</h2>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>Manage currencies, FX rates, and per-deal currency conversion</p>
+            <h2 style={{ fontSize: '1.5rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 4 }}>Currencies{isGeneric && <PageHeaderInfo description="Manage currencies, FX rates, and per-deal currency conversion" />}</h2>
+            {!isGeneric && <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>Manage currencies, FX rates, and per-deal currency conversion</p>}
           </div>
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -277,7 +281,12 @@ export default function Currencies() {
           "not initialized" banner above it. Append "(preview)" so the two
           statements agree — they're showing the default set, not persisted
           tenant data. */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginBottom: '1.5rem' }}>
+      <div style={{ display: isGeneric ? 'flex' : 'grid', gridTemplateColumns: isGeneric ? undefined : 'repeat(auto-fit, minmax(220px, 1fr))', flexWrap: isGeneric ? 'wrap' : undefined, gap: isGeneric ? '0.65rem' : '1rem', marginBottom: isGeneric ? '1rem' : '1.5rem' }}>
+        {isGeneric ? <>
+          <CompactStatChip icon={DollarSign} label={isPersisted ? 'Active currencies' : 'Available currencies'} value={currencies.length} color="#10b981" active={summaryFilter === 'active'} onClick={() => setSummaryFilter('active')} />
+          <CompactStatChip icon={Star} label={isPersisted ? 'Base currency' : 'Default base'} value={baseCurrency ? `${baseCurrency.code} (${baseCurrency.symbol})` : '—'} color="#f59e0b" active={summaryFilter === 'base'} onClick={() => setSummaryFilter(summaryFilter === 'base' ? 'active' : 'base')} />
+          <CompactStatChip icon={TrendingUp} label={`Open pipeline (${pivot?.reportingCode || reportingCurrency})`} value={pivot ? formatCurrency(pivot.totalInReporting, pivot.reportingCode || reportingCurrency) : '—'} color="#6366f1" active={summaryFilter === 'pipeline'} onClick={() => setSummaryFilter(summaryFilter === 'pipeline' ? 'active' : 'pipeline')} />
+        </> : <>
         <StatCard
           icon={<DollarSign size={18} />}
           label={isPersisted ? 'Active Currencies' : 'Available Currencies (preview)'}
@@ -297,9 +306,10 @@ export default function Currencies() {
           subtitle={pivot ? `${pivot.dealCount} open deals` : ''}
           accent="#6366f1"
         />
+        </>}
       </div>
 
-      <section className="card" style={{ padding: '1.25rem', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+      {!isGeneric && <section className="card" style={{ padding: '1.25rem', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
         <div>
           <div style={{ fontWeight: 600 }}>Reporting currency</div>
           <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>Used for revenue and pipeline totals across the CRM. Deal amounts keep their original currencies.</div>
@@ -318,14 +328,14 @@ export default function Currencies() {
             {currencies.map((currency) => <option key={currency.code} value={currency.code}>{currency.code} ({currency.symbol})</option>)}
           </select>
         </label>
-      </section>
+      </section>}
 
       {error && (
         <div className="card" style={{ padding: '1rem', marginBottom: '1rem', color: '#ef4444', borderLeft: '3px solid #ef4444' }}>{error}</div>
       )}
 
       {/* Pivot card */}
-      {pivot && (
+      {!isGeneric && pivot && (
         <div className="card" style={{ padding: '1.5rem', marginBottom: '1.5rem' }}>
           <h3 style={{ fontWeight: 600, marginBottom: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <TrendingUp size={16} /> Open Pipeline by Currency
@@ -366,7 +376,12 @@ export default function Currencies() {
               </tr>
             </thead>
             <tbody>
-              {currencies.map((c) => {
+              {currencies.filter((currency) => {
+                if (!isGeneric || summaryFilter === 'active') return true;
+                if (summaryFilter === 'base') return currency.code === baseCode;
+                if (summaryFilter === 'pipeline') return Number(pivot?.byCurrency?.[currency.code]?.count || 0) > 0;
+                return true;
+              }).map((c) => {
                 const persisted = c.id > 0;
                 return (
                   <tr key={c.id} style={{ borderTop: '1px solid var(--border-color)' }}>

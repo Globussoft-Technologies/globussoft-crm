@@ -497,7 +497,7 @@ describe('<Staff /> — list rendering + stats bar', () => {
 
     fireEvent.click(screen.getByTestId('staff-filter-button'));
     expect(screen.getByTestId('staff-filter-panel')).toBeVisible();
-    expect(screen.getByText('Team Members').closest('.staff-team-card')).toHaveStyle({ overflow: 'visible' });
+    expect(document.querySelector('.staff-team-card')).toHaveStyle({ overflow: 'visible' });
 
     fireEvent.click(usersCard);
     expect(usersCard).toHaveAttribute('aria-pressed', 'true');
@@ -508,6 +508,29 @@ describe('<Staff /> — list rendering + stats bar', () => {
     expect(totalCard).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('Rishu Agarwal')).toBeInTheDocument();
     expect(screen.getByText('Dr. Harsh Kumar')).toBeInTheDocument();
+  });
+
+  it('places Generic CRM search and filters in the stats row without a Team Members heading', async () => {
+    renderStaff('ADMIN', {}, 'generic');
+    await waitFor(() => expect(screen.getByText('Rishu Agarwal')).toBeInTheDocument());
+
+    const statsRow = document.querySelector('.staff-directory-stats');
+    expect(statsRow).not.toBeNull();
+    expect(within(statsRow).getByTestId('staff-search-input')).toBeInTheDocument();
+    expect(within(statsRow).getByTestId('staff-filter-button')).toBeInTheDocument();
+    expect(within(statsRow).getByText('Showing 4 of 4')).toBeInTheDocument();
+    expect(screen.queryByText('Team Members')).not.toBeInTheDocument();
+    expect(document.querySelector('.staff-team-toolbar')).toBeNull();
+  });
+
+  it('keeps the Team Members toolbar below the stats row for Wellness', async () => {
+    renderStaff('ADMIN', {}, 'wellness');
+    await waitFor(() => expect(screen.getByText('Rishu Agarwal')).toBeInTheDocument());
+
+    const statsRow = document.querySelector('.staff-directory-stats');
+    expect(screen.getByText('Team Members')).toBeInTheDocument();
+    expect(within(statsRow).queryByTestId('staff-search-input')).not.toBeInTheDocument();
+    expect(screen.getByTestId('staff-search-input').closest('.staff-team-toolbar')).not.toBeNull();
   });
 });
 

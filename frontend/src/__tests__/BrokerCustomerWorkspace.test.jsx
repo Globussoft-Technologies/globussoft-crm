@@ -136,6 +136,31 @@ describe('<BrokerCustomerWorkspace />', () => {
     expect(screen.queryByText('Li Wei')).toBeNull();
   });
 
+  it('puts History in the title row and right-aligns filters and search in the stats row', async () => {
+    fetchApi.mockResolvedValueOnce(response);
+    render(<BrokerCustomerWorkspace />);
+
+    await screen.findByText('Li Wei');
+    const filters = screen.getByRole('tablist', { name: 'Customer filters' });
+    const history = screen.getByRole('tab', { name: 'History' });
+    const search = screen.getByLabelText('Search assigned customers');
+    const toolbar = filters.closest('.site-visit-toolbar');
+    const statsRow = screen.getByRole('region', { name: 'Customer summary' });
+    const titleRow = screen.getByRole('heading', { name: 'Site Visits' }).closest('header');
+
+    expect(toolbar).not.toBeNull();
+    expect(titleRow).toContainElement(history);
+    expect(statsRow).not.toContainElement(history);
+    expect(statsRow).toContainElement(toolbar);
+    expect(toolbar).toContainElement(search);
+    expect(toolbar).toHaveStyle({
+      display: 'flex',
+      justifyContent: 'flex-end',
+      flexWrap: 'nowrap',
+      marginLeft: 'auto',
+    });
+  });
+
   it('opens the full email composer and the in-place Callified dialog over Sales Workspace', async () => {
     fetchApi.mockResolvedValueOnce(response);
     render(<MemoryRouter><BrokerCustomerWorkspace /></MemoryRouter>);

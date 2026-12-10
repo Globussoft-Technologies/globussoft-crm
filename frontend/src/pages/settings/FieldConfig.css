@@ -51,6 +51,10 @@ body[data-vertical="generic"]
   max-width: 1460px;
 }
 
+body[data-vertical="generic"] .field-config-toolbar {
+  margin-bottom: 0;
+}
+
 .field-config-search {
   display: flex;
   align-items: center;
@@ -178,6 +182,10 @@ body[data-vertical="generic"]
   min-height: 42px;
   gap: 1rem;
   padding: 0 0.2rem;
+}
+
+body[data-vertical="generic"] .field-config-group-header {
+  min-height: 36px;
 }
 
 .field-config-group-title {
@@ -418,6 +426,14 @@ button.field-config-drag:disabled {
   z-index: 1199;
   inset: 0;
   background: rgba(15, 29, 44, 0.48);
+}
+
+body[data-vertical="generic"] .field-config-modal-backdrop {
+  background: transparent;
+}
+
+body[data-vertical="generic"] .field-config-create {
+  box-shadow: none;
 }
 
 .field-config-dialog-fields {

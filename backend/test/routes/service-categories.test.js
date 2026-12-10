@@ -118,6 +118,8 @@ prisma.serviceCategory.findFirst = vi.fn();
 prisma.serviceCategory.create = vi.fn();
 prisma.serviceCategory.update = vi.fn();
 prisma.serviceCategory.delete = vi.fn();
+prisma.tenant = prisma.tenant || {};
+prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'wellness' });
 prisma.$transaction = vi.fn((operations) => Promise.all(operations));
 
 import express from 'express';
@@ -131,6 +133,7 @@ function makeApp() {
   // Inject the same baseline req.user the auth shim installs onto the OPEN
   // GET route (which has no middleware-applied gate) so tenantWhere works.
   app.use((req, _res, next) => {
+    if (!authState.authenticated) return next();
     req.user = {
       userId: authState.userId,
       tenantId: authState.tenantId,
@@ -416,7 +419,7 @@ describe('Auth gate — POST/PUT/DELETE rejected when wellnessRole shim refuses'
       .send({ name: 'Skin' });
 
     expect(res.status).toBe(401);
-    expect(res.body).toEqual({ error: 'Authentication required' });
+    expect(res.body).toEqual({ error: 'Unauthorized' });
     expect(prisma.serviceCategory.create).not.toHaveBeenCalled();
   });
 });

@@ -14,6 +14,8 @@ import {
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import CallifiedCallDialog from './CallifiedCallDialog';
+import PageHeaderInfo from './PageHeaderInfo';
+import CompactStatChip from './CompactStatChip';
 import './TransportDriverWorkspace.css';
 
 const STATUS_STEPS = [
@@ -182,25 +184,20 @@ export default function TransportDriverWorkspace() {
   return (
     <main className="transport-workspace" data-testid="transport-driver-workspace">
       <header className="workspace-page-heading">
-        <h1><Truck size={21} aria-hidden="true" /> <span>Transport Work</span></h1>
-        <p>Manage assigned pickup and drop-off trips.</p>
+        <h1><Truck size={21} aria-hidden="true" /> <span>Transport Work</span><PageHeaderInfo description="Manage assigned pickup and drop-off trips." /></h1>
       </header>
-      <section className="transport-summary" aria-label="Trip summary">
-        <div><span className="transport-summary-icon active"><Route size={18} /></span><span><strong>{summary.active}</strong><small>Active trips</small></span></div>
-        <div><span className="transport-summary-icon done"><CheckCircle2 size={18} /></span><span><strong>{summary.completed}</strong><small>Completed</small></span></div>
-        <div><span className="transport-summary-icon total"><Clock3 size={18} /></span><span><strong>{summary.total}</strong><small>Total assigned</small></span></div>
-      </section>
-
-      <div className="transport-toolbar" style={{ gap: 12, flexWrap: 'wrap' }}>
-        <div className="transport-tabs" role="tablist" aria-label="Trip filters">
+      <section className="transport-summary" aria-label="Trip summary" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem', margin: '1rem 0' }}>
+        <CompactStatChip icon={Route} label="Active trips" value={summary.active} color="#2563eb" active={filter === 'active'} onClick={() => setFilter(filter === 'active' ? 'all' : 'active')} />
+        <CompactStatChip icon={CheckCircle2} label="Completed" value={summary.completed} color="#10b981" active={filter === 'completed'} onClick={() => setFilter(filter === 'completed' ? 'all' : 'completed')} />
+        <CompactStatChip icon={Clock3} label="Total assigned" value={summary.total} color="#7c3aed" active={filter === 'all'} onClick={() => setFilter('all')} />
+        <div className="transport-tabs transport-summary-controls" role="tablist" aria-label="Trip filters">
           {[
             ['all', 'All'], ['active', 'Active'], ['completed', 'Completed'],
           ].map(([key, label]) => (
             <button key={key} type="button" role="tab" aria-selected={filter === key} className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>{label}</button>
           ))}
         </div>
-        <span className="transport-trip-count">{visibleAssignments.length} trip{visibleAssignments.length === 1 ? '' : 's'}</span>
-      </div>
+      </section>
 
       {error && <div className="transport-error" role="alert">{error}</div>}
       {loading && !data && <div className="transport-loading" role="status">Loading your assigned trips…</div>}

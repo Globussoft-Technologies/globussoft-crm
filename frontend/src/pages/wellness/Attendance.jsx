@@ -14,8 +14,10 @@ import { Clock, LogIn, LogOut, Calendar, Users, Upload, ClipboardCheck, Check, X
 import { fetchApi } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
 import { AuthContext } from '../../App';
+import { usePermissions } from '../../hooks/usePermissions';
 import { DateRangeFilter, DateRangeModal, resolveDateRangeYmd } from '../../components/wellness/DateRangeFilter';
 import TopScrollSync from '../../components/TopScrollSync';
+import IconTooltipScope from '../../components/ui/IconTooltipScope';
 import './Attendance.css';
 
 // Wraps navigator.geolocation.getCurrentPosition in a promise. Resolves to
@@ -135,9 +137,14 @@ function statusClass(s) {
 export default function Attendance() {
   const notify = useNotify();
   const { user, tenant } = useContext(AuthContext) || {};
-  const isManager = user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
   const isWellnessTenant = tenant?.vertical === 'wellness';
-  const canReviewRegularization = isWellnessTenant && user?.role === 'ADMIN';
+  const isManager = isWellnessTenant
+    ? permissionsReady && (hasPermission('attendance', 'read') || hasPermission('reports', 'read'))
+    : user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const canReviewRegularization = isWellnessTenant
+    && permissionsReady
+    && hasPermission('attendance', 'manage');
   const [attendanceView, setAttendanceView] = useState('mine');
 
   const [history, setHistory] = useState([]);
@@ -882,6 +889,7 @@ function RegularizationInbox({ attendanceTimezone = '' }) {
 
   return (
     <section className="attendance-panel attendance-regularization-inbox" aria-labelledby="attendance-regularization-inbox-title">
+      <IconTooltipScope className="attendance-regularization-tooltip-scope">
       <div className="attendance-panel-header attendance-regularization-inbox-header">
         <div>
           <h2 id="attendance-regularization-inbox-title"><ClipboardCheck size={19} aria-hidden="true" /> Attendance Regularization Requests</h2>
@@ -889,7 +897,12 @@ function RegularizationInbox({ attendanceTimezone = '' }) {
         </div>
         <label className="attendance-request-filter">
           <span>Show</span>
-          <select aria-label="Regularization request status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+          <select
+            aria-label="Regularization request status"
+            data-icon-tip="Choose whether to show pending requests or all reviewed requests."
+            value={statusFilter}
+            onChange={(event) => setStatusFilter(event.target.value)}
+          >
             <option value="PENDING">Pending</option>
             <option value="ALL">All requests</option>
           </select>
@@ -901,45 +914,72 @@ function RegularizationInbox({ attendanceTimezone = '' }) {
         <div className="attendance-empty-state">{statusFilter === 'PENDING' ? 'No attendance requests are waiting for review.' : 'No attendance requests found.'}</div>
       ) : (
         <div className="attendance-regularization-list">
-          {requests.map((request) => (
-            <article className="attendance-regularization-item" key={request.id}>
-              <div className="attendance-regularization-item-heading">
-                <strong>{request.user?.name || request.user?.email || `Staff member #${request.userId}`}</strong>
-                <span className={`attendance-request-status is-${String(request.status || 'PENDING').toLowerCase()}`}>{request.status || 'PENDING'}</span>
-              </div>
-              <div className="attendance-regularization-meta">
-                <span>{fmtDate(request.date)}</span>
-                <span>Check in: {fmtTime(request.requestedCheckInAt, attendanceTimezone)}</span>
-                <span>Check out: {fmtTime(request.requestedCheckOutAt, attendanceTimezone)}</span>
-              </div>
-              <p>{request.reason}</p>
-              {request.reviewNote && <small>Reviewer note: {request.reviewNote}</small>}
-              {request.status === 'PENDING' && (
-                <div className="attendance-regularization-review-actions">
-                  <label>
-                    <span className="attendance-sr-only">Required decision reason for {request.user?.name || `staff member ${request.userId}`}</span>
-                    <input
-                      type="text"
-                      maxLength={500}
-                      aria-label={`Decision reason for ${request.user?.name || `staff member ${request.userId}`}`}
-                      placeholder="Required reason for this decision"
-                      aria-required="true"
-                      value={reviewNotes[request.id] || ''}
-                      onChange={(event) => setReviewNotes((current) => ({ ...current, [request.id]: event.target.value }))}
-                    />
-                  </label>
-                  <button type="button" className="attendance-request-approve" disabled={busyId === request.id || !String(reviewNotes[request.id] || '').trim()} onClick={() => onReview(request.id, 'APPROVE')}>
-                    <Check size={15} aria-hidden="true" /> Approve
-                  </button>
-                  <button type="button" className="attendance-request-reject" disabled={busyId === request.id || !String(reviewNotes[request.id] || '').trim()} onClick={() => onReview(request.id, 'REJECT')}>
-                    <X size={15} aria-hidden="true" /> Reject
-                  </button>
+          {requests.map((request) => {
+            const reviewNote = String(reviewNotes[request.id] || '').trim();
+            const isReviewBusy = busyId === request.id;
+            const actionDisabled = isReviewBusy || !reviewNote;
+            const disabledTip = isReviewBusy
+              ? 'This decision is being submitted.'
+              : 'Enter a decision reason to enable this action.';
+
+            return (
+              <article className="attendance-regularization-item" key={request.id}>
+                <div className="attendance-regularization-item-heading">
+                  <strong>{request.user?.name || request.user?.email || `Staff member #${request.userId}`}</strong>
+                  <span className={`attendance-request-status is-${String(request.status || 'PENDING').toLowerCase()}`}>{request.status || 'PENDING'}</span>
                 </div>
-              )}
-            </article>
-          ))}
+                <div className="attendance-regularization-meta">
+                  <span>{fmtDate(request.date)}</span>
+                  <span>Check in: {fmtTime(request.requestedCheckInAt, attendanceTimezone)}</span>
+                  <span>Check out: {fmtTime(request.requestedCheckOutAt, attendanceTimezone)}</span>
+                </div>
+                <p>{request.reason}</p>
+                {request.reviewNote && <small>Reviewer note: {request.reviewNote}</small>}
+                {request.status === 'PENDING' && (
+                  <div className="attendance-regularization-review-actions">
+                    <label>
+                      <span className="attendance-sr-only">Required decision reason for {request.user?.name || `staff member ${request.userId}`}</span>
+                      <input
+                        type="text"
+                        maxLength={500}
+                        aria-label={`Decision reason for ${request.user?.name || `staff member ${request.userId}`}`}
+                        data-icon-tip="Enter a reason before approving or rejecting this request."
+                        placeholder="Required reason for this decision"
+                        aria-required="true"
+                        value={reviewNotes[request.id] || ''}
+                        onChange={(event) => setReviewNotes((current) => ({ ...current, [request.id]: event.target.value }))}
+                      />
+                    </label>
+                    <span
+                      className="attendance-review-action-tooltip"
+                      data-icon-tip={actionDisabled ? disabledTip : 'Approve the correction and update the attendance record.'}
+                      role={actionDisabled ? 'group' : undefined}
+                      aria-label={actionDisabled ? `Approve unavailable. ${disabledTip}` : undefined}
+                      tabIndex={actionDisabled ? 0 : undefined}
+                    >
+                      <button type="button" className="attendance-request-approve" disabled={actionDisabled} onClick={() => onReview(request.id, 'APPROVE')}>
+                        <Check size={15} aria-hidden="true" /> Approve
+                      </button>
+                    </span>
+                    <span
+                      className="attendance-review-action-tooltip"
+                      data-icon-tip={actionDisabled ? disabledTip : 'Reject the correction and save your decision reason.'}
+                      role={actionDisabled ? 'group' : undefined}
+                      aria-label={actionDisabled ? `Reject unavailable. ${disabledTip}` : undefined}
+                      tabIndex={actionDisabled ? 0 : undefined}
+                    >
+                      <button type="button" className="attendance-request-reject" disabled={actionDisabled} onClick={() => onReview(request.id, 'REJECT')}>
+                        <X size={15} aria-hidden="true" /> Reject
+                      </button>
+                    </span>
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </div>
       )}
+      </IconTooltipScope>
     </section>
   );
 }

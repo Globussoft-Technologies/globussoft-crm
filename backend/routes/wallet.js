@@ -52,8 +52,8 @@
 const express = require("express");
 const router = express.Router();
 const prisma = require("../lib/prisma");
-const { verifyToken, verifyRole } = require("../middleware/auth");
-const { verifyWellnessRole } = require("../middleware/wellnessRole");
+const { verifyToken } = require("../middleware/auth");
+const { requirePermission } = require("../middleware/requirePermission");
 const { writeAudit } = require("../lib/audit");
 
 // Wallet balance is financial PHI. phiReadGate-equivalent: same role set
@@ -61,13 +61,9 @@ const { writeAudit } = require("../lib/audit");
 // (doctor / professional / telecaller / admin / manager). Helper +
 // cashier intentionally excluded — helpers are non-clinical, cashier is
 // gated to POS-only per PRD_WELLNESS_RBAC DD-5.6.
-const phiReadGate = verifyWellnessRole([
-  "doctor",
-  "professional",
-  "telecaller",
-  "admin",
-  "manager",
-]);
+const WELLNESS_PERMISSION_OPTIONS = { wellnessTenantRequired: true };
+const phiReadGate = requirePermission("patient_wallets", "read", WELLNESS_PERMISSION_OPTIONS);
+const walletReadGate = requirePermission("patient_wallets", "read", WELLNESS_PERMISSION_OPTIONS);
 
 // Mirrored from routes/wellness.js:147. Centralised so every route in
 // this file applies tenant scope the same way.
@@ -132,7 +128,7 @@ function capLimit(raw, { def = 25, max = 100 } = {}) {
 // the /:patientId/... family or `:patientId="stats"` would 400 on
 // parseInt with "Invalid patientId" before reaching this handler.
 // ─────────────────────────────────────────────────────────────────────
-router.get("/stats", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.get("/stats", verifyToken, walletReadGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
 
@@ -276,7 +272,7 @@ router.get("/stats", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, 
 // the /:patientId/... family or `:patientId="by-month"` would 400 on
 // parseInt before reaching this handler.
 // ─────────────────────────────────────────────────────────────────────
-router.get("/by-month", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.get("/by-month", verifyToken, walletReadGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const take = Math.min(parseInt(req.query.limit, 10) || 12, 60);
@@ -584,13 +580,7 @@ const MAX_TOPUP_CENTS = 10_000_000; // ₹100,000 = ₹1L cap per single top-up
 // actually books money; doctor/professional/manager/admin can also top
 // up (e.g. an admin reconciling an offline cash bundle). Helper and
 // telecaller are excluded — see route comment block above.
-const topupGate = verifyWellnessRole([
-  "doctor",
-  "professional",
-  "cashier",
-  "admin",
-  "manager",
-]);
+const topupGate = requirePermission("patient_wallets", "write", WELLNESS_PERMISSION_OPTIONS);
 
 // Prisma Decimal → plain Number helper. WalletBonusRule.bonusPercent is
 // `Decimal @db.Decimal(5,2)` which Prisma returns as a Decimal.js

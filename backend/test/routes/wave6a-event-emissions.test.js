@@ -177,6 +177,8 @@ requireCJS.cache[auditPath] = {
 const eventBusCJS = requireCJS('../../lib/eventBus');
 
 const wellnessRouter = requireCJS('../../routes/wellness');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 const billingRouter = requireCJS('../../routes/billing');
 const attendanceRouter = requireCJS('../../routes/attendance');
 const travelVisaRouter = requireCJS('../../routes/travel_visa');
@@ -184,15 +186,25 @@ const estimatesRouter = requireCJS('../../routes/estimates');
 const travelItinerariesRouter = requireCJS('../../routes/travel_itineraries');
 
 function makeApp(routerPath, mountPath, opts = {}) {
+  const userId = opts.userId || 7;
+  const tenantId = opts.tenantId || 1;
+  const role = opts.role || 'ADMIN';
+  const vertical = opts.vertical || (routerPath === wellnessRouter ? 'wellness' : 'generic');
+  if (routerPath === wellnessRouter) {
+    seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical });
+    prisma.tenant.findUnique.mockReset().mockResolvedValue({
+      defaultCurrency: 'INR', locale: 'en-IN', vertical,
+    });
+  }
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
     req.user = {
-      userId: opts.userId || 7,
-      tenantId: opts.tenantId || 1,
-      role: opts.role || 'ADMIN',
+      userId,
+      tenantId,
+      role,
       wellnessRole: opts.wellnessRole || 'admin',
-      vertical: opts.vertical || 'wellness',
+      vertical,
     };
     req.io = null;
     next();
@@ -218,6 +230,9 @@ function findCall(spy, eventName) {
 }
 
 beforeEach(() => {
+  prisma.tenant.findUnique.mockReset().mockResolvedValue({
+    defaultCurrency: 'INR', locale: 'en-IN', vertical: 'generic',
+  });
   prisma.invoice.create.mockReset();
   prisma.invoice.findFirst.mockReset();
   prisma.invoice.update.mockReset();

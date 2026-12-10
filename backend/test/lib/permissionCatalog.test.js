@@ -76,13 +76,38 @@ describe('PERMISSION_CATALOG shape', () => {
       }
     }
   });
+
+  it('catalogs the exact Wellness Holidays and Working Hours route actions', () => {
+    const wellness = getCatalogForVertical('wellness');
+
+    expect(wellness.wellness_holidays).toEqual(['read', 'write', 'delete']);
+    expect(wellness.wellness_working_hours).toEqual(['read', 'update']);
+    expect(isValidPermissionForVertical('wellness_holidays', 'write', 'wellness')).toBe(true);
+    expect(isValidPermissionForVertical('wellness_working_hours', 'update', 'wellness')).toBe(true);
+    expect(isValidPermissionForVertical('wellness_holidays', 'write', 'generic')).toBe(false);
+  });
 });
 
 describe('isValidPermission (union surface)', () => {
   it('accepts Generic CRM WhatsApp write permission when Wellness exposes read-only WhatsApp', () => {
     expect(getCatalogForVertical('generic').whatsapp).toContain('write');
     expect(getCatalogForVertical('wellness').whatsapp).toEqual(['read']);
+    expect(getCatalogForVertical('wellness').wellness_whatsapp_automations).toEqual(['read', 'write']);
     expect(isValidPermission('whatsapp', 'write')).toBe(true);
+  });
+
+  it('exposes payment-link writes to wellness role presets', () => {
+    expect(getCatalogForVertical('wellness').payments).toContain('write');
+    expect(isValidPermissionForVertical('payments', 'write', 'wellness')).toBe(true);
+  });
+
+  it('exposes Wellness report actions so custom roles can receive them', () => {
+    expect(getCatalogForVertical('wellness').wellness_reports).toEqual([
+      'read', 'write', 'delete', 'export',
+    ]);
+    expect(getCatalogForVertical('generic').wellness_reports).toBeUndefined();
+    expect(isValidPermissionForVertical('wellness_reports', 'read', 'wellness')).toBe(true);
+    expect(isValidPermissionForVertical('wellness_reports', 'read', 'generic')).toBe(false);
   });
 
   it('accepts cross-vertical permissions regardless of tenant', () => {

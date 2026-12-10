@@ -11,19 +11,15 @@
 const express = require("express");
 const prisma = require("../lib/prisma");
 const { writeAudit, diffFields } = require("../lib/audit");
-const { verifyWellnessRole } = require("../middleware/wellnessRole");
+const { requirePermission } = require("../middleware/requirePermission");
 
 const router = express.Router();
 
 const tenantWhere = (req, extra = {}) => ({ tenantId: req.user.tenantId, ...extra });
-// Service-category mutations are operational config. `anyOfPermissions`
-// lets a custom RBAC role with `services.write` (the page catalog's
-// permission for /wellness/service-categories) perform the action even
-// without a matching wellnessRole.
-const adminGate = verifyWellnessRole(
-  ["admin", "manager"],
-  { anyOfPermissions: [{ module: "services", action: "write" }] },
-);
+const WELLNESS_PERMISSION_OPTIONS = { wellnessTenantRequired: true };
+const canCreateCategory = requirePermission("wellness_service_categories", "write", WELLNESS_PERMISSION_OPTIONS);
+const canUpdateCategory = requirePermission("wellness_service_categories", "update", WELLNESS_PERMISSION_OPTIONS);
+const canDeleteCategory = requirePermission("wellness_service_categories", "delete", WELLNESS_PERMISSION_OPTIONS);
 
 // ── ServiceCategory CRUD ───────────────────────────────────────────
 
@@ -92,7 +88,7 @@ router.get("/", async (req, res) => {
   }
 });
 
-router.post("/", adminGate, async (req, res) => {
+router.post("/", canCreateCategory, async (req, res) => {
   try {
     const { name, parentId, displayOrder, isActive, imageUrl, color, description } = req.body;
     if (!name || typeof name !== "string" || !name.trim()) {
@@ -135,7 +131,7 @@ router.post("/", adminGate, async (req, res) => {
   }
 });
 
-router.put("/:id", adminGate, async (req, res) => {
+router.put("/:id", canUpdateCategory, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (Number.isNaN(id)) return res.status(400).json({ error: "invalid id" });
@@ -181,7 +177,7 @@ router.put("/:id", adminGate, async (req, res) => {
   }
 });
 
-router.delete("/:id", adminGate, async (req, res) => {
+router.delete("/:id", canDeleteCategory, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (Number.isNaN(id)) return res.status(400).json({ error: "invalid id" });

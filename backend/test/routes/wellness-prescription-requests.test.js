@@ -89,6 +89,8 @@ import express from 'express';
 import request from 'supertest';
 
 const router = requireCJS('../../routes/wellness_prescription_requests');
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 function makeApp({
   tenantId = 1,
@@ -97,6 +99,19 @@ function makeApp({
   wellnessRole,
   vertical = 'wellness',
 } = {}) {
+  const permissions = [];
+  if (role === 'ADMIN' || role === 'MANAGER') {
+    permissions.push(...permissionModule.legacyTestPermissionsForRole(role));
+  } else if (wellnessRole === 'doctor' || wellnessRole === 'telecaller') {
+    permissions.push('wellness_prescription_requests.read');
+  }
+  seedRolePermissionCache(permissionModule, {
+    tenantId,
+    userId,
+    role,
+    vertical,
+    permissions,
+  });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {

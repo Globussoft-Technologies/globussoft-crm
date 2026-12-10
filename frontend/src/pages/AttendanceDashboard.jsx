@@ -38,6 +38,7 @@ import {
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { AuthContext } from '../App';
+import { usePermissions } from '../hooks/usePermissions';
 import TopScrollSync from '../components/TopScrollSync';
 import CsvImportExportToolbar from '../components/wellness/CsvImportExportToolbar';
 
@@ -313,8 +314,17 @@ function EditAttendanceModal({ row, onClose, onSaved }) {
 export default function AttendanceDashboard() {
   const notify = useNotify();
   const { user, tenant } = useContext(AuthContext) || {};
-  const isAdmin = user?.role === 'ADMIN';
-  const isManagerOrAdmin = user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const isWellness = tenant?.vertical === 'wellness';
+  const isAdmin = isWellness
+    ? permissionsReady && hasPermission('attendance', 'manage')
+    : user?.role === 'ADMIN';
+  const canImport = isWellness
+    ? permissionsReady && (hasPermission('attendance', 'write') || hasPermission('attendance', 'manage'))
+    : isAdmin;
+  const isManagerOrAdmin = isWellness
+    ? permissionsReady && (hasPermission('reports', 'read') || hasPermission('attendance', 'read'))
+    : user?.role === 'ADMIN' || user?.role === 'MANAGER';
 
   const [period, setPeriod] = useState('today');
   const { from, to } = useMemo(() => resolveRange(period), [period]);
@@ -460,7 +470,7 @@ export default function AttendanceDashboard() {
               label="Attendance"
               formats={['csv', 'xlsx']}
               forceSync
-              allowImport={isAdmin}
+              allowImport={canImport}
               filters={{ from, to }}
               endpoints={{
                 export: '/api/attendance/export',

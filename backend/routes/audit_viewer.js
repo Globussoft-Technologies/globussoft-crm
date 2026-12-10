@@ -36,8 +36,19 @@ const wellnessAuditReader = roleOrWellnessPermission(
   [{ module: "wellness_audit_log", action: "read" }],
 );
 
-router.use(verifyToken, (req, res, next) => {
-  if (req.user?.vertical === "generic") return genericAuditReader(req, res, next);
+router.use(verifyToken, async (req, res, next) => {
+  // The tenant row is authoritative; a vertical claim in an older JWT may
+  // be stale after a tenant migration. Resolve the audit scope before picking
+  // the vertical-specific permission gate, and preserve the endpoint's
+  // explicit invalid-scope response for missing or malformed tenant rows.
+  const scope = await resolveAuditTenantScope(req.user?.tenantId);
+  if (!scope) {
+    return res.status(403).json({
+      error: 'Invalid audit tenant scope',
+      code: 'AUDIT_SCOPE_INVALID',
+    });
+  }
+  if (scope.vertical === "generic") return genericAuditReader(req, res, next);
   return wellnessAuditReader(req, res, next);
 });
 

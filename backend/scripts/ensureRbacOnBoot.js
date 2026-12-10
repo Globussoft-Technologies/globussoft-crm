@@ -59,7 +59,28 @@ const NOTIFICATION_SETTINGS_DEFAULTS_MIGRATION_KEY = 'rbac.notificationSettingsD
 const TRAVEL_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.travelSidebarPermissions.v1';
 const TRAVEL_PUBLIC_LINKS_PERMISSION_MIGRATION_KEY = 'rbac.travelPublicLinksPermission.v1';
 const WELLNESS_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.wellnessSidebarPermissions.v2';
+const WELLNESS_TELECALLER_PERMISSION_MIGRATION_KEY = 'rbac.wellnessTelecallerPermissions.v1';
+const WELLNESS_ROUTE_PERMISSION_MIGRATION_KEY = 'rbac.wellnessRoutePermissions.v1';
+const WELLNESS_WHATSAPP_AUTOMATION_PERMISSION_MIGRATION_KEY = 'rbac.wellnessWhatsAppAutomationPermission.v1';
 const WELLNESS_MY_PACKAGES_CUSTOMER_PERMISSION_MIGRATION_KEY = 'rbac.wellnessMyPackagesCustomerPermission.v1';
+const WELLNESS_FEATURE_PERMISSION_MIGRATION_KEY = 'rbac.wellnessFeaturePermissions.v1';
+const WELLNESS_TELECALLER_VISITS_PERMISSION_MIGRATION_KEY = 'rbac.wellnessTelecallerVisitsPermission.v1';
+const WELLNESS_SENSITIVE_REPORT_MODULES = new Set([
+  'wellness_owner_dashboard',
+  'wellness_reports',
+  'wellness_per_location',
+]);
+const WELLNESS_NON_FINANCIAL_ROLE_KEYS = [
+  'USER', 'CUSTOMER', 'DOCTOR', 'PROFESSIONAL', 'NURSE',
+  'RECEPTIONIST', 'TELECALLER', 'HELPER',
+];
+const WELLNESS_SENSITIVE_REPORT_PERMISSION_SOURCES = [
+  { module: 'wellness_owner_dashboard', action: 'read', source: 'reports.read' },
+  ...['read', 'write', 'delete', 'export'].flatMap((action) => [
+    { module: 'wellness_reports', action, source: `reports.${action}` },
+    { module: 'wellness_per_location', action, source: `reports.${action}` },
+  ]),
+];
 
 const MANAGER_PERMISSIONS = [
   'contacts.read', 'contacts.write', 'contacts.update',
@@ -148,6 +169,16 @@ const MANAGER_PERMISSIONS = [
   // Prescription renewal queue — manager triages and dispositions it.
   // Wellness-only; the vertical filter drops it on generic/travel.
   'prescription_requests.read', 'prescription_requests.update',
+  'wellness_telecaller.read', 'wellness_telecaller.update',
+  // Manager remains a default clinic-wide operator, but receives scoped
+  // Wellness grants instead of inheriting clinic financial access from the
+  // generic CRM reports card.
+  'visits.read',
+  'wellness_locations.manage',
+  'wellness_owner_dashboard.read',
+  'wellness_reports.read', 'wellness_reports.export',
+  'wellness_per_location.read',
+  'wellness_whatsapp_automations.read',
 ];
 
 // Generic-only manager additions live outside the shared preset. A catalog
@@ -293,6 +324,18 @@ const DOCTOR_PERMISSIONS = [
   'call_history.read',
 ];
 
+// Professional is a distinct Wellness staff preset. The shared USER role's
+// appointment grants are intentionally not enough to create clinical visits
+// or capture consent forms; those actions require these exact grants.
+const PROFESSIONAL_PERMISSIONS = [
+  'patients.read', 'patients.update',
+  'appointments.read', 'appointments.write', 'appointments.update',
+  'calendar.read',
+  'visits.read', 'visits.write', 'visits.update',
+  'consents.read', 'consents.write',
+  'services.read',
+];
+
 const NURSE_PERMISSIONS = [
   'patients.read', 'patients.update',
   'appointments.read', 'appointments.update',
@@ -381,6 +424,8 @@ const RECEPTIONIST_PERMISSIONS = [
 ];
 
 const TELECALLER_PERMISSIONS = [
+  'wellness_telecaller.read', 'wellness_telecaller.update',
+  'visits.read',
   'leads.read', 'leads.write', 'leads.update',
   'contacts.read', 'contacts.write',
   'appointments.read', 'appointments.write', 'appointments.assign',
@@ -931,6 +976,16 @@ async function migrateWellnessSidebarPermissions(stats, tenantId) {
       const legacy = WELLNESS_SIDEBAR_LEGACY_PERMISSION_BY_PATH[path];
       if (!target || !catalog[targetModule]) continue;
 
+      // Generic reports.read is broader than Wellness P&L, owner dashboard,
+      // and per-location financial data. Those pages require dedicated grants;
+      // the default Admin/Manager grants are provisioned separately.
+      if (WELLNESS_SENSITIVE_REPORT_MODULES.has(target.module)) continue;
+
+      // `leads.read` is intentionally broader than the Telecaller queue.
+      // That page now has its own explicit permission and built-in role
+      // presets receive it directly below.
+      if (target.module === 'wellness_telecaller') continue;
+
       // My Packages is specifically a patient/customer surface, not a new
       // default for every staff role. Its one-time customer grant is handled
       // by migrateWellnessMyPackagesCustomerPermission below.
@@ -944,7 +999,14 @@ async function migrateWellnessSidebarPermissions(stats, tenantId) {
       if (existing.has(`${legacy.module}.${legacy.action}`)) {
         grants.add(role.id, existing, target.module, target.action);
       }
-      for (const action of catalog[target.module]) {
+      // Drug catalogue management is deliberately separate from prescribing.
+      // Preserve the old read access on the new Drugs page, but do not turn
+      // `prescriptions.write` into `wellness_drugs.write`: doctors use the
+      // narrower /drugs/quick-add endpoint for that workflow.
+      const migratedActions = targetModule === 'wellness_drugs'
+        ? [target.action]
+        : catalog[target.module];
+      for (const action of migratedActions) {
         if (existing.has(`${legacy.module}.${action}`)) {
           grants.add(role.id, existing, target.module, action);
         }
@@ -964,6 +1026,286 @@ async function migrateWellnessSidebarPermissions(stats, tenantId) {
     create: {
       tenantId,
       key: WELLNESS_SIDEBAR_PERMISSION_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
+async function migrateWellnessTelecallerUserRolePermission(tenantId) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_TELECALLER_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  // The previous sidebar migration copied the shared USER role's broad
+  // `leads.read` grant onto the Telecaller queue card. Remove only that
+  // default-role grant; custom roles' exact grants remain operator-managed.
+  const userRole = await prisma.role.findFirst({
+    where: { tenantId, key: 'USER' },
+    select: { id: true },
+  });
+  if (userRole) {
+    await prisma.rolePermission.deleteMany({
+      where: { roleId: userRole.id, module: 'wellness_telecaller' },
+    });
+  }
+
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_TELECALLER_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: WELLNESS_TELECALLER_PERMISSION_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
+async function migrateWellnessRoutePermissions(stats, tenantId) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_ROUTE_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  const catalog = getCatalogForVertical('wellness');
+  const grants = sidebarGrantBatch(stats);
+  const roles = await prisma.role.findMany({
+    where: { tenantId },
+    include: { permissions: true },
+  });
+  const settingsRoutePermissions = [
+    ['wellness_holidays', 'write'],
+    ['wellness_holidays', 'delete'],
+    ['wellness_working_hours', 'update'],
+  ];
+
+  for (const role of roles) {
+    const existing = new Set(
+      (role.permissions || []).map((permission) => `${permission.module}.${permission.action}`),
+    );
+    if (!existing.has('settings.manage')) continue;
+    for (const [module, action] of settingsRoutePermissions) {
+      if (catalog[module]?.includes(action)) {
+        grants.add(role.id, existing, module, action);
+      }
+    }
+  }
+
+  await grants.flush();
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_ROUTE_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: WELLNESS_ROUTE_PERMISSION_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
+/**
+ * Give existing roles that manage tenant settings the dedicated permission
+ * for changing patient WhatsApp automation settings. The shared Wellness
+ * `whatsapp` card remains read-only; write access is scoped to this feature.
+ */
+async function migrateWellnessWhatsAppAutomationPermission(stats, tenantId) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_WHATSAPP_AUTOMATION_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  const catalog = getCatalogForVertical('wellness');
+  const grants = sidebarGrantBatch(stats);
+  const roles = await prisma.role.findMany({
+    where: { tenantId },
+    include: { permissions: true },
+  });
+
+  for (const role of roles) {
+    const existing = new Set(
+      (role.permissions || []).map((permission) => `${permission.module}.${permission.action}`),
+    );
+    if (!existing.has('settings.manage')) continue;
+    if (catalog.wellness_whatsapp_automations?.includes('write')) {
+      grants.add(role.id, existing, 'wellness_whatsapp_automations', 'write');
+    }
+  }
+
+  await grants.flush();
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_WHATSAPP_AUTOMATION_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: WELLNESS_WHATSAPP_AUTOMATION_PERMISSION_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
+/**
+ * Separate broad legacy grants from sensitive Wellness pages once. The
+ * generic `reports.read` grant used to populate page permissions for every
+ * role, and the Visits API accepted unrelated schedule-read grants. Remove
+ * only those inherited page grants from the built-in non-finance presets;
+ * custom roles retain any exact permissions configured by their tenant.
+ * Also backfill the Manager's scoped operational grants on existing tenants.
+ */
+async function migrateWellnessFeaturePermissions(stats, tenantId) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_FEATURE_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  const defaultRoles = await prisma.role.findMany({
+    where: { tenantId, key: { in: WELLNESS_NON_FINANCIAL_ROLE_KEYS } },
+    include: { permissions: true },
+  });
+  const inheritedPermissions = defaultRoles
+    .filter((role) => WELLNESS_NON_FINANCIAL_ROLE_KEYS.includes(String(role.key || '').toUpperCase()))
+    .flatMap((role) => {
+      const existing = new Set(
+        (role.permissions || []).map((permission) => `${permission.module}.${permission.action}`),
+      );
+      return WELLNESS_SENSITIVE_REPORT_PERMISSION_SOURCES
+        .filter(({ module, action, source }) =>
+          existing.has(source) && existing.has(`${module}.${action}`),
+        )
+        .map(({ module, action }) => ({ roleId: role.id, module, action }));
+    });
+  if (inheritedPermissions.length > 0) {
+    await prisma.rolePermission.deleteMany({
+      where: { OR: inheritedPermissions },
+    });
+  }
+
+  const managerRole = await prisma.role.findFirst({
+    where: { tenantId, key: 'MANAGER' },
+    include: { permissions: true },
+  });
+  if (managerRole) {
+    const existing = new Set(
+      (managerRole.permissions || []).map((permission) => `${permission.module}.${permission.action}`),
+    );
+    const grants = sidebarGrantBatch(stats);
+    // Manager's former route-level access is now expressed as exact grants.
+    grants.add(managerRole.id, existing, 'wellness_locations', 'manage');
+    if (existing.has('appointments.read')) {
+      grants.add(managerRole.id, existing, 'visits', 'read');
+    }
+    if (existing.has('reports.read')) {
+      grants.add(managerRole.id, existing, 'wellness_owner_dashboard', 'read');
+      grants.add(managerRole.id, existing, 'wellness_reports', 'read');
+      grants.add(managerRole.id, existing, 'wellness_per_location', 'read');
+    }
+    if (existing.has('reports.export')) {
+      grants.add(managerRole.id, existing, 'wellness_reports', 'export');
+    }
+    if (existing.has('whatsapp.read')) {
+      grants.add(managerRole.id, existing, 'wellness_whatsapp_automations', 'read');
+    }
+    await grants.flush();
+  }
+
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_FEATURE_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: WELLNESS_FEATURE_PERMISSION_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
+/** Give existing Telecaller presets the clinical read permission required by
+ * the established policy contract. Appointment access alone does not grant
+ * visits.read to other roles. */
+async function migrateWellnessTelecallerVisitsPermission(stats, tenantId) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_TELECALLER_VISITS_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  const telecallerRole = await prisma.role.findFirst({
+    where: { tenantId, key: 'TELECALLER' },
+    include: { permissions: true },
+  });
+  if (telecallerRole) {
+    const existing = new Set(
+      (telecallerRole.permissions || []).map((permission) => `${permission.module}.${permission.action}`),
+    );
+    const grants = sidebarGrantBatch(stats);
+    grants.add(telecallerRole.id, existing, 'visits', 'read');
+    await grants.flush();
+  }
+
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_TELECALLER_VISITS_PERMISSION_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: WELLNESS_TELECALLER_VISITS_PERMISSION_MIGRATION_KEY,
       value: '1',
       category: 'migration',
     },
@@ -1102,7 +1444,7 @@ async function ensureRbacOnBoot() {
  *
  *   - ADMIN  (all permissions)
  *   - MANAGER, CUSTOMER, USER (preset permission lists)
- *   - if wellness: DOCTOR, NURSE, RECEPTIONIST, TELECALLER + default widgets
+ *   - if wellness: DOCTOR, PROFESSIONAL, NURSE, RECEPTIONIST, TELECALLER + widgets
  *
  * Idempotent — uses ensureRole / ensureRolePermission find-first-then-create
  * semantics. After this returns, every staff/customer user assigned to
@@ -1297,6 +1639,19 @@ async function provisionTenantRbacInternal(stats, tenantId, vertical) {
       });
       if (doctorCreated) await grantPermissionList(stats, doctorRole.id, DOCTOR_PERMISSIONS);
 
+      const { role: professionalRole, wasCreated: professionalCreated } = await ensureRole(stats, {
+        tenantId,
+        key: 'PROFESSIONAL',
+        name: 'Professional',
+        description: 'Wellness practitioner — visits, appointments, and consent capture',
+        isSystem: false,
+        userType: 'STAFF',
+        landingPath: '/home',
+      });
+      if (professionalCreated) {
+        await grantPermissionList(stats, professionalRole.id, PROFESSIONAL_PERMISSIONS);
+      }
+
       const { role: nurseRole, wasCreated: nurseCreated } = await ensureRole(stats, {
         tenantId,
         key: 'NURSE',
@@ -1366,6 +1721,7 @@ async function provisionTenantRbacInternal(stats, tenantId, vertical) {
           }
         };
         await seedDefaultWidgets(doctorRole, doctorCreated);
+        await seedDefaultWidgets(professionalRole, professionalCreated);
         await seedDefaultWidgets(nurseRole, nurseCreated);
         await seedDefaultWidgets(receptionistRole, receptionistCreated);
         await seedDefaultWidgets(telecallerRole, telecallerCreated);
@@ -1384,6 +1740,11 @@ async function provisionTenantRbacInternal(stats, tenantId, vertical) {
 
     if (isWellness) {
       await migrateWellnessSidebarPermissions(stats, tenantId);
+      await migrateWellnessTelecallerUserRolePermission(tenantId);
+      await migrateWellnessRoutePermissions(stats, tenantId);
+      await migrateWellnessWhatsAppAutomationPermission(stats, tenantId);
+      await migrateWellnessFeaturePermissions(stats, tenantId);
+      await migrateWellnessTelecallerVisitsPermission(stats, tenantId);
       await migrateWellnessMyPackagesCustomerPermission(stats, tenantId);
     }
     await migrateNotificationSettingsDefaults(stats, tenantId, vertical);

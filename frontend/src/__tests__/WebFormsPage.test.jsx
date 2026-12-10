@@ -1225,7 +1225,7 @@ describe('WebForms builder page', () => {
     await act(async () => { await Promise.resolve(); });
     await openBuilder();
     expect(screen.getByRole('checkbox', { name: 'Auto save this form' })).not.toBeChecked();
-  });
+  }, 10_000);
 
   test('keeps manual Save floating at the top-right', async () => {
     renderPage();

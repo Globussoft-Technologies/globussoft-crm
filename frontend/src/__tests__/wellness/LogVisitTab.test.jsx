@@ -35,6 +35,10 @@ vi.mock('../../utils/date', () => ({
   formatDate: (d) => (d ? new Date(d).toISOString().slice(0, 10) : '-'),
 }));
 
+vi.mock('../../hooks/usePermissions', () => ({
+  usePermissions: () => ({ isReady: true, hasPermission: () => true }),
+}));
+
 import LogVisitTab from '../../pages/wellness/patientDetail/tabs/LogVisitTab';
 
 const sampleServices = [

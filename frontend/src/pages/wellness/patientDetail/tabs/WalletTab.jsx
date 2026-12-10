@@ -4,6 +4,7 @@ import { useNotify } from '../../../../utils/notify';
 import { formatDate } from '../../../../utils/date';
 import { formatMoney } from '../../../../utils/money';
 import TopScrollSync from '../../../../components/TopScrollSync';
+import { usePermissions } from '../../../../hooks/usePermissions';
 
 // ── Wallet tab — balance + recent transactions + redeem-giftcard ──
 // D16 wallet reads are intentionally split into balance + transaction
@@ -12,6 +13,8 @@ import TopScrollSync from '../../../../components/TopScrollSync';
 // The gift-card redeem flow remains on the wellness route because it is a
 // separate credit channel.
 export default function WalletTab({ patient }) {
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const canRedeemGiftCard = permissionsReady && hasPermission('gift_cards', 'update');
   const [data, setData] = useState(null);
   const [code, setCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -79,7 +82,7 @@ export default function WalletTab({ patient }) {
             {formatMoney(wallet.balance, { currency: wallet.currency })}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-end' }}>
+        {canRedeemGiftCard && <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-end' }}>
           <input
             value={code}
             onChange={(e) => setCode(e.target.value)}
@@ -93,7 +96,7 @@ export default function WalletTab({ patient }) {
           >
             {submitting ? 'Redeeming…' : 'Redeem'}
           </button>
-        </div>
+        </div>}
       </div>
 
       <h4 style={{ marginTop: '1rem', marginBottom: '0.5rem' }}>Recent transactions</h4>

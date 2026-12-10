@@ -51,6 +51,13 @@ describe('dialog backdrop and panel theme surfaces', () => {
     expect(source).toMatch(/background:\s*"var\(--surface-color\)"/);
   });
 
+  test('currency-rates dialog keeps its backdrop translucent and panel opaque', () => {
+    const globalStyles = withoutComments(read('index.css'));
+
+    expect(globalStyles).toMatch(/\.currency-rates-overlay\s*\{[^}]*background:\s*var\(--overlay-bg,[^;]+\)/s);
+    expect(globalStyles).toMatch(/body\[data-vertical="generic"\]\s+\.currency-rates-dialog\.card\s*\{[^}]*background:\s*var\(--modal-bg,\s*#fff\)/s);
+  });
+
   test('wellness dialogs keep a translucent backdrop and themed glass panel', () => {
     const modal = read('components/wellness/ModalShell.jsx');
     const globalStyles = withoutComments(read('index.css'));

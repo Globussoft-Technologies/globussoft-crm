@@ -40,6 +40,10 @@ vi.mock('../utils/notify', () => ({
   useNotify: () => notifyObj,
 }));
 
+vi.mock('../hooks/usePermissions', () => ({
+  usePermissions: () => ({ isReady: true, hasPermission: () => true }),
+}));
+
 import { fetchApi } from '../utils/api';
 import Patients from '../pages/wellness/Patients';
 

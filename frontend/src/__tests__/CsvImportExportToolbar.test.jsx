@@ -65,6 +65,67 @@ afterEach(() => {
 });
 
 describe("CsvImportExportToolbar", () => {
+  it("uses an opt-in Leads download filename without changing the contacts endpoint", async () => {
+    let downloadedName = "";
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function captureDownload() {
+      downloadedName = this.download;
+    });
+    fetchMock.mockResolvedValue({ ok: true, blob: async () => new Blob(["name\nPriya Sharma\n"]) });
+
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Leads"
+        downloadBaseName="leads"
+        endpoints={{ export: "/api/csv/contacts/export.csv" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Export Leads as CSV" }));
+
+    await waitFor(() => expect(downloadedName).toMatch(/^leads-\d{4}-\d{2}-\d{2}\.csv$/));
+    expect(fetchMock).toHaveBeenCalledWith("/api/csv/contacts/export.csv", expect.any(Object));
+  });
+
+  it("uses an opt-in fully opaque import modal surface", async () => {
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Leads"
+        opaqueModal
+        endpoints={{ import: "/api/csv/contacts/import.csv" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Import Leads" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Import Leads from CSV" });
+    expect(dialog.querySelector(".glass")).toHaveStyle({ background: "var(--modal-bg, #ffffff)", opacity: "1" });
+  });
+
+  it("uses the Leads base name for the downloadable import template", async () => {
+    let downloadedName = "";
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function captureDownload() {
+      downloadedName = this.download;
+    });
+    fetchMock.mockResolvedValue({ ok: true, blob: async () => new Blob(["name,email\n"]) });
+
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Leads"
+        downloadBaseName="leads"
+        endpoints={{ template: "/api/csv/contacts/template.csv" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Import Leads" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Download CSV template" }));
+
+    await waitFor(() => expect(downloadedName).toBe("leads-template.csv"));
+    expect(fetchMock).toHaveBeenCalledWith("/api/csv/contacts/template.csv", expect.any(Object));
+  });
+
   it('combines import and export into one menu without losing format choices', async () => {
     render(<CsvImportExportToolbar entity="contacts" label="Leads" combinedMenu genericLeadWizard formats={['csv', 'xlsx']} leadCountForMenu={3} />);
     expect(screen.queryByRole('button', { name: 'Import leads' })).toBeNull();
@@ -281,7 +342,8 @@ describe("CsvImportExportToolbar", () => {
     expect(within(dialog).getByText("2")).toBeInTheDocument();
     const recentTable = within(dialog).getByTestId("generic-recent-import-table");
     expect(within(recentTable).getByRole("columnheader", { name: "Status" })).toHaveStyle({
-      background: "#f8fafc",
+      background: "var(--modal-bg, #ffffff)",
+      color: "var(--text-primary)",
     });
     expect(within(dialog).getByRole("button", { name: "Close recent import" })).toHaveStyle({
       background: "var(--subtle-bg)",
@@ -345,7 +407,7 @@ describe("CsvImportExportToolbar", () => {
     });
     expect(historyPanel.style.height).toBe("");
     const leadsHeader = await screen.findByRole("columnheader", { name: "Leads" });
-    expect(leadsHeader).toHaveStyle({ position: "sticky", top: "0px", background: "#f8fafc", opacity: "1" });
+    expect(leadsHeader).toHaveStyle({ position: "sticky", top: "0px", background: "var(--modal-bg, #ffffff)", color: "var(--text-primary)", opacity: "1" });
     expect(leadsHeader.style.right).toBe("");
     const historyTableScroll = screen.getByTestId("generic-import-history-table-scroll");
     const historyTable = screen.getByTestId("generic-import-history-table");
@@ -853,8 +915,9 @@ describe("CsvImportExportToolbar", () => {
     expect(previewScroller.scrollTop).toBe(0);
     expect(previewScroller.scrollLeft).toBe(0);
     expect(actions).toHaveClass("generic-import-actions");
+    expect(actions).toHaveStyle({ background: "var(--modal-bg, #ffffff)" });
     expect(within(actions).getByRole("button", { name: "Import" })).toBeEnabled();
-    expect(within(previewScroller).getByRole("columnheader", { name: "name" })).toHaveStyle({ position: "sticky", top: "0px", background: "#f8fafc", opacity: "1" });
+    expect(within(previewScroller).getByRole("columnheader", { name: "name" })).toHaveStyle({ position: "sticky", top: "0px", background: "var(--modal-bg, #ffffff)", color: "var(--text-primary, inherit)", opacity: "1" });
     expect(within(previewScroller).getAllByRole("row")).toHaveLength(5);
   });
 
@@ -1039,6 +1102,10 @@ describe("CsvImportExportToolbar", () => {
     fireEvent.click(within(assignmentDialog).getByRole("button", { name: "Add Asha Patel to Staff" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Add staff member" });
+    expect(dialog.firstElementChild).toHaveStyle({
+      background: "var(--modal-bg, #ffffff)",
+      color: "var(--text-primary, #172033)",
+    });
     const requiredControls = [
       within(dialog).getByLabelText(/^Working name/i),
       within(dialog).getByLabelText(/^Work email/i),

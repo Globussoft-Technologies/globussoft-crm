@@ -264,6 +264,19 @@ describe('forbidden envelope (#590 / #591 canonical RBAC_DENIED copy)', () => {
 // was in the allowed list. Now the middleware refuses them with
 // WELLNESS_TENANT_REQUIRED before any role check fires.
 describe('tenant vertical gate (#325)', () => {
+  test('owner bypasses permission-authoritative grants only in a wellness tenant', async () => {
+    const mw = verifyWellnessRole(['doctor'], {
+      permissionsAuthoritative: true,
+      anyOfPermissions: [{ module: 'visits', action: 'read' }],
+    });
+    const owner = makeReqResNext({ user: { role: 'ADMIN', isOwner: true, vertical: 'wellness' } });
+    await mw(owner.req, owner.res, owner.next);
+    expect(owner.next).toHaveBeenCalledOnce();
+
+    const otherTenant = makeReqResNext({ user: { role: 'ADMIN', isOwner: true, vertical: 'generic' } });
+    await mw(otherTenant.req, otherTenant.res, otherTenant.next);
+    expect(otherTenant.res.status).toHaveBeenCalledWith(403);
+  });
   test('403 WELLNESS_TENANT_REQUIRED when vertical=generic, even for ADMIN', async () => {
     const mw = verifyWellnessRole(['admin']);
     const { req, res, next } = makeReqResNext({
@@ -556,6 +569,48 @@ describe('anyOfPermissions (RBAC fallback)', () => {
     expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     expect(next).not.toHaveBeenCalled();
     expect(requirePermissionModule.getUserPermissions).not.toHaveBeenCalled();
+  });
+
+  test('explicit deny wins over a grant in permission-authoritative mode', async () => {
+    const mw = verifyWellnessRole(
+      ['admin', 'manager'],
+      {
+        anyOfPermissions: [{ module: 'wellness_reports', action: 'read' }],
+        permissionsAuthoritative: true,
+        deny: ['doctor', 'professional'],
+      },
+    );
+    const { req, res, next } = makeReq({
+      user: {
+        role: 'USER',
+        wellnessRole: 'doctor',
+        userId: 42,
+        tenantId: 1,
+      },
+      perms: ['wellness_reports.read'],
+    });
+
+    await mw(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(requirePermissionModule.getUserPermissions).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  test('supports route-specific denial codes for clinical-only actions', async () => {
+    const mw = verifyWellnessRole(['doctor', 'admin'], {
+      denialCode: 'CLINICAL_ROLE_REQUIRED',
+    });
+    const { req, res, next } = makeReq({
+      user: { role: 'MANAGER', userId: 42, tenantId: 1 },
+    });
+
+    await mw(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(res.body.code).toBe('CLINICAL_ROLE_REQUIRED');
+    expect(next).not.toHaveBeenCalled();
   });
 
   test('omitting anyOfPermissions leaves behaviour identical to before (literal-only)', async () => {

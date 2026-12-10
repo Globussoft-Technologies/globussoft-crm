@@ -22,6 +22,7 @@ const { createSelectionToken, selectionUrl } = require("../lib/genericPickupPlot
 const { genericLeadNotificationCategory, ensureGenericLeadNotificationTemplates } = require("../lib/genericLeadEmailTemplates");
 const { getFrontendUrlFromRequest } = require("../lib/requestOrigin");
 const { notifyAdminsOfNewLead, notifyAdminsOfRepeatedWebFormSubmission } = require("../lib/leadNotifications");
+const { getAvailableColumns: getLeadFieldConfigColumns } = require("./table_column_preferences");
 
 const router = express.Router();
 
@@ -2916,7 +2917,91 @@ async function exportWebFormLeads(req, res, format) {
     const fields = normalizeFields(form.fieldsJson, form.scope || "generic");
     const locale = form.tenant?.locale || "en-US";
     const timeZone = await getGenericCrmTimezone(tenantId);
-    const headers = [...fields.map((field) => field.label), "Created", "Last Updated"];
+    const leadFieldConfigColumns = (await getLeadFieldConfigColumns("leads", tenantId, "generic"))
+      .filter((column) => column.key !== "actions");
+    const trackingKeys = new Set([
+      "pageUrl", "pageTitle", "pageSource", "referrerUrl", "landingPageUrl", "currentDomain",
+      "formName", "location", "utm_source", "utm_medium", "utm_campaign", "utm_id", "utm_term",
+      "utm_content", "gclid", "gbraid", "wbraid", "fbclid", "fbc", "fbp", "campaign_id",
+      "adset_id", "ad_id", "campaign_name", "adset_name", "ad_name", "placement", "site_source_name",
+      "submittedAt", "browser", "operatingSystem", "deviceType",
+    ]);
+    const leadFieldValue = ({ payload, contact, submittedAt }, key) => {
+      if (key === "webForm") return form.name;
+      if (key === "createdAt") return exportTimestamp(contact?.createdAt || submittedAt, locale, timeZone);
+      if (key === "lastUpdated") return exportTimestamp(contact?.updatedAt || submittedAt, locale, timeZone);
+      const customKey = key.startsWith("cf_") ? key.slice(3) : null;
+      if (customKey) {
+        const customValue = contact?.leadCustomFieldValues?.find((value) => value.field?.fieldKey === customKey);
+        if (customValue) {
+          if (customValue.field.fieldType === "number") return customValue.valueNumber ?? "";
+          if (customValue.field.fieldType === "date") return customValue.valueDate?.toISOString().slice(0, 10) || "";
+          if (customValue.field.fieldType === "checkbox") return customValue.valueBool ?? "";
+          if (customValue.field.fieldType === "multiselect") {
+            const values = parseJson(customValue.valueText, customValue.valueText || "");
+            return Array.isArray(values) ? values.join(", ") : values;
+          }
+          return customValue.valueText ?? "";
+        }
+        return payload[`custom:${customKey}`] ?? payload[customKey] ?? "";
+      }
+      const nameParts = String(contact?.name || payload.name || "").trim().split(/\s+/).filter(Boolean);
+      if (key === "firstName") return nameParts[0] || "";
+      if (key === "lastName") return nameParts.slice(1).join(" ");
+      if (key === "assignedTo") return contact?.assignedTo?.name || contact?.assignedTo?.email || "";
+      if (key === "createdBy") return contact?.createdBy?.name || contact?.createdBy?.email || contact?.createdById || "";
+      if (key === "updatedBy") return contact?.updatedBy?.name || contact?.updatedBy?.email || contact?.updatedById || "";
+      if (key === "tags") {
+        const tags = parseJson(contact?.tagsJson, []);
+        return Array.isArray(tags) ? tags.join(", ") : "";
+      }
+      if (key === "source") return payload.source || contact?.source || "website-form";
+      if (key === "campaign") return contact?.callifiedCampaignId || "";
+      if (key === "callStatus") return contact?.callifiedLeadStatus || "New";
+      if (trackingKeys.has(key)) {
+        const tracking = payload?._meta?.tracking || {};
+        return tracking[key] || (key === "submittedAt" ? submittedAt : "");
+      }
+      const value = payload[key] ?? contact?.[key] ?? "";
+      return value instanceof Date ? value.toISOString() : value;
+    };
+    const toExportColumn = (field) => ({
+        key: `field:${field.id}`,
+        label: field.label,
+        isPhone: field.fieldType === "tel" || ["phone", "whatsappPhone"].includes(field.sourceKey),
+        value: ({ payload, files }) => field.fieldType === "file"
+          ? files
+            .filter((file) => file.fieldKey === field.sourceKey)
+            .map((file) => file.originalName)
+            .filter(Boolean)
+            .join("; ")
+          : payload[field.sourceKind === "custom" ? `custom:${field.sourceKey}` : field.sourceKey] ?? "",
+      });
+    const webFormMetadataColumns = [
+      { key: "webForm", label: "Web Form", value: () => form.name },
+      { key: "createdAt", label: "Created", value: ({ createdAt }) => exportTimestamp(createdAt, locale, timeZone) },
+      { key: "lastUpdated", label: "Last Updated", value: ({ updatedAt }) => exportTimestamp(updatedAt, locale, timeZone) },
+    ];
+    const webFormFieldColumns = fields.map(toExportColumn);
+    const leadExportColumns = leadFieldConfigColumns.map((column) => ({
+      key: column.key,
+      label: column.label,
+      isPhone: ["phone", "whatsappPhone"].includes(column.key),
+      value: (row) => leadFieldValue(row, column.key),
+    }));
+    const exportColumns = [...webFormMetadataColumns, ...webFormFieldColumns, ...leadExportColumns];
+    const defaultExportColumns = [...webFormFieldColumns, ...webFormMetadataColumns.slice(1)];
+    const requestedColumnKeys = req.query.columns == null
+      ? null
+      : String(req.query.columns).split(",").map((key) => key.trim()).filter(Boolean);
+    const exportColumnsByKey = new Map(exportColumns.map((column) => [column.key, column]));
+    const selectedColumns = requestedColumnKeys === null
+      ? defaultExportColumns
+      : requestedColumnKeys.map((key) => exportColumnsByKey.get(key));
+    if (requestedColumnKeys !== null && (!requestedColumnKeys.length || selectedColumns.some((column) => !column))) {
+      return res.status(400).json({ error: "Invalid export columns", code: "INVALID_EXPORT_COLUMNS" });
+    }
+    const headers = selectedColumns.map((column) => column.label);
     const workbookRows = format === "xlsx" ? [] : null;
     if (format === "csv") {
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -2936,28 +3021,62 @@ async function exportWebFormLeads(req, res, format) {
           payloadJson: true,
           filesJson: true,
           submittedAt: true,
-          contact: { select: { createdAt: true, updatedAt: true } },
+          contact: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              phone: true,
+              whatsappPhone: true,
+              company: true,
+              title: true,
+              status: true,
+              lifecycleStageKey: true,
+              source: true,
+              medium: true,
+              tagsJson: true,
+              subBrand: true,
+              aiScore: true,
+              callifiedCampaignId: true,
+              callifiedLeadStatus: true,
+              industry: true,
+              companySize: true,
+              linkedin: true,
+              website: true,
+              treatmentOfInterest: true,
+              birthDate: true,
+              anniversary: true,
+              gst: true,
+              stateCode: true,
+              billingStateCode: true,
+              note: true,
+              firstTouchSource: true,
+              lastTouchSource: true,
+              createdAt: true,
+              updatedAt: true,
+              createdById: true,
+              updatedById: true,
+              assignedTo: { select: { name: true, email: true } },
+              createdBy: { select: { name: true, email: true } },
+              updatedBy: { select: { name: true, email: true } },
+              leadCustomFieldValues: {
+                include: { field: { select: { fieldKey: true, fieldType: true } } },
+              },
+            },
+          },
         },
       });
       for (const submission of submissions) {
         const payload = parseJson(submission.payloadJson, {}) || {};
         const files = parseJson(submission.filesJson, []) || [];
-        const values = fields.map((field) => field.fieldType === "file"
-          ? files
-            .filter((file) => file.fieldKey === field.sourceKey)
-            .map((file) => file.originalName)
-            .filter(Boolean)
-            .join("; ")
-          : payload[field.sourceKind === "custom" ? `custom:${field.sourceKey}` : field.sourceKey] ?? "");
         const createdAt = submission.contact?.createdAt || submission.submittedAt;
         const updatedAt = submission.contact?.updatedAt || submission.submittedAt;
-        const row = [...values, exportTimestamp(createdAt, locale, timeZone), exportTimestamp(updatedAt, locale, timeZone)];
+        const exportRow = { payload, files, createdAt, updatedAt, contact: submission.contact, submittedAt: submission.submittedAt };
+        const row = selectedColumns.map((column) => column.value(exportRow));
         if (format === "xlsx") {
           workbookRows.push(row);
         } else if (!res.write(`${row.map((value, index) => {
-          const field = fields[index];
-          const isPhone = field && (field.fieldType === "tel" || ["phone", "whatsappPhone"].includes(field.sourceKey));
-          return isPhone ? csvExcelTextCell(value) : csvCell(value);
+          return selectedColumns[index].isPhone ? csvExcelTextCell(value) : csvCell(value);
         }).join(",")}\r\n`)) {
           await once(res, "drain");
         }

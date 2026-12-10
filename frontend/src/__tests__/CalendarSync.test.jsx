@@ -243,6 +243,52 @@ describe('<CalendarSync /> — provider cards, OAuth-trigger, sync, event CRUD',
     });
   });
 
+  it('shows the Generic CRM Calendar Sync description from an info tooltip instead of inline copy', async () => {
+    fetchApiMock.mockImplementation(makeOfflineMock());
+    render(<CalendarSync />);
+
+    const description = 'Connect your Google and Outlook calendars to sync meetings into the CRM';
+    const infoButton = await screen.findByRole('button', { name: 'About this page' });
+    expect(infoButton.querySelector('svg')).toBeInTheDocument();
+    expect(screen.queryByText(description)).not.toBeInTheDocument();
+
+    vi.spyOn(infoButton, 'getBoundingClientRect').mockReturnValue({
+      left: 12,
+      width: 18,
+      top: 12,
+      bottom: 30,
+    });
+    fireEvent.pointerOver(infoButton, { pointerType: 'mouse' });
+
+    expect(screen.getByText(description)).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it.each([
+    ['wellness', 'Connect your Google and Outlook calendars to sync meetings into the CRM'],
+    ['travel', 'Connect your Google Calendar to sync meetings into the CRM'],
+  ])('keeps the Calendar Sync description inline for %s tenants', async (vertical, description) => {
+    fetchApiMock.mockImplementation(makeOfflineMock());
+    render(
+      <AuthContext.Provider value={{ tenant: { vertical } }}>
+        <CalendarSync />
+      </AuthContext.Provider>,
+    );
+
+    expect(await screen.findByText(description)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'About this page' })).not.toBeInTheDocument();
+  });
+
+  it('uses compact section spacing for the Generic CRM calendar overview', async () => {
+    fetchApiMock.mockImplementation(makeOfflineMock());
+    render(<CalendarSync />);
+
+    const heading = await screen.findByRole('heading', { name: 'Calendar Sync' });
+    expect(heading.closest('header')).toHaveStyle({ marginBottom: '0.75rem' });
+
+    const googleCard = screen.getByText('Google Calendar').closest('.calendar-sync-main-card');
+    expect(googleCard.parentElement).toHaveStyle({ marginBottom: '1.5rem' });
+  });
+
   it('uses the active generic tenant even when the user record says travel', async () => {
     fetchApiMock.mockImplementation(makeOfflineMock());
     render(

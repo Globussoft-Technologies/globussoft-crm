@@ -61,6 +61,7 @@ const callGate = [
       { module: "appointments", action: "write" },
       { module: "calendar", action: "write" },
     ],
+    permissionsAuthoritative: true,
   }),
 ];
 
@@ -77,6 +78,7 @@ const callSetupGate = [
       { module: "appointments", action: "ai_call" },
       { module: "appointments", action: "manual_call" },
     ],
+    permissionsAuthoritative: true,
   }),
 ];
 

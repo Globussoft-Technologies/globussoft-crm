@@ -13,6 +13,7 @@ import {
   Plus,
   AlertTriangle,
 } from "lucide-react";
+import PageHeaderInfo from "../components/PageHeaderInfo";
 import { fetchApi } from "../utils/api";
 import { useNotify } from "../utils/notify";
 import { AuthContext } from "../App";
@@ -2602,7 +2603,7 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
 
       <header
         style={{
-          marginBottom: "2rem",
+          marginBottom: isGenericTenant ? "0.75rem" : "2rem",
           display: "flex",
           alignItems: "center",
           gap: "0.75rem",
@@ -2610,20 +2611,25 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
       >
         <Calendar size={26} style={{ color: "var(--accent-color)" }} />
         <div>
-          <h2 style={{ fontSize: "1.5rem", fontWeight: "bold", margin: 0 }}>
-            Calendar Sync
-          </h2>
-          <p
-            style={{
-              color: "var(--text-secondary)",
-              fontSize: "0.875rem",
-              margin: 0,
-            }}
-          >
-            {tenantVertical === "travel"
-              ? "Connect your Google Calendar to sync meetings into the CRM"
-              : "Connect your Google and Outlook calendars to sync meetings into the CRM"}
-          </p>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <h2 style={{ fontSize: "1.5rem", fontWeight: "bold", margin: 0 }}>
+              Calendar Sync
+            </h2>
+            {isGenericTenant && <PageHeaderInfo description="Connect your Google and Outlook calendars to sync meetings into the CRM" />}
+          </div>
+          {!isGenericTenant && (
+            <p
+              style={{
+                color: "var(--text-secondary)",
+                fontSize: "0.875rem",
+                margin: 0,
+              }}
+            >
+              {tenantVertical === "travel"
+                ? "Connect your Google Calendar to sync meetings into the CRM"
+                : "Connect your Google and Outlook calendars to sync meetings into the CRM"}
+            </p>
+          )}
         </div>
       </header>
 
@@ -2633,7 +2639,7 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
           display: "grid",
           gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
           gap: "1.25rem",
-          marginBottom: "2rem",
+          marginBottom: isGenericTenant ? "1.5rem" : "2rem",
         }}
       >
         {availableProviders.map((p) => {

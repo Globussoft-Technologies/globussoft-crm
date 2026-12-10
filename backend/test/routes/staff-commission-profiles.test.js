@@ -16,12 +16,15 @@ prisma.commissionProfile = {
 prisma.auditLog = {
   create: vi.fn().mockResolvedValue({ id: 1 }),
 };
+prisma.tenant = prisma.tenant || {};
+prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'wellness' });
 prisma.$transaction = vi.fn(async (cb) => cb(prisma));
 
 const requireCJS = createRequire(import.meta.url);
 const permissionModule = requireCJS('../../middleware/requirePermission');
 const tenantVerticalModule = requireCJS('../../lib/tenantVertical');
 const staffRouter = requireCJS('../../routes/staff');
+const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
 function formatDateInput(date) {
   const d = date instanceof Date ? date : new Date(date);
@@ -39,6 +42,12 @@ function getCommissionWindowBounds() {
 }
 
 function makeApp(user = { userId: 7, tenantId: 1, role: 'ADMIN' }) {
+  seedRolePermissionCache(permissionModule, {
+    tenantId: user.tenantId,
+    userId: user.userId,
+    role: user.role,
+    vertical: 'wellness',
+  });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -50,6 +59,7 @@ function makeApp(user = { userId: 7, tenantId: 1, role: 'ADMIN' }) {
 }
 
 beforeEach(() => {
+  prisma.tenant.findUnique.mockReset().mockResolvedValue({ vertical: 'wellness' });
   prisma.commissionProfile.findMany.mockReset();
   prisma.commissionProfile.findFirst.mockReset();
   prisma.commissionProfile.create.mockReset();

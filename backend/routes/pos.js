@@ -17,11 +17,8 @@
 // and concurrent agents are touching it. A separate route file mounted at
 // /api/pos lets II ship without colliding with sibling waves.
 //
-// All endpoints are wellness-vertical-gated (verifyWellnessRole) so generic
-// CRM tenants get a clean 403. Admin/manager can do everything; clinical
-// staff (doctor/professional/telecaller/helper) can open + close their OWN
-// shifts and ring up sales while their shift is open. Refunds + register
-// CRUD are admin/manager only.
+// All endpoints are wellness-vertical-gated by the Wellness POS permission
+// card, so admins can grant cashier and register actions to any tenant role.
 //
 // Tenant scope: every read/write filters by req.user.tenantId via tenantWhere.
 // Audit: every mutation emits writeAudit('Register' | 'Shift' | 'Sale', ...)
@@ -30,7 +27,10 @@
 const express = require("express");
 const prisma = require("../lib/prisma");
 const { writeAudit, diffFields } = require("../lib/audit");
-const { verifyWellnessRole } = require("../middleware/wellnessRole");
+const {
+  requirePermission,
+  requireAnyPermission,
+} = require("../middleware/requirePermission");
 const { computeCouponDiscount } = require("../lib/walletCodes");
 const { loadCouponForApply } = require("../lib/couponApply");
 const {
@@ -50,14 +50,11 @@ const tenantWhere = (req, extra = {}) => ({
 // configure registers / refund.
 // `anyOfPermissions` lets any RBAC role granted `pos.manage` (admin
 // surfaces — register config, refunds) reach the admin-gated endpoints.
-const adminGate = verifyWellnessRole(["admin", "manager"], {
-  anyOfPermissions: [{ module: "pos", action: "manage" }],
-});
+const WELLNESS_PERMISSION_OPTIONS = { wellnessTenantRequired: true };
+const adminGate = requirePermission("wellness_pos", "manage", WELLNESS_PERMISSION_OPTIONS);
 // DD-5.7 round-2 RESOLVED 2026-05-25: void + refund endpoints are
 // ADMIN-only (manager explicitly denied). See the §3.9 block below.
-const strictAdminGate = verifyWellnessRole(["admin"], {
-  anyOfPermissions: [{ module: "pos", action: "manage" }],
-});
+const strictAdminGate = requirePermission("wellness_pos", "manage", WELLNESS_PERMISSION_OPTIONS);
 // "clinical" meta-token covers ALL clinical staff (doctor, professional,
 // nurse, stylist, plus any future custom clinical role with
 // canTakeVisits=true). Telecaller + helper stay as literals because they
@@ -67,23 +64,10 @@ const strictAdminGate = verifyWellnessRole(["admin"], {
 // catalog. `anyOfPermissions` opens the cashier surface to any custom
 // role granted `pos.read` or `pos.write` (matches the page catalog's
 // /wellness/pos entry, which requires pos.read).
-const cashierGate = verifyWellnessRole(
-  [
-    "admin",
-    "manager",
-    "clinical",
-    "doctor",
-    "professional",
-    "telecaller",
-    "helper",
-  ],
-  {
-    anyOfPermissions: [
-      { module: "pos", action: "read" },
-      { module: "pos", action: "write" },
-    ],
-  },
-);
+const cashierGate = requireAnyPermission([
+  { module: "wellness_pos", action: "read" },
+  { module: "wellness_pos", action: "write" },
+], WELLNESS_PERMISSION_OPTIONS);
 
 // ── Sale-side loyalty auto-credit (PRD Gap §2 item 9) ────────────────
 // Sibling of routes/wellness.js maybeAutoCreditLoyalty(visit, ...). The

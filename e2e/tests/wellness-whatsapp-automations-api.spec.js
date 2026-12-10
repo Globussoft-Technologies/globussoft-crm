@@ -1,6 +1,7 @@
-// Wellness WhatsApp automation settings are tenant-scoped, limited to clinic
-// admins/managers, and only allow enabled messages with valid timing/template
-// details. Tests only read the current settings or submit rejected payloads.
+// Wellness WhatsApp automation settings are tenant-scoped and require the
+// dedicated automation permission. The seeded manager has read access; the
+// default clinical role has only shared WhatsApp access. Tests only read the
+// current settings or submit rejected payloads.
 const { test, expect } = require('@playwright/test');
 
 test.describe.configure({ mode: 'serial' });
@@ -82,7 +83,7 @@ test('PUT rejects invalid reminder delays and enabled owner messages without a p
   expect((await missingOwnerPhone.json()).code).toBe('OWNER_PHONE_REQUIRED');
 });
 
-test('admin and manager may read settings, while clinical and generic users are denied', async ({ request }) => {
+test('the seeded manager may read settings, while ungranted clinical and generic users are denied', async ({ request }) => {
   const managerResponse = await request.get(`${API}/wellness/whatsapp-automations`, { headers: await authHeaders(request, 'manager') });
   expect(managerResponse.status()).toBe(200);
 

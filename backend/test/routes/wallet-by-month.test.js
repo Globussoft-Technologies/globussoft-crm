@@ -9,8 +9,8 @@
  * Pins the monthly-rollup contract:
  *
  *   - Auth gate:        missing token → 401 (verifyToken).
- *   - RBAC:             USER role → 403 RBAC_DENIED
- *                       (verifyRole(['ADMIN','MANAGER']) — same set as /stats).
+ *   - RBAC:             USER role → 403 WELLNESS_ROLE_FORBIDDEN
+ *                       (Wellness-only permission gate — same as /stats).
  *   - Month-format:     bad ?from / ?to → 400 INVALID_MONTH_FORMAT.
  *   - Empty tenant:     total=0, rows=[].
  *   - Happy path:       5 transactions across 2 months → 2 month rows;
@@ -44,6 +44,8 @@ import prisma from '../../lib/prisma.js';
 // `require('../lib/prisma')` resolves to the patched singleton.
 prisma.walletTransaction = prisma.walletTransaction || {};
 prisma.walletTransaction.findMany = vi.fn();
+prisma.tenant = prisma.tenant || {};
+prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'wellness' });
 
 prisma.revokedToken = prisma.revokedToken || {};
 prisma.revokedToken.findUnique = vi.fn().mockResolvedValue(null);
@@ -92,13 +94,13 @@ describe('GET /api/wallet/by-month', () => {
     expect(prisma.walletTransaction.findMany).not.toHaveBeenCalled();
   });
 
-  test('2. 403 RBAC_DENIED when caller is USER role (ADMIN+MANAGER only)', async () => {
+  test('2. 403 WELLNESS_ROLE_FORBIDDEN when caller is USER role (ADMIN+MANAGER only)', async () => {
     const res = await request(makeApp())
       .get('/api/wallet/by-month')
       .set('Authorization', `Bearer ${tokenFor('USER')}`);
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('RBAC_DENIED');
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     // verifyRole fires before the route handler body — no prisma reads.
     expect(prisma.walletTransaction.findMany).not.toHaveBeenCalled();
   });

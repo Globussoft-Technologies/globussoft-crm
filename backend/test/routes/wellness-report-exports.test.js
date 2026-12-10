@@ -158,6 +158,11 @@ const PRISMA_MODULE = path
 let restoreLoader;
 let app;
 let request;
+let express;
+let router;
+let permissionModule;
+let tenantVerticalModule;
+let restoreTenantVertical;
 
 beforeAll(async () => {
   process.env.JWT_SECRET = process.env.JWT_SECRET || "x".repeat(40);
@@ -167,7 +172,7 @@ beforeAll(async () => {
     Module._load = originalLoad;
   };
   Module._load = function patchedLoad(requestPath, parent, isMain) {
-    if (parent && requestPath.includes("lib/prisma")) {
+    if (parent) {
       let resolved = null;
       try {
         resolved = Module._resolveFilename(requestPath, parent, isMain);
@@ -181,9 +186,27 @@ beforeAll(async () => {
     return originalLoad.apply(this, arguments);
   };
 
-  const express = requireCJS("express");
+  express = requireCJS("express");
   request = requireCJS("supertest");
-  const router = requireCJS("../../routes/wellness.js");
+  tenantVerticalModule = requireCJS("../../lib/tenantVertical");
+  const originalResolveTenantVerticalDetailed = tenantVerticalModule.resolveTenantVerticalDetailed;
+  restoreTenantVertical = () => {
+    tenantVerticalModule.resolveTenantVerticalDetailed = originalResolveTenantVerticalDetailed;
+  };
+  tenantVerticalModule.resolveTenantVerticalDetailed = async (tenantId) => ({
+    vertical: Number(tenantId) === 1 ? "wellness" : null,
+    lookupFailed: false,
+    error: null,
+  });
+  permissionModule = requireCJS("../../middleware/requirePermission");
+  const { seedRolePermissionCache } = requireCJS("../helpers/rbacFixtures");
+  seedRolePermissionCache(permissionModule, {
+    tenantId: 1,
+    userId: 1,
+    role: "ADMIN",
+    vertical: "wellness",
+  });
+  router = requireCJS("../../routes/wellness.js");
   app = express();
   app.use((req, _res, next) => {
     req.user = { userId: 1, tenantId: 1, role: "ADMIN", wellnessRole: "admin" };
@@ -194,6 +217,7 @@ beforeAll(async () => {
 
 afterAll(() => {
   if (restoreLoader) restoreLoader();
+  if (restoreTenantVertical) restoreTenantVertical();
 });
 
 const WINDOW = "from=2026-01-01&to=2026-12-31";
@@ -282,6 +306,46 @@ describe("report JSON endpoints still paginate", () => {
     expect(p2.status).toBe(200);
     expect(p2.body.rows).toHaveLength(10);
     expect(p2.body.rows[0].key).not.toBe(p1.body.rows[0].key);
+  });
+});
+
+describe("Wellness report role permissions", () => {
+  test("custom grants allow reading while export still requires an export action", async () => {
+    const customRoleId = 22;
+    permissionModule.PERMISSION_CACHE.set(`1::${customRoleId}`, {
+      permissions: new Set(["wellness_reports.read"]),
+      timestamp: Date.now(),
+      vertical: "wellness",
+    });
+    const customApp = express();
+    customApp.use((req, _res, next) => {
+      req.user = {
+        userId: customRoleId,
+        tenantId: 1,
+        role: "USER",
+        wellnessRole: "receptionist",
+      };
+      next();
+    });
+    customApp.use("/api/wellness", router);
+
+    const report = await request(customApp)
+      .get(`/api/wellness/reports/per-product?${WINDOW}`);
+    const deniedExport = await request(customApp)
+      .get(`/api/wellness/reports/per-product.csv?${WINDOW}`);
+
+    expect(report.status).toBe(200);
+    expect(deniedExport.status).toBe(403);
+    expect(deniedExport.body.code).toBe("WELLNESS_ROLE_FORBIDDEN");
+
+    permissionModule.PERMISSION_CACHE.set(`1::${customRoleId}`, {
+      permissions: new Set(["wellness_reports.read", "wellness_reports.export"]),
+      timestamp: Date.now(),
+      vertical: "wellness",
+    });
+    const allowedExport = await request(customApp)
+      .get(`/api/wellness/reports/per-product.csv?${WINDOW}`);
+    expect(allowedExport.status).toBe(200);
   });
 });
 

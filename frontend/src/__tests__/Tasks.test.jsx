@@ -233,7 +233,7 @@ describe('<Tasks /> — page surface', () => {
     ).toBeInTheDocument();
     // Summary card: 4 total pending (sampleTasks has 4 non-Completed).
     expect(await screen.findByText('TOTAL PENDING')).toBeInTheDocument();
-    expect(screen.getByText('Active Priority Queue').closest('.tasks-active-queue-card')).toBeTruthy();
+    expect(screen.queryByText('Active Priority Queue')).not.toBeInTheDocument();
     expect(document.querySelector('.tasks-active-queue-list')).toBeTruthy();
     // Summary cards render the priority and overdue totals.
     expect(screen.getByText('CRITICAL').closest('.tasks-summary-card')).toHaveTextContent('1');
@@ -241,6 +241,60 @@ describe('<Tasks /> — page surface', () => {
     expect(document.querySelector('.tasks-summary-card--overdue')).toHaveTextContent('1');
     expect(screen.getByText('HIGH PRIORITY').closest('.tasks-summary-card')).toHaveTextContent('1');
     expect(document.querySelector('.tasks-summary-card--overdue')).toHaveTextContent('1');
+  });
+
+  it('shows the Generic CRM task-queue description from an info tooltip instead of inline copy', async () => {
+    renderTasks();
+
+    const description = 'Prioritized daily follow-ups and outbound activity directives.';
+    const infoButton = await screen.findByRole('button', { name: 'About this page' });
+    expect(infoButton.querySelector('svg')).toBeInTheDocument();
+    expect(screen.queryByText(description)).not.toBeInTheDocument();
+
+    vi.spyOn(infoButton, 'getBoundingClientRect').mockReturnValue({
+      left: 12,
+      width: 18,
+      top: 12,
+      bottom: 30,
+    });
+    fireEvent.pointerOver(infoButton, { pointerType: 'mouse' });
+
+    expect(screen.getByText(description)).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it.each([
+    ['wellness', renderWellnessTasks],
+    ['travel', renderTravelTasks],
+  ])('keeps the task-queue description inline for %s tenants', async (_vertical, renderVerticalTasks) => {
+    renderVerticalTasks();
+
+    const description = 'Prioritized daily follow-ups and outbound activity directives.';
+    expect(await screen.findByText(description)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'About this page' })).not.toBeInTheDocument();
+  });
+
+  it('reduces the Generic CRM gap between the task header and queue content', async () => {
+    renderTasks();
+
+    const heading = await screen.findByRole('heading', { name: 'Agent Task Queue' });
+    expect(heading.closest('header')).toHaveStyle({ marginBottom: '1rem' });
+  });
+
+  it('enlarges the centered Generic CRM empty-queue message without the repeated card heading', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/tasks' && (!opts || !opts.method || opts.method === 'GET')) return Promise.resolve([]);
+      return defaultFetchMock(url, opts);
+    });
+    renderTasks();
+
+    const emptyMessage = await screen.findByText('Queue is empty. Excellent work.');
+    expect(screen.queryByText('Active Priority Queue')).not.toBeInTheDocument();
+    expect(emptyMessage).toHaveClass('tasks-empty-queue-message');
+    expect(emptyMessage).toHaveStyle({ fontSize: '1.25rem', fontWeight: '600' });
+    const scopedOverride = Array.from(document.querySelectorAll('style')).find((style) =>
+      style.textContent.includes('.tasks-empty-queue-message'),
+    );
+    expect(scopedOverride?.textContent).toContain('font-size: 1.25rem !important');
   });
 
   it('uses the stationary, Leads-spaced queue surface only for Generic CRM', async () => {

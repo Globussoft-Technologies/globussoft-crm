@@ -56,6 +56,8 @@ import { describe, test, expect, beforeEach, vi } from "vitest";
 import prisma from "../../lib/prisma.js";
 import { createRequire } from "node:module";
 const requireCJS = createRequire(import.meta.url);
+const permissionModule = requireCJS("../../middleware/requirePermission");
+const { seedRolePermissionCache } = requireCJS("../helpers/rbacFixtures");
 
 // Patch the auth middleware BEFORE the billing router is required — the
 // router does `const { verifyToken, verifyRole } = require(...)` at module-load,
@@ -178,11 +180,20 @@ function makeApp({
   userId = 7,
   role = "ADMIN",
   vertical = "generic",
+  permissions,
 } = {}) {
+  seedRolePermissionCache(permissionModule, {
+    tenantId,
+    userId,
+    role,
+    vertical,
+    permissions,
+  });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
     req.user = { userId, tenantId, role, vertical };
+    req.permissionTenant = { id: tenantId, vertical };
     next();
   });
   app.use("/api/billing", billingRouter);
@@ -190,6 +201,7 @@ function makeApp({
 }
 
 beforeEach(() => {
+  permissionModule.clearAllCache();
   prisma.plotCommission = { findFirst: vi.fn().mockResolvedValue(null) };
   prisma.plotBroker = { findMany: vi.fn().mockResolvedValue([]) };
   prisma.$queryRaw.mockReset().mockResolvedValue([]);
@@ -953,6 +965,63 @@ describe("POST /api/billing/public/confirm-payment - payment-link statuses", () 
 // ─── POST / — Invoice creation (validation contract) ───────────────
 
 describe("POST /api/billing — create invoice (#158 #177 #198)", () => {
+  test("custom role with invoices.write can create an invoice", async () => {
+    const futureDate = new Date(Date.now() + 7 * 86400000).toISOString();
+    prisma.tenant.findUnique.mockResolvedValue({
+      id: 1,
+      vertical: "wellness",
+      defaultCurrency: "INR",
+    });
+    prisma.patient.findFirst.mockResolvedValue({
+      id: 15,
+      name: "Priya Sharma",
+      email: "priya@example.in",
+      phone: "+919876543210",
+      gst: null,
+      contactId: 88,
+    });
+    prisma.contact.findFirst.mockResolvedValue({ id: 88 });
+    prisma.service.findMany.mockResolvedValue([
+      {
+        id: 21,
+        name: "Skin consultation",
+        basePrice: 1500,
+        discountedPrice: null,
+      },
+    ]);
+    prisma.invoice.create.mockResolvedValue({
+      id: 1003,
+      invoiceNum: "INV-CUSTOM-ROLE",
+      amount: 1500,
+      currency: "INR",
+      dueDate: new Date(futureDate),
+      contactId: 88,
+      patientId: 15,
+      tenantId: 1,
+      status: "UNPAID",
+    });
+    const res = await request(makeApp({
+      role: "USER",
+      vertical: "wellness",
+      permissions: ["invoices.write"],
+    }))
+      .post("/api/billing")
+      .send({
+        dueDate: futureDate,
+        patientId: 15,
+        lineItems: [{ type: "service", itemId: 21, quantity: 1 }],
+      });
+
+    expect(res.status).toBe(201);
+    expect(prisma.invoice.create).toHaveBeenCalledTimes(1);
+    expect(prisma.invoice.create.mock.calls[0][0].data).toMatchObject({
+      amount: 1500,
+      contactId: 88,
+      patientId: 15,
+      tenantId: 1,
+    });
+  });
+
   test.each(['USD', 'EUR', 'INR'])("happy path preserves tenant currency %s", async (currency) => {
     prisma.tenant.findUnique.mockResolvedValue({ defaultCurrency: currency });
     const futureDate = new Date(Date.now() + 7 * 86400000).toISOString();
@@ -1350,6 +1419,194 @@ describe("POST /api/billing — create invoice (#158 #177 #198)", () => {
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("INVALID_AMOUNT");
     expect(prisma.invoice.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("PUT /api/billing/:id/void — custom-role authorization and reason", () => {
+  test.each(["invoices.update", "invoices.delete"])(
+    "allows a Wellness custom role with %s to void with a reason",
+    async (permission) => {
+      const reason = "Customer requested cancellation";
+      prisma.invoice.findFirst.mockResolvedValue({
+        id: 17,
+        invoiceNum: "INV-VOID-17",
+        amount: 900,
+        status: "UNPAID",
+        tenantId: 1,
+      });
+      prisma.invoice.update.mockResolvedValue({
+        id: 17,
+        invoiceNum: "INV-VOID-17",
+        amount: 900,
+        status: "VOIDED",
+        tenantId: 1,
+      });
+
+      const res = await request(makeApp({
+        role: "USER",
+        vertical: "wellness",
+        permissions: [permission],
+      }))
+        .put("/api/billing/17/void")
+        .send({ reason });
+
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe("VOIDED");
+      expect(prisma.invoice.update).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: 17 },
+        data: { status: "VOIDED" },
+      }));
+      expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          action: "VOID",
+          entity: "Invoice",
+          details: expect.stringContaining(reason),
+        }),
+      }));
+    },
+  );
+
+  test("allows a permitted custom role to void a paid invoice without changing its payment record", async () => {
+    const reason = "Invoice issued in error";
+    prisma.invoice.findFirst.mockResolvedValue({
+      id: 18,
+      invoiceNum: "INV-PAID-18",
+      amount: 1200,
+      status: "PAID",
+      paidAt: new Date(Date.now() - 60 * 60 * 1000),
+      tenantId: 1,
+    });
+    prisma.invoice.update.mockResolvedValue({
+      id: 18,
+      invoiceNum: "INV-PAID-18",
+      amount: 1200,
+      status: "VOIDED",
+      tenantId: 1,
+    });
+
+    const res = await request(makeApp({
+      role: "USER",
+      vertical: "wellness",
+      permissions: ["invoices.update"],
+    }))
+      .put("/api/billing/18/void")
+      .send({ reason });
+
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe("VOIDED");
+    expect(prisma.invoice.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 18 },
+      data: { status: "VOIDED" },
+    }));
+    expect(prisma.payment.update).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ details: expect.stringContaining(reason) }),
+    }));
+  });
+
+  test("rejects paid invoices after the 24-hour void window", async () => {
+    prisma.invoice.findFirst.mockResolvedValue({
+      id: 19,
+      status: "PAID",
+      paidAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+      tenantId: 1,
+    });
+
+    const res = await request(makeApp({
+      role: "USER",
+      vertical: "wellness",
+      permissions: ["invoices.update"],
+    }))
+      .put("/api/billing/19/void")
+      .send({ reason: "Invoice issued in error" });
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("INVOICE_VOID_WINDOW_EXPIRED");
+    expect(prisma.invoice.update).not.toHaveBeenCalled();
+  });
+
+  test("uses the successful payment timestamp when the invoice paidAt is missing", async () => {
+    prisma.invoice.findFirst.mockResolvedValue({
+      id: 20,
+      status: "PAID",
+      paidAt: null,
+      tenantId: 1,
+    });
+    prisma.payment.findFirst.mockResolvedValue({
+      paidAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+      createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000),
+    });
+    prisma.invoice.update.mockResolvedValue({ id: 20, status: "VOIDED" });
+
+    const res = await request(makeApp({
+      role: "USER",
+      vertical: "wellness",
+      permissions: ["invoices.update"],
+    }))
+      .put("/api/billing/20/void")
+      .send({ reason: "Invoice issued in error" });
+
+    expect(res.status).toBe(200);
+    expect(prisma.payment.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { invoiceId: 20, tenantId: 1, status: "SUCCESS" },
+    }));
+  });
+
+  test("rejects paid invoices when no trustworthy payment timestamp exists", async () => {
+    prisma.invoice.findFirst.mockResolvedValue({
+      id: 21,
+      status: "PAID",
+      paidAt: null,
+      tenantId: 1,
+    });
+    prisma.payment.findFirst.mockResolvedValue(null);
+
+    const res = await request(makeApp({
+      role: "USER",
+      vertical: "wellness",
+      permissions: ["invoices.update"],
+    }))
+      .put("/api/billing/21/void")
+      .send({ reason: "Invoice issued in error" });
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("INVOICE_VOID_WINDOW_UNAVAILABLE");
+    expect(prisma.invoice.update).not.toHaveBeenCalled();
+  });
+
+  test("rejects a custom role without invoice update/delete permission", async () => {
+    const res = await request(makeApp({
+      role: "USER",
+      vertical: "wellness",
+      permissions: ["invoices.read"],
+    }))
+      .put("/api/billing/17/void")
+      .send({ reason: "Customer requested cancellation" });
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("RBAC_DENIED");
+    expect(prisma.invoice.findFirst).not.toHaveBeenCalled();
+    expect(prisma.invoice.update).not.toHaveBeenCalled();
+  });
+
+  test("requires a meaningful reason before changing invoice status", async () => {
+    prisma.invoice.findFirst.mockResolvedValue({
+      id: 17,
+      status: "UNPAID",
+      tenantId: 1,
+    });
+
+    const res = await request(makeApp({
+      role: "USER",
+      vertical: "wellness",
+      permissions: ["invoices.update"],
+    }))
+      .put("/api/billing/17/void")
+      .send({ reason: "   " });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_VOID_REASON");
+    expect(prisma.invoice.update).not.toHaveBeenCalled();
   });
 });
 

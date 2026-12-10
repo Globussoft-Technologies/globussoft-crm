@@ -3,6 +3,7 @@ import { Plus, Crown } from 'lucide-react';
 import { fetchApi } from '../../../../utils/api';
 import { useNotify } from '../../../../utils/notify';
 import { formatDate } from '../../../../utils/date';
+import { usePermissions } from '../../../../hooks/usePermissions';
 
 // ── Wave 11 Agent EE: Memberships tab ──────────────────────────────
 // Lists the patient's memberships (active + cancelled + expired), shows
@@ -11,6 +12,8 @@ import { formatDate } from '../../../../utils/date';
 // flow (PHI-write gate); this tab is the patient-side surface.
 export default function MembershipsTab({ patient, services }) {
   const notify = useNotify();
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const canManageMemberships = permissionsReady && hasPermission('services', 'write');
   const [memberships, setMemberships] = useState([]);
   const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -34,6 +37,7 @@ export default function MembershipsTab({ patient, services }) {
   useEffect(load, [patient.id]);
 
   const buy = async () => {
+    if (!canManageMemberships) return;
     if (!pickedPlanId) {
       notify.error('Pick a plan first');
       return;
@@ -56,6 +60,7 @@ export default function MembershipsTab({ patient, services }) {
   };
 
   const cancel = async (m) => {
+    if (!canManageMemberships) return;
     const ok = await notify.confirm({
       title: 'Cancel membership',
       message: `Cancel "${m.plan?.name || 'membership'}"? Remaining entitlements will be void.`,
@@ -86,12 +91,12 @@ export default function MembershipsTab({ patient, services }) {
         <h2 style={{ fontSize: '1.1rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
           <Crown size={18} /> Memberships
         </h2>
-        <button
+        {canManageMemberships && <button
           onClick={() => setShowBuy(!showBuy)}
           style={{ padding: '0.4rem 0.8rem', borderRadius: 6, background: 'var(--primary-color, var(--accent-color))', color: '#fff', border: 'none', cursor: 'pointer', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
         >
           <Plus size={14} /> {showBuy ? 'Cancel' : 'Buy membership'}
-        </button>
+        </button>}
       </div>
 
       {showBuy && (
@@ -149,7 +154,7 @@ export default function MembershipsTab({ patient, services }) {
                     </ul>
                   )}
                 </div>
-                {!cancelled && !expired && (
+                {canManageMemberships && !cancelled && !expired && (
                   <button
                     onClick={() => cancel(m)}
                     style={{ marginTop: '0.5rem', padding: '0.25rem 0.5rem', fontSize: '0.8rem', borderRadius: 4, border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--danger-color, #ef4444)', cursor: 'pointer' }}

@@ -21,6 +21,7 @@ import { fetchApi, getAuthToken } from "../../utils/api";
 import { useNotify } from "../../utils/notify";
 import { SEARCH_DEBOUNCE_MS } from "../../utils/timing";
 import { formatDate } from "../../utils/date";
+import { usePermissions } from "../../hooks/usePermissions";
 import CsvImportExportToolbar from "../../components/wellness/CsvImportExportToolbar";
 import PageHeader, { DashboardBackLink } from "../../components/PageHeader";
 import CallifiedCallDialog from "../../components/CallifiedCallDialog";
@@ -54,6 +55,12 @@ function readListParam(params, key) {
 
 export default function Patients() {
   const notify = useNotify();
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const canCreatePatient = permissionsReady && hasPermission("patients", "write");
+  const canUpdatePatient = permissionsReady && hasPermission("patients", "update");
+  const canDeletePatient = permissionsReady && hasPermission("patients", "delete");
+  const canCallPatient = permissionsReady && hasPermission("appointments", "manual_call");
+  const canExportPatients = permissionsReady && hasPermission("patients", "export");
   const [searchParams, setSearchParams] = useSearchParams();
 
   // ── URL-driven state ────────────────────────────────────────────────
@@ -241,6 +248,7 @@ export default function Patients() {
   // patient's data. PUT is performed by PatientCreateModal when its
   // `editPatient` prop is set.
   const startEdit = (patient) => {
+    if (!canUpdatePatient) return;
     setEditingPatient(patient);
   };
 
@@ -272,11 +280,9 @@ export default function Patients() {
     };
   }, []);
   // Soft-delete a single patient via DELETE /api/wellness/patients/:id.
-  // ADMIN-only on the backend (others get a 403 toast); we still show the
-  // button to everyone because role isn't surfaced into this page and a
-  // 403 toast is acceptable feedback. The endpoint returns 409 if the
-  // patient is already soft-deleted, which we surface verbatim.
+  // The button and API both require the Patients.delete grant.
   const deletePatient = async (patient) => {
+    if (!canDeletePatient) return;
     const ok = await notify.confirm(
       `Delete customer "${patient.name}"? Their visits and history will be hidden but kept for audit.`,
     );
@@ -408,6 +414,7 @@ export default function Patients() {
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [bulkExportMenuOpen]);
   const exportSelected = async (format) => {
+    if (!canExportPatients) return;
     const ids = Array.from(selected);
     if (!ids.length) return;
     const params = new URLSearchParams();
@@ -476,71 +483,74 @@ export default function Patients() {
           label="Patients"
           filters={toolbarFilters}
           formats={["csv", "xlsx"]}
+          showExport={canExportPatients}
+          allowImport={canCreatePatient}
           endpoints={{
             export: "/api/wellness/patients/export",
             template: "/api/wellness/patients/import-template",
           }}
           onImported={() => setReloadTick((t) => t + 1)}
         />
-        <div ref={addMenuRef} style={{ position: "relative" }}>
-          <button
-            onClick={() => setAddMenuOpen((v) => !v)}
-            aria-haspopup="menu"
-            aria-expanded={addMenuOpen}
-            style={primaryTealBtn}
-          >
-            <Plus size={16} /> Add{" "}
-            <ChevronDown size={14} style={{ opacity: 0.9 }} />
-          </button>
-          {addMenuOpen && (
-            <div role="menu" style={primaryMenuStyle}>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setAddMenuOpen(false);
-                  setShowCreateModal(true);
-                }}
-                style={primaryMenuItem}
-              >
-                <UserPlus size={15} style={{ flexShrink: 0 }} />
-                <span
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "flex-start",
-                    lineHeight: 1.15,
+        {canCreatePatient && (
+          <div ref={addMenuRef} style={{ position: "relative" }}>
+            <button
+              onClick={() => setAddMenuOpen((v) => !v)}
+              aria-haspopup="menu"
+              aria-expanded={addMenuOpen}
+              style={primaryTealBtn}
+            >
+              <Plus size={16} /> Add{" "}
+              <ChevronDown size={14} style={{ opacity: 0.9 }} />
+            </button>
+            {addMenuOpen && (
+              <div role="menu" style={primaryMenuStyle}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAddMenuOpen(false);
+                    setShowCreateModal(true);
                   }}
+                  style={primaryMenuItem}
                 >
-                  <strong style={{ fontSize: "0.9rem" }}>New patient</strong>
+                  <UserPlus size={15} style={{ flexShrink: 0 }} />
                   <span
                     style={{
-                      fontSize: "0.75rem",
-                      color: "var(--text-secondary)",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "flex-start",
+                      lineHeight: 1.15,
                     }}
                   >
-                    Create a single customer record
+                    <strong style={{ fontSize: "0.9rem" }}>New patient</strong>
+                    <span
+                      style={{
+                        fontSize: "0.75rem",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      Create a single customer record
+                    </span>
                   </span>
-                </span>
-              </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setAddMenuOpen(false);
-                  setShowBulkTagModal(true);
-                }}
-                style={primaryMenuItem}
-              >
-                <BulkTagIcon size={15} style={{ flexShrink: 0 }} />
-                <span
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "flex-start",
-                    lineHeight: 1.15,
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAddMenuOpen(false);
+                    setShowBulkTagModal(true);
                   }}
+                  style={primaryMenuItem}
                 >
+                <BulkTagIcon size={15} style={{ flexShrink: 0 }} />
+                  <span
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "flex-start",
+                      lineHeight: 1.15,
+                    }}
+                  >
                   <strong style={{ fontSize: "0.9rem" }}>Bulk tag</strong>
                   <span
                     style={{
@@ -549,12 +559,13 @@ export default function Patients() {
                     }}
                   >
                     Add or remove tags across many customers
+                    </span>
                   </span>
-                </span>
-              </button>
-            </div>
-          )}
-        </div>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </PageHeader>
 
       {/* Search bar + filter toggle.
@@ -758,21 +769,21 @@ export default function Patients() {
           <strong style={{ fontSize: "0.9rem" }}>
             {selected.size} selected
           </strong>
-          <button
+          {canCreatePatient && <button
             type="button"
             onClick={() => setTagPopover({ type: "bulk-add" })}
             style={bulkBtnStyle}
           >
             <TagIcon size={14} /> Add Tag
-          </button>
-          <button
+          </button>}
+          {canCreatePatient && <button
             type="button"
             onClick={() => setTagPopover({ type: "bulk-remove" })}
             style={bulkBtnStyle}
           >
             <Trash2 size={14} /> Remove Tag
-          </button>
-          <div ref={bulkExportMenuRef} style={{ position: "relative" }}>
+          </button>}
+          {canExportPatients && <div ref={bulkExportMenuRef} style={{ position: "relative" }}>
             <button
               type="button"
               onClick={() => setBulkExportMenuOpen((v) => !v)}
@@ -802,7 +813,7 @@ export default function Patients() {
                 </button>
               </div>
             )}
-          </div>
+          </div>}
           <span style={{ flex: 1 }} />
           <button
             type="button"
@@ -851,7 +862,12 @@ export default function Patients() {
           <TopScrollSync>
             <table
               className="stable-table wellness-patients-table"
-              style={{ borderCollapse: "collapse" }}
+              style={{
+                width: "max(100%, 1400px)",
+                minWidth: 1400,
+                tableLayout: "fixed",
+                borderCollapse: "collapse",
+              }}
             >
               <thead>
                 <tr
@@ -870,24 +886,19 @@ export default function Patients() {
                       onChange={togglePage}
                     />
                   </th>
-                  <th style={{ ...thStyle, width: "19%" }}>Name</th>
-                  <th style={{ ...thStyle, width: "12%" }}>Phone</th>
-                  <th style={{ ...thStyle, width: "13%" }}>Secondary Phone</th>
-                  <th style={{ ...thStyle, width: "21%" }}>Email</th>
-                  <th style={{ ...thStyle, width: "8%" }}>Gender</th>
-                  <th style={{ ...thStyle, width: "12%" }}>Source</th>
+                  <th style={{ ...thStyle, width: "18%" }}>Name</th>
+                  <th style={{ ...thStyle, width: "11%" }}>Phone</th>
+                  <th style={{ ...thStyle, width: "12%" }}>Secondary Phone</th>
+                  <th style={{ ...thStyle, width: "20%" }}>Email</th>
+                  <th style={{ ...thStyle, width: "7%" }}>Gender</th>
+                  <th style={{ ...thStyle, width: "10%" }}>Source</th>
                   <th style={{ ...thStyle, width: "10%" }}>Added</th>
-                  {/* Fixed px width — 6% was too narrow on a typical viewport
-                    (~65px), truncating the "ACTIONS" header to "ACTIO..." and
-                    clipping the Edit/Delete icons. The clipped icon fragments
-                    rendered as visual "..." after the icons. overflow:visible
-                    + textOverflow:clip prevents the .stable-table CSS rule
-                    (which sets overflow:hidden + text-overflow:ellipsis on
-                    every td) from reintroducing the artifact. */}
+                  {/* A fixed-width actions column keeps the disabled and active
+                    row controls fully visible when the table is constrained. */}
                   <th
                     style={{
                       ...thStyle,
-                      width: 110,
+                      width: 128,
                       textAlign: "center",
                       overflow: "visible",
                       textOverflow: "clip",
@@ -923,7 +934,10 @@ export default function Patients() {
                         {p.name}
                       </Link>
                     </td>
-                    <td style={tdStyle}>
+                    <td
+                      style={{ ...tdStyle, minWidth: 0 }}
+                      title={p.phone || ""}
+                    >
                       {p.phone && (
                         <span>
                           <Phone
@@ -937,7 +951,10 @@ export default function Patients() {
                     <td style={tdStyle} title={p.secondaryPhone || ""}>
                       {p.secondaryPhone || "—"}
                     </td>
-                    <td style={tdStyle}>
+                    <td
+                      style={{ ...tdStyle, minWidth: 0 }}
+                      title={p.email || ""}
+                    >
                       {p.email && (
                         <span>
                           <Mail size={12} style={{ verticalAlign: "middle" }} />{" "}
@@ -963,21 +980,27 @@ export default function Patients() {
                           alignItems: "center",
                         }}
                       >
-                        {callifiedReady && (
-                          <PatientCallButton
-                            patient={p}
-                            onCall={() => setCallTarget(p)}
-                          />
-                        )}
+                        <PatientCallButton
+                          patient={p}
+                          canCall={canCallPatient}
+                          callifiedReady={callifiedReady}
+                          onCall={() => setCallTarget(p)}
+                        />
                         <button
                           onClick={() => startEdit(p)}
-                          title="Edit patient"
+                          disabled={!canUpdatePatient}
+                          title={canUpdatePatient
+                            ? "Edit patient"
+                            : "You don't have permission to edit patients"}
                           aria-label={`Edit ${p.name}`}
                           style={{
                             background: "none",
                             border: "none",
                             color: "var(--accent-color)",
-                            cursor: "pointer",
+                            cursor: canUpdatePatient
+                              ? "pointer"
+                              : "not-allowed",
+                            opacity: canUpdatePatient ? 1 : 0.42,
                             padding: "0.25rem",
                             display: "inline-flex",
                             alignItems: "center",
@@ -987,17 +1010,22 @@ export default function Patients() {
                         </button>
                         <button
                           onClick={() => deletePatient(p)}
-                          disabled={deletingId === p.id}
-                          title="Delete patient"
+                          disabled={!canDeletePatient || deletingId === p.id}
+                          title={!canDeletePatient
+                            ? "You don't have permission to delete patients"
+                            : deletingId === p.id
+                              ? "Deleting patient"
+                              : "Delete patient"}
                           aria-label={`Delete ${p.name}`}
                           data-testid={`patient-delete-${p.id}`}
                           style={{
                             background: "none",
                             border: "none",
                             color: "var(--danger-color, #ef4444)",
-                            cursor:
-                              deletingId === p.id ? "not-allowed" : "pointer",
-                            opacity: deletingId === p.id ? 0.5 : 1,
+                            cursor: !canDeletePatient || deletingId === p.id
+                              ? "not-allowed"
+                              : "pointer",
+                            opacity: !canDeletePatient || deletingId === p.id ? 0.42 : 1,
                             padding: "0.25rem",
                             display: "inline-flex",
                             alignItems: "center",
@@ -1188,23 +1216,31 @@ const primaryTealBtn = {
  * needs to know WHY they cannot call so they can go fix the phone number.
  * Same rule the Appointments row uses, so the two surfaces behave alike.
  */
-function PatientCallButton({ patient, onCall }) {
+function PatientCallButton({ patient, canCall, callifiedReady, onCall }) {
+  if (!callifiedReady) return null;
+
   const phone = patient.phone || "";
   const dialable = phone.replace(/\D/g, "").length >= 10;
+  const disabled = !canCall || !dialable;
+  const title = !canCall
+    ? "You don't have permission to make manual calls"
+    : !dialable
+      ? "No valid phone number on file"
+      : `Call ${patient.name}`;
 
   return (
     <button
       onClick={onCall}
-      disabled={!dialable}
-      title={dialable ? `Call ${patient.name}` : "No valid phone number on file"}
+      disabled={disabled}
+      title={title}
       aria-label={`Call ${patient.name}`}
       data-testid={`patient-call-${patient.id}`}
       style={{
         background: "none",
         border: "none",
         color: "var(--accent-color)",
-        cursor: dialable ? "pointer" : "not-allowed",
-        opacity: dialable ? 1 : 0.4,
+        cursor: disabled ? "not-allowed" : "pointer",
+        opacity: disabled ? 0.42 : 1,
         padding: "0.25rem",
         display: "inline-flex",
         alignItems: "center",

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 const root = postcss.parse(
   readFileSync(resolve(process.cwd(), 'src/styles/viewport-density.css'), 'utf8'),
 );
+const staffSource = readFileSync(resolve(process.cwd(), 'src/pages/Staff.jsx'), 'utf8');
 
 const normalized = (value) => String(value || '').replace(/\s+/g, ' ').trim();
 
@@ -18,7 +19,7 @@ function declarationsFor(selector, media) {
     if (normalized(rule.selector) !== wantedSelector) return;
     const parentMedia = rule.parent?.type === 'atrule' && rule.parent.name === 'media'
       ? normalized(rule.parent.params)
-      : null;
+      : '';
     if (parentMedia !== wantedMedia) return;
     match = Object.fromEntries(
       rule.nodes
@@ -31,6 +32,33 @@ function declarationsFor(selector, media) {
 }
 
 describe('Generic CRM Staff short-screen layout', () => {
+  it('keeps the search icon separate from a correctly encoded placeholder', () => {
+    expect(staffSource).toContain('placeholder="Search by name or email…"');
+    expect(staffSource).toContain('"staff-team-search staff-team-search--generic"');
+    expect(declarationsFor(
+      '.staff-team-search--generic',
+      null,
+    )).toMatchObject({
+      display: 'flex !important',
+      'align-items': 'center',
+    });
+    expect(declarationsFor(
+      '.staff-team-search--generic > svg',
+      null,
+    )).toMatchObject({
+      position: 'static !important',
+      transform: 'none !important',
+    });
+    expect(declarationsFor(
+      '.staff-team-search--generic > input.staff-search-input',
+      null,
+    )).toMatchObject({
+      'padding-left': '0 !important',
+      'text-indent': '0 !important',
+      border: '0 !important',
+    });
+  });
+
   it('keeps the page fixed while the table owns both scroll directions on desktop laptops', () => {
     const media = '(min-width: 901px)';
 

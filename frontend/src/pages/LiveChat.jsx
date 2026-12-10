@@ -4,6 +4,7 @@ import { io } from 'socket.io-client';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { AuthContext } from '../App';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 export default function LiveChat() {
   const notify = useNotify();
@@ -225,7 +226,7 @@ export default function LiveChat() {
 
   return (
     <div className={`live-chat-page${isGeneric ? ' live-chat-page--generic' : ''}`} style={{
-      padding: isGeneric ? '2rem' : '1.5rem',
+      padding: isGeneric ? '1rem' : '1.5rem',
       color: 'var(--text-primary)',
       height: isGeneric ? '100%' : 'calc(100vh - 80px)',
       maxHeight: isGeneric ? '100%' : undefined,
@@ -240,10 +241,13 @@ export default function LiveChat() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <MessageSquare size={28} color="#3b82f6" />
           <div>
-            <h2 style={{ margin: 0 }}>Live Chat</h2>
-            <div style={{ fontSize: 13, color: 'var(--text-secondary, #6b7280)' }}>
-              Real-time visitor conversations
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <h2 style={{ margin: 0 }}>Live Chat</h2>
+              {isGeneric && <PageHeaderInfo description="Real-time visitor conversations" />}
             </div>
+            {!isGeneric && <div style={{ fontSize: 13, color: 'var(--text-secondary, #6b7280)' }}>
+              Real-time visitor conversations
+            </div>}
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>

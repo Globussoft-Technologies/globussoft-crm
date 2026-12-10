@@ -8,6 +8,7 @@ import PickupPlotEmptyState from './PickupPlotEmptyState';
 import ResizableTableHeader from './ResizableTableHeader';
 import useResizableColumnWidths from '../utils/useResizableColumnWidths';
 import { serviceAreasForPlots } from '../utils/plotServiceAreas';
+import PageHeaderInfo from './PageHeaderInfo';
 import {
   expandPlotGroupKeys,
   groupPlotsByName,
@@ -597,10 +598,9 @@ export default function PickupPlotPeopleDirectory({ type }) {
 
   return (
     <div className="pickup-person-directory-page" data-testid={`${type}-directory-page`} style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden', boxSizing: 'border-box', padding: '2rem' }}>
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16, marginBottom: '1.5rem' }}>
+      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16, marginBottom: '1rem' }}>
         <div>
-          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}><Icon size={28} /> {config.title}</h1>
-          <p style={{ color: 'var(--text-secondary)', margin: '0.4rem 0 0' }}>{config.description}</p>
+          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}><Icon size={28} /> {config.title}<PageHeaderInfo description={config.description} /></h1>
         </div>
         <div className="pickup-person-directory-controls" aria-label={`${config.title} filters`} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flex: '1 1 520px', maxWidth: 760 }}>
           <input

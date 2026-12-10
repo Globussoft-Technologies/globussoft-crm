@@ -3,6 +3,7 @@ import { Check, Copy, Loader2, RotateCcw, Send } from 'lucide-react';
 import { fetchApi } from '../../../../utils/api';
 import { useNotify } from '../../../../utils/notify';
 import { formatDate } from '../../../../utils/date';
+import { usePermissions } from '../../../../hooks/usePermissions';
 import { getVisitStaffLabel } from '../../../../utils/wellnessVisitStaff';
 
 //  Log visit tab 
@@ -12,6 +13,8 @@ import { getVisitStaffLabel } from '../../../../utils/wellnessVisitStaff';
 // and surfaced here so staff can copy it and share it with the patient.
 export default function LogVisitTab({ patient, services, doctors: _doctors, onSaved }) {
   const notify = useNotify();
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const canManagePaymentLinks = permissionsReady && hasPermission('payments', 'write');
   const [amountError, setAmountError] = useState('');
   const [selectedVisitId, setSelectedVisitId] = useState(null);
   const [notes, setNotes] = useState('');
@@ -107,6 +110,7 @@ export default function LogVisitTab({ patient, services, doctors: _doctors, onSa
   };
 
   const generatePaymentLink = async (visit, options = {}) => {
+    if (!canManagePaymentLinks) return;
     if (generatingLinkId) return;
     const isRegenerate = Boolean(options.regenerate);
     setGeneratingLinkId(visit.id);
@@ -133,6 +137,7 @@ export default function LogVisitTab({ patient, services, doctors: _doctors, onSa
   };
 
   const sendPaymentLink = async (visit) => {
+    if (!canManagePaymentLinks) return;
     if (generatingLinkId) return;
     setGeneratingLinkId(visit.id);
     setPaymentLinkAction({ id: visit.id, type: 'send' });
@@ -406,7 +411,7 @@ export default function LogVisitTab({ patient, services, doctors: _doctors, onSa
             >
               {copiedId === visit.id ? <Check size={15} aria-hidden style={iconStyle()} /> : <Copy size={15} aria-hidden style={iconStyle()} />}
             </button>
-            <button
+            {canManagePaymentLinks && <button
               type="button"
               onClick={() => sendPaymentLink(visit)}
               disabled={isLinkBusy}
@@ -419,8 +424,8 @@ export default function LogVisitTab({ patient, services, doctors: _doctors, onSa
               ) : (
                 <Send size={15} aria-hidden style={iconStyle()} />
               )}
-            </button>
-            <button
+            </button>}
+            {canManagePaymentLinks && <button
               type="button"
               onClick={() => generatePaymentLink(visit, { regenerate: true })}
               disabled={isLinkBusy}
@@ -433,11 +438,13 @@ export default function LogVisitTab({ patient, services, doctors: _doctors, onSa
               ) : (
                 <RotateCcw size={15} aria-hidden style={iconStyle()} />
               )}
-            </button>
+            </button>}
           </div>
         </div>
       );
     }
+
+    if (!canManagePaymentLinks) return null;
 
     return (
       <div style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>

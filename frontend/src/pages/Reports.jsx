@@ -48,7 +48,6 @@ function ReportsInfoTooltip() {
         type="button"
         className="reports-header-info-trigger"
         aria-label="Report description"
-        title={REPORTS_DESCRIPTION}
         aria-expanded={Boolean(tooltipPosition)}
         aria-describedby={tooltipPosition ? 'reports-header-description' : undefined}
         onMouseEnter={showTooltip}
@@ -275,6 +274,7 @@ export default function Reports() {
   const [reportLeadAdvancedFilters, setReportLeadAdvancedFilters] = useState([]);
   const [reportLeadColumns, setReportLeadColumns] = useState(null);
   const [reportLeadColumnCatalog, setReportLeadColumnCatalog] = useState([]);
+  const [callifiedCampaignNames, setCallifiedCampaignNames] = useState(() => new Map());
   const [selectedReportLeadIds, setSelectedReportLeadIds] = useState([]);
   const [reportLeadColumnWidths, setReportLeadColumnWidths] = useState(() => {
     try {
@@ -478,6 +478,30 @@ export default function Reports() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dateParams is derived from the listed state deps
   }, [viewMode, detailType, startDate, endDate, detailPage, detailLimit, detailFilterQuery, reportLeadAdvancedFilterQuery, reportRefreshKey]);
+
+  useEffect(() => {
+    if (!(isGeneric && viewMode === 'table' && detailType === 'contacts')) {
+      setCallifiedCampaignNames(new Map());
+      return undefined;
+    }
+    let cancelled = false;
+    fetchApi('/api/callified/campaigns/with-lead-counts', { silent: true })
+      .then(result => {
+        if (cancelled) return;
+        const campaigns = Array.isArray(result?.campaigns)
+          ? result.campaigns
+          : (Array.isArray(result) ? result : []);
+        setCallifiedCampaignNames(new Map(
+          campaigns
+            .filter(campaign => campaign?.id !== null && campaign?.id !== undefined && String(campaign?.name || '').trim())
+            .map(campaign => [String(campaign.id), String(campaign.name).trim()]),
+        ));
+      })
+      .catch(() => {
+        if (!cancelled) setCallifiedCampaignNames(new Map());
+      });
+    return () => { cancelled = true; };
+  }, [isGeneric, viewMode, detailType]);
 
   const applySchedulesResponse = (data) => {
     if (data && Array.isArray(data.data)) {
@@ -823,7 +847,11 @@ export default function Reports() {
       createdAt: row.createdAt ? fmtDate(row.createdAt) : '—',
       createdBy: row.createdBy?.name || row.createdBy,
       updatedBy: row.updatedBy?.name || row.updatedBy,
-      campaign: row.callifiedCampaign?.name || row.callifiedCampaignId,
+      campaign: row.callifiedCampaign?.name || (
+        row.callifiedCampaignId !== null && row.callifiedCampaignId !== undefined && row.callifiedCampaignId !== ''
+          ? callifiedCampaignNames.get(String(row.callifiedCampaignId)) || `Campaign #${row.callifiedCampaignId}`
+          : undefined
+      ),
       callStatus: row.callifiedLeadStatus,
       callifiedAi: row.callifiedAi,
       callifiedScore: row.callifiedScore,
@@ -925,7 +953,7 @@ export default function Reports() {
               <ReportsInfoTooltip />
             )}
           </div>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>Business intelligence dashboard — real-time revenue, pipeline, and deal analytics.</p>
+          {!isGeneric && <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>Business intelligence dashboard — real-time revenue, pipeline, and deal analytics.</p>}
         </div>
         <div className={`reports-page__header-actions ${viewMode === 'table' ? 'reports-page__header-actions--table' : 'reports-page__header-actions--chart'}`} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
           {hasActiveReportFilter && !showCustomDatePopover && (

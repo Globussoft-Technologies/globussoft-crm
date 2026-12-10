@@ -5,6 +5,7 @@ import {
   Database, Camera, Download, Trash2, AlertTriangle, RotateCcw, X, Plus, ShieldAlert,
 } from 'lucide-react';
 import TopScrollSync from '../components/TopScrollSync';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 const RED = '#ef4444';
 const RED_BG = 'rgba(239,68,68,0.1)';
@@ -173,14 +174,12 @@ export default function Sandbox() {
     <div className="sandbox-page" style={{ padding: '2rem', height: '100%', overflowY: 'auto', animation: 'fadeIn 0.5s ease-out' }}>
 
       {/* Header */}
-      <header style={{ marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
+      <header style={{ marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <Database size={26} color="var(--accent-color)" /> Sandbox &amp; Snapshots
+            <PageHeaderInfo description="Capture, restore, and reset tenant data safely." />
           </h1>
-          <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
-            Capture, restore, and reset tenant data safely.
-          </p>
         </div>
         <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
           <button

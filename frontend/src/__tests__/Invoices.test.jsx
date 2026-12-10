@@ -28,11 +28,13 @@ const notifyError = vi.fn();
 const notifyInfo = vi.fn();
 const notifySuccess = vi.fn();
 const notifyConfirm = vi.fn(() => Promise.resolve(true));
+const notifyPrompt = vi.fn(() => Promise.resolve('Customer requested cancellation'));
 const notifyObj = {
   error: notifyError,
   info: notifyInfo,
   success: notifySuccess,
   confirm: notifyConfirm,
+  prompt: notifyPrompt,
 };
 vi.mock('../utils/notify', () => ({
   useNotify: () => notifyObj,
@@ -95,7 +97,7 @@ const sampleInvoices = [
     status: 'PAID',
     dueDate: '2026-05-15',
     issuedDate: '2026-04-15',
-    paidAt: '2026-04-30',
+    paidAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
     contact: { id: 2, name: 'Globex Inc', email: 'billing@globex.test' },
     deal: null,
     isRecurring: false,
@@ -207,22 +209,34 @@ describe('<Invoices /> — page surface', () => {
     notifySuccess.mockReset();
     notifyConfirm.mockReset();
     notifyConfirm.mockResolvedValue(true);
+    notifyPrompt.mockReset();
+    notifyPrompt.mockResolvedValue('Customer requested cancellation');
     fetchApiMock.mockImplementation(defaultFetchMock);
   });
 
-  it('renders the heading + Create Invoice button + Invoice Ledger, and opens the form on click', async () => {
+  it('renders the Generic CRM search beside Create Invoice without the redundant ledger heading', async () => {
     renderInvoices();
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /^Invoices$/i })).toBeInTheDocument();
     });
     expect(screen.queryByRole('heading', { name: /Create Invoice/i })).toBeNull();
-    expect(screen.getByText(/Invoice Ledger/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Invoice Ledger/i)).toBeNull();
     const invoicePage = document.querySelector('.invoices-mobile-page');
     const summaryControls = document.querySelector('.invoice-summary-controls');
+    const invoiceFilters = summaryControls.querySelector('.invoice-filters');
+    const search = screen.getByRole('search');
+    const createButton = screen.getByRole('button', { name: /Create Invoice/i });
     expect(invoicePage).toHaveClass('invoices-generic-page');
     expect(summaryControls.querySelector('.invoice-summary-badges')).toBeInTheDocument();
-    expect(summaryControls.querySelector('.invoice-filters')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Create Invoice/i })).toHaveStyle({
+    expect(invoiceFilters).toContainElement(search);
+    expect(invoiceFilters).toContainElement(createButton);
+    expect(search.nextElementSibling).toBe(createButton);
+    const matchedControlStyle = Array.from(document.querySelectorAll('style')).find((style) =>
+      style.textContent.includes('.invoice-filters > :is(.invoice-ledger-search, .invoice-create-button)'),
+    );
+    expect(matchedControlStyle?.textContent).toContain('height: 38px !important');
+    expect(matchedControlStyle?.textContent).toContain('padding-block: 0 !important');
+    expect(createButton).toHaveStyle({
       background: 'var(--primary-color, var(--accent-color))',
     });
     expect(screen.getByRole('columnheader', { name: /^Contact$/i })).toBeInTheDocument();
@@ -498,7 +512,7 @@ describe('<Invoices /> — page surface', () => {
     });
   });
 
-  it('clicking "Void" prompts a destructive confirm then PUTs /api/billing/<id>/void', async () => {
+  it('asks for a reason, confirms, then PUTs the reason to /api/billing/<id>/void', async () => {
     renderInvoices();
     await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
     fetchApiMock.mockClear();
@@ -513,6 +527,10 @@ describe('<Invoices /> — page surface', () => {
     const voidBtn = screen.getByRole('menuitem', { name: /Void invoice INV-001/i });
     fireEvent.click(voidBtn);
 
+    await waitFor(() => expect(notifyPrompt).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Void invoice INV-001',
+      message: expect.stringContaining('reason'),
+    })));
     // confirm() called with destructive:true.
     await waitFor(() => expect(notifyConfirm).toHaveBeenCalled());
     const confirmArg = notifyConfirm.mock.calls[0][0];
@@ -525,7 +543,60 @@ describe('<Invoices /> — page surface', () => {
         ([url, opts]) => url === '/api/billing/1/void' && opts?.method === 'PUT'
       );
       expect(call).toBeTruthy();
+      expect(call[1].body).toBe(JSON.stringify({ reason: 'Customer requested cancellation' }));
     });
+  });
+
+  it('does not confirm or call the API when the void reason prompt is cancelled', async () => {
+    notifyPrompt.mockResolvedValueOnce(null);
+    renderInvoices();
+    await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
+    fetchApiMock.mockClear();
+
+    openInvoiceActions('INV-001');
+    fireEvent.click(screen.getByRole('menuitem', { name: /Void invoice INV-001/i }));
+
+    await waitFor(() => expect(notifyPrompt).toHaveBeenCalled());
+    expect(notifyConfirm).not.toHaveBeenCalled();
+    expect(fetchApiMock.mock.calls.some(([url]) => url === '/api/billing/1/void')).toBe(false);
+  });
+
+  it('allows a paid invoice to be voided after its reason is provided', async () => {
+    renderInvoices();
+    await waitFor(() => expect(screen.getByText('INV-002')).toBeInTheDocument());
+    fetchApiMock.mockClear();
+
+    openInvoiceActions('INV-002');
+    fireEvent.click(screen.getByRole('menuitem', { name: /Void invoice INV-002/i }));
+
+    await waitFor(() => expect(notifyPrompt).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('within 24 hours of payment'),
+    })));
+    await waitFor(() => expect(notifyConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining('does not refund money'),
+    })));
+    await waitFor(() => {
+      const call = fetchApiMock.mock.calls.find(
+        ([url, opts]) => url === '/api/billing/2/void' && opts?.method === 'PUT',
+      );
+      expect(call?.[1]?.body).toBe(JSON.stringify({ reason: 'Customer requested cancellation' }));
+    });
+  });
+
+  it('does not void when the entered reason is shorter than five characters', async () => {
+    notifyPrompt.mockResolvedValueOnce('no');
+    renderInvoices();
+    await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
+    fetchApiMock.mockClear();
+
+    openInvoiceActions('INV-001');
+    fireEvent.click(screen.getByRole('menuitem', { name: /Void invoice INV-001/i }));
+
+    await waitFor(() => expect(notifyError).toHaveBeenCalledWith(
+      'Void reason must be between 5 and 500 characters',
+    ));
+    expect(notifyConfirm).not.toHaveBeenCalled();
+    expect(fetchApiMock.mock.calls.some(([url]) => url === '/api/billing/1/void')).toBe(false);
   });
 
   it('Void: if user cancels the confirm, the void PUT does NOT fire', async () => {

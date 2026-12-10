@@ -223,7 +223,7 @@ describe('GET /api/wellness/packages for customers', () => {
       .set('Authorization', `Bearer ${staffToken()}`);
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('RBAC_DENIED');
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     expect(prisma.servicePackage.findMany).not.toHaveBeenCalled();
   });
 
@@ -252,7 +252,7 @@ describe('GET /api/wellness/packages for customers', () => {
       .set('Authorization', `Bearer ${customerToken()}`);
 
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('RBAC_DENIED');
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     expect(prisma.patient.findFirst).not.toHaveBeenCalled();
   });
 

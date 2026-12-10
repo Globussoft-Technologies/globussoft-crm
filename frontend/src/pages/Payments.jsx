@@ -23,7 +23,7 @@ import {
   ChevronRight,
   Filter,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { fetchApi } from "../utils/api";
 import { useNotify } from "../utils/notify";
 import { AuthContext } from "../App";
@@ -35,6 +35,7 @@ import {
 } from "../components/wellness/DateRangeFilter";
 import RazorpayGatewayCard from "../components/RazorpayGatewayCard";
 import TopScrollSync from "../components/TopScrollSync";
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 // ── Style constants ───────────────────────────────────────────────
 // Theme-aware so cards stay clearly delineated under BOTH light + dark
@@ -251,6 +252,7 @@ function openNativeDatePicker(event) {
 
 export default function Payments() {
   const { user, tenant } = useContext(AuthContext) || {};
+  const [searchParams, setSearchParams] = useSearchParams();
   const isAdmin = user?.role === "ADMIN";
   const isCustomer = user?.role === "CUSTOMER" || user?.userType === "CUSTOMER";
   const vertical = tenant?.vertical || user?.tenant?.vertical;
@@ -273,6 +275,7 @@ export default function Payments() {
   const [refundingId, setRefundingId] = useState(null);
   const [selected, setSelected] = useState(null);
   const [showGatewayConfiguration, setShowGatewayConfiguration] = useState(false);
+  const [showProviderConfiguration, setShowProviderConfiguration] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [columnFilters, setColumnFilters] = useState(() => ({
@@ -280,6 +283,14 @@ export default function Payments() {
     paidDatePreset: "last30",
   }));
   const [activeColumnFilter, setActiveColumnFilter] = useState(null);
+  useEffect(() => {
+    if (searchParams.get("configure") !== "razorpay") return;
+    if (!(isGenericCrm && isAdmin && !isCustomer)) return;
+    setShowGatewayConfiguration(true);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("configure");
+    setSearchParams(nextParams, { replace: true });
+  }, [isGenericCrm, isAdmin, isCustomer, searchParams, setSearchParams]);
   const selectGateway = useCallback((gateway) => {
     setTab(gateway);
     if (isGenericCrm && !isCustomer) {
@@ -632,7 +643,7 @@ export default function Payments() {
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          marginBottom: "0.5rem",
+          marginBottom: isGenericCrm && !isCustomer ? "1rem" : "0.5rem",
         }}
       >
         <div className="finance-page__title-row" style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
@@ -640,30 +651,52 @@ export default function Payments() {
           <h1 className="finance-page__title" style={{ margin: 0, fontSize: "1.75rem", fontWeight: 700 }}>
             {isCustomer ? "Payments" : "Payments Received"}
           </h1>
+          {isGenericCrm && !isCustomer && <PageHeaderInfo description="Customer payment UI is implemented at the invoice level (separate page) — this dashboard is for tenants to track received payments." />}
         </div>
-        <button
-          onClick={loadAll}
-          disabled={loading}
-          style={{
-            ...GLASS,
-            padding: "0.5rem 1rem",
-            color: "var(--text-primary)",
-            cursor: loading ? "not-allowed" : "pointer",
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "0.4rem",
-            fontSize: "0.85rem",
-          }}
-        >
-          <RefreshCw
-            size={14}
-            style={{ animation: loading ? "spin 1s linear infinite" : "none" }}
-          />
-          Refresh
-        </button>
+        <div className="finance-page__header-actions" style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", justifyContent: "flex-end" }}>
+          {isGenericCrm && !isCustomer && isAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowGatewayConfiguration(true)}
+              style={{
+                ...GLASS,
+                padding: "0.5rem 1rem",
+                color: "var(--text-primary)",
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.4rem",
+                fontSize: "0.85rem",
+              }}
+            >
+              <SettingsIcon size={14} aria-hidden="true" />
+              Configure Razorpay
+            </button>
+          )}
+          <button
+            onClick={loadAll}
+            disabled={loading}
+            style={{
+              ...GLASS,
+              padding: "0.5rem 1rem",
+              color: "var(--text-primary)",
+              cursor: loading ? "not-allowed" : "pointer",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.4rem",
+              fontSize: "0.85rem",
+            }}
+          >
+            <RefreshCw
+              size={14}
+              style={{ animation: loading ? "spin 1s linear infinite" : "none" }}
+            />
+            Refresh
+          </button>
+        </div>
       </div>
 
-      <p
+      {(!isGenericCrm || isCustomer) && <p
         className="finance-page__subtitle"
         style={{
           margin: "0 0 1.5rem 0",
@@ -674,7 +707,7 @@ export default function Payments() {
         {isCustomer
           ? "Your invoice payments and payment status."
           : "Customer payment UI is implemented at the invoice level (separate page) — this dashboard is for tenants to track received payments."}
-      </p>
+      </p>}
 
       {error && (
         <div
@@ -713,11 +746,7 @@ export default function Payments() {
       {/* #848: per-tenant Razorpay keys (BYOK) for CUSTOMER payments. Admin-only.
           Distinct from the platform env-var gateway below (which powers the
           payments table + subscription billing). */}
-      {isAdmin && (
-        <RazorpayGatewayCard
-          onViewGatewayConfiguration={isGenericCrm ? () => setShowGatewayConfiguration(true) : undefined}
-        />
-      )}
+      {isAdmin && !isGenericCrm && <RazorpayGatewayCard />}
 
       {/* #371: surface a clear configuration banner when neither Stripe
           nor Razorpay is wired up. Previously the page rendered a
@@ -1434,9 +1463,22 @@ RAZORPAY_WEBHOOK_SECRET=...         # from dashboard.razorpay.com → Settings �
       )}
 
       {showGatewayConfiguration && (
+        <RazorpayConfigurationModal
+          onClose={() => setShowGatewayConfiguration(false)}
+          onViewGatewayConfiguration={() => {
+            setShowGatewayConfiguration(false);
+            setShowProviderConfiguration(true);
+          }}
+        />
+      )}
+
+      {showProviderConfiguration && (
         <GatewayConfigurationModal
           config={config}
-          onClose={() => setShowGatewayConfiguration(false)}
+          onClose={() => {
+            setShowProviderConfiguration(false);
+            setShowGatewayConfiguration(false);
+          }}
         />
       )}
 
@@ -1827,14 +1869,7 @@ function GatewayConfigurationModal({ config, onClose }) {
           boxShadow: "0 24px 64px rgba(0,0,0,0.35)",
         }}
       >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "0.5rem",
-            marginBottom: "1rem",
-          }}
-        >
+        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "1rem" }}>
           <SettingsIcon size={18} />
           <h3 id="gateway-configuration-title" style={{ margin: 0, fontSize: "1rem", flex: 1 }}>
             Gateway Configuration
@@ -1898,6 +1933,94 @@ function GatewayConfigurationModal({ config, onClose }) {
         <p style={{ margin: "1rem 0 0", fontSize: "0.78rem", color: "var(--text-secondary)" }}>
           Add the env vars to your root <code>.env</code> file and restart the backend (PM2). Keys are loaded once at startup and never exposed to the frontend.
         </p>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+function RazorpayConfigurationModal({ onClose, onViewGatewayConfiguration }) {
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [onClose]);
+
+  return createPortal(
+    <div
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 1200,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "1rem",
+        background: "var(--overlay-bg, rgba(0, 0, 0, 0.6))",
+        backdropFilter: "blur(4px)",
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="razorpay-configuration-title"
+        style={{
+          ...GLASS,
+          background: "var(--modal-bg, #ffffff)",
+          color: "var(--text-primary)",
+          width: "min(1100px, 100%)",
+          maxHeight: "calc(100vh - 2rem)",
+          overflowY: "auto",
+          padding: "1.25rem",
+          boxShadow: "0 24px 64px rgba(0,0,0,0.35)",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.5rem",
+            marginBottom: "1rem",
+          }}
+        >
+          <SettingsIcon size={18} />
+          <h3 id="razorpay-configuration-title" style={{ margin: 0, fontSize: "1rem", flex: 1 }}>
+            Configure Razorpay
+          </h3>
+          <button
+            type="button"
+            aria-label="Close Razorpay configuration"
+            onClick={onClose}
+            autoFocus
+            style={{
+              width: 34,
+              height: 34,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 8,
+              border: "1px solid var(--border-color)",
+              background: "var(--subtle-bg)",
+              color: "var(--text-primary)",
+              cursor: "pointer",
+            }}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <RazorpayGatewayCard onViewGatewayConfiguration={onViewGatewayConfiguration} />
       </div>
     </div>,
     document.body

@@ -701,6 +701,40 @@ describe('Sidebar — load-bearing render surface', () => {
       expect(screen.getByText('Point of Sale')).toBeTruthy();
     });
 
+    it('links regular USER accounts to self booking and assigned staff roles to staff booking', async () => {
+      const bookingPage = {
+        category: 'Appointments',
+        path: '/wellness/book-appointment',
+        label: 'Book Appointment',
+      };
+      const customerSidebar = renderSidebar({
+        vertical: 'wellness',
+        role: 'USER',
+        userType: 'STAFF',
+        roleKeys: ['USER'],
+        accessiblePages: [bookingPage],
+      });
+
+      await waitFor(() => {
+        expect(document.querySelector('a[href="/wellness/book-appointment?mode=self"]'))
+          .toBeInTheDocument();
+      });
+
+      customerSidebar.unmount();
+      renderSidebar({
+        vertical: 'wellness',
+        role: 'USER',
+        userType: 'STAFF',
+        roleKeys: ['RECEPTIONIST'],
+        accessiblePages: [bookingPage],
+      });
+
+      await waitFor(() => {
+        expect(document.querySelector('a[href="/wellness/book-appointment?mode=staff"]'))
+          .toBeInTheDocument();
+      });
+    });
+
     it('keeps all WhatsApp sections available when the general Marketing page is hidden', async () => {
       renderSidebar({
         vertical: 'wellness',

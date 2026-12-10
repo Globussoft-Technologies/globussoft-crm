@@ -774,6 +774,14 @@ body[data-vertical="generic"] .tickets-page .tickets-table tbody tr:hover td {
   margin-bottom: 1.75rem;
 }
 
+body[data-vertical="generic"] .tickets-summary-cards {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-bottom: 1rem;
+}
+
 .tickets-summary-card {
   min-width: 0;
   min-height: 112px;

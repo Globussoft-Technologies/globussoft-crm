@@ -144,6 +144,7 @@ import { launchCallifiedSSO } from "../utils/callified";
 import { useNotify } from "../utils/notify";
 import { useActiveSubBrand } from "../utils/subBrand";
 import { usePermissions } from "../hooks/usePermissions";
+import { getWellnessBookingMode, withWellnessBookingMode } from "../utils/wellnessBookingMode";
 import {
   getGenericAccessByPath,
   isTenantPageHidden,
@@ -243,6 +244,8 @@ const Sidebar = ({
     error: permissionsError,
     permissions,
     roles,
+    isOwner: isOwnerSession,
+    userType: permissionUserType,
     refresh: refreshPermissions,
   } = usePermissions();
   const canOpenSettings = permissionsReady && [
@@ -1319,7 +1322,12 @@ const Sidebar = ({
               CallifiedLink,
               isAdmin,
               isManager,
+              isOwner: isOwnerSession,
               isCustomerTier,
+              userRole: role,
+              user,
+              roles,
+              permissionUserType,
               hasPermission,
               permissionsReady,
               canOpenSettings,
@@ -1850,7 +1858,12 @@ function renderWellnessNav({
   CallifiedLink,
   isAdmin,
   isManager,
+  isOwner = false,
   isCustomerTier = false,
+  userRole,
+  user,
+  roles = [],
+  permissionUserType,
   hasPermission = () => false,
   permissionsReady = false,
   canOpenSettings = false,
@@ -1920,10 +1933,18 @@ function renderWellnessNav({
     const Icon = PAGE_ICON_BY_PATH[page.path] || LayoutDashboard;
     const countKey = PATH_COUNT_KEY[page.path];
     const matchPaths = PATH_MATCH_ALIASES[page.path] || [];
+    const to = page.path === "/wellness/book-appointment"
+      ? withWellnessBookingMode(page.path, getWellnessBookingMode({
+        user: { ...user, role: userRole || user?.role },
+        roles,
+        isOwner,
+        permissionUserType,
+      }))
+      : page.path;
     return (
       <Link
         key={page.path}
-        to={page.path}
+        to={to}
         icon={Icon}
         label={page.label}
         count={countKey ? counts[countKey] : undefined}

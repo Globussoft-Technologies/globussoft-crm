@@ -103,7 +103,7 @@ function gateFor(def, mode) {
   const anyOfPermissions =
     mode === "write" ? def.writePermissions : def.readPermissions;
   const opts = Array.isArray(anyOfPermissions) && anyOfPermissions.length > 0
-    ? { anyOfPermissions }
+    ? { anyOfPermissions, permissionsAuthoritative: true }
     : {};
   return verifyWellnessRole(allowed, opts);
 }

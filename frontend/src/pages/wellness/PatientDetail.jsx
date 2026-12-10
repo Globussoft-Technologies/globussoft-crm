@@ -8,6 +8,7 @@ import { fetchApi, getAuthToken } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
 import { formatDate } from '../../utils/date';
 import { currencySymbol } from '../../utils/money';
+import { usePermissions } from '../../hooks/usePermissions';
 import { labelStyle, inputStyle } from './patientDetail/shared/helpers';
 import WalletTab from './patientDetail/tabs/WalletTab';
 import CaseHistoryTab from './patientDetail/tabs/CaseHistoryTab';
@@ -96,6 +97,23 @@ function PatientSummaryDownloadButton({ patientId, patientName }) {
 export default function PatientDetail({ patientId: patientIdProp } = {}) {
   const routeParams = useParams();
   const id = String(patientIdProp ?? routeParams.id ?? "");
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const hasAnyPermission = (...permissions) => permissionsReady && permissions.some(
+    ([module, action]) => hasPermission(module, action),
+  );
+  const canPrescribe = permissionsReady && hasPermission('prescriptions', 'write');
+  const canCaptureConsent = permissionsReady && hasPermission('consents', 'write');
+  const canLogVisit = hasAnyPermission(
+    ['visits', 'update'], ['appointments', 'update'], ['calendar', 'write'],
+  );
+  const canViewPhotos = hasAnyPermission(['visits', 'read'], ['visits', 'update']);
+  const canViewInventory = hasAnyPermission(
+    ['visits', 'read'], ['inventory', 'read'],
+  );
+  const canViewTelehealth = canLogVisit;
+  const canViewWallet = permissionsReady && hasPermission('patient_wallets', 'read');
+  const canViewMemberships = permissionsReady && hasPermission('services', 'read');
+  const canExportPatient = permissionsReady && hasPermission('patients', 'export');
   const [patient, setPatient] = useState(null);
   const [services, setServices] = useState([]);
   const [doctors, setDoctors] = useState([]);
@@ -116,6 +134,25 @@ export default function PatientDetail({ patientId: patientIdProp } = {}) {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState(null);
   const refreshSeq = useRef(0);
+
+  useEffect(() => {
+    if (!permissionsReady || tab === 'history' || tab === 'plans') return;
+    const canViewTab = {
+      prescribe: canPrescribe,
+      consent: canCaptureConsent,
+      visit: canLogVisit,
+      photos: canViewPhotos,
+      inventory: canViewInventory,
+      telehealth: canViewTelehealth,
+      wallet: canViewWallet,
+      memberships: canViewMemberships,
+    }[tab];
+    if (!canViewTab) setTab('history');
+  }, [
+    permissionsReady, tab, canPrescribe, canCaptureConsent, canLogVisit,
+    canViewPhotos, canViewInventory, canViewTelehealth, canViewWallet,
+    canViewMemberships,
+  ]);
 
   useEffect(() => {
     if (!tabStorageKey) return;
@@ -172,7 +209,9 @@ export default function PatientDetail({ patientId: patientIdProp } = {}) {
         <Link to="/wellness/patients" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', color: 'var(--text-secondary)', textDecoration: 'none', fontSize: '0.85rem' }}>
           <ArrowLeft size={14} /> Back to patients
         </Link>
-        <PatientSummaryDownloadButton patientId={patient.id} patientName={patient.name} />
+        {canExportPatient && (
+          <PatientSummaryDownloadButton patientId={patient.id} patientName={patient.name} />
+        )}
       </div>
 
       <div className="glass" style={{ padding: '1.5rem', marginBottom: '1rem', display: 'flex', gap: '1.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
@@ -202,7 +241,7 @@ export default function PatientDetail({ patientId: patientIdProp } = {}) {
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.2rem', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
           <span>Source: <strong style={{ color: 'var(--text-primary)' }}>{displaySource(patient.source)}</strong></span>
-          <span>{patient.visits.length} visits • {patient.prescriptions.length} Rx • {patient.treatmentPlans.length} packages</span>
+          <span>{patient.visits.length} visits • {patient.prescriptions.length} Rx • {(patient.treatmentPlans || []).filter((plan) => plan.servicePackageId != null).length} packages</span>
         </div>
       </div>
 
@@ -210,32 +249,32 @@ export default function PatientDetail({ patientId: patientIdProp } = {}) {
 
       <div className="wellness-tab-strip" style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
         <button style={tabStyle(tab === 'history')} onClick={() => switchTab('history')}><Calendar size={14} /> Case history</button>
-        <button style={tabStyle(tab === 'prescribe')} onClick={() => switchTab('prescribe')}><FileText size={14} /> New prescription</button>
-        <button style={tabStyle(tab === 'consent')} onClick={() => switchTab('consent')}><FileSignature size={14} /> Consent form</button>
+        {canPrescribe && <button style={tabStyle(tab === 'prescribe')} onClick={() => switchTab('prescribe')}><FileText size={14} /> New prescription</button>}
+        {canCaptureConsent && <button style={tabStyle(tab === 'consent')} onClick={() => switchTab('consent')}><FileSignature size={14} /> Consent form</button>}
         {/* "Packages" is what this clinic calls a course a patient has bought and is
             working through. The tab key stays `plans` — only the label changed. */}
         <button style={tabStyle(tab === 'plans')} onClick={() => switchTab('plans')}><ClipboardList size={14} /> Packages</button>
-        <button style={tabStyle(tab === 'visit')} onClick={() => switchTab('visit')}><Plus size={14} /> Log visit</button>
-        <button style={tabStyle(tab === 'photos')} onClick={() => switchTab('photos')}><Camera size={14} /> Photos</button>
-        <button style={tabStyle(tab === 'inventory')} onClick={() => switchTab('inventory')}><Package size={14} /> Inventory used</button>
-        <button style={tabStyle(tab === 'telehealth')} onClick={() => switchTab('telehealth')}><Video size={14} /> Telehealth</button>
-        <button style={tabStyle(tab === 'wallet')} onClick={() => switchTab('wallet')}><WalletIcon size={14} /> Wallet</button>
-        <button style={tabStyle(tab === 'memberships')} onClick={() => switchTab('memberships')}><Crown size={14} /> Memberships</button>
+        {canLogVisit && <button style={tabStyle(tab === 'visit')} onClick={() => switchTab('visit')}><Plus size={14} /> Log visit</button>}
+        {canViewPhotos && <button style={tabStyle(tab === 'photos')} onClick={() => switchTab('photos')}><Camera size={14} /> Photos</button>}
+        {canViewInventory && <button style={tabStyle(tab === 'inventory')} onClick={() => switchTab('inventory')}><Package size={14} /> Inventory used</button>}
+        {canViewTelehealth && <button style={tabStyle(tab === 'telehealth')} onClick={() => switchTab('telehealth')}><Video size={14} /> Telehealth</button>}
+        {canViewWallet && <button style={tabStyle(tab === 'wallet')} onClick={() => switchTab('wallet')}><WalletIcon size={14} /> Wallet</button>}
+        {canViewMemberships && <button style={tabStyle(tab === 'memberships')} onClick={() => switchTab('memberships')}><Crown size={14} /> Memberships</button>}
       </div>
 
       {refreshing && <div role="status" style={{ padding: '1rem' }}>Refreshing patient data…</div>}
       {refreshError && <div role="alert" className="glass" style={{ padding: '1rem' }}>Could not refresh patient data: {refreshError} <button type="button" onClick={refreshPatient}>Retry</button></div>}
-      {!refreshing && !refreshError && <>
+      {!refreshError && <>
         {tab === 'history' && <CaseHistoryTab patient={patient} />}
-        {tab === 'prescribe' && <PrescribeTab patient={patient} onSaved={load} />}
-        {tab === 'consent' && <ConsentTab patient={patient} services={services} />}
-        {tab === 'plans' && <PlansTab patient={patient} services={services} onSaved={load} />}
-        {tab === 'visit' && <LogVisitTab patient={patient} services={services} doctors={doctors} onSaved={load} />}
-        {tab === 'photos' && <PhotosTab patient={patient} onSaved={load} />}
-        {tab === 'inventory' && <InventoryTab patient={patient} onSaved={load} />}
-        {tab === 'telehealth' && <TelehealthTab patient={patient} onSaved={load} />}
-        {tab === 'wallet' && <WalletTab patient={patient} />}
-        {tab === 'memberships' && <MembershipsTab patient={patient} services={services} />}
+        {tab === 'prescribe' && canPrescribe && <PrescribeTab patient={patient} onSaved={load} />}
+        {tab === 'consent' && canCaptureConsent && <ConsentTab patient={patient} services={services} />}
+        {tab === 'plans' && <PlansTab patient={patient} services={services} />}
+        {tab === 'visit' && canLogVisit && <LogVisitTab patient={patient} services={services} doctors={doctors} onSaved={load} />}
+        {tab === 'photos' && canViewPhotos && <PhotosTab patient={patient} onSaved={load} />}
+        {tab === 'inventory' && canViewInventory && <InventoryTab patient={patient} onSaved={load} />}
+        {tab === 'telehealth' && canViewTelehealth && <TelehealthTab patient={patient} onSaved={load} />}
+        {tab === 'wallet' && canViewWallet && <WalletTab patient={patient} />}
+        {tab === 'memberships' && canViewMemberships && <MembershipsTab patient={patient} services={services} />}
       </>}
     </div>
   );

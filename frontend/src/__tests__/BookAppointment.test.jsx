@@ -61,6 +61,7 @@ function installDefaultMock({
   services = [],
   appointments = [],
   memberships = [],
+  packages = [],
   patientSearchResults = [],
   patientContext = null,
   createdPatient = { id: 73, name: 'Walk-in Patient', phone: '9876543210', email: '' },
@@ -72,6 +73,7 @@ function installDefaultMock({
     }
     if (url.includes('/api/wellness/services'))             return Promise.resolve(services);
     if (url.includes('/api/wellness/appointments/my-memberships')) return Promise.resolve(memberships);
+    if (url.includes('/api/wellness/appointments/my-packages')) return Promise.resolve(packages);
     if (url.includes('/api/wellness/appointments/my'))      return Promise.resolve(appointments);
     if (url.includes('/api/wellness/appointments/booking-patients?q=')) {
       return Promise.resolve({ patients: patientSearchResults });
@@ -206,6 +208,91 @@ describe('<BookAppointment /> — staff booking on behalf of a patient', () => {
     expect(screen.getByRole('combobox', { name: 'Preferred doctor' })).toBeInTheDocument();
     expect(screen.getByText(/Our team will assign a doctor/)).toBeInTheDocument();
     expect(screen.getByText('My Appointments')).toBeInTheDocument();
+  });
+
+  it('shows the logged-in USER their own memberships and packages without patient controls', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-07T10:00:00'));
+    const assignedPackage = {
+      id: 29,
+      name: 'My assigned package',
+      totalSessions: 5,
+      completedSessions: 1,
+      serviceId: 21,
+      service: { id: 21, name: 'Skin consultation' },
+    };
+    installDefaultMock({
+      memberships: [{ id: 18, planName: 'My membership', endDate: '2027-01-01T00:00:00.000Z' }],
+      packages: [assignedPackage],
+      services: [{ id: 21, name: 'Skin consultation', basePrice: 1500 }],
+    });
+    const { container, getDateInput } = renderPage({
+      user: { id: 17, name: 'Demo User', role: 'USER', userType: 'STAFF' },
+    });
+
+    await screen.findByRole('heading', { name: /Book an Appointment/i });
+    expect(screen.queryByRole('combobox', { name: 'Search patients' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add walk-in patient' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Manage memberships/i })).toBeNull();
+    expect(screen.getByText('My Appointments')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Package' })).toHaveTextContent('My assigned package');
+    expect(screen.getByRole('combobox', { name: 'Membership' })).toHaveTextContent('My membership');
+    expect(fetchApiMock).toHaveBeenCalledWith('/api/wellness/appointments/my-packages');
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Package' }), { target: { value: '29' } });
+    fireEvent.change(container.querySelector('textarea'), { target: { value: 'Package follow-up' } });
+    fireEvent.change(getDateInput(), { target: { value: '2026-07-08' } });
+    const timeInput = screen.getByRole('combobox', { name: 'Appointment time' });
+    fireEvent.mouseDown(timeInput);
+    fireEvent.focus(timeInput);
+    fireEvent.click(await screen.findByRole('option', { name: '11:00' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Appointment' }));
+
+    await waitFor(() => {
+      const call = fetchApiMock.mock.calls.find(([url, options]) => (
+        url === '/api/wellness/appointments/book' && options?.method === 'POST'
+      ));
+      expect(call).toBeTruthy();
+      expect(JSON.parse(call[1].body)).toEqual(expect.objectContaining({
+        treatmentPlanId: 29,
+        serviceId: 21,
+        appointmentDate: '2026-07-08',
+        appointmentTime: '11:00',
+      }));
+      expect(JSON.parse(call[1].body)).not.toHaveProperty('patientId');
+    });
+  });
+
+  it('keeps patient mode for a custom staff role explicitly routed to staff booking', async () => {
+    installDefaultMock();
+    renderPage({ user: {
+      id: 23,
+      name: 'Reception Staff',
+      role: 'USER',
+      userType: 'STAFF',
+      roles: ['RECEPTIONIST'],
+      permissions: ['book_appointment.write'],
+    }, initialEntry: '/wellness/book-appointment?mode=staff' });
+
+    expect(await screen.findByRole('combobox', { name: 'Search patients' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add walk-in patient' })).toBeInTheDocument();
+  });
+
+  it('keeps a regular USER in self-booking even when appointment write is granted and staff mode is requested', async () => {
+    installDefaultMock();
+    renderPage({ user: {
+      id: 24,
+      name: 'Demo User',
+      role: 'USER',
+      userType: 'STAFF',
+      roles: ['USER'],
+      permissions: ['book_appointment.write'],
+    }, initialEntry: '/wellness/book-appointment?mode=staff' });
+
+    await screen.findByRole('heading', { name: /Book an Appointment/i });
+    expect(screen.queryByRole('combobox', { name: 'Search patients' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add walk-in patient' })).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Preferred doctor' })).toBeInTheDocument();
   });
 
   it('prefills the selected doctor, date and time from a calendar booking link', async () => {

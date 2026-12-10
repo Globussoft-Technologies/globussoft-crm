@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { CheckCircle2, ChevronDown, Coins, FileText, MessageSquare, Paperclip, Plus, RefreshCw, Save, Settings2, X } from 'lucide-react';
 import { fetchApi, getAuthToken } from '../utils/api';
 import { useNotify } from '../utils/notify';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 const EMPTY_RULE = () => ({
   name: '',
@@ -803,8 +804,8 @@ export default function PlotPayouts() {
   };
 
   return <main className="finance-page commission-page" data-testid="commission-page">
-    <section style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 18, flexWrap: 'wrap', marginBottom: 22 }}>
-      <div style={{ minWidth: 0 }}><div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><span style={{ width: 38, height: 38, borderRadius: 12, display: 'grid', placeItems: 'center', background: 'var(--primary-color, var(--accent-color))', color: '#fff' }}><Coins size={20} /></span><div><h1 style={{ margin: 0, fontSize: 'clamp(1.45rem, 2.2vw, 2rem)' }}>Commissions</h1><p style={{ ...muted, margin: '5px 0 0' }}>Set plot collection thresholds, assign commission rules, and track collection progress from Finance.</p></div></div></div>
+    <section style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 18, flexWrap: 'wrap', marginBottom: 14 }}>
+      <div style={{ minWidth: 0 }}><div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><span style={{ width: 38, height: 38, borderRadius: 12, display: 'grid', placeItems: 'center', background: 'var(--primary-color, var(--accent-color))', color: '#fff' }}><Coins size={20} /></span><div style={{ display: 'flex', alignItems: 'center', gap: 4 }}><h1 style={{ margin: 0, fontSize: 'clamp(1.45rem, 2.2vw, 2rem)' }}>Commissions</h1><PageHeaderInfo description="Set plot collection thresholds, assign commission rules, and track collection progress from Finance." /></div></div></div>
       <button type="button" className="btn-secondary" onClick={load} disabled={loading} style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}><RefreshCw size={16} className={loading ? 'spin' : ''} /> Refresh</button>
     </section>
 

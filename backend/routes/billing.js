@@ -1,5 +1,9 @@
 const express = require("express");
 const { verifyToken, verifyRole } = require("../middleware/auth");
+const {
+  requirePermission,
+  requireAnyPermission,
+} = require("../middleware/requirePermission");
 const crypto = require("crypto");
 const PDFDocument = require("pdfkit");
 // Shared ₹-glyph fix: registers the embedded Poppins family under the Helvetica
@@ -8,6 +12,11 @@ const { applyRupeeCapableFonts } = require("../services/pdfRenderer");
 const pdfRenderer = require("../services/pdfRenderer");
 
 const router = express.Router();
+const PAID_INVOICE_VOID_WINDOW_MS = 24 * 60 * 60 * 1000;
+const invoiceVoidPermission = requireAnyPermission([
+  { module: "invoices", action: "update" },
+  { module: "invoices", action: "delete" },
+]);
 const prisma = require("../lib/prisma");
 const { writeAudit, diffFields } = require("../lib/audit");
 const { formatMoney } = require("../utils/formatMoney");
@@ -1342,7 +1351,7 @@ router.get("/:id", verifyToken, async (req, res) => {
 router.post(
   "/",
   verifyToken,
-  verifyRole(["ADMIN", "MANAGER"]),
+  requirePermission("invoices", "write"),
   async (req, res) => {
     try {
       // #577: strip write-restricted fields BEFORE the field-level validation
@@ -3921,20 +3930,51 @@ async function voidInvoiceHandler(req, res) {
       where: { id: parseInt(req.params.id), tenantId: req.user.tenantId },
     });
     if (!existing) return res.status(404).json({ error: "Invoice not found" });
-    if (existing.status === "PAID")
-      return res.status(400).json({
-        error: "Cannot void a paid invoice — use /refund instead",
-        code: "INVOICE_ALREADY_PAID",
-      });
     if (existing.status === "VOIDED")
       return res.json({ ...existing, idempotent: true });
+    const reason = sanitizeText(
+      typeof req.body?.reason === "string" ? req.body.reason : "",
+    ).trim();
+    if (reason.length < 5 || reason.length > 500)
+      return res.status(400).json({
+        error: "Void reason must be between 5 and 500 characters",
+        code: "INVALID_VOID_REASON",
+      });
+    if (existing.status === "PAID") {
+      let paidAt = existing.paidAt;
+      if (!paidAt) {
+        const latestSuccessfulPayment = await prisma.payment.findFirst({
+          where: {
+            invoiceId: existing.id,
+            tenantId: req.user.tenantId,
+            status: "SUCCESS",
+          },
+          orderBy: [{ paidAt: "desc" }, { createdAt: "desc" }],
+          select: { paidAt: true, createdAt: true },
+        });
+        paidAt = latestSuccessfulPayment?.paidAt || latestSuccessfulPayment?.createdAt;
+      }
+      const paidAtMs = paidAt ? new Date(paidAt).getTime() : NaN;
+      const now = Date.now();
+      if (!Number.isFinite(paidAtMs) || paidAtMs > now) {
+        return res.status(409).json({
+          error: "The payment time could not be verified, so this paid invoice cannot be voided.",
+          code: "INVOICE_VOID_WINDOW_UNAVAILABLE",
+        });
+      }
+      if (now - paidAtMs > PAID_INVOICE_VOID_WINDOW_MS) {
+        return res.status(409).json({
+          error: "Paid invoices can only be voided within 24 hours of payment. Use the refund workflow instead.",
+          code: "INVOICE_VOID_WINDOW_EXPIRED",
+        });
+      }
+    }
     const invoice = await prisma.invoice.update({
       where: { id: existing.id },
       data: { status: "VOIDED" },
       include: { contact: true, deal: true },
     });
-    // #179: audit the void. reason is optional — accepted via body for the
-    // POST/PUT /:id/void endpoints, omitted for the legacy DELETE /:id alias.
+    // #179: keep the required void reason in the audit trail.
     await writeAudit(
       "Invoice",
       "VOID",
@@ -3944,7 +3984,7 @@ async function voidInvoiceHandler(req, res) {
       {
         invoiceNum: invoice.invoiceNum,
         amount: invoice.amount,
-        reason: req.body?.reason || null,
+        reason,
         via: req.method,
       },
     );
@@ -3959,7 +3999,7 @@ async function voidInvoiceHandler(req, res) {
           amount: invoice.amount,
           contactId: invoice.contactId,
           dealId: invoice.dealId,
-          reason: req.body?.reason || null,
+          reason,
           via: req.method,
           status: invoice.status,
         },
@@ -3975,14 +4015,14 @@ async function voidInvoiceHandler(req, res) {
 router.put(
   "/:id/void",
   verifyToken,
-  verifyRole(["ADMIN", "MANAGER"]),
+  invoiceVoidPermission,
   voidInvoiceHandler,
 );
 // #193: POST alias so callers that follow REST conventions (POST for actions) work.
 router.post(
   "/:id/void",
   verifyToken,
-  verifyRole(["ADMIN", "MANAGER"]),
+  invoiceVoidPermission,
   voidInvoiceHandler,
 );
 
@@ -4204,7 +4244,7 @@ router.post(
 // #122 reopen: DELETE was a hard delete that destroyed billing records. Now
 // it's a soft-void — same code path as PUT/POST /:id/void. The verb stays
 // for backwards-compat with any old client, but the data is preserved.
-router.delete("/:id", verifyToken, verifyRole(["ADMIN"]), voidInvoiceHandler);
+router.delete("/:id", verifyToken, invoiceVoidPermission, voidInvoiceHandler);
 
 // ─── POST /recurring/run ─────────────────────────────────────────
 // G-9: Manual trigger for the recurring-invoice cron engine. Mirrors

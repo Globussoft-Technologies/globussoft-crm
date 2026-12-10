@@ -4,6 +4,7 @@ import { fetchApi, getAuthToken } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { AuthContext } from '../App';
 import TopScrollSync from '../components/TopScrollSync';
+import PageHeaderInfo from '../components/PageHeaderInfo';
 
 // CRM messaging entities — visible to every tenant.
 const CRM_RETENTION_ENTITIES = [
@@ -33,6 +34,7 @@ export default function Privacy() {
   const { user, tenant } = useContext(AuthContext) || {};
   const isAdmin = user?.role === 'ADMIN';
   const isWellness = tenant?.vertical === 'wellness';
+  const isGeneric = !isWellness && tenant?.vertical !== 'travel';
   // #576 — wellness tenants append the Clinical/Medical Records sub-section
   // to the editable RETENTION_ENTITIES list.
   const VISIBLE_RETENTION_ENTITIES = isWellness
@@ -192,13 +194,13 @@ export default function Privacy() {
   return (
     <div className="privacy-page" style={{ padding: '2rem', maxWidth: '1100px', margin: '0 auto', animation: 'fadeIn 0.3s ease' }}>
       {/* Header */}
-      <header style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '2rem' }}>
+      <header style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: isGeneric ? '1rem' : '2rem' }}>
         <Shield size={28} style={{ color: 'var(--accent-color, #3b82f6)' }} />
         <div>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: '700', margin: 0 }}>Privacy & Data Controls</h1>
-          <p style={{ color: 'var(--text-secondary, #6b7280)', fontSize: '0.9rem', margin: '0.25rem 0 0' }}>
+          <h1 style={{ fontSize: '1.75rem', fontWeight: '700', margin: 0, display: 'flex', alignItems: 'center', gap: 4 }}>Privacy & Data Controls{isGeneric && <PageHeaderInfo description="Manage your personal data, exercise your GDPR rights, and configure retention policies." />}</h1>
+          {!isGeneric && <p style={{ color: 'var(--text-secondary, #6b7280)', fontSize: '0.9rem', margin: '0.25rem 0 0' }}>
             Manage your personal data, exercise your GDPR rights, and configure retention policies.
-          </p>
+          </p>}
         </div>
       </header>
 

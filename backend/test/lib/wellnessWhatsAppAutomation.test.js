@@ -172,7 +172,7 @@ it.each([
   } finally { vi.restoreAllMocks(); Object.assign(prisma, originals); }
 });
 
-it('queues an annual send once when two runs claim the same patient and year', async () => {
+it.each([['birthday:patient:8:2030', true], ['booking-completed:visit:8:customer', false]])('queues %s only once across overlapping events', async (dedupeKey, annualOccasion) => {
   const claim = vi.fn().mockResolvedValueOnce({ count: 1 }).mockResolvedValue({ count: 0 });
   const create = vi.fn().mockResolvedValue({ id: 17 });
   const createJob = vi.fn().mockResolvedValue({ id: 61, status: 'PENDING' });
@@ -192,12 +192,12 @@ it('queues an annual send once when two runs claim the same patient and year', a
   try {
     const message = {
       tenantId: 9, patient: { id: 8 }, phone: '+919876543210', templateId: 3,
-      context: {}, dedupeKey: 'birthday:patient:8:2030', annualOccasion: true,
+      context: {}, dedupeKey, annualOccasion,
     };
     expect(await automationModule.enqueueTemplateMessage(message)).toEqual({ queued: true, messageId: 17, threadId: 12 });
     expect(await automationModule.enqueueTemplateMessage(message)).toEqual({ queued: false, reason: 'already_sent' });
     expect(claim).toHaveBeenCalledWith({
-      data: expect.objectContaining({ tenantId: 9, key: 'birthday:patient:8:2030' }), skipDuplicates: true,
+      data: expect.objectContaining({ tenantId: 9, key: dedupeKey }), skipDuplicates: true,
     });
     expect(create).toHaveBeenCalledTimes(1);
     expect(createJob).toHaveBeenCalledTimes(1);

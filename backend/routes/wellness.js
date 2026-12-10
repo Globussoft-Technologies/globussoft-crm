@@ -20913,6 +20913,20 @@ async function resolveBookingPatient(req, tenantId) {
   return patient;
 }
 
+// Older calendar and mobile clients omit this field. Validate every supplied number.
+function validateBookingPhone(req, res, next) {
+  if (req.body?.phone === undefined) return next();
+  const phone = typeof req.body.phone === "string" ? req.body.phone.trim().replace(/[()\s-]/g, "") : "";
+  if (!/^\+?\d{10,15}$/.test(phone)) {
+    return res.status(400).json({ error: "Enter a valid phone number with 10 to 15 digits.", code: "INVALID_PHONE" });
+  }
+  // A local ten-digit booking number defaults to India. Longer numbers
+  // already include their calling code and only need the leading plus.
+  const prefix = phone.length === 10 ? "+91" : "+";
+  req.bookingPhone = phone.startsWith("+") ? phone : prefix + phone;
+  return next();
+}
+
 function guardExplicitPatientIdBooking(req, res, next) {
   // Preserve customer self-booking. Their supplied patientId is ignored by
   // resolveBookingPatient and they are always bound to their own profile.
@@ -21186,6 +21200,7 @@ async function createAppointmentBooking(req, res, { patientRequired = false } = 
       appointmentDate: req.body.appointmentDate,
       appointmentTime: req.body.appointmentTime,
       reason: req.body.reason,
+      bookingPhone: req.bookingPhone,
       bookingType: req.body.bookingType || "CLINIC_VISIT",
       actor: {
         type: "user",
@@ -21226,7 +21241,7 @@ async function createAppointmentBooking(req, res, { patientRequired = false } = 
   }
 }
 
-router.post("/appointments/book", verifyToken, guardExplicitPatientIdBooking, (req, res) =>
+router.post("/appointments/book", verifyToken, guardExplicitPatientIdBooking, validateBookingPhone, (req, res) =>
   createAppointmentBooking(req, res),
 );
 
@@ -21253,7 +21268,7 @@ router.post(
 const APPOINTMENT_GST_RATE = 0.18;
 const APPOINTMENT_CONVENIENCE_FEE = 49;
 
-router.post("/appointments/book-and-pay", verifyToken, guardExplicitPatientIdBooking, async (req, res) => {
+router.post("/appointments/book-and-pay", verifyToken, guardExplicitPatientIdBooking, validateBookingPhone, async (req, res) => {
   try {
     const crypto = require("crypto");
     const {
@@ -21370,6 +21385,7 @@ router.post("/appointments/book-and-pay", verifyToken, guardExplicitPatientIdBoo
         tenantId,
         metadata: JSON.stringify({
           kind: "appointment_payment",
+          bookingPhone: req.bookingPhone,
           userId,
           serviceId: service.id,
           doctorId: doctorId ? parseInt(doctorId, 10) : null,
@@ -21493,8 +21509,9 @@ router.post("/appointments/confirm-payment", verifyToken, async (req, res) => {
         appointmentDate: existingMeta.appointmentDate,
         appointmentTime: existingMeta.appointmentTime,
         reason: existingMeta.reason,
+        bookingPhone: existingMeta.bookingPhone,
         bookingType: existingMeta.bookingType || "CLINIC_VISIT",
-        actor: { type: "user", id: userId },
+        actor: { type: "user", id: userId, onBehalfOfPatient: Boolean(existingMeta.patientId) },
       });
       visit = result.visit;
     } catch (bookErr) {

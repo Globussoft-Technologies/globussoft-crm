@@ -7,6 +7,7 @@ import {
   Clock3,
   FileText,
   ExternalLink,
+  Eye,
   Phone,
   Reply,
   Info,
@@ -49,6 +50,7 @@ function TemplateFieldLabel({ name, htmlFor, optional }) {
 }
 
 const AUTOMATION_CATEGORIES = [
+  { key: 'bookingReminder', label: 'Upcoming booking reminder' },
   { key: 'serviceReminder', label: 'Service reminder' },
   { key: 'productReminder', label: 'Product reminder' },
   { key: 'bookingConfirmation', label: 'Booking confirmation' },
@@ -94,7 +96,7 @@ const EMPTY_FORM = {
   category: '',
   header: '',
   headerFormat: 'TEXT',
-  sampleHandle: '',
+  sampleFile: null,
   body: '',
   footer: '',
   buttons: [],
@@ -186,6 +188,20 @@ function TemplateActions({ buttons, onChange, disabled }) {
   </section>;
 }
 
+function savedPreviewForm(template) {
+  let buttons = template.buttons;
+  if (typeof buttons === 'string') {
+    try { buttons = JSON.parse(buttons); } catch { buttons = []; }
+  }
+  return {
+    headerFormat: template.headerType && template.headerType !== 'NONE' ? template.headerType : 'TEXT',
+    header: template.headerContent || '',
+    body: template.body || '',
+    footer: template.footer || '',
+    buttons: Array.isArray(buttons) ? buttons.filter(Boolean) : [],
+  };
+}
+
 function TemplatePreview({ form }) {
   const hasContent = form.headerFormat !== 'TEXT' || form.buttons.length > 0 || [form.header, form.body, form.footer].some(text => text.trim());
   return (
@@ -201,9 +217,9 @@ function TemplatePreview({ form }) {
         })}</p>}
         {form.footer.trim() && <small>{form.footer}</small>}
         {form.buttons.length > 0 && <ul className="wa-tpl-preview-actions" aria-label="Message actions">
-          {form.buttons.map(button => {
-            const { Icon, label } = ACTION_TYPES.find(action => action.type === button.type);
-            return <li key={button.key}><Icon size={15} aria-hidden="true" />{button.text.trim() || label}</li>;
+          {form.buttons.map((button, index) => {
+            const { Icon, label } = ACTION_TYPES.find(action => action.type === button.type) || { Icon: MessageSquare, label: button.type };
+            return <li key={button.key ?? index}><Icon size={15} aria-hidden="true" />{button.text?.trim() || label}</li>;
           })}
         </ul>}
       </div> : <p className="wa-tpl-preview-empty">Start writing to preview your message.</p>}
@@ -229,6 +245,7 @@ function WellnessWhatsAppTemplates() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [sortOrder, setSortOrder] = useState('NEWEST');
   const [editorOpen, setEditorOpen] = useState(false);
+  const [previewId, setPreviewId] = useState(null);
   const [editingTemplate, setEditingTemplate] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [changingMetaCategory, setChangingMetaCategory] = useState(false);
@@ -431,15 +448,12 @@ function WellnessWhatsAppTemplates() {
         });
         notify.success('Template category updated.');
       } else {
-        await fetchApi('/api/whatsapp/templates', {
-          method: 'POST',
-          body: JSON.stringify({
+        const template = {
             name: form.name.trim(),
             language: form.language,
             category: metaCategory,
             body: form.body.trim(),
             headerType: form.headerFormat === 'TEXT' ? (form.header.trim() ? 'TEXT' : null) : form.headerFormat,
-            ...(form.headerFormat !== 'TEXT' && { headerExampleHandle: form.sampleHandle.trim() }),
             headerContent: form.headerFormat === 'TEXT' ? form.header.trim() || null : null,
             footer: form.footer.trim() || null,
             buttons: form.buttons.map(button => ({
@@ -449,8 +463,17 @@ function WellnessWhatsAppTemplates() {
             })),
             purpose: form.purpose,
             purposeCategoryKey: form.purposeCategoryKey,
-          }),
-        });
+        };
+        let body = JSON.stringify(template);
+        if (form.headerFormat !== 'TEXT') {
+          if (!form.sampleFile) throw new Error('Choose a sample file for this header.');
+          body = new FormData();
+          for (const [key, value] of Object.entries(template)) {
+            if (value != null) body.append(key, typeof value === 'string' ? value : JSON.stringify(value));
+          }
+          body.append('file', form.sampleFile);
+        }
+        await fetchApi('/api/whatsapp/templates', { method: 'POST', body });
         notify.success('Template submitted to Meta for approval.');
       }
       setEditorOpen(false);
@@ -521,7 +544,6 @@ function WellnessWhatsAppTemplates() {
         <div><span className="wa-tpl-metric-icon"><FileText size={16} /></span><span><strong>{counts.total}</strong><small>Total templates</small></span></div>
         <div><span className="wa-tpl-metric-icon approved"><CheckCircle2 size={16} /></span><span><strong>{counts.approved}</strong><small>Approved</small></span></div>
         <div><span className="wa-tpl-metric-icon pending"><Clock3 size={16} /></span><span><strong>{counts.review}</strong><small>In review</small></span></div>
-        <div className="wa-tpl-category-summary"><Sparkles size={15} /><span>Templates can be grouped by automation or campaign category.</span></div>
       </section>
 
       <section className="wa-tpl-library" aria-label="WhatsApp template library">
@@ -554,9 +576,12 @@ function WellnessWhatsAppTemplates() {
                 <div className="wa-tpl-message-cell"><span>{LANGUAGES.find((language) => language.code === template.language)?.label || template.language || 'English'}</span><small>{String(template.body || '').replace(/\s+/g, ' ').slice(0, 76)}{String(template.body || '').length > 76 ? '…' : ''}</small></div>
                 <div className="wa-tpl-status-cell"><TemplateStatus status={template.status} requiresMetaSync={template.requiresMetaSync} missingFromCurrentAccountSync={template.missingFromCurrentAccountSync} /></div>
                 <div className="wa-tpl-actions-cell">
+                  <button type="button" aria-label={`Preview ${template.name}`} title="Preview template" aria-expanded={previewId === template.id}
+                    onClick={() => setPreviewId(current => current === template.id ? null : template.id)}><Eye size={15} /></button>
                   <button type="button" onClick={() => editOrganization(template)} aria-label={`Edit category for ${template.name}`} title="Change purpose or category"><Pencil size={15} /></button>
                   <button type="button" className="delete" onClick={() => deleteTemplate(template)} aria-label={`Delete ${template.name}`} title="Delete template"><Trash2 size={15} /></button>
                 </div>
+                {previewId === template.id && <div className="wa-tpl-library-preview"><TemplatePreview form={savedPreviewForm(template)} /></div>}
               </article>
             ))}
           </div>
@@ -625,7 +650,7 @@ function WellnessWhatsAppTemplates() {
                 {!editingTemplate ? (
                   <div className="wa-tpl-composer-grid">
                     <div className="wa-tpl-composer-fields">
-                      <div className="wa-tpl-field"><TemplateFieldLabel name="Header" htmlFor="wa-template-header" optional /><select aria-label="Header format" value={form.headerFormat} disabled={saving} onChange={event => setForm({ ...form, headerFormat: event.target.value, sampleHandle: '' })}>{['Text', 'Image', 'Video', 'Document'].map(kind => <option key={kind} value={kind.toUpperCase()}>{kind}</option>)}</select>{form.headerFormat === 'TEXT' ? <input id="wa-template-header" value={form.header} onChange={(event) => setForm((current) => ({ ...current, header: event.target.value }))} maxLength={60} placeholder="A short heading" disabled={saving} /> : <label>Meta sample upload handle<input id="wa-template-header" required value={form.sampleHandle} onChange={event => setForm({ ...form, sampleHandle: event.target.value })} disabled={saving} /></label>}</div>
+                      <div className="wa-tpl-field"><TemplateFieldLabel name="Header" htmlFor="wa-template-header" optional /><select aria-label="Header format" value={form.headerFormat} disabled={saving} onChange={event => setForm({ ...form, headerFormat: event.target.value, sampleFile: null })}>{['Text', 'Image', 'Video', 'Document'].map(kind => <option key={kind} value={kind.toUpperCase()}>{kind}</option>)}</select>{form.headerFormat === 'TEXT' ? <input id="wa-template-header" value={form.header} onChange={(event) => setForm((current) => ({ ...current, header: event.target.value }))} maxLength={60} placeholder="A short heading" disabled={saving} /> : <label>Upload sample {form.headerFormat.toLowerCase()}<input key={form.headerFormat} id="wa-template-header" type="file" required accept={{ IMAGE: 'image/jpeg,image/png', VIDEO: 'video/mp4', DOCUMENT: 'application/pdf' }[form.headerFormat]} onChange={event => setForm({ ...form, sampleFile: event.target.files[0] || null })} disabled={saving} /><small>{{ IMAGE: 'JPEG or PNG, up to 5 MB', VIDEO: 'MP4, up to 16 MB', DOCUMENT: 'PDF, up to 16 MB' }[form.headerFormat]}</small></label>}</div>
                       <div className="wa-tpl-field"><TemplateFieldLabel htmlFor="wa-tpl-message-body" name="Message body" /><textarea id="wa-tpl-message-body" aria-label="Message body" ref={bodyRef} required rows={6} maxLength={1024} value={form.body} onChange={(event) => setForm((current) => ({ ...current, body: event.target.value }))} placeholder={'Hello {{1}}, your appointment is confirmed for {{2}}.'} disabled={saving} /><div className="wa-tpl-body-tools"><div className="wa-tpl-format-tools" role="group" aria-label="Text formatting">{[['Bold', '*', 'b', 'B'], ['Italic', '_', 'i', 'I'], ['Strikethrough', '~', 's', 'S']].map(([name, marker, Tag, letter]) => <button key={name} type="button" aria-label={name} disabled={saving} onClick={() => formatBody(marker)}><Tag>{letter}</Tag></button>)}</div><button type="button" onClick={addVariable} disabled={saving}>+ Add variable</button><small>{form.body.length}/1024</small></div><small>Use numbered placeholders such as {'{{1}}'} and {'{{2}}'} for patient or appointment details.</small></div>
                       <div className="wa-tpl-field"><TemplateFieldLabel name="Footer" htmlFor="wa-template-footer" optional /><input id="wa-template-footer" value={form.footer} onChange={(event) => setForm((current) => ({ ...current, footer: event.target.value }))} maxLength={60} placeholder="Reply STOP to unsubscribe" disabled={saving} /></div>
                       <TemplateActions buttons={form.buttons} disabled={saving} onChange={buttons => setForm(current => ({ ...current, buttons }))} />

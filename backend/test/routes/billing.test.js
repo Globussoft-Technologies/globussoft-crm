@@ -88,6 +88,7 @@ prisma.patient = {
   findFirst: vi.fn(),
 };
 prisma.visit = {
+  updateMany: vi.fn(),
   findFirst: vi.fn(),
   findMany: vi.fn(),
 };
@@ -680,6 +681,34 @@ describe("GET /api/billing/public/receipt - Generic CRM property invoice", () =>
 });
 
 describe("POST /api/billing/public/confirm-payment - payment-link statuses", () => {
+  test("verified paid callback repairs a previously paid invoice's unpaid visit", async () => {
+    const secret = "test-callback-secret";
+    const creds = vi.spyOn(requireCJS("../../lib/tenantPaymentGateway"), "getTenantRazorpayCreds")
+      .mockResolvedValue({ keySecret: secret });
+    const event = vi.spyOn(requireCJS("../../lib/eventBus"), "emitEvent").mockResolvedValue();
+    try {
+      prisma.payment.findFirst.mockResolvedValue({
+        id: 77, invoiceId: 55, tenantId: 1, gatewayId: "pay_visit", status: "SUCCESS", metadata: "{}",
+      });
+      prisma.invoice.findFirst.mockResolvedValue({ id: 55, tenantId: 1, visitId: 99, status: "PAID" });
+      prisma.visit.updateMany.mockResolvedValue({ count: 1 });
+      const signature = requireCJS("node:crypto").createHmac("sha256", secret)
+        .update("plink_visit|ref|paid|pay_visit").digest("hex");
+      const res = await request(makeApp()).post("/api/billing/public/confirm-payment").send({
+        razorpay_payment_link_id: "plink_visit", razorpay_payment_link_reference_id: "ref",
+        razorpay_payment_link_status: "paid", razorpay_payment_id: "pay_visit", razorpay_signature: signature,
+      });
+      expect(res.status).toBe(200);
+      expect(prisma.visit.updateMany).toHaveBeenCalledWith({
+        where: { id: 99, tenantId: 1, paymentStatus: { not: "paid" } }, data: { paymentStatus: "paid" },
+      });
+      expect(event).toHaveBeenCalledWith("visit.paid", { visitId: 99, paymentStatus: "paid" }, 1);
+    } finally {
+      event.mockRestore();
+      creds.mockRestore();
+    }
+  });
+
   test("reconciles a successful plot payment and returns the remaining installment balance", async () => {
     const payment = {
       id: 900,

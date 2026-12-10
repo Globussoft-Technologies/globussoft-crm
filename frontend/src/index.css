@@ -119,6 +119,7 @@ html[data-theme="dark"] .login-logo--tmc-dark {
      read as their own surface in both themes. */
   --chat-bg: #0e1418; /* the chat backdrop (between bubbles) */
   --chat-bubble-in: #1f2937; /* inbound bubble — solid, lighter than chat-bg */
+  --chat-read-tick: #93d5ff;
   --chat-bubble-out: #056162; /* outbound bubble (muted WhatsApp green for dark mode) */
 }
 
@@ -197,6 +198,7 @@ html[data-theme="dark"] .login-logo--tmc-dark {
      pale cream backdrop, white inbound bubbles, light-green outbound. */
   --chat-bg: #e5ddd5;
   --chat-bubble-in: #ffffff;
+  --chat-read-tick: #075bbc;
   --chat-bubble-out: #d9fdd3;
 }
 
@@ -272,6 +274,7 @@ html[data-theme="dark"] .login-logo--tmc-dark {
      read as distinct surfaces over the chat backdrop. */
   --chat-bg: #0e1418;
   --chat-bubble-in: #1f2937;
+  --chat-read-tick: #93d5ff;
   --chat-bubble-out: #056162;
 }
 

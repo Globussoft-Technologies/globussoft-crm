@@ -103,6 +103,19 @@ describe('Wellness WhatsApp automation authorization', () => {
     expect(prisma.tenantSetting.upsert).toHaveBeenCalledOnce();
   });
 
+  test('rejects a service reminder assigned an approved booking confirmation template', async () => {
+    permissionModule.getUserPermissions = vi.fn(async () => new Set(['wellness_whatsapp_automations.write']));
+    prisma.whatsAppTemplate.findMany.mockResolvedValue([{ id: 7, purposeCategoryKey: 'bookingConfirmation' }]);
+    const res = await request(makeApp()).put('/api/wellness/whatsapp-automations')
+      .set('Authorization', bearer())
+      .send({ settings: { serviceReminder: { enabled: true, daysAfterService: 5, templateId: 7 } } });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('TEMPLATE_NOT_APPROVED');
+    expect(prisma.whatsAppTemplate.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ status: 'APPROVED', purpose: 'AUTOMATION' }),
+    }));
+  });
+
   test('the shared whatsapp.write grant does not authorize automation changes', async () => {
     permissionModule.getUserPermissions = vi.fn(async () => new Set(['whatsapp.write']));
 

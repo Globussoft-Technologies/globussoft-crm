@@ -2634,6 +2634,7 @@ router.post("/public/confirm-payment", async (req, res) => {
       payment.gatewayId &&
       payment.gatewayId !== callbackPaymentId;
 
+    const newlyPaid = payment.status !== "SUCCESS";
     if (isDifferentCapturedPayment) {
       const existingCapture = await prisma.payment.findFirst({
         where: {
@@ -2693,17 +2694,20 @@ router.post("/public/confirm-payment", async (req, res) => {
         gatewayId: callbackPaymentId || payment.gatewayId,
         status: "SUCCESS",
       };
-      // Mark billing invoice paid (non-travel path)
-      if (payment.invoiceId) {
-        const inv = await prisma.invoice.findFirst({
-          where: { id: payment.invoiceId },
-        });
-        if (inv && inv.status !== "PAID") {
-          await prisma.invoice.update({
-            where: { id: inv.id },
-            data: { status: "PAID" },
-          });
+    }
+
+    // Reconcile on a verified full-payment replay too: the Payment may already
+    // be SUCCESS while its linked Wellness visit still shows unpaid.
+    const verifiedFullPayment = Boolean(creds?.keySecret && razorpay_signature && razorpay_payment_link_status === "paid");
+    if (payment.invoiceId && (newlyPaid || verifiedFullPayment)) {
+      const inv = await prisma.invoice.findFirst({
+        where: { id: payment.invoiceId, tenantId: payment.tenantId },
+      });
+      if (inv && (inv.visitId ? verifiedFullPayment : newlyPaid)) {
+        if (inv.status !== "PAID") {
+          await prisma.invoice.update({ where: { id: inv.id }, data: { status: "PAID" } });
         }
+        await require("../lib/settleWellnessVisit").settleWellnessVisit(inv);
       }
     }
 

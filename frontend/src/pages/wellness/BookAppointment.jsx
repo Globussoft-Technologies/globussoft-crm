@@ -228,6 +228,7 @@ export default function BookAppointment() {
   }
 
   const [formData, setFormData] = useState({
+    phone: "",
     reason: "",
     doctorId: initialDoctorId,
     serviceId: urlServiceId,
@@ -236,6 +237,8 @@ export default function BookAppointment() {
     appointmentTime: initialTime,
     treatmentPlanId: "",
   });
+  const showIndiaPrefix = !formData.phone.trimStart().startsWith("+") &&
+    formData.phone.replace(/\D/g, "").length <= 10;
 
   const loadStaffPatientContext = useCallback(async (patient) => {
     if (!patient?.id) return;
@@ -610,6 +613,7 @@ export default function BookAppointment() {
 
   const resetFormAfterSuccess = () => {
     setFormData({
+      phone: "",
       reason: "",
       doctorId: "",
       serviceId: "",
@@ -636,6 +640,11 @@ export default function BookAppointment() {
     e.preventDefault();
     if (isStaffBooking && !selectedPatient) {
       notify.error("Select a patient before booking");
+      return;
+    }
+    const phone = formData.phone.trim().replace(/[()\s-]/g, "");
+    if (!isStaffBooking && !/^\+?\d{10,15}$/.test(phone)) {
+      notify.error("Enter a valid phone number with 10 to 15 digits.");
       return;
     }
     if (!formData.reason.trim()) {
@@ -671,6 +680,7 @@ export default function BookAppointment() {
           {
             method: "POST",
             body: JSON.stringify({
+              ...(!isStaffBooking && { phone }),
               reason: formData.reason.trim(),
               doctorId: formData.doctorId ? parseInt(formData.doctorId) : null,
               serviceId: parseInt(formData.serviceId),
@@ -764,6 +774,7 @@ export default function BookAppointment() {
         {
         method: "POST",
         body: JSON.stringify({
+          ...(!isStaffBooking && { phone }),
           reason: formData.reason.trim(),
           doctorId: formData.doctorId ? parseInt(formData.doctorId) : null,
           serviceId: formData.serviceId ? parseInt(formData.serviceId) : null,
@@ -1000,6 +1011,33 @@ export default function BookAppointment() {
                     Loading patient memberships and packages…
                   </div>
                 )}
+              </div>
+            )}
+
+            {!isStaffBooking && (
+              <div>
+                <label htmlFor="booking-phone" style={{
+                  fontSize: "0.85rem",
+                  fontWeight: 500,
+                  color: "var(--text-primary)",
+                  display: "block",
+                  marginBottom: "0.5rem",
+                }}>
+                  Phone number *
+                </label>
+                <div style={{ position: "relative" }}>
+                  {showIndiaPrefix && <span aria-hidden="true" style={{
+                    position: "absolute", insetInlineStart: "0.7rem", top: "50%",
+                    transform: "translateY(-50%)", color: "var(--text-secondary)",
+                    fontSize: "0.9rem", pointerEvents: "none",
+                  }}>+91</span>}
+                  <input id="booking-phone" type="tel" autoComplete="tel" required
+                    placeholder="Enter your phone number" maxLength={32} data-default-prefix={showIndiaPrefix}
+                    value={formData.phone}
+                    onChange={e => setFormData({ ...formData, phone: e.target.value })}
+                    aria-describedby="booking-phone-hint" style={FIELD_STYLE} />
+                </div>
+                <small id="booking-phone-hint">Indian numbers use +91 by default. For international numbers, include the country code.</small>
               </div>
             )}
 

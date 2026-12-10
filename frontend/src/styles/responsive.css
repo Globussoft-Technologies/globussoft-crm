@@ -4201,3 +4201,8 @@ body[data-vertical="generic"] .inbox-list-card--generic.card:hover {
     padding: 0.55rem 0.65rem !important;
   }
 }
+
+/* Reserve space for the default calling code beside the editable number. */
+.wellness-book-appointment-page #booking-phone[data-default-prefix="true"] {
+  padding-inline-start: 3rem !important;
+}

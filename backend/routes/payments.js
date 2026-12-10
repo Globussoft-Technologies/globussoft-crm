@@ -330,14 +330,7 @@ async function markInvoicePaid(invoiceId, tenantId, options = {}) {
     }
     // If this invoice is linked to a wellness visit, mirror the payment onto
     // the Visit row so the Log Visit UI can disable the copy-link action.
-    if (inv?.visitId) {
-      await prisma.visit.update({
-        where: { id: inv.visitId },
-        data: { paymentStatus: "paid" },
-      }).catch((err) => {
-        console.error("[Payments] markVisitPaid error:", err.message);
-      });
-    }
+    await require("../lib/settleWellnessVisit").settleWellnessVisit(inv);
     return inv;
   } catch (err) {
     console.error("[Payments] markInvoicePaid error:", err.message);

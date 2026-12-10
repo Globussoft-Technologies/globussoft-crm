@@ -449,14 +449,14 @@ export default function ThreadDetail() {
                       );
                     })()}
                     <div style={{
-                      fontSize: '0.65rem', opacity: 0.65, marginTop: 4,
+                      fontSize: '0.65rem', marginTop: 4,
                       textAlign: isOutbound ? 'right' : 'left',
                       display: 'flex',
                       gap: 4,
                       alignItems: 'center',
                       justifyContent: isOutbound ? 'flex-end' : 'flex-start',
                     }}>
-                      <span>{new Date(m.createdAt).toLocaleString()}</span>
+                      <span style={{ opacity: 0.65 }}>{new Date(m.createdAt).toLocaleString()}</span>
                       <DeliveryTicks status={m.status} direction={m.direction} />
                     </div>
                     {isOutbound && m.status === 'FAILED' && (

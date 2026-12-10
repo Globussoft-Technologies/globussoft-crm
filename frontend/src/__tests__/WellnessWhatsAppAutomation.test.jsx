@@ -35,14 +35,18 @@ const TEMPLATES = [
   { id: 53, name: 'still_pending', language: 'en_US', status: 'PENDING' },
 ];
 
-function prepareApi(settings = SETTINGS) {
+function prepareApi(settings = SETTINGS, category = 'bookingConfirmation') {
   fetchApiMock.mockImplementation(async (url, options = {}) => {
     if (url === '/api/wellness/whatsapp-automations' && !options.method) return { settings };
     if (url === '/api/wellness/whatsapp-automations/catalogue/serviceReminder') return [
       { id: 11, name: 'Haircut', serviceCategory: { name: 'Hair' } },
       { id: 12, name: 'Facial', category: 'Skin' },
     ];
-    if (url === '/api/whatsapp/templates') return TEMPLATES;
+    if (url === '/api/whatsapp/templates') return [
+      ...TEMPLATES.map(t => ({ ...t, purpose: 'AUTOMATION', purposeCategoryKey: category })),
+      { id: 54, name: 'different_category', status: 'APPROVED', purpose: 'AUTOMATION', purposeCategoryKey: 'productReminder' },
+      { id: 55, name: 'campaign_only', status: 'APPROVED', purpose: 'CAMPAIGN', purposeCategoryKey: category },
+    ];
     if (url === '/api/wellness/whatsapp-automations' && options.method === 'PUT') {
       return { settings: JSON.parse(options.body).settings };
     }
@@ -59,7 +63,7 @@ it.each([
   ['Anniversary', 'after', 2],
   ['Birthday', 'on', 0],
 ])('enables %s messages %s the date with an approved template', async (title, timing, days) => {
-  prepareApi();
+  prepareApi(SETTINGS, title.toLowerCase());
   renderPage();
   fireEvent.click(await screen.findByRole('switch', { name: 'Enable ' + title }));
   const editor = within(screen.getByRole('dialog'));
@@ -126,7 +130,7 @@ describe('Wellness WhatsApp automations', () => {
     ]) {
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
     }
-    expect(screen.getByText('2 approved templates available')).toBeInTheDocument();
+    expect(screen.getByText('3 approved templates available')).toBeInTheDocument();
     expect(screen.queryByText(/ZAP/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/create sequence|react flow/i)).not.toBeInTheDocument();
   });
@@ -139,6 +143,8 @@ describe('Wellness WhatsApp automations', () => {
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(/online bookings and when a new patient is added manually/i)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('switch', { name: 'Send to patient' }));
+    const choices = within(within(dialog).getAllByLabelText('Patient message template')[0]).getAllByRole('option');
+    expect(choices.map(option => option.value)).toEqual(['', '51', '52']);
     fireEvent.change(within(dialog).getAllByLabelText('Patient message template')[0], { target: { value: '51' } });
     fireEvent.click(within(dialog).getByRole('switch', { name: 'Send to clinic owner' }));
     fireEvent.change(within(dialog).getByLabelText('Owner recipient number'), { target: { value: '+91 98765 43210' } });
@@ -155,7 +161,7 @@ describe('Wellness WhatsApp automations', () => {
   });
 
   it('configures cancellation messages for both the patient and clinic owner', async () => {
-    prepareApi();
+    prepareApi(SETTINGS, 'cancellation');
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Configure Booking cancellation' }));
 
@@ -177,7 +183,7 @@ describe('Wellness WhatsApp automations', () => {
   });
 
   it('loads legacy cancellation settings as a patient notification while leaving owner notification off', async () => {
-    prepareApi({ ...SETTINGS, cancellation: { enabled: true, templateId: 51 } });
+    prepareApi({ ...SETTINGS, cancellation: { enabled: true, templateId: 51 } }, 'cancellation');
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Configure Booking cancellation' }));
 
@@ -188,7 +194,7 @@ describe('Wellness WhatsApp automations', () => {
   });
 
   it('enables and persists a configured automation from its card switch', async () => {
-    prepareApi({ ...SETTINGS, serviceReminder: { enabled: false, daysAfterService: 21, templateId: 51 } });
+    prepareApi({ ...SETTINGS, serviceReminder: { enabled: false, daysAfterService: 21, templateId: 51 } }, 'serviceReminder');
     renderPage();
     fireEvent.click(await screen.findByRole('switch', { name: 'Enable Service reminder' }));
 
@@ -199,7 +205,7 @@ describe('Wellness WhatsApp automations', () => {
 });
 
 it('shows four add buttons and saves a targeted reminder alongside the existing rule', async () => {
-  prepareApi({ ...SETTINGS, serviceReminder: { enabled: true, daysAfterService: 20, templateId: 51 } });
+  prepareApi({ ...SETTINGS, serviceReminder: { enabled: true, daysAfterService: 20, templateId: 51 } }, 'serviceReminder');
   renderPage();
   expect(await screen.findAllByRole('button', { name: /^Add reminder for/ })).toHaveLength(4);
   fireEvent.click(screen.getByRole('button', { name: 'Add reminder for Service reminder' }));
@@ -249,7 +255,7 @@ it('pauses a named reminder and deletes only the confirmed rule', async () => {
   const rule = { id: 'facial', name: 'Facial', days: 30, templateId: 51, itemIds: null, enabled: true };
   prepareApi({ ...SETTINGS, serviceReminder: { ...SETTINGS.serviceReminder, enabled: true, rules: [
     rule, { ...rule, id: 'hair', name: 'Hair' },
-  ] } });
+  ] } }, 'serviceReminder');
   renderPage();
   fireEvent.click(await screen.findByRole('button', { name: 'Configure Service reminder' }));
   fireEvent.click(screen.getByRole('switch', { name: 'Enable Facial' }));
@@ -267,7 +273,7 @@ it('uses the active reminders to show the master state and pauses the entire til
   const rules = [true, false, true].map((enabled, index) => ({
     id: String(index), name: 'Reminder ' + index, templateId: 51, days: 7, itemIds: [index + 1], enabled,
   }));
-  prepareApi({ ...SETTINGS, serviceReminder: { ...SETTINGS.serviceReminder, enabled: true, rules } });
+  prepareApi({ ...SETTINGS, serviceReminder: { ...SETTINGS.serviceReminder, enabled: true, rules } }, 'serviceReminder');
   renderPage();
   const master = await screen.findByRole('switch', { name: 'Pause Service reminder' });
   expect(master).toBeChecked();

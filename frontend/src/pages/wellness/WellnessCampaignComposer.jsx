@@ -9,12 +9,14 @@ const LIMIT = 1000;
 const STEPS = ['Message', 'Audience', 'Review'];
 const PLACEHOLDER = /\{\{([1-9]\d*)\}\}/g;
 const HAS_PLACEHOLDER = /\{\{|\}\}/;
+const mediaTypes = { IMAGE: 'image/jpeg,image/png', VIDEO: 'video/mp4', DOCUMENT: 'application/pdf' };
 
 function supportedTemplate(template) {
   if (template.purpose !== 'CAMPAIGN' || template.status !== 'APPROVED' ||
       !template.isAvailableForCurrentAccount || !template.body?.trim() ||
-      !['NONE', 'TEXT'].includes(template.headerType || 'NONE') ||
-      [template.headerContent, template.footer].some(value => HAS_PLACEHOLDER.test(value || ''))) return null;
+      !['NONE', 'TEXT', ...Object.keys(mediaTypes)].includes(template.headerType || 'NONE') ||
+      HAS_PLACEHOLDER.test(template.footer || '') ||
+      HAS_PLACEHOLDER.test((template.headerContent || '').replaceAll('{{1}}', ''))) return null;
   const positions = [...new Set(Array.from(template.body.matchAll(PLACEHOLDER), match => Number(match[1])))].sort((a, b) => a - b);
   if (positions.some((position, index) => position !== index + 1) ||
       HAS_PLACEHOLDER.test(template.body.replace(PLACEHOLDER, ''))) return null;
@@ -23,11 +25,19 @@ function supportedTemplate(template) {
     if (typeof buttons === 'string') buttons = JSON.parse(buttons);
   } catch { return null; }
   if (!Array.isArray(buttons) || buttons.some(button => !button ||
-    !['URL', 'PHONE_NUMBER', 'QUICK_REPLY'].includes(button.type) || HAS_PLACEHOLDER.test(JSON.stringify(button)))) return null;
+    !['URL', 'PHONE_NUMBER', 'QUICK_REPLY'].includes(button.type) || HAS_PLACEHOLDER.test(button.text || '') ||
+    (button.type === 'URL' && HAS_PLACEHOLDER.test((button.url || '').replace(/\{\{1\}\}$/, ''))))) return null;
   return { ...template, positions, buttons };
 }
 
-function MessagePreview({ template, variables, recipient }) {
+function MessagePreview({ template, variables, recipient, file, headerText }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    if (!file || !URL.createObjectURL) { setUrl(''); return; }
+    const source = URL.createObjectURL(file);
+    setUrl(source);
+    return () => URL.revokeObjectURL(source);
+  }, [file]);
   const body = template?.body.replace(PLACEHOLDER, (placeholder, position) => {
     const mapping = variables[Number(position) - 1];
     if (mapping?.source === 'text') return mapping.value || placeholder;
@@ -40,7 +50,9 @@ function MessagePreview({ template, variables, recipient }) {
       {template ? <div className="wc-chat-message">
     <small>{recipient.sample ? 'Example recipient' : 'Preview for ' + (recipient.name || recipient.phone)}</small>
     <div className="wc-bubble">
-      {template.headerContent && <strong>{template.headerContent}</strong>}
+      {template.headerType === 'TEXT' && template.headerContent && <strong>{template.headerContent.replaceAll('{{1}}', () => headerText || '{{1}}')}</strong>}
+      {file && (url && template.headerType === 'IMAGE' ? <img src={url} alt={file.name} style={{ maxWidth: '100%' }} /> :
+        url && template.headerType === 'VIDEO' ? <video controls src={url} style={{ maxWidth: '100%' }} /> : <strong>{file.name}</strong>)}
       <p>{body}</p>
       {template.footer && <small>{template.footer}</small>}
       {template.buttons.map((button, index) => <span className="wc-template-button" key={index}>{button.text}</span>)}
@@ -230,6 +242,9 @@ export default function WellnessCampaignComposer({ onClose, onSaved }) {
   const [templateError, setTemplateError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [variables, setVariables] = useState([]);
+  const [file, setFile] = useState(null);
+  const [headerText, setHeaderText] = useState('');
+  const [buttonValues, setButtonValues] = useState({});
   const [selected, setSelected] = useState(() => new Map());
   const [later, setLater] = useState(false);
   const [datetime, setDatetime] = useState('');
@@ -253,10 +268,17 @@ export default function WellnessCampaignComposer({ onClose, onSaved }) {
   const options = templates?.filter(item => item.purposeCategoryKey === categoryKey) || [];
   const template = options.find(item => String(item.id) === templateId);
   const recipient = selected.values().next().value || { sample: true, name: 'Priya Sharma', phone: '+91 98765 43210' };
-  const messageReady = name.trim() && template &&
+  const needsHeaderText = template?.headerType === 'TEXT' && template.headerContent?.includes('{{1}}');
+  const urlButtons = template?.buttons.map((button, index) => ({ ...button, index })).filter(button => button.type === 'URL' && button.url?.endsWith('{{1}}')) || [];
+  const messageReady = name.trim() && template && (!mediaTypes[template.headerType] || file) &&
+    (!needsHeaderText || headerText.trim()) && urlButtons.every(button => buttonValues[button.index]?.trim()) &&
     variables.every(mapping => mapping.source && (mapping.source !== 'text' || mapping.value.trim()));
   const validTime = !later || new Date(datetime).getTime() > Date.now();
   function chooseTemplate(id) {
+    setFile(null);
+    setHeaderText('');
+    setButtonValues({});
+    setError('');
     setTemplateId(id);
     const choice = options.find(item => String(item.id) === id);
     setVariables(choice ? choice.positions.map(() => ({ source: '' })) : []);
@@ -274,19 +296,27 @@ export default function WellnessCampaignComposer({ onClose, onSaved }) {
       name: name.trim(), categoryKey, templateId: template.id,
       variables: variables.map(mapping => mapping.source === 'text' ? { source: 'text', value: mapping.value.trim() } : mapping),
       phones: Array.from(selected.keys()), scheduledAt: later ? new Date(datetime).toISOString() : null,
+      ...(needsHeaderText && { headerText: headerText.trim() }),
+      ...(urlButtons.length > 0 && { buttonValues }),
     };
     const serialized = JSON.stringify(payload);
-    if (submission.current?.serialized !== serialized) {
+    if (submission.current?.serialized !== serialized || submission.current?.file !== file) {
       const requestKey = globalThis.crypto?.randomUUID?.() || 'campaign-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
-      submission.current = { serialized, requestKey };
+      submission.current = { serialized, file, requestKey };
     }
     inFlight.current = true;
     setSaving(true);
     setError('');
     let response;
     try {
-      response = await fetchApi(API + '/campaigns', { method: 'POST', silent: true,
-        body: JSON.stringify({ ...payload, requestKey: submission.current.requestKey }) });
+      let body = JSON.stringify({ ...payload, requestKey: submission.current.requestKey });
+      if (file) {
+        const multipart = new FormData();
+        multipart.append('campaign', body);
+        multipart.append('file', file);
+        body = multipart;
+      }
+      response = await fetchApi(API + '/campaigns', { method: 'POST', silent: true, body });
     } catch (err) {
       setError(err.message || 'Could not submit the campaign.');
       inFlight.current = false;
@@ -323,6 +353,19 @@ export default function WellnessCampaignComposer({ onClose, onSaved }) {
         {templateError ? <div role="alert">{templateError} <button onClick={() => setAttempt(attempt + 1)}>Retry</button></div>
           : !templates ? <small role="status">Loading templates…</small>
             : categoryKey && !options.length && <small role="status">No eligible templates for this category. Check the category and approval in the <a href="/wellness/whatsapp/templates">template library</a>.</small>}
+        {mediaTypes[template?.headerType] && <label>Campaign {template.headerType.toLowerCase()}
+          <input key={template.id} type="file" accept={mediaTypes[template.headerType]} onChange={event => {
+            const next = event.target.files[0];
+            const maxMB = template.headerType === 'IMAGE' ? 5 : 16;
+            if (next && (!mediaTypes[template.headerType].split(',').includes(next.type) || !next.size || next.size > maxMB * 1024 * 1024)) {
+              setError('Choose a ' + mediaTypes[template.headerType] + ' file up to ' + maxMB + ' MB.');
+              event.target.value = ''; setFile(null); return;
+            }
+            setError(''); setFile(next || null);
+          }} />{file && <small>{file.name}</small>}</label>}
+        {needsHeaderText && <label>Header variable<input value={headerText} maxLength={60} onChange={event => setHeaderText(event.target.value)} /></label>}
+        {urlButtons.map(button => <label key={button.index}>URL suffix for {button.text || 'button'}
+          <input value={buttonValues[button.index] || ''} maxLength={1024} onChange={event => setButtonValues({ ...buttonValues, [button.index]: event.target.value })} /></label>)}
         {template?.positions.map((position, index) => <div className="wc-variable" key={position}>
           <label>Variable {position}<select value={variables[index].source} onChange={event =>
             setMapping(index, event.target.value === 'text' ? { source: 'text', value: '' } : { source: event.target.value })}>
@@ -332,7 +375,7 @@ export default function WellnessCampaignComposer({ onClose, onSaved }) {
           {variables[index].source === 'text' && <label>Text for variable {position}<input maxLength={1024}
             value={variables[index].value} onChange={event => setMapping(index, { source: 'text', value: event.target.value })} /></label>}
         </div>)}
-      </div><MessagePreview template={template} variables={variables} recipient={recipient} /></div>}
+      </div><MessagePreview template={template} variables={variables} recipient={recipient} file={file} headerText={headerText} /></div>}
       {step === 1 && <AudiencePicker selected={selected} setSelected={setSelected} />}
       {step === 2 && <div className="wc-grid"><div className="wc-stack">
         <h3>{name.trim()}</h3>
@@ -346,7 +389,7 @@ export default function WellnessCampaignComposer({ onClose, onSaved }) {
             <input type="datetime-local" value={datetime} onChange={event => setDatetime(event.target.value)} /></label>}
           {later && datetime && !validTime && <small>Choose a future delivery time.</small>}
         </fieldset>
-      </div><MessagePreview template={template} variables={variables} recipient={recipient} /></div>}
+      </div><MessagePreview template={template} variables={variables} recipient={recipient} file={file} headerText={headerText} /></div>}
       {error && <p role="alert">{error}</p>}
     </div>
     <footer className="wc-footer">

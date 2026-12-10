@@ -37,9 +37,9 @@ beforeEach(() => {
       { ...template, id: 3, isAvailableForCurrentAccount: false },
       { ...template, id: 4, purpose: 'AUTOMATION' },
       { ...template, id: 5, purposeCategoryKey: 'campaign:123' },
-      { ...template, id: 6, headerType: 'IMAGE' },
+      { ...template, id: 6, name: 'clinic_photo', headerType: 'IMAGE', headerContent: null, body: 'Our clinic' },
       { ...template, id: 7, body: 'Hi {{first_name}}' },
-      { ...template, id: 8, buttons: '[{"type":"URL","url":"https://example.com/{{1}}"}]' },
+      { ...template, id: 8, name: 'clinic_link', buttons: '[{"type":"URL","url":"https://example.com/{{1}}"}]' },
     ];
     if (url.startsWith(audienceUrl)) {
       const params = new URL(url, 'https://local.test').searchParams;
@@ -56,7 +56,7 @@ async function chooseMessage(onSaved = vi.fn()) {
   fireEvent.change(screen.getByLabelText('Campaign category'), { target: { value: category.key } });
   const picker = screen.getByLabelText('Approved template');
   await within(picker).findByText(/clinic_news/);
-  expect(within(picker).getAllByRole('option')).toHaveLength(2);
+  expect(within(picker).getAllByRole('option')).toHaveLength(4);
   fireEvent.change(picker, { target: { value: '19' } });
   fireEvent.change(screen.getByLabelText('Variable 1'), { target: { value: 'name' } });
   fireEvent.change(screen.getByLabelText('Variable 2'), { target: { value: 'text' } });
@@ -65,6 +65,24 @@ async function chooseMessage(onSaved = vi.fn()) {
 }
 
 describe('Wellness campaign composer', () => {
+  it('requires the campaign image and submits it with the approved template', async () => {
+    render(<WellnessCampaignComposer onClose={vi.fn()} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Campaign name'), { target: { value: 'Clinic photo' } });
+    fireEvent.change(screen.getByLabelText('Campaign category'), { target: { value: category.key } });
+    await screen.findByRole('option', { name: /clinic_photo/ });
+    fireEvent.change(screen.getByLabelText('Approved template'), { target: { value: '6' } });
+    expect(screen.getByText('Interested')).toBeVisible();
+    expect(screen.getByText('Choose audience')).toBeDisabled();
+    const file = new File(['photo'], 'clinic.jpg', { type: 'image/jpeg' });
+    fireEvent.change(screen.getByLabelText('Campaign image'), { target: { files: [file] } });
+    fireEvent.click(screen.getByText('Choose audience'));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Priya/ }));
+    fireEvent.click(screen.getByText('Review campaign'));
+    fireEvent.click(screen.getByText('Send now'));
+    const request = fetchApi.mock.calls.find(([url]) => url === postUrl);
+    expect(request[1].body.get('file')).toBe(file);
+    expect(JSON.parse(request[1].body.get('campaign')).templateId).toBe(6);
+  });
   it('selects every filtered match across pages and preserves earlier selections', async () => {
     const fallback = fetchApi.getMockImplementation();
     fetchApi.mockImplementation(async (url, options) => {

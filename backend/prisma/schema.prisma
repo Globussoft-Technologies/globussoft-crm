@@ -5504,6 +5504,7 @@ model Visit {
   // Patient-supplied chief complaint / reason for the appointment. Required at
   // the self-booking form (BookAppointment.jsx) but nullable in DB so legacy
   // staff-side creates (Calendar drag, public-widget) still validate.
+  bookingPhone    String?  @db.VarChar(16) // Callback number supplied for this appointment.
   reason          String?  @db.Text
   photosBefore    String?  @db.Text // JSON array of URLs
   photosAfter     String?  @db.Text // JSON array of URLs

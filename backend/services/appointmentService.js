@@ -23,6 +23,7 @@
 
 const prisma = require('../lib/prisma');
 const { writeAudit } = require('../lib/audit');
+const { normalizePhone } = require('../utils/deduplication');
 
 // Visit statuses considered "active"  these block slot conflicts and
 // cannot be cancelled (except 'booked' which IS cancellable + reschedulable).
@@ -196,6 +197,7 @@ async function bookAppointment({
   appointmentDate,
   appointmentTime,
   reason,
+  bookingPhone,
   bookingType = 'CLINIC_VISIT',
   actor,
 }) {
@@ -295,7 +297,7 @@ async function bookAppointment({
     resolvedMembershipId = mId;
   }
 
-  const visit = await prisma.visit.create({
+  const visitArgs = {
     data: {
       tenantId,
       patientId,
@@ -305,12 +307,36 @@ async function bookAppointment({
       treatmentPlanId: resolvedTreatmentPlanId,
       visitDate,
       status: 'booked',
+      ...(bookingPhone && { bookingPhone }),
       bookingType,
       reason: trimmedReason,
       createdAt: new Date(),
     },
     include: visitInclude(),
-  });
+  };
+
+  // Linked patient details mirror the account. Save both numbers with the
+  // visit so later profile syncs retain the submitted callback number.
+  const selfBooking = actor?.type === 'user' && !actor.onBehalfOfPatient;
+  const visit = bookingPhone && selfBooking
+    ? await prisma.$transaction(async tx => {
+      await tx.user.update({
+        where: { id: actor.id, tenantId },
+        data: { phone: bookingPhone },
+      });
+      const patient = await tx.patient.update({
+        where: { id: patientId, tenantId, userId: actor.id, deletedAt: null },
+        data: { phone: bookingPhone, normalizedPhone: normalizePhone(bookingPhone) },
+      });
+      if (patient.contactId) {
+        await tx.contact.updateMany({
+          where: { id: patient.contactId, tenantId, deletedAt: null },
+          data: { phone: bookingPhone },
+        });
+      }
+      return tx.visit.create(visitArgs);
+    })
+    : await prisma.visit.create(visitArgs);
 
   await writeAudit('Visit', 'CREATE', auditUserId(actor), visit.id, tenantId, {
     patientId,

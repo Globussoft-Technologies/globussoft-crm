@@ -42,7 +42,8 @@
     },
     {
       "pattern": "index-*.js",
-      "maxKB": 365,
+      "maxKB": 375,
+      "//travel-shell-tooltips": "2026-12-10: The always-loaded Layout, Sidebar, NotificationBell and Omnibar changes add shared tooltips and travel search behavior. The reported CI build exceeds the previous 365 KB entry cap; a fresh local production build measures 365.0 KB. The 375 KB cap retains about 10 KB headroom without changing aggregate JS limits or adding a dependency.",
       "//pr1732-entry": "PR #1732 adds two lazy route declarations, public links navigation, and catalogue access controls. Windows production build measures 360.3 KB for the entry chunk; cap 365 KB retains 4.7 KB headroom without a new dependency.",
       "//latest-notification-automation-bump": "350 -> 355 KB: commit 91407420d expands the always-loaded notification preferences, notification bell, and Omnibar shell. The production build measures 350.2 KB; retain reviewable headroom without changing route-level splitting.",
       "//pr-global-search-entry-bump": "325 -> 350 KB: expanded Generic CRM Omnibar search adds permission-aware result mappings for the visible sidebar catalogue. The Node 24 production build measures 334.5 KB; no runtime dependency was added, and the 350 KB cap retains 15.5 KB headroom.",
@@ -133,6 +134,7 @@
     "//previous-total-bump-2": "7850→7950 on 2026-09-10: PR #1432 added the lazy-loaded TMC teacher and parent portal screens, bringing total JS to 7885.4 KB. The feature adds no new dependency; this restores 64.6 KB of total-budget headroom while retaining the existing per-chunk limits.",
     "//previous-total-bump": "7800→7850 on 2026-09-04: PR #1404 added the wellness patient-signature workflow and pushed total JS to 7803.4 KB. This small increase restored 46.6 KB headroom; no new dependency was introduced.",
     "all-css-maxKB": 1340,
+    "//travel-responsive-css": "2026-12-10: Travel CRM fluid typography, inbox rows and scroll layout, dashboard links, and tooltip styling add scoped CSS. A fresh branch build measures 1301.7 KB; the reported combined CI build measures 1335.7 KB against the 1340 KB cap, leaving 4.3 KB.",
     "//generic-ui-consistency-final-css": "2026-12-10: the finalized Generic CRM UI consistency work adds scoped modal, fixed header/footer, table, inventory, settings, and responsive styles across existing pages. Linux CI measures 1325.0 KB total CSS; raise the aggregate cap from 1300 to 1340 KB to retain 15 KB of reviewable headroom while preserving every JavaScript and per-chunk limit.",
     "//generic-responsive-ui-css": "2026-12-08: Generic CRM responsive layout and UI-consistency work adds intentional styles for shared shell, contact, lead, staff, reports, finance, settings, and table surfaces. Linux CI and a fresh Node 24 Windows production build both measure 1284.5 KB total CSS; raise the cap to 1300 KB to retain 15.5 KB of reviewable headroom while preserving every JavaScript and per-chunk limit.",
     "//reports-ui-css": "e02255e53 adds the Generic Reports responsive table, chart, pagination, and theme styles. CI measures 1242.5 KB total CSS; raise the cap to 1250 KB to retain a small reviewable margin while keeping the aggregate gate enforced.",

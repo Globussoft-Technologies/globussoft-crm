@@ -1036,7 +1036,7 @@ ${fields.map(f => {
 
   return (
     <div
-      className={`marketing-page${tenant?.vertical === 'wellness' && activeTab === 'whatsapp' ? ' wellness-wa-campaigns' : ''}${isGeneric ? ' marketing-page--generic' : ''}${isGenericSequencePage ? ' marketing-page--generic-sequence' : ''}`}
+      className={`marketing-page${tenant?.vertical === 'wellness' && activeTab === 'whatsapp' ? ' wellness-wa-campaigns' : ''}${isGeneric ? ' marketing-page--generic' : ''}${isGenericSequencePage ? ' marketing-page--generic-sequence' : ''}${isGeneric && activeTab === 'templates' ? ' marketing-page--generic-templates' : ''}`}
       style={{
         padding: '2rem',
         height: '100%',
@@ -1139,7 +1139,7 @@ ${fields.map(f => {
           />}
           {isGeneric && sequenceBuilderOpen && activeTab === 'campaigns' && <GenericChannelTriggerMappings channel="EMAIL" campaigns={campaigns} editCampaignId={editingSequenceId} onEditLoaded={() => setEditingSequenceId(null)} onDirty={() => setSequenceBuilderDirty(true)} onViewSequences={showSavedSequences} onSaved={() => { setSequenceBuilderDirty(false); setSequenceBuilderOpen(false); setEditingSequenceId(null); loadCampaigns(); }} />}
           {isGeneric && sequenceBuilderOpen && activeTab === 'sms' && <GenericChannelTriggerMappings channel="SMS" campaigns={campaigns} editCampaignId={editingSequenceId} onEditLoaded={() => setEditingSequenceId(null)} onDirty={() => setSequenceBuilderDirty(true)} onViewSequences={showSavedSequences} onConfigure={hasPermission('settings', 'manage') ? () => setChannelConfigOpen('sms') : undefined} onSaved={() => { setSequenceBuilderDirty(false); setSequenceBuilderOpen(false); setEditingSequenceId(null); loadCampaigns(); }} />}
-          {isGeneric && !sequenceBuilderOpen && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginBottom: '1.25rem' }}>
+          {isGeneric && !sequenceBuilderOpen && <div className="marketing-sequence-actions--generic" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginBottom: '1.25rem' }}>
             <button
               type="button"
               className="btn-secondary"
@@ -1174,6 +1174,7 @@ ${fields.map(f => {
               <Plus size={16} /> Add a condition
             </button>
           </div>}
+          {(!isGeneric || !sequenceBuilderOpen) && <div className="marketing-sequence-scroll-region">
           {!isGeneric && !sequenceBuilderOpen && <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.5rem' }}>
             {!isGeneric && (campaigns.length > 0 ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -1311,6 +1312,7 @@ ${fields.map(f => {
               <button type="button" className="btn-secondary" disabled={campaignPage >= campaignPagination.totalPages} onClick={() => setCampaignPage((page) => Math.min(campaignPagination.totalPages, page + 1))}>Next</button>
             </div>
           )}
+          </div>}
         </div>
       )}
 
@@ -1353,23 +1355,32 @@ ${fields.map(f => {
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="messaging-config-title"
-            className="modal"
+            aria-labelledby={channelConfigOpen === 'sms' ? 'messaging-config-title' : undefined}
+            aria-label={channelConfigOpen === 'whatsapp' ? 'Configure WhatsApp' : undefined}
+            className={`modal marketing-channel-config-dialog${channelConfigOpen === 'whatsapp' ? ' marketing-channel-config-dialog--whatsapp' : ''}`}
             onClick={(event) => event.stopPropagation()}
             style={{ width: 'min(900px, 96vw)', maxHeight: channelConfigOpen === 'sms' ? 'none' : '92vh', overflowY: channelConfigOpen === 'sms' ? 'visible' : 'auto', padding: '1.25rem', border: '1px solid var(--border-color)', borderRadius: 16, background: 'var(--modal-bg)', color: 'var(--text-primary)', opacity: 1, backdropFilter: 'none', WebkitBackdropFilter: 'none', boxShadow: '0 25px 50px rgba(0,0,0,0.35)' }}
           >
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', marginBottom: '1rem' }}>
-              <div>
-                <h2 id="messaging-config-title" style={{ margin: 0, fontSize: '1.3rem' }}>Configure {channelConfigOpen === 'sms' ? 'SMS' : 'WhatsApp'}</h2>
-                <p style={{ margin: '0.35rem 0 0', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-                  Connect the {channelConfigOpen === 'sms' ? 'SMS channel' : 'WhatsApp Business account'} used by your Generic CRM sequences.
-                </p>
+            {channelConfigOpen === 'sms' ? (
+              <div className="marketing-channel-config-dialog__header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', marginBottom: '1rem' }}>
+                <div>
+                  <h2 id="messaging-config-title" style={{ margin: 0, fontSize: '1.3rem' }}>Configure SMS</h2>
+                  <p style={{ margin: '0.35rem 0 0', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                    Connect the SMS channel used by your Generic CRM sequences.
+                  </p>
+                </div>
+                <button type="button" className="btn-secondary" onClick={() => setChannelConfigOpen(null)} aria-label="Close SMS configuration" style={{ padding: '0.45rem' }}>
+                  <X size={18} />
+                </button>
               </div>
-              <button type="button" className="btn-secondary" onClick={() => setChannelConfigOpen(null)} aria-label={`Close ${channelConfigOpen === 'sms' ? 'SMS' : 'WhatsApp'} configuration`} style={{ padding: '0.45rem' }}>
+            ) : (
+              <button type="button" className="btn-secondary marketing-channel-config-dialog__close" onClick={() => setChannelConfigOpen(null)} aria-label="Close WhatsApp configuration" style={{ padding: '0.45rem' }}>
                 <X size={18} />
               </button>
+            )}
+            <div className="marketing-channel-config-dialog__body">
+              {channelConfigOpen === 'sms' ? <TwilioSettingsCard embedded hideIntro /> : <WhatsAppMetaConfigCard embedded onCancel={() => setChannelConfigOpen(null)} />}
             </div>
-            {channelConfigOpen === 'sms' ? <TwilioSettingsCard embedded /> : <WhatsAppMetaConfigCard embedded />}
           </div>
         </div>
       )}

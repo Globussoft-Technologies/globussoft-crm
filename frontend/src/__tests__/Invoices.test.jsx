@@ -1156,6 +1156,29 @@ describe('<Invoices /> — page surface', () => {
     expect(screen.queryByRole('button', { name: /Close payment dialog/i })).toBeNull();
   });
 
+  it('keeps only the blue setup notice for a missing Generic CRM Razorpay gateway', async () => {
+    renderInvoices();
+    await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/billing/1/payment-link' && opts?.method === 'POST') {
+        return Promise.reject(Object.assign(
+          new Error('Razorpay is not configured for this account. Please add your keys in Settings → Payment.'),
+          { code: 'NO_GATEWAY' },
+        ));
+      }
+      return defaultFetchMock(url, opts);
+    });
+
+    openInvoiceActions('INV-001');
+    fireEvent.click(screen.getByRole('menuitem', { name: /Generate payment link for invoice INV-001/i }));
+
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith(
+      '/api/billing/1/payment-link',
+      expect.objectContaining({ method: 'POST' }),
+    ));
+    expect(notifyError).not.toHaveBeenCalled();
+  });
+
   it('payment modal displays the generated link and a Copy button', async () => {
     renderInvoices();
     await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
@@ -1182,6 +1205,9 @@ describe('<Invoices /> — page surface', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /Create Recurring/i }));
 
     expect(screen.getByText(/Set up recurring billing/i)).toBeInTheDocument();
+    const recurringDialog = screen.getByText(/Set up recurring billing/i).closest('.card');
+    expect(recurringDialog).toHaveClass('invoice-recurring-modal--generic');
+    expect(recurringDialog.parentElement).toHaveClass('invoice-recurring-backdrop--generic');
     // The activate button reads "Activate monthly" by default.
     expect(screen.getByRole('button', { name: /Activate monthly/i })).toBeInTheDocument();
   });
@@ -1364,6 +1390,7 @@ describe('<Invoices /> — page surface', () => {
       fireEvent.click(screen.getByRole('button', { name: /View invoice INV-001/i }));
 
       const dialog = await screen.findByRole('dialog', { name: 'Invoice preview INV-001' });
+      expect(dialog).toHaveClass('invoice-pdf-preview--generic');
       expect(within(dialog).getByText('Invoice PDF')).toBeInTheDocument();
       expect(within(dialog).getByRole('link', { name: 'Download invoice INV-001' }))
         .toHaveAttribute('download', 'INV-001.pdf');

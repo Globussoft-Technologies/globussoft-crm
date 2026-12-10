@@ -188,9 +188,8 @@ describe('<CustomObjects /> — page surface', () => {
     fireEvent.click(screen.getByRole('button', { name: /Create Entity/i }));
 
     // Modal heading.
-    expect(
-      screen.getByRole('heading', { name: /Formulate Schema Boundaries/i }),
-    ).toBeInTheDocument();
+    const modalHeading = screen.getByRole('heading', { name: /Formulate Schema Boundaries/i });
+    expect(modalHeading).toBeInTheDocument();
     // Entity-Name input renders with the "Properties" placeholder.
     expect(screen.getByPlaceholderText(/e\.g\. Properties/i)).toBeInTheDocument();
     // Pre-seeded "DefaultProperty" field row renders as the first field input.
@@ -201,7 +200,17 @@ describe('<CustomObjects /> — page surface', () => {
       screen.getByRole('button', { name: /Insert Schema Property/i }),
     ).toBeInTheDocument();
     // Submit button renders.
-    expect(screen.getByRole('button', { name: /Create Schema/i })).toBeInTheDocument();
+    const createButton = screen.getByRole('button', { name: /Create Schema/i });
+    expect(createButton).toBeInTheDocument();
+
+    const modal = modalHeading.closest('.custom-object-create-modal');
+    expect(modal).toBeInTheDocument();
+    expect(modal.closest('.custom-object-create-backdrop')).toBeInTheDocument();
+    expect(modal.querySelector('.custom-object-create-modal__header')).toContainElement(modalHeading);
+    expect(modal.querySelector('.custom-object-create-modal__body')).toContainElement(
+      screen.getByPlaceholderText(/e\.g\. Properties/i),
+    );
+    expect(modal.querySelector('.custom-object-create-modal__footer')).toContainElement(createButton);
   });
 
   it('clicking "Insert Schema Property" appends a new "NewProperty" / "Text" field row', async () => {

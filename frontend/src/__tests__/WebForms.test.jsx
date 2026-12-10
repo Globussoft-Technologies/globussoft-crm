@@ -599,6 +599,13 @@ describe('public web form embed footer', () => {
     expect(html).toContain('--wf-popover-bg: #1a1d24');
   });
 
+  test('keeps the Generic CRM embed modal opaque across themes', () => {
+    const html = readFileSync(join(process.cwd(), 'src/pages/WebForms.jsx'), 'utf8');
+
+    expect(html).toMatch(/\.web-form-builder-generic\s+:is\(\s*\.wf-embed-modal,\s*\.wf-embed-modal-head,\s*\.wf-embed-modal-body\s*\)\s*\{[^}]*background:\s*var\(--modal-bg,[^}]*opacity:\s*1[^}]*backdrop-filter:\s*none/s);
+    expect(html).toContain('background: "var(--wf-modal-overlay, rgba(3, 6, 16, 0.28))"');
+  });
+
   test('limits country detection to the Generic and Travel runtimes', () => {
     const html = readFileSync(join(process.cwd(), 'public/embed/web-form.html'), 'utf8');
 

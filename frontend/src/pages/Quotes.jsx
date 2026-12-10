@@ -276,7 +276,7 @@ function LineItemsEditor({ lines, currency, onChange, onAdd, onRemove }) {
   );
 }
 
-function QuoteForm({ contacts, deals, form, lines, saving, editing, onChange, onLineChange, onAddLine, onRemoveLine, onSubmit, onCancel, onCopyBilling }) {
+function QuoteForm({ contacts, deals, form, lines, saving, editing, isGeneric, onChange, onLineChange, onAddLine, onRemoveLine, onSubmit, onCancel, onCopyBilling }) {
   const [copied, setCopied] = useState(false);
   const summary = summarize(lines, form.adjustment);
   const minValidUntil = todayInputValue();
@@ -292,7 +292,7 @@ function QuoteForm({ contacts, deals, form, lines, saving, editing, onChange, on
 
   return (
     <div className="quotes-modal-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}>
-      <div className="quotes-dialog" role="dialog" aria-modal="true" aria-labelledby="quote-form-title">
+      <div className={`quotes-dialog${isGeneric ? ' quotes-dialog--generic' : ''}`} role="dialog" aria-modal="true" aria-labelledby="quote-form-title">
         <div className="quotes-dialog-header">
           <div>
             <span className="quotes-kicker">Finance / Quotes</span>
@@ -302,7 +302,8 @@ function QuoteForm({ contacts, deals, form, lines, saving, editing, onChange, on
           <button type="button" className="quotes-icon-button" onClick={onCancel} aria-label="Close quote form"><X size={18} /></button>
         </div>
 
-        <form className="quotes-form" autoComplete="off" onSubmit={onSubmit}>
+        <form className={`quotes-form${isGeneric ? ' quotes-form--generic' : ''}`} autoComplete="off" onSubmit={onSubmit}>
+          <div className={isGeneric ? 'quotes-form-body--generic' : undefined}>
           <section className="quotes-form-section">
             <div className="quotes-section-heading"><div><span className="quotes-kicker">Step 1</span><h3>Quote information</h3></div><span className="quotes-section-meta">Required fields marked *</span></div>
             <div className="quotes-form-grid">
@@ -380,6 +381,7 @@ function QuoteForm({ contacts, deals, form, lines, saving, editing, onChange, on
               <p className="quotes-total-caption">This is the amount shown to the customer.</p>
             </aside>
           </section>
+          </div>
 
           <div className="quotes-form-footer">
             <span className="quotes-footer-note"><span className="quotes-footer-dot" /> {editing ? 'Updating quote' : 'Saved as Draft'}</span>
@@ -704,7 +706,7 @@ export default function Quotes() {
         {!loading && quotes.length > 0 && <div className="quotes-list-footer"><span>Showing {quotes.length} of {pagination.total || quotes.length}</span><div className="quotes-pagination"><button type="button" className="quotes-page-button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><span>Page {page}{pagination.totalPages ? ` of ${pagination.totalPages}` : ''}</span><button type="button" className="quotes-page-button" disabled={!pagination.totalPages || page >= pagination.totalPages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
       </section>
 
-      {createOpen && <QuoteForm contacts={contacts} deals={deals} form={form} lines={lines} saving={saving} editing={Boolean(editingQuoteId)} onChange={setForm} onLineChange={updateLine} onAddLine={addLine} onRemoveLine={removeLine} onSubmit={submitQuote} onCancel={closeForm} onCopyBilling={copyBilling} />}
+      {createOpen && <QuoteForm contacts={contacts} deals={deals} form={form} lines={lines} saving={saving} editing={Boolean(editingQuoteId)} isGeneric={isGeneric} onChange={setForm} onLineChange={updateLine} onAddLine={addLine} onRemoveLine={removeLine} onSubmit={submitQuote} onCancel={closeForm} onCopyBilling={copyBilling} />}
       {importOpen && (
         <div className="quotes-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeImport(); }}>
           <div className="quotes-import-dialog" role="dialog" aria-modal="true" aria-labelledby="quote-import-title">

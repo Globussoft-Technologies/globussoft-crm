@@ -812,6 +812,7 @@ describe("<Inbox />", () => {
     expect(screen.getByText("Meeting Agenda & Conferencing Links:")).toBeInTheDocument();
     expect(screen.getByText(/Assign Staff Members:/i)).toBeInTheDocument();
     expect(screen.getByText(/Selected staff will receive the invite/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveClass("btn-secondary", "inbox-modal__cancel");
 
     const contactSelect = screen.getByRole("combobox");
     await user.selectOptions(contactSelect, "c1");

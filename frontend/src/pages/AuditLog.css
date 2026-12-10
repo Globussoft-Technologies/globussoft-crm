@@ -33,9 +33,121 @@
 }
 
 body[data-vertical="generic"] .travel-audit-page .audit-log-toolbar--generic {
-  flex: 1 1 540px;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
   justify-content: flex-end;
   width: auto;
+  gap: 0.35rem;
+}
+
+body[data-vertical="generic"]
+  .travel-audit-page
+  .audit-log-toolbar--generic
+  > .audit-filter-controls {
+  display: contents;
+}
+
+body[data-vertical="generic"] .travel-audit-page .audit-log-header-actions {
+  flex-wrap: nowrap;
+  gap: 0.4rem;
+}
+
+body[data-vertical="generic"]
+  .travel-audit-page
+  .audit-log-toolbar--generic
+  .audit-log-search {
+  flex: 1 1 220px;
+  width: auto;
+  min-width: 150px;
+  max-width: 280px;
+  height: 2.35rem;
+}
+
+body[data-vertical="generic"]
+  .travel-audit-page
+  .audit-log-toolbar--generic
+  :is(.audit-filter-add-button, .audit-filter-clear-button) {
+  min-height: 2.35rem;
+  padding: 0.35rem 0.55rem;
+  font-size: 0.75rem;
+}
+
+body[data-vertical="generic"]
+  .travel-audit-page
+  .audit-log-toolbar--generic
+  .audit-filter-control {
+  flex: 0 1 155px;
+  width: 155px;
+  max-width: 155px;
+  min-height: 2.2rem;
+  box-sizing: border-box;
+  gap: 0.25rem;
+  padding: 0.2rem 0.3rem;
+}
+
+body[data-vertical="generic"]
+  .travel-audit-page
+  .audit-log-toolbar--generic
+  .audit-filter-control:not(.audit-filter-control--range)
+  > label {
+  display: none;
+}
+
+body[data-vertical="generic"]
+  .travel-audit-page
+  .audit-log-toolbar--generic
+  .audit-filter-control
+  select {
+  width: 100%;
+  min-width: 0;
+  font-size: 0.75rem;
+}
+
+body[data-vertical="generic"]
+  .travel-audit-page
+  .audit-log-toolbar--generic
+  .audit-filter-control
+  > button {
+  flex: 0 0 auto;
+  width: 1.35rem;
+  height: 1.35rem;
+}
+
+body[data-vertical="generic"]
+  .travel-audit-page
+  .audit-log-toolbar--generic
+  .audit-filter-control--range {
+  display: flex;
+  flex: 0 1 300px;
+  width: 300px;
+  max-width: 300px;
+  min-width: 270px;
+}
+
+body[data-vertical="generic"]
+  .travel-audit-page
+  .audit-log-toolbar--generic
+  .audit-filter-timezone {
+  display: none;
+}
+
+body[data-vertical="generic"]
+  .travel-audit-page
+  .audit-log-toolbar--generic
+  .audit-filter-range-field {
+  flex: 1 1 0;
+  gap: 0.2rem;
+}
+
+body[data-vertical="generic"]
+  .travel-audit-page
+  .audit-log-toolbar--generic
+  .audit-filter-range-field
+  input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.3rem 0.35rem !important;
+  font-size: 0.7rem !important;
 }
 
 body[data-vertical="generic"] .travel-audit-page .audit-log-header-actions > .btn-primary {

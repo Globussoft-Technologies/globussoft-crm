@@ -4,6 +4,7 @@ import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 
 const root = postcss.parse(readFileSync(resolve(process.cwd(), 'src/index.css'), 'utf8'));
+const source = readFileSync(resolve(process.cwd(), 'src/pages/Pipelines.jsx'), 'utf8');
 
 function normalized(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
@@ -39,5 +40,19 @@ describe('Generic CRM Sales Pipelines spacing', () => {
     )).toMatchObject({
       padding: '0 !important',
     });
+  });
+
+  it('keeps the header fixed and scrolls only the pipeline cards', () => {
+    expect(source).toContain('className="generic-pipelines-header"');
+    expect(source).toContain('className="generic-pipelines-scroll-region"');
+    expect(declarationsFor(
+      'body[data-vertical="generic"] .generic-pipelines-page',
+    )).toMatchObject({ display: 'flex', 'flex-direction': 'column', overflow: 'hidden' });
+    expect(declarationsFor(
+      'body[data-vertical="generic"] .generic-pipelines-header',
+    )).toMatchObject({ flex: '0 0 auto' });
+    expect(declarationsFor(
+      'body[data-vertical="generic"] .generic-pipelines-scroll-region',
+    )).toMatchObject({ flex: '1 1 auto', 'min-height': '0', 'overflow-y': 'auto' });
   });
 });

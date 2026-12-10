@@ -1381,7 +1381,7 @@ export default function WhatsAppThreads({
               tenant's own credentials, so there is nothing to scan here.
             • web  — QR-scan bar; scan from your phone to link a number. */}
         {isMeta ? (
-          <WhatsAppMetaConnectBar isAdmin={isAdmin} />
+          <WhatsAppMetaConnectBar isAdmin={isAdmin} isGeneric={isGeneric} />
         ) : (
           <WhatsAppWebConnect
             apiBase="/api/whatsapp-web"

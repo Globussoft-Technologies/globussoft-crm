@@ -325,7 +325,7 @@ const Pipelines = () => {
         `}</style>
       )}
       {/* Header */}
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isGeneric ? '0.75rem' : '2rem' }}>
+      <header className="generic-pipelines-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isGeneric ? '0.75rem' : '2rem' }}>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '0.75rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <GitBranch size={24} style={{ color: 'var(--accent-color)' }} />
@@ -354,6 +354,7 @@ const Pipelines = () => {
       </header>
 
       {/* Body */}
+      <div className="generic-pipelines-scroll-region">
       {loading ? (
         <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>Loading pipelines...</div>
       ) : pipelines.length === 0 ? (
@@ -464,6 +465,7 @@ const Pipelines = () => {
       )}
 
       {!isGeneric && <PipelineStagesManager />}
+      </div>
 
       {/* Modal */}
       {showModal && (

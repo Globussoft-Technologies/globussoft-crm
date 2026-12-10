@@ -51,6 +51,29 @@ describe("Generic CRM contact profile responsiveness", () => {
     );
   });
 
+  it("themes Generic CRM profile surfaces and action dialogs with semantic tokens", () => {
+    expect(profileCss).toMatch(
+      /body\[data-vertical="generic"\]\s+:is\(\s*\.cp-header,[\s\S]*?\.cp-ov-card[\s\S]*?\)\s*\{[^}]*background:\s*var\(--surface-color,[^}]*color:\s*var\(--text-primary\)/s,
+    );
+    expect(profileCss).toMatch(
+      /body\[data-vertical="generic"\]\s+:is\(\s*\.cp-note-composer,[\s\S]*?\.cf-panel[\s\S]*?\)\s*\{[^}]*background:\s*var\(--modal-bg,[^}]*color:\s*var\(--text-primary\)/s,
+    );
+    expect(profileCss).toMatch(
+      /body\[data-vertical="generic"\]\s+:is\(\.cp-meeting-footer,\s*\.cf-footer\)\s*\{[^}]*background:\s*var\(--modal-bg,[^}]*border-color:\s*var\(--border-color\)/s,
+    );
+    expect(profileCss).toMatch(
+      /body\[data-vertical="generic"\]\s+\.cp-profile-fixed--generic\s+\.cp-main\s*\{[^}]*scrollbar-color:\s*var\(--scrollbar-thumb\)\s+var\(--subtle-bg\)/s,
+    );
+    expect(profileCss).toMatch(
+      /body\[data-vertical="generic"\]\s+\.cp-profile-fixed--generic\s+\.cp-main::-webkit-scrollbar-thumb:hover\s*\{[^}]*background:\s*var\(--scrollbar-thumb-hover\)/s,
+    );
+    expect(profileCss).toMatch(/\.cp-filter:not\(\.active\)/);
+    expect(profileCss).toMatch(/\.cp-step:not\(\.done\):not\(\.current\)/);
+    expect(profileCss).toMatch(
+      /:where\(body\[data-vertical="generic"\]\)\s+\.cf-row\s*\{[^}]*background:\s*var\(--surface-color,[^}]*color:\s*var\(--text-primary\)[^}]*\}/s,
+    );
+  });
+
   it("steps typography down at the zoomed laptop breakpoint without changing desktop type", () => {
     expect(profileCss).toMatch(
       /@container\s*\(max-width:\s*1200px\)[\s\S]*?body\[data-vertical="generic"\]\s+\.cp-profile-fixed--generic\s*\{[^}]*font-size:\s*0\.8rem/s,

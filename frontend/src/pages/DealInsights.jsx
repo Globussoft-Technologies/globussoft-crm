@@ -294,7 +294,7 @@ export default function DealInsights() {
   // list (browse pages backend row windows), deals in OPEN_DEALS.
   const pageUnit = isOpenDealsView ? 'deal' : 'insight';
   const paginationBar = totalItems > 0 ? (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginTop: '1.5rem', padding: '1rem 1.25rem', border: '1px solid var(--border-color)', borderRadius: '12px', background: 'var(--card-bg, #fff)' }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginTop: '1.5rem', padding: '1rem 1.25rem', border: '1px solid var(--border-color)', borderRadius: '12px', background: isGeneric ? 'var(--surface-color, #fff)' : 'var(--card-bg, #fff)' }}>
       <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', margin: 0 }}>
         Showing {startItem}-{endItem} of {totalItems} {pageUnit}{totalItems !== 1 ? 's' : ''}
       </p>
@@ -420,6 +420,7 @@ export default function DealInsights() {
 
   return (
     <div className="deal-insights-page" style={{ padding: '2rem', minHeight: '100%', animation: 'fadeIn 0.4s ease-out' }}>
+      <div className="deal-insights-fixed-header">
       {/* Header */}
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: isGeneric ? '0.75rem' : '1.75rem', gap: '1rem', flexWrap: 'wrap' }}>
         <div>
@@ -523,8 +524,10 @@ export default function DealInsights() {
           </label>
         </div>
       </div>
+      </div>
 
       {/* Show Open Deals list OR Insights based on filter */}
+      <div className="deal-insights-scroll-region">
       {loading ? (
         <div className="card" style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
           Loading...
@@ -679,7 +682,7 @@ export default function DealInsights() {
           {visibleEntries.map(([dealId, items]) => {
             const deal = dealById[dealId];
             return (
-              <div key={dealId} className="card" style={{ padding: '2rem', marginBottom: isGeneric ? '1rem' : '1.5rem', border: '1px solid var(--border-color)' }}>
+              <div key={dealId} className="card deal-insights-group-card" style={{ padding: '2rem', marginBottom: isGeneric ? '1rem' : '1.5rem', border: '1px solid var(--border-color)' }}>
                 {/* Deal header */}
                 <div
                   className="deal-insights-group-header"
@@ -795,6 +798,7 @@ export default function DealInsights() {
           {paginationBar}
         </>
       )}
+      </div>
 
       {/* Insights Detail Modal */}
       {selectedDealId && (

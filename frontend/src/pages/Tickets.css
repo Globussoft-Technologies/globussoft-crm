@@ -38,6 +38,14 @@
   backdrop-filter: blur(3px);
 }
 
+body[data-vertical="generic"] .tickets-create-ticket-backdrop {
+  align-items: center;
+}
+
+.tickets-required-marker {
+  color: var(--danger-color, #ef4444);
+}
+
 .tickets-create-modal {
   box-sizing: border-box;
   width: min(100%, 720px);
@@ -49,6 +57,40 @@
   margin: 1rem auto;
   padding: clamp(1.25rem, 2.5vw, 1.75rem) !important;
   box-shadow: 0 20px 60px rgba(15, 23, 42, 0.28);
+}
+
+body[data-vertical="generic"] .tickets-create-ticket-modal.card {
+  background: var(--modal-bg, #fff) !important;
+  background-color: var(--modal-bg, #fff) !important;
+  background-image: none !important;
+  color: var(--text-primary) !important;
+  opacity: 1 !important;
+  filter: none !important;
+  transform: none !important;
+  transition: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-color: var(--border-color) !important;
+  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.28) !important;
+  isolation: isolate;
+}
+
+body[data-vertical="generic"] .tickets-create-ticket-modal.card:hover {
+  background: var(--modal-bg, #fff) !important;
+  opacity: 1 !important;
+  transform: none !important;
+  border-color: var(--border-color) !important;
+  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.28) !important;
+}
+
+body[data-vertical="generic"] .tickets-create-ticket-modal.card::before {
+  display: none !important;
+  content: none !important;
+}
+
+body[data-vertical="generic"] .tickets-create-ticket-modal.card:hover::before {
+  display: none !important;
+  content: none !important;
 }
 
 .tickets-create-modal form {
@@ -777,9 +819,17 @@ body[data-vertical="generic"] .tickets-page .tickets-table tbody tr:hover td {
 body[data-vertical="generic"] .tickets-summary-cards {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0.65rem;
   margin-bottom: 1rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 2px 4px;
+  scrollbar-width: thin;
+}
+
+body[data-vertical="generic"] .tickets-summary-cards > .compact-stat-chip {
+  flex: 0 0 auto;
 }
 
 .tickets-summary-card {

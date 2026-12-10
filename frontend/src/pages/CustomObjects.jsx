@@ -51,7 +51,7 @@ export default function CustomObjects() {
       {loading ? <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-secondary)' }}>Building Entity Abstraction Map...</div> : (
         <div className="custom-objects-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))', gap: '1.5rem' }}>
           {entities.map(ent => (
-            <div key={ent.id} className="card" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column' }}>
+            <div key={ent.id} className="card custom-object-entity-card" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1rem' }}>
                 <div style={{ background: 'rgba(236, 72, 153, 0.1)', padding: '0.75rem', borderRadius: '12px', color: '#ec4899' }}>
                   <Layers size={24} />
@@ -67,7 +67,7 @@ export default function CustomObjects() {
                 <h4 style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>Dynamically Generated Schema Fields:</h4>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
                   {ent.fields.map(f => (
-                    <span key={f.id} style={{ fontSize: '0.75rem', background: 'var(--bg-color)', border: '1px solid var(--border-color)', padding: '0.25rem 0.5rem', borderRadius: '4px', color: '#f8fafc' }}>
+                    <span className="custom-object-field-badge" key={f.id} style={{ fontSize: '0.75rem', background: 'var(--bg-color)', border: '1px solid var(--border-color)', padding: '0.25rem 0.5rem', borderRadius: '4px', color: 'var(--text-primary)' }}>
                       {f.name} <span style={{color: '#ec4899', opacity: 0.9, marginLeft: '0.4rem', fontWeight: '600'}}>{f.type}</span>
                     </span>
                   ))}
@@ -87,12 +87,15 @@ export default function CustomObjects() {
       )}
 
       {showAdd && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(15, 23, 42, 0.9)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, animation: 'fadeIn 0.2s ease-out' }}>
+        <div className="custom-object-create-backdrop" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(15, 23, 42, 0.9)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, animation: 'fadeIn 0.2s ease-out' }}>
           <div className="card custom-object-create-modal" style={{ padding: '2.5rem', width: '600px', maxHeight: '90vh', overflowY: 'auto', border: '1px solid rgba(236, 72, 153, 0.4)', boxShadow: '0 25px 50px rgba(0,0,0,0.8)' }}>
-            <h3 style={{ fontSize: '1.5rem', fontWeight: 'bold', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <Database size={24} color="#ec4899"/> Formulate Schema Boundaries
-            </h3>
-            <form onSubmit={handleAddEntity} style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+            <div className="custom-object-create-modal__header">
+              <h3 style={{ fontSize: '1.5rem', fontWeight: 'bold', margin: 0, display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <Database size={24} color="#ec4899"/> Formulate Schema Boundaries
+              </h3>
+            </div>
+            <form className="custom-object-create-modal__form" onSubmit={handleAddEntity} style={{ display: 'flex', flexDirection: 'column' }}>
+              <div className="custom-object-create-modal__body" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>Entity Name</label>
                 <input type="text" name="name" required className="input-field" placeholder="e.g. Properties" value={newEntity.name} onChange={e=>setNewEntity({...newEntity, name: e.target.value})} style={{ background: 'var(--input-bg)' }} />
@@ -123,9 +126,10 @@ export default function CustomObjects() {
                   ))}
                 </div>
               </div>
+              </div>
 
-              <div className="custom-object-modal-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '1.5rem' }}>
-                <button type="button" onClick={()=>setShowAdd(false)} style={{ background: 'transparent', color: 'var(--text-secondary)', border: 'none', cursor: 'pointer' }}>Cancel</button>
+              <div className="custom-object-modal-actions custom-object-create-modal__footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem' }}>
+                <button type="button" className="custom-object-create-modal__cancel" onClick={()=>setShowAdd(false)} style={{ cursor: 'pointer' }}>Cancel</button>
                 <button type="submit" className="btn-primary" style={{ background: '#ec4899', border: 'none', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><CheckCircle2 size={18}/> Create Schema</button>
               </div>
             </form>

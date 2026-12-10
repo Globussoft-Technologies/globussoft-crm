@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 const root = postcss.parse(
   readFileSync(resolve(process.cwd(), 'src/pages/Tickets.css'), 'utf8'),
 );
+const source = readFileSync(resolve(process.cwd(), 'src/pages/Tickets.jsx'), 'utf8');
 
 function normalized(value) {
   return String(value || '').replace(/\s+/g, ' ').trim();
@@ -13,18 +14,21 @@ function normalized(value) {
 
 function declarationsFor(selector) {
   const wantedSelector = normalized(selector);
-  let match;
+  let match = {};
 
   root.walkRules((rule) => {
     if (normalized(rule.selector) !== wantedSelector) return;
-    match = Object.fromEntries(
+    match = {
+      ...match,
+      ...Object.fromEntries(
       rule.nodes
         .filter((node) => node.type === 'decl')
         .map((node) => [node.prop, `${node.value}${node.important ? ' !important' : ''}`]),
-    );
+      ),
+    };
   });
 
-  return match;
+  return Object.keys(match).length ? match : undefined;
 }
 
 describe('Generic CRM Support Tickets layout', () => {
@@ -64,5 +68,33 @@ describe('Generic CRM Support Tickets layout', () => {
     )).toMatchObject({
       transition: 'none !important',
     });
+  });
+
+  it('keeps all compact ticket summary filters on one horizontal line', () => {
+    expect(declarationsFor(
+      'body[data-vertical="generic"] .tickets-summary-cards',
+    )).toMatchObject({
+      display: 'flex',
+      'flex-wrap': 'nowrap',
+      'overflow-x': 'auto',
+    });
+  });
+
+  it('keeps the create-ticket modal opaque and stationary', () => {
+    expect(source).toContain('className="tickets-modal-backdrop tickets-create-ticket-backdrop"');
+    expect(source).toContain('className="card tickets-create-modal tickets-create-ticket-modal"');
+    expect(source).toContain('Subject <span className="tickets-required-marker" aria-hidden="true">*</span>');
+    expect(declarationsFor(
+      'body[data-vertical="generic"] .tickets-create-ticket-backdrop',
+    )).toMatchObject({ 'align-items': 'center' });
+    expect(declarationsFor(
+      'body[data-vertical="generic"] .tickets-create-ticket-modal.card',
+    )).toMatchObject({ opacity: '1 !important', transform: 'none !important' });
+    expect(declarationsFor(
+      'body[data-vertical="generic"] .tickets-create-ticket-modal.card:hover',
+    )).toMatchObject({ opacity: '1 !important', transform: 'none !important' });
+    expect(declarationsFor(
+      'body[data-vertical="generic"] .tickets-create-ticket-modal.card:hover::before',
+    )).toMatchObject({ display: 'none !important', content: 'none !important' });
   });
 });

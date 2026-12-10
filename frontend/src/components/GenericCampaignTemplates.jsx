@@ -19,6 +19,17 @@ const TEMPLATE_FILTERS = [
 ];
 
 const EMPTY_TEMPLATE = { name: '', subject: '', category: 'General', body: '', channel: 'EMAIL' };
+const META_NOT_CONNECTED_MESSAGE = 'Meta is not connected. Connect your WhatsApp Business account before syncing templates.';
+
+function getWhatsAppSyncErrorMessage(error) {
+  if (['NOT_CONNECTED', 'INCOMPLETE_CONFIG', 'NO_TOKEN'].includes(error?.code)) {
+    return META_NOT_CONNECTED_MESSAGE;
+  }
+  if (['WHATSAPP_TOKEN_EXPIRED', 'WHATSAPP_ACCESS_TOKEN_INVALID'].includes(error?.code)) {
+    return 'Your Meta access token is expired or invalid. Reconnect WhatsApp before syncing templates.';
+  }
+  return error?.message || 'Failed to sync WhatsApp templates from Meta';
+}
 const TEMPLATE_DRAFT_PREFIX = 'globuscrm:campaign-template-draft:v1';
 const GENERIC_SYSTEM_CATEGORY_PREFIX = 'System: Generic CRM:';
 const GENERIC_SMS_MESSAGE_LIMIT = 150;
@@ -250,7 +261,7 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
     if (TEMPLATE_FILTERS.some(channel => channel.value === initialChannel)) return initialChannel;
     return TEMPLATE_FILTERS.some(channel => channel.value === requestedChannel) ? requestedChannel : 'EMAIL';
   });
-  const [templatePagination, setTemplatePagination] = useState({ page: 1, pageSize: 10, total: 0, totalPages: 1 });
+  const [templatePagination, setTemplatePagination] = useState({ page: 1, pageSize: 12, total: 0, totalPages: 1 });
   const [loading, setLoading] = useState(true);
   const [templateLoadError, setTemplateLoadError] = useState('');
   const [editor, setEditor] = useState(null);
@@ -384,7 +395,7 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
     setTemplateLoadError('');
     try {
       const channelQuery = templateChannel === 'ALL' ? '' : `&channel=${templateChannel}`;
-      const result = await fetchApi(`/api/email-templates?paginate=1&page=${templatePage}&limit=10${channelQuery}`);
+      const result = await fetchApi(`/api/email-templates?paginate=1&page=${templatePage}&limit=12${channelQuery}`);
       if (requestId !== templateRequest.current) return;
       setTemplates(Array.isArray(result) ? result : (result?.items || []));
       if (result?.pagination) setTemplatePagination(result.pagination);
@@ -706,6 +717,7 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
       const result = await fetchApi('/api/whatsapp/templates/sync', {
         method: 'POST',
         body: JSON.stringify({}),
+        silent: true,
       });
       setWhatsAppRefreshKey(value => value + 1);
       const synced = Number(result?.synced);
@@ -713,7 +725,8 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
         ? `Synced ${synced} WhatsApp template${synced === 1 ? '' : 's'} from Meta`
         : 'WhatsApp templates synced from Meta');
     } catch (error) {
-      notify.error(error?.message || 'Failed to sync WhatsApp templates from Meta');
+      const message = getWhatsAppSyncErrorMessage(error);
+      notify.error(message);
     } finally {
       setSyncingWhatsAppTemplates(false);
     }
@@ -761,9 +774,9 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
   });
 
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+    <div className="generic-campaign-templates" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
       {!embeddedCreateChannel && <>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
+      <div className="generic-campaign-templates__header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
         <div>
           <h3 style={{ margin: 0, fontSize: '1.25rem' }}>Templates</h3>
         </div>
@@ -785,6 +798,7 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
         </div>
       </div>
 
+      <div className="generic-campaign-templates__scroll-region">
       <div
         data-testid={templateChannel === 'ALL' ? 'generic-all-template-grid' : undefined}
         style={templateChannel === 'ALL'
@@ -870,11 +884,12 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
           <button type="button" className="btn-secondary" disabled={templatePage >= templatePagination.totalPages} onClick={() => setTemplatePage(page => Math.min(templatePagination.totalPages, page + 1))}>Next</button>
         </div>
       )}
+      </div>
       </>}
 
       {editor && <div className="generic-template-backdrop" onClick={() => { setEditor(null); onEmbeddedClose?.(); }} style={modalBackdropStyle}>
         <div role="dialog" aria-label={editor.id ? 'Edit campaign template' : 'Create campaign template'} onClick={event => event.stopPropagation()} className="card modal generic-template-scrollbar generic-template-modal" style={templateEditorModalStyle}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+          <div className="generic-template-modal__header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
             <h3 style={{ margin: 0 }}>{editor.id ? 'Edit Template' : 'New Template'}</h3>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>{!editor.id && <button type="button" className="btn-secondary" onClick={clearTemplateDraft}>Clear draft</button>}<button type="button" onClick={() => { setEditor(null); onEmbeddedClose?.(); }} aria-label="Close" style={iconButtonStyle}><X size={20} /></button></div>
           </div>

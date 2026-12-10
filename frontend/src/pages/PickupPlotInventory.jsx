@@ -255,16 +255,16 @@ function StatusPill({ active, children }) {
   );
 }
 
-function Modal({ title, onClose, children, onSave, saving, saveDisabled = false, wide = false }) {
+function Modal({ title, onClose, children, onSave, saving, saveDisabled = false, wide = false, isGeneric = false }) {
   return (
     <div role="presentation" style={{ position: 'fixed', inset: 0, zIndex: 300, padding: '1rem', background: 'rgba(15,23,42,.62)', display: 'grid', placeItems: 'center' }}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="card" style={{ width: wide ? 'min(920px, 100%)' : 'min(620px, 100%)', maxHeight: '90vh', overflowY: 'auto', padding: '1.5rem', background: 'var(--modal-bg, #fff)', color: 'var(--text-primary)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: '1.25rem' }}>
+      <div role="dialog" aria-modal="true" aria-label={title} className={`card${isGeneric ? ' pickup-plot-modal--generic' : ''}`} style={{ width: wide ? 'min(920px, 100%)' : 'min(620px, 100%)', maxHeight: '90vh', overflowY: 'auto', padding: '1.5rem', background: 'var(--modal-bg, #fff)', color: 'var(--text-primary)' }}>
+        <div className="pickup-plot-modal__header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: '1.25rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.25rem' }}>{title}</h2>
           <button type="button" aria-label="Close dialog" onClick={onClose} style={{ border: 0, background: 'transparent', color: 'var(--text-secondary)', cursor: 'pointer' }}><X size={21} /></button>
         </div>
-        {children}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: '1.4rem' }}>
+        <div className="pickup-plot-modal__body">{children}</div>
+        <div className="pickup-plot-modal__footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: '1.4rem' }}>
           <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
           <button type="button" className="btn-primary" onClick={onSave} disabled={saving || saveDisabled}>{saving ? 'Saving…' : 'Save'}</button>
         </div>
@@ -563,7 +563,7 @@ export default function PickupPlotInventory() {
           data-testid="plot-inventory-table"
           style={{
             flex: '0 0 auto', minHeight: 0, maxHeight: 'calc(100vh - 260px)', width: '100%', maxWidth: '100%',
-            boxSizing: 'border-box', overflowX: 'auto', overflowY: 'auto', padding: 0,
+            boxSizing: 'border-box', overflowX: 'auto', overflowY: isGeneric ? 'hidden' : 'auto', padding: 0,
             scrollbarGutter: 'stable', overscrollBehavior: 'contain',
           }}
         >
@@ -654,7 +654,7 @@ export default function PickupPlotInventory() {
           )}
         </div>
 
-      {plotDialog && <Modal title={plotDialog.id ? 'Edit Plot / Site' : 'Add Plot / Site'} onClose={() => setPlotDialog(null)} onSave={savePlot} saving={saving} saveDisabled={duplicatePlotNumber} wide>
+      {plotDialog && <Modal title={plotDialog.id ? 'Edit Plot / Site' : 'Add Plot / Site'} onClose={() => setPlotDialog(null)} onSave={savePlot} saving={saving} saveDisabled={duplicatePlotNumber} wide isGeneric={isGeneric}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 14 }}>
           <label style={labelStyle}>Name *<input className="input-field" required minLength="2" maxLength="150" style={fieldStyle} value={plotForm.name} onChange={(event) => setPlotForm({ ...plotForm, name: event.target.value })} /></label>
           <label style={labelStyle}>

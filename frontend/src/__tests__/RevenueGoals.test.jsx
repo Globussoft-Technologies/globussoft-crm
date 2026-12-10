@@ -163,9 +163,9 @@ function getGoalWindowBounds() {
   return { currentMonthStart, maxWindowEnd, defaultMonthEnd };
 }
 
-function renderPage({ role = 'ADMIN', userId = 99 } = {}) {
+function renderPage({ role = 'ADMIN', userId = 99, vertical } = {}) {
   return render(
-    <AuthContext.Provider value={{ user: { userId, role } }}>
+    <AuthContext.Provider value={{ user: { userId, role }, tenant: vertical ? { vertical } : undefined }}>
       <RevenueGoals />
     </AuthContext.Provider>
   );
@@ -344,6 +344,20 @@ describe('<RevenueGoals /> — admin page surface', () => {
     expect(dateInputs[1].value).toBe(defaultMonthEnd);
     expect(dateInputs[1].min).toBe(currentMonthStart);
     expect(dateInputs[1].max).toBe(maxWindowEnd);
+  });
+
+  it('scopes the opaque, stationary modal and required markers to Generic CRM', async () => {
+    renderPage({ role: 'ADMIN', vertical: 'generic' });
+    await waitFor(() => expect(screen.getByTestId('revenue-goal-new')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('revenue-goal-new'));
+
+    const heading = await screen.findByRole('heading', { name: /New revenue goal/i });
+    const modal = heading.closest('.revenue-goal-modal');
+    expect(modal).toHaveClass('revenue-goal-modal--generic');
+    expect(modal.parentElement).toHaveClass('revenue-goal-modal-backdrop--generic');
+    expect(modal.querySelectorAll('.revenue-goal-required-marker')).toHaveLength(6);
+    expect(screen.getByText('Notes (optional)')).toBeInTheDocument();
+    expect(document.querySelector('.revenue-goals-progress-card')).toBeInTheDocument();
   });
 
   it('save with empty userId fires notify.error("Pick a staff member.") and does NOT POST', async () => {

@@ -695,6 +695,7 @@ export default function Expenses() {
 
       {isCreateFormOpen && (
         <div
+          className={isGeneric ? 'expense-create-backdrop--generic' : undefined}
           role="dialog"
           aria-modal="true"
           aria-label="Create Expense"
@@ -705,9 +706,9 @@ export default function Expenses() {
             position: 'fixed',
             inset: 0,
             zIndex: 1000,
-            background: 'var(--catalogue-modal-backdrop)',
-            backdropFilter: 'blur(4px)',
-            WebkitBackdropFilter: 'blur(4px)',
+            background: isGeneric ? 'rgba(15, 23, 42, 0.5)' : 'var(--catalogue-modal-backdrop)',
+            backdropFilter: isGeneric ? 'none' : 'blur(4px)',
+            WebkitBackdropFilter: isGeneric ? 'none' : 'blur(4px)',
             display: 'flex',
             alignItems: 'flex-start',
             justifyContent: 'center',
@@ -717,7 +718,7 @@ export default function Expenses() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="expense-create-modal"
+            className={`expense-create-modal${isGeneric ? ' expense-create-modal--generic' : ''}`}
             style={{
               padding: '1.5rem',
               width: '720px',
@@ -735,7 +736,7 @@ export default function Expenses() {
               boxShadow: '0 25px 50px -12px rgba(0,0,0,0.28)',
             }}
           >
-            <h3 style={{ fontSize: '1.15rem', fontWeight: '600', marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+            <h3 className={isGeneric ? 'expense-create-modal__header' : undefined} style={{ fontSize: '1.15rem', fontWeight: '600', marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <Plus size={20} color="var(--accent-color)" /> New Expense
               </span>
@@ -752,7 +753,8 @@ export default function Expenses() {
                 <XCircle size={18} />
               </button>
             </h3>
-            <form onSubmit={(e) => createExpense(e, 'Pending')} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <form className={isGeneric ? 'expense-create-modal__form' : undefined} onSubmit={(e) => createExpense(e, 'Pending')} style={{ display: 'flex', flexDirection: 'column', gap: isGeneric ? 0 : '1.25rem' }}>
+              <div className={isGeneric ? 'expense-create-modal__body' : undefined}>
               {isTravel && <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>
                   Expense For <span style={{ color: '#ef4444' }}>*</span>
@@ -869,7 +871,13 @@ export default function Expenses() {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
+                </>
+              )}
+
+              </div>
+
+              {form.expenseType && (
+              <div className={isGeneric ? 'expense-create-modal__footer' : undefined} style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={() => setIsCreateFormOpen(false)}
@@ -886,7 +894,6 @@ export default function Expenses() {
                   Submit for Approval
                 </button>
               </div>
-                </>
               )}
             </form>
           </div>
@@ -895,6 +902,7 @@ export default function Expenses() {
 
       {selectedExpense && (
         <div
+          className={isGeneric ? 'expense-details-backdrop--generic' : undefined}
           role="dialog"
           aria-modal="true"
           aria-label={`Expense details for ${selectedExpense.title || 'expense'}`}
@@ -905,8 +913,9 @@ export default function Expenses() {
             position: 'fixed',
             inset: 0,
             zIndex: 1000,
-            background: 'var(--catalogue-modal-backdrop)',
-            backdropFilter: 'blur(4px)',
+            background: isGeneric ? 'rgba(15, 23, 42, 0.5)' : 'var(--catalogue-modal-backdrop)',
+            backdropFilter: isGeneric ? 'none' : 'blur(4px)',
+            WebkitBackdropFilter: isGeneric ? 'none' : 'blur(4px)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -915,6 +924,7 @@ export default function Expenses() {
           }}
         >
           <div
+            className={isGeneric ? 'expense-details-modal--generic' : undefined}
             onClick={(e) => e.stopPropagation()}
             style={{
               width: 'min(620px, 100%)',

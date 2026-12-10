@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Edit2, MapPin, Phone, Plus, Power, Receipt, X } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
@@ -8,6 +8,7 @@ import ResizableTableHeader from '../components/ResizableTableHeader';
 import useResizableColumnWidths from '../utils/useResizableColumnWidths';
 import { validatePersonName, validatePhoneNumber } from '../utils/pickupPlotValidation';
 import PageHeaderInfo from '../components/PageHeaderInfo';
+import { AuthContext } from '../App';
 import {
   expandPlotGroupKeys,
   groupPlotsByName,
@@ -66,6 +67,8 @@ function transportAssignments(customerIds, customerOptions) {
 }
 
 export default function BillingPersons() {
+  const { tenant } = useContext(AuthContext);
+  const isGeneric = (tenant?.vertical || 'generic') === 'generic';
   const notify = useNotify();
   const [rows, setRows] = useState([]);
   const [staffUsers, setStaffUsers] = useState([]);
@@ -253,12 +256,12 @@ export default function BillingPersons() {
           </div>
         </div>
 
-      {editing && <BillingPersonModal form={form} setForm={setForm} editing={editing} staffUsers={staffUsers} customerOptions={customerOptions} plotOptions={plotOptions} saving={saving} onClose={() => setEditing(null)} onSave={save} />}
+      {editing && <BillingPersonModal form={form} setForm={setForm} editing={editing} staffUsers={staffUsers} customerOptions={customerOptions} plotOptions={plotOptions} saving={saving} onClose={() => setEditing(null)} onSave={save} isGeneric={isGeneric} />}
     </div>
   );
 }
 
-function BillingPersonModal({ form, setForm, editing, staffUsers, customerOptions, plotOptions, saving, onClose, onSave }) {
+function BillingPersonModal({ form, setForm, editing, staffUsers, customerOptions, plotOptions, saving, onClose, onSave, isGeneric }) {
   const field = { width: '100%', marginTop: 5, boxSizing: 'border-box' };
   const selectedPlots = new Set(form.plotSiteIds.map(Number));
   const assignablePlotOptions = plotOptions.filter(isAssignablePlot);
@@ -270,7 +273,7 @@ function BillingPersonModal({ form, setForm, editing, staffUsers, customerOption
     && (!customer.claimedByPersonId || Number(customer.claimedByPersonId) === Number(editing?.id))
   ));
   return <div role="presentation" style={{ position: 'fixed', inset: 0, zIndex: 300, padding: '1rem', background: 'rgba(15,23,42,.62)', display: 'grid', placeItems: 'center' }}>
-    <div role="dialog" aria-modal="true" aria-label={`${editing.id ? 'Edit' : 'Add'} Billing Person`} className="card" style={{ width: 'min(620px,100%)', padding: '1.5rem', opacity: 1, background: 'var(--popover-bg, #fff)', backdropFilter: 'none' }}>
+    <div role="dialog" aria-modal="true" aria-label={`${editing.id ? 'Edit' : 'Add'} Billing Person`} className={`card${isGeneric ? ' billing-person-modal--generic' : ''}`} style={{ width: 'min(620px,100%)', padding: '1.5rem', opacity: 1, background: 'var(--popover-bg, #fff)', backdropFilter: 'none' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}><h2 style={{ margin: 0 }}>{editing.id ? 'Edit' : 'Add'} Billing Person</h2><button type="button" aria-label="Close dialog" onClick={onClose} style={{ border: 0, background: 'transparent' }}><X size={21} /></button></div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,220px),1fr))', gap: 14, marginTop: 20 }}>
         {!editing.id && <label>Login account<select className="input-field" aria-label="Billing login setup" style={field} value={form.accountMode} onChange={(event) => setForm({ ...form, accountMode: event.target.value, staffUserId: '', email: '', password: '' })}><option value="create">Create a new billing login</option><option value="existing">Assign existing staff with workspace access</option></select></label>}

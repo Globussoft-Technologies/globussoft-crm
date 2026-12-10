@@ -174,7 +174,9 @@ describe('<Sandbox /> — page surface + role gate', () => {
     renderSandbox('ADMIN');
     expect(await screen.findByText(/No snapshots yet\./i)).toBeInTheDocument();
     // Snapshot count header reflects 0.
-    expect(screen.getByText(/Saved Snapshots \(0\)/i)).toBeInTheDocument();
+    const snapshotsHeading = screen.getByText(/Saved Snapshots \(0\)/i);
+    expect(snapshotsHeading).toBeInTheDocument();
+    expect(snapshotsHeading.closest('.card')).toHaveClass('sandbox-snapshots-card');
   });
 
   it('renders one row per snapshot with name, id badge, description, and formatted size', async () => {
@@ -202,6 +204,10 @@ describe('<Sandbox /> — page surface + role gate', () => {
     fetchApiMock.mockImplementation(defaultFetchMock);
 
     fireEvent.click(screen.getByRole('button', { name: /Create Snapshot/i }));
+
+    const modalHeading = screen.getByRole('heading', { name: /Create Snapshot/i });
+    expect(modalHeading.closest('.sandbox-modal-card')).toBeInTheDocument();
+    expect(modalHeading.closest('.sandbox-modal-backdrop')).toBeInTheDocument();
 
     const nameInput = screen.getByPlaceholderText(/Pre-migration baseline/i);
     fireEvent.change(nameInput, { target: { value: 'Tick #200 baseline' } });

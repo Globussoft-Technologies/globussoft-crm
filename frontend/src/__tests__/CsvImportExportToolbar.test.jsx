@@ -1303,6 +1303,14 @@ describe("CsvImportExportToolbar", () => {
     ]);
     fireEvent.click(dropdown.parentElement.querySelector("button"));
     const listbox = screen.getByRole("listbox", { name: "CRM field for Email options" });
+    expect(listbox).toHaveClass("generic-import-mapping-picker");
+    expect(listbox).toHaveStyle({ minWidth: "240px", maxWidth: "min(270px, calc(100vw - 2rem))" });
+    const pickerHeader = within(listbox).getByRole("searchbox", { name: "CRM field for Email search" }).parentElement;
+    expect(pickerHeader).toHaveClass("generic-import-mapping-picker-header");
+    expect(within(pickerHeader).getByRole("option", { name: /Add new field/i })).toHaveClass("generic-import-mapping-picker-add");
+    const pickerOptions = within(listbox).getByTestId("generic-import-mapping-picker-options");
+    expect(pickerOptions).toHaveClass("generic-import-mapping-picker-options");
+    expect(within(pickerOptions).queryByRole("option", { name: /Add new field/i })).not.toBeInTheDocument();
     fireEvent.change(within(listbox).getByRole("searchbox", { name: "CRM field for Email search" }), { target: { value: "zeta" } });
     expect(within(listbox).getByRole("option", { name: "Zeta" })).toBeInTheDocument();
     expect(within(listbox).queryByRole("option", { name: "Alpha" })).not.toBeInTheDocument();

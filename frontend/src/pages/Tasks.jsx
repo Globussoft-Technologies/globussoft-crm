@@ -13,6 +13,7 @@ import TagPickerPopover from './wellness/patients/TagPickerPopover';
 import { tagChipStyle, chipRemoveStyle, modalInputStyle, filterLabelStyle } from './wellness/patients/styles';
 import { tagColour } from './wellness/patients/constants';
 import PageHeaderInfo from '../components/PageHeaderInfo';
+import CompactStatChip from '../components/CompactStatChip';
 
 const PRIORITY_CONFIG = {
   Critical: { color: '#ef4444', bg: 'rgba(239,68,68,0.08)', border: '#ef4444', pulse: true },
@@ -950,6 +951,18 @@ export default function Tasks() {
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+          {isGeneric && tasks.length > 0 && (
+            <label className={`tasks-filterbar__search tasks-header-search--generic${filters.q ? ' is-active' : ''}`}>
+              <Search size={14} />
+              <input
+                type="search"
+                aria-label="Search tasks"
+                placeholder="Search title, notes, client…"
+                value={filters.q}
+                onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))}
+              />
+            </label>
+          )}
           {isGeneric && (
             <button
               type="button"
@@ -1050,44 +1063,17 @@ export default function Tasks() {
         </div>
       )}
 
+      <div className={isGeneric ? 'tasks-controls-row--generic' : 'tasks-controls-stack'}>
       {allActiveTasks.length > 0 && (
         isGeneric ? (
-          <div className="tasks-summary-cards" aria-label="Task summary">
-            <div className="tasks-summary-card">
-              <span className="tasks-summary-card__label">TOTAL PENDING</span>
-              <strong>{pendingCount}</strong>
-              <span className="tasks-summary-card__hint">Pending tasks</span>
-            </div>
-            <div className="tasks-summary-card tasks-summary-card--all">
-              <span className="tasks-summary-card__label">ALL TASKS</span>
-              <strong>{pendingAndInProgressCount}</strong>
-              <span className="tasks-summary-card__hint">Pending and in progress</span>
-            </div>
-            <div className="tasks-summary-card tasks-summary-card--progress">
-              <span className="tasks-summary-card__label">IN PROGRESS</span>
-              <strong>{inProgressCount}</strong>
-              <span className="tasks-summary-card__hint">Currently underway</span>
-            </div>
-            <div className="tasks-summary-card tasks-summary-card--completed">
-              <span className="tasks-summary-card__label">COMPLETED TASKS</span>
-              <strong>{allCompletedTasks.length}</strong>
-              <span className="tasks-summary-card__hint">Finished tasks</span>
-            </div>
-            <div className="tasks-summary-card tasks-summary-card--critical">
-              <span className="tasks-summary-card__label">CRITICAL</span>
-              <strong>{criticalCount}</strong>
-              <span className="tasks-summary-card__hint">Highest priority</span>
-            </div>
-            <div className="tasks-summary-card tasks-summary-card--high">
-              <span className="tasks-summary-card__label">HIGH PRIORITY</span>
-              <strong>{highCount}</strong>
-              <span className="tasks-summary-card__hint">Needs attention</span>
-            </div>
-            <div className="tasks-summary-card tasks-summary-card--overdue">
-              <span className="tasks-summary-card__label">OVERDUE</span>
-              <strong>{overdueCount}</strong>
-              <span className="tasks-summary-card__hint">Past due tasks</span>
-            </div>
+          <div className="tasks-summary-chips--generic" role="group" aria-label="Task summary">
+            <CompactStatChip icon={Clock} label="TOTAL PENDING" value={pendingCount} color="var(--accent-color)" />
+            <CompactStatChip icon={Flame} label="ALL TASKS" value={pendingAndInProgressCount} color="#6366f1" />
+            <CompactStatChip icon={Clock} label="IN PROGRESS" value={inProgressCount} color="#0284c7" />
+            <CompactStatChip icon={CheckCircle2} label="COMPLETED TASKS" value={allCompletedTasks.length} color="#059669" />
+            <CompactStatChip icon={AlertTriangle} label="CRITICAL" value={criticalCount} color="#dc2626" />
+            <CompactStatChip icon={Flame} label="HIGH PRIORITY" value={highCount} color="#ea580c" />
+            <CompactStatChip icon={AlertTriangle} label="OVERDUE" value={overdueCount} color="#ef4444" />
           </div>
         ) : <div className="tasks-chips" role="group" aria-label="Filter the queue">
           {criticalCount > 0 && (
@@ -1133,8 +1119,8 @@ export default function Tasks() {
 
       {/* Filter bar */}
       {tasks.length > 0 && (
-        <div className="tasks-filterbar">
-          <label className={`tasks-filterbar__search${isGeneric && filters.q ? ' is-active' : ''}`}>
+        <div className={`tasks-filterbar${isGeneric ? ' tasks-filterbar--generic' : ''}`}>
+          {!isGeneric && <label className="tasks-filterbar__search">
             <Search size={14} />
             <input
               type="search"
@@ -1143,7 +1129,7 @@ export default function Tasks() {
               value={filters.q}
               onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))}
             />
-          </label>
+          </label>}
 
           <select
             aria-label="Filter by priority"
@@ -1213,6 +1199,7 @@ export default function Tasks() {
           )}
         </div>
       )}
+      </div>
 
       {/* #893: Queue + Completed are now the full width. The Enqueue Activity
          form lives in the drawer below, opened by the header CTA. */}
@@ -1226,11 +1213,7 @@ export default function Tasks() {
           style={{ padding: '2rem' }}
         >
           {isGeneric ? (
-            filtersActive && (
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '1rem' }}>
-                <span className="tasks-filterbar__count">{activeTasks.length} of {allActiveTasks.length} shown</span>
-              </div>
-            )
+            null
           ) : (
             <h3 style={{ fontSize: '1.15rem', fontWeight: '600', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <Phone size={20} color="var(--danger-color)" /> Active Priority Queue
@@ -1398,7 +1381,7 @@ export default function Tasks() {
               padding: '1.25rem', background: 'rgba(15, 23, 42, 0.55)',
             }}
           >
-            <div className="card" style={{ width: 'min(900px, 100%)', height: 'min(720px, calc(100vh - 3rem))', maxHeight: 'calc(100vh - 3rem)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--modal-bg, #fff)', padding: '1.5rem' }}>
+            <div className="card task-history-modal" style={{ width: 'min(900px, 100%)', height: 'min(720px, calc(100vh - 3rem))', maxHeight: 'calc(100vh - 3rem)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--modal-bg, #fff)', padding: '1.5rem' }}>
               <div style={{ display: 'flex', flex: '0 0 auto', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', marginBottom: '1.25rem' }}>
                 <h2 id="task-history-title" style={{ fontSize: '1.2rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
                   <CheckCircle2 size={20} color="var(--success-color)" /> Completed Log
@@ -1449,14 +1432,15 @@ export default function Tasks() {
             onClick={(e) => { if (e.target === e.currentTarget) setShowTaskRules(false); }}
             style={{ position: 'fixed', inset: 0, zIndex: 1001, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', background: 'rgba(15, 23, 42, 0.55)' }}
           >
-            <div className="card task-rules-modal" style={{ width: 'min(760px, 100%)', maxHeight: '90vh', boxSizing: 'border-box', overflowY: 'auto', overflowX: 'hidden', background: 'var(--modal-bg, #fff)', padding: '1.5rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '1rem' }}>
+            <div className="task-rules-modal" style={{ width: 'min(760px, 100%)', maxHeight: '90vh', boxSizing: 'border-box', overflow: 'hidden', background: 'var(--modal-bg, #fff)' }}>
+              <div className="task-rules-modal__header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
                 <div>
                   <h2 id="task-rules-title" style={{ margin: 0, fontSize: '1.2rem' }}>Task assignment rules</h2>
                   <p style={{ margin: '0.3rem 0 0', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>Rules control which role can assign tasks to which role.</p>
                 </div>
                 <button type="button" onClick={() => setShowTaskRules(false)} className="btn-secondary" aria-label="Close task rules" style={{ padding: '0.4rem' }}><X size={16} /></button>
               </div>
+              <div className="task-rules-modal__body">
               <div style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem', marginBottom: '1rem' }}>
                 <strong style={{ display: 'block', marginBottom: '0.65rem', fontSize: '0.85rem' }}>{taskRules.some((rule) => rule.id === taskRuleDraft.id) ? 'Edit assignment rule' : 'Add assignment rule'}</strong>
                 <input value={taskRuleDraft.name} onChange={(e) => setTaskRuleDraft({ ...taskRuleDraft, name: e.target.value })} placeholder="Rule name" style={{ ...modalInputStyle, width: '100%', boxSizing: 'border-box', marginBottom: '0.6rem' }} />
@@ -1481,7 +1465,8 @@ export default function Tasks() {
                   </div>;
                 })}
               </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '1.25rem' }}><button type="button" onClick={() => setShowTaskRules(false)} className="btn-secondary">Cancel</button><button type="button" onClick={saveTaskRules} className="btn-primary" disabled={taskRulesSaving}>{taskRulesSaving ? 'Saving…' : 'Save rule'}</button></div>
+              </div>
+              <div className="task-rules-modal__footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}><button type="button" onClick={() => setShowTaskRules(false)} className="btn-secondary">Cancel</button><button type="button" onClick={saveTaskRules} className="btn-primary" disabled={taskRulesSaving}>{taskRulesSaving ? 'Saving…' : 'Save rule'}</button></div>
             </div>
           </div>
         )}
@@ -1510,6 +1495,7 @@ export default function Tasks() {
           }}
         >
           <div
+            className={isGeneric ? 'generic-task-details-dialog' : undefined}
             role="dialog"
             aria-modal="true"
             aria-label="Task details"
@@ -1520,16 +1506,33 @@ export default function Tasks() {
               maxWidth: 620,
               maxHeight: 'min(92dvh, calc(100dvh - 2rem))',
               boxSizing: 'border-box',
-              overflowY: 'auto',
-              padding: '1.5rem',
+              overflow: isGeneric ? 'hidden' : undefined,
+              overflowY: isGeneric ? undefined : 'auto',
+              overflowX: 'hidden',
+              scrollbarGutter: isGeneric ? 'auto' : undefined,
+              padding: isGeneric ? 0 : '1.5rem',
               borderRadius: 16,
               boxShadow: '0 24px 64px rgba(0,0,0,0.3)',
               display: 'flex',
               flexDirection: 'column',
-              gap: '1rem',
+              gap: isGeneric ? 0 : '1rem',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem' }}>
+            <div
+              className={isGeneric ? 'generic-task-details-header' : undefined}
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                gap: '1rem',
+                ...(isGeneric ? {
+                  flex: '0 0 auto',
+                  padding: '1.5rem 1.5rem 1rem',
+                  borderBottom: '1px solid var(--border-color)',
+                  background: 'var(--bg-color, #f5f0e8)',
+                } : {}),
+              }}
+            >
               <div style={{ flex: 1 }}>
                 <p style={{ margin: '0 0 0.25rem', color: 'var(--text-secondary)', fontSize: '0.78rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Task details</p>
                 {editingTask ? (
@@ -1552,6 +1555,26 @@ export default function Tasks() {
               </button>
             </div>
 
+            <div
+              className={isGeneric ? 'generic-task-details-body' : undefined}
+              style={isGeneric ? {
+                flex: '1 1 auto',
+                minHeight: 0,
+                width: '100%',
+                maxWidth: '100%',
+                boxSizing: 'border-box',
+                overflowX: 'hidden',
+                overflowY: 'auto',
+                scrollbarWidth: 'none',
+                scrollbarGutter: 'auto',
+                msOverflowStyle: 'none',
+                padding: '1rem 1.5rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '1rem',
+                overscrollBehavior: 'contain',
+              } : { display: 'contents' }}
+            >
             {editingTask ? (
               <>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
@@ -1720,8 +1743,24 @@ export default function Tasks() {
                 )}
               </>
             )}
+            </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', paddingTop: '0.25rem' }}>
+            <div
+              className={isGeneric ? 'generic-task-details-footer' : undefined}
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                gap: '0.75rem',
+                flexWrap: 'wrap',
+                paddingTop: isGeneric ? undefined : '0.25rem',
+                ...(isGeneric ? {
+                  flex: '0 0 auto',
+                  padding: '1rem 1.5rem 1.25rem',
+                  borderTop: '1px solid var(--border-color)',
+                  background: 'var(--bg-color, #f5f0e8)',
+                } : {}),
+              }}
+            >
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                 {canDeleteTasks && (
                   <button type="button" onClick={deleteTask} className="btn-secondary" style={{ color: '#ef4444', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -1759,7 +1798,8 @@ export default function Tasks() {
         <div
           onClick={(e) => { if (e.target === e.currentTarget) closeCreate(); }}
           style={{
-            position: 'fixed', inset: 0, background: 'var(--catalogue-modal-backdrop)',
+            position: 'fixed', inset: 0,
+            background: isGeneric ? 'rgba(15, 23, 42, 0.55)' : 'var(--catalogue-modal-backdrop)',
             backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             zIndex: 1000, padding: '1rem',

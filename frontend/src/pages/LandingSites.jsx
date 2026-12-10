@@ -1060,7 +1060,7 @@ export default function LandingSites() {
         <div role="dialog" aria-modal="true" aria-labelledby="landing-site-generate-title" style={{ position: 'fixed', inset: 0, background: 'var(--overlay-bg, rgba(0,0,0,0.5))', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 }} onClick={(e) => { if (e.target === e.currentTarget && !generating) setShowGenerateModal(false); }}>
 
           <div
-            className="card landing-site-generate-modal"
+            className={`card landing-site-generate-modal${isGenericTenant ? ' landing-site-generate-modal--generic' : ''}`}
             style={{
               padding: '1.75rem',
               width: 'min(640px, 94vw)',
@@ -1074,6 +1074,7 @@ export default function LandingSites() {
             }}
           >
 
+            <div className="landing-site-generate-modal__header">
             <h3 id="landing-site-generate-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 800, marginBottom: '0.4rem', fontSize: '1.2rem' }}>
 
               <Megaphone size={20} style={{ color: '#4f46e5' }} /> Generate Landing Site
@@ -1085,7 +1086,9 @@ export default function LandingSites() {
               Pick a sector, describe the campaign, and we?ll draft a public landing site you can edit in the builder.
 
             </p>
+            </div>
 
+            <div className="landing-site-generate-modal__body">
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.9rem' }}>
 
                             <label style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
@@ -1308,8 +1311,9 @@ export default function LandingSites() {
                 {genError}
               </div>
             )}
+            </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem', marginTop: '1.2rem' }}>
+            <div className="landing-site-generate-modal__footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem', marginTop: '1.2rem' }}>
 
               <button type="button" onClick={() => setShowGenerateModal(false)} style={{ padding: '0.55rem 1rem', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--surface-color)', color: 'var(--text-primary)', cursor: 'pointer' }} disabled={generating}>Cancel</button>
 

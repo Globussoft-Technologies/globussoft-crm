@@ -805,6 +805,71 @@ function AuditLog({ cacheScope, isGeneric }) {
     fontSize: '0.85rem',
   };
 
+  const activeFilterControls = activeFilters.length > 0 ? (
+    <div className="audit-filter-controls" aria-label="Active filters">
+      {activeFilters.includes('entity') && (
+        <div className="audit-filter-control">
+          {!isGeneric && <label htmlFor="audit-entity-filter">Entity</label>}
+          <select id="audit-entity-filter" aria-label={isGeneric ? 'Entity' : undefined} value={entity} onChange={e => setEntity(e.target.value)} style={inputStyle}>
+            <option value="">All entities</option>
+            {ENTITY_OPTIONS.map(e => <option key={e} value={e}>{e}</option>)}
+          </select>
+          <button type="button" onClick={() => removeFilter('entity')} aria-label="Remove entity filter">
+            <X size={15} />
+          </button>
+        </div>
+      )}
+      {activeFilters.includes('action') && (
+        <div className="audit-filter-control">
+          {!isGeneric && <label htmlFor="audit-action-filter">Action</label>}
+          <select id="audit-action-filter" aria-label={isGeneric ? 'Action' : undefined} value={action} onChange={e => setAction(e.target.value)} style={inputStyle}>
+            <option value="">All actions</option>
+            <option value="CREATE">Created</option>
+            <option value="UPDATE">Updated</option>
+            <option value="DELETE">Deleted</option>
+            <option value="HARD_DELETE">Permanently deleted</option>
+            <option value="SOFT_DELETE">Archived</option>
+          </select>
+          <button type="button" onClick={() => removeFilter('action')} aria-label="Remove action filter">
+            <X size={15} />
+          </button>
+        </div>
+      )}
+      {activeFilters.includes('dateTime') && (
+        <div className="audit-filter-control audit-filter-control--range">
+          {!isGeneric && <div className="audit-filter-timezone">Time zone: <strong>{viewerTimezone}</strong></div>}
+          <div className="audit-filter-range-field">
+            <label htmlFor="audit-from-filter">From</label>
+            <input
+              id="audit-from-filter"
+              type="datetime-local"
+              value={from}
+              max={to || undefined}
+              onChange={e => setFrom(e.target.value)}
+              style={inputStyle}
+              aria-label="From date and time"
+            />
+          </div>
+          <div className="audit-filter-range-field">
+            <label htmlFor="audit-to-filter">To</label>
+            <input
+              id="audit-to-filter"
+              type="datetime-local"
+              value={to}
+              min={from || undefined}
+              onChange={e => setTo(e.target.value)}
+              style={inputStyle}
+              aria-label="To date and time"
+            />
+          </div>
+          <button type="button" onClick={() => removeFilter('dateTime')} aria-label="Remove date and time filter">
+            <X size={15} />
+          </button>
+        </div>
+      )}
+    </div>
+  ) : null;
+
   return (
     <div className="travel-admin-page travel-audit-page" style={{ padding: '2rem', animation: 'fadeIn 0.5s ease-out' }}>
       <header className="travel-audit-page__header" style={{
@@ -879,6 +944,7 @@ function AuditLog({ cacheScope, isGeneric }) {
                   </div>
                 )}
               </div>
+              {activeFilterControls}
             </div>
           )}
           <button
@@ -892,9 +958,9 @@ function AuditLog({ cacheScope, isGeneric }) {
       </header>
 
       {/* Keep search at the left; optional filters are added on demand. */}
-      {(!isGeneric || activeFilters.length > 0) && (
-      <div className={isGeneric ? 'card audit-log-active-filters' : 'card audit-log-toolbar'}>
-        {!isGeneric && <div className="audit-log-toolbar__main">
+      {!isGeneric && (
+      <div className="card audit-log-toolbar">
+        <div className="audit-log-toolbar__main">
           <label className="audit-log-search">
             <Search size={17} aria-hidden="true" />
             <input
@@ -947,72 +1013,9 @@ function AuditLog({ cacheScope, isGeneric }) {
               </div>
             )}
           </div>
-        </div>}
+        </div>
 
-        {activeFilters.length > 0 && (
-          <div className="audit-filter-controls" aria-label="Active filters">
-            {activeFilters.includes('entity') && (
-              <div className="audit-filter-control">
-                <label htmlFor="audit-entity-filter">Entity</label>
-                <select id="audit-entity-filter" value={entity} onChange={e => setEntity(e.target.value)} style={inputStyle}>
-                  <option value="">All entities</option>
-                  {ENTITY_OPTIONS.map(e => <option key={e} value={e}>{e}</option>)}
-                </select>
-                <button type="button" onClick={() => removeFilter('entity')} aria-label="Remove entity filter">
-                  <X size={15} />
-                </button>
-              </div>
-            )}
-            {activeFilters.includes('action') && (
-              <div className="audit-filter-control">
-                <label htmlFor="audit-action-filter">Action</label>
-                <select id="audit-action-filter" value={action} onChange={e => setAction(e.target.value)} style={inputStyle}>
-                  <option value="">All actions</option>
-                  <option value="CREATE">Created</option>
-                  <option value="UPDATE">Updated</option>
-                  <option value="DELETE">Deleted</option>
-                  <option value="HARD_DELETE">Permanently deleted</option>
-                  <option value="SOFT_DELETE">Archived</option>
-                </select>
-                <button type="button" onClick={() => removeFilter('action')} aria-label="Remove action filter">
-                  <X size={15} />
-                </button>
-              </div>
-            )}
-            {activeFilters.includes('dateTime') && (
-              <div className="audit-filter-control audit-filter-control--range">
-                <div className="audit-filter-timezone">Time zone: <strong>{viewerTimezone}</strong></div>
-                <div className="audit-filter-range-field">
-                  <label htmlFor="audit-from-filter">From</label>
-                  <input
-                    id="audit-from-filter"
-                    type="datetime-local"
-                    value={from}
-                    max={to || undefined}
-                    onChange={e => setFrom(e.target.value)}
-                    style={inputStyle}
-                    aria-label="From date and time"
-                  />
-                </div>
-                <div className="audit-filter-range-field">
-                  <label htmlFor="audit-to-filter">To</label>
-                  <input
-                    id="audit-to-filter"
-                    type="datetime-local"
-                    value={to}
-                    min={from || undefined}
-                    onChange={e => setTo(e.target.value)}
-                    style={inputStyle}
-                    aria-label="To date and time"
-                  />
-                </div>
-                <button type="button" onClick={() => removeFilter('dateTime')} aria-label="Remove date and time filter">
-                  <X size={15} />
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+        {activeFilterControls}
       </div>
       )}
 

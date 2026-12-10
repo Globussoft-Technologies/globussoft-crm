@@ -597,6 +597,14 @@ describe('<Staff /> — Invite modal (#891)', () => {
       opacity: '1',
       backdropFilter: 'none',
     });
+    const header = createCard.querySelector('.staff-create-card__header');
+    const body = createCard.querySelector('.staff-create-card__body');
+    const footer = createCard.querySelector('.staff-create-card__footer');
+    expect(header).toBeInTheDocument();
+    expect(body).toBeInTheDocument();
+    expect(footer).toBeInTheDocument();
+    expect(body).not.toContainElement(header);
+    expect(body).not.toContainElement(footer);
     expect(within(createModal).queryByText(/^Pipeline$/i)).not.toBeInTheDocument();
   });
 

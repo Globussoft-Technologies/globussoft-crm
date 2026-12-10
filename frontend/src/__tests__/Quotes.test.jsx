@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const fetchApiMock = vi.fn();
 vi.mock('../utils/api', () => ({
@@ -20,6 +22,8 @@ vi.mock('../utils/date', () => ({ formatDate: (value) => value ? '2026-12-31' : 
 
 import Quotes from '../pages/Quotes';
 import { formatMoney } from '../utils/money';
+
+const quotesCss = readFileSync(resolve(process.cwd(), 'src/pages/Quotes.css'), 'utf8');
 
 const quote = {
   id: 1,
@@ -75,6 +79,25 @@ describe('<Quotes />', () => {
     expect(screen.getByText('Acme Corp')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Create quote/i })).toBeInTheDocument();
     expect(fetchApiMock.mock.calls.some(([url]) => url === '/api/quotes/catalog')).toBe(false);
+  });
+
+  it('keeps the Generic CRM quote footer outside the scrolling form body', async () => {
+    render(<Quotes />);
+    await screen.findByRole('heading', { name: 'Quotes' });
+    fireEvent.click(screen.getByRole('button', { name: /Create quote/i }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Create a new quote' });
+    const form = dialog.querySelector('.quotes-form--generic');
+    const body = form.querySelector('.quotes-form-body--generic');
+    const footer = form.querySelector('.quotes-form-footer');
+
+    expect(dialog).toHaveClass('quotes-dialog--generic');
+    expect(form).toContainElement(body);
+    expect(form).toContainElement(footer);
+    expect(body).not.toContainElement(footer);
+    expect(quotesCss).toMatch(/\.quotes-form--generic\s*\{[^}]*display:\s*grid;[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\) auto;[^}]*overflow:\s*hidden;/s);
+    expect(quotesCss).toMatch(/\.quotes-form-body--generic\s*\{[^}]*overflow-y:\s*auto;/s);
+    expect(quotesCss).toMatch(/\.quotes-dialog--generic \.quotes-form-footer\s*\{[^}]*z-index:\s*2;[^}]*margin:\s*0;/s);
   });
 
   it.each([null, 0])('does not replace the server total %s with raw visible quote amounts', async (totalValue) => {

@@ -16555,6 +16555,10 @@ const Leads = ({ initialListState = null } = {}) => {
                 gap: "0.875rem",
               }}
             >
+              <div
+                className="create-lead-form__body"
+                style={isGeneric ? undefined : { display: "contents" }}
+              >
               <div>
                 <label
                   htmlFor="create-lead-name"
@@ -17050,6 +17054,7 @@ const Leads = ({ initialListState = null } = {}) => {
                 isGeneric ? createLeadVisibleFieldSet : null,
                 isGeneric ? createLeadRequiredFieldSet : null,
               )}
+              </div>
 
               <div
                 className={isGeneric ? "create-lead-form__actions" : undefined}

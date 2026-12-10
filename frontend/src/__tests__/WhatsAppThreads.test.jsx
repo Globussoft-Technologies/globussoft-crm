@@ -361,9 +361,11 @@ describe('<WhatsAppThreads /> — current Meta inbox contract', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Configure WhatsApp' });
     expect(await within(dialog).findByText('WhatsApp / Meta Configuration')).toBeInTheDocument();
+    expect(dialog.querySelector('.wa-config-dialog-header')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/Connect the WhatsApp Business account used by your Wellness CRM/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Configure' })).not.toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole('button', { name: 'Close WhatsApp configuration' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog', { name: 'Configure WhatsApp' })).not.toBeInTheDocument();
   });
 

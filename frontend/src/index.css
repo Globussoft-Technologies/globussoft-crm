@@ -13523,16 +13523,6 @@ body[data-vertical="generic"] .tasks-filterbar--generic .input-field {
   height: 0;
 }
 
-.expense-create-modal--generic .expense-create-modal__body {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-content: start;
-}
-
-.expense-create-modal--generic .expense-create-modal__body > .expense-payment-methods {
-  grid-column: 1 / -1;
-}
-
 .expense-type-select {
   max-height: 11rem;
   overflow-y: auto;

@@ -36,8 +36,8 @@
  *          a "silent" 403. The original report was "doctor clicked Save,
  *          nothing happened" — the network panel showed PUT → 403 but the
  *          response body had no actionable shape for the frontend to surface
- *          a toast. Today the response is `{error, code, allowed}` for
- *          WELLNESS_ROLE_FORBIDDEN and `{error, code}` for the validation
+ *          a toast. Today the response uses the canonical `{error, code}`
+ *          envelope for WELLNESS_ROLE_FORBIDDEN and `{error, code}` for validation
  *          errors. This pin asserts the body has BOTH `error` (human string)
  *          AND `code` (machine-readable identifier) on every 4xx — a
  *          regression that drops `code` would re-open #274 because the
@@ -77,7 +77,7 @@
  *     400 {error, code: DURATION_INVALID}   — durationMin <= 0
  *     400 {error, code: DURATION_TOO_HIGH}  — durationMin > 720
  *     400 {error: 'name required'}          — name missing/blank (no code today)
- *     403 {error, code: WELLNESS_ROLE_FORBIDDEN, allowed} — doctor/professional/telecaller/helper
+ *     403 {error, code: WELLNESS_ROLE_FORBIDDEN} — doctor/professional/telecaller/helper
  *     403 {error, code: WELLNESS_TENANT_REQUIRED}         — generic-tenant admin
  *   PUT /services/:id
  *     200 + svc body                — admin/manager with valid input
@@ -85,7 +85,7 @@
  *     400 {error, code: PRICE_TOO_HIGH}     — same as POST
  *     400 {error, code: DURATION_INVALID}   — same as POST
  *     400 {error, code: DURATION_TOO_HIGH}  — same as POST
- *     403 {error, code: WELLNESS_ROLE_FORBIDDEN, allowed} — same RBAC matrix
+ *     403 {error, code: WELLNESS_ROLE_FORBIDDEN} — same RBAC matrix
  *     404 {error}                  — unknown id
  *
  * Persona table (seeded by prisma/seed-wellness.js):
@@ -404,7 +404,7 @@ test.describe('#209 — upper-bound caps on price + duration', () => {
 test.describe('#274 — PUT 4xx responses carry structured error body', () => {
   // The original bug was "doctor clicked Save, nothing happened". Network
   // showed PUT → 403 but the response body had no shape the frontend could
-  // map to a toast. Today the body is `{error, code, allowed}` for the RBAC
+  // map to a toast. Today the body is `{error, code}` for the RBAC
   // 403 path and `{error, code}` for validation 400s. This describe block
   // asserts the SHAPE on every 4xx that PUT can return — a regression that
   // drops `code` re-opens #274 because the toast mapper keys off it.
@@ -422,18 +422,15 @@ test.describe('#274 — PUT 4xx responses carry structured error body', () => {
     createdServiceIds.push(svcId);
   });
 
-  test('PUT as doctor → 403 with {error, code: WELLNESS_ROLE_FORBIDDEN, allowed}', async ({ request }) => {
+  test('PUT as doctor → 403 with the canonical {error, code} envelope', async ({ request }) => {
     test.skip(!svcId, 'service not created');
     const r = await authPut(request, `/wellness/services/${svcId}`, { basePrice: 2000 }, 'drharsh');
     expect(r.status()).toBe(403);
     const body = await r.json();
-    // Three pinned keys — drop any of them and #274 re-opens.
+    // The canonical error and code keep the frontend toast actionable.
     expect(body).toHaveProperty('error');
     expect(body).toHaveProperty('code');
     expect(body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
-    expect(body).toHaveProperty('allowed');
-    expect(Array.isArray(body.allowed)).toBe(true);
-    expect(body.allowed).toEqual(expect.arrayContaining(['admin', 'manager']));
     // Body must not be empty — the original bug was a 403 the frontend
     // couldn't act on. An empty body or `{}` would re-open #274.
     expect(Object.keys(body).length).toBeGreaterThan(0);

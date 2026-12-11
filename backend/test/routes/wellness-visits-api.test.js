@@ -408,4 +408,32 @@ describe("Practitioner assignment guard", () => {
       where: expect.objectContaining({ tenantId: 1 }),
     }));
   });
+
+  test("professional visits.read scopes clinical visits unless read_all is granted", async () => {
+    prisma.visit.findMany.mockReset().mockResolvedValue([]);
+    const scoped = await request(makeApp({
+      userId: 71,
+      role: "USER",
+      wellnessRole: "professional",
+      permissions: ["visits.read"],
+    })).get("/api/wellness/visits?limit=1");
+
+    expect(scoped.status).toBe(200);
+    const scopedWhere = prisma.visit.findMany.mock.calls[0][0].where;
+    expect(scopedWhere.OR).toEqual(expect.arrayContaining([
+      { doctorId: 71 },
+      { visitStaffAssignments: { some: { tenantId: 1, userId: 71 } } },
+    ]));
+
+    prisma.visit.findMany.mockReset().mockResolvedValue([]);
+    const organizationWide = await request(makeApp({
+      userId: 72,
+      role: "USER",
+      wellnessRole: "professional",
+      permissions: ["visits.read", "visits.read_all"],
+    })).get("/api/wellness/visits?limit=1");
+
+    expect(organizationWide.status).toBe(200);
+    expect(prisma.visit.findMany.mock.calls[0][0].where.OR).toBeUndefined();
+  });
 });

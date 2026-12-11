@@ -47,6 +47,13 @@ const WELLNESS_ROUTE_ONLY_LEGACY_ALIASES = new Set([
   '/wellness/whatsapp/campaigns',
   '/wellness/whatsapp/templates',
 ]);
+// These pages have historically shared broad legacy modules, but that access
+// must not imply permission to view the sensitive page itself. An explicit
+// page grant still authorizes access through the direct permission check.
+const WELLNESS_LEGACY_PERMISSION_FALLBACK_DISABLED = new Set([
+  '/wellness',
+  '/wellness/telecaller',
+]);
 
 // REVERTED v3.8.x ADMIN runtime shortcut. Earlier work added a
 // short-circuit that returned the entire catalogue whenever the user
@@ -180,7 +187,10 @@ function filterPermissionsForVertical(permissions, vertical) {
     // internal write/manage buttons keep working after a role is saved with
     // page-specific grants.
     for (const [path] of WELLNESS_SIDEBAR_PERMISSION_SPECS) {
-      if (WELLNESS_ROUTE_ONLY_LEGACY_ALIASES.has(path)) continue;
+      if (
+        WELLNESS_ROUTE_ONLY_LEGACY_ALIASES.has(path) ||
+        WELLNESS_LEGACY_PERMISSION_FALLBACK_DISABLED.has(path)
+      ) continue;
       const target = WELLNESS_SIDEBAR_PERMISSION_BY_PATH[path];
       const legacy = WELLNESS_SIDEBAR_LEGACY_PERMISSION_BY_PATH[path];
       if (!target || !legacy) continue;
@@ -242,6 +252,10 @@ function hasPermissionForRoute(permissions, module, action, vertical) {
   if (!config) return false;
 
   return config.specs.some(([path]) => {
+    if (
+      vertical === 'wellness' &&
+      WELLNESS_LEGACY_PERMISSION_FALLBACK_DISABLED.has(path)
+    ) return false;
     const target = config.targets[path];
     const legacy = config.legacy[path];
     if (!target || !legacy) return false;

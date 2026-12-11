@@ -84,6 +84,7 @@ const {
 const {
   _maskRow,
   maskRows,
+  shouldMaskForViewer,
   auditDisclosureDetails,
 } = require("../lib/piiMask");
 // #313/#244 datetime callsite-sweep: tenant-aware datetime helpers. The
@@ -1172,10 +1173,7 @@ const activeTreatmentReadGate = verifyWellnessRole([
   "admin",
   "manager",
 ], {
-  anyOfPermissions: [
-    { module: "patients", action: "read" },
-    { module: "visits", action: "read" },
-  ],
+  anyOfPermissions: [{ module: "patients", action: "read" }],
 });
 const treatmentPlanUpdateGate = verifyWellnessRole(["doctor", "admin"], {
   anyOfPermissions: [{ module: "patients", action: "update" }],
@@ -3463,13 +3461,13 @@ router.get("/visits", visitReadGate, async (req, res) => {
       ];
     }
 
-    // The visits.read grant controls tenant-wide visibility. Staff without
-    // that grant cannot enter this route; a custom role with the grant gets
-    // the same organization-wide view the role matrix describes.
+    // visits.read grants list access; assigned staff see their own clinical
+    // visits plus non-clinical work. Organization-wide visibility requires the
+    // explicit visits.read_all grant.
     const wRole = req.user?.wellnessRole;
-    const isOrgRole = await userHasPermission(req.user, "visits", "read");
+    const canReadAllVisits = await userHasPermission(req.user, "visits", "read_all");
     if (
-      !isOrgRole &&
+      !canReadAllVisits &&
       (wRole === "professional" || wRole === "stylist" || wRole === "helper")
     ) {
       where.OR = [
@@ -3494,12 +3492,11 @@ router.get("/visits", visitReadGate, async (req, res) => {
     // #324: doctor calendar PHI scope. A doctor opening /wellness/calendar
     // was seeing every other practitioner's column (16 doctors + professionals)
     //  that's other clinicians' patient lists, prescriptions, and consents
-    // surfaced via the visit row. Issue body explicitly asks for "Doctor
-    // should see Own calendar column, own patients' Rx + consent". Scope
-    // their visit feed to visits they're the assigned doctor on. ADMIN /
-    // MANAGER keep org-wide oversight, and the explicit ?doctorId= query
-    // path (used by the per-doctor profile view) is preserved.
+    // surfaced via the visit row. Scope the default doctor feed to assigned
+    // visits; an explicit visits.read_all grant allows organization-wide
+    // oversight. The explicit ?doctorId= query path remains preserved.
     const isScopedDoctor = wRole === "doctor" &&
+      !canReadAllVisits &&
       !["ADMIN", "MANAGER"].includes(String(req.user?.role || "").toUpperCase());
     if (isScopedDoctor) {
       where.AND = [
@@ -7610,7 +7607,7 @@ router.post("/memberships/:id/redeem", staffMembershipWriteGate, async (req, res
 //     by remaining-balance fraction across the entitlements array)
 //   - expiring-this-week count (active + endDate within next 7 days)
 //   - expired count (status='expired' OR endDate < now)
-// Tenant-scoped; admin/manager only (mirrors POS/staff/POS-extras gating).
+// Tenant-scoped; access follows the explicit wellness_memberships.read grant.
 //
 // Deferred-revenue maths: a membership's "remaining value" is plan.price *
 // (sum(b.remaining) / sum(plan_qty)). That isn't a perfect dollar-cost
@@ -7621,7 +7618,6 @@ router.get(
   "/memberships/dashboard",
   verifyWellnessRole(["admin", "manager"], {
     anyOfPermissions: [{ module: "wellness_memberships", action: "read" }],
-    deny: ["clinical", "doctor", "professional", "helper", "telecaller"],
   }),
   async (req, res) => {
     try {
@@ -8220,14 +8216,15 @@ router.get("/locations", async (req, res) => {
       orderBy: { name: "asc" },
       take: 200,
     });
-    // Location contact details follow the same Settings read grant that
-    // opens the Locations page for Wellness staff.
+    // Page access and disclosure of location contact details are separate:
+    // settings.read opens the page, while the shared PII policy determines
+    // whether phone/email remain visible to this viewer.
     const fields = ["phone", "email"];
-    const canReadLocationContacts = await userHasPermission(req.user, "settings", "read");
-    const out = !canReadLocationContacts
+    const maskLocationContacts = shouldMaskForViewer(req);
+    const out = maskLocationContacts
       ? maskRows(locations, fields)
       : locations;
-    if (canReadLocationContacts && locations.length > 0) {
+    if (!maskLocationContacts && locations.length > 0) {
       // Emit PII_DISCLOSED audit for any caller who saw the unmasked rows.
       // Fire-and-forget; audit failures must not block the response.
       writeAudit(

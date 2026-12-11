@@ -369,16 +369,16 @@ test.describe('TreatmentPlan controller — PUT /treatment-plans/:id', () => {
     expect(body.code).toBe('CLINICAL_ROLE_REQUIRED');
   });
 
-  test('professional (stylist): 403 CLINICAL_ROLE_REQUIRED', async ({ request }) => {
-    const plan = await createPlan(request, { name: 'stylist-blocked' });
+  test('professional (stylist): patients.update grant permits updating a plan', async ({ request }) => {
+    const plan = await createPlan(request, { name: 'stylist-permitted' });
     const res = await authPut(
       request,
       `/api/wellness/treatment-plans/${plan.id}`,
       { status: 'paused' },
       'stylist',
     );
-    expect(res.status()).toBe(403);
-    expect((await res.json()).code).toBe('CLINICAL_ROLE_REQUIRED');
+    expect(res.status(), await res.text()).toBe(200);
+    expect((await res.json()).data.status).toBe('paused');
   });
 
   test('helper: 403 CLINICAL_ROLE_REQUIRED', async ({ request }) => {

@@ -65,6 +65,13 @@ const WELLNESS_WHATSAPP_AUTOMATION_PERMISSION_MIGRATION_KEY = 'rbac.wellnessWhat
 const WELLNESS_MY_PACKAGES_CUSTOMER_PERMISSION_MIGRATION_KEY = 'rbac.wellnessMyPackagesCustomerPermission.v1';
 const WELLNESS_FEATURE_PERMISSION_MIGRATION_KEY = 'rbac.wellnessFeaturePermissions.v1';
 const WELLNESS_TELECALLER_VISITS_PERMISSION_MIGRATION_KEY = 'rbac.wellnessTelecallerVisitsPermission.v1';
+const WELLNESS_EXPLICIT_PAGE_DEFAULTS_MIGRATION_KEY = 'rbac.wellnessExplicitPageDefaults.v1';
+const WELLNESS_DEFAULT_ROLE_KEYS = [
+  'ADMIN', 'MANAGER', 'USER', 'CUSTOMER', 'DOCTOR', 'PROFESSIONAL',
+  'NURSE', 'RECEPTIONIST', 'TELECALLER', 'HELPER',
+];
+const WELLNESS_DRUGS_READ_ROLE_KEYS = new Set(['ADMIN', 'MANAGER', 'DOCTOR']);
+const WELLNESS_WHATSAPP_AUTOMATION_READ_ROLE_KEYS = new Set(['ADMIN', 'MANAGER']);
 const WELLNESS_SENSITIVE_REPORT_MODULES = new Set([
   'wellness_owner_dashboard',
   'wellness_reports',
@@ -180,6 +187,8 @@ const MANAGER_PERMISSIONS = [
   // Wellness grants instead of inheriting clinic financial access from the
   // generic CRM reports card.
   'visits.read',
+  'visits.read_all',
+  'wellness_drugs.read',
   'wellness_locations.manage',
   'wellness_owner_dashboard.read',
   'wellness_reports.read', 'wellness_reports.export',
@@ -303,6 +312,7 @@ const DOCTOR_PERMISSIONS = [
   // they live in the Calendar day-grid view.
   'calendar.read', 'calendar.write',
   'visits.read', 'visits.write', 'visits.update', 'visits.delete',
+  'wellness_drugs.read',
   'prescriptions.read', 'prescriptions.write', 'prescriptions.update', 'prescriptions.delete',
   // The prescribing doctor is notified whenever a patient asks to renew an
   // Rx they wrote — they need to open that request and action it.
@@ -999,6 +1009,11 @@ async function migrateWellnessSidebarPermissions(stats, tenantId) {
 
       // These pages were previously available without a permission grant.
       if (!legacy) {
+        // These sensitive pages now use their own curated default grants.
+        // Do not turn a missing legacy capability into access for every role.
+        if (targetModule === 'wellness_drugs' || targetModule === 'wellness_whatsapp_automations') {
+          continue;
+        }
         grants.add(role.id, existing, target.module, target.action);
         continue;
       }
@@ -1242,6 +1257,9 @@ async function migrateWellnessFeaturePermissions(stats, tenantId) {
     if (existing.has('appointments.read')) {
       grants.add(managerRole.id, existing, 'visits', 'read');
     }
+    if (existing.has('appointments.read') || existing.has('visits.read')) {
+      grants.add(managerRole.id, existing, 'visits', 'read_all');
+    }
     if (existing.has('services.read')) {
       grants.add(managerRole.id, existing, 'services', 'write');
       grants.add(managerRole.id, existing, 'services', 'update');
@@ -1274,6 +1292,63 @@ async function migrateWellnessFeaturePermissions(stats, tenantId) {
     create: {
       tenantId,
       key: WELLNESS_FEATURE_PERMISSION_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
+/**
+ * Add the documented default reads for the sensitive Wellness catalogue
+ * pages. Existing role grants are left intact so administrator choices remain
+ * authoritative; new roles no longer receive these permissions by fallback.
+ */
+async function migrateWellnessExplicitPageDefaults(stats, tenantId) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_EXPLICIT_PAGE_DEFAULTS_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  const roles = await prisma.role.findMany({
+    where: { tenantId, key: { in: WELLNESS_DEFAULT_ROLE_KEYS } },
+    include: { permissions: true },
+  });
+  const grants = sidebarGrantBatch(stats);
+
+  for (const role of roles) {
+    const roleKey = String(role.key || '').toUpperCase();
+    if (!WELLNESS_DEFAULT_ROLE_KEYS.includes(roleKey)) continue;
+    const existing = new Set(
+      (role.permissions || []).map((permission) => `${permission.module}.${permission.action}`),
+    );
+
+    if (WELLNESS_DRUGS_READ_ROLE_KEYS.has(roleKey)) {
+      grants.add(role.id, existing, 'wellness_drugs', 'read');
+    }
+
+    if (WELLNESS_WHATSAPP_AUTOMATION_READ_ROLE_KEYS.has(roleKey)) {
+      grants.add(role.id, existing, 'wellness_whatsapp_automations', 'read');
+    }
+  }
+
+  await grants.flush();
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: WELLNESS_EXPLICIT_PAGE_DEFAULTS_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: WELLNESS_EXPLICIT_PAGE_DEFAULTS_MIGRATION_KEY,
       value: '1',
       category: 'migration',
     },
@@ -1753,6 +1828,7 @@ async function provisionTenantRbacInternal(stats, tenantId, vertical) {
 
     if (isWellness) {
       await migrateWellnessSidebarPermissions(stats, tenantId);
+      await migrateWellnessExplicitPageDefaults(stats, tenantId);
       await migrateWellnessTelecallerUserRolePermission(tenantId);
       await migrateWellnessRoutePermissions(stats, tenantId);
       await migrateWellnessWhatsAppAutomationPermission(stats, tenantId);

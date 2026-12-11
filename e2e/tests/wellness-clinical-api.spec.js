@@ -3131,11 +3131,11 @@ test.describe('#733 GET /recommendations — tenant-scoped defense-in-depth (not
 });
 
 test.describe('#736 hand-rolled 403 strings normalized', () => {
-  test('PUT /branding/color from non-ADMIN MANAGER → 403 with neutral copy + TENANT_ADMIN_REQUIRED', async ({ request }) => {
-    const r = await authPut(request, '/api/wellness/branding/color', { brandColor: '#265855' }, 'manager');
+  test('PUT /branding/color without settings.manage → 403 with neutral copy', async ({ request }) => {
+    const r = await authPut(request, '/api/wellness/branding/color', { brandColor: '#265855' }, 'drharsh');
     expect(r.status()).toBe(403);
     const body = await r.json();
-    expect(body.code).toBe('TENANT_ADMIN_REQUIRED');
+    expect(body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     // Neutral copy — no taxonomy leakage. Pre-fix: "Tenant ADMIN required".
     expect(body.error).not.toMatch(/Tenant ADMIN required/i);
     expect(body.error).toMatch(/permission/i);

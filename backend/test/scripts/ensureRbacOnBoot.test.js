@@ -322,8 +322,10 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('wellness_memberships.read');
     expect(grants).toContain('wellness_adsgpt.read');
     expect(grants).toContain('wellness_callified.read');
+    expect(grants).not.toContain('wellness_drugs.read');
+    expect(grants).not.toContain('wellness_whatsapp_automations.read');
     expect(grants).not.toContain('wellness_my_packages.read');
-    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(8);
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(9);
   });
 
   test('focused Wellness route migration adds settings actions without replaying sidebar grants', async () => {
@@ -527,6 +529,8 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
       .filter((call) => call[0].data.roleId === managerRoleId)
       .map((call) => `${call[0].data.module}.${call[0].data.action}`);
     expect(managerGrants).toContain('wellness_locations.manage');
+    expect(managerGrants).toContain('visits.read_all');
+    expect(managerGrants).toContain('wellness_drugs.read');
     expect(managerGrants).toContain('wellness_reports.read');
     expect(managerGrants).toContain('wellness_per_location.read');
     expect(managerGrants).toContain('wellness_whatsapp_automations.read');
@@ -584,6 +588,53 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     }));
   });
 
+  test('explicit page defaults backfill intended reads without overriding other role grants', async () => {
+    mockPrisma.role.findMany.mockResolvedValue([
+      {
+        id: 811,
+        key: 'DOCTOR',
+        permissions: [],
+      },
+      {
+        id: 812,
+        key: 'TELECALLER',
+        permissions: [
+          { module: 'wellness_drugs', action: 'read' },
+          { module: 'wellness_whatsapp_automations', action: 'read' },
+        ],
+      },
+      {
+        id: 813,
+        key: 'finance_custom',
+        isCustom: true,
+        permissions: [
+          { module: 'wellness_drugs', action: 'read' },
+          { module: 'wellness_whatsapp_automations', action: 'read' },
+        ],
+      },
+    ]);
+
+    await provisionTenantRbac(35, { vertical: 'wellness' });
+
+    const grants = mockPrisma.rolePermission.createMany.mock.calls
+      .flatMap((call) => call[0].data)
+      .map((permission) => `${permission.roleId}:${permission.module}.${permission.action}`);
+    const removed = mockPrisma.rolePermission.deleteMany.mock.calls
+      .flatMap(([call]) => call.where.OR || [call.where])
+      .map((permission) => `${permission.roleId}:${permission.module}.${permission.action}`);
+    expect(grants).toContain('811:wellness_drugs.read');
+    expect(grants).not.toContain('811:wellness_whatsapp_automations.read');
+    expect(removed).not.toContain('812:wellness_drugs.read');
+    expect(removed).not.toContain('812:wellness_whatsapp_automations.read');
+    expect(removed).not.toContain('813:wellness_drugs.read');
+    expect(removed).not.toContain('813:wellness_whatsapp_automations.read');
+    expect(grants).not.toContain('813:wellness_drugs.read');
+    expect(grants).not.toContain('813:wellness_whatsapp_automations.read');
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId_key: { tenantId: 35, key: 'rbac.wellnessExplicitPageDefaults.v1' } },
+    }));
+  });
+
   test('existing manager receives scoped operational grants from its legacy permissions', async () => {
     mockPrisma.role.findFirst.mockImplementation(async ({ where }) =>
       where.key === 'MANAGER'
@@ -607,6 +658,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
       .map((permission) => `${permission.module}.${permission.action}`);
     expect(grants).toContain('wellness_locations.manage');
     expect(grants).toContain('visits.read');
+    expect(grants).toContain('visits.read_all');
     expect(grants).toContain('wellness_owner_dashboard.read');
     expect(grants).toContain('wellness_reports.read');
     expect(grants).toContain('wellness_per_location.read');

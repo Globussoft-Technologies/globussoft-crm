@@ -309,7 +309,7 @@ const WELLNESS_MODULES = {
   // structurally impossible even if RBAC misconfigures the grant.
   my_bookings: ["read"],
   consents: ["read", "write", "update", "delete"],
-  visits: ["read", "write", "update", "delete"],
+  visits: ["read", "read_all", "write", "update", "delete"],
   // `products` and `inventory` are deliberately separate modules.
   // `products` covers the master catalog (Product Categories, Product
   // master, Auto-consumption rules) — the "what" you can sell or

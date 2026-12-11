@@ -746,15 +746,17 @@ export default function CurriculumAdmin() {
           Academic year
           <input
             type="text"
+            className="curriculum-filter-field"
             value={filterAcademicYear}
             onChange={(e) => { setFilterAcademicYear(e.target.value); updateParams({ academicYear: e.target.value }); }}
             placeholder="e.g. 2026-27"
             style={{ ...inputStyle, minWidth: 110 }}
           />
         </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-secondary)' }}>
+        <label className="curriculum-filter-curriculum-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-secondary)' }}>
           Curriculum
           <select
+            className="curriculum-filter-field"
             value={filterCurriculum}
             onChange={(e) => { setFilterCurriculum(e.target.value); updateParams({ curriculum: e.target.value }); }}
             aria-label="Filter by curriculum"
@@ -771,6 +773,7 @@ export default function CurriculumAdmin() {
           Grade
           <input
             type="text"
+            className="curriculum-filter-field"
             value={filterGrade}
             onChange={(e) => { setFilterGrade(e.target.value); updateParams({ grade: e.target.value }); }}
             placeholder="e.g. 9"
@@ -783,6 +786,7 @@ export default function CurriculumAdmin() {
           Subject
           <input
             type="text"
+            className="curriculum-filter-field"
             value={filterSubject}
             onChange={(e) => { setFilterSubject(e.target.value); updateParams({ subject: e.target.value }); }}
             placeholder="e.g. History"
@@ -794,6 +798,7 @@ export default function CurriculumAdmin() {
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-secondary)' }}>
           Active
           <select
+            className="curriculum-filter-field"
             value={filterIsActive}
             onChange={(e) => { setFilterIsActive(e.target.value); updateParams({ isActive: e.target.value === 'all' ? null : e.target.value }); }}
             aria-label="Filter by active state"
@@ -805,10 +810,10 @@ export default function CurriculumAdmin() {
             <option value="false">Inactive only</option>
           </select>
         </label>
-        <button type="button" onClick={() => load({ reset: true })} style={filterActionBtn}>
+        <button type="button" className="curriculum-filter-action" onClick={() => load({ reset: true })} style={filterActionBtn}>
           Refresh
         </button>
-        <button type="button" onClick={resetFilters} style={filterActionBtn}>
+        <button type="button" className="curriculum-filter-action" onClick={resetFilters} style={filterActionBtn}>
           Reset filters
         </button>
       </div>
@@ -869,7 +874,7 @@ export default function CurriculumAdmin() {
             style={{ maxHeight: '60vh', overflowY: 'auto', overflowX: 'auto', WebkitOverflowScrolling: 'touch', overscrollBehaviorX: 'contain' }}
           >
           <TopScrollSync disabled>
-          <table data-testid="curriculum-mapping-table" style={{ width: '100%', minWidth: '1120px', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+          <table data-testid="curriculum-mapping-table" style={{ width: '100%', minWidth: '1120px', borderCollapse: 'collapse', tableLayout: 'auto' }}>
             <thead>
               <tr style={{ position: "sticky", top: 0, background: "#fff", zIndex: 10 }}>
                 <th style={{ ...th, width: '7%' }}>{sortHeader('Year', 'academicYear')}</th>
@@ -966,7 +971,7 @@ export default function CurriculumAdmin() {
         >
           <form
             onSubmit={submit}
-            className="card"
+            className="card curriculum-mapping-modal"
             style={drawerStyle}
             aria-labelledby="curriculum-mapping-modal-title"
             noValidate
@@ -989,7 +994,7 @@ export default function CurriculumAdmin() {
               </div>
             )}
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="curriculum-mapping-modal__fields" style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain' }}>
               <label style={fieldLabel}>
                 Academic year
                 <input
@@ -1222,7 +1227,7 @@ export default function CurriculumAdmin() {
               </label>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20, flexShrink: 0 }}>
               <button type="button" onClick={closeModal} style={refreshBtn}>
                 Cancel
               </button>
@@ -1320,7 +1325,10 @@ const drawerStyle = {
   width: '100%',
   maxWidth: 480,
   maxHeight: '90vh',
-  overflowY: 'auto',
+  boxSizing: 'border-box',
+  display: 'flex',
+  flexDirection: 'column',
+  overflow: 'hidden',
   padding: 24,
 };
 
@@ -1394,9 +1402,9 @@ const th = {
 const sortButtonStyle = {
   display: 'inline-flex',
   alignItems: 'center',
-  justifyContent: 'space-between',
   gap: 6,
-  width: '100%',
+  width: 'max-content',
+  whiteSpace: 'nowrap',
   padding: '4px 8px',
   border: 'none',
   borderRadius: 999,

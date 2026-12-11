@@ -69,6 +69,36 @@ is that the sidebar text and icon will reduce based on viewport/* Travel pages w
 .tmc-trip-badge[data-status="completed"] { --badge-ink: #235c66; --badge-light-ink: #9cdee6; }
 .tmc-trip-badge[data-status="cancelled"] { --badge-ink: #923748; --badge-light-ink: #ffadbb; }
 
+.curriculum-mapping-modal__fields {
+  scrollbar-width: none;
+}
+
+.curriculum-mapping-modal__fields::-webkit-scrollbar {
+  display: none;
+}
+
+.travel-customer-search {
+  position: relative;
+  flex: 1 1 320px;
+  width: min(100%, 320px);
+  min-width: min(100%, 280px);
+  max-width: 400px;
+}
+
+.travel-customer-search input {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.travel-customer-search svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
 .curriculum-admin__hint-popover {
   top: calc(100% + 8px) !important;
   bottom: auto !important;

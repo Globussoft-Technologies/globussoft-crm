@@ -759,6 +759,35 @@ describe('<Diagnostics /> — filter behaviour (camelCase + snake_case enum)', (
 });
 
 describe('<Diagnostics /> — admin bulk delete', () => {
+  it('keeps selections from earlier pages when selecting all on another page', async () => {
+    const firstPage = makeDiagnosticPage(20);
+    const secondPage = makeDiagnosticPage(3).map((row, index) => ({ ...row, id: 1001 + index }));
+    fetchApiMock.mockImplementation((url) => {
+      if (typeof url === 'string' && url.startsWith('/api/travel/diagnostics?')) {
+        const offset = Number(new URL(url, 'http://localhost').searchParams.get('offset'));
+        return Promise.resolve({ diagnostics: offset === 20 ? secondPage : firstPage, total: 23 });
+      }
+      return Promise.resolve(null);
+    });
+    renderPage();
+
+    await screen.findByLabelText('Open diagnostic #900');
+    fireEvent.click(screen.getByRole('button', { name: /Select diagnostics/i }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible diagnostics' }));
+    expect(screen.getByRole('button', { name: 'Delete selected diagnostics' })).toHaveTextContent('Delete selected (20)');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await screen.findByLabelText('Select diagnostic #1001');
+    expect(screen.getByRole('button', { name: 'Delete selected diagnostics' })).toHaveTextContent('Delete selected (20)');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible diagnostics' }));
+    expect(screen.getByRole('button', { name: 'Delete selected diagnostics' })).toHaveTextContent('Delete selected (23)');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    await screen.findByLabelText('Select diagnostic #900');
+    expect(screen.getByRole('checkbox', { name: 'Select all visible diagnostics' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select diagnostic #900' })).toBeChecked();
+  });
+
   it('renders selection controls for ADMIN users', async () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: /Select diagnostics/i }));

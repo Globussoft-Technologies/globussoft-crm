@@ -16038,6 +16038,54 @@ body[data-vertical="generic"] .developer-api-data-scroll {
   box-shadow: none !important;
   transform: none !important;
 }
+/* Show Diagnostics action feedback only while a button is pressed. */
+.diagnostics-filter-action:active {
+  border-color: var(--accent-color, #3b82f6) !important;
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.15);
+}
+
+.diagnostics-filter-action:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.diagnostics-page__select:focus,
+.curriculum-filter-field:focus {
+  outline: none;
+  border-color: var(--accent-color, #3b82f6) !important;
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.15);
+}
+
+.travel-trips-page__search:focus-within {
+  outline: none;
+  border-color: var(--accent-color, #3b82f6) !important;
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.15);
+}
+
+.travel-trips-page__filter-action:active,
+.travel-trips-page__filter-action[aria-expanded="true"],
+.travel-trips-column-settings > summary:active,
+.travel-trips-column-settings[open] > summary {
+  border-color: var(--accent-color, #3b82f6) !important;
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.15);
+  outline: none;
+}
+
+.travel-trips-page__filter-action:focus:not(:focus-visible),
+.travel-trips-column-settings > summary:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.travel-trips-page__refresh-action:active,
+.curriculum-filter-action:active {
+  border-color: var(--accent-color, #3b82f6) !important;
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.15);
+}
+
+.travel-trips-page__refresh-action:focus:not(:focus-visible),
+.curriculum-filter-action:focus:not(:focus-visible) {
+  outline: none;
+}
+
 /* Travel CRM lead-detail layout. Component-specific responsive corrections
    live in theme/travel.css. */
 .travel-lead-detail-page {

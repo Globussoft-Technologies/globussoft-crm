@@ -470,6 +470,10 @@ function StepCard({ title, subtitle, icon: Icon, children }) {
 // using that value instead — see `effectiveTouched = touched ?? context`.
 const FormTouchedContext = createContext(false);
 
+function requiredBorderColor(value, required) {
+  return required && !String(value ?? '').trim() ? '#e06a5a' : 'var(--border-color)';
+}
+
 function Field({ label, tip, required, error, touched, children }) {
   return (
     <div style={{ marginBottom: 16 }}>
@@ -3009,7 +3013,7 @@ export default function BrochureEngine() {
                       <select
                         value={brand.tmcBrandKitId || ''}
                         onChange={(e) => { const id = e.target.value; if (id) loadBrandKitIdentity(id); else clearBrandKitIdentity(); }}
-                        style={{ ...selectStyle, flex: 1 }}
+                        style={{ ...selectStyle, flex: 1, borderColor: requiredBorderColor(brand.tmcBrandKitId, true) }}
                         disabled={running}
                         data-testid="brand-kit-select"
                       >
@@ -3048,7 +3052,7 @@ export default function BrochureEngine() {
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
                       onChange={(e) => { onUploadImages(e.target.files, 'school'); e.target.value = ''; }}
-                      style={{ flex: 1 }}
+                      style={{ flex: 1, border: `1px solid ${brand.schoolLogoUrl ? 'var(--border-color)' : '#e06a5a'}`, borderRadius: 8, padding: 6 }}
                       disabled={running}
                       data-testid="school-logo-input"
                     />
@@ -3093,7 +3097,7 @@ export default function BrochureEngine() {
                     value={brand.tmcBrandKitId}
                     onChange={(e) => setBrand((b) => ({ ...b, tmcBrandKitId: e.target.value }))}
                     placeholder="TMC brand kit ID"
-                    style={{ ...inputStyle, flex: 1 }}
+                    style={{ ...inputStyle, flex: 1, borderColor: requiredBorderColor(brand.tmcBrandKitId, true) }}
                     disabled={running}
                     data-testid="tmc-brand-kit-id"
                   />

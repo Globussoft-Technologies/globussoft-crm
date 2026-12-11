@@ -2317,12 +2317,15 @@ export default function Inbox({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="card modal"
+            className="card modal inbox-email-detail-modal"
             style={{
               padding: "2.5rem",
               width: "min(640px, calc(100vw - 2rem))",
               maxHeight: "80vh",
-              overflowY: "auto",
+              boxSizing: "border-box",
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden",
               background: "var(--modal-bg)",
               color: "var(--text-primary)",
               border: "1px solid var(--border-color)",
@@ -2363,7 +2366,7 @@ export default function Inbox({
               </button>
             </div>
 
-            <div>
+            <div className="inbox-email-detail-scroll" style={{ minHeight: 0, overflowY: "auto", overflowX: "hidden", overscrollBehavior: "contain", scrollbarGutter: "stable", paddingRight: "0.5rem" }}>
               <div
                 style={{
                   display: "flex",

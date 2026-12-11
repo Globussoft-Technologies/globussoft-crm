@@ -35,13 +35,19 @@ function safeUrl(value, { allowMailto = false } = {}) {
   }
 }
 
-function safeStyle(value) {
+function safeStyle(value, tag) {
   const declarations = [];
   for (const declaration of String(value || '').split(';')) {
     const separator = declaration.indexOf(':');
     if (separator < 0) continue;
     const property = declaration.slice(0, separator).trim().toLowerCase();
     const styleValue = declaration.slice(separator + 1).trim().toLowerCase();
+    if (tag === 'IMG' && ['width', 'height', 'max-width', 'max-height'].includes(property)) {
+      if (/^(?:\d{1,4}(?:\.\d{1,2})?px|100%)$/.test(styleValue)) {
+        declarations.push(`${property}: ${styleValue}`);
+      }
+      continue;
+    }
     if (!ALLOWED_STYLE_PROPERTIES.has(property)) continue;
     const allowedValue = property === 'text-align'
       ? ['left', 'center', 'right', 'justify'].includes(styleValue)
@@ -89,7 +95,7 @@ function copySafeNodes(source, target) {
       const size = node.getAttribute('size');
       if (/^[1-7]$/.test(size || '')) element.setAttribute('size', size);
     }
-    const style = safeStyle(node.getAttribute('style'));
+    const style = safeStyle(node.getAttribute('style'), tag);
     if (style) element.setAttribute('style', style);
     copySafeNodes(node, element);
     target.appendChild(element);

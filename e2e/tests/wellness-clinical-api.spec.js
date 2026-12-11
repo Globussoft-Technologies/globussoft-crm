@@ -3141,7 +3141,7 @@ test.describe('#736 hand-rolled 403 strings normalized', () => {
     expect(body.error).toMatch(/permission/i);
   });
 
-  test('POST /loyalty/:id/credit from USER role → 403 with neutral copy + MANAGER_ROLE_REQUIRED', async ({ request }) => {
+  test('POST /loyalty/:id/credit without loyalty.write → 403 with neutral copy', async ({ request }) => {
     // Find a real patient first so we exercise requireManagerPlus and
     // NOT the body-validation 400.
     const list = await authGet(request, '/api/wellness/patients?limit=1', 'admin');
@@ -3156,7 +3156,7 @@ test.describe('#736 hand-rolled 403 strings normalized', () => {
     }, 'telecaller');
     expect(r.status()).toBe(403);
     const body = await r.json();
-    expect(body.code).toBe('MANAGER_ROLE_REQUIRED');
+    expect(body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     // Neutral copy — no taxonomy leakage. Pre-fix: "Manager or admin role required".
     expect(body.error).not.toMatch(/Manager or admin role required/i);
     expect(body.error).toMatch(/permission/i);

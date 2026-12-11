@@ -64,7 +64,7 @@ const WELLNESS_ROUTE_PERMISSION_MIGRATION_KEY = 'rbac.wellnessRoutePermissions.v
 const WELLNESS_WHATSAPP_AUTOMATION_PERMISSION_MIGRATION_KEY = 'rbac.wellnessWhatsAppAutomationPermission.v1';
 const WELLNESS_MY_PACKAGES_CUSTOMER_PERMISSION_MIGRATION_KEY = 'rbac.wellnessMyPackagesCustomerPermission.v1';
 const WELLNESS_FEATURE_PERMISSION_MIGRATION_KEY = 'rbac.wellnessFeaturePermissions.v1';
-const WELLNESS_TELECALLER_VISITS_PERMISSION_MIGRATION_KEY = 'rbac.wellnessTelecallerVisitsPermission.v1';
+const WELLNESS_TELECALLER_VISITS_PERMISSION_MIGRATION_KEY = 'rbac.wellnessTelecallerClinicalReadPermission.v2';
 const WELLNESS_EXPLICIT_PAGE_DEFAULTS_MIGRATION_KEY = 'rbac.wellnessExplicitPageDefaults.v1';
 const WELLNESS_DEFAULT_ROLE_KEYS = [
   'ADMIN', 'MANAGER', 'USER', 'CUSTOMER', 'DOCTOR', 'PROFESSIONAL',
@@ -442,6 +442,7 @@ const RECEPTIONIST_PERMISSIONS = [
 const TELECALLER_PERMISSIONS = [
   'wellness_telecaller.read', 'wellness_telecaller.update',
   'visits.read',
+  'patients.read', 'wellness_patients.read',
   'leads.read', 'leads.write', 'leads.update',
   'contacts.read', 'contacts.write',
   'appointments.read', 'appointments.write', 'appointments.assign',
@@ -1355,9 +1356,7 @@ async function migrateWellnessExplicitPageDefaults(stats, tenantId) {
   });
 }
 
-/** Give existing Telecaller presets the clinical read permission required by
- * the established policy contract. Appointment access alone does not grant
- * visits.read to other roles. */
+/** Backfill the Telecaller preset's visit and masked patient read permissions. */
 async function migrateWellnessTelecallerVisitsPermission(stats, tenantId) {
   const marker = await prisma.tenantSetting.findUnique({
     where: {
@@ -1380,6 +1379,8 @@ async function migrateWellnessTelecallerVisitsPermission(stats, tenantId) {
     );
     const grants = sidebarGrantBatch(stats);
     grants.add(telecallerRole.id, existing, 'visits', 'read');
+    grants.add(telecallerRole.id, existing, 'patients', 'read');
+    grants.add(telecallerRole.id, existing, 'wellness_patients', 'read');
     await grants.flush();
   }
 

@@ -666,7 +666,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).toContain('wellness_whatsapp_automations.read');
   });
 
-  test('existing Telecaller preset receives the explicit visits.read grant', async () => {
+  test('existing Telecaller preset receives visit and masked patient read grants', async () => {
     mockPrisma.role.findFirst.mockImplementation(async ({ where }) =>
       where.key === 'TELECALLER'
         ? { id: 902, permissions: [{ module: 'appointments', action: 'read' }] }
@@ -684,7 +684,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
       where: {
         tenantId_key: {
           tenantId: 35,
-          key: 'rbac.wellnessTelecallerVisitsPermission.v1',
+          key: 'rbac.wellnessTelecallerClinicalReadPermission.v2',
         },
       },
     }));
@@ -714,6 +714,8 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(telecallerGrants).toContain('wellness_telecaller.read');
     expect(telecallerGrants).toContain('wellness_telecaller.update');
     expect(telecallerGrants).toContain('visits.read');
+    expect(telecallerGrants).toContain('patients.read');
+    expect(telecallerGrants).toContain('wellness_patients.read');
 
     const managerRoleId = createdRoles.get('MANAGER');
     const managerGrants = mockPrisma.rolePermission.create.mock.calls

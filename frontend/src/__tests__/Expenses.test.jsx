@@ -211,7 +211,7 @@ describe('<Expenses /> — page surface', () => {
     expect(screen.queryByRole('heading', { name: /New Expense/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /New Expense/i }));
     expect(await screen.findByRole('heading', { name: /New Expense/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Submit for Approval/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Create Expense$/i })).toBeInTheDocument();
     const dialog = screen.getByRole('dialog', { name: 'Create Expense' });
     const modal = dialog.querySelector('.expense-create-modal--generic');
     const body = modal.querySelector('.expense-create-modal__body');
@@ -532,7 +532,7 @@ describe('<Expenses /> — page surface', () => {
     fetchApiMock.mockClear();
     fetchApiMock.mockImplementation(defaultFetch);
 
-    fireEvent.click(screen.getByRole('button', { name: /Submit for Approval/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create Expense$/i }));
 
     await waitFor(() => {
       const postCall = fetchApiMock.mock.calls.find(
@@ -591,7 +591,7 @@ describe('<Expenses /> — page surface', () => {
     fetchApiMock.mockClear();
     fetchApiMock.mockImplementation(defaultFetch);
 
-    fireEvent.click(screen.getByRole('button', { name: /Submit for Approval/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create Expense$/i }));
 
     await waitFor(() => {
       const postCall = fetchApiMock.mock.calls.find(
@@ -627,7 +627,7 @@ describe('<Expenses /> — page surface', () => {
     fetchApiMock.mockClear();
     fetchApiMock.mockImplementation(defaultFetch);
 
-    fireEvent.click(screen.getByRole('button', { name: /Submit for Approval/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create Expense$/i }));
 
     await waitFor(() => {
       expect(notifyError).toHaveBeenCalledWith(
@@ -815,7 +815,7 @@ describe('<Expenses /> — page surface', () => {
       return defaultFetch(url, opts);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Submit for Approval/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create Expense$/i }));
 
     await waitFor(() => {
       expect(notifyError).toHaveBeenCalledWith(
@@ -874,7 +874,7 @@ describe('<Expenses /> — page surface', () => {
     fetchApiMock.mockClear();
     fetchApiMock.mockImplementation(defaultFetch);
 
-    fireEvent.click(screen.getByRole('button', { name: /Submit for Approval/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create Expense$/i }));
 
     await waitFor(() => {
       expect(notifyError).toHaveBeenCalledWith(

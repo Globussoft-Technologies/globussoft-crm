@@ -180,12 +180,12 @@ jobs:
   # ── FRONTEND: run vitest under a tight heap ceiling ────────────────────
   frontend_memory_regression:
     runs-on: ubuntu-latest
-    name: Frontend memory regression (${{ github.event_name == 'schedule' && 'full suite' || format('shard {0}/4', matrix.shard) }})
+    name: Frontend memory regression (${{ github.event_name == 'schedule' && 'full suite' || format('shard {0}/8', matrix.shard) }})
     timeout-minutes: ${{ github.event_name == 'schedule' && 30 || 15 }}
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event_name == 'schedule' && '[1]' || '[1,2,3,4]') }}
+        shard: ${{ fromJSON(github.event_name == 'schedule' && '[1]' || '[1,2,3,4,5,6,7,8]') }}
     env:
       # Also propagate the ceiling to Vitest worker processes. This is a
       # per-process V8 old-space limit, not a total runner RSS limit.
@@ -207,7 +207,7 @@ jobs:
           npm ci --no-audit --no-fund
           shard_args=()
           if [ "${{ github.event_name }}" != "schedule" ]; then
-            shard_args+=(--shard=${{ matrix.shard }}/4)
+            shard_args+=(--shard=${{ matrix.shard }}/8)
           fi
           node --max-old-space-size=1536 ./node_modules/.bin/vitest run "${shard_args[@]}" --reporter=default --reporter=json --outputFile=test-results/memory-${{ matrix.shard }}.json
           echo "::notice::Frontend vitest completed within 1.5 GB heap ceiling"

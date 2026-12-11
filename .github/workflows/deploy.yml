@@ -749,7 +749,7 @@ jobs:
       # deploy jobs still require the aggregate frontend_unit_tests result.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v5
 
@@ -770,8 +770,8 @@ jobs:
         working-directory: frontend
         run: |
           set -euo pipefail
-          npm test -- --shard=${{ matrix.shard }}/4 --reporter=default --reporter=json --outputFile=test-results/frontend-${{ matrix.shard }}.json
-          echo "::notice::Frontend unit test shard ${{ matrix.shard }}/4 passed"
+          npm test -- --shard=${{ matrix.shard }}/8 --reporter=default --reporter=json --outputFile=test-results/frontend-${{ matrix.shard }}.json
+          echo "::notice::Frontend unit test shard ${{ matrix.shard }}/8 passed"
 
       - name: Upload frontend test results
         if: ${{ always() }}

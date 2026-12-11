@@ -631,7 +631,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(grants).not.toContain('813:wellness_drugs.read');
     expect(grants).not.toContain('813:wellness_whatsapp_automations.read');
     expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledWith(expect.objectContaining({
-      where: { tenantId_key: { tenantId: 35, key: 'rbac.wellnessExplicitPageDefaults.v1' } },
+      where: { tenantId_key: { tenantId: 35, key: 'rbac.wellnessExplicitPageDefaults.v2' } },
     }));
   });
 
@@ -716,6 +716,8 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(telecallerGrants).toContain('visits.read');
     expect(telecallerGrants).toContain('patients.read');
     expect(telecallerGrants).toContain('wellness_patients.read');
+    expect(telecallerGrants).toContain('patients.export_masked');
+    expect(telecallerGrants).not.toContain('wellness_treatment_plans.read');
 
     const managerRoleId = createdRoles.get('MANAGER');
     const managerGrants = mockPrisma.rolePermission.create.mock.calls

@@ -65,7 +65,7 @@ const WELLNESS_WHATSAPP_AUTOMATION_PERMISSION_MIGRATION_KEY = 'rbac.wellnessWhat
 const WELLNESS_MY_PACKAGES_CUSTOMER_PERMISSION_MIGRATION_KEY = 'rbac.wellnessMyPackagesCustomerPermission.v1';
 const WELLNESS_FEATURE_PERMISSION_MIGRATION_KEY = 'rbac.wellnessFeaturePermissions.v1';
 const WELLNESS_TELECALLER_VISITS_PERMISSION_MIGRATION_KEY = 'rbac.wellnessTelecallerClinicalReadPermission.v2';
-const WELLNESS_EXPLICIT_PAGE_DEFAULTS_MIGRATION_KEY = 'rbac.wellnessExplicitPageDefaults.v1';
+const WELLNESS_EXPLICIT_PAGE_DEFAULTS_MIGRATION_KEY = 'rbac.wellnessExplicitPageDefaults.v2';
 const WELLNESS_DEFAULT_ROLE_KEYS = [
   'ADMIN', 'MANAGER', 'USER', 'CUSTOMER', 'DOCTOR', 'PROFESSIONAL',
   'NURSE', 'RECEPTIONIST', 'TELECALLER', 'HELPER',
@@ -189,6 +189,7 @@ const MANAGER_PERMISSIONS = [
   'visits.read',
   'visits.read_all',
   'wellness_drugs.read',
+  'wellness_treatment_plans.read',
   'wellness_locations.manage',
   'wellness_owner_dashboard.read',
   'wellness_reports.read', 'wellness_reports.export',
@@ -313,6 +314,7 @@ const DOCTOR_PERMISSIONS = [
   'calendar.read', 'calendar.write',
   'visits.read', 'visits.write', 'visits.update', 'visits.delete',
   'wellness_drugs.read',
+  'wellness_treatment_plans.read',
   'prescriptions.read', 'prescriptions.write', 'prescriptions.update', 'prescriptions.delete',
   // The prescribing doctor is notified whenever a patient asks to renew an
   // Rx they wrote — they need to open that request and action it.
@@ -345,6 +347,7 @@ const DOCTOR_PERMISSIONS = [
 // or capture consent forms; those actions require these exact grants.
 const PROFESSIONAL_PERMISSIONS = [
   'patients.read', 'patients.update',
+  'wellness_treatment_plans.read',
   'appointments.read', 'appointments.write', 'appointments.update',
   'calendar.read',
   'visits.read', 'visits.write', 'visits.update',
@@ -354,6 +357,7 @@ const PROFESSIONAL_PERMISSIONS = [
 
 const NURSE_PERMISSIONS = [
   'patients.read', 'patients.update',
+  'wellness_treatment_plans.read',
   'appointments.read', 'appointments.update',
   // Post-split (v3.8.x): nurse keeps waitlist visibility (queue is a
   // viewing surface — promote / disposition is gated separately on
@@ -443,6 +447,7 @@ const TELECALLER_PERMISSIONS = [
   'wellness_telecaller.read', 'wellness_telecaller.update',
   'visits.read',
   'patients.read', 'wellness_patients.read',
+  'patients.export_masked',
   'leads.read', 'leads.write', 'leads.update',
   'contacts.read', 'contacts.write',
   'appointments.read', 'appointments.write', 'appointments.assign',
@@ -1336,6 +1341,9 @@ async function migrateWellnessExplicitPageDefaults(stats, tenantId) {
     if (WELLNESS_WHATSAPP_AUTOMATION_READ_ROLE_KEYS.has(roleKey)) {
       grants.add(role.id, existing, 'wellness_whatsapp_automations', 'read');
     }
+    if (['ADMIN', 'MANAGER', 'DOCTOR', 'PROFESSIONAL', 'NURSE'].includes(roleKey)) {
+      grants.add(role.id, existing, 'wellness_treatment_plans', 'read');
+    }
   }
 
   await grants.flush();
@@ -1381,6 +1389,7 @@ async function migrateWellnessTelecallerVisitsPermission(stats, tenantId) {
     grants.add(telecallerRole.id, existing, 'visits', 'read');
     grants.add(telecallerRole.id, existing, 'patients', 'read');
     grants.add(telecallerRole.id, existing, 'wellness_patients', 'read');
+    grants.add(telecallerRole.id, existing, 'patients', 'export_masked');
     await grants.flush();
   }
 

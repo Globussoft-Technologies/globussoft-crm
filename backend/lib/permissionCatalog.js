@@ -211,7 +211,8 @@ const WELLNESS_MODULES = {
   // given exactly the report actions they need.
   wellness_reports: ["read", "write", "delete", "export"],
 
-  patients: ["read", "write", "update", "delete", "export", "manage"],
+  patients: ["read", "write", "update", "delete", "export", "export_masked", "manage"],
+  wellness_treatment_plans: ["read"],
   // Tenant-wide Appointments LIST page (/wellness/appointments) — read/
   // write the every-appointment-in-the-clinic view. Owners / managers /
   // receptionists who triage the global queue need this; doctors who
@@ -614,6 +615,7 @@ const WELLNESS_DOMAINS_BODY = [
     domain: "Wellness Clinical",
     modules: [
       "patients",
+      "wellness_treatment_plans",
       "appointments",
       "my_appointments",
       "book_appointment",

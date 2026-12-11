@@ -491,7 +491,10 @@ const calendarMeetingWriteGate = wellnessAnyPerm([
 ]);
 const patientCsvExportGate = verifyWellnessRole(
   ["telecaller", "admin", "manager"],
-  { anyOfPermissions: [{ module: "patients", action: "export" }] },
+  { anyOfPermissions: [
+    { module: "patients", action: "export" },
+    { module: "patients", action: "export_masked" },
+  ] },
 );
 // A clinical visit contains PHI. Schedule access does not imply permission to
 // read the clinical record; the exact Visits read grant controls this API.
@@ -1173,7 +1176,7 @@ const activeTreatmentReadGate = verifyWellnessRole([
   "admin",
   "manager",
 ], {
-  anyOfPermissions: [{ module: "patients", action: "read" }],
+  anyOfPermissions: [{ module: "wellness_treatment_plans", action: "read" }],
 });
 const treatmentPlanUpdateGate = verifyWellnessRole(["doctor", "admin"], {
   anyOfPermissions: [{ module: "patients", action: "update" }],
@@ -17376,9 +17379,7 @@ router.get("/branding", async (req, res) => {
 const loyaltyUpdateGate = requirePermission("wellness_loyalty", "update", {
   wellnessTenantRequired: true,
 });
-const loyaltyWriteGate = requirePermission("wellness_loyalty", "write", {
-  wellnessTenantRequired: true,
-});
+const loyaltyWriteGate = wellnessAnyPerm([{ module: "wellness_loyalty", action: "write" }]);
 
 // #614  Loyalty rules (earn / burn config). Per-tenant row in LoyaltyConfig.
 // Defaults mirror the historic hardcoded rule (10% of spend) so behaviour is

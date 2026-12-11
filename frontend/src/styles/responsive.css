@@ -2789,6 +2789,13 @@ body[data-vertical="generic"] .inbox-list-card--generic.card:hover {
   overflow-wrap: anywhere;
 }
 
+/* The email detail body owns scrolling; keep the dialog and its controls
+ * inside the viewport even under the travel mobile modal rule above. */
+.card.modal.inbox-email-detail-modal,
+[data-vertical="travel"] .card.modal.inbox-email-detail-modal {
+  overflow: hidden !important;
+}
+
 /* Gmail rows have four flex items (avatar, sender, summary, date). Keep the
  * summary shrinkable so long headers/snippets cannot crowd the date or unread
  * marker out of the row. */

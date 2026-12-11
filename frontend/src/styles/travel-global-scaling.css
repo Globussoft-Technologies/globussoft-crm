@@ -380,7 +380,7 @@ body[data-vertical="travel"] .icon-action-tooltip {
 
 body[data-vertical="travel"] .travel-app-shell .travel-content-frame :is(
   button:not(.travel-trips-table__sort-button):not(.calendar-summary-card):not(.diagnostic-cancellation-toggle):not(.diagnostic-required-toggle):not(.cost-master-active-toggle):not(.landing-page-generate-palette-card):not(.meeting-form-picker):not(.trip-overview-kpi-card):not(.tmc-teacher-list-row):not(.travel-lead-lifecycle-button):not(.travel-payment-participant-row):not(.wanderlux-theme-choice-card):not(.diagnostics-section-tab):not(.template-picker-option):not(.compose-recipient-option),
-  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(.brochure-place-input):not(.landing-pages-search):not(.search-with-leading-icon > input):not(.travel-staff-search > input):not(.staff-team-search > input),
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(.brochure-place-input):not(.landing-pages-search):not(.search-with-leading-icon > input):not(.travel-customer-search > input):not(.travel-staff-search > input):not(.staff-team-search > input),
   select,
   textarea:not(.meeting-confirmation-email-body),
   .input-field:not(.landing-pages-search):not(.travel-staff-search > input):not(.staff-team-search > input),
@@ -408,6 +408,12 @@ body[data-vertical="travel"] .travel-app-shell .travel-content-frame .meeting-fo
   text-indent: 24px !important;
 }
 
+/* The shared control padding above would place customer search text under
+   its leading icon in the Quotes and Invoices filter bars. */
+body[data-vertical="travel"] .travel-app-shell .travel-content-frame .travel-customer-search > input {
+  padding-left: 36px !important;
+}
+
 body[data-vertical="travel"] .travel-app-shell .travel-content-frame input.brochure-place-input {
   padding-left: 36px !important;
 }
@@ -417,7 +423,7 @@ body[data-vertical="travel"] .travel-app-shell .travel-content-frame input.broch
    textareas remain content-sized. */
 @media (min-width: 900px) {
   body[data-vertical="travel"] .travel-app-shell .travel-content-frame :is(
-    button:not(.travel-trips-table__sort-button):not(.calendar-summary-card):not(.diagnostic-cancellation-toggle):not(.diagnostic-required-toggle):not(.cost-master-active-toggle):not(.landing-page-generate-palette-card):not(.meeting-form-picker):not(.trip-overview-kpi-card):not(.tmc-teacher-list-row):not(.travel-lead-lifecycle-button):not(.travel-payment-participant-row):not(.wanderlux-theme-choice-card):not(.diagnostics-section-tab):not(.template-picker-option):not(.compose-recipient-option),
+    button:not(.travel-trips-table__sort-button):not(.calendar-summary-card):not(.diagnostic-cancellation-toggle):not(.diagnostic-required-toggle):not(.cost-master-active-toggle):not(.landing-page-generate-palette-card):not(.meeting-form-picker):not(.trip-overview-kpi-card):not(.tmc-teacher-list-row):not(.travel-lead-lifecycle-button):not(.travel-payment-participant-row):not(.wanderlux-theme-choice-card):not(.diagnostics-section-tab):not(.template-picker-option):not(.compose-recipient-option):not(.gmail-message-row),
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(.brochure-place-input):not(.landing-pages-search),
     select,
     .btn-primary,
@@ -1451,4 +1457,20 @@ body[data-vertical="travel"]
   .travel-app-shell .travel-content-frame .travel-inbox-email-row__date-short {
     display: inline;
   }
+}
+
+/* Keep the longest option clear of the native arrow despite legacy filter caps. */
+body[data-vertical="travel"] .travel-app-shell .travel-content-frame
+  .curriculum-admin-page div[style*="flex-wrap"] > label.curriculum-filter-curriculum-label {
+  width: 300px !important;
+  min-width: 300px !important;
+  max-width: 300px !important;
+  flex: 0 0 300px !important;
+}
+
+body[data-vertical="travel"] .travel-app-shell .travel-content-frame
+  .curriculum-admin-page div[style*="flex-wrap"] > label.curriculum-filter-curriculum-label > select.curriculum-filter-field {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: none !important;
 }

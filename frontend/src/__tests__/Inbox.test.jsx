@@ -321,7 +321,7 @@ describe("<Inbox />", () => {
     const user = userEvent.setup();
     fetchApiMock.mockImplementation((url, opts) => {
       if ((!opts || !opts.method || opts.method === "GET") && typeof url === "string" && url.startsWith("/api/communications/inbox")) {
-        return Promise.resolve([{ ...sampleInboxEmail, body: '<p>Hi</p><img src="https://example.com/logo.png" width="1200" height="800" alt="Brand logo">' }]);
+        return Promise.resolve([{ ...sampleInboxEmail, body: '<p>Hi</p><img src="https://example.com/logo.png" style="max-width:180px;max-height:72px" alt="Brand logo">' }]);
       }
       return defaultFetch(url, opts);
     });
@@ -332,7 +332,12 @@ describe("<Inbox />", () => {
     const body = document.querySelector(".inbox-email-body");
     expect(body).toBeTruthy();
     expect(body.querySelector("img")).toHaveAttribute("alt", "Brand logo");
+    expect(body.querySelector("img")).toHaveStyle({ maxWidth: "180px", maxHeight: "72px" });
     expect(body).toHaveClass("inbox-email-body");
+    const dialog = body.closest(".inbox-email-detail-modal");
+    expect(dialog).toHaveStyle({ display: "flex", overflow: "hidden" });
+    expect(body.closest(".inbox-email-detail-scroll")).toHaveStyle({ overflowY: "auto", minHeight: "0" });
+    expect(dialog.querySelector("button.btn-secondary")).toBeInTheDocument();
   });
 
   it("uses the shared full-width Generic CRM content shell", async () => {

@@ -298,8 +298,13 @@ body:has(.leads-page-root--generic) .crm-select-popover [aria-selected="true"] {
   width: min(480px, calc(100vw - 2rem)) !important;
   max-width: 480px !important;
   min-width: 0;
+  scrollbar-width: none;
   --travel-country-list-height: clamp(64px, calc(90vh - 150px), 168px);
   --travel-country-list-height: clamp(64px, calc(90dvh - 150px), 168px);
+}
+
+.create-lead-modal--travel::-webkit-scrollbar {
+  display: none;
 }
 
 .create-lead-form--travel,

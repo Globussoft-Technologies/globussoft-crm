@@ -1679,6 +1679,33 @@ describe('<CalendarSync /> — provider cards, OAuth-trigger, sync, event CRUD',
     });
   });
 
+  it('labels the linked itinerary contact clearly without a passenger-data warning for one passenger', async () => {
+    const contact = { id: 7, name: 'Aarohi Sharma', email: 'aarohi@example.com', phone: '+91-90010-0001' };
+    fetchApiMock.mockImplementation((url) => {
+      if (url === '/api/calendar/google/events' || url === '/api/calendar/outlook/events') return Promise.resolve([]);
+      if (url === '/api/travel/itineraries?limit=150&fields=summary') {
+        return Promise.resolve([{ id: 7, status: 'confirmed', destination: 'Goa', pax: 1, contact, startDate: isoDateTime({ daysFromNow: 1 }) }]);
+      }
+      if (url === '/api/travel/itineraries/7') return Promise.resolve({ id: 7, destination: 'Goa', pax: 1, contact });
+      return Promise.resolve([]);
+    });
+
+    render(
+      <AuthContext.Provider value={{ user: { tenant: { vertical: 'travel' } } }}>
+        <CalendarSync />
+      </AuthContext.Provider>,
+    );
+
+    const records = await screen.findByRole('region', { name: /Travel trip records/i });
+    fireEvent.click(records.querySelector('.calendar-sync-trip-row'));
+    const dialog = await screen.findByRole('dialog', { name: 'Trip details' });
+    expect(within(dialog).getByText('Contact details')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Primary contact')).toHaveLength(1);
+    expect(within(dialog).getByText('Email: aarohi@example.com')).toBeInTheDocument();
+    expect(within(dialog).getByText('Phone: +91-90010-0001')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/additional passenger names|Only the linked contact/)).not.toBeInTheDocument();
+  });
+
   it('birthday records render inside an independent scroll area', async () => {
     const birthday = new Date(2000, new Date().getMonth(), 1, 12).toISOString();
     fetchApiMock.mockImplementation((url) => {

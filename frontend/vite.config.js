@@ -109,5 +109,10 @@ export default defineConfig({
     css: false,
     testTimeout: 15000,
     hookTimeout: 15000,
+    // The full suite contains several large jsdom pages. Keep the fork pool
+    // bounded so CI's 1.5 GB memory-regression ceiling is meaningful.
+    pool: "threads",
+    maxWorkers: 2,
+    minWorkers: 1,
   },
 });

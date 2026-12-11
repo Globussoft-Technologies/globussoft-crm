@@ -26,7 +26,6 @@ async function findPublicExpenseLink(token) {
     include: { tenant: { select: { id: true, name: true, vertical: true } } },
   });
 }
-
 const expenseDecisionGate = roleOrWellnessPermissionForSharedRoute(
   ["ADMIN"],
   [{ module: "expenses", action: "update" }],

@@ -28,10 +28,10 @@ function denyWellnessTenant(res) {
 }
 
 /**
- * Preserve an existing role gate while allowing an exact page permission for
- * staff in an authoritative Wellness tenant. This is intentionally not a
- * general replacement for verifyRole: generic/travel tenants and customers
- * retain the original role-only behaviour.
+ * Use saved role permissions for staff in an authoritative Wellness tenant.
+ * The role list remains the compatibility policy for generic/travel tenants;
+ * Wellness page access and actions are decided by grants in the org's role
+ * matrix. OWNER remains the explicit platform-level bypass.
  */
 function roleOrWellnessPermission(allowedRoles, permissions, opts = {}) {
   const roles = new Set((allowedRoles || []).map((role) => String(role).toUpperCase()));
@@ -60,20 +60,19 @@ function roleOrWellnessPermission(allowedRoles, permissions, opts = {}) {
       // route's vertical boundary still applies before that bypass.
       if (user.isOwner) return next();
       if (String(user.userType || '').toUpperCase() === 'CUSTOMER') return denyWellnessRole(res);
-      // Preserve explicit legacy role allowlists only where the route opts
-      // into them. Exact-matrix routes continue to require saved grants for
-      // ADMIN and MANAGER too.
-      if (
-        opts.allowListedWellnessRoles === true &&
-        roles.has(String(user.role || '').toUpperCase())
-      ) return next();
-
       const effectivePermissions = await permissionModule.getUserPermissions(
         user.tenantId,
         user.userId,
         'wellness',
       );
-      if (requiredKeys.some((key) => effectivePermissions.has(key))) return next();
+      if (permissions.some(({ module, action }) =>
+        permissionModule.hasPermissionForRoute(
+          effectivePermissions,
+          module,
+          action,
+          'wellness',
+        ),
+      )) return next();
     } catch (err) {
       // Legacy route tests mock only their business models. Preserve their
       // pre-RBAC role contract when the permission lookup hits the explicit

@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { Bot, Plus, Edit, Play, Power, Trash2, Copy, X, ChevronUp, ChevronDown, Send, MessageCircle } from 'lucide-react';
 import { fetchApi, getAuthToken } from '../utils/api';
+import { usePermissions } from '../hooks/usePermissions';
 import { useNotify } from '../utils/notify';
+import { AuthContext } from '../appContexts';
 
 const NODE_TYPES = [
   { value: 'message', label: 'Message', help: 'Send a static message' },
@@ -30,6 +32,18 @@ function defaultFlow() {
 
 export default function Chatbots() {
   const notify = useNotify();
+  const { user, tenant } = useContext(AuthContext) || {};
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const isWellness = (tenant?.vertical || user?.tenant?.vertical) === 'wellness';
+  const canWrite = isWellness
+    ? permissionsReady && hasPermission('chatbots', 'write')
+    : user?.role === 'ADMIN';
+  const canManage = isWellness
+    ? permissionsReady && hasPermission('chatbots', 'manage')
+    : user?.role === 'ADMIN';
+  const canDelete = isWellness
+    ? permissionsReady && hasPermission('chatbots', 'delete')
+    : user?.role === 'ADMIN';
   const [bots, setBots] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null); // bot being edited
@@ -100,9 +114,11 @@ export default function Chatbots() {
             </p>
           </div>
         </div>
-        <button className="btn-primary" onClick={() => setCreating(true)} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <Plus size={16} /> Create Bot
-        </button>
+        {canWrite && (
+          <button className="btn-primary" onClick={() => setCreating(true)} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <Plus size={16} /> Create Bot
+          </button>
+        )}
       </header>
 
       {loading ? (
@@ -143,18 +159,24 @@ export default function Chatbots() {
                 {(bot.flow && bot.flow.nodes ? bot.flow.nodes.length : 0)} nodes
               </div>
               <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                <button className="btn-secondary" onClick={() => setEditing(bot)} style={btnSm}>
-                  <Edit size={14} /> Edit Flow
-                </button>
+                {canWrite && (
+                  <button className="btn-secondary" onClick={() => setEditing(bot)} style={btnSm}>
+                    <Edit size={14} /> Edit Flow
+                  </button>
+                )}
                 <button className="btn-secondary" onClick={() => setTesting(bot)} style={btnSm}>
                   <Play size={14} /> Test
                 </button>
-                <button className="btn-secondary" onClick={() => toggleActive(bot)} style={btnSm}>
-                  <Power size={14} /> {bot.isActive ? 'Disable' : 'Enable'}
-                </button>
-                <button className="btn-secondary" onClick={() => deleteBot(bot)} style={{ ...btnSm, color: '#ef4444' }}>
-                  <Trash2 size={14} />
-                </button>
+                {canManage && (
+                  <button className="btn-secondary" onClick={() => toggleActive(bot)} style={btnSm}>
+                    <Power size={14} /> {bot.isActive ? 'Disable' : 'Enable'}
+                  </button>
+                )}
+                {canDelete && (
+                  <button className="btn-secondary" onClick={() => deleteBot(bot)} style={{ ...btnSm, color: '#ef4444' }}>
+                    <Trash2 size={14} />
+                  </button>
+                )}
               </div>
             </div>
           ))}

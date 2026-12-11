@@ -21,6 +21,7 @@ import PageHeaderInfo from "../components/PageHeaderInfo";
 import { AuthContext } from "../App";
 import { fetchApi } from "../utils/api";
 import { useNotify } from "../utils/notify";
+import { usePermissions } from "../hooks/usePermissions";
 import { isRichTextMarkup, richTextToPlainText, RichText } from "../utils/richText";
 
 function getInboxPageSize() {
@@ -280,6 +281,7 @@ export default function Inbox({
   const [routeParams] = useSearchParams();
   const notify = useNotify();
   const { user, tenant } = useContext(AuthContext) || {};
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
   const isTravel = tenant?.vertical === "travel";
   const isWellness = tenant?.vertical === "wellness";
   const isGeneric = !isTravel && !isWellness;
@@ -296,7 +298,12 @@ export default function Inbox({
   const wellnessScheduleContactId = isWellness ? routeParams.get("wellnessScheduleContactId") || "" : "";
   const wellnessScheduleReturnTo = isWellness ? routeParams.get("wellnessScheduleReturnTo") || "" : "";
   const scheduleContactId = travelScheduleContactId || wellnessScheduleContactId;
-  const canAssignMeetingStaff = user?.role === "ADMIN";
+  const canScheduleMeeting = isWellness
+    ? permissionsReady && hasPermission("calendar", "write")
+    : true;
+  const canAssignMeetingStaff = isWellness
+    ? canScheduleMeeting && hasPermission("staff", "manage")
+    : user?.role === "ADMIN";
   const [emails, setEmails] = useState([]);
   const [contacts, setContacts] = useState([]);
   const [patients, setPatients] = useState([]);
@@ -373,10 +380,10 @@ export default function Inbox({
 
   useEffect(() => {
     const contactId = isTravel ? travelScheduleContactId : wellnessScheduleContactId;
-    if ((!isTravel && !isWellness) || !contactId) return;
+    if ((!isTravel && !isWellness) || !contactId || !canScheduleMeeting) return;
     setMeetData((current) => ({ ...current, contactId }));
     setShowMeet(true);
-  }, [isTravel, isWellness, travelScheduleContactId, wellnessScheduleContactId]);
+  }, [canScheduleMeeting, isTravel, isWellness, travelScheduleContactId, wellnessScheduleContactId]);
 
   // Opening an email marks it read: optimistic local update (clears the
   // blue dot immediately) + persist via POST /api/communications/inbox/:id/read
@@ -979,6 +986,10 @@ export default function Inbox({
 
   const handleScheduleMeeting = async (e) => {
     e.preventDefault();
+    if (!canScheduleMeeting) {
+      notify.error("Calendar write permission is required to schedule a meeting.");
+      return;
+    }
     if (!meetData.contactId) {
       notify.error("Please select a contact from the dropdown.");
       return;
@@ -1222,13 +1233,15 @@ export default function Inbox({
         </div>
 
         <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
-          <button
-            onClick={() => setShowMeet(true)}
-            className="btn-primary"
-            style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}
-          >
-            <Calendar size={18} /> Schedule Meeting
-          </button>
+          {canScheduleMeeting && (
+            <button
+              onClick={() => setShowMeet(true)}
+              className="btn-primary"
+              style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}
+            >
+              <Calendar size={18} /> Schedule Meeting
+            </button>
+          )}
           <button
             onClick={() => setShowCompose(true)}
             className="btn-primary"
@@ -2024,7 +2037,7 @@ export default function Inbox({
         </div>
       )}
 
-      {showMeet && (
+      {showMeet && canScheduleMeeting && (
         <div
           style={{
             position: "fixed",

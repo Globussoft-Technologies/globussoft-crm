@@ -27,7 +27,7 @@
  *      + re-fetches the list.
  *   8. Name input carries the `required` attribute (browser-native blank
  *      blocking — SUT line 100).
- *   9. Clicking row's Edit (Pencil) opens the form pre-filled with name +
+ *   9. Clicking row's Edit (Pencil) opens a dialog pre-filled with name +
  *      displayOrder + isActive; Save → PUT /api/wellness/service-categories/:id
  *      + notify.success; parent-select EXCLUDES the row being edited.
  *  10. Delete flow: clicking the × with confirm()=true fires DELETE +
@@ -395,8 +395,8 @@ describe('<ServiceCategories /> — create POST', () => {
   });
 });
 
-describe('<ServiceCategories /> — edit prefill + PUT', () => {
-  it('Edit (Pencil) opens the form pre-filled and Save → PUT /api/wellness/service-categories/:id; parent-select excludes the editing row', async () => {
+describe('<ServiceCategories /> — edit dialog prefill + PUT', () => {
+  it('Edit (Pencil) opens a pre-filled dialog and Save → PUT /api/wellness/service-categories/:id; parent-select excludes the editing row', async () => {
     installFetchMock();
     renderPage();
     await waitFor(() => {
@@ -410,17 +410,19 @@ describe('<ServiceCategories /> — edit prefill + PUT', () => {
     expect(editButtons.length).toBeGreaterThanOrEqual(3);
     fireEvent.click(editButtons[0]); // Hair Restoration row.
 
+    const dialog = await screen.findByRole('dialog', { name: 'Edit service category' });
+
     // Pre-fill: name + displayOrder.
-    const nameInput = screen.getByPlaceholderText(
+    const nameInput = within(dialog).getByPlaceholderText(
       /Name \(e\.g\. Hair Restoration\)/,
     );
     expect(nameInput.value).toBe('Hair Restoration');
     expect(
-      screen.getByPlaceholderText(/Display order/i).value,
+      within(dialog).getByPlaceholderText(/Display order/i).value,
     ).toBe('1');
     // Parent-select EXCLUDES the row being edited (id 401) — only the other
     // two categories show up as <option>. SUT line 103.
-    const parentSelect = screen.getByRole('combobox');
+    const parentSelect = within(dialog).getByRole('combobox');
     const optionValues = Array.from(parentSelect.querySelectorAll('option')).map(
       (o) => o.value,
     );
@@ -435,7 +437,7 @@ describe('<ServiceCategories /> — edit prefill + PUT', () => {
     fireEvent.change(nameInput, {
       target: { value: 'Hair Restoration (renamed)' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /Save changes/i }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /Save changes/i }));
     await waitFor(() => {
       const putCall = fetchApiMock.mock.calls.find(
         ([u, opts]) =>

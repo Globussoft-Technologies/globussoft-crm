@@ -57,10 +57,10 @@ const COMMON_MODULES = {
   quotas: ["read", "write", "update", "delete"],
 
   // Communications
-  communications: ["read", "write", "delete", "export"],
+  communications: ["read", "write", "update", "delete", "export"],
   email: ["read", "write", "delete", "export"],
   sms: ["read", "write"],
-  whatsapp: ["read", "write"],
+  whatsapp: ["read", "write", "update", "delete", "manage"],
   // Personal, user-scoped settings surfaces. The Roles UI nests these
   // beneath the single Settings card instead of presenting extra modules.
   notifications: ["read"],
@@ -80,7 +80,7 @@ const COMMON_MODULES = {
   // v3.8.x billing decomposition; Invoices is the cross-vertical surface).
   invoices: ["read", "write", "update", "delete", "export", "manage"],
   accounting: ["read", "write", "export"],
-  payments: ["read", "write", "export"],
+  payments: ["read", "write", "refund", "export"],
   expenses: ["read", "write", "update", "delete", "manage"],
 
   // Analytics
@@ -465,11 +465,18 @@ for (const [
   WELLNESS_MODULES[targetModule] = [...sourceActions];
 }
 
+// Loyalty rules and referral rewards have update endpoints in the Wellness
+// API, while the page's legacy `reports` permission set does not include the
+// `update` action. Keep the page's existing action set and add the API action
+// so permission middleware validation does not abort backend startup.
+WELLNESS_MODULES.wellness_loyalty = [...COMMON_MODULES.reports, "update"];
+
 // The Holidays and Working Hours route contracts use mutation verbs rather
 // than the generic Settings card's `manage` action. Keep those exact route
 // permissions grantable while preserving their read-only source card.
 WELLNESS_MODULES.wellness_holidays = ["read", "write", "delete"];
 WELLNESS_MODULES.wellness_working_hours = ["read", "update"];
+WELLNESS_MODULES.wellness_revenue_goals = ["read", "write", "update", "delete", "export"];
 // These sensitive report pages do not inherit from generic reports, but
 // still expose their full explicit Wellness action sets in the role editor.
 WELLNESS_MODULES.wellness_reports = ["read", "write", "delete", "export"];
@@ -479,8 +486,8 @@ WELLNESS_MODULES.wellness_per_location = ["read", "write", "delete", "export"];
 // catalog. Keep its complete mutation surface available to Wellness roles.
 WELLNESS_MODULES.wellness_field_permissions = [...GENERIC_MODULES.field_permissions];
 
-// Automation settings can trigger patient messaging. Keep read/write access
-// separate from the shared WhatsApp permission.
+// Automation settings can trigger patient messaging. Its permission stays
+// separate from the shared WhatsApp and Marketing API permissions.
 WELLNESS_MODULES.wellness_whatsapp_automations = ["read", "write"];
 
 // Per-vertical catalogs (what the matrix renders for each tenant type)
@@ -507,7 +514,7 @@ const PERMISSION_CATALOG = {
   // Wellness exposes the WhatsApp page as read-only, while Generic CRM also
   // grants message/template writes. Keep both actions valid in the union so
   // the generic role editor can round-trip `whatsapp.write`.
-  whatsapp: ["read", "write"],
+  whatsapp: ["read", "write", "update", "delete", "manage"],
 };
 
 // ─────────────────────────────────────────────────────────────────────
@@ -578,8 +585,13 @@ const ADMIN_DOMAIN = {
 
 const WELLNESS_DOMAINS_BODY = [
   {
-    domain: "Wellness Communications",
-    modules: ["wellness_whatsapp_automations"],
+    domain: "WhatsApp",
+    modules: [
+      "wellness_whatsapp_chatbox",
+      "wellness_whatsapp_campaigns",
+      "wellness_whatsapp_templates",
+      "wellness_whatsapp_automations",
+    ],
   },
   {
     domain: "Wellness Financial",

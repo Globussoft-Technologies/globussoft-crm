@@ -25,6 +25,7 @@ import { Plus, Pencil, Trash2, Target, X } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { AuthContext } from '../App';
+import { usePermissions } from '../hooks/usePermissions';
 import SearchableSelect from '../components/ui/SearchableSelect';
 import PageHeaderInfo from '../components/PageHeaderInfo';
 import './RevenueGoals.css';
@@ -103,7 +104,21 @@ export default function RevenueGoals() {
   const notify = useNotify();
   const { user, tenant } = useContext(AuthContext) || {};
   const isGeneric = tenant?.vertical === 'generic';
-  const isAdmin = user?.role === 'ADMIN';
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const isWellnessTenant = tenant?.vertical === 'wellness';
+  const canViewAllGoals = isWellnessTenant
+    ? permissionsReady && hasPermission('wellness_revenue_goals', 'read')
+    : user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const canCreateGoals = isWellnessTenant
+    ? permissionsReady && hasPermission('wellness_revenue_goals', 'write')
+    : user?.role === 'ADMIN';
+  const canUpdateGoals = isWellnessTenant
+    ? permissionsReady && hasPermission('wellness_revenue_goals', 'update')
+    : user?.role === 'ADMIN';
+  const canDeleteGoals = isWellnessTenant
+    ? permissionsReady && hasPermission('wellness_revenue_goals', 'delete')
+    : user?.role === 'ADMIN';
+  const hasGoalActions = canCreateGoals || canUpdateGoals || canDeleteGoals;
 
   const [rows, setRows] = useState([]);
   const [staff, setStaff] = useState([]);
@@ -117,7 +132,7 @@ export default function RevenueGoals() {
     try {
       const data = await fetchApi('/api/staff/revenue-goals');
       setRows(Array.isArray(data) ? data : []);
-      if (isAdmin) {
+      if (canCreateGoals || canUpdateGoals) {
         const s = await fetchApi('/api/staff');
         setStaff(Array.isArray(s) ? s : []);
       }
@@ -128,7 +143,7 @@ export default function RevenueGoals() {
     }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [canCreateGoals, canUpdateGoals, canViewAllGoals]);
   useEffect(() => setVisibleGoalCount(REVENUE_GOALS_PAGE_SIZE), [rows.length]);
 
   const visibleRows = rows.slice(0, visibleGoalCount);
@@ -258,7 +273,7 @@ export default function RevenueGoals() {
             Per-staff revenue targets. Achievement is computed live from completed sales.
           </p>}
         </div>
-        {isAdmin && (
+        {canCreateGoals && (
           <button
             onClick={openCreate}
             className="btn-primary"
@@ -308,15 +323,15 @@ export default function RevenueGoals() {
               <th style={th}>Target</th>
               <th style={th}>Achieved</th>
               <th style={th}>Scope</th>
-              {isAdmin && <th style={th}>Actions</th>}
+              {hasGoalActions && <th style={th}>Actions</th>}
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={isAdmin ? 7 : 6} style={{ ...td, textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>Loading…</td></tr>
+              <tr><td colSpan={hasGoalActions ? 7 : 6} style={{ ...td, textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>Loading…</td></tr>
             ) : rows.length === 0 ? (
-              <tr><td colSpan={isAdmin ? 7 : 6} style={{ ...td, textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
-                {isAdmin ? 'No revenue goals yet. Click "New goal" to add one.' : 'No goals assigned to you yet.'}
+              <tr><td colSpan={hasGoalActions ? 7 : 6} style={{ ...td, textAlign: 'center', padding: '2rem', color: 'var(--text-secondary)' }}>
+                {canViewAllGoals ? 'No revenue goals yet.' : 'No goals assigned to you yet.'}
               </td></tr>
             ) : visibleRows.map((row) => {
               const pct = Math.min(100, (Number(row.achievedAmount || 0) / Math.max(1, Number(row.targetAmount || 1))) * 100);
@@ -332,15 +347,15 @@ export default function RevenueGoals() {
                     {Number(row.achievedAmount || 0).toLocaleString()} ({pct.toFixed(0)}%)
                   </td>
                   <td data-label="Scope" style={td}>{row.scope}{row.scopeFilter ? ` / ${row.scopeFilter}` : ''}</td>
-                  {isAdmin && (
+                  {hasGoalActions && (
                     <td data-label="Actions" style={td}>
                       <div style={{ display: 'flex', gap: '0.4rem' }}>
-                        <button onClick={() => openEdit(row)} title="Edit" data-testid={`goal-edit-${row.id}`} style={iconBtn('var(--text-primary)')}>
+                        {canUpdateGoals && <button onClick={() => openEdit(row)} title="Edit" data-testid={`goal-edit-${row.id}`} style={iconBtn('var(--text-primary)')}>
                           <Pencil size={14} />
-                        </button>
-                        <button onClick={() => remove(row)} title="Delete" data-testid={`goal-delete-${row.id}`} style={iconBtn('#ef4444')}>
+                        </button>}
+                        {canDeleteGoals && <button onClick={() => remove(row)} title="Delete" data-testid={`goal-delete-${row.id}`} style={iconBtn('#ef4444')}>
                           <Trash2 size={14} />
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   )}

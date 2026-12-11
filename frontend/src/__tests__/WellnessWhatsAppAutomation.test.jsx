@@ -4,6 +4,14 @@ import { MemoryRouter } from 'react-router-dom';
 
 const fetchApiMock = vi.fn();
 vi.mock('../utils/api', () => ({ fetchApi: (...args) => fetchApiMock(...args) }));
+vi.mock('../hooks/usePermissions', () => ({
+  usePermissions: () => ({
+    isReady: true,
+    hasPermission: (module, action) => (
+      module === 'wellness_whatsapp_automations' && ['read', 'write'].includes(action)
+    ) || (module === 'whatsapp' && action === 'read'),
+  }),
+}));
 
 const notifyObj = { error: vi.fn(), success: vi.fn(), info: vi.fn() };
 vi.mock('../utils/notify', () => ({ useNotify: () => notifyObj }));

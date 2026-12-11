@@ -38,6 +38,16 @@ const {
   WELLNESS_SIDEBAR_LEGACY_PERMISSION_BY_PATH,
 } = require('../lib/wellnessSidebarPermissions');
 
+// WhatsApp subpages have independent page grants but call shared legacy API
+// routes. Resolve those legacy permissions at the route boundary only; do
+// not copy them into the effective set, where they would make sibling pages
+// appear accessible through their shared `whatsapp` or `marketing` module.
+const WELLNESS_ROUTE_ONLY_LEGACY_ALIASES = new Set([
+  '/wellness/whatsapp',
+  '/wellness/whatsapp/campaigns',
+  '/wellness/whatsapp/templates',
+]);
+
 // REVERTED v3.8.x ADMIN runtime shortcut. Earlier work added a
 // short-circuit that returned the entire catalogue whenever the user
 // held the ADMIN role, regardless of what was checked in the
@@ -170,6 +180,7 @@ function filterPermissionsForVertical(permissions, vertical) {
     // internal write/manage buttons keep working after a role is saved with
     // page-specific grants.
     for (const [path] of WELLNESS_SIDEBAR_PERMISSION_SPECS) {
+      if (WELLNESS_ROUTE_ONLY_LEGACY_ALIASES.has(path)) continue;
       const target = WELLNESS_SIDEBAR_PERMISSION_BY_PATH[path];
       const legacy = WELLNESS_SIDEBAR_LEGACY_PERMISSION_BY_PATH[path];
       if (!target || !legacy) continue;
@@ -202,11 +213,10 @@ function wellnessTenantRequired(res) {
   });
 }
 
-// Generic sidebar cards are intentionally independent, while many existing
-// API routes still use the older shared capability names. Accept a new page
-// grant as an alias only inside route authorization; never add the legacy key
-// to the effective permission Set, because doing so would make sibling sidebar
-// pages visible again and defeat the one-card-per-page split.
+// Sidebar cards are intentionally independent, while many existing API
+// routes still use older shared capability names. Resolve page and legacy
+// keys in either direction at the route boundary; do not add aliases to the
+// effective Set, where they could make sibling pages visible in the UI.
 function hasPermissionForRoute(permissions, module, action, vertical) {
   const requiredKey = `${module}.${action}`;
   if (permissions.has(requiredKey)) return true;
@@ -234,9 +244,10 @@ function hasPermissionForRoute(permissions, module, action, vertical) {
   return config.specs.some(([path]) => {
     const target = config.targets[path];
     const legacy = config.legacy[path];
-    if (!target || !legacy || legacy.module !== module) return false;
-    if (permissions.has(`${target.module}.${action}`)) return true;
-    return legacy.action === action && permissions.has(`${target.module}.${target.action}`);
+    if (!target || !legacy) return false;
+    if (legacy.module === module && permissions.has(`${target.module}.${action}`)) return true;
+    if (target.module === module && permissions.has(`${legacy.module}.${action}`)) return true;
+    return false;
   });
 }
 

@@ -30,11 +30,7 @@ const automationUpdate = roleOrWellnessPermission(
   [{ module: "wellness_whatsapp_automations", action: "write" }],
   { wellnessTenantRequired: true },
 );
-const automationOccasionRead = roleOrWellnessPermission(
-  [],
-  [{ module: "wellness_whatsapp_automations", action: "write" }],
-  { wellnessTenantRequired: true },
-);
+const automationOccasionRead = automationRead;
 
 const catalogues = new Map([
   ["serviceReminder", { model: "service", select: { basePrice: true, category: true, serviceCategory: { select: { name: true } } } }],
@@ -94,8 +90,15 @@ router.get("/whatsapp-automations/occasions/:kind/patients", verifyToken, automa
 
 router.get("/whatsapp-automations", verifyToken, automationRead, async (req, res) => {
   try {
-    const settings = await getAutomationConfig(req.user.tenantId);
-    res.json({ settings });
+    const [settings, templates] = await Promise.all([
+      getAutomationConfig(req.user.tenantId),
+      prisma.whatsAppTemplate.findMany({
+        where: { tenantId: req.user.tenantId, status: "APPROVED" },
+        select: { id: true, name: true, language: true, status: true },
+        orderBy: { createdAt: "desc" },
+      }),
+    ]);
+    res.json({ settings, templates });
   } catch (error) {
     console.error("[wellness whatsapp automations] load failed:", error.message);
     res.status(500).json({ error: "Failed to load WhatsApp automations", code: "AUTOMATIONS_LOAD_FAILED" });

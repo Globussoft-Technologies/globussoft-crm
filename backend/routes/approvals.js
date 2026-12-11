@@ -1,8 +1,29 @@
 const express = require("express");
 const router = express.Router();
 const prisma = require("../lib/prisma");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { userHasPermission } = require("../middleware/requirePermission");
+const { resolveTenantVerticalDetailed } = require("../lib/tenantVertical");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const { emitEvent } = require("../lib/eventBus");
+const approvalManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [{ module: "staff", action: "manage" }],
+);
+const approvalDeleteGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "staff", action: "delete" }],
+);
+
+async function canManageApprovalQueue(user) {
+  if (!user?.tenantId || !user?.userId) return false;
+  const vertical = await resolveTenantVerticalDetailed(user.tenantId);
+  if (vertical.lookupFailed || !vertical.vertical) return false;
+  if (vertical.vertical === "wellness") {
+    return userHasPermission(user, "staff", "manage");
+  }
+  return ["ADMIN", "MANAGER"].includes(String(user.role || "").toUpperCase());
+}
 
 // ─── Helper: audit log ───────────────────────────────────────────────
 // Mirrors the pattern in routes/deals.js — non-critical writes (best-effort).
@@ -74,6 +95,9 @@ router.get("/", verifyToken, async (req, res) => {
     const where = { tenantId };
     if (status) where.status = status;
     if (entity) where.entity = entity;
+    if (!(await canManageApprovalQueue(req.user))) {
+      where.requestedBy = req.user.userId;
+    }
 
     const isSummary = req.query.fields === "summary";
     const findManyArgs = {
@@ -111,9 +135,8 @@ router.get("/", verifyToken, async (req, res) => {
 router.get("/pending-count", verifyToken, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
-    const role = req.user.role;
     const where = { tenantId, status: "PENDING" };
-    if (role !== "ADMIN" && role !== "MANAGER") {
+    if (!(await canManageApprovalQueue(req.user))) {
       where.requestedBy = req.user.userId;
     }
     const count = await prisma.approvalRequest.count({ where });
@@ -151,7 +174,7 @@ router.get("/my-requests", verifyToken, async (req, res) => {
 router.get(
   "/to-approve",
   verifyToken,
-  verifyRole(["ADMIN", "MANAGER"]),
+  approvalManageGate,
   async (req, res) => {
     try {
       const tenantId = req.user.tenantId;
@@ -204,10 +227,28 @@ router.post("/", verifyToken, async (req, res) => {
     // is "all ADMIN/MANAGER users in this tenant" (the same role-set
     // /to-approve filters on). Best-effort — never break the create call.
     try {
-      const approvers = await prisma.user.findMany({
-        where: { tenantId, role: { in: ["ADMIN", "MANAGER"] } },
+      const vertical = await resolveTenantVerticalDetailed(tenantId);
+      const candidateWhere = vertical.vertical === "wellness"
+        ? {
+            tenantId,
+            userType: { in: ["STAFF", "OWNER"] },
+            role: { not: "CUSTOMER" },
+            deactivatedAt: null,
+          }
+        : { tenantId, role: { in: ["ADMIN", "MANAGER"] } };
+      const candidates = await prisma.user.findMany({
+        where: candidateWhere,
         select: { id: true },
       });
+      const approvers = vertical.vertical === "wellness"
+        ? (await Promise.all(candidates.map(async (candidate) => (
+            await userHasPermission(
+              { userId: candidate.id, tenantId },
+              "staff",
+              "manage",
+            ) ? candidate : null
+          )))).filter(Boolean)
+        : candidates;
       if (approvers.length > 0) {
         const subject = `${created.entity} #${created.entityId}`;
         const reasonSuffix = created.reason ? ` — ${String(created.reason).slice(0, 80)}` : "";
@@ -238,7 +279,7 @@ router.post("/", verifyToken, async (req, res) => {
 router.post(
   "/:id/approve",
   verifyToken,
-  verifyRole(["ADMIN", "MANAGER"]),
+  approvalManageGate,
   async (req, res) => {
     try {
       const tenantId = req.user.tenantId;
@@ -348,7 +389,7 @@ router.post(
 router.post(
   "/:id/reject",
   verifyToken,
-  verifyRole(["ADMIN", "MANAGER"]),
+  approvalManageGate,
   async (req, res) => {
     try {
       const tenantId = req.user.tenantId;
@@ -447,7 +488,7 @@ router.post(
 router.delete(
   "/:id",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  approvalDeleteGate,
   async (req, res) => {
     try {
       const tenantId = req.user.tenantId;

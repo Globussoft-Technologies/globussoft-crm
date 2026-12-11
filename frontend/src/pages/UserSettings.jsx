@@ -4,6 +4,7 @@ import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import ProductTourSettings from '../components/ProductTourSettings';
 import { AuthContext } from '../App';
+import { usePermissions } from '../hooks/usePermissions';
 import NotificationEmailCcSettings from '../components/NotificationEmailCcSettings';
 
 // Notification categories ⇄ sidebar paths. A category renders only when at
@@ -42,7 +43,11 @@ const categoryOptions = [
 export default function UserSettings() {
   const notify = useNotify();
   const { tenant, user } = useContext(AuthContext);
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
   const isTravel = tenant?.vertical === 'travel';
+  const canManageEmailRecipients = tenant?.vertical === 'wellness'
+    ? permissionsReady && hasPermission('settings', 'manage')
+    : user?.role === 'ADMIN';
   const [prefs, setPrefs] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -260,7 +265,7 @@ export default function UserSettings() {
                         </span>
                       </span>
                     </label>
-                    {channel.key === 'email' && user?.role === 'ADMIN' && (
+                    {channel.key === 'email' && canManageEmailRecipients && (
                       <button
                         type="button"
                         aria-label={emailSettingsOpen ? 'Close email notification settings' : 'Open email notification settings'}
@@ -277,8 +282,8 @@ export default function UserSettings() {
               })}
             </div>
             <span aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0 }}>{channelSaving ? 'Saving delivery channel' : ''}</span>
-            {emailSettingsOpen && user?.role === 'ADMIN' && (
-              <NotificationEmailCcSettings isAdmin onClose={() => setEmailSettingsOpen(false)} />
+            {emailSettingsOpen && canManageEmailRecipients && (
+              <NotificationEmailCcSettings canManage onClose={() => setEmailSettingsOpen(false)} />
             )}
             <div style={{ marginTop: '0.5rem' }}>
               <h4 style={{ fontSize: '0.95rem', fontWeight: 600, margin: '0 0 0.2rem', color: 'var(--text-primary)' }}>Channel Preferences</h4>

@@ -442,10 +442,25 @@ function invoiceCouponServiceIds(coupon) {
   }
 }
 
-function invoiceCouponDiscount(coupon, lineItems) {
+function invoiceItemsSubtotal(lineItems) {
+  if (!Array.isArray(lineItems)) return 0;
+  return lineItems.reduce((total, item) => {
+    if (item.type === "coupon") return total;
+    const amount = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
+    return total + Math.round(amount * 100) / 100;
+  }, 0);
+}
+
+function invoiceTaxAmount(lineItems, taxPercent) {
+  const rate = Number(taxPercent) || 0;
+  if (rate <= 0) return 0;
+  return Math.round((invoiceItemsSubtotal(lineItems) * rate / 100 + Number.EPSILON) * 100) / 100;
+}
+
+function invoiceCouponDiscount(coupon, lineItems, taxPercent = 0) {
   if (!coupon || !Array.isArray(lineItems)) return 0;
   const serviceIds = invoiceCouponServiceIds(coupon);
-  const baseAmount = lineItems.reduce((total, item) => {
+  const eligibleSubtotal = lineItems.reduce((total, item) => {
     if (item.type === "coupon") return total;
     if (serviceIds.length && (item.type !== "service" || !serviceIds.includes(Number(item.itemId)))) {
       return total;
@@ -453,6 +468,9 @@ function invoiceCouponDiscount(coupon, lineItems) {
     const amount = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
     return total + Math.round(amount * 100) / 100;
   }, 0);
+  const eligibleTaxRate = Math.max(0, Number(taxPercent) || 0);
+  const eligibleTax = Math.round((eligibleSubtotal * eligibleTaxRate / 100 + Number.EPSILON) * 100) / 100;
+  const baseAmount = eligibleSubtotal + eligibleTax;
   const value = Number(coupon.discountValue) || 0;
   if (baseAmount <= 0 || value <= 0) return 0;
   const discount = String(coupon.discountType).toUpperCase() === "PERCENT"
@@ -461,19 +479,16 @@ function invoiceCouponDiscount(coupon, lineItems) {
   return Math.round(discount * 100) / 100;
 }
 
-function invoiceItemsTotal(lineItems, coupons) {
+function invoiceItemsTotal(lineItems, coupons, taxPercent = 0) {
   if (!Array.isArray(lineItems)) return 0;
-  const subtotal = lineItems.reduce((total, item) => {
-    if (item.type === "coupon") return total;
-    const amount = (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
-    return total + Math.round(amount * 100) / 100;
-  }, 0);
+  const subtotal = invoiceItemsSubtotal(lineItems);
+  const tax = invoiceTaxAmount(lineItems, taxPercent);
   const discount = lineItems.reduce((total, item) => {
     if (item.type !== "coupon") return total;
     const coupon = coupons.find((row) => String(row.id) === String(item.itemId));
-    return total + invoiceCouponDiscount(coupon, lineItems);
+    return total + invoiceCouponDiscount(coupon, lineItems, taxPercent);
   }, 0);
-  return Math.round((subtotal - discount + Number.EPSILON) * 100) / 100;
+  return Math.round((subtotal + tax - discount + Number.EPSILON) * 100) / 100;
 }
 
 function invoiceCatalogPrice(type, item) {
@@ -498,6 +513,7 @@ function invoiceLineTypeLabel(type) {
     giftcard: "gift card",
     coupon: "discount",
     discount: "discount",
+    tax: "tax",
   };
   const rawType = String(type || "").trim();
   const normalizedType = rawType.toLowerCase().replace(/[_-]+/g, "");
@@ -558,6 +574,7 @@ const createInvoiceForm = (subBrand = "", currency = "USD") => ({
   billingAddress: "",
   shippingAddress: "",
   paymentMode: "",
+  taxPercent: "0",
   paymentAllocations: [{ mode: "cash", amount: "" }],
   lineItems: [createEmptyLineItem()],
 });
@@ -1213,7 +1230,7 @@ export default function Invoices() {
       const paymentAllocations = [...(prev.paymentAllocations || [])];
       const allocation = { ...paymentAllocations[index], [field]: value };
       if (field === "amount" && value !== "") {
-        const invoiceTotal = invoiceItemsTotal(prev.lineItems || [], coupons);
+        const invoiceTotal = invoiceItemsTotal(prev.lineItems || [], coupons, prev.taxPercent);
         const otherPayments = paymentAllocations.reduce(
           (total, item, itemIndex) =>
             itemIndex === index ? total : total + Math.max(0, Number(item.amount) || 0),
@@ -1379,10 +1396,21 @@ export default function Invoices() {
     return `${option.name || option.code || `${type} #${option.id}`}${priceDetails}${alreadyAssigned ? " · Already assigned" : ""}`;
   };
 
-  const wellnessInvoiceTotal = useMemo(
-    () => invoiceItemsTotal(newInvoice.lineItems || [], coupons),
-    [newInvoice.lineItems, coupons],
+  const wellnessInvoiceSubtotal = useMemo(
+    () => invoiceItemsSubtotal(newInvoice.lineItems || []),
+    [newInvoice.lineItems],
   );
+  const wellnessTaxAmount = useMemo(
+    () => invoiceTaxAmount(newInvoice.lineItems || [], newInvoice.taxPercent),
+    [newInvoice.lineItems, newInvoice.taxPercent],
+  );
+  const wellnessInvoiceTotal = useMemo(
+    () => invoiceItemsTotal(newInvoice.lineItems || [], coupons, newInvoice.taxPercent),
+    [newInvoice.lineItems, coupons, newInvoice.taxPercent],
+  );
+  const wellnessDiscountTotal = Math.round(
+    (wellnessInvoiceSubtotal + wellnessTaxAmount - wellnessInvoiceTotal + Number.EPSILON) * 100,
+  ) / 100;
   const wellnessPaymentTotal = useMemo(
     () =>
       (newInvoice.paymentAllocations || []).reduce(
@@ -1588,7 +1616,17 @@ export default function Invoices() {
       notify.error("Please pick a sub-brand for this invoice");
       return;
     }
+    const taxPercent = isWellness ? Number(newInvoice.taxPercent) : 0;
     if (isWellness) {
+      if (
+        !Number.isFinite(taxPercent) ||
+        taxPercent < 0 ||
+        taxPercent > 100 ||
+        Math.abs(taxPercent - Math.round(taxPercent * 100) / 100) > 1e-9
+      ) {
+        notify.error("Tax percentage must be between 0 and 100, with up to 2 decimal places");
+        return;
+      }
       if (!newInvoice.patientId) {
         notify.error("Please select a customer or patient");
         return;
@@ -1628,7 +1666,7 @@ export default function Invoices() {
         selectedVisit?.amountCharged != null &&
         selectedVisit.amountCharged !== "" &&
         Math.abs(
-          wellnessInvoiceTotal - Number(selectedVisit.amountCharged),
+          wellnessInvoiceSubtotal - Number(selectedVisit.amountCharged),
         ) > 0.009
       ) {
         notify.error(
@@ -1659,6 +1697,7 @@ export default function Invoices() {
                 gstin: newInvoice.gstin,
                 billingAddress: newInvoice.billingAddress,
                 shippingAddress: newInvoice.shippingAddress,
+                taxPercent,
                 paymentMode: enteredPayments.length > 0
                   ? [...new Set(enteredPayments.map((allocation) => allocation.mode))].length > 1
                     ? "combined"
@@ -1682,8 +1721,11 @@ export default function Invoices() {
       setIsCreateFormOpen(false);
       notify.success("Invoice created successfully");
       await loadData();
-    } catch (_err) {
-      notify.error("Failed to create invoice");
+    } catch (err) {
+      // fetchApi already displays structured HTTP and network failures. Avoid
+      // replacing its useful message with a second generic invoice toast.
+      if (err?.status || err?.network || err?.name === "AbortError") return;
+      notify.error(err?.message || "Failed to create invoice");
     }
   };
 
@@ -1763,7 +1805,7 @@ export default function Invoices() {
     const enteredReason = await notify.prompt({
       title: `Void invoice ${num}`,
       message: isPaid
-        ? "Paid invoices can only be voided within 24 hours of payment. Enter a reason (5–500 characters):"
+        ? "Paid invoices can only be voided within 5 days of payment. Enter a reason (5–500 characters):"
         : "Enter a reason for voiding this invoice (5–500 characters):",
       placeholder: "Reason for voiding",
       confirmText: "Continue",
@@ -2784,7 +2826,7 @@ export default function Invoices() {
                         ? coupons.find((coupon) => String(coupon.id) === String(item.itemId))
                         : null;
                       const lineTotal = item.type === "coupon"
-                        ? -invoiceCouponDiscount(selectedCoupon, newInvoice.lineItems || [])
+                        ? -invoiceCouponDiscount(selectedCoupon, newInvoice.lineItems || [], newInvoice.taxPercent)
                         : (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0);
                       const hasCouponLine = (newInvoice.lineItems || []).some(
                         (line, lineIndex) => lineIndex !== index && line.type === "coupon",
@@ -2881,9 +2923,46 @@ export default function Invoices() {
                     })}
                   </div>
 
-                  <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "0.6rem", borderTop: "1px solid var(--border-color)", paddingTop: "0.75rem" }}>
-                    <span style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>Invoice total</span>
-                    <strong style={{ color: "var(--success-color)", fontSize: "1.1rem" }}>{formatCurrency(wellnessInvoiceTotal, newInvoice.currency)}</strong>
+                  <div style={{ display: "grid", gridTemplateColumns: "minmax(180px, 1fr) minmax(220px, 1fr)", gap: "1rem", borderTop: "1px solid var(--border-color)", paddingTop: "0.85rem" }}>
+                    <div>
+                      <label htmlFor="invoice-tax-percent" style={{ display: "block", fontSize: "0.78rem", marginBottom: "0.35rem", color: "var(--text-secondary)" }}>
+                        Tax percentage
+                      </label>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", maxWidth: "250px" }}>
+                        <input
+                          id="invoice-tax-percent"
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.01"
+                          className="input-field"
+                          value={newInvoice.taxPercent}
+                          onChange={(event) => handleFieldChange("taxPercent", event.target.value)}
+                          aria-label="Invoice tax percentage"
+                        />
+                        <span style={{ color: "var(--text-secondary)" }}>%</span>
+                      </div>
+                    </div>
+                    <div style={{ display: "grid", gap: "0.3rem", justifySelf: "end", minWidth: "220px", width: "100%", maxWidth: "360px", fontSize: "0.83rem" }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", color: "var(--text-secondary)" }}>
+                        <span>Subtotal</span>
+                        <span>{formatCurrency(wellnessInvoiceSubtotal, newInvoice.currency)}</span>
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", color: "var(--text-secondary)" }}>
+                        <span>Tax ({Number(newInvoice.taxPercent) || 0}%)</span>
+                        <span>{formatCurrency(wellnessTaxAmount, newInvoice.currency)}</span>
+                      </div>
+                      {wellnessDiscountTotal > 0 && (
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", color: "var(--text-secondary)" }}>
+                          <span>Discount / coupon</span>
+                          <span>-{formatCurrency(wellnessDiscountTotal, newInvoice.currency)}</span>
+                        </div>
+                      )}
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", borderTop: "1px solid var(--border-color)", paddingTop: "0.4rem" }}>
+                        <span style={{ color: "var(--text-secondary)" }}>Invoice total</span>
+                        <strong style={{ color: "var(--success-color)", fontSize: "1.1rem" }}>{formatCurrency(wellnessInvoiceTotal, newInvoice.currency)}</strong>
+                      </div>
+                    </div>
                   </div>
                 </section>
               )}

@@ -2,7 +2,8 @@ const express = require("express");
 const fs = require("fs");
 const path = require("path");
 const dotenv = require("dotenv");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const { requirePermission } = require("../middleware/requirePermission");
 const prisma = require("../lib/prisma");
 const { clearTokenCache: clearCallifiedTokenCache } = require("../services/callifiedClient");
@@ -106,6 +107,10 @@ function getAdsGptDashboardUrl() {
 }
 
 const router = express.Router();
+const integrationManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "integrations", action: "manage" }],
+);
 const AVAILABLE_INTEGRATIONS = [
   {
     provider: "slack",
@@ -235,7 +240,7 @@ router.get("/", verifyToken, async (req, res) => {
 router.post(
   "/connect",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  integrationManageGate,
   async (req, res) => {
     try {
       const { provider, token, settings } = req.body;
@@ -267,7 +272,7 @@ router.post(
 router.post(
   "/disconnect",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  integrationManageGate,
   async (req, res) => {
     try {
       const { provider } = req.body;
@@ -291,7 +296,7 @@ router.post(
 // Legacy toggle endpoint (kept for backwards compat). ADMIN-only — sister
 // /connect + /disconnect already require ADMIN; toggle is the same write
 // surface. Closes #409.
-router.post("/toggle", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.post("/toggle", verifyToken, integrationManageGate, async (req, res) => {
   try {
     const { provider, isActive } = req.body;
     const integration = await prisma.integration.upsert({
@@ -653,7 +658,7 @@ router.get("/adsgpt/config", verifyToken, async (req, res) => {
   }
 });
 
-router.put("/adsgpt/config", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.put("/adsgpt/config", verifyToken, integrationManageGate, async (req, res) => {
   try {
     const { adsgptLogin } = req.body;
 

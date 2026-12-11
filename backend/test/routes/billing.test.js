@@ -98,6 +98,11 @@ prisma.serviceConsumption = {
 prisma.service = {
   findMany: vi.fn(),
 };
+prisma.coupon = {
+  findMany: vi.fn(),
+  findFirst: vi.fn(),
+  update: vi.fn(),
+};
 prisma.product = {
   findMany: vi.fn(),
 };
@@ -215,6 +220,9 @@ beforeEach(() => {
   prisma.visit.findMany.mockReset();
   prisma.serviceConsumption.findMany.mockReset();
   prisma.service.findMany.mockReset();
+  prisma.coupon.findMany.mockReset().mockResolvedValue([]);
+  prisma.coupon.findFirst.mockReset().mockResolvedValue(null);
+  prisma.coupon.update.mockReset().mockResolvedValue({});
   prisma.product.findMany.mockReset();
   prisma.contact.findFirst.mockReset();
   prisma.contact.findMany.mockReset();
@@ -273,6 +281,49 @@ beforeEach(() => {
 });
 
 describe("GET /api/billing/:id/pdf — tenant-branded invoice document", () => {
+  test("forwards saved percentage-tax and coupon lines to the wellness PDF renderer", async () => {
+    const lineItems = [
+      { type: "service", name: "Skin consultation", quantity: 1, unitPrice: 1000, amount: 1000 },
+      { type: "tax", name: "Tax (4%)", quantity: 1, unitPrice: 40, amount: 40, taxPercent: 4 },
+      { type: "coupon", name: "Coupon SAVE10", quantity: 1, unitPrice: -104, amount: -104, discount: 104 },
+    ];
+    prisma.invoice.findFirst.mockResolvedValue({
+      id: 109,
+      invoiceNum: "INV-WELLNESS-TAX-COUPON",
+      amount: 936,
+      amountPaid: 300,
+      balance: 636,
+      status: "PARTIALLY_PAID",
+      currency: "INR",
+      lineItemsJson: JSON.stringify(lineItems),
+      contact: { id: 9, name: "Asha Customer" },
+    });
+    prisma.payment.findMany.mockResolvedValue([]);
+    prisma.tenant.findUnique.mockResolvedValue({
+      vertical: "wellness",
+      name: "Enhanced Wellness",
+      defaultCurrency: "INR",
+      locale: "en-IN",
+    });
+    prisma.tenantSetting.findMany.mockResolvedValue([]);
+    const renderSpy = vi.spyOn(pdfRenderer, "renderProfessionalWellnessInvoicePdf")
+      .mockResolvedValue(Buffer.from("%PDF-wellness-tax-coupon"));
+
+    try {
+      const response = await request(makeApp({ vertical: "wellness" })).get("/api/billing/109/pdf");
+
+      expect(response.status).toBe(200);
+      expect(renderSpy.mock.calls[0][0]).toMatchObject({
+        amount: 936,
+        amountPaid: 300,
+        balance: 636,
+        lineItemsJson: JSON.stringify(lineItems),
+      });
+    } finally {
+      renderSpy.mockRestore();
+    }
+  });
+
   test("passes the visit coupon breakdown into the wellness invoice PDF", async () => {
     const couponBreakdown = JSON.stringify({
       baseAmount: 2999,
@@ -1221,6 +1272,118 @@ describe("POST /api/billing — create invoice (#158 #177 #198)", () => {
     ]);
   });
 
+  test("wellness invoice tax is included in the persisted total", async () => {
+    const futureDate = new Date(Date.now() + 7 * 86400000).toISOString();
+    prisma.patient.findFirst.mockResolvedValue({
+      id: 15,
+      name: "Priya Sharma",
+      email: null,
+      phone: null,
+      gst: null,
+      contactId: null,
+    });
+    prisma.contact.create.mockResolvedValue({ id: 88 });
+    prisma.service.findMany.mockResolvedValue([
+      { id: 21, name: "Skin consultation", basePrice: 1000, discountedPrice: null },
+    ]);
+    prisma.invoice.create.mockImplementation(({ data }) =>
+      Promise.resolve({ id: 1004, ...data }),
+    );
+
+    const res = await request(makeApp({ vertical: "wellness" }))
+      .post("/api/billing")
+      .send({
+        dueDate: futureDate,
+        patientId: 15,
+        taxPercent: 5,
+        lineItems: [{ type: "service", itemId: 21, quantity: 1 }],
+      });
+
+    expect(res.status).toBe(201);
+    const { data } = prisma.invoice.create.mock.calls[0][0];
+    expect(data.amount).toBe(1050);
+    expect(JSON.parse(data.lineItemsJson)).toEqual([
+      expect.objectContaining({ type: "service", amount: 1000 }),
+      expect.objectContaining({ type: "tax", taxPercent: 5, amount: 50 }),
+    ]);
+  });
+
+  test("coupon discount is calculated from the taxable amount", async () => {
+    const futureDate = new Date(Date.now() + 7 * 86400000).toISOString();
+    const coupon = {
+      id: 51,
+      code: "SAVE10",
+      isActive: true,
+      discountType: "PERCENT",
+      discountValue: 10,
+      serviceIds: null,
+      validFrom: null,
+      validUntil: null,
+      maxRedemptions: null,
+      redemptionCount: 0,
+    };
+    prisma.patient.findFirst.mockResolvedValue({
+      id: 15,
+      name: "Priya Sharma",
+      email: null,
+      phone: null,
+      gst: null,
+      contactId: null,
+    });
+    prisma.contact.create.mockResolvedValue({ id: 88 });
+    prisma.service.findMany.mockResolvedValue([
+      { id: 21, name: "Skin consultation", basePrice: 1000, discountedPrice: null },
+    ]);
+    prisma.coupon.findMany.mockResolvedValue([coupon]);
+    prisma.coupon.findFirst.mockResolvedValue(coupon);
+    prisma.coupon.update.mockResolvedValue({ ...coupon, redemptionCount: 1 });
+    prisma.invoice.create.mockImplementation(({ data }) =>
+      Promise.resolve({ id: 1005, ...data }),
+    );
+
+    const res = await request(makeApp({ vertical: "wellness" }))
+      .post("/api/billing")
+      .send({
+        dueDate: futureDate,
+        patientId: 15,
+        taxPercent: 4,
+        paymentAllocations: [{ mode: "upi", amount: 936 }],
+        lineItems: [
+          { type: "service", itemId: 21, quantity: 1 },
+          { type: "coupon", itemId: 51, quantity: 1 },
+        ],
+      });
+
+    expect(res.status).toBe(201);
+    const { data } = prisma.invoice.create.mock.calls[0][0];
+    const lines = JSON.parse(data.lineItemsJson);
+    expect(data.amount).toBe(936);
+    expect(data.amountPaid).toBe(936);
+    expect(data.balance).toBe(0);
+    expect(lines).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: "tax", taxPercent: 4, amount: 40 }),
+      expect.objectContaining({ type: "coupon", amount: -104, discount: 104 }),
+    ]));
+    expect(prisma.coupon.update).toHaveBeenCalledWith({
+      where: { id: 51 },
+      data: { redemptionCount: { increment: 1 } },
+    });
+    expect(prisma.payment.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ amount: 936, metadata: expect.any(String) }),
+    }));
+  });
+
+  test("wellness invoice rejects tax rates outside its supported range", async () => {
+    const futureDate = new Date(Date.now() + 7 * 86400000).toISOString();
+    const res = await request(makeApp({ vertical: "wellness" }))
+      .post("/api/billing")
+      .send({ dueDate: futureDate, patientId: 15, taxPercent: 100.01 });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("INVALID_TAX_PERCENT");
+    expect(prisma.invoice.create).not.toHaveBeenCalled();
+  });
+
   test("wellness line amount is calculated from the normalized stored precision", async () => {
     const futureDate = new Date(Date.now() + 7 * 86400000).toISOString();
     prisma.patient.findFirst.mockResolvedValue({
@@ -1495,14 +1658,14 @@ describe("PUT /api/billing/:id/void — custom-role authorization and reason", (
     },
   );
 
-  test("allows a permitted custom role to void a paid invoice without changing its payment record", async () => {
+  test("allows a permitted custom role to void a paid invoice within the five-day window without changing its payment record", async () => {
     const reason = "Invoice issued in error";
     prisma.invoice.findFirst.mockResolvedValue({
       id: 18,
       invoiceNum: "INV-PAID-18",
       amount: 1200,
       status: "PAID",
-      paidAt: new Date(Date.now() - 60 * 60 * 1000),
+      paidAt: new Date(Date.now() - (4 * 24 + 23) * 60 * 60 * 1000),
       tenantId: 1,
     });
     prisma.invoice.update.mockResolvedValue({
@@ -1533,11 +1696,11 @@ describe("PUT /api/billing/:id/void — custom-role authorization and reason", (
     }));
   });
 
-  test("rejects paid invoices after the 24-hour void window", async () => {
+  test("rejects paid invoices after the five-day void window", async () => {
     prisma.invoice.findFirst.mockResolvedValue({
       id: 19,
       status: "PAID",
-      paidAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+      paidAt: new Date(Date.now() - (5 * 24 + 1) * 60 * 60 * 1000),
       tenantId: 1,
     });
 
@@ -1773,12 +1936,14 @@ describe("billing response vertical isolation", () => {
   test("wellness invoice reads preserve an existing historical line-item snapshot", async () => {
     const historicalSnapshot = [
       { type: "service", itemId: 21, name: "Historical service", quantity: 1, unitPrice: 1000, amount: 1000 },
+      { type: "tax", name: "Tax (4%)", quantity: 1, unitPrice: 40, amount: 40, taxPercent: 4 },
+      { type: "coupon", itemId: 51, name: "Coupon SAVE10", quantity: 1, unitPrice: -104, amount: -104, discount: 104 },
     ];
     prisma.invoice.findMany.mockResolvedValue([
       {
         id: 23,
         invoiceNum: "INV-HISTORICAL",
-        amount: 1000,
+        amount: 936,
         status: "PAID",
         tenantId: 1,
         visitId: 233,
@@ -1811,6 +1976,7 @@ describe("billing response vertical isolation", () => {
     const res = await request(makeApp({ vertical: "wellness" })).get("/api/billing");
 
     expect(res.status).toBe(200);
+    expect(res.body[0].amount).toBe(936);
     expect(JSON.parse(res.body[0].lineItemsJson)).toEqual(historicalSnapshot);
   });
 

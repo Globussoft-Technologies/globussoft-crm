@@ -990,20 +990,6 @@ function NonGenericEstimatesOnly({ children }) {
   return children;
 }
 
-// #207/#214: doctor/telecaller landing on /wellness directly (e.g. clicking
-// the sidebar logo, typing the URL, or refreshing) would still see the Owner
-// Dashboard with org-wide P&L. Gate the Owner Dashboard route to ADMIN/MANAGER
-// (or `wellnessRole === owner|manager|admin`) and redirect everyone else to
-// their role-appropriate landing.
-function WellnessOwnerOnly({ children }) {
-  const { user, tenant } = useContext(AuthContext);
-  const target = landingFor(user, tenant);
-  if (target !== "/wellness") {
-    return <Navigate to={target} replace />;
-  }
-  return children;
-}
-
 // #325: mirror of GenericOnly for the wellness vertical. Generic CRM tenants
 // (e.g. admin@globussoft.com on the Default Org) were able to navigate to
 // /wellness URLs even though wellness is a separate tenant  the pages would
@@ -1987,9 +1973,16 @@ export default function App() {
                         path="wellness"
                         element={
                           <WellnessOnly>
-                            <WellnessOwnerOnly>
+                            <RoleGuard
+                              requiredPermission={{
+                                module: "wellness_owner_dashboard",
+                                action: "read",
+                              }}
+                              feature="Owner Dashboard"
+                              lockedInPlace
+                            >
                               <WellnessOwnerDashboard />
-                            </WellnessOwnerOnly>
+                            </RoleGuard>
                           </WellnessOnly>
                         }
                       />
@@ -2399,8 +2392,8 @@ export default function App() {
                         element={
                           <WellnessOnly>
                             <RoleGuard
-                              requiredPermission={{ module: "whatsapp", action: "read" }}
-                              feature="WhatsApp"
+                              requiredPermission={{ module: "wellness_whatsapp_chatbox", action: "read" }}
+                              feature="WhatsApp Chatbox"
                               redirectTo="/wellness"
                             >
                               <WellnessWhatsAppThreads
@@ -2417,7 +2410,7 @@ export default function App() {
                         element={
                           <WellnessOnly>
                             <RoleGuard
-                              requiredPermission={{ module: "whatsapp", action: "read" }}
+                              requiredPermission={{ module: "wellness_whatsapp_templates", action: "read" }}
                               feature="WhatsApp Templates"
                               redirectTo="/wellness"
                             >
@@ -2431,7 +2424,7 @@ export default function App() {
                         element={
                           <WellnessOnly>
                             <RoleGuard
-                              requiredPermission={{ module: "marketing", action: "read" }}
+                              requiredPermission={{ module: "wellness_whatsapp_campaigns", action: "read" }}
                               feature="WhatsApp Campaigns"
                               redirectTo="/wellness"
                             >
@@ -2449,7 +2442,10 @@ export default function App() {
                         element={
                           <WellnessOnly>
                             <RoleGuard
-                              requiredPermission={{ module: "marketing", action: "read" }}
+                              requiredAnyPermissions={[
+                                { module: "wellness_whatsapp_automations", action: "read" },
+                                { module: "wellness_whatsapp_automations", action: "write" },
+                              ]}
                               feature="WhatsApp Automation"
                               redirectTo="/wellness"
                             >
@@ -2463,7 +2459,10 @@ export default function App() {
                         element={
                           <WellnessOnly>
                             <RoleGuard
-                              requiredPermission={{ module: "marketing", action: "read" }}
+                              requiredAnyPermissions={[
+                                { module: "wellness_whatsapp_automations", action: "read" },
+                                { module: "wellness_whatsapp_automations", action: "write" },
+                              ]}
                               feature="WhatsApp Automation"
                               redirectTo="/wellness"
                             >
@@ -3567,7 +3566,17 @@ export default function App() {
                           </GenericOnly>
                         }
                       />
-                      <Route path="chatbots" element={<Chatbots />} />
+                      <Route
+                        path="chatbots"
+                        element={
+                          <RoleGuard
+                            requiredPermission={{ module: "chatbots", action: "read" }}
+                            feature="Chatbots"
+                          >
+                            <Chatbots />
+                          </RoleGuard>
+                        }
+                      />
                       <Route path="approvals" element={<Approvals />} />
                       <Route
                         path="document-templates"

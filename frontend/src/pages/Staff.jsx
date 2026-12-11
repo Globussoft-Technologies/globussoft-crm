@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import { AuthContext } from "../App";
 import { DashboardBackLink } from "../components/PageHeader";
-import PageHeaderInfo from '../components/PageHeaderInfo';
+import PageHeaderInfo from "../components/PageHeaderInfo";
 import { usePermissions } from "../hooks/usePermissions";
 import { useActiveSubBrand } from "../utils/subBrand";
 import { formatDate } from "../utils/date";
@@ -327,7 +327,8 @@ function actionButtonStyle(kind) {
 
 function GenericStaffActionsMenu({
   member,
-  canManageStaff,
+  canUpdateStaff,
+  canDeleteStaff,
   canViewPermissions,
   anchor,
   onClose,
@@ -398,7 +399,7 @@ function GenericStaffActionsMenu({
         boxShadow: "0 10px 26px rgba(15, 23, 42, 0.2)",
       }}
     >
-      {canManageStaff && (
+      {canUpdateStaff && (
         <>
           <button
             type="button"
@@ -449,20 +450,20 @@ function GenericStaffActionsMenu({
               <MailPlus size={13} /> Resend Invite
             </button>
           )}
-          {member.role !== "ADMIN" && (
-            <button
-              type="button"
-              onClick={() =>
-                run(() => onDelete(member.id, member.name || member.email))
-              }
-              data-testid={`staff-action-delete-${member.id}`}
-              title="Delete user"
-              style={actionButtonStyle("delete")}
-            >
-              <Trash2 size={13} /> Delete
-            </button>
-          )}
         </>
+      )}
+      {canDeleteStaff && member.role !== "ADMIN" && (
+        <button
+          type="button"
+          onClick={() =>
+            run(() => onDelete(member.id, member.name || member.email))
+          }
+          data-testid={`staff-action-delete-${member.id}`}
+          title="Delete user"
+          style={actionButtonStyle("delete")}
+        >
+          <Trash2 size={13} /> Delete
+        </button>
       )}
       {canViewPermissions && (
         <button
@@ -655,87 +656,92 @@ function RoleSelect({
           }}
         />
       </button>
-      {open && menuPosition && createPortal(
-        <div
-          ref={menuRef}
-          role="listbox"
-          style={{
-            position: "fixed",
-            boxSizing: "border-box",
-            left: menuPosition.left,
-            top: menuPosition.top,
-            bottom: menuPosition.bottom,
-            width: menuPosition.width,
-            maxHeight: menuPosition.maxHeight,
-            overflowY: "auto",
-            // Layered background: --surface-color (the same charcoal/white
-            // tone the modal card uses) painted over an opaque --bg-color
-            // base. Picking --surface-color alone would let the modal show
-            // through at 60% opacity; layering it preserves the modal hue
-            // while keeping the panel fully readable.
-            background:
-              "linear-gradient(var(--surface-color), var(--surface-color)), var(--bg-color)",
-            backdropFilter: "blur(12px)",
-            WebkitBackdropFilter: "blur(12px)",
-            border: "1px solid var(--border-color)",
-            borderRadius: 8,
-            boxShadow: menuPosition.opensUp
-              ? "0 -8px 24px rgba(0, 0, 0, 0.18)"
-              : "0 8px 24px rgba(0, 0, 0, 0.18)",
-            padding: "0.25rem",
-            zIndex: 1400,
-          }}
-        >
-          {options.map((opt) => {
-            const isSel = String(opt.id) === String(value);
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                role="option"
-                aria-selected={isSel}
-                onClick={() => {
-                  onChange(String(opt.id));
-                  setOpen(false);
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.background = hoverBg;
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.background = isSel
-                    ? selectedBg
-                    : "transparent";
-                }}
-                style={{
-                  width: "100%",
-                  textAlign: "left",
-                  padding: "0.5rem 0.7rem",
-                  marginBottom: "2px",
-                  background: isSel ? selectedBg : "transparent",
-                  color: "var(--text-primary)",
-                  border: "none",
-                  borderRadius: 6,
-                  cursor: "pointer",
-                  fontSize: "0.85rem",
-                  fontWeight: isSel ? 600 : 400,
-                  display: "block",
-                }}
-              >
-                {opt.name}
-                {opt.description && (
-                  <span
-                    style={{ color: "var(--text-secondary)", fontWeight: 400 }}
-                  >
-                    {" — "}
-                    {opt.description}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>,
-        document.body,
-      )}
+      {open &&
+        menuPosition &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            style={{
+              position: "fixed",
+              boxSizing: "border-box",
+              left: menuPosition.left,
+              top: menuPosition.top,
+              bottom: menuPosition.bottom,
+              width: menuPosition.width,
+              maxHeight: menuPosition.maxHeight,
+              overflowY: "auto",
+              // Layered background: --surface-color (the same charcoal/white
+              // tone the modal card uses) painted over an opaque --bg-color
+              // base. Picking --surface-color alone would let the modal show
+              // through at 60% opacity; layering it preserves the modal hue
+              // while keeping the panel fully readable.
+              background:
+                "linear-gradient(var(--surface-color), var(--surface-color)), var(--bg-color)",
+              backdropFilter: "blur(12px)",
+              WebkitBackdropFilter: "blur(12px)",
+              border: "1px solid var(--border-color)",
+              borderRadius: 8,
+              boxShadow: menuPosition.opensUp
+                ? "0 -8px 24px rgba(0, 0, 0, 0.18)"
+                : "0 8px 24px rgba(0, 0, 0, 0.18)",
+              padding: "0.25rem",
+              zIndex: 1400,
+            }}
+          >
+            {options.map((opt) => {
+              const isSel = String(opt.id) === String(value);
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isSel}
+                  onClick={() => {
+                    onChange(String(opt.id));
+                    setOpen(false);
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.background = hoverBg;
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.background = isSel
+                      ? selectedBg
+                      : "transparent";
+                  }}
+                  style={{
+                    width: "100%",
+                    textAlign: "left",
+                    padding: "0.5rem 0.7rem",
+                    marginBottom: "2px",
+                    background: isSel ? selectedBg : "transparent",
+                    color: "var(--text-primary)",
+                    border: "none",
+                    borderRadius: 6,
+                    cursor: "pointer",
+                    fontSize: "0.85rem",
+                    fontWeight: isSel ? 600 : 400,
+                    display: "block",
+                  }}
+                >
+                  {opt.name}
+                  {opt.description && (
+                    <span
+                      style={{
+                        color: "var(--text-secondary)",
+                        fontWeight: 400,
+                      }}
+                    >
+                      {" — "}
+                      {opt.description}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
@@ -743,12 +749,7 @@ function RoleSelect({
 export default function Staff() {
   const notify = useNotify();
   const { activeSubBrand } = useActiveSubBrand();
-  // #323: a clinic Manager (role=MANAGER) was seeing Delete buttons on
-  // every staff row — including the Owner and other Admins. The DELETE
-  // /api/staff/:id endpoint is already gated by verifyRole(["ADMIN"]),
-  // so the click would 403, but the UI shouldn't dangle the button at
-  // all. Hide both the Delete control and the inline RBAC role select
-  // unless the viewer is an actual ADMIN.
+  // Wellness staff controls mirror the action grants enforced by the API.
   const { user, tenant } = useContext(AuthContext) || {};
   const isWellness = tenant?.vertical === "wellness";
   // Travel-only: the sub-brand access picker (Q25) appears only for travel
@@ -760,13 +761,31 @@ export default function Staff() {
   // roles.read granted can still view permission sheets. Falls through to
   // the same AccessDenied card the rest of the RBAC pages use.
   const { hasPermission, isReady: permissionsReady } = usePermissions();
-  const canManageStaff =
-    user?.role === "ADMIN" ||
-    (permissionsReady &&
+  const legacyStaffAdmin = !isWellness && user?.role === "ADMIN";
+  const canManageStaff = isWellness
+    ? permissionsReady &&
       (hasPermission("staff", "write") ||
         hasPermission("staff", "update") ||
         hasPermission("staff", "delete") ||
-        hasPermission("staff", "manage")));
+        hasPermission("staff", "manage"))
+    : legacyStaffAdmin ||
+      (permissionsReady &&
+        (hasPermission("staff", "write") ||
+          hasPermission("staff", "update") ||
+          hasPermission("staff", "delete") ||
+          hasPermission("staff", "manage")));
+  const canCreateStaff = isWellness
+    ? permissionsReady && hasPermission("staff", "write")
+    : canManageStaff;
+  const canUpdateStaff = isWellness
+    ? permissionsReady && hasPermission("staff", "update")
+    : canManageStaff;
+  const canDeleteStaff = isWellness
+    ? permissionsReady && hasPermission("staff", "delete")
+    : canManageStaff;
+  const canViewAvailability = isWellness
+    ? permissionsReady && hasPermission("leave", "read")
+    : canManageStaff;
   const canViewPermissions = hasPermission("roles", "read");
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -961,7 +980,9 @@ export default function Staff() {
   const loadCommissionProfiles = async () => {
     if (!canManageStaff) return;
     try {
-      const data = await fetchApi("/api/staff/commission-profiles", { silent: true });
+      const data = await fetchApi("/api/staff/commission-profiles", {
+        silent: true,
+      });
       setCommissionProfiles(
         Array.isArray(data) ? data.filter((p) => p.isActive !== false) : [],
       );
@@ -1609,12 +1630,23 @@ export default function Staff() {
   };
   const managerCount = staff.filter((s) => s.role === "MANAGER").length;
   const userCount = staff.filter((s) => s.role === "USER").length;
-  const genericStatCardStyle = isGeneric ? {
-    height: '38px', minHeight: '38px', minWidth: 0, padding: '0 0.85rem',
-    borderRadius: '999px', flex: '0 0 auto', flexDirection: 'row',
-    alignItems: 'center', justifyContent: 'center', gap: '0.38rem',
-    boxSizing: 'border-box', boxShadow: 'none', whiteSpace: 'nowrap',
-  } : {};
+  const genericStatCardStyle = isGeneric
+    ? {
+        height: "38px",
+        minHeight: "38px",
+        minWidth: 0,
+        padding: "0 0.85rem",
+        borderRadius: "999px",
+        flex: "0 0 auto",
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: "0.38rem",
+        boxSizing: "border-box",
+        boxShadow: "none",
+        whiteSpace: "nowrap",
+      }
+    : {};
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredStaff = staff.filter((s) => {
@@ -1704,305 +1736,296 @@ export default function Staff() {
     setWellnessRoleFilter("");
   };
 
-  const renderStaffControls = () => (
+  const renderStaffControls = () =>
     staff.length > 0 && (
-                <div
-                  className={
-                    isTravel
-                      ? "travel-staff-controls"
-                      : isGeneric
-                        ? "staff-team-controls staff-team-controls--generic"
-                        : "staff-team-controls"
-                  }
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.75rem",
-                    flexWrap: "wrap",
-                    marginLeft: isGeneric ? "auto" : undefined,
-                  }}
-                >
-                  {/* Inline search â€” name + email, case-insensitive substring match. */}
-                  <div
-                    className={
-                      isTravel
-                        ? "travel-staff-search"
-                        : isGeneric
-                          ? "staff-team-search staff-team-search--generic"
-                          : "staff-team-search"
-                    }
-                    style={{ position: "relative", width: 260 }}
-                  >
-                    <Search
-                      size={14}
-                      style={{
-                        position: "absolute",
-                        left: 10,
-                        top: "50%",
-                        transform: "translateY(-50%)",
-                        color: "var(--text-secondary)",
-                        pointerEvents: "none",
-                      }}
-                    />
-                    <input
-                      type="search"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search by name or email…"
-                      aria-label="Search staff by name or email"
-                      data-testid="staff-search-input"
-                      className="input-field staff-search-input"
-                      style={{
-                        width: "100%",
-                        padding: "0.45rem 0.6rem 0.45rem 2rem",
-                        fontSize: "0.85rem",
-                      }}
-                    />
-                  </div>
-                  <span
-                    style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
-                  >
-                    Showing {filteredStaff.length} of {staff.length}
-                  </span>
-                  {/* Filter button + popover. Click toggles; click-outside closes.
+      <div
+        className={
+          isTravel
+            ? "travel-staff-controls"
+            : isGeneric
+              ? "staff-team-controls staff-team-controls--generic"
+              : "staff-team-controls"
+        }
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "0.75rem",
+          flexWrap: "wrap",
+          marginLeft: isGeneric ? "auto" : undefined,
+        }}
+      >
+        {/* Inline search â€” name + email, case-insensitive substring match. */}
+        <div
+          className={
+            isTravel
+              ? "travel-staff-search"
+              : isGeneric
+                ? "staff-team-search staff-team-search--generic"
+                : "staff-team-search"
+          }
+          style={{ position: "relative", width: 260 }}
+        >
+          <Search
+            size={14}
+            style={{
+              position: "absolute",
+              left: 10,
+              top: "50%",
+              transform: "translateY(-50%)",
+              color: "var(--text-secondary)",
+              pointerEvents: "none",
+            }}
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search by name or email…"
+            aria-label="Search staff by name or email"
+            data-testid="staff-search-input"
+            className="input-field staff-search-input"
+            style={{
+              width: "100%",
+              padding: "0.45rem 0.6rem 0.45rem 2rem",
+              fontSize: "0.85rem",
+            }}
+          />
+        </div>
+        <span style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}>
+          Showing {filteredStaff.length} of {staff.length}
+        </span>
+        {/* Filter button + popover. Click toggles; click-outside closes.
                       Badge surfaces the count of active in-panel filters so the
                       user can see at a glance that the dropdown is narrowing the
                       table beyond the inline search. */}
-                  <div
-                    ref={filterPanelRef}
-                    className={
-                      isTravel
-                        ? "travel-staff-filter-anchor"
-                        : "staff-team-filter-anchor"
-                    }
-                    style={{ position: "relative" }}
+        <div
+          ref={filterPanelRef}
+          className={
+            isTravel ? "travel-staff-filter-anchor" : "staff-team-filter-anchor"
+          }
+          style={{ position: "relative" }}
+        >
+          <button
+            type="button"
+            onClick={() => setFilterOpen((v) => !v)}
+            aria-haspopup="true"
+            aria-expanded={filterOpen}
+            data-testid="staff-filter-button"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "0.4rem",
+              padding: "0.45rem 0.85rem",
+              borderRadius: "6px",
+              background:
+                filterOpen || activeFilterCount > 0
+                  ? "rgba(38,88,85,0.12)"
+                  : "var(--subtle-bg-3)",
+              color:
+                activeFilterCount > 0
+                  ? "var(--primary-color, var(--accent-color))"
+                  : "var(--text-primary)",
+              border: `1px solid ${
+                activeFilterCount > 0
+                  ? "var(--primary-color, var(--accent-color))"
+                  : "var(--border-color)"
+              }`,
+              cursor: "pointer",
+              fontSize: "0.85rem",
+              fontWeight: 500,
+            }}
+          >
+            <FilterIcon size={14} /> Filter
+            {activeFilterCount > 0 && (
+              <span
+                data-testid="staff-filter-badge"
+                style={{
+                  background: "var(--primary-color, var(--accent-color))",
+                  color: "#fff",
+                  borderRadius: "999px",
+                  padding: "0 0.4rem",
+                  fontSize: "0.7rem",
+                  fontWeight: 700,
+                  lineHeight: "1.25rem",
+                  minWidth: "1.25rem",
+                  textAlign: "center",
+                }}
+              >
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+          {filterOpen && (
+            <div
+              data-testid="staff-filter-panel"
+              className={
+                isTravel
+                  ? "travel-staff-filter-panel"
+                  : "staff-team-filter-panel"
+              }
+              style={{
+                position: "absolute",
+                top: "calc(100% + 0.4rem)",
+                right: 0,
+                width: 300,
+                zIndex: 50,
+                // Solid page background + subtle blur so the panel doesn't
+                // bleed table content through. --bg-color is the only
+                // fully-opaque token in the theme; --subtle-bg-* are all
+                // semi-transparent and were causing the readability bug.
+                background: "var(--bg-color)",
+                backdropFilter: "blur(8px)",
+                WebkitBackdropFilter: "blur(8px)",
+                border: "1px solid var(--border-color)",
+                borderRadius: "8px",
+                boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
+                padding: "1rem",
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.85rem",
+              }}
+            >
+              {!isWellness && !isTravel && (
+                <label
+                  style={{
+                    fontSize: "0.75rem",
+                    color: "var(--text-secondary)",
+                    fontWeight: 600,
+                  }}
+                >
+                  Role
+                  <select
+                    value={filter || ""}
+                    onChange={(e) => setFilter(e.target.value || null)}
+                    aria-label="Filter by role"
+                    data-testid="staff-role-filter"
+                    className="input-field"
+                    style={{
+                      width: "100%",
+                      padding: "0.4rem 0.6rem",
+                      fontSize: "0.85rem",
+                      marginTop: "0.3rem",
+                    }}
                   >
-                    <button
-                      type="button"
-                      onClick={() => setFilterOpen((v) => !v)}
-                      aria-haspopup="true"
-                      aria-expanded={filterOpen}
-                      data-testid="staff-filter-button"
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "0.4rem",
-                        padding: "0.45rem 0.85rem",
-                        borderRadius: "6px",
-                        background:
-                          filterOpen || activeFilterCount > 0
-                            ? "rgba(38,88,85,0.12)"
-                            : "var(--subtle-bg-3)",
-                        color:
-                          activeFilterCount > 0
-                            ? "var(--primary-color, var(--accent-color))"
-                            : "var(--text-primary)",
-                        border: `1px solid ${
-                          activeFilterCount > 0
-                            ? "var(--primary-color, var(--accent-color))"
-                            : "var(--border-color)"
-                        }`,
-                        cursor: "pointer",
-                        fontSize: "0.85rem",
-                        fontWeight: 500,
-                      }}
-                    >
-                      <FilterIcon size={14} /> Filter
-                      {activeFilterCount > 0 && (
-                        <span
-                          data-testid="staff-filter-badge"
-                          style={{
-                            background: "var(--primary-color, var(--accent-color))",
-                            color: "#fff",
-                            borderRadius: "999px",
-                            padding: "0 0.4rem",
-                            fontSize: "0.7rem",
-                            fontWeight: 700,
-                            lineHeight: "1.25rem",
-                            minWidth: "1.25rem",
-                            textAlign: "center",
-                          }}
-                        >
-                          {activeFilterCount}
-                        </span>
-                      )}
-                    </button>
-                    {filterOpen && (
-                      <div
-                        data-testid="staff-filter-panel"
-                        className={
-                          isTravel
-                            ? "travel-staff-filter-panel"
-                            : "staff-team-filter-panel"
-                        }
-                        style={{
-                          position: "absolute",
-                          top: "calc(100% + 0.4rem)",
-                          right: 0,
-                          width: 300,
-                          zIndex: 50,
-                          // Solid page background + subtle blur so the panel doesn't
-                          // bleed table content through. --bg-color is the only
-                          // fully-opaque token in the theme; --subtle-bg-* are all
-                          // semi-transparent and were causing the readability bug.
-                          background: "var(--bg-color)",
-                          backdropFilter: "blur(8px)",
-                          WebkitBackdropFilter: "blur(8px)",
-                          border: "1px solid var(--border-color)",
-                          borderRadius: "8px",
-                          boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
-                          padding: "1rem",
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: "0.85rem",
-                        }}
-                      >
-                        {!isWellness && !isTravel && (
-                          <label
-                            style={{
-                              fontSize: "0.75rem",
-                              color: "var(--text-secondary)",
-                              fontWeight: 600,
-                            }}
-                          >
-                            Role
-                            <select
-                              value={filter || ""}
-                              onChange={(e) => setFilter(e.target.value || null)}
-                              aria-label="Filter by role"
-                              data-testid="staff-role-filter"
-                              className="input-field"
-                              style={{
-                                width: "100%",
-                                padding: "0.4rem 0.6rem",
-                                fontSize: "0.85rem",
-                                marginTop: "0.3rem",
-                              }}
-                            >
-                              <option value="">All roles</option>
-                              {availableRoles.map((role) => (
-                                <option key={role.id} value={role.key || role.id}>
-                                  {role.name || role.key}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        )}
-                        <label
-                          style={{
-                            fontSize: "0.75rem",
-                            color: "var(--text-secondary)",
-                            fontWeight: 600,
-                          }}
-                        >
-                          Status
-                          <select
-                            value={statusFilter}
-                            onChange={(e) => setStatusFilter(e.target.value)}
-                            aria-label="Filter by status"
-                            data-testid="staff-status-filter"
-                            className="input-field"
-                            style={{
-                              width: "100%",
-                              padding: "0.4rem 0.6rem",
-                              fontSize: "0.85rem",
-                              marginTop: "0.3rem",
-                            }}
-                          >
-                            <option value="all">All statuses</option>
-                            <option value="active">Active only</option>
-                            <option value="inactive">Inactive only</option>
-                          </select>
-                        </label>
-                        {isWellness && wellnessRoleTypes.length > 0 && (
-                          <label
-                            style={{
-                              fontSize: "0.75rem",
-                              color: "var(--text-secondary)",
-                              fontWeight: 600,
-                            }}
-                          >
-                            Wellness role
-                            <select
-                              value={wellnessRoleFilter}
-                              onChange={(e) =>
-                                setWellnessRoleFilter(e.target.value)
-                              }
-                              aria-label="Filter by wellness role"
-                              data-testid="staff-wellness-role-filter"
-                              className="input-field"
-                              style={{
-                                width: "100%",
-                                padding: "0.4rem 0.6rem",
-                                fontSize: "0.85rem",
-                                marginTop: "0.3rem",
-                              }}
-                            >
-                              <option value="">All wellness roles</option>
-                              {wellnessRoleTypes.map((r) => (
-                                <option key={r.id} value={r.key}>
-                                  {r.label}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        )}
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            gap: "0.5rem",
-                            borderTop: "1px solid var(--border-color)",
-                            paddingTop: "0.75rem",
-                          }}
-                        >
-                          <button
-                            type="button"
-                            onClick={clearFilters}
-                            disabled={!hasActiveFilters}
-                            data-testid="staff-clear-filters"
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "0.3rem",
-                              padding: "0.35rem 0.7rem",
-                              borderRadius: "6px",
-                              background: "transparent",
-                              color: "var(--text-secondary)",
-                              border: "1px solid var(--border-color)",
-                              cursor: hasActiveFilters ? "pointer" : "not-allowed",
-                              opacity: hasActiveFilters ? 1 : 0.5,
-                              fontSize: "0.8rem",
-                            }}
-                          >
-                            <X size={12} /> Clear all
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setFilterOpen(false)}
-                            style={{
-                              padding: "0.35rem 0.8rem",
-                              borderRadius: "6px",
-                              background:
-                                "var(--primary-color, var(--accent-color))",
-                              color: "#fff",
-                              border:
-                                "1px solid var(--primary-color, var(--accent-color))",
-                              cursor: "pointer",
-                              fontSize: "0.8rem",
-                              fontWeight: 600,
-                            }}
-                          >
-                            Done
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )
-  );
-
+                    <option value="">All roles</option>
+                    {availableRoles.map((role) => (
+                      <option key={role.id} value={role.key || role.id}>
+                        {role.name || role.key}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label
+                style={{
+                  fontSize: "0.75rem",
+                  color: "var(--text-secondary)",
+                  fontWeight: 600,
+                }}
+              >
+                Status
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  aria-label="Filter by status"
+                  data-testid="staff-status-filter"
+                  className="input-field"
+                  style={{
+                    width: "100%",
+                    padding: "0.4rem 0.6rem",
+                    fontSize: "0.85rem",
+                    marginTop: "0.3rem",
+                  }}
+                >
+                  <option value="all">All statuses</option>
+                  <option value="active">Active only</option>
+                  <option value="inactive">Inactive only</option>
+                </select>
+              </label>
+              {isWellness && wellnessRoleTypes.length > 0 && (
+                <label
+                  style={{
+                    fontSize: "0.75rem",
+                    color: "var(--text-secondary)",
+                    fontWeight: 600,
+                  }}
+                >
+                  Wellness role
+                  <select
+                    value={wellnessRoleFilter}
+                    onChange={(e) => setWellnessRoleFilter(e.target.value)}
+                    aria-label="Filter by wellness role"
+                    data-testid="staff-wellness-role-filter"
+                    className="input-field"
+                    style={{
+                      width: "100%",
+                      padding: "0.4rem 0.6rem",
+                      fontSize: "0.85rem",
+                      marginTop: "0.3rem",
+                    }}
+                  >
+                    <option value="">All wellness roles</option>
+                    {wellnessRoleTypes.map((r) => (
+                      <option key={r.id} value={r.key}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: "0.5rem",
+                  borderTop: "1px solid var(--border-color)",
+                  paddingTop: "0.75rem",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  disabled={!hasActiveFilters}
+                  data-testid="staff-clear-filters"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.3rem",
+                    padding: "0.35rem 0.7rem",
+                    borderRadius: "6px",
+                    background: "transparent",
+                    color: "var(--text-secondary)",
+                    border: "1px solid var(--border-color)",
+                    cursor: hasActiveFilters ? "pointer" : "not-allowed",
+                    opacity: hasActiveFilters ? 1 : 0.5,
+                    fontSize: "0.8rem",
+                  }}
+                >
+                  <X size={12} /> Clear all
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFilterOpen(false)}
+                  style={{
+                    padding: "0.35rem 0.8rem",
+                    borderRadius: "6px",
+                    background: "var(--primary-color, var(--accent-color))",
+                    color: "#fff",
+                    border:
+                      "1px solid var(--primary-color, var(--accent-color))",
+                    cursor: "pointer",
+                    fontSize: "0.8rem",
+                    fontWeight: 600,
+                  }}
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
 
   return (
     <div
@@ -2045,11 +2068,15 @@ export default function Staff() {
             }}
           >
             <UsersRound size={26} color="var(--accent-color)" /> Staff Directory
-            {isGeneric && <PageHeaderInfo description="Manage team members, roles, and access levels." />}
+            {isGeneric && (
+              <PageHeaderInfo description="Manage team members, roles, and access levels." />
+            )}
           </h1>
-          {!isGeneric && <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
-            Manage team members, roles, and access levels.
-          </p>}
+          {!isGeneric && (
+            <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
+              Manage team members, roles, and access levels.
+            </p>
+          )}
         </div>
         {isGeneric && canManageStaff && (
           <div
@@ -2079,7 +2106,7 @@ export default function Staff() {
         {/* Admin-only Add Staff CTA. Uses the wellness teal token first and
             falls back to the generic accent color — matches the standing
             rule for primary CTAs (CLAUDE.md). Non-admins never see it. */}
-        {canManageStaff && (
+        {canCreateStaff && (
           <button
             type="button"
             onClick={openCreate}
@@ -2124,9 +2151,7 @@ export default function Staff() {
           }
           style={{
             display: "flex",
-            gridTemplateColumns: isGeneric
-              ? undefined
-              : undefined,
+            gridTemplateColumns: isGeneric ? undefined : undefined,
             gap: "0.75rem",
             marginBottom: isGeneric ? "0.75rem" : "1.75rem",
             flexWrap: "wrap",
@@ -2315,8 +2340,8 @@ export default function Staff() {
             )}
           </button>
           {isGeneric && renderStaffControls()}
-          {/* Availability toggle - only for ADMIN/MANAGER */}
-          {canManageStaff && !isGeneric && (
+          {/* Wellness availability follows the leave read grant. */}
+          {(isWellness ? canViewAvailability : canManageStaff) && !isGeneric && (
             <div
               className={
                 isTravel
@@ -2348,325 +2373,333 @@ export default function Staff() {
         </div>
       )}
 
-      {/* Availability Panel - Only for ADMIN users */}
-      {showAvailability && canManageStaff && (
-        <div
-          className="staff-availability-modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Staff Availability"
-          onClick={(event) => {
-            if (event.target === event.currentTarget)
-              setShowAvailability(false);
-          }}
-          style={{
-            position: isGeneric ? "fixed" : "static",
-            inset: isGeneric ? 0 : undefined,
-            zIndex: 1100,
-            display: isGeneric ? "flex" : "block",
-            alignItems: isGeneric ? "center" : undefined,
-            justifyContent: isGeneric ? "center" : undefined,
-            padding: isGeneric ? "1rem" : 0,
-            marginBottom: isGeneric ? 0 : "2rem",
-            background: isGeneric
-              ? "var(--overlay-bg, rgba(0, 0, 0, 0.6))"
-              : "transparent",
-            backdropFilter: isGeneric ? "blur(3px)" : undefined,
-          }}
-        >
+      {/* Availability panel follows the tenant's permission grant. */}
+      {showAvailability &&
+        (isWellness ? canViewAvailability : canManageStaff) && (
           <div
-            className={`card staff-availability-panel${isGeneric ? " staff-availability-panel--generic" : ""}`}
+            className="staff-availability-modal-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Staff Availability"
+            onClick={(event) => {
+              if (event.target === event.currentTarget)
+                setShowAvailability(false);
+            }}
             style={{
-              width: isGeneric ? "min(1100px, 100%)" : undefined,
-              maxHeight: isGeneric ? "85vh" : undefined,
-              overflowY: isGeneric ? "auto" : undefined,
-              boxSizing: "border-box",
-              padding: "1.5rem",
-              margin: isGeneric ? 0 : undefined,
+              position: isGeneric ? "fixed" : "static",
+              inset: isGeneric ? 0 : undefined,
+              zIndex: 1100,
+              display: isGeneric ? "flex" : "block",
+              alignItems: isGeneric ? "center" : undefined,
+              justifyContent: isGeneric ? "center" : undefined,
+              padding: isGeneric ? "1rem" : 0,
               marginBottom: isGeneric ? 0 : "2rem",
-              position: isGeneric ? "relative" : undefined,
               background: isGeneric
-                ? "var(--modal-bg, var(--surface-color))"
-                : "var(--subtle-bg-1)",
-              color: isGeneric ? "var(--text-primary)" : undefined,
-              border: isGeneric ? "1px solid var(--border-color)" : undefined,
-              boxShadow: isGeneric
-                ? "0 20px 60px rgba(0, 0, 0, 0.28)"
-                : undefined,
+                ? "var(--overlay-bg, rgba(0, 0, 0, 0.6))"
+                : "transparent",
+              backdropFilter: isGeneric ? "blur(3px)" : undefined,
             }}
           >
             <div
-              className="staff-availability-header"
+              className={`card staff-availability-panel${isGeneric ? " staff-availability-panel--generic" : ""}`}
               style={{
-                display: "flex",
-                flexDirection: isGeneric ? "column" : undefined,
-                justifyContent: "space-between",
-                alignItems: isGeneric ? "stretch" : "center",
-                gap: isGeneric ? "0.75rem" : undefined,
-                marginBottom: "1rem",
+                width: isGeneric ? "min(1100px, 100%)" : undefined,
+                maxHeight: isGeneric ? "85vh" : undefined,
+                overflowY: isGeneric ? "auto" : undefined,
+                boxSizing: "border-box",
+                padding: "1.5rem",
+                margin: isGeneric ? 0 : undefined,
+                marginBottom: isGeneric ? 0 : "2rem",
+                position: isGeneric ? "relative" : undefined,
+                background: isGeneric
+                  ? "var(--modal-bg, var(--surface-color))"
+                  : "var(--subtle-bg-1)",
+                color: isGeneric ? "var(--text-primary)" : undefined,
+                border: isGeneric ? "1px solid var(--border-color)" : undefined,
+                boxShadow: isGeneric
+                  ? "0 20px 60px rgba(0, 0, 0, 0.28)"
+                  : undefined,
               }}
             >
-              <h3 style={{ fontSize: "1rem", fontWeight: "600" }}>
-                Staff Availability
-              </h3>
-              {isGeneric && (
-                <button
-                  type="button"
-                  aria-label="Close staff availability"
-                  onClick={() => setShowAvailability(false)}
-                  style={{
-                    position: "absolute",
-                    top: "1rem",
-                    right: "1rem",
-                    padding: "0.2rem 0.55rem",
-                    borderRadius: "6px",
-                    border: "1px solid var(--border-color)",
-                    background: "var(--subtle-bg-2)",
-                    cursor: "pointer",
-                    fontSize: "1.1rem",
-                    lineHeight: 1.2,
-                  }}
-                >
-                  ×
-                </button>
-              )}
-              {!isGeneric && (
-                <div
-                  className="staff-availability-date-controls"
-                  style={{
-                    display: "flex",
-                    justifyContent: "flex-end",
-                    gap: "0.5rem",
-                    alignItems: "center",
-                    flexWrap: isGeneric ? "wrap" : undefined,
-                  }}
-                >
-                  <button
-                    className="staff-availability-prev"
-                    onClick={() =>
-                      setAvailDate(new Date(availDate.getTime() - 86400000))
-                    }
-                    style={{
-                      padding: "0.3rem 0.6rem",
-                      borderRadius: "4px",
-                      border: "1px solid var(--border-color)",
-                      background: "var(--subtle-bg-2)",
-                      cursor: "pointer",
-                      fontSize: "0.8rem",
-                    }}
-                  >
-                    ← Prev
-                  </button>
-                  <span
-                    className="staff-availability-date"
-                    style={{
-                      fontSize: "0.85rem",
-                      fontWeight: "500",
-                      minWidth: "120px",
-                      textAlign: "center",
-                    }}
-                  >
-                    {availDate.toLocaleDateString("en-US", {
-                      weekday: "short",
-                      month: "short",
-                      day: "numeric",
-                    })}
-                  </span>
-                  <button
-                    className="staff-availability-next"
-                    onClick={() =>
-                      setAvailDate(new Date(availDate.getTime() + 86400000))
-                    }
-                    style={{
-                      padding: "0.3rem 0.6rem",
-                      borderRadius: "4px",
-                      border: "1px solid var(--border-color)",
-                      background: "var(--subtle-bg-2)",
-                      cursor: "pointer",
-                      fontSize: "0.8rem",
-                    }}
-                  >
-                    Next →
-                  </button>
-                  <button
-                    className="staff-availability-today"
-                    onClick={() => setAvailDate(new Date())}
-                    style={{
-                      padding: "0.3rem 0.6rem",
-                      borderRadius: "4px",
-                      border: "1px solid var(--border-color)",
-                      background: "var(--subtle-bg-2)",
-                      cursor: "pointer",
-                      fontSize: "0.75rem",
-                    }}
-                  >
-                    Today
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Summary bar */}
-            {!availLoading && availability.length > 0 && (
               <div
-                className="staff-availability-summary"
+                className="staff-availability-header"
                 style={{
                   display: "flex",
-                  gap: "2rem",
-                  marginBottom: "1.25rem",
-                  padding: "0.75rem 0",
-                  borderBottom: "1px solid var(--border-color)",
+                  flexDirection: isGeneric ? "column" : undefined,
+                  justifyContent: "space-between",
+                  alignItems: isGeneric ? "stretch" : "center",
+                  gap: isGeneric ? "0.75rem" : undefined,
+                  marginBottom: "1rem",
                 }}
               >
-                <div style={{ fontSize: "0.85rem" }}>
-                  <span style={{ color: "var(--text-secondary)" }}>
-                    Available:{" "}
-                  </span>
-                  <span style={{ fontWeight: "600", color: "#22c55e" }}>
-                    {availability.filter((a) => a.available).length}
-                  </span>
-                </div>
-                <div style={{ fontSize: "0.85rem" }}>
-                  <span style={{ color: "var(--text-secondary)" }}>
-                    On Leave:{" "}
-                  </span>
-                  <span style={{ fontWeight: "600", color: "#ef4444" }}>
-                    {availability.filter((a) => !a.available).length}
-                  </span>
-                </div>
+                <h3 style={{ fontSize: "1rem", fontWeight: "600" }}>
+                  Staff Availability
+                </h3>
                 {isGeneric && (
-                  <div style={{ fontSize: "0.85rem" }}>
-                    <span style={{ color: "var(--text-secondary)" }}>
-                      Total Staff:{" "}
-                    </span>
-                    <span
+                  <button
+                    type="button"
+                    aria-label="Close staff availability"
+                    onClick={() => setShowAvailability(false)}
+                    style={{
+                      position: "absolute",
+                      top: "1rem",
+                      right: "1rem",
+                      padding: "0.2rem 0.55rem",
+                      borderRadius: "6px",
+                      border: "1px solid var(--border-color)",
+                      background: "var(--subtle-bg-2)",
+                      cursor: "pointer",
+                      fontSize: "1.1rem",
+                      lineHeight: 1.2,
+                    }}
+                  >
+                    ×
+                  </button>
+                )}
+                {!isGeneric && (
+                  <div
+                    className="staff-availability-date-controls"
+                    style={{
+                      display: "flex",
+                      justifyContent: "flex-end",
+                      gap: "0.5rem",
+                      alignItems: "center",
+                      flexWrap: isGeneric ? "wrap" : undefined,
+                    }}
+                  >
+                    <button
+                      className="staff-availability-prev"
+                      onClick={() =>
+                        setAvailDate(new Date(availDate.getTime() - 86400000))
+                      }
                       style={{
-                        fontWeight: "600",
-                        color: "var(--text-primary)",
+                        padding: "0.3rem 0.6rem",
+                        borderRadius: "4px",
+                        border: "1px solid var(--border-color)",
+                        background: "var(--subtle-bg-2)",
+                        cursor: "pointer",
+                        fontSize: "0.8rem",
                       }}
                     >
-                      {availability.length}
+                      ← Prev
+                    </button>
+                    <span
+                      className="staff-availability-date"
+                      style={{
+                        fontSize: "0.85rem",
+                        fontWeight: "500",
+                        minWidth: "120px",
+                        textAlign: "center",
+                      }}
+                    >
+                      {availDate.toLocaleDateString("en-US", {
+                        weekday: "short",
+                        month: "short",
+                        day: "numeric",
+                      })}
                     </span>
+                    <button
+                      className="staff-availability-next"
+                      onClick={() =>
+                        setAvailDate(new Date(availDate.getTime() + 86400000))
+                      }
+                      style={{
+                        padding: "0.3rem 0.6rem",
+                        borderRadius: "4px",
+                        border: "1px solid var(--border-color)",
+                        background: "var(--subtle-bg-2)",
+                        cursor: "pointer",
+                        fontSize: "0.8rem",
+                      }}
+                    >
+                      Next →
+                    </button>
+                    <button
+                      className="staff-availability-today"
+                      onClick={() => setAvailDate(new Date())}
+                      style={{
+                        padding: "0.3rem 0.6rem",
+                        borderRadius: "4px",
+                        border: "1px solid var(--border-color)",
+                        background: "var(--subtle-bg-2)",
+                        cursor: "pointer",
+                        fontSize: "0.75rem",
+                      }}
+                    >
+                      Today
+                    </button>
                   </div>
                 )}
               </div>
-            )}
 
-            {/* Staff availability list */}
-            {availLoading ? (
-              <p
-                style={{
-                  color: "var(--text-secondary)",
-                  textAlign: "center",
-                  padding: "1rem",
-                }}
-              >
-                Loading availability...
-              </p>
-            ) : availability.length === 0 ? (
-              <p
-                style={{
-                  color: "var(--text-secondary)",
-                  textAlign: "center",
-                  padding: "1rem",
-                }}
-              >
-                No staff data available.
-              </p>
-            ) : (
-              <div
-                className="staff-availability-cards"
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))",
-                  gap: "1rem",
-                }}
-              >
-                {availability.map((member) => (
-                  <div
-                    key={member.id}
-                    className={isGeneric ? "staff-availability-card--generic" : undefined}
-                    style={{
-                      padding: "0.75rem",
-                      borderRadius: "6px",
-                      background: member.available
-                        ? "rgba(34,197,94,0.08)"
-                        : "rgba(239,68,68,0.08)",
-                      border: `1px solid ${member.available ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.2)"}`,
-                      transition: isGeneric ? "none" : "all 0.2s",
-                    }}
-                  >
+              {/* Summary bar */}
+              {!availLoading && availability.length > 0 && (
+                <div
+                  className="staff-availability-summary"
+                  style={{
+                    display: "flex",
+                    gap: "2rem",
+                    marginBottom: "1.25rem",
+                    padding: "0.75rem 0",
+                    borderBottom: "1px solid var(--border-color)",
+                  }}
+                >
+                  <div style={{ fontSize: "0.85rem" }}>
+                    <span style={{ color: "var(--text-secondary)" }}>
+                      Available:{" "}
+                    </span>
+                    <span style={{ fontWeight: "600", color: "#22c55e" }}>
+                      {availability.filter((a) => a.available).length}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: "0.85rem" }}>
+                    <span style={{ color: "var(--text-secondary)" }}>
+                      On Leave:{" "}
+                    </span>
+                    <span style={{ fontWeight: "600", color: "#ef4444" }}>
+                      {availability.filter((a) => !a.available).length}
+                    </span>
+                  </div>
+                  {isGeneric && (
+                    <div style={{ fontSize: "0.85rem" }}>
+                      <span style={{ color: "var(--text-secondary)" }}>
+                        Total Staff:{" "}
+                      </span>
+                      <span
+                        style={{
+                          fontWeight: "600",
+                          color: "var(--text-primary)",
+                        }}
+                      >
+                        {availability.length}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Staff availability list */}
+              {availLoading ? (
+                <p
+                  style={{
+                    color: "var(--text-secondary)",
+                    textAlign: "center",
+                    padding: "1rem",
+                  }}
+                >
+                  Loading availability...
+                </p>
+              ) : availability.length === 0 ? (
+                <p
+                  style={{
+                    color: "var(--text-secondary)",
+                    textAlign: "center",
+                    padding: "1rem",
+                  }}
+                >
+                  No staff data available.
+                </p>
+              ) : (
+                <div
+                  className="staff-availability-cards"
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns:
+                      "repeat(auto-fill, minmax(250px, 1fr))",
+                    gap: "1rem",
+                  }}
+                >
+                  {availability.map((member) => (
                     <div
+                      key={member.id}
+                      className={
+                        isGeneric
+                          ? "staff-availability-card--generic"
+                          : undefined
+                      }
                       style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "start",
+                        padding: "0.75rem",
+                        borderRadius: "6px",
+                        background: member.available
+                          ? "rgba(34,197,94,0.08)"
+                          : "rgba(239,68,68,0.08)",
+                        border: `1px solid ${member.available ? "rgba(34,197,94,0.2)" : "rgba(239,68,68,0.2)"}`,
+                        transition: isGeneric ? "none" : "all 0.2s",
                       }}
                     >
-                      <div>
-                        <div
-                          style={{
-                            fontWeight: "500",
-                            fontSize: "0.85rem",
-                            marginBottom: "0.25rem",
-                          }}
-                        >
-                          {member.name || "—"}
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "start",
+                        }}
+                      >
+                        <div>
+                          <div
+                            style={{
+                              fontWeight: "500",
+                              fontSize: "0.85rem",
+                              marginBottom: "0.25rem",
+                            }}
+                          >
+                            {member.name || "—"}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: "0.75rem",
+                              color: "var(--text-secondary)",
+                            }}
+                          >
+                            {displayRole(member)}
+                          </div>
                         </div>
                         <div
                           style={{
-                            fontSize: "0.75rem",
+                            padding: "0.2rem 0.5rem",
+                            borderRadius: "4px",
+                            fontSize: "0.7rem",
+                            fontWeight: "600",
+                            background: member.available
+                              ? "rgba(34,197,94,0.2)"
+                              : "rgba(239,68,68,0.2)",
+                            color: member.available ? "#22c55e" : "#ef4444",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {member.available ? "● Available" : "✕ On Leave"}
+                        </div>
+                      </div>
+                      {!member.available && member.leave && (
+                        <div
+                          style={{
+                            marginTop: "0.5rem",
+                            fontSize: "0.7rem",
                             color: "var(--text-secondary)",
                           }}
                         >
-                          {displayRole(member)}
+                          <div>{member.leave.leaveType}</div>
+                          <div>
+                            {new Date(
+                              member.leave.startDate,
+                            ).toLocaleDateString("en-US", {
+                              month: "short",
+                              day: "numeric",
+                            })}
+                            {" – "}
+                            {new Date(member.leave.endDate).toLocaleDateString(
+                              "en-US",
+                              { month: "short", day: "numeric" },
+                            )}
+                          </div>
                         </div>
-                      </div>
-                      <div
-                        style={{
-                          padding: "0.2rem 0.5rem",
-                          borderRadius: "4px",
-                          fontSize: "0.7rem",
-                          fontWeight: "600",
-                          background: member.available
-                            ? "rgba(34,197,94,0.2)"
-                            : "rgba(239,68,68,0.2)",
-                          color: member.available ? "#22c55e" : "#ef4444",
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {member.available ? "● Available" : "✕ On Leave"}
-                      </div>
+                      )}
                     </div>
-                    {!member.available && member.leave && (
-                      <div
-                        style={{
-                          marginTop: "0.5rem",
-                          fontSize: "0.7rem",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
-                        <div>{member.leave.leaveType}</div>
-                        <div>
-                          {new Date(member.leave.startDate).toLocaleDateString(
-                            "en-US",
-                            { month: "short", day: "numeric" },
-                          )}
-                          {" – "}
-                          {new Date(member.leave.endDate).toLocaleDateString(
-                            "en-US",
-                            { month: "short", day: "numeric" },
-                          )}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
       {/* Staff Table */}
       <div
@@ -2685,31 +2718,32 @@ export default function Staff() {
       >
         {!isGeneric && (
           <div
-          className={isTravel ? "travel-staff-toolbar" : "staff-team-toolbar"}
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "1rem",
-            marginBottom: "1.25rem",
-            flexWrap: "wrap",
-          }}
-        >
-          {!isGeneric && (
-            <h3
-              style={{
-                fontSize: "1.15rem",
-                fontWeight: "600",
-                margin: 0,
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-              }}
-            >
-              <UsersRound size={20} color="var(--accent-color)" /> Team Members
-            </h3>
-          )}
-          {renderStaffControls()}
+            className={isTravel ? "travel-staff-toolbar" : "staff-team-toolbar"}
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "1rem",
+              marginBottom: "1.25rem",
+              flexWrap: "wrap",
+            }}
+          >
+            {!isGeneric && (
+              <h3
+                style={{
+                  fontSize: "1.15rem",
+                  fontWeight: "600",
+                  margin: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.5rem",
+                }}
+              >
+                <UsersRound size={20} color="var(--accent-color)" /> Team
+                Members
+              </h3>
+            )}
+            {renderStaffControls()}
           </div>
         )}
 
@@ -3081,7 +3115,9 @@ export default function Staff() {
                       }}
                       data-testid={`staff-actions-${member.id}`}
                     >
-                      {canManageStaff || canViewPermissions ? (
+                      {canUpdateStaff ||
+                      canDeleteStaff ||
+                      canViewPermissions ? (
                         <>
                           {!isTravel && (
                             <button
@@ -3261,7 +3297,8 @@ export default function Staff() {
         createPortal(
           <GenericStaffActionsMenu
             member={activeGenericMember}
-            canManageStaff={canManageStaff}
+            canUpdateStaff={canUpdateStaff}
+            canDeleteStaff={canDeleteStaff}
             canViewPermissions={canViewPermissions}
             anchor={genericActionsAnchor}
             onClose={() => {
@@ -3323,461 +3360,482 @@ export default function Staff() {
               }}
             >
               <div className="staff-create-card__header">
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: "0.25rem",
-                }}
-              >
-                <h3
+                <div
                   style={{
-                    margin: 0,
-                    fontSize: "1.1rem",
-                    fontWeight: 600,
                     display: "flex",
+                    justifyContent: "space-between",
                     alignItems: "center",
-                    gap: "0.5rem",
+                    marginBottom: "0.25rem",
                   }}
                 >
-                  <UserPlus
-                    size={18}
-                    color="var(--primary-color, var(--accent-color))"
-                  />{" "}
-                  Add staff member
-                </h3>
-                <button
-                  onClick={() => setCreating(null)}
-                  aria-label="Close"
+                  <h3
+                    style={{
+                      margin: 0,
+                      fontSize: "1.1rem",
+                      fontWeight: 600,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "0.5rem",
+                    }}
+                  >
+                    <UserPlus
+                      size={18}
+                      color="var(--primary-color, var(--accent-color))"
+                    />{" "}
+                    Add staff member
+                  </h3>
+                  <button
+                    onClick={() => setCreating(null)}
+                    aria-label="Close"
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: "var(--text-secondary)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+                <p
                   style={{
-                    background: "transparent",
-                    border: "none",
+                    margin: "0 0 1rem",
+                    fontSize: "0.8rem",
                     color: "var(--text-secondary)",
-                    cursor: "pointer",
                   }}
                 >
-                  <X size={18} />
-                </button>
-              </div>
-              <p
-                style={{
-                  margin: "0 0 1rem",
-                  fontSize: "0.8rem",
-                  color: "var(--text-secondary)",
-                }}
-              >
-                The new member will be added to your organization and can sign
-                in immediately with the credentials below.
-              </p>
+                  The new member will be added to your organization and can sign
+                  in immediately with the credentials below.
+                </p>
               </div>
               <div className="staff-create-card__body">
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "0.75rem",
-                }}
-              >
-                <label
-                  style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "0.75rem",
+                  }}
                 >
-                  Working name
-                  {isGeneric && <span style={{ color: "#ef4444" }}> *</span>}
-                  <input
-                    type="text"
-                    required={isGeneric}
-                    className="input-field"
-                    value={creating.name}
-                    onChange={(e) =>
-                      setCreating({ ...creating, name: e.target.value })
-                    }
-                    placeholder={
-                      isTravel
-                        ? "e.g. Aisha Khan"
-                        : isWellness
-                          ? "e.g. Dr. Priyambada"
-                          : "e.g. Jane Smith"
-                    }
-                    data-testid="staff-create-name"
-                    autoFocus
-                    style={{ width: "100%", marginTop: "0.25rem" }}
-                  />
-                </label>
-                <label
-                  style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
-                >
-                  Work email
-                  {isGeneric && (
-                    <span style={{ color: "#ef4444" }}> *</span>
-                  )}{" "}
-                  <span
-                    style={{ color: "var(--text-secondary)", fontWeight: 400 }}
+                  <label
+                    style={{
+                      fontSize: "0.8rem",
+                      color: "var(--text-secondary)",
+                    }}
                   >
-                    (not a personal address)
-                  </span>
-                  <input
-                    type="email"
-                    required={isGeneric}
-                    className="input-field"
-                    value={creating.email}
-                    onChange={(e) =>
-                      setCreating({ ...creating, email: e.target.value })
-                    }
-                    placeholder={
-                      isTravel
-                        ? "name@youragency.com"
-                        : isWellness
-                          ? "name@yourclinic.com"
-                          : "name@yourcompany.com"
-                    }
-                    data-testid="staff-create-email"
-                    style={{ width: "100%", marginTop: "0.25rem" }}
-                  />
-                </label>
-                <label
-                  style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
-                >
-                  Temporary password
-                  {isGeneric && (
-                    <span style={{ color: "#ef4444" }}> *</span>
-                  )}{" "}
-                  <span
-                    style={{ color: "var(--text-secondary)", fontWeight: 400 }}
-                  >
-                    (min 6 characters)
-                  </span>
-                  <div style={{ position: "relative", marginTop: "0.25rem" }}>
+                    Working name
+                    {isGeneric && <span style={{ color: "#ef4444" }}> *</span>}
                     <input
-                      type={showCreatePassword ? "text" : "password"}
+                      type="text"
                       required={isGeneric}
                       className="input-field"
-                      value={creating.password}
+                      value={creating.name}
                       onChange={(e) =>
-                        setCreating({ ...creating, password: e.target.value })
+                        setCreating({ ...creating, name: e.target.value })
                       }
-                      placeholder="Share securely with the new staff member"
-                      data-testid="staff-create-password"
-                      autoComplete="new-password"
-                      name="staff-temporary-password"
-                      inputMode="text"
-                      spellCheck={false}
-                      data-lpignore="true"
-                      data-1p-ignore="true"
-                      data-form-type="other"
-                      style={{ width: "100%", paddingRight: "2.5rem" }}
+                      placeholder={
+                        isTravel
+                          ? "e.g. Aisha Khan"
+                          : isWellness
+                            ? "e.g. Dr. Priyambada"
+                            : "e.g. Jane Smith"
+                      }
+                      data-testid="staff-create-name"
+                      autoFocus
+                      style={{ width: "100%", marginTop: "0.25rem" }}
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowCreatePassword((value) => !value)}
-                      aria-label={
-                        showCreatePassword
-                          ? "Hide temporary password"
-                          : "Show temporary password"
+                  </label>
+                  <label
+                    style={{
+                      fontSize: "0.8rem",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Work email
+                    {isGeneric && (
+                      <span style={{ color: "#ef4444" }}> *</span>
+                    )}{" "}
+                    <span
+                      style={{
+                        color: "var(--text-secondary)",
+                        fontWeight: 400,
+                      }}
+                    >
+                      (not a personal address)
+                    </span>
+                    <input
+                      type="email"
+                      required={isGeneric}
+                      className="input-field"
+                      value={creating.email}
+                      onChange={(e) =>
+                        setCreating({ ...creating, email: e.target.value })
                       }
-                      title={
-                        showCreatePassword ? "Hide password" : "Show password"
+                      placeholder={
+                        isTravel
+                          ? "name@youragency.com"
+                          : isWellness
+                            ? "name@yourclinic.com"
+                            : "name@yourcompany.com"
                       }
+                      data-testid="staff-create-email"
+                      style={{ width: "100%", marginTop: "0.25rem" }}
+                    />
+                  </label>
+                  <label
+                    style={{
+                      fontSize: "0.8rem",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Temporary password
+                    {isGeneric && (
+                      <span style={{ color: "#ef4444" }}> *</span>
+                    )}{" "}
+                    <span
                       style={{
-                        position: "absolute",
-                        right: "0.65rem",
-                        top: "50%",
-                        transform: "translateY(-50%)",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        width: 28,
-                        height: 28,
-                        border: "none",
-                        background: "transparent",
                         color: "var(--text-secondary)",
-                        cursor: "pointer",
-                        padding: 0,
+                        fontWeight: 400,
                       }}
                     >
-                      {showCreatePassword ? (
-                        <EyeOff size={16} />
-                      ) : (
-                        <Eye size={16} />
-                      )}
-                    </button>
-                  </div>
-                </label>
-                {!isTravel && !isWellness && (
-                  <>
-                    {" "}
-                    <label
-                      style={{
-                        fontSize: "0.8rem",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      Job title
+                      (min 6 characters)
+                    </span>
+                    <div style={{ position: "relative", marginTop: "0.25rem" }}>
                       <input
-                        className="input-field"
-                        value={creating.jobTitle}
-                        onChange={(e) =>
-                          setCreating({ ...creating, jobTitle: e.target.value })
-                        }
-                        placeholder="e.g. SDR"
-                      />
-                    </label>
-                    <label
-                      style={{
-                        fontSize: "0.8rem",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      Work number
-                      <input
-                        className="input-field"
-                        inputMode="tel"
-                        pattern="[+0-9\s().-]+"
-                        aria-label="Work number"
-                        value={creating.workNumber}
-                        onChange={(e) =>
-                          setCreating({
-                            ...creating,
-                            workNumber: sanitizeGenericCrmPhoneInput(
-                              e.target.value,
-                            ),
-                          })
-                        }
-                        onBlur={() => {
-                          const error = validateGenericCrmPhone(
-                            creating.workNumber,
-                            "Work number",
-                          );
-                          if (error) notify.error(error);
-                        }}
-                        placeholder="Staff official contact number"
-                      />
-                    </label>
-                    <label
-                      style={{
-                        fontSize: "0.8rem",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      Mobile number
-                      {isGeneric && (
-                        <span style={{ color: "#ef4444" }}> *</span>
-                      )}
-                      <input
-                        className="input-field"
+                        type={showCreatePassword ? "text" : "password"}
                         required={isGeneric}
-                        inputMode="tel"
-                        pattern="[+0-9\s().-]+"
-                        aria-label="Mobile number"
-                        value={creating.mobileNumber}
-                        onChange={(e) =>
-                          setCreating({
-                            ...creating,
-                            mobileNumber: sanitizeGenericCrmPhoneInput(
-                              e.target.value,
-                            ),
-                          })
-                        }
-                        onBlur={() => {
-                          const error = validateGenericCrmPhone(
-                            creating.mobileNumber,
-                            "Mobile number",
-                          );
-                          if (error) notify.error(error);
-                        }}
-                        placeholder="Staff personal mobile number"
-                      />
-                    </label>
-                    <label
-                      style={{
-                        fontSize: "0.8rem",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      Reporting to
-                      <select
                         className="input-field"
-                        value={creating.reportingTo}
+                        value={creating.password}
                         onChange={(e) =>
-                          setCreating({
-                            ...creating,
-                            reportingTo: e.target.value,
-                          })
+                          setCreating({ ...creating, password: e.target.value })
                         }
+                        placeholder="Share securely with the new staff member"
+                        data-testid="staff-create-password"
+                        autoComplete="new-password"
+                        name="staff-temporary-password"
+                        inputMode="text"
+                        spellCheck={false}
+                        data-lpignore="true"
+                        data-1p-ignore="true"
+                        data-form-type="other"
+                        style={{ width: "100%", paddingRight: "2.5rem" }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowCreatePassword((value) => !value)}
+                        aria-label={
+                          showCreatePassword
+                            ? "Hide temporary password"
+                            : "Show temporary password"
+                        }
+                        title={
+                          showCreatePassword ? "Hide password" : "Show password"
+                        }
+                        style={{
+                          position: "absolute",
+                          right: "0.65rem",
+                          top: "50%",
+                          transform: "translateY(-50%)",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          width: 28,
+                          height: 28,
+                          border: "none",
+                          background: "transparent",
+                          color: "var(--text-secondary)",
+                          cursor: "pointer",
+                          padding: 0,
+                        }}
                       >
-                        <option value="">Click to select</option>
-                        {staff
-                          .filter(
-                            (member) =>
-                              member.role === "MANAGER" ||
-                              member.role === "ADMIN",
-                          )
-                          .map((member) => (
-                            <option key={member.id} value={member.id}>
-                              {member.name || member.email}
+                        {showCreatePassword ? (
+                          <EyeOff size={16} />
+                        ) : (
+                          <Eye size={16} />
+                        )}
+                      </button>
+                    </div>
+                  </label>
+                  {!isTravel && !isWellness && (
+                    <>
+                      {" "}
+                      <label
+                        style={{
+                          fontSize: "0.8rem",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        Job title
+                        <input
+                          className="input-field"
+                          value={creating.jobTitle}
+                          onChange={(e) =>
+                            setCreating({
+                              ...creating,
+                              jobTitle: e.target.value,
+                            })
+                          }
+                          placeholder="e.g. SDR"
+                        />
+                      </label>
+                      <label
+                        style={{
+                          fontSize: "0.8rem",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        Work number
+                        <input
+                          className="input-field"
+                          inputMode="tel"
+                          pattern="[+0-9\s().-]+"
+                          aria-label="Work number"
+                          value={creating.workNumber}
+                          onChange={(e) =>
+                            setCreating({
+                              ...creating,
+                              workNumber: sanitizeGenericCrmPhoneInput(
+                                e.target.value,
+                              ),
+                            })
+                          }
+                          onBlur={() => {
+                            const error = validateGenericCrmPhone(
+                              creating.workNumber,
+                              "Work number",
+                            );
+                            if (error) notify.error(error);
+                          }}
+                          placeholder="Staff official contact number"
+                        />
+                      </label>
+                      <label
+                        style={{
+                          fontSize: "0.8rem",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        Mobile number
+                        {isGeneric && (
+                          <span style={{ color: "#ef4444" }}> *</span>
+                        )}
+                        <input
+                          className="input-field"
+                          required={isGeneric}
+                          inputMode="tel"
+                          pattern="[+0-9\s().-]+"
+                          aria-label="Mobile number"
+                          value={creating.mobileNumber}
+                          onChange={(e) =>
+                            setCreating({
+                              ...creating,
+                              mobileNumber: sanitizeGenericCrmPhoneInput(
+                                e.target.value,
+                              ),
+                            })
+                          }
+                          onBlur={() => {
+                            const error = validateGenericCrmPhone(
+                              creating.mobileNumber,
+                              "Mobile number",
+                            );
+                            if (error) notify.error(error);
+                          }}
+                          placeholder="Staff personal mobile number"
+                        />
+                      </label>
+                      <label
+                        style={{
+                          fontSize: "0.8rem",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        Reporting to
+                        <select
+                          className="input-field"
+                          value={creating.reportingTo}
+                          onChange={(e) =>
+                            setCreating({
+                              ...creating,
+                              reportingTo: e.target.value,
+                            })
+                          }
+                        >
+                          <option value="">Click to select</option>
+                          {staff
+                            .filter(
+                              (member) =>
+                                member.role === "MANAGER" ||
+                                member.role === "ADMIN",
+                            )
+                            .map((member) => (
+                              <option key={member.id} value={member.id}>
+                                {member.name || member.email}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <label
+                        style={{
+                          fontSize: "0.8rem",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        Teams
+                        <select
+                          className="input-field"
+                          value={creating.teams}
+                          onChange={(e) =>
+                            setCreating({ ...creating, teams: e.target.value })
+                          }
+                        >
+                          <option value="">Click to select</option>
+                          {salesTeams.map((team) => (
+                            <option key={team.id} value={team.id}>
+                              {team.name}
                             </option>
                           ))}
-                      </select>
-                    </label>
-                    <label
-                      style={{
-                        fontSize: "0.8rem",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      Teams
-                      <select
-                        className="input-field"
-                        value={creating.teams}
-                        onChange={(e) =>
-                          setCreating({ ...creating, teams: e.target.value })
-                        }
+                        </select>
+                      </label>
+                    </>
+                  )}
+                  {isWellness && (
+                    <>
+                      <label
+                        style={{
+                          fontSize: "0.8rem",
+                          color: "var(--text-secondary)",
+                        }}
                       >
-                        <option value="">Click to select</option>
-                        {salesTeams.map((team) => (
-                          <option key={team.id} value={team.id}>
-                            {team.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </>
-                )}
-                {isWellness && (
-                  <>
-                    <label
-                      style={{
-                        fontSize: "0.8rem",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      Mobile number
-                      <input
-                        className="input-field"
-                        type="tel"
-                        inputMode="tel"
-                        value={creating.mobileNumber}
-                        onChange={(e) =>
-                          setCreating({
-                            ...creating,
-                            mobileNumber: e.target.value,
-                          })
-                        }
-                        placeholder="Staff contact number"
-                      />
-                    </label>
-                    <label
-                      style={{
-                        fontSize: "0.8rem",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      Monthly salary (₹)
-                      <input
-                        className="input-field"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={creating.monthlySalary}
-                        onChange={(e) =>
-                          setCreating({
-                            ...creating,
-                            monthlySalary: e.target.value,
-                          })
-                        }
-                        placeholder="Optional"
-                      />
-                    </label>
-                    <label
-                      style={{
-                        fontSize: "0.8rem",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      Joining date
-                      <input
-                        className="input-field"
-                        type="date"
-                        value={creating.dateOfJoining}
-                        onChange={(e) =>
-                          setCreating({
-                            ...creating,
-                            dateOfJoining: e.target.value,
-                          })
-                        }
-                      />
-                    </label>
-                  </>
-                )}
-                {/* Single Role dropdown — replaces the prior 3-way split
+                        Mobile number
+                        <input
+                          className="input-field"
+                          type="tel"
+                          inputMode="tel"
+                          value={creating.mobileNumber}
+                          onChange={(e) =>
+                            setCreating({
+                              ...creating,
+                              mobileNumber: e.target.value,
+                            })
+                          }
+                          placeholder="Staff contact number"
+                        />
+                      </label>
+                      <label
+                        style={{
+                          fontSize: "0.8rem",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        Monthly salary (₹)
+                        <input
+                          className="input-field"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={creating.monthlySalary}
+                          onChange={(e) =>
+                            setCreating({
+                              ...creating,
+                              monthlySalary: e.target.value,
+                            })
+                          }
+                          placeholder="Optional"
+                        />
+                      </label>
+                      <label
+                        style={{
+                          fontSize: "0.8rem",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        Joining date
+                        <input
+                          className="input-field"
+                          type="date"
+                          value={creating.dateOfJoining}
+                          onChange={(e) =>
+                            setCreating({
+                              ...creating,
+                              dateOfJoining: e.target.value,
+                            })
+                          }
+                        />
+                      </label>
+                    </>
+                  )}
+                  {/* Single Role dropdown — replaces the prior 3-way split
                   (access tier + job role + wellness role). The picked RBAC
                   role's key drives all three values via saveCreate's
                   deriveAccessTier + deriveWellnessRole helpers, so admins
                   see one decision instead of three. RoleSelect positions its
                   portal menu against the available viewport space. */}
-                <label
-                  style={{ fontSize: "0.8rem", color: "var(--text-secondary)" }}
-                >
-                  Role
-                  {isGeneric && <span style={{ color: "#ef4444" }}> *</span>}
-                  <RoleSelect
-                    value={creating.rbacRoleId}
-                    onChange={handleCreateRoleChange}
-                    options={availableRoles}
-                    required={isGeneric}
-                    testId="staff-create-role"
-                  />
-                </label>
-                {isWellness && wellnessRoleTypes.length > 0 && (
                   <label
                     style={{
                       fontSize: "0.8rem",
                       color: "var(--text-secondary)",
                     }}
                   >
-                    Wellness role{" "}
-                    <span style={{ fontWeight: 400 }}>
-                      (controls booking dropdown visibility)
-                    </span>
-                    <select
-                      className="input-field"
-                      value={creating.wellnessRole}
-                      onChange={(e) =>
-                        setCreating({
-                          ...creating,
-                          wellnessRole: e.target.value,
-                          wellnessRoleTouched: true,
-                        })
-                      }
-                      data-testid="staff-create-wellness-role"
-                      style={{ width: "100%", marginTop: "0.25rem" }}
-                    >
-                      <option value="">— None —</option>
-                      {wellnessRoleTypes.map((r) => (
-                        <option key={r.id} value={r.key}>
-                          {r.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {isTravel && (
-                  <label
-                    style={{
-                      fontSize: "0.8rem",
-                      color: "var(--text-secondary)",
-                    }}
-                  >
-                    Sub-brand access
-                    <SubBrandAccessPicker
-                      value={creating.subBrandAccess || []}
-                      onChange={(next) =>
-                        setCreating({ ...creating, subBrandAccess: next })
-                      }
+                    Role
+                    {isGeneric && <span style={{ color: "#ef4444" }}> *</span>}
+                    <RoleSelect
+                      value={creating.rbacRoleId}
+                      onChange={handleCreateRoleChange}
+                      options={availableRoles}
+                      required={isGeneric}
+                      testId="staff-create-role"
                     />
                   </label>
-                )}
-              </div>
+                  {isWellness && wellnessRoleTypes.length > 0 && (
+                    <label
+                      style={{
+                        fontSize: "0.8rem",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      Wellness role{" "}
+                      <span style={{ fontWeight: 400 }}>
+                        (controls booking dropdown visibility)
+                      </span>
+                      <select
+                        className="input-field"
+                        value={creating.wellnessRole}
+                        onChange={(e) =>
+                          setCreating({
+                            ...creating,
+                            wellnessRole: e.target.value,
+                            wellnessRoleTouched: true,
+                          })
+                        }
+                        data-testid="staff-create-wellness-role"
+                        style={{ width: "100%", marginTop: "0.25rem" }}
+                      >
+                        <option value="">— None —</option>
+                        {wellnessRoleTypes.map((r) => (
+                          <option key={r.id} value={r.key}>
+                            {r.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {isTravel && (
+                    <label
+                      style={{
+                        fontSize: "0.8rem",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      Sub-brand access
+                      <SubBrandAccessPicker
+                        value={creating.subBrandAccess || []}
+                        onChange={(next) =>
+                          setCreating({ ...creating, subBrandAccess: next })
+                        }
+                      />
+                    </label>
+                  )}
+                </div>
               </div>
               <div
                 className="staff-create-card__footer"

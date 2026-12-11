@@ -20,7 +20,8 @@
 const express = require('express');
 const router = express.Router();
 const prisma = require('../lib/prisma');
-const { verifyToken, verifyRole } = require('../middleware/auth');
+const { verifyToken } = require('../middleware/auth');
+const { roleOrWellnessPermissionForSharedRoute } = require('../middleware/wellnessPermissionGate');
 const { resolvePrimaryRole } = require('../lib/roleResolution');
 const { resolveTenantVertical } = require('../lib/tenantVertical');
 const {
@@ -28,6 +29,10 @@ const {
   getUserPermissions,
 } = require('../middleware/requirePermission');
 const { writeAudit } = require('../lib/audit');
+const staffAvailabilityUpdateGate = roleOrWellnessPermissionForSharedRoute(
+  ['ADMIN', 'MANAGER'],
+  [{ module: 'staff', action: 'update' }],
+);
 
 router.get(
   '/:userId/permissions',
@@ -215,7 +220,7 @@ router.put('/me/availability', verifyToken, async (req, res) => {
 router.put(
   '/:userId/availability',
   verifyToken,
-  verifyRole(['ADMIN', 'MANAGER']),
+  staffAvailabilityUpdateGate,
   async (req, res) => {
     try {
       // body-stripped: id/userId/tenantId/createdAt/updatedAt deleted by

@@ -43,14 +43,13 @@ const EMPTY_PAGINATION = {
 };
 
 export default function Appointments() {
-  const { user } = useContext(AuthContext) || {};
-  const isOrg = user?.role === 'ADMIN' || user?.role === 'MANAGER';
   const notify = useNotify();
   const {
     hasPermission,
     isReady: permissionsReady,
     refresh: refreshPermissions,
   } = usePermissions();
+  const isOrg = permissionsReady && hasPermission('appointments', 'read');
   const requestSeqRef = useRef(0);
 
   // These two explicit grants are authoritative. Broad appointment/calendar

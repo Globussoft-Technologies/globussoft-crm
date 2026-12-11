@@ -7,9 +7,15 @@ const PDFDocument = require("pdfkit");
 const { applyRupeeCapableFonts } = require("../services/pdfRenderer");
 const prisma = require("../lib/prisma");
 const { resolveSendGridConfig } = require("../services/travelSendGrid");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const { writeAudit, diffFields } = require("../lib/audit");
 const { httpFromPrismaError } = require("../lib/validators");
+
+const estimateDeleteGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "estimates", action: "delete" }],
+);
 
 // Lightweight currency formatter for inline PDF rendering. Mirrors the
 // pattern at backend/routes/billing.js (invoice PDF) — Intl.NumberFormat
@@ -501,7 +507,7 @@ router.put("/:id/convert", async (req, res) => {
 // DELETE /api/estimates/:id — soft-delete (#167). ADMIN only. Idempotent.
 // Cascade onDelete on EstimateLineItem is unchanged (only fires on hard-delete,
 // which we no longer perform here).
-router.delete("/:id", verifyRole(["ADMIN"]), async (req, res) => {
+router.delete("/:id", verifyToken, estimateDeleteGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (isNaN(id)) return res.status(400).json({ error: "Invalid estimate ID" });
@@ -527,7 +533,7 @@ router.delete("/:id", verifyRole(["ADMIN"]), async (req, res) => {
 });
 
 // POST /api/estimates/:id/restore — undo a soft-delete (#167)
-router.post("/:id/restore", verifyRole(["ADMIN"]), async (req, res) => {
+router.post("/:id/restore", verifyToken, estimateDeleteGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (isNaN(id)) return res.status(400).json({ error: "Invalid estimate ID" });

@@ -62,8 +62,25 @@ const {
   TRAVEL_SIDEBAR_PERMISSION_BY_PATH,
 } = require('./travelSidebarPermissions');
 const {
+  WELLNESS_SIDEBAR_PERMISSION_SPECS,
   WELLNESS_SIDEBAR_PERMISSION_BY_PATH,
+  WELLNESS_SIDEBAR_LEGACY_PERMISSION_BY_PATH,
 } = require('./wellnessSidebarPermissions');
+
+function hasPagePermission(permissionSet, module, action, vertical) {
+  if (permissionSet.has(`${module}.${action}`)) return true;
+  if (vertical !== 'wellness') return false;
+
+  return WELLNESS_SIDEBAR_PERMISSION_SPECS.some(([path]) => {
+    const target = WELLNESS_SIDEBAR_PERMISSION_BY_PATH[path];
+    const legacy = WELLNESS_SIDEBAR_LEGACY_PERMISSION_BY_PATH[path];
+    if (!target || !legacy) return false;
+    if (legacy.module === module && permissionSet.has(`${target.module}.${action}`)) {
+      return true;
+    }
+    return target.module === module && permissionSet.has(`${legacy.module}.${action}`);
+  });
+}
 
 const PAGE_CATALOG = [
   //  Always-available landing pages 
@@ -353,10 +370,31 @@ const PAGE_CATALOG = [
   },
   {
     path: '/wellness/whatsapp',
-    label: 'WhatsApp Threads',
+    label: 'Chatbox',
     description: 'Two-way WhatsApp conversations',
-    category: 'Leads & Revenue',
-    requiredPermissions: [{ module: 'whatsapp', action: 'read' }],
+    category: 'WhatsApp',
+    requiredPermissions: [{ module: 'wellness_whatsapp_chatbox', action: 'read' }],
+  },
+  {
+    path: '/wellness/whatsapp/campaigns',
+    label: 'Campaigns',
+    description: 'Create and manage WhatsApp campaigns',
+    category: 'WhatsApp',
+    requiredPermissions: [{ module: 'wellness_whatsapp_campaigns', action: 'read' }],
+  },
+  {
+    path: '/wellness/whatsapp/templates',
+    label: 'Templates',
+    description: 'Manage WhatsApp message templates',
+    category: 'WhatsApp',
+    requiredPermissions: [{ module: 'wellness_whatsapp_templates', action: 'read' }],
+  },
+  {
+    path: '/wellness/whatsapp/automation',
+    label: 'Automation',
+    description: 'Configure patient messaging automations',
+    category: 'WhatsApp',
+    requiredPermissions: [{ module: 'wellness_whatsapp_automations', action: 'read' }],
   },
   {
     // Generic-vertical WhatsApp inbox (Meta Cloud API). The same agent-inbox
@@ -1758,8 +1796,8 @@ function getAccessiblePages(permissionSet, opts = {}) {
   return basePool.filter((p) => {
     const requiredPermissions = requiredPermissionsFor(p, opts.vertical);
     if (requiredPermissions.length === 0) return true;
-    return requiredPermissions.every(
-      ({ module, action }) => permissionSet.has(`${module}.${action}`),
+    return requiredPermissions.every(({ module, action }) =>
+      hasPagePermission(permissionSet, module, action, opts.vertical),
     );
   }).map((p) => ({
     ...applyVerticalLabel(p, opts.vertical),
@@ -1779,8 +1817,8 @@ function canAccessPath(path, permissionSet, opts = {}) {
   const requiredPermissions = requiredPermissionsFor(page, opts.vertical);
   if (requiredPermissions.length === 0) return true;
   if (!(permissionSet instanceof Set)) return false;
-  return requiredPermissions.every(
-    ({ module, action }) => permissionSet.has(`${module}.${action}`),
+  return requiredPermissions.every(({ module, action }) =>
+    hasPagePermission(permissionSet, module, action, opts.vertical),
   );
 }
 

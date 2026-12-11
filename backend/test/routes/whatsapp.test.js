@@ -9,8 +9,8 @@
  * Why this file exists
  * ────────────────────
  *   routes/whatsapp.js is a 1205-LOC multi-tier module:
- *     1. ADMIN-ONLY config CRUD — GET /config + PUT /config/:provider are
- *        gated by verifyToken + verifyRole(['ADMIN']). Credentials are
+ *     1. Config CRUD — GET /config + PUT /config/:provider require the
+ *        `settings.manage` grant. Credentials are
  *        masked on read (#651 — `{configured, last4}` shape, never
  *        plaintext) via maskConfigRow().
  *     2. AUTHED send / list / threads / templates / opt-outs — tenant
@@ -47,8 +47,8 @@
  *      cross-tenant guard).
  *
  *   CONFIG + ROTATION (#651)
- *  13. GET /config requires ADMIN — verifyRole returns 403 RBAC_DENIED for
- *      role=USER.
+ *  13. GET /config is denied without `settings.manage` and allowed for a
+ *      custom Wellness staff role with that grant.
  *  14. GET /config returns the masked `{configured, last4}` shape for
  *      accessToken + webhookVerifyToken — plaintext never round-trips.
  *
@@ -61,8 +61,8 @@
  * ────────────
  *   Mirror of backend/test/routes/sms.test.js (commit 7c1ab1f3) — prisma
  *   singleton monkey-patch BEFORE the router is required, then monkey-
- *   patch verifyToken to a pass-through. verifyRole stays REAL so the
- *   role-denial path on /config is end-to-end exercised. Mock the
+ *   patch verifyToken to a pass-through. The permission middleware remains
+ *   real so role grants on /config are exercised. Mock the
  *   services/whatsappProvider via the require-cache so no outbound HTTP
  *   fires (per the CJS-self-mocking-seam cron-learning, services/ mocks
  *   via vi.mock are unreliable — we monkey-patch the module-exports
@@ -78,11 +78,11 @@ import { createRequire } from 'node:module';
 const requireCJS = createRequire(import.meta.url);
 
 // ─── Auth middleware bypass ─────────────────────────────────────────────────
-// Pass through verifyToken so we exercise the route + verifyRole flow without
-// minting JWTs. verifyRole stays REAL so the role-gate assertions on /config
-// + /opt-outs are end-to-end.
+// Pass through verifyToken so we exercise the route + permission flow without
+// minting JWTs. Permission middleware stays REAL for the /config assertion.
 const authMw = requireCJS('../../middleware/auth');
 authMw.verifyToken = (_req, _res, next) => next();
+const permissionModule = requireCJS('../../middleware/requirePermission');
 
 // ─── Monkey-patch the whatsappProvider service ──────────────────────────────
 // Per the CJS-self-mocking-seam cron-learning, vi.mock can be flaky for
@@ -197,7 +197,13 @@ function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    req.user = { userId, tenantId, role };
+    req.user = {
+      userId,
+      tenantId,
+      role,
+      userType: 'STAFF',
+      wellnessRole: role === 'USER' ? 'custom_staff' : null,
+    };
     next();
   });
   app.use('/api/whatsapp', whatsappRouter);
@@ -802,7 +808,7 @@ describe('PUT /templates/:id — tenant isolation', () => {
   });
 });
 
-// ─── GET /config — ADMIN gate + masking (#651) ─────────────────────────────
+// ─── GET /config — settings.manage gate + masking (#651) ───────────────────
 
 describe('DELETE /templates/:id — durable Meta deletion', () => {
   test('deletes a Meta-backed template remotely before deleting its CRM row', async () => {
@@ -844,14 +850,37 @@ describe('DELETE /templates/:id — durable Meta deletion', () => {
   });
 });
 
-describe('GET /config — admin-only + masked credentials (#651)', () => {
-  test('role=USER → 403 RBAC_DENIED', async () => {
+describe('GET /config — settings.manage + masked credentials (#651)', () => {
+  test('caller without settings.manage → 403 RBAC_DENIED', async () => {
     const app = makeApp({ role: 'USER' });
     const res = await request(app).get('/api/whatsapp/config');
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('RBAC_DENIED');
     // Never reached prisma.
     expect(prisma.whatsAppConfig.findMany).not.toHaveBeenCalled();
+  });
+
+  test('custom Wellness staff with settings.manage can view the current Meta configuration', async () => {
+    const previousUserRole = prisma.userRole;
+    prisma.userRole = {
+      ...(previousUserRole || {}),
+      findMany: vi.fn().mockResolvedValue([{
+        role: { permissions: [{ module: 'settings', action: 'manage' }] },
+      }]),
+    };
+    permissionModule.clearAllCache();
+    prisma.whatsAppConfig.findMany.mockResolvedValue([]);
+
+    try {
+      const app = makeApp({ role: 'USER' });
+      const res = await request(app).get('/api/whatsapp/config');
+
+      expect(res.status).toBe(200);
+      expect(prisma.whatsAppConfig.findMany).toHaveBeenCalled();
+    } finally {
+      prisma.userRole = previousUserRole;
+      permissionModule.clearAllCache();
+    }
   });
 
   test('returns masked {configured,last4} shape for accessToken + webhookVerifyToken', async () => {
@@ -939,10 +968,10 @@ describe('POST /webhook — tombstone (real handler lives in routes/whatsapp_web
 // ─── POST /threads/bulk-delete (batch conversation delete) ──────────────────
 //
 // Pins the contract the inbox rail's "select N chats → Delete" depends on:
-// ADMIN-only, tenant-scoped on the READ (so a foreign id can never reach the
+// Permission-gated, tenant-scoped on the READ (so a foreign id can never reach the
 // delete), partial-success buckets, the 100-id cap, and one audit row per
 // deleted thread.
-describe('POST /threads/bulk-delete', () => {
+describe('POST /threads/bulk-delete — permission gate', () => {
   function armDeleteMocks() {
     prisma.whatsAppMessage.deleteMany = vi.fn().mockResolvedValue({ count: 12 });
     prisma.whatsAppThread.deleteMany = vi.fn().mockResolvedValue({ count: 2 });
@@ -985,12 +1014,13 @@ describe('POST /threads/bulk-delete', () => {
     expect(res.body.code).toBe('INVALID_IDS');
   });
 
-  test('403 for a non-ADMIN caller (verifyRole is real here)', async () => {
-    const app = makeApp({ role: 'MANAGER' });
+  test('403 for a caller without whatsapp.delete', async () => {
+    const app = makeApp({ role: 'USER' });
     const res = await request(app)
       .post('/api/whatsapp/threads/bulk-delete')
       .send({ ids: [1, 2] });
     expect(res.status).toBe(403);
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     expect(prisma.whatsAppThread.findMany).not.toHaveBeenCalled();
   });
 

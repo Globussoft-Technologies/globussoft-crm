@@ -8,8 +8,9 @@ const sanitizeHtml = require("sanitize-html");
 
 const router = express.Router();
 const prisma = require("../lib/prisma");
-const { verifyRole } = require("../middleware/auth");
 const { hasModuleAction } = require("../middleware/fieldFilter");
+const { roleOrWellnessPermission } = require("../middleware/wellnessPermissionGate");
+const { resolveTenantVerticalDetailed } = require("../lib/tenantVertical");
 const { emailSendLimiter } = require("../middleware/apiRateLimiters");
 const travelSendGrid = require("../services/travelSendGrid");
 const genericSendGrid = require("../services/genericSendGrid");
@@ -40,6 +41,27 @@ const composeAttachmentMulter = multer({
     else cb(new Error(`Attachment type not allowed: ${file.mimetype}`));
   },
 }).array("attachments", 5);
+
+// The legacy Generic/Travel Communications module uses FieldPermission.
+// Wellness roles are administered through the RBAC matrix, so a matching
+// communications grant must be authoritative there.
+function communicationsGate(action) {
+  const wellnessGate = roleOrWellnessPermission([], [{ module: "communications", action }]);
+  return async (req, res, next) => {
+    const resolution = await resolveTenantVerticalDetailed(req.user?.tenantId, req.user?.vertical);
+    if (resolution.vertical === "wellness") {
+      return wellnessGate(req, res, next);
+    }
+    const canAccess = await hasModuleAction(req.user, "Communications", action.toUpperCase());
+    if (!canAccess) {
+      return res.status(403).json({ error: "You don't have permission to access Communications" });
+    }
+    return next();
+  };
+}
+
+const communicationsReadGate = communicationsGate("read");
+const communicationsWriteGate = communicationsGate("write");
 
 // Convert multer errors (size/type/count) to JSON 400 so the SPA can surface
 // a useful message instead of the default Express HTML stack trace.
@@ -318,12 +340,7 @@ if (SENDGRID_API_KEY) {
 // Pre-this-change the Sent folder UI had nothing to query against — the
 // only filtering surface was GET /api/email?folder=sent which returns a
 // `{total}` count for the sidebar, not the row list.
-router.get("/inbox", async (req, res) => {
-  const canAccess = await hasModuleAction(req.user, "Communications", "READ");
-  if (!canAccess) {
-    return res.status(403).json({ error: "You don't have permission to access Communications" });
-  }
-
+router.get("/inbox", communicationsReadGate, async (req, res) => {
   try {
     const where = { tenantId: req.user.tenantId };
     if (req.query.folder === 'sent') where.direction = 'OUTBOUND';
@@ -405,15 +422,11 @@ router.get("/inbox", async (req, res) => {
 // mail) can't use POST /api/email-threading/threads/:threadId/mark-read,
 // hence this single-id endpoint. Tenant-scoped via updateMany; 404 when
 // the id isn't in this tenant.
-router.post("/inbox/mark-all-read", async (req, res) => {
+router.post("/inbox/mark-all-read", communicationsReadGate, async (req, res) => {
   // Reading/clearing an inbox flag is a mailbox action, not composing or
   // editing a CRM record. Users who can view Communications must be able to
   // clear their inbox in bulk; requiring WRITE made the visible menu action
   // silently fail for read-only staff accounts.
-  const canAccess = await hasModuleAction(req.user, "Communications", "READ");
-  if (!canAccess) {
-    return res.status(403).json({ error: "You don't have permission to access Communications" });
-  }
   try {
     const result = await prisma.emailMessage.updateMany({
       where: { tenantId: req.user.tenantId, direction: "INBOUND", read: false },
@@ -425,11 +438,7 @@ router.post("/inbox/mark-all-read", async (req, res) => {
   }
 });
 
-router.post("/inbox/mark-all-unread", async (req, res) => {
-  const canAccess = await hasModuleAction(req.user, "Communications", "READ");
-  if (!canAccess) {
-    return res.status(403).json({ error: "You don't have permission to access Communications" });
-  }
+router.post("/inbox/mark-all-unread", communicationsReadGate, async (req, res) => {
   try {
     const result = await prisma.emailMessage.updateMany({
       where: { tenantId: req.user.tenantId, direction: "INBOUND" },
@@ -441,11 +450,7 @@ router.post("/inbox/mark-all-unread", async (req, res) => {
   }
 });
 
-router.post("/inbox/:id/read", async (req, res) => {
-  const canAccess = await hasModuleAction(req.user, "Communications", "READ");
-  if (!canAccess) {
-    return res.status(403).json({ error: "You don't have permission to access Communications" });
-  }
+router.post("/inbox/:id/read", communicationsReadGate, async (req, res) => {
   const id = Number.parseInt(req.params.id, 10);
   if (!Number.isInteger(id) || id < 1) {
     return res.status(400).json({ error: "id must be a positive integer", code: "INVALID_ID" });
@@ -500,12 +505,7 @@ function parseRecipients(toField) {
 // Multi-recipient calls expose the full per-recipient breakdown via `results` /
 // `failures`. Mailgun is called once per valid recipient (no BCC fan-out — keeps
 // per-recipient tracking pixels distinct).
-router.post("/send-email", composeAttachmentUpload, emailSendLimiter, async (req, res) => {
-  const canAccess = await hasModuleAction(req.user, "Communications", "WRITE");
-  if (!canAccess) {
-    return res.status(403).json({ error: "You don't have permission to access Communications" });
-  }
-
+router.post("/send-email", communicationsWriteGate, composeAttachmentUpload, emailSendLimiter, async (req, res) => {
   try {
     const { to, cc, bcc, subject, body, contactId } = req.body;
     if (!to || !subject) return res.status(400).json({ error: "Recipient and subject required" });
@@ -771,12 +771,7 @@ router.post("/send-email", composeAttachmentUpload, emailSendLimiter, async (req
 });
 
 // GET all call logs — scoped to tenant
-router.get("/calls", async (req, res) => {
-  const canAccess = await hasModuleAction(req.user, "Communications", "READ");
-  if (!canAccess) {
-    return res.status(403).json({ error: "You don't have permission to access Communications" });
-  }
-
+router.get("/calls", communicationsReadGate, async (req, res) => {
   try {
     const page = Number.parseInt(req.query.page, 10);
     const limit = Number.parseInt(req.query.limit, 10);
@@ -815,12 +810,7 @@ router.get("/calls", async (req, res) => {
 });
 
 // POST to log a call
-router.post("/log-call", async (req, res) => {
-  const canAccess = await hasModuleAction(req.user, "Communications", "WRITE");
-  if (!canAccess) {
-    return res.status(403).json({ error: "You don't have permission to access Communications" });
-  }
-
+router.post("/log-call", communicationsWriteGate, async (req, res) => {
   try {
     const { duration, notes, contactId, direction, recordingUrl } = req.body;
     const callLog = await prisma.callLog.create({
@@ -900,12 +890,7 @@ router.get("/track/:trackingId/click", async (req, res) => {
 });
 
 // Get tracking stats for an email
-router.get("/tracking/:emailId", async (req, res) => {
-  const canAccess = await hasModuleAction(req.user, "Communications", "READ");
-  if (!canAccess) {
-    return res.status(403).json({ error: "You don't have permission to access Communications" });
-  }
-
+router.get("/tracking/:emailId", communicationsReadGate, async (req, res) => {
   try {
     const tracks = await prisma.emailTracking.findMany({
       where: { emailId: parseInt(req.params.emailId), tenantId: req.user.tenantId },

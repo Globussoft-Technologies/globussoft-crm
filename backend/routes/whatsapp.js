@@ -36,7 +36,18 @@ const express = require("express");
 const crypto = require("crypto");
 const router = express.Router();
 const prisma = require("../lib/prisma");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
+const { requirePermission, userHasPermission } = require("../middleware/requirePermission");
+const wellnessWhatsAppGate = (action, legacyRoles = ["ADMIN", "MANAGER", "USER"]) =>
+  roleOrWellnessPermissionForSharedRoute(legacyRoles, [{ module: "whatsapp", action }]);
+const whatsappWritePermissionGate = requirePermission("whatsapp", "write");
+const whatsappUpdatePermissionGate = requirePermission("whatsapp", "update");
+const wellnessWhatsAppReadGate = wellnessWhatsAppGate("read");
+const wellnessWhatsAppWriteGate = wellnessWhatsAppGate("write");
+const wellnessWhatsAppUpdateGate = wellnessWhatsAppGate("update");
+const wellnessWhatsAppDeleteGate = wellnessWhatsAppGate("delete");
+const wellnessSettingsManageGate = requirePermission("settings", "manage");
 const { whatsappSendLimiter, webhookLimiter } = require("../middleware/apiRateLimiters");
 const {
   sendTemplate,
@@ -81,7 +92,6 @@ const {
 // `contact.phone` + `contact.email` in list views. Mask for low-trust
 // viewers (USER role on generic / telecaller / helper on wellness).
 const {
-  shouldMaskForViewer,
   maskPhone,
   maskName,
   maskEmail,
@@ -270,7 +280,7 @@ function isStopKeyword(body) {
 }
 
 // ─── Send WhatsApp Message ─────────────────────────────────────────────────
-router.post("/send", verifyToken, whatsappSendLimiter, async (req, res) => {
+router.post("/send", verifyToken, wellnessWhatsAppWriteGate, whatsappSendLimiter, async (req, res) => {
   try {
     const { to, body, templateName, parameters, contactId } = req.body;
 
@@ -616,7 +626,7 @@ router.post("/send", verifyToken, whatsappSendLimiter, async (req, res) => {
 });
 
 // ─── List WhatsApp Messages ────────────────────────────────────────────────
-router.get("/messages", verifyToken, async (req, res) => {
+router.get("/messages", verifyToken, wellnessWhatsAppReadGate, async (req, res) => {
   try {
     const { direction, contactId, status, page = 1, limit = 25 } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -653,7 +663,7 @@ router.get("/messages", verifyToken, async (req, res) => {
   }
 });
 
-// DELETE /api/whatsapp/messages/dispatch-log — ADMIN only (2026-07-08).
+// DELETE /api/whatsapp/messages/dispatch-log — requires whatsapp.delete.
 //
 // Powers the "Clear dispatch log" button on the travel WhatsApp dispatch
 // log page (frontend/src/pages/travel/WhatsAppLog.jsx). WhatsAppMessage is
@@ -666,7 +676,11 @@ router.get("/messages", verifyToken, async (req, res) => {
 // services/watiClient.js's persistMessageRow() comment, which explicitly
 // documents thread-linked vs thread-less rows sharing this one persist
 // path. Messages inside an active chat thread are never touched.
-router.delete("/messages/dispatch-log", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.delete(
+  "/messages/dispatch-log",
+  verifyToken,
+  requirePermission("whatsapp", "delete"),
+  async (req, res) => {
   try {
     const where = { tenantId: req.user.tenantId, threadId: null };
     const { count } = await prisma.whatsAppMessage.deleteMany({ where });
@@ -715,7 +729,7 @@ router.delete("/messages/dispatch-log", verifyToken, verifyRole(["ADMIN"]), asyn
 //     inboundCount:   <int>,   // direction = 'INBOUND'
 //     lastMessageAt:  <ISO|null>,
 //   }
-router.get("/stats", verifyToken, async (req, res) => {
+router.get("/stats", verifyToken, wellnessWhatsAppReadGate, async (req, res) => {
   try {
     const where = { tenantId: req.user.tenantId };
 
@@ -827,7 +841,7 @@ router.get("/stats", verifyToken, async (req, res) => {
 // Snooze auto-expiry: any thread whose status=SNOOZED and snoozedUntil < now
 // is flipped back to OPEN as a side effect of this read. This avoids needing
 // a dedicated cron tick for snooze-wakeup.
-router.get("/threads", verifyToken, async (req, res) => {
+router.get("/threads", verifyToken, wellnessWhatsAppReadGate, async (req, res) => {
   try {
     const { assignedToId, status, unread, q, page = 1, limit = 25 } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -886,7 +900,8 @@ router.get("/threads", verifyToken, async (req, res) => {
     // thread itself + the nested `contact.phone`) is the leak surface; mask
     // for low-trust viewers and emit a PII_DISCLOSED audit for callers who
     // see unmasked rows.
-    const mustMask = shouldMaskForViewer(req);
+    const canReadWhatsAppContactData = await userHasPermission(req.user, "whatsapp", "read");
+    const mustMask = !canReadWhatsAppContactData;
     const outThreads = mustMask
       ? threads.map((t) => ({
           ...t,
@@ -951,7 +966,7 @@ router.get("/threads", verifyToken, async (req, res) => {
 // older than that message (for infinite-scroll-up in the UI), instead of
 // the newest 50. `hasMoreMessages` tells the frontend whether another
 // older page exists so it can stop issuing scroll-triggered fetches.
-router.get("/threads/:id", verifyToken, async (req, res) => {
+router.get("/threads/:id", verifyToken, wellnessWhatsAppReadGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (!Number.isFinite(id))
@@ -1040,7 +1055,7 @@ router.get("/threads/:id", verifyToken, async (req, res) => {
 // (`targetUserId === req.user.userId`).
 // Cross-assign to another user: ADMIN/MANAGER only.
 // targetUserId = null clears the assignment.
-router.post("/threads/:id/assign", verifyToken, async (req, res) => {
+router.post("/threads/:id/assign", verifyToken, wellnessWhatsAppUpdateGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (!Number.isFinite(id))
@@ -1067,16 +1082,6 @@ router.post("/threads/:id/assign", verifyToken, async (req, res) => {
         error: "targetUserId must be a number or null",
         code: "INVALID_USER_ID",
       });
-    }
-
-    // RBAC: cross-assign requires manager; self-assign / unassign open to all.
-    const isSelf = targetId === req.user.userId;
-    const isUnassign = targetId === null;
-    const isManager = req.user.role === "ADMIN" || req.user.role === "MANAGER";
-    if (!isSelf && !isUnassign && !isManager) {
-      return res
-        .status(403)
-        .json({ error: "Only managers can assign threads to other users" });
     }
 
     const thread = await prisma.whatsAppThread.findFirst({
@@ -1143,6 +1148,7 @@ const s3Service = (() => {
 router.post(
   "/send-media",
   verifyToken,
+  wellnessWhatsAppWriteGate,
   _waUpload.single("file"),
   async (req, res) => {
     try {
@@ -1306,7 +1312,7 @@ router.post(
 // message MUST have a Meta providerMsgId (wamid) — i.e. it must have
 // gone through Meta. Messages without a providerMsgId (e.g. soft-deleted
 // stubs or pre-onboarding rows) can't be reacted to and return 422.
-router.post("/messages/:id/react", verifyToken, async (req, res) => {
+router.post("/messages/:id/react", verifyToken, wellnessWhatsAppWriteGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (!Number.isFinite(id))
@@ -1474,7 +1480,7 @@ router.post("/messages/:id/react", verifyToken, async (req, res) => {
 // WhatsApp Cloud API does not support "delete for everyone" — that
 // feature is consumer-app only. Operators see this caveat in the
 // frontend confirm dialog before deletion.
-router.delete("/messages/:id", verifyToken, async (req, res) => {
+router.delete("/messages/:id", verifyToken, wellnessWhatsAppDeleteGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (!Number.isFinite(id))
@@ -1588,7 +1594,7 @@ router.delete("/messages/:id", verifyToken, async (req, res) => {
 // Phone is the dedup key (normalised) — matches the contact-by-phone pattern
 // used elsewhere in the route. We use lib/deduplication.normalizePhone via
 // the existing utils file so the same shape is stored.
-router.post("/threads/:id/rename-contact", verifyToken, async (req, res) => {
+router.post("/threads/:id/rename-contact", verifyToken, wellnessWhatsAppUpdateGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (!Number.isFinite(id))
@@ -1670,7 +1676,7 @@ router.post("/threads/:id/rename-contact", verifyToken, async (req, res) => {
   }
 });
 
-router.post("/threads/:id/close", verifyToken, async (req, res) => {
+router.post("/threads/:id/close", verifyToken, wellnessWhatsAppUpdateGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (!Number.isFinite(id))
@@ -1705,7 +1711,7 @@ router.post("/threads/:id/close", verifyToken, async (req, res) => {
 });
 
 // POST /threads/:id/snooze body { until: ISO datetime }
-router.post("/threads/:id/snooze", verifyToken, async (req, res) => {
+router.post("/threads/:id/snooze", verifyToken, wellnessWhatsAppUpdateGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (!Number.isFinite(id))
@@ -1752,7 +1758,7 @@ router.post("/threads/:id/snooze", verifyToken, async (req, res) => {
 });
 
 // POST /threads/:id/mark-read — zero unreadCount
-router.post("/threads/:id/mark-read", verifyToken, async (req, res) => {
+router.post("/threads/:id/mark-read", verifyToken, wellnessWhatsAppUpdateGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (!Number.isFinite(id))
@@ -1807,7 +1813,7 @@ router.post("/threads/:id/mark-read", verifyToken, async (req, res) => {
 router.post(
   "/threads/bulk-delete",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  wellnessWhatsAppDeleteGate,
   async (req, res) => {
     try {
       const { ids } = req.body || {};
@@ -1914,7 +1920,7 @@ router.post(
 router.delete(
   "/threads/:id",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  wellnessWhatsAppDeleteGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id);
@@ -1965,7 +1971,7 @@ router.delete(
 router.post(
   "/opt-outs",
   verifyToken,
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessWhatsAppWriteGate,
   async (req, res) => {
     try {
       const { contactPhone, reason, notes } = req.body;
@@ -2028,7 +2034,7 @@ router.post(
 );
 
 // GET /opt-outs?phone=<E.164 prefix>
-router.get("/opt-outs", verifyToken, async (req, res) => {
+router.get("/opt-outs", verifyToken, wellnessWhatsAppReadGate, async (req, res) => {
   try {
     const { phone, page = 1, limit = 25 } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
@@ -2084,7 +2090,7 @@ router.get("/opt-outs", verifyToken, async (req, res) => {
 router.delete(
   "/opt-outs/:id",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  wellnessWhatsAppDeleteGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id);
@@ -2133,7 +2139,7 @@ router.delete(
 );
 
 // ─── List WhatsApp Templates ───────────────────────────────────────────────
-router.get("/templates", verifyToken, async (req, res) => {
+router.get("/templates", verifyToken, wellnessWhatsAppReadGate, async (req, res) => {
   try {
     const [templates, selected, config] = await Promise.all([
       prisma.whatsAppTemplate.findMany({
@@ -2191,7 +2197,7 @@ router.get("/templates", verifyToken, async (req, res) => {
 });
 
 // Assign an approved template to one Generic CRM web-form lead status.
-router.post("/templates/generic-web-form-status", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.post("/templates/generic-web-form-status", verifyToken, whatsappUpdatePermissionGate, async (req, res) => {
   try {
     const tenant = await prisma.tenant.findUnique({ where: { id: req.user.tenantId }, select: { vertical: true } });
     if (tenant?.vertical !== "generic") {
@@ -2237,9 +2243,9 @@ router.post("/templates/generic-web-form-status", verifyToken, verifyRole(["ADMI
 });
 
 // Queue the selected status templates for existing Generic CRM contacts.
-// This is intentionally an explicit, manager/admin-only action; normal web
-// form submissions continue to use the automatic per-submission path.
-router.post("/templates/generic-web-form-send-all", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+// This is an explicit permission-gated action; normal web form submissions
+// continue to use the automatic per-submission path.
+router.post("/templates/generic-web-form-send-all", verifyToken, whatsappWritePermissionGate, async (req, res) => {
   try {
     const afterId = Number(req.body?.afterId ?? 0);
     if (!Number.isSafeInteger(afterId) || afterId < 0) {
@@ -2326,7 +2332,7 @@ router.post("/templates/generic-web-form-send-all", verifyToken, verifyRole(["AD
 // Select one approved Meta template for automatic Generic CRM web-form
 // notifications. This is vertical-gated so Wellness and Travel messaging
 // keep their existing configuration paths.
-router.post("/templates/:id/use-for-generic-web-forms", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.post("/templates/:id/use-for-generic-web-forms", verifyToken, whatsappUpdatePermissionGate, async (req, res) => {
   try {
     const tenant = await prisma.tenant.findUnique({
       where: { id: req.user.tenantId },
@@ -2359,7 +2365,7 @@ router.post("/templates/:id/use-for-generic-web-forms", verifyToken, verifyRole(
 // ─── Create WhatsApp Template ──────────────────────────────────────────────
 const sampleTypes = { IMAGE: ["image/jpeg", "image/png"], VIDEO: ["video/mp4"], DOCUMENT: ["application/pdf"] };
 const templateUpload = multer({ storage: multer.memoryStorage(), limits: { files: 1, fileSize: 16 * 1024 * 1024, fields: 16, fieldSize: 65536 } }).single("file");
-router.post("/templates", verifyToken, (req, res, next) => {
+router.post("/templates", verifyToken, wellnessWhatsAppWriteGate, (req, res, next) => {
   templateUpload(req, res, error => {
     if (error) return res.status(400).json({ error: error.code === "LIMIT_FILE_SIZE" ? "Choose a sample file of 16 MB or less." : "Invalid sample upload.", code: "INVALID_SAMPLE_UPLOAD" });
     next();
@@ -2524,7 +2530,7 @@ router.post("/templates", verifyToken, (req, res, next) => {
 });
 
 // ─── Update WhatsApp Template ──────────────────────────────────────────────
-router.put("/templates/:id", verifyToken, async (req, res) => {
+router.put("/templates/:id", verifyToken, wellnessWhatsAppUpdateGate, async (req, res) => {
   try {
     const { id } = req.params;
     const {
@@ -2608,7 +2614,7 @@ router.put("/templates/:id", verifyToken, async (req, res) => {
 });
 
 // ─── Delete WhatsApp Template ──────────────────────────────────────────────
-router.delete("/templates/:id", verifyToken, async (req, res) => {
+router.delete("/templates/:id", verifyToken, wellnessWhatsAppDeleteGate, async (req, res) => {
   try {
     const { id } = req.params;
     const existing = await prisma.whatsAppTemplate.findFirst({
@@ -2656,7 +2662,7 @@ router.delete("/templates/:id", verifyToken, async (req, res) => {
 router.post(
   "/templates/sync",
   verifyToken,
-  verifyRole(["ADMIN", "MANAGER"]),
+  wellnessWhatsAppUpdateGate,
   async (req, res) => {
     try {
       const {
@@ -2689,7 +2695,7 @@ router.post(
 );
 
 // ─── Sync Single Template Status from Meta ─────────────────────────────────
-router.post("/templates/:id/sync", verifyToken, async (req, res) => {
+router.post("/templates/:id/sync", verifyToken, wellnessWhatsAppUpdateGate, async (req, res) => {
   try {
     const { id } = req.params;
     const template = await prisma.whatsAppTemplate.findFirst({
@@ -2774,7 +2780,7 @@ router.post("/templates/:id/sync", verifyToken, async (req, res) => {
 
 // GET /config/status — masked connection state + the values WE generate
 // (webhook callback URL, verify-token provenance) for the Settings card.
-router.get("/config/status", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.get("/config/status", verifyToken, wellnessSettingsManageGate, async (req, res) => {
   try {
     const state = await getConnectionState({ tenantId: req.user.tenantId });
     res.json(state);
@@ -2790,7 +2796,7 @@ router.get("/config/status", verifyToken, verifyRole(["ADMIN"]), async (req, res
 router.post(
   "/config/:provider/connect",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  wellnessSettingsManageGate,
   async (req, res) => {
     try {
       const { provider } = req.params;
@@ -2845,7 +2851,7 @@ router.post(
 router.post(
   "/config/:provider/disconnect",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  wellnessSettingsManageGate,
   async (req, res) => {
     try {
       const { provider } = req.params;
@@ -2871,12 +2877,12 @@ router.post(
   },
 );
 
-// ─── Get WhatsApp Config (ADMIN only) ──────────────────────────────────────
+// ─── Get WhatsApp Config (settings.manage permission) ──────────────────────
 //
 // #651 — see routes/sms.js GET /config doc-comment. accessToken +
 // webhookVerifyToken are projected to `{ configured, last4 }`; the
 // browser never sees plaintext.
-router.get("/config", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.get("/config", verifyToken, wellnessSettingsManageGate, async (req, res) => {
   try {
     const configs = await prisma.whatsAppConfig.findMany({
       where: { tenantId: req.user.tenantId },
@@ -2891,7 +2897,7 @@ router.get("/config", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
   }
 });
 
-// ─── Upsert WhatsApp Config (ADMIN only) ───────────────────────────────────
+// ─── Upsert WhatsApp Config (settings.manage permission) ───────────────────
 //
 // #651 — see routes/sms.js PUT /config doc-comment. Masked sentinels are
 // dropped before reaching prisma; any genuine rotation stamps
@@ -2899,7 +2905,7 @@ router.get("/config", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
 router.put(
   "/config/:provider",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  wellnessSettingsManageGate,
   async (req, res) => {
     try {
       const { provider } = req.params;

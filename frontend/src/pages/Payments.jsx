@@ -27,6 +27,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { fetchApi } from "../utils/api";
 import { useNotify } from "../utils/notify";
 import { AuthContext } from "../App";
+import { usePermissions } from "../hooks/usePermissions";
 import { formatMoney, currencySymbol } from "../utils/money";
 import {
   DateRangeFilter,
@@ -35,7 +36,7 @@ import {
 } from "../components/wellness/DateRangeFilter";
 import RazorpayGatewayCard from "../components/RazorpayGatewayCard";
 import TopScrollSync from "../components/TopScrollSync";
-import PageHeaderInfo from '../components/PageHeaderInfo';
+import PageHeaderInfo from "../components/PageHeaderInfo";
 
 // ── Style constants ───────────────────────────────────────────────
 // Theme-aware so cards stay clearly delineated under BOTH light + dark
@@ -93,7 +94,14 @@ const EMPTY_PAYMENT_COLUMN_FILTERS = {
   paidDateEnd: "",
 };
 
-function PaymentHeaderFilter({ label, filterKey, activeFilter, hasValue, onToggle, children }) {
+function PaymentHeaderFilter({
+  label,
+  filterKey,
+  activeFilter,
+  hasValue,
+  onToggle,
+  children,
+}) {
   const isOpen = activeFilter === filterKey;
   const triggerRef = useRef(null);
   const [popoverPosition, setPopoverPosition] = useState({ top: 0, left: 0 });
@@ -106,7 +114,10 @@ function PaymentHeaderFilter({ label, filterKey, activeFilter, hasValue, onToggl
       const popupWidth = 210;
       setPopoverPosition({
         top: rect.bottom + 8,
-        left: Math.max(8, Math.min(rect.left, window.innerWidth - popupWidth - 8)),
+        left: Math.max(
+          8,
+          Math.min(rect.left, window.innerWidth - popupWidth - 8),
+        ),
       });
     };
     positionPopover();
@@ -131,18 +142,25 @@ function PaymentHeaderFilter({ label, filterKey, activeFilter, hasValue, onToggl
       >
         <Filter size={14} aria-hidden="true" />
       </button>
-      {isOpen && createPortal(
-        <div className="payment-header-filter-popover" data-payment-column-filter style={{ top: popoverPosition.top, left: popoverPosition.left }}>
-          {children}
-        </div>,
-        document.body,
-      )}
+      {isOpen &&
+        createPortal(
+          <div
+            className="payment-header-filter-popover"
+            data-payment-column-filter
+            style={{ top: popoverPosition.top, left: popoverPosition.left }}
+          >
+            {children}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
 
 function StatusBadge({ status }) {
-  const normalizedStatus = ["PAID", "CAPTURED"].includes(String(status || "").toUpperCase())
+  const normalizedStatus = ["PAID", "CAPTURED"].includes(
+    String(status || "").toUpperCase(),
+  )
     ? "SUCCESS"
     : status;
   const cfg = STATUS_CONFIG[normalizedStatus] || STATUS_CONFIG.PENDING;
@@ -194,7 +212,8 @@ function GatewayBadge({ gateway }) {
 }
 
 function plotPaymentSubjectLabel(payment) {
-  if (payment?.metadata?.kind !== "plot-booking-payment" || !payment.plotSite) return null;
+  if (payment?.metadata?.kind !== "plot-booking-payment" || !payment.plotSite)
+    return null;
   const plotName = String(payment.plotSite.name || "").trim();
   const plotNumber = String(payment.plotSite.plotNumber || "").trim();
   if (plotName && plotNumber) return `${plotName} (Plot No. ${plotNumber})`;
@@ -219,7 +238,12 @@ function paymentSubjectLabel(payment, { preferPlotSite = false } = {}) {
 // existing tenant-aware currency behavior.
 function formatCurrency(amount, currency) {
   if (!Number.isFinite(Number(amount))) return "Rate unavailable";
-  return formatMoney(amount || 0, currency ? { currency, locale: currency === "INR" ? "en-IN" : undefined } : undefined);
+  return formatMoney(
+    amount || 0,
+    currency
+      ? { currency, locale: currency === "INR" ? "en-IN" : undefined }
+      : undefined,
+  );
 }
 
 function formatDate(value) {
@@ -256,15 +280,28 @@ export default function Payments() {
   const isAdmin = user?.role === "ADMIN";
   const isCustomer = user?.role === "CUSTOMER" || user?.userType === "CUSTOMER";
   const vertical = tenant?.vertical || user?.tenant?.vertical;
+  const isWellnessTenant = vertical === "wellness";
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const canIssueRefund = isWellnessTenant
+    ? permissionsReady && hasPermission("payments", "refund")
+    : isAdmin || user?.role === "MANAGER";
+  const canManageGatewayConfig = isWellnessTenant
+    ? permissionsReady && hasPermission("settings", "manage")
+    : isAdmin;
   const isGenericCrm = vertical === "generic";
   const displayCurrency = isGenericCrm
     ? tenant?.defaultCurrency || user?.tenant?.defaultCurrency
-    : vertical === "travel" ? "INR" : undefined;
+    : vertical === "travel"
+      ? "INR"
+      : undefined;
   const notify = useNotify();
 
   const [payments, setPayments] = useState([]);
   const [availableCurrencies, setAvailableCurrencies] = useState([]);
-  const [customerLedger, setCustomerLedger] = useState({ total: 0, stats: { collected: 0, pending: 0, failed: 0 } });
+  const [customerLedger, setCustomerLedger] = useState({
+    total: 0,
+    stats: { collected: 0, pending: 0, failed: 0 },
+  });
   const [genericStats, setGenericStats] = useState(null);
   const loadSequence = useRef(0);
   const [config, setConfig] = useState(null);
@@ -274,8 +311,10 @@ export default function Payments() {
   const [notice, setNotice] = useState("");
   const [refundingId, setRefundingId] = useState(null);
   const [selected, setSelected] = useState(null);
-  const [showGatewayConfiguration, setShowGatewayConfiguration] = useState(false);
-  const [showProviderConfiguration, setShowProviderConfiguration] = useState(false);
+  const [showGatewayConfiguration, setShowGatewayConfiguration] =
+    useState(false);
+  const [showProviderConfiguration, setShowProviderConfiguration] =
+    useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [columnFilters, setColumnFilters] = useState(() => ({
@@ -291,15 +330,18 @@ export default function Payments() {
     nextParams.delete("configure");
     setSearchParams(nextParams, { replace: true });
   }, [isGenericCrm, isAdmin, isCustomer, searchParams, setSearchParams]);
-  const selectGateway = useCallback((gateway) => {
-    setTab(gateway);
-    if (isGenericCrm && !isCustomer) {
-      setColumnFilters((current) => ({
-        ...current,
-        gateway: gateway === "all" ? "ALL" : gateway,
-      }));
-    }
-  }, [isGenericCrm, isCustomer]);
+  const selectGateway = useCallback(
+    (gateway) => {
+      setTab(gateway);
+      if (isGenericCrm && !isCustomer) {
+        setColumnFilters((current) => ({
+          ...current,
+          gateway: gateway === "all" ? "ALL" : gateway,
+        }));
+      }
+    },
+    [isGenericCrm, isCustomer],
+  );
   const toggleStatusFilter = useCallback((status) => {
     setColumnFilters((current) => ({
       ...current,
@@ -315,40 +357,71 @@ export default function Payments() {
     start: "",
     end: "",
   });
-  const [rangeStart, rangeEnd] = useMemo(() => resolveDateRange(dateFilter), [dateFilter]);
+  const [rangeStart, rangeEnd] = useMemo(
+    () => resolveDateRange(dateFilter),
+    [dateFilter],
+  );
   const filterLabel = useMemo(() => {
     const o = DATE_FILTER_OPTIONS.find((x) => x.value === dateFilter.preset);
     return o ? o.label : "All time";
   }, [dateFilter.preset]);
 
   const currencyRateByCode = useMemo(
-    () => new Map(availableCurrencies.map((currency) => [
-      String(currency.code || "").toUpperCase(),
-      Number(currency.exchangeRate),
-    ])),
+    () =>
+      new Map(
+        availableCurrencies.map((currency) => [
+          String(currency.code || "").toUpperCase(),
+          Number(currency.exchangeRate),
+        ]),
+      ),
     [availableCurrencies],
   );
   const inferredLedgerCurrency = useMemo(() => {
-    const currencies = [...new Set(payments.map((payment) => payment.currency).filter(Boolean).map((currency) => String(currency).toUpperCase()))];
-    return currencies.length === 1 ? currencies[0] : String(displayCurrency || "USD").toUpperCase();
+    const currencies = [
+      ...new Set(
+        payments
+          .map((payment) => payment.currency)
+          .filter(Boolean)
+          .map((currency) => String(currency).toUpperCase()),
+      ),
+    ];
+    return currencies.length === 1
+      ? currencies[0]
+      : String(displayCurrency || "USD").toUpperCase();
   }, [payments, displayCurrency]);
-  const selectedDisplayCurrency = columnFilters.currency === "ALL"
-    ? inferredLedgerCurrency
-    : columnFilters.currency;
-  const convertPaymentAmount = useCallback((value, sourceCurrency, targetCurrency = selectedDisplayCurrency) => {
-    const amount = Number(value || 0);
-    const source = String(sourceCurrency || inferredLedgerCurrency).toUpperCase();
-    const target = String(targetCurrency || source).toUpperCase();
-    if (source === target) return amount;
-    const sourceRate = currencyRateByCode.get(source);
-    const targetRate = currencyRateByCode.get(target);
-    if (!Number.isFinite(sourceRate) || sourceRate <= 0 || !Number.isFinite(targetRate) || targetRate <= 0) return NaN;
-    return (amount / sourceRate) * targetRate;
-  }, [currencyRateByCode, inferredLedgerCurrency, selectedDisplayCurrency]);
+  const selectedDisplayCurrency =
+    columnFilters.currency === "ALL"
+      ? inferredLedgerCurrency
+      : columnFilters.currency;
+  const convertPaymentAmount = useCallback(
+    (value, sourceCurrency, targetCurrency = selectedDisplayCurrency) => {
+      const amount = Number(value || 0);
+      const source = String(
+        sourceCurrency || inferredLedgerCurrency,
+      ).toUpperCase();
+      const target = String(targetCurrency || source).toUpperCase();
+      if (source === target) return amount;
+      const sourceRate = currencyRateByCode.get(source);
+      const targetRate = currencyRateByCode.get(target);
+      if (
+        !Number.isFinite(sourceRate) ||
+        sourceRate <= 0 ||
+        !Number.isFinite(targetRate) ||
+        targetRate <= 0
+      )
+        return NaN;
+      return (amount / sourceRate) * targetRate;
+    },
+    [currencyRateByCode, inferredLedgerCurrency, selectedDisplayCurrency],
+  );
 
   const paymentUrl = useMemo(() => {
     if (!isCustomer) return "/api/payments";
-    const params = new URLSearchParams({ page: String(page), limit: String(pageSize), dateBasis: "payment" });
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: String(pageSize),
+      dateBasis: "payment",
+    });
     if (tab !== "all") params.set("gateway", tab);
     if (rangeStart) params.set("from", rangeStart.toISOString());
     if (rangeEnd) params.set("to", rangeEnd.toISOString());
@@ -364,42 +437,71 @@ export default function Payments() {
     return `/api/payments/stats?${params}`;
   }, [isGenericCrm, isCustomer, tab, rangeStart, rangeEnd]);
 
-  const loadAll = useCallback(async ({ silent = false } = {}) => {
-    const request = ++loadSequence.current;
-    if (!silent) setLoading(true);
-    setError("");
-    try {
-      const [list, cfg, aggregate] = await Promise.all([
-        isCustomer ? fetchApi(paymentUrl) : fetchApi(paymentUrl).catch(() => []),
-        isCustomer ? Promise.resolve(null) : fetchApi("/api/payments/config").catch(() => null),
-        genericStatsUrl ? fetchApi(genericStatsUrl).catch(() => null) : Promise.resolve(null),
-      ]);
-      if (request !== loadSequence.current) return;
-      setPayments(isCustomer ? (list?.data || []) : (Array.isArray(list) ? list : []));
-      if (isCustomer) setCustomerLedger({ total: list?.total || 0, stats: list?.stats || { collected: 0, pending: 0, failed: 0 } });
-      if (genericStatsUrl) setGenericStats(aggregate);
-      if (isCustomer && Number(list?.page) > (list?.totalPages || 1)) setPage(list?.totalPages || 1);
-      setConfig(cfg);
-    } catch (err) {
-      if (request === loadSequence.current) setError(err.message || "Failed to load payments");
-    } finally {
-      if (request === loadSequence.current) setLoading(false);
-    }
-  }, [isCustomer, paymentUrl, genericStatsUrl]);
+  const loadAll = useCallback(
+    async ({ silent = false } = {}) => {
+      const request = ++loadSequence.current;
+      if (!silent) setLoading(true);
+      setError("");
+      try {
+        const [list, cfg, aggregate] = await Promise.all([
+          isCustomer
+            ? fetchApi(paymentUrl)
+            : fetchApi(paymentUrl).catch(() => []),
+          isCustomer
+            ? Promise.resolve(null)
+            : fetchApi("/api/payments/config").catch(() => null),
+          genericStatsUrl
+            ? fetchApi(genericStatsUrl).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        if (request !== loadSequence.current) return;
+        setPayments(
+          isCustomer ? list?.data || [] : Array.isArray(list) ? list : [],
+        );
+        if (isCustomer)
+          setCustomerLedger({
+            total: list?.total || 0,
+            stats: list?.stats || { collected: 0, pending: 0, failed: 0 },
+          });
+        if (genericStatsUrl) setGenericStats(aggregate);
+        if (isCustomer && Number(list?.page) > (list?.totalPages || 1))
+          setPage(list?.totalPages || 1);
+        setConfig(cfg);
+      } catch (err) {
+        if (request === loadSequence.current)
+          setError(err.message || "Failed to load payments");
+      } finally {
+        if (request === loadSequence.current) setLoading(false);
+      }
+    },
+    [isCustomer, paymentUrl, genericStatsUrl],
+  );
 
   useEffect(() => {
     loadAll();
-    const refreshTimer = window.setInterval(() => loadAll({ silent: true }), 15000);
-    return () => { window.clearInterval(refreshTimer); loadSequence.current += 1; };
+    const refreshTimer = window.setInterval(
+      () => loadAll({ silent: true }),
+      15000,
+    );
+    return () => {
+      window.clearInterval(refreshTimer);
+      loadSequence.current += 1;
+    };
   }, [loadAll]);
 
   useEffect(() => {
     if (!isGenericCrm || isCustomer) return undefined;
     let active = true;
     fetchApi("/api/currencies?fields=summary")
-      .then((rows) => { if (active) setAvailableCurrencies(Array.isArray(rows) ? rows : []); })
-      .catch(() => { if (active) setAvailableCurrencies([]); });
-    return () => { active = false; };
+      .then((rows) => {
+        if (active) setAvailableCurrencies(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (active) setAvailableCurrencies([]);
+      });
+    return () => {
+      active = false;
+    };
   }, [isGenericCrm, isCustomer]);
 
   // A travel BOOKING collection (advance / milestone / full-invoice link). These
@@ -428,7 +530,7 @@ export default function Payments() {
         String(p.gateway || "").toLowerCase() === "razorpay" &&
         /^pay_/.test(String(p.gatewayId || ""));
       const booking = isBookingPayment(p);
-      const canManage = isAdmin || user?.role === "MANAGER";
+      const canManage = canIssueRefund;
       if (!captured) {
         return {
           enabled: false,
@@ -457,7 +559,7 @@ export default function Payments() {
           : `Refund ${formatCurrency(p.amount, p.currency || displayCurrency)} via Razorpay`,
       };
     },
-    [isBookingPayment, isAdmin, user, displayCurrency],
+    [isBookingPayment, isAdmin, canIssueRefund, displayCurrency],
   );
 
   async function handleRefund(p) {
@@ -521,7 +623,10 @@ export default function Payments() {
         setActiveColumnFilter(null);
         return;
       }
-      if (event.type === "pointerdown" && !event.target.closest?.("[data-payment-column-filter]")) {
+      if (
+        event.type === "pointerdown" &&
+        !event.target.closest?.("[data-payment-column-filter]")
+      ) {
         setActiveColumnFilter(null);
       }
     };
@@ -533,11 +638,19 @@ export default function Payments() {
     };
   }, [activeColumnFilter]);
 
-  const [paidDateStart, paidDateEnd] = useMemo(() => resolveDateRange({
-    preset: columnFilters.paidDatePreset,
-    start: columnFilters.paidDateStart,
-    end: columnFilters.paidDateEnd,
-  }), [columnFilters.paidDatePreset, columnFilters.paidDateStart, columnFilters.paidDateEnd]);
+  const [paidDateStart, paidDateEnd] = useMemo(
+    () =>
+      resolveDateRange({
+        preset: columnFilters.paidDatePreset,
+        start: columnFilters.paidDateStart,
+        end: columnFilters.paidDateEnd,
+      }),
+    [
+      columnFilters.paidDatePreset,
+      columnFilters.paidDateStart,
+      columnFilters.paidDateEnd,
+    ],
+  );
 
   const filtered = useMemo(() => {
     if (isCustomer) return payments;
@@ -546,29 +659,46 @@ export default function Payments() {
         return false;
       if (!inDateRange(p)) return false;
       if (!isGenericCrm) return true;
-      const normalizedStatus = ["PAID", "CAPTURED"].includes(String(p.status || "").toUpperCase())
+      const normalizedStatus = ["PAID", "CAPTURED"].includes(
+        String(p.status || "").toUpperCase(),
+      )
         ? "SUCCESS"
         : String(p.status || "").toUpperCase();
       // Preserve the removed toolbar's payment-date behavior: successful rows
       // use paidAt, while pending/failed rows fall back to createdAt.
-      const paidAt = (p.paidAt || p.createdAt)
-        ? new Date(p.paidAt || p.createdAt).getTime()
-        : Number.NaN;
+      const paidAt =
+        p.paidAt || p.createdAt
+          ? new Date(p.paidAt || p.createdAt).getTime()
+          : Number.NaN;
       return (
-        (columnFilters.gateway === "ALL" || String(p.gateway || "").toLowerCase() === columnFilters.gateway)
-        && (columnFilters.status === "ALL" || normalizedStatus === columnFilters.status)
-        && (!paidDateStart || (!Number.isNaN(paidAt) && paidAt >= paidDateStart.getTime()))
-        && (!paidDateEnd || (!Number.isNaN(paidAt) && paidAt <= paidDateEnd.getTime()))
+        (columnFilters.gateway === "ALL" ||
+          String(p.gateway || "").toLowerCase() === columnFilters.gateway) &&
+        (columnFilters.status === "ALL" ||
+          normalizedStatus === columnFilters.status) &&
+        (!paidDateStart ||
+          (!Number.isNaN(paidAt) && paidAt >= paidDateStart.getTime())) &&
+        (!paidDateEnd ||
+          (!Number.isNaN(paidAt) && paidAt <= paidDateEnd.getTime()))
       );
     });
-  }, [payments, tab, inDateRange, isCustomer, isGenericCrm, columnFilters, paidDateStart, paidDateEnd]);
+  }, [
+    payments,
+    tab,
+    inDateRange,
+    isCustomer,
+    isGenericCrm,
+    columnFilters,
+    paidDateStart,
+    paidDateEnd,
+  ]);
 
-  const hasColumnFilters = isGenericCrm && !isCustomer && (
-    columnFilters.currency !== "ALL"
-    || columnFilters.gateway !== "ALL"
-    || columnFilters.status !== "ALL"
-    || columnFilters.paidDatePreset !== "all"
-  );
+  const hasColumnFilters =
+    isGenericCrm &&
+    !isCustomer &&
+    (columnFilters.currency !== "ALL" ||
+      columnFilters.gateway !== "ALL" ||
+      columnFilters.status !== "ALL" ||
+      columnFilters.paidDatePreset !== "all");
 
   // Reset to the first page whenever the filter changes so the user does not
   // land on an empty page after narrowing the result set.
@@ -577,7 +707,13 @@ export default function Payments() {
   }, [tab, dateFilter, columnFilters]);
 
   const totalPages = useMemo(
-    () => Math.max(1, Math.ceil((isCustomer ? customerLedger.total : filtered.length) / pageSize)),
+    () =>
+      Math.max(
+        1,
+        Math.ceil(
+          (isCustomer ? customerLedger.total : filtered.length) / pageSize,
+        ),
+      ),
     [filtered.length, pageSize, isCustomer, customerLedger.total],
   );
   const safePage = Math.min(page, totalPages);
@@ -590,10 +726,11 @@ export default function Payments() {
   const stats = useMemo(() => {
     if (isCustomer) return customerLedger.stats;
     if (isGenericCrm && genericStats) {
-      const statusCount = (names) => names.reduce(
-        (total, name) => total + Number(genericStats.byStatus?.[name] || 0),
-        0,
-      );
+      const statusCount = (names) =>
+        names.reduce(
+          (total, name) => total + Number(genericStats.byStatus?.[name] || 0),
+          0,
+        );
       return {
         collected: Number(genericStats.successfulAmount || 0),
         pending: statusCount(["PENDING", "pending"]),
@@ -605,26 +742,51 @@ export default function Payments() {
       failed = 0;
     for (const p of payments) {
       if (!inDateRange(p)) continue;
-      if (["SUCCESS", "PAID", "CAPTURED"].includes(String(p.status || "").toUpperCase())) {
+      if (
+        ["SUCCESS", "PAID", "CAPTURED"].includes(
+          String(p.status || "").toUpperCase(),
+        )
+      ) {
         collected += Number(p.amount || 0);
-      }
-      else if (p.status === "PENDING") pending += 1;
+      } else if (p.status === "PENDING") pending += 1;
       else if (p.status === "FAILED") failed += 1;
     }
     return { collected, pending, failed };
-  }, [payments, inDateRange, isCustomer, isGenericCrm, genericStats, customerLedger.stats]);
+  }, [
+    payments,
+    inDateRange,
+    isCustomer,
+    isGenericCrm,
+    genericStats,
+    customerLedger.stats,
+  ]);
 
   const displayedCollected = useMemo(() => {
     if (!isGenericCrm || isCustomer) return stats.collected;
-    const totals = Object.entries(genericStats?.successfulAmountByCurrency || {});
+    const totals = Object.entries(
+      genericStats?.successfulAmountByCurrency || {},
+    );
     if (totals.length > 0) {
       return totals.reduce(
-        (sum, [currency, amount]) => sum + convertPaymentAmount(amount, currency, selectedDisplayCurrency),
+        (sum, [currency, amount]) =>
+          sum + convertPaymentAmount(amount, currency, selectedDisplayCurrency),
         0,
       );
     }
-    return convertPaymentAmount(stats.collected, inferredLedgerCurrency, selectedDisplayCurrency);
-  }, [isGenericCrm, isCustomer, stats.collected, genericStats, convertPaymentAmount, inferredLedgerCurrency, selectedDisplayCurrency]);
+    return convertPaymentAmount(
+      stats.collected,
+      inferredLedgerCurrency,
+      selectedDisplayCurrency,
+    );
+  }, [
+    isGenericCrm,
+    isCustomer,
+    stats.collected,
+    genericStats,
+    convertPaymentAmount,
+    inferredLedgerCurrency,
+    selectedDisplayCurrency,
+  ]);
 
   // ── Render ─────────────────────────────────────────────────────
   return (
@@ -646,14 +808,35 @@ export default function Payments() {
           marginBottom: isGenericCrm && !isCustomer ? "1rem" : "0.5rem",
         }}
       >
-        <div className="finance-page__title-row" style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-          <CreditCard className="finance-page__title-icon" size={28} style={{ color: "#635bff" }} />
-          <h1 className="finance-page__title" style={{ margin: 0, fontSize: "1.75rem", fontWeight: 700 }}>
+        <div
+          className="finance-page__title-row"
+          style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}
+        >
+          <CreditCard
+            className="finance-page__title-icon"
+            size={28}
+            style={{ color: "#635bff" }}
+          />
+          <h1
+            className="finance-page__title"
+            style={{ margin: 0, fontSize: "1.75rem", fontWeight: 700 }}
+          >
             {isCustomer ? "Payments" : "Payments Received"}
           </h1>
-          {isGenericCrm && !isCustomer && <PageHeaderInfo description="Customer payment UI is implemented at the invoice level (separate page) — this dashboard is for tenants to track received payments." />}
+          {isGenericCrm && !isCustomer && (
+            <PageHeaderInfo description="Customer payment UI is implemented at the invoice level (separate page) — this dashboard is for tenants to track received payments." />
+          )}
         </div>
-        <div className="finance-page__header-actions" style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", justifyContent: "flex-end" }}>
+        <div
+          className="finance-page__header-actions"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.5rem",
+            flexWrap: "wrap",
+            justifyContent: "flex-end",
+          }}
+        >
           {isGenericCrm && !isCustomer && isAdmin && (
             <button
               type="button"
@@ -689,25 +872,29 @@ export default function Payments() {
           >
             <RefreshCw
               size={14}
-              style={{ animation: loading ? "spin 1s linear infinite" : "none" }}
+              style={{
+                animation: loading ? "spin 1s linear infinite" : "none",
+              }}
             />
             Refresh
           </button>
         </div>
       </div>
 
-      {(!isGenericCrm || isCustomer) && <p
-        className="finance-page__subtitle"
-        style={{
-          margin: "0 0 1.5rem 0",
-          color: "var(--text-secondary)",
-          fontSize: "0.85rem",
-        }}
-      >
-        {isCustomer
-          ? "Your invoice payments and payment status."
-          : "Customer payment UI is implemented at the invoice level (separate page) — this dashboard is for tenants to track received payments."}
-      </p>}
+      {(!isGenericCrm || isCustomer) && (
+        <p
+          className="finance-page__subtitle"
+          style={{
+            margin: "0 0 1.5rem 0",
+            color: "var(--text-secondary)",
+            fontSize: "0.85rem",
+          }}
+        >
+          {isCustomer
+            ? "Your invoice payments and payment status."
+            : "Customer payment UI is implemented at the invoice level (separate page) — this dashboard is for tenants to track received payments."}
+        </p>
+      )}
 
       {error && (
         <div
@@ -746,7 +933,13 @@ export default function Payments() {
       {/* #848: per-tenant Razorpay keys (BYOK) for CUSTOMER payments. Admin-only.
           Distinct from the platform env-var gateway below (which powers the
           payments table + subscription billing). */}
-      {isAdmin && !isGenericCrm && <RazorpayGatewayCard />}
+      {isAdmin && (
+        <RazorpayGatewayCard
+          onViewGatewayConfiguration={
+            isGenericCrm ? () => setShowGatewayConfiguration(true) : undefined
+          }
+        />
+      )}
 
       {/* #371: surface a clear configuration banner when neither Stripe
           nor Razorpay is wired up. Previously the page rendered a
@@ -879,10 +1072,38 @@ RAZORPAY_WEBHOOK_SECRET=...         # from dashboard.razorpay.com → Settings �
       {/* Stats row — labels are window-aware so the KPI value the user sees
           always matches what the date filter is showing. */}
       {isGenericCrm && !isCustomer ? (
-        <div className="payment-summary-chips" data-testid="payment-summary-chips">
-          <PaymentStatChip icon={<span aria-hidden="true">{currencySymbol(selectedDisplayCurrency)}</span>} label={`Total Collected (${filterLabel})`} value={formatCurrency(displayedCollected, selectedDisplayCurrency)} color="#10b981" active={columnFilters.status === "SUCCESS"} onClick={() => toggleStatusFilter("SUCCESS")} />
-          <PaymentStatChip icon={<Clock size={14} />} label={`Pending (${filterLabel})`} value={stats.pending} color="#f59e0b" active={columnFilters.status === "PENDING"} onClick={() => toggleStatusFilter("PENDING")} />
-          <PaymentStatChip icon={<XCircle size={14} />} label={`Failed (${filterLabel})`} value={stats.failed} color="#ef4444" active={columnFilters.status === "FAILED"} onClick={() => toggleStatusFilter("FAILED")} />
+        <div
+          className="payment-summary-chips"
+          data-testid="payment-summary-chips"
+        >
+          <PaymentStatChip
+            icon={
+              <span aria-hidden="true">
+                {currencySymbol(selectedDisplayCurrency)}
+              </span>
+            }
+            label={`Total Collected (${filterLabel})`}
+            value={formatCurrency(displayedCollected, selectedDisplayCurrency)}
+            color="#10b981"
+            active={columnFilters.status === "SUCCESS"}
+            onClick={() => toggleStatusFilter("SUCCESS")}
+          />
+          <PaymentStatChip
+            icon={<Clock size={14} />}
+            label={`Pending (${filterLabel})`}
+            value={stats.pending}
+            color="#f59e0b"
+            active={columnFilters.status === "PENDING"}
+            onClick={() => toggleStatusFilter("PENDING")}
+          />
+          <PaymentStatChip
+            icon={<XCircle size={14} />}
+            label={`Failed (${filterLabel})`}
+            value={stats.failed}
+            color="#ef4444"
+            active={columnFilters.status === "FAILED"}
+            onClick={() => toggleStatusFilter("FAILED")}
+          />
         </div>
       ) : (
         <div
@@ -899,8 +1120,18 @@ RAZORPAY_WEBHOOK_SECRET=...         # from dashboard.razorpay.com → Settings �
             value={formatCurrency(stats.collected, displayCurrency)}
             color="#10b981"
           />
-          <StatCard icon={<Clock size={20} />} label={`Pending (${filterLabel})`} value={stats.pending} color="#f59e0b" />
-          <StatCard icon={<XCircle size={20} />} label={`Failed (${filterLabel})`} value={stats.failed} color="#ef4444" />
+          <StatCard
+            icon={<Clock size={20} />}
+            label={`Pending (${filterLabel})`}
+            value={stats.pending}
+            color="#f59e0b"
+          />
+          <StatCard
+            icon={<XCircle size={20} />}
+            label={`Failed (${filterLabel})`}
+            value={stats.failed}
+            color="#ef4444"
+          />
         </div>
       )}
 
@@ -908,53 +1139,55 @@ RAZORPAY_WEBHOOK_SECRET=...         # from dashboard.razorpay.com → Settings �
           date picker right-pinned via marginLeft: auto so they wrap together
           when the viewport narrows. Theme-aware: bg/border use --surface
           + --border so tabs stay readable on light AND dark. */}
-      {(!isGenericCrm || isCustomer) && <div
-        className="finance-page__filters"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "0.5rem",
-          marginBottom: "1rem",
-          flexWrap: "wrap",
-        }}
-      >
-        {["all", "stripe", "razorpay"].map((t) => (
-          <button
-            key={t}
-            onClick={() => selectGateway(t)}
-            aria-pressed={tab === t}
-            style={{
-              padding: "0.5rem 1.1rem",
-              borderRadius: "8px",
-              border:
-                tab === t
-                  ? "1px solid rgba(99,91,255,0.5)"
-                  : "1px solid var(--border-color)",
-              background:
-                tab === t ? "rgba(99,91,255,0.18)" : "var(--surface-color)",
-              color: "var(--text-primary)",
-              cursor: "pointer",
-              fontSize: "0.85rem",
-              textTransform: "capitalize",
-              fontWeight: tab === t ? 600 : 400,
-              transition: "background 0.15s, border-color 0.15s",
-            }}
-          >
-            {t === "all" ? "All" : t}
-          </button>
-        ))}
+      {(!isGenericCrm || isCustomer) && (
         <div
+          className="finance-page__filters"
           style={{
-            marginLeft: "auto",
             display: "flex",
             alignItems: "center",
             gap: "0.5rem",
+            marginBottom: "1rem",
             flexWrap: "wrap",
           }}
         >
-          <DateRangeFilter value={dateFilter} onChange={setDateFilter} />
+          {["all", "stripe", "razorpay"].map((t) => (
+            <button
+              key={t}
+              onClick={() => selectGateway(t)}
+              aria-pressed={tab === t}
+              style={{
+                padding: "0.5rem 1.1rem",
+                borderRadius: "8px",
+                border:
+                  tab === t
+                    ? "1px solid rgba(99,91,255,0.5)"
+                    : "1px solid var(--border-color)",
+                background:
+                  tab === t ? "rgba(99,91,255,0.18)" : "var(--surface-color)",
+                color: "var(--text-primary)",
+                cursor: "pointer",
+                fontSize: "0.85rem",
+                textTransform: "capitalize",
+                fontWeight: tab === t ? 600 : 400,
+                transition: "background 0.15s, border-color 0.15s",
+              }}
+            >
+              {t === "all" ? "All" : t}
+            </button>
+          ))}
+          <div
+            style={{
+              marginLeft: "auto",
+              display: "flex",
+              alignItems: "center",
+              gap: "0.5rem",
+              flexWrap: "wrap",
+            }}
+          >
+            <DateRangeFilter value={dateFilter} onChange={setDateFilter} />
+          </div>
         </div>
-      </div>}
+      )}
 
       {/* Payments table — wrap in a clearly-delineated card. `box-shadow`
           + padding give it visual weight against the page background, and
@@ -986,57 +1219,207 @@ RAZORPAY_WEBHOOK_SECRET=...         # from dashboard.razorpay.com → Settings �
               >
                 <Th>{isCustomer ? "Payer" : "Customer"}</Th>
                 <Th>For</Th>
-                <Th>{isGenericCrm && !isCustomer ? (
-                  <PaymentHeaderFilter label="Amount" filterKey="currency" activeFilter={activeColumnFilter} hasValue={columnFilters.currency !== "ALL"} onToggle={setActiveColumnFilter}>
-                    <select autoFocus value={columnFilters.currency} onChange={(event) => setColumnFilters((current) => ({ ...current, currency: event.target.value }))} aria-label="Filter payments by currency">
-                      <option value="ALL">Original currencies</option>
-                      {[...new Set([
-                        displayCurrency,
-                        ...availableCurrencies.map((currency) => currency.code),
-                        ...payments.map((payment) => payment.currency),
-                      ].filter(Boolean).map((currency) => String(currency).toUpperCase()))].map((currency) => <option key={currency} value={currency}>{currency}</option>)}
-                    </select>
-                  </PaymentHeaderFilter>
-                ) : "Amount"}</Th>
-                <Th>{isGenericCrm && !isCustomer ? (
-                  <PaymentHeaderFilter label="Gateway" filterKey="gateway" activeFilter={activeColumnFilter} hasValue={columnFilters.gateway !== "ALL"} onToggle={setActiveColumnFilter}>
-                    <select autoFocus value={columnFilters.gateway} onChange={(event) => selectGateway(event.target.value === "ALL" ? "all" : event.target.value)} aria-label="Filter payments by gateway">
-                      <option value="ALL">All gateways</option>
-                      {[...new Set(["stripe", "razorpay", ...payments.map((payment) => String(payment.gateway || "").toLowerCase()).filter(Boolean)])].map((gateway) => <option key={gateway} value={gateway}>{GATEWAY_CONFIG[gateway]?.label || gateway}</option>)}
-                    </select>
-                  </PaymentHeaderFilter>
-                ) : "Gateway"}</Th>
-                <Th>{isGenericCrm && !isCustomer ? (
-                  <PaymentHeaderFilter label="Status" filterKey="status" activeFilter={activeColumnFilter} hasValue={columnFilters.status !== "ALL"} onToggle={setActiveColumnFilter}>
-                    <select autoFocus value={columnFilters.status} onChange={(event) => setColumnFilters((current) => ({ ...current, status: event.target.value }))} aria-label="Filter payments by status">
-                      <option value="ALL">All statuses</option>
-                      {Object.entries(STATUS_CONFIG).map(([value, configValue]) => <option key={value} value={value}>{configValue.label}</option>)}
-                    </select>
-                  </PaymentHeaderFilter>
-                ) : "Status"}</Th>
-                <Th>{isGenericCrm && !isCustomer ? (
-                  <PaymentHeaderFilter label="Paid Date" filterKey="paidDate" activeFilter={activeColumnFilter} hasValue={columnFilters.paidDatePreset !== "all"} onToggle={setActiveColumnFilter}>
-                    <select autoFocus value={columnFilters.paidDatePreset} onChange={(event) => {
-                      const preset = event.target.value;
-                      setColumnFilters((current) => ({ ...current, paidDatePreset: preset }));
-                      setDateFilter((current) => ({ ...current, preset }));
-                    }} aria-label="Filter payments by paid date">
-                      {DATE_FILTER_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                    </select>
-                    {columnFilters.paidDatePreset === "custom" && <div className="payment-header-custom-range">
-                      <label>From<input type="date" value={columnFilters.paidDateStart} onClick={openNativeDatePicker} onChange={(event) => {
-                        const start = event.target.value;
-                        setColumnFilters((current) => ({ ...current, paidDateStart: start }));
-                        setDateFilter((current) => ({ ...current, start }));
-                      }} aria-label="Filter paid date from" /></label>
-                      <label>To<input type="date" value={columnFilters.paidDateEnd} min={columnFilters.paidDateStart || undefined} onClick={openNativeDatePicker} onChange={(event) => {
-                        const end = event.target.value;
-                        setColumnFilters((current) => ({ ...current, paidDateEnd: end }));
-                        setDateFilter((current) => ({ ...current, end }));
-                      }} aria-label="Filter paid date to" /></label>
-                    </div>}
-                  </PaymentHeaderFilter>
-                ) : "Paid Date"}</Th>
+                <Th>
+                  {isGenericCrm && !isCustomer ? (
+                    <PaymentHeaderFilter
+                      label="Amount"
+                      filterKey="currency"
+                      activeFilter={activeColumnFilter}
+                      hasValue={columnFilters.currency !== "ALL"}
+                      onToggle={setActiveColumnFilter}
+                    >
+                      <select
+                        autoFocus
+                        value={columnFilters.currency}
+                        onChange={(event) =>
+                          setColumnFilters((current) => ({
+                            ...current,
+                            currency: event.target.value,
+                          }))
+                        }
+                        aria-label="Filter payments by currency"
+                      >
+                        <option value="ALL">Original currencies</option>
+                        {[
+                          ...new Set(
+                            [
+                              displayCurrency,
+                              ...availableCurrencies.map(
+                                (currency) => currency.code,
+                              ),
+                              ...payments.map((payment) => payment.currency),
+                            ]
+                              .filter(Boolean)
+                              .map((currency) =>
+                                String(currency).toUpperCase(),
+                              ),
+                          ),
+                        ].map((currency) => (
+                          <option key={currency} value={currency}>
+                            {currency}
+                          </option>
+                        ))}
+                      </select>
+                    </PaymentHeaderFilter>
+                  ) : (
+                    "Amount"
+                  )}
+                </Th>
+                <Th>
+                  {isGenericCrm && !isCustomer ? (
+                    <PaymentHeaderFilter
+                      label="Gateway"
+                      filterKey="gateway"
+                      activeFilter={activeColumnFilter}
+                      hasValue={columnFilters.gateway !== "ALL"}
+                      onToggle={setActiveColumnFilter}
+                    >
+                      <select
+                        autoFocus
+                        value={columnFilters.gateway}
+                        onChange={(event) =>
+                          selectGateway(
+                            event.target.value === "ALL"
+                              ? "all"
+                              : event.target.value,
+                          )
+                        }
+                        aria-label="Filter payments by gateway"
+                      >
+                        <option value="ALL">All gateways</option>
+                        {[
+                          ...new Set([
+                            "stripe",
+                            "razorpay",
+                            ...payments
+                              .map((payment) =>
+                                String(payment.gateway || "").toLowerCase(),
+                              )
+                              .filter(Boolean),
+                          ]),
+                        ].map((gateway) => (
+                          <option key={gateway} value={gateway}>
+                            {GATEWAY_CONFIG[gateway]?.label || gateway}
+                          </option>
+                        ))}
+                      </select>
+                    </PaymentHeaderFilter>
+                  ) : (
+                    "Gateway"
+                  )}
+                </Th>
+                <Th>
+                  {isGenericCrm && !isCustomer ? (
+                    <PaymentHeaderFilter
+                      label="Status"
+                      filterKey="status"
+                      activeFilter={activeColumnFilter}
+                      hasValue={columnFilters.status !== "ALL"}
+                      onToggle={setActiveColumnFilter}
+                    >
+                      <select
+                        autoFocus
+                        value={columnFilters.status}
+                        onChange={(event) =>
+                          setColumnFilters((current) => ({
+                            ...current,
+                            status: event.target.value,
+                          }))
+                        }
+                        aria-label="Filter payments by status"
+                      >
+                        <option value="ALL">All statuses</option>
+                        {Object.entries(STATUS_CONFIG).map(
+                          ([value, configValue]) => (
+                            <option key={value} value={value}>
+                              {configValue.label}
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    </PaymentHeaderFilter>
+                  ) : (
+                    "Status"
+                  )}
+                </Th>
+                <Th>
+                  {isGenericCrm && !isCustomer ? (
+                    <PaymentHeaderFilter
+                      label="Paid Date"
+                      filterKey="paidDate"
+                      activeFilter={activeColumnFilter}
+                      hasValue={columnFilters.paidDatePreset !== "all"}
+                      onToggle={setActiveColumnFilter}
+                    >
+                      <select
+                        autoFocus
+                        value={columnFilters.paidDatePreset}
+                        onChange={(event) => {
+                          const preset = event.target.value;
+                          setColumnFilters((current) => ({
+                            ...current,
+                            paidDatePreset: preset,
+                          }));
+                          setDateFilter((current) => ({ ...current, preset }));
+                        }}
+                        aria-label="Filter payments by paid date"
+                      >
+                        {DATE_FILTER_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                      {columnFilters.paidDatePreset === "custom" && (
+                        <div className="payment-header-custom-range">
+                          <label>
+                            From
+                            <input
+                              type="date"
+                              value={columnFilters.paidDateStart}
+                              onClick={openNativeDatePicker}
+                              onChange={(event) => {
+                                const start = event.target.value;
+                                setColumnFilters((current) => ({
+                                  ...current,
+                                  paidDateStart: start,
+                                }));
+                                setDateFilter((current) => ({
+                                  ...current,
+                                  start,
+                                }));
+                              }}
+                              aria-label="Filter paid date from"
+                            />
+                          </label>
+                          <label>
+                            To
+                            <input
+                              type="date"
+                              value={columnFilters.paidDateEnd}
+                              min={columnFilters.paidDateStart || undefined}
+                              onClick={openNativeDatePicker}
+                              onChange={(event) => {
+                                const end = event.target.value;
+                                setColumnFilters((current) => ({
+                                  ...current,
+                                  paidDateEnd: end,
+                                }));
+                                setDateFilter((current) => ({
+                                  ...current,
+                                  end,
+                                }));
+                              }}
+                              aria-label="Filter paid date to"
+                            />
+                          </label>
+                        </div>
+                      )}
+                    </PaymentHeaderFilter>
+                  ) : (
+                    "Paid Date"
+                  )}
+                </Th>
                 <Th style={{ width: "1%", whiteSpace: "nowrap" }}>
                   <div className="payment-actions-header">
                     <span>Actions</span>
@@ -1104,25 +1487,27 @@ RAZORPAY_WEBHOOK_SECRET=...         # from dashboard.razorpay.com → Settings �
                             ? "Your invoice payments will appear here with their status and amount."
                             : "Once a customer pays an invoice via Stripe or Razorpay, the transaction will appear here with status, amount, and gateway details."}
                         </div>
-                        {!isCustomer && <Link
-                          to="/invoices"
-                          style={{
-                            marginTop: "0.4rem",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "0.4rem",
-                            padding: "0.5rem 1rem",
-                            background: "rgba(99,91,255,0.18)",
-                            border: "1px solid rgba(99,91,255,0.4)",
-                            borderRadius: "8px",
-                            color: "#a4a0ff",
-                            fontSize: "0.85rem",
-                            fontWeight: 600,
-                            textDecoration: "none",
-                          }}
-                        >
-                          <Plus size={14} /> Process your first payment
-                        </Link>}
+                        {!isCustomer && (
+                          <Link
+                            to="/invoices"
+                            style={{
+                              marginTop: "0.4rem",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.4rem",
+                              padding: "0.5rem 1rem",
+                              background: "rgba(99,91,255,0.18)",
+                              border: "1px solid rgba(99,91,255,0.4)",
+                              borderRadius: "8px",
+                              color: "#a4a0ff",
+                              fontSize: "0.85rem",
+                              fontWeight: 600,
+                              textDecoration: "none",
+                            }}
+                          >
+                            <Plus size={14} /> Process your first payment
+                          </Link>
+                        )}
                       </div>
                     )}
                   </td>
@@ -1164,7 +1549,9 @@ RAZORPAY_WEBHOOK_SECRET=...         # from dashboard.razorpay.com → Settings �
                     }}
                   >
                     {(() => {
-                      const label = paymentSubjectLabel(p, { preferPlotSite: isGenericCrm });
+                      const label = paymentSubjectLabel(p, {
+                        preferPlotSite: isGenericCrm,
+                      });
                       if (!label)
                         return (
                           <span style={{ color: "var(--text-secondary)" }}>
@@ -1191,9 +1578,22 @@ RAZORPAY_WEBHOOK_SECRET=...         # from dashboard.razorpay.com → Settings �
                     })()}
                   </Td>
                   <Td>
-                    <strong>{isGenericCrm && !isCustomer && columnFilters.currency !== "ALL"
-                      ? formatCurrency(convertPaymentAmount(p.amount, p.currency || inferredLedgerCurrency), selectedDisplayCurrency)
-                      : formatCurrency(p.amount, p.currency || selectedDisplayCurrency)}</strong>
+                    <strong>
+                      {isGenericCrm &&
+                      !isCustomer &&
+                      columnFilters.currency !== "ALL"
+                        ? formatCurrency(
+                            convertPaymentAmount(
+                              p.amount,
+                              p.currency || inferredLedgerCurrency,
+                            ),
+                            selectedDisplayCurrency,
+                          )
+                        : formatCurrency(
+                            p.amount,
+                            p.currency || selectedDisplayCurrency,
+                          )}
+                    </strong>
                   </Td>
                   <Td>
                     <GatewayBadge gateway={p.gateway} />
@@ -1299,7 +1699,12 @@ RAZORPAY_WEBHOOK_SECRET=...         # from dashboard.razorpay.com → Settings �
               <strong style={{ color: "var(--text-primary)" }}>
                 {totalPages}
               </strong>{" "}
-              · {(isCustomer ? customerLedger.total : filtered.length).toLocaleString()} payments
+              ·{" "}
+              {(isCustomer
+                ? customerLedger.total
+                : filtered.length
+              ).toLocaleString()}{" "}
+              payments
             </div>
             <div
               style={{
@@ -1389,7 +1794,7 @@ RAZORPAY_WEBHOOK_SECRET=...         # from dashboard.razorpay.com → Settings �
       </div>
 
       {/* Admin configuration section */}
-      {isAdmin && !isGenericCrm && (
+      {canManageGatewayConfig && !isGenericCrm && (
         <div style={{ ...GLASS, padding: "1.25rem", marginTop: "2rem" }}>
           <div
             style={{
@@ -1409,7 +1814,8 @@ RAZORPAY_WEBHOOK_SECRET=...         # from dashboard.razorpay.com → Settings �
             className="payment-gateway-grid"
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))",
+              gridTemplateColumns:
+                "repeat(auto-fit, minmax(min(100%, 280px), 1fr))",
               gap: "1rem",
             }}
           >
@@ -1869,9 +2275,19 @@ function GatewayConfigurationModal({ config, onClose }) {
           boxShadow: "0 24px 64px rgba(0,0,0,0.35)",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "1rem" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.5rem",
+            marginBottom: "1rem",
+          }}
+        >
           <SettingsIcon size={18} />
-          <h3 id="gateway-configuration-title" style={{ margin: 0, fontSize: "1rem", flex: 1 }}>
+          <h3
+            id="gateway-configuration-title"
+            style={{ margin: 0, fontSize: "1rem", flex: 1 }}
+          >
             Gateway Configuration
           </h3>
           <button
@@ -1900,7 +2316,8 @@ function GatewayConfigurationModal({ config, onClose }) {
           className="payment-gateway-grid"
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))",
+            gridTemplateColumns:
+              "repeat(auto-fit, minmax(min(100%, 280px), 1fr))",
             gap: "1rem",
           }}
         >
@@ -1908,8 +2325,14 @@ function GatewayConfigurationModal({ config, onClose }) {
             name="Stripe"
             configured={!!config?.stripe?.configured}
             extras={[
-              { label: "API key (STRIPE_SECRET_KEY)", ok: !!config?.stripe?.configured },
-              { label: "Webhook secret (STRIPE_WEBHOOK_SECRET)", ok: !!config?.stripe?.webhookConfigured },
+              {
+                label: "API key (STRIPE_SECRET_KEY)",
+                ok: !!config?.stripe?.configured,
+              },
+              {
+                label: "Webhook secret (STRIPE_WEBHOOK_SECRET)",
+                ok: !!config?.stripe?.webhookConfigured,
+              },
             ]}
             hint="Get keys from dashboard.stripe.com → Developers → API keys. Configure webhook endpoint at /api/payments/webhook/stripe."
             brandColor="#635bff"
@@ -1923,19 +2346,30 @@ function GatewayConfigurationModal({ config, onClose }) {
                 ok: !!config?.razorpay?.configured,
                 value: config?.razorpay?.keyId,
               },
-              { label: "Key secret (RAZORPAY_KEY_SECRET)", ok: !!config?.razorpay?.configured },
+              {
+                label: "Key secret (RAZORPAY_KEY_SECRET)",
+                ok: !!config?.razorpay?.configured,
+              },
             ]}
             hint="Get keys from dashboard.razorpay.com → Settings → API Keys. Webhook endpoint: /api/payments/webhook/razorpay."
             brandColor="#3395ff"
           />
         </div>
 
-        <p style={{ margin: "1rem 0 0", fontSize: "0.78rem", color: "var(--text-secondary)" }}>
-          Add the env vars to your root <code>.env</code> file and restart the backend (PM2). Keys are loaded once at startup and never exposed to the frontend.
+        <p
+          style={{
+            margin: "1rem 0 0",
+            fontSize: "0.78rem",
+            color: "var(--text-secondary)",
+          }}
+        >
+          Add the env vars to your root <code>.env</code> file and restart the
+          backend (PM2). Keys are loaded once at startup and never exposed to
+          the frontend.
         </p>
       </div>
     </div>,
-    document.body
+    document.body,
   );
 }
 
@@ -1995,7 +2429,10 @@ function RazorpayConfigurationModal({ onClose, onViewGatewayConfiguration }) {
           }}
         >
           <SettingsIcon size={18} />
-          <h3 id="razorpay-configuration-title" style={{ margin: 0, fontSize: "1rem", flex: 1 }}>
+          <h3
+            id="razorpay-configuration-title"
+            style={{ margin: 0, fontSize: "1rem", flex: 1 }}
+          >
             Configure Razorpay
           </h3>
           <button
@@ -2020,14 +2457,21 @@ function RazorpayConfigurationModal({ onClose, onViewGatewayConfiguration }) {
           </button>
         </div>
 
-        <RazorpayGatewayCard onViewGatewayConfiguration={onViewGatewayConfiguration} />
+        <RazorpayGatewayCard
+          onViewGatewayConfiguration={onViewGatewayConfiguration}
+        />
       </div>
     </div>,
-    document.body
+    document.body,
   );
 }
 
-function DetailModal({ payment, displayCurrency, preferPlotSite = false, onClose }) {
+function DetailModal({
+  payment,
+  displayCurrency,
+  preferPlotSite = false,
+  onClose,
+}) {
   const meta =
     payment.metadata && typeof payment.metadata === "object"
       ? payment.metadata
@@ -2090,15 +2534,17 @@ function DetailModal({ payment, displayCurrency, preferPlotSite = false, onClose
         </DetailRow>
         <DetailRow label="Amount">
           <strong>
-            {formatCurrency(payment.amount, payment.currency || displayCurrency)} {payment.currency || displayCurrency}
+            {formatCurrency(
+              payment.amount,
+              payment.currency || displayCurrency,
+            )}{" "}
+            {payment.currency || displayCurrency}
           </strong>
         </DetailRow>
         <DetailRow label="Gateway">
           <GatewayBadge gateway={payment.gateway} />
         </DetailRow>
-        <DetailRow label="Paid On">
-          {formatPaidDate(payment.paidAt)}
-        </DetailRow>
+        <DetailRow label="Paid On">{formatPaidDate(payment.paidAt)}</DetailRow>
         <DetailRow label="Created">{formatDate(payment.createdAt)}</DetailRow>
 
         {contact && (

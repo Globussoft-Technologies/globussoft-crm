@@ -89,10 +89,19 @@ describe('PERMISSION_CATALOG shape', () => {
 });
 
 describe('isValidPermission (union surface)', () => {
-  it('accepts Generic CRM WhatsApp write permission when Wellness exposes read-only WhatsApp', () => {
+  it('keeps shared WhatsApp read-only in Wellness while retaining its four page permissions', () => {
+    const wellness = getCatalogForVertical('wellness');
     expect(getCatalogForVertical('generic').whatsapp).toContain('write');
-    expect(getCatalogForVertical('wellness').whatsapp).toEqual(['read']);
-    expect(getCatalogForVertical('wellness').wellness_whatsapp_automations).toEqual(['read', 'write']);
+    expect(wellness.whatsapp).toEqual(['read']);
+    for (const pageModule of [
+      'wellness_whatsapp_chatbox',
+      'wellness_whatsapp_campaigns',
+      'wellness_whatsapp_templates',
+      'wellness_whatsapp_automations',
+    ]) {
+      expect(wellness[pageModule]).toContain('read');
+    }
+    expect(wellness.wellness_whatsapp_automations).toContain('write');
     expect(isValidPermission('whatsapp', 'write')).toBe(true);
   });
 

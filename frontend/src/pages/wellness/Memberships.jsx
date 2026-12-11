@@ -24,13 +24,17 @@ export default function Memberships() {
   const notify = useNotify();
   const navigate = useNavigate();
   const { user } = useContext(AuthContext) || {};
-  const isAdmin = user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const { hasPermission, isReady: permsReady } = usePermissions();
+  const isCustomer = user?.userType === 'CUSTOMER' || user?.role === 'CUSTOMER';
+  const isCatalogView = !isCustomer;
+  const canCreatePlan = permsReady && hasPermission('wellness_memberships', 'write');
+  const canUpdatePlan = permsReady && hasPermission('wellness_memberships', 'update');
+  const canDeletePlan = permsReady && hasPermission('wellness_memberships', 'delete');
   // "View Members" routes to /wellness/patients (since members ARE patients
   // until a dedicated members list ships). Backend gates the /patients
   // endpoints on patients.read via phiReadGate, so showing the button when
   // the user can't reach the destination would just dump them on a page that
   // 403s every API call. Hide it when they don't have read access.
-  const { hasPermission, isReady: permsReady } = usePermissions();
   const canViewPatients = permsReady && hasPermission('patients', 'read');
 
   const [plans, setPlans] = useState([]);
@@ -67,7 +71,7 @@ export default function Memberships() {
     // /appointments/my-memberships which is scoped to the caller's own
     // patient row. Admins don't render the "Selected" tab anyway so the
     // null fetch is fine for them.
-    const memberCall = isAdmin
+    const memberCall = isCatalogView
       ? Promise.resolve([])
       : fetchApi('/api/wellness/appointments/my-memberships').catch(() => []);
     Promise.all([
@@ -82,7 +86,7 @@ export default function Memberships() {
       })
       .finally(() => setLoading(false));
   };
-  useEffect(load, [isAdmin]);
+  useEffect(load, [isCatalogView]);
 
   // Razorpay handshake. Opens an order, launches the checkout modal, and
   // on success POSTs the signature back so the backend creates the
@@ -181,12 +185,12 @@ export default function Memberships() {
   // The Expired tab on the admin side still always reads 0 because the
   // MembershipPlan model has no expiry — only individual Memberships do. It
   // stays for visual parity with the design.
-  const filterTabs = isAdmin
+  const filterTabs = isCatalogView
     ? ['All', 'Active', 'Expired', 'Inactive']
     : ['Available Plans', 'My Memberships'];
 
   const counts = useMemo(() => {
-    if (isAdmin) {
+    if (isCatalogView) {
       return {
         All: plans.length,
         Active: plans.filter((p) => p.isActive).length,
@@ -203,7 +207,7 @@ export default function Memberships() {
     const availableForUser = plans.filter((p) => p.isActive);
     const owned = plans.filter((p) => ownedPlanIds.has(p.id));
     return { 'Available Plans': availableForUser.length, 'My Memberships': owned.length };
-  }, [plans, isAdmin, ownedPlanIds]);
+  }, [plans, isCatalogView, ownedPlanIds]);
 
   // Reset to a valid filter if the user role changes mid-session (e.g. an
   // admin demotes themselves) or the current filter doesn't exist for the
@@ -212,11 +216,11 @@ export default function Memberships() {
   useEffect(() => {
     if (!filterTabs.includes(filter)) setFilter(filterTabs[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdmin]);
+  }, [isCatalogView]);
 
   const visiblePlans = useMemo(() => {
     let rows = plans;
-    if (isAdmin) {
+    if (isCatalogView) {
       if (filter === 'Active') rows = rows.filter((p) => p.isActive);
       else if (filter === 'Inactive') rows = rows.filter((p) => !p.isActive);
       else if (filter === 'Expired') rows = []; // see counts comment above
@@ -242,7 +246,7 @@ export default function Memberships() {
       );
     }
     return rows;
-  }, [plans, filter, query, isAdmin, ownedPlanIds]);
+  }, [plans, filter, query, isCatalogView, ownedPlanIds]);
 
   const softDeletePlan = async (plan, label = 'Deactivated') => {
     try {
@@ -303,7 +307,7 @@ export default function Memberships() {
           row on narrow viewports. Admins always see search (they manage the
           catalog and may have many soft-deleted rows). */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center', marginBottom: '1.5rem' }}>
-        {(isAdmin || plans.filter((p) => p.isActive).length >= SEARCH_MIN_PLANS) && (
+        {(isCatalogView || plans.filter((p) => p.isActive).length >= SEARCH_MIN_PLANS) && (
           <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: 360 }}>
             <Search size={15} style={{ position: 'absolute', left: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
             <input
@@ -360,7 +364,7 @@ export default function Memberships() {
 
       {loading ? (
         <p style={{ color: 'var(--text-secondary)' }} role="status" aria-live="polite">Loading membership plans…</p>
-      ) : !isAdmin && filter === 'My Memberships' ? (
+      ) : !isCatalogView && filter === 'My Memberships' ? (
         // Owned-memberships tab renders membership rows (purchase / expiry /
         // status / balance) not catalog rows — different shape, different
         // card. We still filter by `query` against the plan name so the
@@ -433,7 +437,7 @@ export default function Memberships() {
             ctaLabel="Clear search"
             onCta={() => setQuery('')}
           />
-        ) : !isAdmin ? (
+        ) : !isCatalogView ? (
           <EmptyState
             icon={Crown}
             title="No Membership Plans Available"
@@ -458,7 +462,9 @@ export default function Memberships() {
               key={p.id}
               plan={p}
               services={services}
-              isAdmin={isAdmin}
+              isAdmin={isCatalogView}
+              canUpdate={canUpdatePlan}
+              canDelete={canDeletePlan}
               isOwned={ownedPlanIds.has(p.id)}
               menuOpen={openMenuId === p.id}
               onToggleMenu={(e) => { e.stopPropagation(); setOpenMenuId(openMenuId === p.id ? null : p.id); }}
@@ -474,7 +480,7 @@ export default function Memberships() {
       )}
 
       {/* Floating "+" — admin-only. Matches the design's bottom-right FAB. */}
-      {isAdmin && (
+      {canCreatePlan && (
         <button
           type="button"
           aria-label="New membership plan"
@@ -493,7 +499,7 @@ export default function Memberships() {
         </button>
       )}
 
-      {editingPlan && (
+      {editingPlan && (editingPlan.id ? canUpdatePlan : canCreatePlan) && (
         <PlanFormModal
           plan={editingPlan && editingPlan.id ? editingPlan : null}
           services={services}
@@ -506,7 +512,8 @@ export default function Memberships() {
         <PlanDetailModal
           plan={detailPlan}
           services={services}
-          isAdmin={isAdmin}
+          isAdmin={isCatalogView}
+          canUpdate={canUpdatePlan}
           isOwned={ownedPlanIds.has(detailPlan.id)}
           onClose={() => setDetailPlan(null)}
           onEdit={() => { setDetailPlan(null); setEditingPlan(detailPlan); }}

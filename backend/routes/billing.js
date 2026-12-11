@@ -1,5 +1,6 @@
 const express = require("express");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const {
   requirePermission,
   requireAnyPermission,
@@ -12,7 +13,23 @@ const { applyRupeeCapableFonts } = require("../services/pdfRenderer");
 const pdfRenderer = require("../services/pdfRenderer");
 
 const router = express.Router();
-const PAID_INVOICE_VOID_WINDOW_MS = 24 * 60 * 60 * 1000;
+const PAID_INVOICE_VOID_WINDOW_MS = 5 * 24 * 60 * 60 * 1000;
+const invoiceExportGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [{ module: "invoices", action: "export" }],
+);
+const invoiceUpdateGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [{ module: "invoices", action: "update" }],
+);
+const invoiceRefundGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [{ module: "payments", action: "refund" }],
+);
+const invoiceManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "invoices", action: "manage" }],
+);
 const invoiceVoidPermission = requireAnyPermission([
   { module: "invoices", action: "update" },
   { module: "invoices", action: "delete" },
@@ -827,7 +844,7 @@ async function buildInvoiceWhere(req, range) {
 router.get(
   "/export/tally.xml",
   verifyToken,
-  verifyRole(["ADMIN", "MANAGER"]),
+  invoiceExportGate,
   async (req, res) => {
     try {
       const range = parseDateRange(req.query);
@@ -885,7 +902,7 @@ router.get(
 router.get(
   "/export/ca-summary.csv",
   verifyToken,
-  verifyRole(["ADMIN", "MANAGER"]),
+  invoiceExportGate,
   async (req, res) => {
     try {
       const range = parseDateRange(req.query);
@@ -1371,6 +1388,21 @@ router.post(
         visitId: rawVisitId,
       } = req.body;
       const wellness = isWellnessRequest(req);
+      let wellnessTaxPercent = 0;
+      if (wellness && req.body.taxPercent != null && String(req.body.taxPercent).trim() !== "") {
+        wellnessTaxPercent = Number(req.body.taxPercent);
+        if (
+          !Number.isFinite(wellnessTaxPercent) ||
+          wellnessTaxPercent < 0 ||
+          wellnessTaxPercent > 100 ||
+          Math.abs(wellnessTaxPercent - Math.round(wellnessTaxPercent * 100) / 100) > 1e-9
+        ) {
+          return res.status(400).json({
+            error: "taxPercent must be between 0 and 100, with at most 2 decimal places",
+            code: "INVALID_TAX_PERCENT",
+          });
+        }
+      }
       let resolvedInvoiceAmount = null;
       // #158 #177: validate amount > 0 and within sane cap. The due date must
       // be on or after the chosen issue date; both dates may be historical.
@@ -1800,6 +1832,25 @@ router.post(
             code: "FINAL_BILL_RECONCILIATION_FAILED",
           });
         }
+        const baseSubtotal = Math.round(
+          (reconciledBaseItems.reduce((sum, item) => sum + item.amount, 0) + Number.EPSILON) * 100,
+        ) / 100;
+        const invoiceTaxAmount = Math.round(
+          (baseSubtotal * wellnessTaxPercent / 100 + Number.EPSILON) * 100,
+        ) / 100;
+        const invoiceTaxLineItems = wellnessTaxPercent > 0
+          ? [{
+              type: "tax",
+              itemId: null,
+              name: sanitizeText(`Tax (${wellnessTaxPercent}%)`),
+              description: sanitizeText("Invoice tax"),
+              quantity: 1,
+              unitPrice: invoiceTaxAmount,
+              amount: invoiceTaxAmount,
+              tax: invoiceTaxAmount,
+              taxPercent: wellnessTaxPercent,
+            }]
+          : [];
         const couponLineItems = [];
         for (const couponItem of requestedCoupons) {
           const selectedCoupon = couponById.get(couponItem.itemId);
@@ -1822,7 +1873,11 @@ router.post(
                 (item) => item.type === "service" && serviceAllowlist.includes(Number(item.itemId)),
               )
             : reconciledBaseItems;
-          const couponBase = eligibleItems.reduce((sum, item) => sum + item.amount, 0);
+          const eligibleSubtotal = eligibleItems.reduce((sum, item) => sum + item.amount, 0);
+          const eligibleTax = Math.round(
+            (eligibleSubtotal * wellnessTaxPercent / 100 + Number.EPSILON) * 100,
+          ) / 100;
+          const couponBase = eligibleSubtotal + eligibleTax;
           const couponServiceId = serviceAllowlist.length ? Number(eligibleItems[0]?.itemId) : null;
           const discount = computeCouponDiscount(
             couponLookup.coupon,
@@ -1844,10 +1899,11 @@ router.post(
             quantity: 1,
             unitPrice: -discountAmount,
             amount: -discountAmount,
+            discount: discountAmount,
           });
           wellnessCouponIds.push(selectedCoupon.id);
         }
-        const reconciledItems = [...reconciledBaseItems, ...couponLineItems];
+        const reconciledItems = [...reconciledBaseItems, ...invoiceTaxLineItems, ...couponLineItems];
         const lineItemsTotal =
           Math.round(
             reconciledItems.reduce((sum, item) => sum + item.amount, 0) * 100,
@@ -2093,10 +2149,14 @@ router.post(
         );
       } catch (_e) {}
       res.status(201).json(stripTravelFieldsForNonTravel(invoice, req));
-    } catch (_err) {
+    } catch (err) {
+      console.error("[billing.create] invoice issuance failed:", err);
       res
         .status(500)
-        .json({ error: "Invoice compilation and issuance failed" });
+        .json({
+          error: "Invoice compilation and issuance failed",
+          code: "INVOICE_CREATE_FAILED",
+        });
     }
   },
 );
@@ -2111,7 +2171,7 @@ router.post(
 router.patch(
   "/:id",
   verifyToken,
-  verifyRole(["ADMIN", "MANAGER"]),
+  invoiceUpdateGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id);
@@ -3968,7 +4028,7 @@ async function voidInvoiceHandler(req, res) {
       }
       if (now - paidAtMs > PAID_INVOICE_VOID_WINDOW_MS) {
         return res.status(409).json({
-          error: "Paid invoices can only be voided within 24 hours of payment. Use the refund workflow instead.",
+          error: "Paid invoices can only be voided within 5 days of payment. Use the refund workflow instead.",
           code: "INVOICE_VOID_WINDOW_EXPIRED",
         });
       }
@@ -4035,7 +4095,7 @@ router.post(
 router.post(
   "/:id/payment-link",
   verifyToken,
-  verifyRole(["ADMIN", "MANAGER"]),
+  invoiceUpdateGate,
   async (req, res) => {
     const { createInvoicePaymentLink } = require("../lib/paymentLink");
     try {
@@ -4091,7 +4151,7 @@ router.post(
 router.post(
   "/:id/refund",
   verifyToken,
-  verifyRole(["ADMIN", "MANAGER"]),
+  invoiceRefundGate,
   async (req, res) => {
     try {
       const existing = await prisma.invoice.findFirst({
@@ -4157,7 +4217,7 @@ router.post(
 router.post(
   "/:id/credit-note",
   verifyToken,
-  verifyRole(["ADMIN", "MANAGER"]),
+  invoiceUpdateGate,
   async (req, res) => {
     try {
       const original = await prisma.invoice.findFirst({
@@ -4285,7 +4345,7 @@ function addInterval(date, frequency) {
 router.post(
   "/recurring/run",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  invoiceManageGate,
   async (req, res) => {
     try {
       const tenantId = req.user.tenantId;

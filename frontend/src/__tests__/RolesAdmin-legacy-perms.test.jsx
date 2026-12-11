@@ -236,6 +236,82 @@ describe('Home permission presentation', () => {
   );
 });
 
+describe('Wellness shared WhatsApp permission migration', () => {
+  it('hides the shared WhatsApp card and preserves its legacy read grant as page grants on save', async () => {
+    tenantVertical = 'wellness';
+    const role = {
+      ...dirtyRoleFromList,
+      permissions: [{ module: 'whatsapp', action: 'read' }],
+    };
+    rolesResponse = [role];
+    catalogResponse = {
+      vertical: 'wellness',
+      catalog: {
+        whatsapp: ['read'],
+        marketing: ['read', 'write'],
+        wellness_whatsapp_chatbox: ['read'],
+        wellness_whatsapp_campaigns: ['read', 'write'],
+        wellness_whatsapp_templates: ['read'],
+        wellness_whatsapp_automations: ['read', 'write'],
+        roles: ['read', 'manage'],
+      },
+      modules: [
+        { module: 'whatsapp', actions: ['read'] },
+        { module: 'marketing', actions: ['read', 'write'] },
+        { module: 'wellness_whatsapp_chatbox', actions: ['read'] },
+        { module: 'wellness_whatsapp_campaigns', actions: ['read', 'write'] },
+        { module: 'wellness_whatsapp_templates', actions: ['read'] },
+        { module: 'wellness_whatsapp_automations', actions: ['read', 'write'] },
+        { module: 'roles', actions: ['read', 'manage'] },
+      ],
+      domains: [
+        {
+          domain: 'WhatsApp',
+          modules: [
+            { module: 'wellness_whatsapp_chatbox', actions: ['read'] },
+            { module: 'wellness_whatsapp_campaigns', actions: ['read', 'write'] },
+            { module: 'wellness_whatsapp_templates', actions: ['read'] },
+            { module: 'wellness_whatsapp_automations', actions: ['read', 'write'] },
+          ],
+        },
+        {
+          domain: 'Shared API access',
+          modules: [
+            { module: 'whatsapp', actions: ['read'] },
+            { module: 'marketing', actions: ['read', 'write'] },
+          ],
+        },
+        { domain: 'Admin & Platform', modules: [{ module: 'roles', actions: ['read', 'manage'] }] },
+      ],
+    };
+
+    render(renderPageTree());
+    fireEvent.click(await screen.findByRole('button', { name: /View permissions for Manager/i }));
+    await screen.findByText('Permissions: Manager');
+    fireEvent.change(screen.getByRole('textbox', { name: /Search permissions/i }), {
+      target: { value: 'whatsapp' },
+    });
+
+    expect(screen.queryByText('Shared WhatsApp access')).not.toBeInTheDocument();
+    expect(screen.getByText(/wellness whatsapp chatbox/i)).toBeInTheDocument();
+    expect(screen.getByText(/wellness whatsapp campaigns/i)).toBeInTheDocument();
+    expect(screen.getByText(/wellness whatsapp templates/i)).toBeInTheDocument();
+    expect(screen.getByText(/wellness whatsapp automations/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Save permissions/i }));
+    await waitFor(() => {
+      const putCall = fetchApiMock.mock.calls.find(
+        ([url, opts]) => url === `/api/roles/${role.id}/permissions` && opts?.method === 'PUT',
+      );
+      expect(putCall).toBeDefined();
+      const saved = JSON.parse(putCall[1].body).permissions;
+      expect(saved).toContainEqual({ module: 'wellness_whatsapp_chatbox', action: 'read' });
+      expect(saved).toContainEqual({ module: 'wellness_whatsapp_templates', action: 'read' });
+      expect(saved).not.toContainEqual({ module: 'whatsapp', action: 'read' });
+    });
+  });
+});
+
 describe('Settings permission popup', () => {
   it.each(['generic', 'wellness', 'travel'])(
     'opens from the Settings card and saves nested options for %s CRM',

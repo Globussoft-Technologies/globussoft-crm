@@ -92,10 +92,12 @@ async function getTenantVertical(tenantId) {
 
 function filterPermissionsForVertical(permissions, vertical) {
   const catalog = getCatalogForVertical(vertical);
-  return (Array.isArray(permissions) ? permissions : []).filter((permission) => {
-    const actions = catalog[permission?.module];
-    return Boolean(actions && actions.includes(permission?.action));
-  });
+  return (Array.isArray(permissions) ? permissions : []).filter(
+    (permission) => {
+      const actions = catalog[permission?.module];
+      return Boolean(actions && actions.includes(permission?.action));
+    },
+  );
 }
 
 const LEAD_VISIBILITY_MODES = new Set(["open", "closed"]);
@@ -109,7 +111,9 @@ const LEAD_VISIBILITY_WRITE = [
 ];
 
 function normalizeLeadVisibility(value) {
-  return String(value || "closed").trim().toLowerCase() === "open"
+  return String(value || "closed")
+    .trim()
+    .toLowerCase() === "open"
     ? "open"
     : "closed";
 }
@@ -320,10 +324,7 @@ async function clearDeletedMemberIdentity(tx, { user, tenantId }) {
   const patientRows = await tx.patient.findMany({
     where: {
       tenantId,
-      OR: [
-        { userId: user.id },
-        ...(user.email ? [{ email: user.email }] : []),
-      ],
+      OR: [{ userId: user.id }, ...(user.email ? [{ email: user.email }] : [])],
     },
     select: { id: true },
   });
@@ -461,13 +462,19 @@ router.get(
       }
 
       const roles = await prisma.role.findMany(findManyArgs);
-      const customerTenantIds = tenantVertical === "travel" ? [
-        ...new Set(
-          roles
-            .filter((role) => role.key === "CUSTOMER" && role.userType === "CUSTOMER")
-            .map((role) => role.tenantId),
-        ),
-      ] : [];
+      const customerTenantIds =
+        tenantVertical === "travel"
+          ? [
+              ...new Set(
+                roles
+                  .filter(
+                    (role) =>
+                      role.key === "CUSTOMER" && role.userType === "CUSTOMER",
+                  )
+                  .map((role) => role.tenantId),
+              ),
+            ]
+          : [];
       const customerUserCounts = new Map(
         await Promise.all(
           customerTenantIds.map(async (tenantId) => [
@@ -499,7 +506,9 @@ router.get(
       // Post-cleanup, the two values are equal and the warning hover
       // text disappears naturally.
       const visibleCatalog = getCatalogForVertical(tenantVertical);
-      const visibility = await getTenantPageVisibility(tenantId, { vertical: tenantVertical });
+      const visibility = await getTenantPageVisibility(tenantId, {
+        vertical: tenantVertical,
+      });
       const enabledCatalog = filterPermissionCatalogForTenant(
         visibleCatalog,
         tenantVertical,
@@ -509,15 +518,17 @@ router.get(
         const actions = visibleCatalog[module];
         return !!(actions && actions.includes(action));
       };
-      const isTenantAvailable = (module) => Object.prototype.hasOwnProperty.call(enabledCatalog, module);
+      const isTenantAvailable = (module) =>
+        Object.prototype.hasOwnProperty.call(enabledCatalog, module);
 
       res.json({
         roles: roles.map((role) => {
           const visible = (role.permissions || []).filter((p) =>
             isVisible(p.module, p.action),
           );
-          const unavailable = (role.permissions || []).filter((p) =>
-            isVisible(p.module, p.action) && !isTenantAvailable(p.module),
+          const unavailable = (role.permissions || []).filter(
+            (p) =>
+              isVisible(p.module, p.action) && !isTenantAvailable(p.module),
           );
           const availablePermissionCount = visible.length - unavailable.length;
           const { subBrandScopeJson, dataScope, ...roleClean } = role;
@@ -528,9 +539,12 @@ router.get(
             unavailablePermissions: unavailable,
             dataScope: normalizeDataScope(dataScope),
             subBrandScope: parseSubBrandScope(subBrandScopeJson),
-            userCount: tenantVertical === "travel" && role.key === "CUSTOMER" && role.userType === "CUSTOMER"
-              ? customerUserCounts.get(role.tenantId)
-              : role._count.userRoles,
+            userCount:
+              tenantVertical === "travel" &&
+              role.key === "CUSTOMER" &&
+              role.userType === "CUSTOMER"
+                ? customerUserCounts.get(role.tenantId)
+                : role._count.userRoles,
             permissionCount: role.permissions.length,
             visiblePermissionCount: availablePermissionCount,
             hiddenPermissionCount: role.permissions.length - visible.length,
@@ -591,7 +605,9 @@ router.put(
           code: "GENERIC_ONLY",
         });
       }
-      const visibility = String(req.body?.visibility || "").trim().toLowerCase();
+      const visibility = String(req.body?.visibility || "")
+        .trim()
+        .toLowerCase();
       if (!LEAD_VISIBILITY_MODES.has(visibility)) {
         return res.status(400).json({
           error: "visibility must be open or closed",
@@ -657,43 +673,83 @@ router.get(
         code: "TENANT_VERTICAL_UNAVAILABLE",
       });
     }
-    const visibility = await getTenantPageVisibility(req.user.tenantId, { vertical });
+    const visibility = await getTenantPageVisibility(req.user.tenantId, {
+      vertical,
+    });
     const catalog = filterPermissionCatalogForTenant(
       getCatalogForVertical(vertical),
       vertical,
       visibility.hiddenPaths,
     );
+    // Wellness WhatsApp pages now have separate permission modules. Keep the
+    // shared `whatsapp` key in the internal catalog for route compatibility
+    // and Generic CRM, but omit it from the Wellness role-editor catalog.
+    const roleEditorCatalog = { ...catalog };
+    if (vertical === "wellness") delete roleEditorCatalog.whatsapp;
     const hiddenModules = getUnavailablePermissionModulesForTenant(
       getCatalogForVertical(vertical),
       vertical,
       visibility.hiddenPaths,
     );
-    const modules = Object.entries(catalog).map(([module, actions]) => ({
-      module,
-      actions,
-    }));
-    const domains = vertical === "wellness"
-      ? Array.from(getTenantPageVisibilityCatalog(vertical).reduce((groups, page) => {
-          const permission = page.requiredPermissions?.[0];
-          if (!permission?.module || !catalog[permission.module]) return groups;
-          const domain = page.category || "Other";
-          if (!groups.has(domain)) groups.set(domain, []);
-          if (!groups.get(domain).some((item) => item.module === permission.module)) {
-            groups.get(domain).push({
-              module: permission.module,
-              actions: [...catalog[permission.module]],
-            });
-          }
-          return groups;
-        }, new Map()).entries()).map(([domain, domainModules]) => ({
-          domain,
-          modules: domainModules,
-        }))
-      : filterPermissionDomainsForTenant(
-          getGroupedCatalogForVertical(vertical),
-          catalog,
-        );
-    res.json({ catalog, modules, domains, vertical, hiddenPaths: visibility.hiddenPaths, hiddenModules });
+    const modules = Object.entries(roleEditorCatalog).map(
+      ([module, actions]) => ({
+        module,
+        actions,
+      }),
+    );
+    const domains =
+      vertical === "wellness"
+        ? Array.from(
+            getTenantPageVisibilityCatalog(vertical)
+              .reduce((groups, page) => {
+                const permission = page.requiredPermissions?.[0];
+                if (
+                  !permission?.module ||
+                  !roleEditorCatalog[permission.module]
+                )
+                  return groups;
+                const domain = page.category || "Other";
+                if (!groups.has(domain)) groups.set(domain, []);
+                if (
+                  !groups
+                    .get(domain)
+                    .some((item) => item.module === permission.module)
+                ) {
+                  groups.get(domain).push({
+                    module: permission.module,
+                    actions: [...roleEditorCatalog[permission.module]],
+                  });
+                }
+                return groups;
+              }, new Map())
+              .entries(),
+          ).map(([domain, domainModules]) => ({
+            domain,
+            modules: domainModules,
+          }))
+        : filterPermissionDomainsForTenant(
+            getGroupedCatalogForVertical(vertical),
+            roleEditorCatalog,
+          );
+    if (vertical === "wellness") {
+      const sharedCompatibilityModules = ["marketing"]
+        .filter((module) => roleEditorCatalog[module])
+        .map((module) => ({ module, actions: [...roleEditorCatalog[module]] }));
+      if (sharedCompatibilityModules.length) {
+        domains.push({
+          domain: "Shared API access",
+          modules: sharedCompatibilityModules,
+        });
+      }
+    }
+    res.json({
+      catalog: roleEditorCatalog,
+      modules,
+      domains,
+      vertical,
+      hiddenPaths: visibility.hiddenPaths,
+      hiddenModules,
+    });
   },
 );
 
@@ -724,7 +780,10 @@ router.get(
 
       const { subBrandScopeJson, dataScope, ...roleClean } = role;
       const vertical = await getTenantVertical(role.tenantId);
-      roleClean.permissions = filterPermissionsForVertical(role.permissions, vertical);
+      roleClean.permissions = filterPermissionsForVertical(
+        role.permissions,
+        vertical,
+      );
       const userCount = await countUsersForRole(role, role._count.userRoles);
       res.json({
         ...roleClean,
@@ -747,7 +806,16 @@ router.post(
   requirePermission("roles", "manage"),
   async (req, res) => {
     try {
-      const { name, description, key, userType, landingPath, dataScope, subBrandScope, permissions } = req.body;
+      const {
+        name,
+        description,
+        key,
+        userType,
+        landingPath,
+        dataScope,
+        subBrandScope,
+        permissions,
+      } = req.body;
 
       if (!name || typeof name !== "string") {
         return res.status(400).json({ error: "Role name is required" });
@@ -766,14 +834,23 @@ router.post(
         return res.status(400).json({ error: landingPathErr });
       }
       if (dataScope !== undefined) {
-        const normalizedDataScope = String(dataScope || "").trim().toUpperCase();
+        const normalizedDataScope = String(dataScope || "")
+          .trim()
+          .toUpperCase();
         if (!VALID_DATA_SCOPES.includes(normalizedDataScope)) {
-          return res.status(400).json({ error: "dataScope must be one of OWN, TEAM, or ALL" });
+          return res
+            .status(400)
+            .json({ error: "dataScope must be one of OWN, TEAM, or ALL" });
         }
       }
       const subBrandScopeResult = coerceRoleSubBrandScope(subBrandScope);
       if (subBrandScopeResult.error) {
-        return res.status(400).json({ error: subBrandScopeResult.error, code: "INVALID_SUB_BRAND_SCOPE" });
+        return res
+          .status(400)
+          .json({
+            error: subBrandScopeResult.error,
+            code: "INVALID_SUB_BRAND_SCOPE",
+          });
       }
       const tenantVertical = await getTenantVertical(req.user.tenantId);
       if (
@@ -786,30 +863,49 @@ router.post(
           code: "ROLE_DESCRIPTION_TOO_LONG",
         });
       }
-      if (tenantVertical !== "travel" && subBrandScopeResult.value && subBrandScopeResult.value.length > 0) {
-        return res.status(400).json({ error: "subBrandScope is only available for travel tenants" });
+      if (
+        tenantVertical !== "travel" &&
+        subBrandScopeResult.value &&
+        subBrandScopeResult.value.length > 0
+      ) {
+        return res
+          .status(400)
+          .json({
+            error: "subBrandScope is only available for travel tenants",
+          });
       }
 
       // Generic CRM collects a required initial page grant through its
       // pre-create permission matrix. Other verticals retain their existing
       // role-creation behavior and configure permissions after creation.
-      if (tenantVertical === "generic" && permissions !== undefined && !Array.isArray(permissions)) {
+      if (
+        tenantVertical === "generic" &&
+        permissions !== undefined &&
+        !Array.isArray(permissions)
+      ) {
         return res.status(400).json({
           error: "permissions must be an array",
           code: "INVALID_PERMISSION",
         });
       }
-      const suppliedPermissions = tenantVertical === "generic" ? (permissions || []) : [];
+      const suppliedPermissions =
+        tenantVertical === "generic" ? permissions || [] : [];
       if (tenantVertical === "generic" && suppliedPermissions.length === 0) {
         return res.status(400).json({
-          error: "Please give this role permission to at least one page before creating it.",
+          error:
+            "Please give this role permission to at least one page before creating it.",
           code: "ROLE_PAGE_PERMISSION_REQUIRED",
         });
       }
       const normalizedPermissions = [];
       const seenPermissions = new Set();
       for (const permission of suppliedPermissions) {
-        if (!permission || typeof permission !== "object" || !permission.module || !permission.action) {
+        if (
+          !permission ||
+          typeof permission !== "object" ||
+          !permission.module ||
+          !permission.action
+        ) {
           return res.status(400).json({
             error: "Each permission requires both module and action",
             code: "INVALID_PERMISSION",
@@ -817,7 +913,11 @@ router.post(
         }
         const module = String(permission.module).trim();
         const action = String(permission.action).trim();
-        const verticalCheck = validatePermissionForVertical(module, action, tenantVertical);
+        const verticalCheck = validatePermissionForVertical(
+          module,
+          action,
+          tenantVertical,
+        );
         if (!verticalCheck.ok) {
           return res.status(400).json({
             error: verticalCheck.error,
@@ -850,24 +950,32 @@ router.post(
       }
 
       const permissionSet = new Set(
-        normalizedPermissions.map(({ module, action }) => `${module}.${action}`),
+        normalizedPermissions.map(
+          ({ module, action }) => `${module}.${action}`,
+        ),
       );
       let accessiblePages = [];
       if (tenantVertical === "generic") {
-        const pageVisibility = await getTenantPageVisibility(req.user.tenantId, {
-          vertical: tenantVertical,
-        });
+        const pageVisibility = await getTenantPageVisibility(
+          req.user.tenantId,
+          {
+            vertical: tenantVertical,
+          },
+        );
         accessiblePages = filterPagesByTenantVisibility(
           getAccessiblePages(permissionSet, { vertical: tenantVertical }),
           pageVisibility,
         );
       }
       const hasPermissionGatedPage = accessiblePages.some(
-        (page) => Array.isArray(page.requiredPermissions) && page.requiredPermissions.length > 0,
+        (page) =>
+          Array.isArray(page.requiredPermissions) &&
+          page.requiredPermissions.length > 0,
       );
       if (tenantVertical === "generic" && !hasPermissionGatedPage) {
         return res.status(400).json({
-          error: "Please give this role permission to at least one page before creating it.",
+          error:
+            "Please give this role permission to at least one page before creating it.",
           code: "ROLE_PAGE_PERMISSION_REQUIRED",
         });
       }
@@ -882,7 +990,8 @@ router.post(
         !accessiblePages.some((page) => page.path === landingCatalogPath)
       ) {
         return res.status(400).json({
-          error: "Landing page is not accessible by this role. Choose a page included in its initial permissions.",
+          error:
+            "Landing page is not accessible by this role. Choose a page included in its initial permissions.",
           code: "LANDING_PATH_NOT_ACCESSIBLE",
           path: normalizedLandingPath,
         });
@@ -907,13 +1016,14 @@ router.post(
           throw error;
         }
 
-        const defaultWidgets = tenantVertical === "generic"
-          ? getWidgetCatalogForVertical("generic").map((widget, index) => ({
-              widgetKey: widget.key,
-              position: (index + 1) * 10,
-              isEnabled: true,
-            }))
-          : [];
+        const defaultWidgets =
+          tenantVertical === "generic"
+            ? getWidgetCatalogForVertical("generic").map((widget, index) => ({
+                widgetKey: widget.key,
+                position: (index + 1) * 10,
+                isEnabled: true,
+              }))
+            : [];
 
         return tx.role.create({
           data: {
@@ -925,8 +1035,11 @@ router.post(
             isCustom: true,
             userType: userType || "STAFF",
             isActive: true,
-            dataScope: dataScope !== undefined ? normalizeDataScope(dataScope) : "ALL",
-            subBrandScopeJson: serializeSubBrandScope(subBrandScopeResult.value),
+            dataScope:
+              dataScope !== undefined ? normalizeDataScope(dataScope) : "ALL",
+            subBrandScopeJson: serializeSubBrandScope(
+              subBrandScopeResult.value,
+            ),
             landingPath: normalizedLandingPath,
             ...(normalizedPermissions.length > 0
               ? { permissions: { create: normalizedPermissions } }
@@ -953,7 +1066,11 @@ router.post(
         },
       );
 
-      const { subBrandScopeJson, dataScope: storedDataScope, ...createdRole } = role;
+      const {
+        subBrandScopeJson,
+        dataScope: storedDataScope,
+        ...createdRole
+      } = role;
       res.status(201).json({
         ...createdRole,
         dataScope: normalizeDataScope(storedDataScope),
@@ -994,7 +1111,8 @@ router.put(
   async (req, res) => {
     try {
       const roleId = parseInt(req.params.id);
-      const { name, description, key, landingPath, dataScope, subBrandScope } = req.body;
+      const { name, description, key, landingPath, dataScope, subBrandScope } =
+        req.body;
 
       const role = await prisma.role.findUnique({
         where: { id: roleId },
@@ -1044,11 +1162,21 @@ router.put(
         });
       }
 
-      const nextKey = typeof key === "string" ? key.trim() : key === undefined ? role.key : key;
+      const nextKey =
+        typeof key === "string"
+          ? key.trim()
+          : key === undefined
+            ? role.key
+            : key;
       if (key !== undefined && key !== role.key) {
         const keyError = validateRoleKey(nextKey);
-        if (keyError) return res.status(400).json({ error: keyError, code: "INVALID_ROLE_KEY" });
-        const assignedUsers = await prisma.userRole.count({ where: { roleId } });
+        if (keyError)
+          return res
+            .status(400)
+            .json({ error: keyError, code: "INVALID_ROLE_KEY" });
+        const assignedUsers = await prisma.userRole.count({
+          where: { roleId },
+        });
         if (assignedUsers > 0) {
           return res.status(409).json({
             error: "Role key cannot change while users are assigned",
@@ -1061,7 +1189,12 @@ router.put(
           select: { id: true },
         });
         if (duplicate) {
-          return res.status(409).json({ error: "Role key already exists in this tenant", code: "ROLE_KEY_EXISTS" });
+          return res
+            .status(409)
+            .json({
+              error: "Role key already exists in this tenant",
+              code: "ROLE_KEY_EXISTS",
+            });
         }
       }
 
@@ -1077,7 +1210,11 @@ router.put(
         const normalized = normalizeLandingPath(landingPath);
         if (normalized) {
           const perms = await permissionSetForRole(roleId);
-          if (!canAccessPath(normalized, perms, { vertical: role.tenant?.vertical })) {
+          if (
+            !canAccessPath(normalized, perms, {
+              vertical: role.tenant?.vertical,
+            })
+          ) {
             return res.status(400).json({
               error:
                 "Landing page is not accessible by this role. Grant the required permissions first, or pick a page the role already has access to.",
@@ -1088,18 +1225,35 @@ router.put(
         }
       }
       if (dataScope !== undefined) {
-        const normalizedDataScope = String(dataScope || "").trim().toUpperCase();
+        const normalizedDataScope = String(dataScope || "")
+          .trim()
+          .toUpperCase();
         if (!VALID_DATA_SCOPES.includes(normalizedDataScope)) {
-          return res.status(400).json({ error: "dataScope must be one of OWN, TEAM, or ALL" });
+          return res
+            .status(400)
+            .json({ error: "dataScope must be one of OWN, TEAM, or ALL" });
         }
       }
       const subBrandScopeResult = coerceRoleSubBrandScope(subBrandScope);
       if (subBrandScopeResult.error) {
-        return res.status(400).json({ error: subBrandScopeResult.error, code: "INVALID_SUB_BRAND_SCOPE" });
+        return res
+          .status(400)
+          .json({
+            error: subBrandScopeResult.error,
+            code: "INVALID_SUB_BRAND_SCOPE",
+          });
       }
       const tenantVertical = await getTenantVertical(role.tenantId);
-      if (tenantVertical !== "travel" && subBrandScopeResult.value && subBrandScopeResult.value.length > 0) {
-        return res.status(400).json({ error: "subBrandScope is only available for travel tenants" });
+      if (
+        tenantVertical !== "travel" &&
+        subBrandScopeResult.value &&
+        subBrandScopeResult.value.length > 0
+      ) {
+        return res
+          .status(400)
+          .json({
+            error: "subBrandScope is only available for travel tenants",
+          });
       }
 
       const updated = await prisma.role.update({
@@ -1117,7 +1271,9 @@ router.put(
               ? normalizeLandingPath(landingPath)
               : role.landingPath,
           dataScope:
-            dataScope !== undefined ? normalizeDataScope(dataScope) : role.dataScope,
+            dataScope !== undefined
+              ? normalizeDataScope(dataScope)
+              : role.dataScope,
           subBrandScopeJson:
             subBrandScope !== undefined
               ? serializeSubBrandScope(subBrandScopeResult.value)
@@ -1135,11 +1291,25 @@ router.put(
         {
           roleId: updated.id,
           key: updated.key,
-          changes: { name, key: nextKey !== role.key ? { from: role.key, to: nextKey } : undefined, description, landingPath, dataScope, subBrandScope },
+          changes: {
+            name,
+            key:
+              nextKey !== role.key
+                ? { from: role.key, to: nextKey }
+                : undefined,
+            description,
+            landingPath,
+            dataScope,
+            subBrandScope,
+          },
         },
       );
 
-      const { subBrandScopeJson, dataScope: storedDataScope, ...updatedRole } = updated;
+      const {
+        subBrandScopeJson,
+        dataScope: storedDataScope,
+        ...updatedRole
+      } = updated;
       res.json({
         ...updatedRole,
         dataScope: normalizeDataScope(storedDataScope),
@@ -1148,10 +1318,20 @@ router.put(
     } catch (err) {
       console.error("[roles] update error:", err);
       if (err?.code === "P2002") {
-        return res.status(409).json({ error: "Role key already exists in this tenant", code: "ROLE_KEY_EXISTS" });
+        return res
+          .status(409)
+          .json({
+            error: "Role key already exists in this tenant",
+            code: "ROLE_KEY_EXISTS",
+          });
       }
       if (err?.code === "P2025" && req.body?.key !== undefined) {
-        return res.status(409).json({ error: "Role key cannot change while users are assigned", code: "ROLE_KEY_IN_USE" });
+        return res
+          .status(409)
+          .json({
+            error: "Role key cannot change while users are assigned",
+            code: "ROLE_KEY_IN_USE",
+          });
       }
       res.status(500).json({ error: "Failed to update role" });
     }
@@ -1992,7 +2172,9 @@ router.delete(
         return res.status(403).json({ error: "Access denied" });
       }
       if (req.user.userId === user.id) {
-        return res.status(400).json({ error: "Cannot delete your own account." });
+        return res
+          .status(400)
+          .json({ error: "Cannot delete your own account." });
       }
       if (user.userType === "OWNER") {
         return res.status(403).json({
@@ -2310,7 +2492,14 @@ router.post(
           where: { userId },
           include: {
             role: {
-              select: { id: true, key: true, name: true, landingPath: true, dataScope: true, subBrandScopeJson: true },
+              select: {
+                id: true,
+                key: true,
+                name: true,
+                landingPath: true,
+                dataScope: true,
+                subBrandScopeJson: true,
+              },
             },
           },
         });
@@ -2346,7 +2535,9 @@ router.post(
           name: a.role && a.role.name,
           landingPath: a.role && a.role.landingPath,
           dataScope: a.role ? normalizeDataScope(a.role.dataScope) : "ALL",
-          subBrandScope: a.role ? parseSubBrandScope(a.role.subBrandScopeJson) : null,
+          subBrandScope: a.role
+            ? parseSubBrandScope(a.role.subBrandScopeJson)
+            : null,
           assignedAt: a.assignedAt,
         })),
       });
@@ -2435,11 +2626,9 @@ router.put(
             try {
               settings = JSON.stringify(w.settings).slice(0, 4000);
             } catch {
-              return res
-                .status(400)
-                .json({
-                  error: `widget settings not serialisable: ${widgetKey}`,
-                });
+              return res.status(400).json({
+                error: `widget settings not serialisable: ${widgetKey}`,
+              });
             }
           }
         }
@@ -2517,7 +2706,9 @@ router.get(
       // vertical filter used by GET /api/pages/catalog for the
       // Create-role dropdown — both surfaces stay consistent.
       const vertical = await getTenantVertical(role.tenantId);
-      const visibility = await getTenantPageVisibility(role.tenantId, { vertical });
+      const visibility = await getTenantPageVisibility(role.tenantId, {
+        vertical,
+      });
       const pages = filterPagesByTenantVisibility(
         getAccessiblePages(perms, { isOwner: false, vertical }),
         visibility,
@@ -2562,7 +2753,10 @@ router.get(
       res.json({
         roleId,
         versions: versions.map((v) => {
-          const permissions = filterPermissionsForVertical(v.permissions, vertical);
+          const permissions = filterPermissionsForVertical(
+            v.permissions,
+            vertical,
+          );
           return {
             ...v,
             permissions,
@@ -2608,7 +2802,10 @@ router.get(
         roleId,
         version: {
           ...version,
-          permissions: filterPermissionsForVertical(version.permissions, vertical),
+          permissions: filterPermissionsForVertical(
+            version.permissions,
+            vertical,
+          ),
         },
       });
     } catch (err) {

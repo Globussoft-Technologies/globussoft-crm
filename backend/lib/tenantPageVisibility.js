@@ -44,6 +44,10 @@ const TRAVEL_SIDEBAR_PERMISSION_MODULES = new Set(
 const WELLNESS_SIDEBAR_PERMISSION_MODULES = new Set(
   Object.values(WELLNESS_SIDEBAR_PERMISSION_BY_PATH).map(({ module }) => module),
 );
+// Keep the former shared grants visible while roles are moving to the
+// page-specific WhatsApp permissions. An admin must be able to remove an
+// existing broad grant; otherwise it could continue opening sibling pages.
+const WELLNESS_SHARED_COMPATIBILITY_MODULES = new Set(['whatsapp', 'marketing']);
 
 // These routes are safe landing surfaces. Keeping them enabled prevents a
 // tenant configuration from creating a redirect loop or leaving a user with
@@ -285,9 +289,9 @@ const WELLNESS_SIDEBAR_SYNTHETIC_PAGES = {
 
 const WELLNESS_PAGE_VISIBILITY_PRESENTATION = {
   '/wellness/whatsapp': {
-    label: 'WhatsApp',
-    description: 'Control access to the WhatsApp Chatbox, Campaigns, Templates, and Automation.',
-    category: 'Communication',
+    label: 'Chatbox',
+    description: 'Two-way WhatsApp conversations',
+    category: 'WhatsApp',
   },
 };
 
@@ -500,9 +504,23 @@ function getAccessibleTenantSidebarPages(
     const required = Array.isArray(page.requiredPermissions)
       ? page.requiredPermissions
       : [];
-    return required.every(({ module, action }) =>
-      permissionSet.has(`${module}.${action}`),
-    );
+    return required.every(({ module, action }) => {
+      if (permissionSet.has(`${module}.${action}`)) return true;
+      if (vertical !== 'wellness') return false;
+
+      // Keep Wellness page cards independent while allowing the catalog's
+      // legacy route permission to be satisfied by that page's assigned grant
+      // (and vice versa), matching hasPermissionForRoute().
+      return WELLNESS_SIDEBAR_PERMISSION_SPECS.some(([path]) => {
+        const target = WELLNESS_SIDEBAR_PERMISSION_BY_PATH[path];
+        const legacy = WELLNESS_SIDEBAR_LEGACY_PERMISSION_BY_PATH[path];
+        if (!target || !legacy) return false;
+        if (legacy.module === module && permissionSet.has(`${target.module}.${action}`)) {
+          return true;
+        }
+        return target.module === module && permissionSet.has(`${legacy.module}.${action}`);
+      });
+    });
   });
 }
 
@@ -705,7 +723,9 @@ function permissionPageHiddenModules(catalog, vertical) {
   ]);
   if (vertical === 'wellness') {
     return Object.keys(catalog || {}).filter(
-      (module) => !WELLNESS_SIDEBAR_PERMISSION_MODULES.has(module) && !nestedRoleModules.has(module),
+      (module) => !WELLNESS_SIDEBAR_PERMISSION_MODULES.has(module)
+        && !WELLNESS_SHARED_COMPATIBILITY_MODULES.has(module)
+        && !nestedRoleModules.has(module),
     );
   }
   if (vertical === 'travel') {

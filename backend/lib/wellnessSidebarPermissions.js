@@ -58,7 +58,9 @@ const WELLNESS_SIDEBAR_PERMISSION_SPECS = [
     "services",
     "read",
   ],
-  ["/wellness/drugs", "wellness_drugs", "prescriptions", "read"],
+  // Drug catalogue management is independent from prescribing. Legacy
+  // prescriptions.write is intentionally limited to /drugs/quick-add.
+  ["/wellness/drugs", "wellness_drugs", null, "read"],
   ["/wellness/memberships", "wellness_memberships", "services", "read"],
   ["/wellness/resources", "wellness_resources", "settings", "read"],
   ["/wellness/holidays", "wellness_holidays", "settings", "read"],
@@ -72,7 +74,25 @@ const WELLNESS_SIDEBAR_PERMISSION_SPECS = [
   ],
   ["/wellness/leave", "wellness_leave", "leave", "read"],
   ["/inbox", "wellness_inbox", "communications", "read"],
-  ["/wellness/whatsapp", "whatsapp", null, "read"],
+  ["/wellness/whatsapp", "wellness_whatsapp_chatbox", "whatsapp", "read"],
+  [
+    "/wellness/whatsapp/campaigns",
+    "wellness_whatsapp_campaigns",
+    "marketing",
+    "read",
+  ],
+  [
+    "/wellness/whatsapp/templates",
+    "wellness_whatsapp_templates",
+    "whatsapp",
+    "read",
+  ],
+  [
+    "/wellness/whatsapp/automation",
+    "wellness_whatsapp_automations",
+    null,
+    "read",
+  ],
   ["/wellness/telecaller", "wellness_telecaller", "leads", "read"],
   ["/leads", "wellness_leads", "leads", "read"],
   ["/callified-data", "wellness_callified_data", "integrations", "read"],

@@ -14,7 +14,7 @@ import ImageUploadField from './ImageUploadField';
 
 export default function CatalogTab({ services, total, loading, loadingMore, hasMore, onLoadMore, serviceSearch, onServiceSearch, sortBy, onSortChange, categories, categoriesLoading, categorySearch, onCategorySearch, onOpenCategories, onLoadMoreCategories, hasMoreCategories, showAdd, form, setForm, submit, onChanged, onOpenService, editRequestId, clearEditRequest }) {
   const { hasPermission, isReady: permsReady } = usePermissions();
-  const canManageServices = permsReady && hasPermission('services', 'write');
+  const canCreateServices = permsReady && hasPermission('wellness_services', 'write');
   const notify = useNotify();
   // Sort selector — backend returns services in its default order (name
   // alphabetical). Newest/oldest sorting is sent to the backend so it applies
@@ -52,7 +52,7 @@ export default function CatalogTab({ services, total, loading, loadingMore, hasM
       {/* Visually-hidden section heading so screen readers see h1 -> h2 hierarchy
           before the per-service h3 cards (a11y: heading-order). */}
       <h2 style={srOnly}>Available services</h2>
-      {showAdd && canManageServices && (() => {
+      {showAdd && canCreateServices && (() => {
         // #115: visible labels for every field; basePrice must be > 0 before save.
         const fieldLabel = { display: 'block', fontSize: '0.7rem', fontWeight: 500, color: 'var(--text-secondary)', marginBottom: '0.25rem', textTransform: 'uppercase', letterSpacing: '0.04em' };
         // #115: ₹1 minimum is sensible for a clinic; reject 0/blank/negative

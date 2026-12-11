@@ -1,5 +1,6 @@
 const express = require('express');
 const { verifyToken, verifyRole, requireStepUp } = require('../middleware/auth');
+const { roleOrWellnessPermissionForSharedRoute } = require('../middleware/wellnessPermissionGate');
 const { writeAudit } = require('../lib/audit');
 
 const router = express.Router();
@@ -30,7 +31,17 @@ const RETENTION_ENTITY_MAP = {
 // ──────────────────────────────────────────────────────────────────
 // POST /api/gdpr/export/contact/:id — full data export for a contact
 // ──────────────────────────────────────────────────────────────────
-router.post('/export/contact/:id', verifyRole(['ADMIN', 'MANAGER']), async (req, res) => {
+router.post(
+  '/export/contact/:id',
+  roleOrWellnessPermissionForSharedRoute(
+    ['ADMIN', 'MANAGER'],
+    [
+      { module: 'contacts', action: 'export' },
+      { module: 'patients', action: 'export' },
+      { module: 'settings', action: 'manage' },
+    ],
+  ),
+  async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (isNaN(id)) return res.status(400).json({ error: 'Invalid contact ID' });
@@ -612,7 +623,11 @@ router.put('/retention-policies', requireStepUp(), async (req, res) => {
 // must NEVER touch wellness rows (and vice versa). The deleteMany WHERE
 // always carries `tenantId: req.user.tenantId`. A leak here would be a
 // catastrophic mass-deletion bug; the spec asserts this is impossible.
-router.post('/retention/run', verifyRole(['ADMIN']), requireStepUp(), async (req, res) => {
+router.post(
+  '/retention/run',
+  roleOrWellnessPermissionForSharedRoute(['ADMIN'], [{ module: 'settings', action: 'manage' }]),
+  requireStepUp(),
+  async (req, res) => {
   // Hard guard #3 — the destructive flag.
   if (req.body?.confirmDestructive !== true) {
     return res.status(400).json({

@@ -66,14 +66,14 @@ describe('<TreatmentDetailModal />', () => {
   });
 
   it('does not offer a package-level completion shortcut', async () => {
-    render(<TreatmentDetailModal treatment={PLAN} onClose={vi.fn()} onChanged={vi.fn()} />);
+    render(<TreatmentDetailModal treatment={PLAN} canUpdate onClose={vi.fn()} onChanged={vi.fn()} />);
 
     expect(screen.queryByRole('button', { name: /mark complete/i })).not.toBeInTheDocument();
     expect(screen.getByText(/in treatment counts as halfway; completed counts fully/i)).toBeInTheDocument();
   });
 
   it('lists each package service with its current status and session allocation', () => {
-    render(<TreatmentDetailModal treatment={PLAN} onClose={vi.fn()} onChanged={vi.fn()} />);
+    render(<TreatmentDetailModal treatment={PLAN} canUpdate onClose={vi.fn()} onChanged={vi.fn()} />);
 
     expect(screen.getByRole('dialog', { name: '1 Year plan' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Patient profile' })).toBeInTheDocument();
@@ -100,7 +100,7 @@ describe('<TreatmentDetailModal />', () => {
       serviceProgress: { completedUnits: 3, totalUnits: 4, percent: 75 },
     };
     fetchApiMock.mockResolvedValue({ success: true, data: updatedPlan });
-    render(<TreatmentDetailModal treatment={PLAN} onClose={vi.fn()} onChanged={onChanged} />);
+    render(<TreatmentDetailModal treatment={PLAN} canUpdate onClose={vi.fn()} onChanged={onChanged} />);
 
     await user.selectOptions(screen.getByTestId('treatment-service-status-10'), 'completed');
 
@@ -116,7 +116,7 @@ describe('<TreatmentDetailModal />', () => {
 
   it('still allows pausing and cancelling', async () => {
     const user = userEvent.setup();
-    render(<TreatmentDetailModal treatment={PLAN} onClose={vi.fn()} onChanged={vi.fn()} />);
+    render(<TreatmentDetailModal treatment={PLAN} canUpdate onClose={vi.fn()} onChanged={vi.fn()} />);
 
     await user.click(screen.getByRole('button', { name: /pause/i }));
 
@@ -133,6 +133,7 @@ describe('<TreatmentDetailModal />', () => {
     render(
       <TreatmentDetailModal
         treatment={{ ...PLAN, status: 'completed' }}
+        canUpdate
         onClose={vi.fn()}
         onChanged={vi.fn()}
       />

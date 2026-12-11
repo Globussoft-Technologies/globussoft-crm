@@ -1,6 +1,7 @@
 // @ts-check
 /**
- * Unit tests for /api/settings/lead-capture (G009).
+ * Unit tests for /api/settings/lead-capture (G009), including its Wellness
+ * `leads.manage` authorization gate for custom staff roles.
  *
  * Pins the contract for the multi-channel lead-capture admin surface:
  *
@@ -33,7 +34,7 @@
  * router's `require('../lib/prisma')` captures the spies. Auth middleware
  * is bypassed via the same monkey-patch.
  */
-import { describe, test, expect, beforeEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, afterAll, vi } from 'vitest';
 import { createRequire } from 'node:module';
 
 const requireCJS = createRequire(import.meta.url);
@@ -52,16 +53,27 @@ prismaMod.formRoutingMapping.delete = vi.fn();
 const authMw = requireCJS('../../middleware/auth');
 authMw.verifyToken = (_req, _res, next) => next();
 
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const tenantVerticalModule = requireCJS('../../lib/tenantVertical');
+const originalGetUserPermissions = permissionModule.getUserPermissions;
+const originalResolveTenantVerticalDetailed = tenantVerticalModule.resolveTenantVerticalDetailed;
+tenantVerticalModule.resolveTenantVerticalDetailed = vi.fn().mockResolvedValue({
+  vertical: 'wellness',
+  lookupFailed: false,
+  error: null,
+});
+permissionModule.getUserPermissions = vi.fn().mockResolvedValue(new Set(['leads.manage']));
+
 import express from 'express';
 import request from 'supertest';
 
 const router = requireCJS('../../routes/lead_capture_settings');
 
-function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
+function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN', wellnessRole = null } = {}) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    req.user = { userId, tenantId, role };
+    req.user = { userId, tenantId, role, wellnessRole, userType: 'STAFF' };
     next();
   });
   app.use('/api/settings/lead-capture', router);
@@ -69,6 +81,12 @@ function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
 }
 
 beforeEach(() => {
+  tenantVerticalModule.resolveTenantVerticalDetailed.mockResolvedValue({
+    vertical: 'wellness',
+    lookupFailed: false,
+    error: null,
+  });
+  permissionModule.getUserPermissions.mockResolvedValue(new Set(['leads.manage']));
   prismaMod.tenant.findUnique.mockReset();
   prismaMod.tenant.update.mockReset();
   prismaMod.formRoutingMapping.findMany.mockReset();
@@ -76,6 +94,39 @@ beforeEach(() => {
   prismaMod.formRoutingMapping.create.mockReset();
   prismaMod.formRoutingMapping.update.mockReset();
   prismaMod.formRoutingMapping.delete.mockReset();
+});
+
+afterAll(() => {
+  permissionModule.getUserPermissions = originalGetUserPermissions;
+  tenantVerticalModule.resolveTenantVerticalDetailed = originalResolveTenantVerticalDetailed;
+});
+
+describe('Wellness leads.manage authorization', () => {
+  test('allows a custom staff role with leads.manage to use the lead-capture page', async () => {
+    prismaMod.tenant.findUnique.mockResolvedValue({
+      leadCaptureChannelsJson: null,
+      leadCaptureCooldownsJson: null,
+    });
+    prismaMod.formRoutingMapping.findMany.mockResolvedValue([]);
+
+    const res = await request(makeApp({ role: 'USER', wellnessRole: 'custom_staff' }))
+      .get('/api/settings/lead-capture');
+
+    expect(res.status).toBe(200);
+    expect(permissionModule.getUserPermissions).toHaveBeenCalledWith(1, 7, 'wellness');
+  });
+
+  test('denies a custom staff role without leads.manage before reaching the handler', async () => {
+    permissionModule.getUserPermissions.mockResolvedValue(new Set());
+
+    const res = await request(makeApp({ role: 'USER', wellnessRole: 'custom_staff' }))
+      .get('/api/settings/lead-capture');
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(prismaMod.tenant.findUnique).not.toHaveBeenCalled();
+    expect(prismaMod.formRoutingMapping.findMany).not.toHaveBeenCalled();
+  });
 });
 
 describe('GET /api/settings/lead-capture', () => {

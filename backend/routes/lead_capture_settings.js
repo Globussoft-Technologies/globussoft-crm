@@ -72,11 +72,16 @@
  */
 
 const express = require("express");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const { sanitizeText } = require("../lib/sanitizeJson");
 
 const router = express.Router();
 const prisma = require("../lib/prisma");
+const leadCaptureManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "leads", action: "manage" }],
+);
 
 // Canonical 16-channel allowlist per PRD FR-3.1.2 (post-rename: webform→web_form,
 // metaads→meta_ad). Voyagr has no live integration, so it is excluded from the
@@ -164,7 +169,7 @@ function mappingProjection(m) {
 }
 
 // ── GET /api/settings/lead-capture ────────────────────────────────────
-router.get("/", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.get("/", verifyToken, leadCaptureManageGate, async (req, res) => {
   try {
     const { tenantId } = req.user;
     const tenant = await prisma.tenant.findUnique({
@@ -205,7 +210,7 @@ router.get("/", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
 });
 
 // ── PUT /api/settings/lead-capture (partial merge) ────────────────────
-router.put("/", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.put("/", verifyToken, leadCaptureManageGate, async (req, res) => {
   try {
     const { tenantId } = req.user;
     const { channels: chanInput, cooldowns: coolInput } = req.body || {};
@@ -270,7 +275,7 @@ router.put("/", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
 router.post(
   "/form-routing-mappings",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  leadCaptureManageGate,
   async (req, res) => {
     try {
       const { tenantId } = req.user;
@@ -336,7 +341,7 @@ router.post(
 router.put(
   "/form-routing-mappings/:id",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  leadCaptureManageGate,
   async (req, res) => {
     try {
       const { tenantId } = req.user;
@@ -421,7 +426,7 @@ router.put(
 router.delete(
   "/form-routing-mappings/:id",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  leadCaptureManageGate,
   async (req, res) => {
     try {
       const { tenantId } = req.user;

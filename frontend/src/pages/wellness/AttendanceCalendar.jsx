@@ -28,6 +28,7 @@ import { ArrowLeft, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Extern
 import { Link } from 'react-router-dom';
 import { fetchApi } from '../../utils/api';
 import { AuthContext } from '../../App';
+import { usePermissions } from '../../hooks/usePermissions';
 import './AttendanceCalendar.css';
 
 function startOfMonth(d) {
@@ -110,7 +111,8 @@ function leaveCoversDate(req, day) {
 
 export default function AttendanceCalendar() {
   const { user } = useContext(AuthContext) || {};
-  const isManager = user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const isManager = permissionsReady && hasPermission('attendance', 'manage');
 
   // monthDate's day-of-month is irrelevant; only year+month matter.
   const [monthDate, setMonthDate] = useState(() => startOfMonth(new Date()));

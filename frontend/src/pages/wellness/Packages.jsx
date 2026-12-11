@@ -37,8 +37,39 @@ export default function Packages() {
     isReady: permissionsReady,
     userType,
   } = usePermissions();
+  const canReadPackages =
+    permissionsReady && hasPermission("wellness_packages", "read");
+  const canCreatePackage =
+    permissionsReady && hasPermission("wellness_packages", "write");
+  const canUpdatePackage =
+    permissionsReady && hasPermission("wellness_packages", "update");
+  const canDeletePackage =
+    permissionsReady && hasPermission("wellness_packages", "delete");
   const canManagePackages =
-    permissionsReady && hasPermission("services", "write");
+    canCreatePackage || canUpdatePackage || canDeletePackage;
+  const canReadTreatments =
+    permissionsReady &&
+    (hasPermission("patients", "read") || hasPermission("visits", "read"));
+  const canReadSessionRequests =
+    permissionsReady && hasPermission("appointments", "read");
+  const canUpdateSessionRequests =
+    permissionsReady && hasPermission("appointments", "update");
+  const canUpdateTreatments =
+    permissionsReady && hasPermission("patients", "update");
+  const canViewPatientPackages = canReadTreatments || canReadSessionRequests;
+  const canAssignPatient =
+    permissionsReady &&
+    hasPermission("patients", "read") &&
+    [
+      "patients",
+      "appointments",
+      "book_appointment",
+      "waitlist",
+      "calendar",
+      "visits",
+      "prescriptions",
+      "consents",
+    ].some((module) => hasPermission(module, "write"));
   const isCustomer = userType === "CUSTOMER" || user?.role === "CUSTOMER";
   const [searchParams, setSearchParams] = useSearchParams();
   const [tab, setTab] = useState(() => resolveTab(searchParams.get("tab")));
@@ -61,6 +92,7 @@ export default function Packages() {
   };
 
   const loadTreatments = ({ quiet = false } = {}) => {
+    if (!canReadTreatments) return;
     if (!quiet) setTreatmentsLoading(true);
     fetchApi("/api/wellness/activetreatment")
       .then((response) =>
@@ -72,45 +104,56 @@ export default function Packages() {
 
   useEffect(() => {
     if (!permissionsReady) return;
-    if (!canManagePackages && tab === "create") {
+    if (!canCreatePackage && tab === "create") {
       setTab("offered");
       setSearchParams({ tab: "offered" }, { replace: true });
     }
-  }, [canManagePackages, permissionsReady, setSearchParams, tab]);
+    if (!canViewPatientPackages && tab === "patients") {
+      setTab("offered");
+      setSearchParams({ tab: "offered" }, { replace: true });
+    }
+  }, [
+    canCreatePackage,
+    canViewPatientPackages,
+    permissionsReady,
+    setSearchParams,
+    tab,
+  ]);
 
   useEffect(() => {
-    if (tab !== "create" || !canManagePackages) return;
+    if (tab !== "create" || !canCreatePackage) return;
     fetchApi("/api/wellness/services")
       .then((services) =>
         setPackageServiceOptions(Array.isArray(services) ? services : []),
       )
       .catch(() => setPackageServiceOptions([]));
-  }, [canManagePackages, tab]);
+  }, [canCreatePackage, tab]);
 
   useEffect(() => {
     if (tab === "offered") loadPackages();
     if (tab === "patients") {
-      loadTreatments();
+      if (canReadTreatments) loadTreatments();
       let cancelled = false;
-      fetchApi("/api/staff", { silent: true })
-        .then((response) => {
-          if (cancelled) return;
-          const staff = Array.isArray(response) ? response : [];
-          setDoctors(
-            staff.filter(
-              (person) =>
-                person.wellnessRole === "doctor" ||
-                person.primaryRole?.key === "DOCTOR",
-            ),
-          );
-        })
-        .catch(() => setDoctors([]));
+      if (canUpdateSessionRequests)
+        fetchApi("/api/staff", { silent: true })
+          .then((response) => {
+            if (cancelled) return;
+            const staff = Array.isArray(response) ? response : [];
+            setDoctors(
+              staff.filter(
+                (person) =>
+                  person.wellnessRole === "doctor" ||
+                  person.primaryRole?.key === "DOCTOR",
+              ),
+            );
+          })
+          .catch(() => setDoctors([]));
       return () => {
         cancelled = true;
       };
     }
     return undefined;
-  }, [tab]);
+  }, [tab, canReadTreatments, canUpdateSessionRequests]);
 
   const selectTab = (nextTab) => {
     setTab(nextTab);
@@ -146,12 +189,13 @@ export default function Packages() {
           ) : null
         }
       >
-        {tab === "offered" && canManagePackages && (
+        {tab === "offered" && canReadPackages && (
           <CsvImportExportToolbar
             entity="packages"
             label="Packages"
             formats={["csv", "xlsx"]}
             onImported={() => loadPackages({ quiet: true })}
+            allowImport={canCreatePackage}
           />
         )}
       </PageHeader>
@@ -166,7 +210,11 @@ export default function Packages() {
         }}
       >
         {tabs
-          .filter((item) => item.key !== "create" || canManagePackages)
+          .filter(
+            (item) =>
+              (item.key !== "create" || canCreatePackage) &&
+              (item.key !== "patients" || canViewPatientPackages),
+          )
           .map((item) => (
             <TabBtn
               key={item.key}
@@ -178,9 +226,10 @@ export default function Packages() {
           ))}
       </div>
 
-      {tab === "create" && canManagePackages && (
+      {tab === "create" && canCreatePackage && (
         <PackageBuilder
           services={packageServiceOptions}
+          canAssignPatient={canAssignPatient}
           onSaved={(created) => {
             if (created?.assignedTreatmentPlan?.id) {
               selectTab("patients");
@@ -197,28 +246,37 @@ export default function Packages() {
           packages={packages}
           loading={packagesLoading}
           onChanged={() => loadPackages({ quiet: true })}
-          readOnly={!canManagePackages}
+          readOnly={!canUpdatePackage && !canDeletePackage}
+          canUpdate={canUpdatePackage}
+          canDelete={canDeletePackage}
         />
       )}
 
       {tab === "patients" && (
         <>
-          <SessionRequestsPanel
-            doctors={doctors}
-            onHandled={() => loadTreatments({ quiet: true })}
-          />
-          <ActiveTreatmentsTab
-            treatments={treatments}
-            loading={treatmentsLoading}
-            onChanged={() => loadTreatments({ quiet: true })}
-            onSelectTreatment={setSelectedTreatment}
-          />
+          {canReadSessionRequests && (
+            <SessionRequestsPanel
+              doctors={doctors}
+              canUpdate={canUpdateSessionRequests}
+              onHandled={() => loadTreatments({ quiet: true })}
+            />
+          )}
+          {canReadTreatments && (
+            <ActiveTreatmentsTab
+              treatments={treatments}
+              loading={treatmentsLoading}
+              canUpdate={canUpdateTreatments}
+              onChanged={() => loadTreatments({ quiet: true })}
+              onSelectTreatment={setSelectedTreatment}
+            />
+          )}
         </>
       )}
 
       {selectedTreatment && (
         <TreatmentDetailModal
           treatment={selectedTreatment}
+          canUpdate={canUpdateTreatments}
           onClose={() => setSelectedTreatment(null)}
           onChanged={(updatedTreatment) => {
             loadTreatments({ quiet: true });

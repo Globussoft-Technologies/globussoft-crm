@@ -2,8 +2,14 @@ const express = require("express");
 const router = express.Router();
 const prisma = require("../lib/prisma");
 const eventBus = require("../lib/eventBus");
-const { verifyRole, verifyToken } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const { enqueueTransaction } = require("../lib/travelTallyMasters");
+
+const expenseDecisionGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "expenses", action: "update" }],
+);
 
 // GET /api/expenses — list with optional filters
 //
@@ -399,7 +405,7 @@ router.patch("/:id/submit", verifyToken, async (req, res) => {
 });
 
 // PATCH /api/expenses/:id/approve — admin approves expense
-router.patch("/:id/approve", verifyRole(["ADMIN"]), async (req, res) => {
+router.patch("/:id/approve", verifyToken, expenseDecisionGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (isNaN(id)) return res.status(400).json({ error: "Invalid expense ID" });
@@ -437,7 +443,7 @@ router.patch("/:id/approve", verifyRole(["ADMIN"]), async (req, res) => {
 });
 
 // PATCH /api/expenses/:id/reject — admin rejects expense
-router.patch("/:id/reject", verifyRole(["ADMIN"]), async (req, res) => {
+router.patch("/:id/reject", verifyToken, expenseDecisionGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (isNaN(id)) return res.status(400).json({ error: "Invalid expense ID" });

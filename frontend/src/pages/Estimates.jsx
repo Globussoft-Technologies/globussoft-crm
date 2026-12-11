@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, useContext } from 'react';
 import { FileSpreadsheet, Plus, Trash2, IndianRupee, ArrowRightLeft, X, Download, Mail } from 'lucide-react';
 import { fetchApi, getAuthToken } from '../utils/api';
 import { useNotify } from '../utils/notify';
+import { usePermissions } from '../hooks/usePermissions';
+import { AuthContext } from '../appContexts';
 
 const STATUS_CONFIG = {
   Draft:     { color: '#94a3b8', bg: 'rgba(148,163,184,0.15)' },
@@ -52,6 +54,12 @@ const INITIAL_FORM = {
 
 export default function Estimates() {
   const notify = useNotify();
+  const { user, tenant } = useContext(AuthContext) || {};
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const isWellnessTenant = (tenant?.vertical || user?.tenant?.vertical) === 'wellness';
+  const canDeleteEstimate = isWellnessTenant
+    ? permissionsReady && hasPermission('estimates', 'delete')
+    : user?.role === 'ADMIN';
   const [estimates, setEstimates] = useState([]);
   const [estimateStats, setEstimateStats] = useState({ total: null, byStatus: null, totalValue: null });
   const [contacts, setContacts] = useState([]);
@@ -883,20 +891,22 @@ export default function Estimates() {
                               <ArrowRightLeft size={14} /><span>Convert</span>
                             </button>
                           )}
-                          <button
-                            onClick={() => deleteEstimate(est.id)}
-                            style={{
-                              background: 'transparent', border: '1px solid rgba(239,68,68,0.3)',
-                              color: 'var(--text-secondary)', cursor: 'pointer',
-                              display: 'flex', alignItems: 'center', gap: '0.3rem',
-                              fontSize: '0.8rem', padding: '0.4rem 0.5rem', borderRadius: '6px',
-                            }}
-                            onMouseOver={e => e.currentTarget.style.color = '#ef4444'}
-                            onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
-                            aria-label={`Delete estimate ${est.estimateNum}`}
-                          >
-                            <Trash2 size={14} /><span>Delete</span>
-                          </button>
+                          {canDeleteEstimate && (
+                            <button
+                              onClick={() => deleteEstimate(est.id)}
+                              style={{
+                                background: 'transparent', border: '1px solid rgba(239,68,68,0.3)',
+                                color: 'var(--text-secondary)', cursor: 'pointer',
+                                display: 'flex', alignItems: 'center', gap: '0.3rem',
+                                fontSize: '0.8rem', padding: '0.4rem 0.5rem', borderRadius: '6px',
+                              }}
+                              onMouseOver={e => e.currentTarget.style.color = '#ef4444'}
+                              onMouseOut={e => e.currentTarget.style.color = 'var(--text-secondary)'}
+                              aria-label={`Delete estimate ${est.estimateNum}`}
+                            >
+                              <Trash2 size={14} /><span>Delete</span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

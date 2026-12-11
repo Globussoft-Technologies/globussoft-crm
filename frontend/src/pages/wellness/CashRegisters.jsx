@@ -60,12 +60,12 @@
  *   GET    /api/pos/shifts/:id/petty-cash  — ledger entries for Expenses tab
  */
 
-import { useEffect, useMemo, useState, useContext } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Banknote, Plus } from 'lucide-react';
 import { fetchApi } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
 import { formatMoney } from '../../utils/money';
-import { AuthContext } from '../../App';
+import { usePermissions } from '../../hooks/usePermissions';
 import {
   resolveDateRange,
   EMPTY_DATE_FILTER,
@@ -87,9 +87,8 @@ import { primaryButtonStyle } from './cashRegisters/sharedStyles';
  *              provides its own framing. Default false = standalone page.
  */
 export default function CashRegisters({ embedded = false } = {}) {
-  const { user } = useContext(AuthContext) || {};
-  const isAdminOrManager =
-    user && (user.role === 'ADMIN' || user.role === 'MANAGER');
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const isAdminOrManager = permissionsReady && hasPermission('wellness_pos', 'manage');
   const notify = useNotify();
 
   const [registers, setRegisters] = useState([]);

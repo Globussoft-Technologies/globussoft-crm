@@ -47,10 +47,11 @@ prisma.patient = prisma.patient || {};
 prisma.patient.update = vi.fn();
 prisma.patient.findUnique = prisma.patient.findUnique || vi.fn();
 prisma.patient.findFirst = prisma.patient.findFirst || vi.fn();
-prisma.patient.findMany = prisma.patient.findMany || vi.fn();
+prisma.patient.findMany = vi.fn();
 
 prisma.treatmentPlan = prisma.treatmentPlan || {};
 prisma.treatmentPlan.update = prisma.treatmentPlan.update || vi.fn();
+prisma.treatmentPlan.findMany = vi.fn().mockResolvedValue([]);
 
 prisma.loyaltyConfig = prisma.loyaltyConfig || {
   findUnique: vi.fn(),
@@ -407,5 +408,98 @@ describe("Practitioner assignment guard", () => {
     expect(prisma.visit.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ tenantId: 1 }),
     }));
+  });
+
+  test("professional visits.read scopes clinical visits unless read_all is granted", async () => {
+    prisma.visit.findMany.mockReset().mockResolvedValue([]);
+    const scoped = await request(makeApp({
+      userId: 71,
+      role: "USER",
+      wellnessRole: "professional",
+      permissions: ["visits.read"],
+    })).get("/api/wellness/visits?limit=1");
+
+    expect(scoped.status).toBe(200);
+    const scopedWhere = prisma.visit.findMany.mock.calls[0][0].where;
+    expect(scopedWhere.OR).toEqual(expect.arrayContaining([
+      { doctorId: 71 },
+      { visitStaffAssignments: { some: { tenantId: 1, userId: 71 } } },
+    ]));
+
+    prisma.visit.findMany.mockReset().mockResolvedValue([]);
+    const organizationWide = await request(makeApp({
+      userId: 72,
+      role: "USER",
+      wellnessRole: "professional",
+      permissions: ["visits.read", "visits.read_all"],
+    })).get("/api/wellness/visits?limit=1");
+
+    expect(organizationWide.status).toBe(200);
+    expect(prisma.visit.findMany.mock.calls[0][0].where.OR).toBeUndefined();
+  });
+
+  test("Telecaller patient read grant does not expose active treatment plans", async () => {
+    prisma.treatmentPlan.findMany.mockClear();
+    const res = await request(makeApp({
+      role: "USER",
+      wellnessRole: "telecaller",
+      permissions: ["patients.read", "wellness_patients.read", "patients.export_masked"],
+    })).get("/api/wellness/activetreatment");
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("WELLNESS_ROLE_FORBIDDEN");
+    expect(prisma.treatmentPlan.findMany).not.toHaveBeenCalled();
+  });
+
+  test("an exact treatment plan read grant allows a custom Wellness role", async () => {
+    prisma.treatmentPlan.findMany.mockReset().mockResolvedValue([]);
+    const res = await request(makeApp({
+      role: "USER",
+      wellnessRole: "custom_clinician",
+      permissions: ["wellness_treatment_plans.read"],
+    })).get("/api/wellness/activetreatment");
+
+    expect(res.status).toBe(200);
+    expect(prisma.treatmentPlan.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: 1 },
+    }));
+  });
+
+  test("Telecaller masked CSV grant exports redacted patient data", async () => {
+    prisma.patient.findMany.mockReset().mockResolvedValue([{
+      id: 42,
+      name: "Riya Sharma",
+      phone: "+919876543210",
+      email: "riya@example.test",
+      dob: new Date("1990-06-10T00:00:00Z"),
+      gender: "female",
+      createdAt: new Date("2026-06-10T00:00:00Z"),
+    }]);
+    const res = await request(makeApp({
+      role: "USER",
+      wellnessRole: "telecaller",
+      permissions: ["patients.read", "patients.export_masked"],
+    })).get("/api/wellness/patients.csv");
+
+    expect(res.status).toBe(200);
+    expect(res.headers["content-disposition"]).toContain("patients-masked-");
+    expect(res.text).not.toContain("Riya Sharma");
+    expect(res.text).not.toContain("+919876543210");
+    expect(res.text).not.toContain("riya@example.test");
+    expect(prisma.patient.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ tenantId: 1 }),
+    }));
+  });
+
+  test("patient read alone cannot export the patient CSV", async () => {
+    prisma.patient.findMany.mockClear();
+    const res = await request(makeApp({
+      role: "USER",
+      wellnessRole: "telecaller",
+      permissions: ["patients.read"],
+    })).get("/api/wellness/patients.csv");
+
+    expect(res.status).toBe(403);
+    expect(prisma.patient.findMany).not.toHaveBeenCalled();
   });
 });

@@ -89,10 +89,20 @@ describe('PERMISSION_CATALOG shape', () => {
 });
 
 describe('isValidPermission (union surface)', () => {
-  it('accepts Generic CRM WhatsApp write permission when Wellness exposes read-only WhatsApp', () => {
+  it('keeps shared WhatsApp out of Wellness while retaining its four page permissions', () => {
+    const wellness = getCatalogForVertical('wellness');
     expect(getCatalogForVertical('generic').whatsapp).toContain('write');
-    expect(getCatalogForVertical('wellness').whatsapp).toEqual(['read']);
-    expect(getCatalogForVertical('wellness').wellness_whatsapp_automations).toEqual(['read', 'write']);
+    expect(wellness.whatsapp).toBeUndefined();
+    for (const pageModule of [
+      'wellness_whatsapp_chatbox',
+      'wellness_whatsapp_campaigns',
+      'wellness_whatsapp_templates',
+      'wellness_whatsapp_automations',
+    ]) {
+      expect(wellness[pageModule]).toContain('read');
+    }
+    expect(wellness.wellness_whatsapp_automations).toContain('write');
+    expect(isValidPermissionForVertical('whatsapp', 'read', 'wellness')).toBe(false);
     expect(isValidPermission('whatsapp', 'write')).toBe(true);
   });
 
@@ -108,6 +118,12 @@ describe('isValidPermission (union surface)', () => {
     expect(getCatalogForVertical('generic').wellness_reports).toBeUndefined();
     expect(isValidPermissionForVertical('wellness_reports', 'read', 'wellness')).toBe(true);
     expect(isValidPermissionForVertical('wellness_reports', 'read', 'generic')).toBe(false);
+  });
+
+  it('allows independent Wellness Drug Catalogue writes without prescribing grants', () => {
+    expect(getCatalogForVertical('wellness').wellness_drugs).toEqual(['read', 'write']);
+    expect(isValidPermissionForVertical('wellness_drugs', 'write', 'wellness')).toBe(true);
+    expect(isValidPermissionForVertical('wellness_drugs', 'write', 'generic')).toBe(false);
   });
 
   it('accepts cross-vertical permissions regardless of tenant', () => {

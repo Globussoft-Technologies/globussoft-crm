@@ -37,6 +37,7 @@ import { createRequire } from 'node:module';
 import prisma from '../../lib/prisma.js';
 
 const requireCJS = createRequire(import.meta.url);
+const permissionModule = requireCJS('../../middleware/requirePermission');
 const Module = requireCJS('node:module');
 
 const writeAuditMock = vi.fn().mockResolvedValue(undefined);
@@ -180,6 +181,7 @@ const prospect = {
 };
 
 beforeEach(() => {
+  permissionModule.PERMISSION_CACHE.delete(`${TENANT_ID}::${USER_ID}`);
   prisma.contact.findFirst.mockReset().mockResolvedValue(null);
   prisma.contact.findUnique.mockReset().mockResolvedValue(null);
   prisma.contact.update.mockReset();
@@ -609,6 +611,11 @@ describe('GET /api/contacts/:id/lifecycle-history', () => {
   });
 
   test('does not read Generic status activities for another CRM vertical', async () => {
+    permissionModule.PERMISSION_CACHE.set(`${TENANT_ID}::${USER_ID}`, {
+      permissions: new Set(['leads.read']),
+      timestamp: Date.now(),
+      vertical: 'wellness',
+    });
     prisma.contact.findFirst.mockResolvedValueOnce(prospect);
     prisma.auditLog.findMany.mockResolvedValueOnce([{
       id: 89,

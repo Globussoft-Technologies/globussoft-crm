@@ -130,7 +130,14 @@ function defaultFetch(url, opts) {
 }
 
 function renderExpenses() {
-  return render(<Expenses />);
+  return render(
+    <AuthContext.Provider value={{
+      user: { userId: 7, role: 'ADMIN' },
+      tenant: { id: 1, vertical: 'generic' },
+    }}>
+      <Expenses />
+    </AuthContext.Provider>,
+  );
 }
 
 function renderTravelExpenses() {

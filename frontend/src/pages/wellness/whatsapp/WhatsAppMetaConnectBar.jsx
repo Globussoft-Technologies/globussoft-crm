@@ -35,7 +35,7 @@ export default function WhatsAppMetaConnectBar({ isAdmin, isGeneric = false }) {
     let cancelled = false;
     (async () => {
       try {
-        // Non-admins get 403 from the ADMIN-gated status route — that is not an
+        // Roles without settings.manage get 403 from the protected status route — that is not an
         // error worth a toast on an inbox page, so stay silent and just render
         // the neutral bar.
         const res = await fetchApi("/api/whatsapp/config/status", { silent: true });

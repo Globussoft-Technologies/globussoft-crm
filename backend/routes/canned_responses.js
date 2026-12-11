@@ -1,7 +1,23 @@
 const express = require("express");
 const router = express.Router();
 const prisma = require("../lib/prisma");
-const { verifyRole } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
+const cannedResponseReadGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [{ module: "communications", action: "read" }],
+);
+const cannedResponseWriteGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [{ module: "communications", action: "write" }],
+);
+const cannedResponseUpdateGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [{ module: "communications", action: "update" }],
+);
+const cannedResponseDeleteGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [{ module: "communications", action: "delete" }],
+);
 
 function tenantOf(req, res) {
   const id = req.user?.tenantId;
@@ -13,7 +29,7 @@ function tenantOf(req, res) {
 }
 
 // GET /api/canned-responses?category=&fields=summary
-router.get("/", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.get("/", cannedResponseReadGate, async (req, res) => {
   try {
     const tenantId = tenantOf(req, res);
     if (tenantId == null) return;
@@ -47,7 +63,7 @@ router.get("/", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
 });
 
 // POST /api/canned-responses
-router.post("/", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.post("/", cannedResponseWriteGate, async (req, res) => {
   try {
     const { name, content, category } = req.body;
     if (!name || !content) {
@@ -71,7 +87,7 @@ router.post("/", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
 });
 
 // PUT /api/canned-responses/:id
-router.put("/:id", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.put("/:id", cannedResponseUpdateGate, async (req, res) => {
   try {
     const tenantId = tenantOf(req, res);
     if (tenantId == null) return;
@@ -98,7 +114,7 @@ router.put("/:id", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
 });
 
 // DELETE /api/canned-responses/:id
-router.delete("/:id", verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.delete("/:id", cannedResponseDeleteGate, async (req, res) => {
   try {
     const tenantId = tenantOf(req, res);
     if (tenantId == null) return;

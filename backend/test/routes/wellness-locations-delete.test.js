@@ -1,5 +1,5 @@
 /**
- * Unit tests for DELETE /api/wellness/locations/:id
+ * Unit tests for the /api/wellness/locations routes
  * (backend/routes/wellness.js — added 2026-05-30).
  *
  * What this pins
@@ -29,8 +29,9 @@
 import { describe, test, expect, beforeEach, vi } from 'vitest';
 import prisma from '../../lib/prisma.js';
 
-// ── Prisma surface required by the DELETE handler ────────────────────
+// ── Prisma surface required by the location handlers ─────────────────
 prisma.location = {
+  findMany: vi.fn(),
   findFirst: vi.fn(),
   delete: vi.fn(),
 };
@@ -73,14 +74,14 @@ const wellnessRouter = requireCJS('../../routes/wellness');
 const permissionModule = requireCJS('../../middleware/requirePermission');
 const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
-function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
-  seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical: 'wellness' });
+function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN', wellnessRole = 'admin', permissions } = {}) {
+  seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical: 'wellness', permissions });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
     // wellnessRole='admin' + vertical='wellness' so verifyWellnessRole's
     // 'admin' allowed-token branch fires immediately without a DB lookup.
-    req.user = { userId, tenantId, role, wellnessRole: 'admin', vertical: 'wellness' };
+    req.user = { userId, tenantId, role, wellnessRole, vertical: 'wellness' };
     next();
   });
   app.use('/api/wellness', wellnessRouter);
@@ -88,6 +89,7 @@ function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
 }
 
 beforeEach(() => {
+  prisma.location.findMany.mockReset().mockResolvedValue([]);
   prisma.location.findFirst.mockReset();
   prisma.location.delete.mockReset();
   prisma.patient.count.mockReset();
@@ -105,6 +107,29 @@ beforeEach(() => {
   prisma.resource.count.mockResolvedValue(0);
   prisma.holiday.count.mockResolvedValue(0);
   prisma.register.count.mockResolvedValue(0);
+});
+
+describe('GET /api/wellness/locations — contact PII masking', () => {
+  test('telecaller stays masked even when settings.read opens the page', async () => {
+    prisma.location.findMany.mockResolvedValue([{
+      id: 42,
+      name: 'Ranchi',
+      phone: '+91 9637866666',
+      email: 'branch@example.com',
+    }]);
+
+    const res = await request(makeApp({
+      userId: 19,
+      role: 'USER',
+      wellnessRole: 'telecaller',
+      permissions: ['settings.read'],
+    })).get('/api/wellness/locations');
+
+    expect(res.status).toBe(200);
+    expect(res.body[0].phone).toBe('+919****6666');
+    expect(res.body[0].email).toBe('b****@example.com');
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
 });
 
 // ── D2: 404 not found ───────────────────────────────────────────────

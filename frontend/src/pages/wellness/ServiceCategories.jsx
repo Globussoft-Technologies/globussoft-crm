@@ -1,9 +1,9 @@
 /**
  * Wave 7 Agent A — Service Categories admin page (PRD Gap §10 #1).
  *
- * Hierarchical taxonomy CRUD for the new ServiceCategory model. Manager+
- * gated via App.jsx's RoleGuard wrapper. Pattern mirrors Locations.jsx —
- * inline form + list + edit-in-place + soft-toggle isActive.
+ * Hierarchical taxonomy CRUD for the ServiceCategory model. Pattern mirrors
+ * Locations.jsx with inline creation, list management, modal editing, and
+ * soft-toggle isActive.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Stethoscope, Plus, Pencil, Trash2, Upload, X, Search, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -59,13 +59,17 @@ export default function ServiceCategories() {
   // services.write RBAC). Fail closed until perms resolve so buttons
   // don't flash visible during the initial fetch.
   const { hasPermission, isReady: permsReady } = usePermissions();
-  const canManageServices = permsReady && hasPermission('services', 'write');
+  const [editingId, setEditingId] = useState(null);
+  const canReadCategories = permsReady && hasPermission('wellness_service_categories', 'read');
+  const canCreateCategories = permsReady && hasPermission('wellness_service_categories', 'write');
+  const canUpdateCategories = permsReady && hasPermission('wellness_service_categories', 'update');
+  const canDeleteCategories = permsReady && hasPermission('wellness_service_categories', 'delete');
+  const canChangeCategories = canCreateCategories || canUpdateCategories || canDeleteCategories;
   const [categories, setCategories] = useState([]);
   const [categoryOptions, setCategoryOptions] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [showAdd, setShowAdd] = useState(false);
-  const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -147,7 +151,7 @@ export default function ServiceCategories() {
       isActive: cat.isActive !== false,
       imageUrl: cat.imageUrl || '',
     });
-    setShowAdd(true);
+    setShowAdd(false);
   };
 
   const submit = async (e) => {
@@ -175,6 +179,18 @@ export default function ServiceCategories() {
     setSaving(false);
   };
 
+  useEffect(() => {
+    if (!editingId) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape' && !saving && !uploading) {
+        setForm(EMPTY_FORM);
+        setEditingId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingId, saving, uploading]);
+
   const remove = async (cat) => {
     const ok = await notify.confirm({
       title: 'Delete service category',
@@ -191,13 +207,52 @@ export default function ServiceCategories() {
     } catch (_err) { /* fetchApi toasts */ }
   };
 
+  const renderFormFields = () => (
+    <>
+      <input required placeholder="Name (e.g. Hair Restoration)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+      <select value={form.parentId || ''} onChange={(e) => setForm({ ...form, parentId: e.target.value })}>
+        <option value="">— No parent (root)</option>
+        {categoryOptions.filter((c) => c.id !== editingId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+      </select>
+      <input type="number" placeholder="Display order" value={form.displayOrder} onChange={(e) => setForm({ ...form, displayOrder: e.target.value })} />
+      <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} />
+        Active
+      </label>
+      <div style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.5rem 0' }}>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          onChange={onPickImage}
+          style={{ display: 'none' }}
+        />
+        {form.imageUrl ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <img src={form.imageUrl} alt="" style={{ width: 56, height: 56, borderRadius: 6, objectFit: 'cover', border: '1px solid var(--border-soft, rgba(255,255,255,0.1))' }} />
+            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.4rem 0.7rem', background: 'transparent', border: '1px solid var(--border-soft, rgba(255,255,255,0.15))', borderRadius: 6, color: 'var(--text-primary)', cursor: 'pointer', fontSize: '0.8rem' }}>
+              <Upload size={13} /> {uploading ? 'Uploading…' : 'Replace'}
+            </button>
+            <button type="button" onClick={() => setForm({ ...form, imageUrl: '' })} title="Remove image" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.4rem 0.7rem', background: 'transparent', border: '1px solid var(--border-soft, rgba(255,255,255,0.15))', borderRadius: 6, color: 'var(--danger-color, #ef4444)', cursor: 'pointer', fontSize: '0.8rem' }}>
+              <X size={13} /> Remove
+            </button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.5rem 0.8rem', background: 'transparent', border: '1px dashed var(--border-soft, rgba(255,255,255,0.2))', borderRadius: 6, color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '0.85rem' }}>
+            <Upload size={14} /> {uploading ? 'Uploading…' : 'Upload image'}
+          </button>
+        )}
+      </div>
+    </>
+  );
+
   return (
     <div style={{ padding: '2rem', animation: 'fadeIn 0.5s ease-out' }}>
       <PageHeader
         icon={Stethoscope}
         title="Service categories"
         description={`${total} categor${total === 1 ? 'y' : 'ies'}${q.trim() ? ' matching your search' : ''} — hierarchical taxonomy for the service catalogue.`}
-        inlineBadge={permsReady && !canManageServices ? (
+        inlineBadge={permsReady && !canChangeCategories ? (
           <span
             title="You can view categories but can't make changes."
             style={{ fontSize: '0.7rem', padding: '0.2rem 0.55rem', borderRadius: 999, background: 'var(--subtle-bg)', color: 'var(--text-secondary)', border: '1px solid var(--border-color)', fontWeight: 500 }}
@@ -206,23 +261,24 @@ export default function ServiceCategories() {
           </span>
         ) : null}
       >
-        {canManageServices && (
+        {canReadCategories && (
           <CsvImportExportToolbar
             entity="service-categories"
             label="Service Categories"
             filters={{ q: q || undefined }}
             formats={['csv', 'xlsx']}
             onImported={load}
+            allowImport={canCreateCategories}
           />
         )}
-        {canManageServices && (
+        {canCreateCategories && (
           <button onClick={() => (showAdd ? resetForm() : setShowAdd(true))} style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', padding: '0.5rem 1rem', background: 'var(--primary-color, var(--accent-color))', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer' }}>
             <Plus size={16} /> {showAdd ? 'Cancel' : 'New category'}
           </button>
         )}
       </PageHeader>
 
-      {showAdd && canManageServices && (
+      {showAdd && canCreateCategories && !editingId && (
         <form onSubmit={submit} style={{ background: 'var(--bg-elev)', padding: '1rem', borderRadius: 8, marginBottom: '1.5rem', display: 'grid', gap: '0.75rem', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))' }}>
           <input required placeholder="Name (e.g. Hair Restoration)" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           <select value={form.parentId || ''} onChange={(e) => setForm({ ...form, parentId: e.target.value })}>
@@ -262,6 +318,41 @@ export default function ServiceCategories() {
             {saving ? 'Saving…' : editingId ? 'Save changes' : 'Create category'}
           </button>
         </form>
+      )}
+
+      {editingId && canUpdateCategories && (
+        <div
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !saving && !uploading) resetForm();
+          }}
+          style={{ position: 'fixed', inset: 0, zIndex: 1200, background: 'rgba(15, 23, 42, 0.58)', backdropFilter: 'blur(6px)', display: 'grid', placeItems: 'center', padding: '1rem' }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="service-category-edit-title"
+            onClick={(event) => event.stopPropagation()}
+            style={{ width: 'min(560px, 100%)', maxHeight: 'min(90vh, 760px)', overflowY: 'auto', padding: '1.25rem', borderRadius: 12, background: 'var(--surface-color, var(--bg-elev, #fff))', color: 'var(--text-primary)', border: '1px solid var(--border-color, rgba(0,0,0,0.12))', boxShadow: '0 24px 64px rgba(0,0,0,0.28)' }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', marginBottom: '1rem' }}>
+              <h2 id="service-category-edit-title" style={{ margin: 0, fontSize: '1.15rem' }}>Edit service category</h2>
+              <button type="button" onClick={resetForm} disabled={saving || uploading} aria-label="Close edit dialog" title="Close" style={ICON_BTN_STYLE}>
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={submit} style={{ display: 'grid', gap: '0.75rem', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))' }}>
+              {renderFormFields()}
+              <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.25rem' }}>
+                <button type="button" onClick={resetForm} disabled={saving || uploading} style={{ padding: '0.6rem 1rem', background: 'transparent', color: 'var(--text-primary)', border: '1px solid var(--border-color, rgba(0,0,0,0.16))', borderRadius: 6, cursor: 'pointer' }}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={saving || uploading} style={{ padding: '0.6rem 1rem', background: 'var(--primary-color, var(--accent-color))', color: '#fff', border: 'none', borderRadius: 6, cursor: 'pointer' }}>
+                  {saving ? 'Saving…' : 'Save changes'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
       )}
 
       <div style={{ display: 'flex', gap: '0.6rem', marginBottom: '1rem', alignItems: 'stretch', flexWrap: 'wrap' }}>
@@ -325,7 +416,7 @@ export default function ServiceCategories() {
               <th style={TH_STYLE}>Order</th>
               <th style={TH_STYLE}>Services</th>
               <th style={TH_STYLE}>Status</th>
-              {canManageServices && <th style={{ ...TH_STYLE, textAlign: 'right' }}>Actions</th>}
+              {(canUpdateCategories || canDeleteCategories) && <th style={{ ...TH_STYLE, textAlign: 'right' }}>Actions</th>}
             </tr>
           </thead>
           <tbody>
@@ -355,15 +446,19 @@ export default function ServiceCategories() {
                       {c.isActive ? 'Active' : 'Inactive'}
                     </span>
                   </td>
-                  {canManageServices && (
+                  {(canUpdateCategories || canDeleteCategories) && (
                     <td style={{ ...TD_STYLE, textAlign: 'right', whiteSpace: 'nowrap' }}>
                       <div style={{ display: 'inline-flex', gap: '0.4rem' }}>
-                        <button onClick={() => startEdit(c)} title="Edit" aria-label={`Edit ${c.name}`} style={ICON_BTN_STYLE}>
-                          <Pencil size={14} />
-                        </button>
-                        <button onClick={() => remove(c)} title="Delete" aria-label={`Delete ${c.name}`} style={DANGER_ICON_BTN_STYLE}>
-                          <Trash2 size={14} />
-                        </button>
+                        {canUpdateCategories && (
+                          <button onClick={() => startEdit(c)} title="Edit" aria-label={`Edit ${c.name}`} style={ICON_BTN_STYLE}>
+                            <Pencil size={14} />
+                          </button>
+                        )}
+                        {canDeleteCategories && (
+                          <button onClick={() => remove(c)} title="Delete" aria-label={`Delete ${c.name}`} style={DANGER_ICON_BTN_STYLE}>
+                            <Trash2 size={14} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   )}

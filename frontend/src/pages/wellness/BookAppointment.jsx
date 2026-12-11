@@ -141,9 +141,6 @@ export default function BookAppointment() {
   });
   const canStaffBookForPatient = !isCustomerSession && isStaffIdentity && (
     isOwner
-    || currentUserType === "OWNER"
-    || userRole === "ADMIN"
-    || userRole === "MANAGER"
     || hasPermission("book_appointment", "write")
   );
   // The shared route has two explicit UX modes. A USER/customer account stays

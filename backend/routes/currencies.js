@@ -1,11 +1,16 @@
 const express = require("express");
 const router = express.Router();
 const prisma = require("../lib/prisma");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 // #527 (CRIT-02 hardening): currency CRUD is admin-only. GET stays open
 // (USERs need rates to render deal/invoice values). POST /convert is also
 // open — it's a calculation endpoint with no side effect.
-const adminOnly = [verifyToken, verifyRole(["ADMIN"])];
+const currencyManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "settings", action: "manage" }],
+);
+const adminOnly = [verifyToken, currencyManageGate];
 
 // Default currency set used when a tenant has not yet initialized anything.
 const DEFAULTS = [

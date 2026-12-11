@@ -3,7 +3,7 @@
 // Surface: search a patient -> see wallet balance + recent transactions
 // (CREDIT_GIFTCARD / CREDIT_CASHBACK / CREDIT_REFUND / DEBIT_*). Admin
 // can also fire a manual credit/debit row from this page; routes are
-// gated to ADMIN role on the backend.
+// gated by the patient's wallet permissions on the backend.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Wallet as WalletIcon, Search, Plus, Minus, Gift, X } from 'lucide-react';
 import { fetchApi } from '../../utils/api';

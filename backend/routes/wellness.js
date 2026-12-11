@@ -82,9 +82,9 @@ const {
 // full PHI. Disclosure events on UNMASKED reads emit a PII_DISCLOSED audit
 // row.
 const {
-  shouldMaskForViewer,
   _maskRow,
   maskRows,
+  shouldMaskForViewer,
   auditDisclosureDetails,
 } = require("../lib/piiMask");
 // #313/#244 datetime callsite-sweep: tenant-aware datetime helpers. The
@@ -120,13 +120,12 @@ const { verifyWellnessRole } = require("../middleware/wellnessRole");
 const { roleOrWellnessPermission } = require("../middleware/wellnessPermissionGate");
 const WELLNESS_ROUTE_OPTIONS = {
   wellnessTenantRequired: true,
-  allowListedWellnessRoles: true,
 };
 const wellnessPageGate = (roles, module, action) =>
   roleOrWellnessPermission(roles, [{ module, action }], WELLNESS_ROUTE_OPTIONS);
-const membershipPlanWriteGate = verifyWellnessRole(["admin", "manager"], {
-  anyOfPermissions: [{ module: "services", action: "write" }],
-});
+const membershipPlanWriteGate = wellnessPageGate([], "wellness_memberships", "write");
+const membershipPlanUpdateGate = wellnessPageGate([], "wellness_memberships", "update");
+const membershipPlanDeleteGate = wellnessPageGate([], "wellness_memberships", "delete");
 // RBAC permission gate for the staff-authed "My Prescriptions" page 
 // see GET /api/wellness/my-prescriptions below. Lets any role granted
 // `my_prescriptions.read` view their OWN linked Patient's Rx without
@@ -472,7 +471,6 @@ const patientReadPermissionGate = verifyWellnessRole([
   "manager",
 ], {
   anyOfPermissions: [{ module: "patients", action: "read" }],
-  deny: ["helper"],
 });
 const patientReadGate = (req, res, next) =>
   patientReadPermissionGate(req, res, () => {
@@ -488,9 +486,15 @@ const patientWriteGate = adminOrPerm("patients", "write");
 const patientUpdateGate = adminOrPerm("patients", "update");
 const patientDeleteGate = adminOrPerm("patients", "delete");
 const patientExportGate = adminOrPerm("patients", "export");
+const calendarMeetingWriteGate = wellnessAnyPerm([
+  { module: "calendar", action: "write" },
+]);
 const patientCsvExportGate = verifyWellnessRole(
   ["telecaller", "admin", "manager"],
-  { anyOfPermissions: [{ module: "patients", action: "export" }] },
+  { anyOfPermissions: [
+    { module: "patients", action: "export" },
+    { module: "patients", action: "export_masked" },
+  ] },
 );
 // A clinical visit contains PHI. Schedule access does not imply permission to
 // read the clinical record; the exact Visits read grant controls this API.
@@ -526,9 +530,13 @@ const visitInventoryUpdateGate = wellnessAnyPerm([
 ]);
 const prescriptionReadGate = adminOrPerm("prescriptions", "read");
 const prescriptionWriteGate = verifyWellnessRole(["doctor", "admin"], {
+  anyOfPermissions: [{ module: "prescriptions", action: "write" }],
+  permissionsAuthoritative: true,
   denialCode: "CLINICAL_ROLE_REQUIRED",
 });
 const prescriptionUpdateGate = verifyWellnessRole(["doctor", "admin"], {
+  anyOfPermissions: [{ module: "prescriptions", action: "update" }],
+  permissionsAuthoritative: true,
   denialCode: "CLINICAL_ROLE_REQUIRED",
 });
 const consentReadGate = adminOrPerm("consents", "read");
@@ -1168,13 +1176,11 @@ const activeTreatmentReadGate = verifyWellnessRole([
   "admin",
   "manager",
 ], {
-  anyOfPermissions: [
-    { module: "patients", action: "read" },
-    { module: "visits", action: "read" },
-  ],
-  deny: ["telecaller", "helper"],
+  anyOfPermissions: [{ module: "wellness_treatment_plans", action: "read" }],
 });
 const treatmentPlanUpdateGate = verifyWellnessRole(["doctor", "admin"], {
+  anyOfPermissions: [{ module: "patients", action: "update" }],
+  permissionsAuthoritative: true,
   denialCode: "CLINICAL_ROLE_REQUIRED",
 });
 
@@ -1336,58 +1342,57 @@ router.get("/patients", patientReadGate, async (req, res) => {
     // list (`['name','phone','email','dob']`). Reviewers querying for
     // PII_DISCLOSED rows are looking for phone/email/dob leaks; a
     // name-only slim read isn't in that risk class.
+    // Page access is controlled by `patientReadGate`; it does not imply the
+    // same PHI disclosure level for every staff member. Keep the established
+    // viewer policy: tenant admins/managers and clinical staff see the full
+    // record, while a receptionist may see contact details only when their
+    // role assignment belongs to this tenant. Receptionists never see DOB.
+    const userRole = String(req.user.role || "").toUpperCase();
+    const wellnessRole = String(req.user.wellnessRole || "").toLowerCase();
+    const canReadAllPatientPii = Boolean(req.user.isOwner) ||
+      ["ADMIN", "MANAGER"].includes(userRole) ||
+      ["doctor", "professional"].includes(wellnessRole);
+    let canReadReceptionistContactPii = false;
+    if (!canReadAllPatientPii && wellnessRole === "receptionist") {
+      try {
+        const assignment = await prisma.userRole.findUnique({
+          where: { userId: req.user.userId },
+          select: { role: { select: { key: true, tenantId: true } } },
+        });
+        canReadReceptionistContactPii =
+          String(assignment?.role?.key || "").toUpperCase() === "RECEPTIONIST" &&
+          Number(assignment.role.tenantId) === Number(req.user.tenantId);
+      } catch (assignmentError) {
+        // Fail closed on a missing or failed role-assignment lookup.
+        console.warn("[wellness] receptionist role lookup failed:", assignmentError.message);
+      }
+    }
+    const canReadPatientIdentity = canReadAllPatientPii || canReadReceptionistContactPii;
     if (!wantFullShape) {
-      const outPatientsSlim = shouldMaskForViewer(req)
+      const outPatientsSlim = !canReadPatientIdentity
         ? maskRows(patients, ["name", "firstName", "lastName", "displayName"])
         : patients;
       return res.json({ patients: outPatientsSlim, total });
     }
     const piiFields = ["name", "firstName", "lastName", "displayName", "phone", "secondaryPhone", "email", "dob"];
-    let maskPatientListPii = shouldMaskForViewer(req);
-    let receptionistViewer = false;
-    if (maskPatientListPii && req.user?.userId) {
-      try {
-        // Receptionists need contact details to handle booking and front-desk
-        // work. Their RBAC role is separate from `wellnessRole`, so resolve it
-        // from the tenant-scoped assignment instead of treating every USER as
-        // a low-trust telecaller/helper. Keep fail-closed behavior on lookup
-        // errors and audit the resulting unmasked disclosure below.
-        const assignment = await prisma.userRole.findUnique({
-          where: { userId: req.user.userId },
-          select: { role: { select: { key: true, tenantId: true } } },
-        });
-        if (
-          assignment?.role?.tenantId === req.user.tenantId &&
-          String(assignment.role.key || "").toUpperCase() === "RECEPTIONIST"
-        ) {
-          maskPatientListPii = false;
-          receptionistViewer = true;
-        }
-      } catch (roleLookupError) {
-        console.warn(
-          "[wellness] patient-list role lookup failed; keeping PII masked:",
-          roleLookupError.message,
-        );
-      }
-    }
-    const outPatients = receptionistViewer
-      ? maskRows(patients, ["dob"])
-      : maskPatientListPii
-        ? maskRows(patients, piiFields)
-        : patients;
-    if (!maskPatientListPii && patients.length > 0) {
-      const disclosedFields = receptionistViewer
+    const disclosedFields = canReadAllPatientPii
+      ? piiFields
+      : canReadReceptionistContactPii
         ? piiFields.filter((field) => field !== "dob")
-        : piiFields;
+        : [];
+    const outPatients = canReadAllPatientPii
+      ? patients
+      : canReadReceptionistContactPii
+        ? maskRows(patients, ["dob"])
+        : maskRows(patients, piiFields);
+    if (disclosedFields.length > 0 && patients.length > 0) {
       writeAudit(
         "Patient",
         "PII_DISCLOSED",
         null,
         req.user.userId,
         req.user.tenantId,
-        auditDisclosureDetails(req, "patient_list", patients, {
-          fields: disclosedFields,
-        }),
+        auditDisclosureDetails(req, "patient_list", patients, { fields: disclosedFields }),
       ).catch((auditErr) => {
         console.warn(
           "[wellness] audit Patient PII_DISCLOSED failed:",
@@ -1450,8 +1455,10 @@ router.get("/patients.csv", patientCsvExportGate, async (req, res) => {
       take: limit,
       skip: offset,
     });
-    // Decide mask: query flag wins; otherwise role-based.
-    const mustMask = wantMasked || shouldMaskForViewer(req);
+    // A requested masked export stays masked. Otherwise the patient's export
+    // permission controls whether identifying fields are included.
+    const canExportPatientPii = await userHasPermission(req.user, "patients", "export");
+    const mustMask = wantMasked || !canExportPatientPii;
     const piiFields = ["name", "phone", "email", "dob"];
     const rows = mustMask ? maskRows(patients, piiFields) : patients;
 
@@ -1839,9 +1846,10 @@ async function buildPatientExportPayload(req) {
       },
     },
   });
-  // Apply PII mask for low-trust viewers (mirrors patients.csv policy).
+  // Apply a requested mask or honor the permission that allowed this export.
   const wantMasked = req.query.masked === "1" || req.query.masked === "true";
-  const mustMask = wantMasked || shouldMaskForViewer(req);
+  const canExportPatientPii = await userHasPermission(req.user, "patients", "export");
+  const mustMask = wantMasked || !canExportPatientPii;
   const piiFields = ["name", "phone", "email", "dob"];
   const rows = mustMask ? maskRows(patients, piiFields) : patients;
 
@@ -2348,7 +2356,7 @@ router.get("/patients/:id/visits", patientReadGate, async (req, res) => {
 // and write the Activity against that contactId. Mirrors the generic
 // POST /api/contacts/:id/activities handler so patient + contact meetings
 // land in the same activity stream.
-router.post("/patients/:id/activities", patientWriteGate, async (req, res) => {
+router.post("/patients/:id/activities", calendarMeetingWriteGate, async (req, res) => {
   try {
     const patientId = parseInt(req.params.id);
     const patient = await prisma.patient.findFirst({
@@ -3456,14 +3464,13 @@ router.get("/visits", visitReadGate, async (req, res) => {
       ];
     }
 
-    // #280: professional/helper PHI scope. Bypass for ADMIN/MANAGER (org oversight).
-    // "professional" is the canonical wellnessRole post-#214; "stylist" kept
-    // for back-compat with older tokens / hypothetical future seeds.
+    // visits.read grants list access; assigned staff see their own clinical
+    // visits plus non-clinical work. Organization-wide visibility requires the
+    // explicit visits.read_all grant.
     const wRole = req.user?.wellnessRole;
-    const isOrgRole =
-      req.user?.role === "ADMIN" || req.user?.role === "MANAGER";
+    const canReadAllVisits = await userHasPermission(req.user, "visits", "read_all");
     if (
-      !isOrgRole &&
+      !canReadAllVisits &&
       (wRole === "professional" || wRole === "stylist" || wRole === "helper")
     ) {
       where.OR = [
@@ -3488,12 +3495,13 @@ router.get("/visits", visitReadGate, async (req, res) => {
     // #324: doctor calendar PHI scope. A doctor opening /wellness/calendar
     // was seeing every other practitioner's column (16 doctors + professionals)
     //  that's other clinicians' patient lists, prescriptions, and consents
-    // surfaced via the visit row. Issue body explicitly asks for "Doctor
-    // should see Own calendar column, own patients' Rx + consent". Scope
-    // their visit feed to visits they're the assigned doctor on. ADMIN /
-    // MANAGER keep org-wide oversight, and the explicit ?doctorId= query
-    // path (used by the per-doctor profile view) is preserved.
-    if (!isOrgRole && wRole === "doctor") {
+    // surfaced via the visit row. Scope the default doctor feed to assigned
+    // visits; an explicit visits.read_all grant allows organization-wide
+    // oversight. The explicit ?doctorId= query path remains preserved.
+    const isScopedDoctor = wRole === "doctor" &&
+      !canReadAllVisits &&
+      !["ADMIN", "MANAGER"].includes(String(req.user?.role || "").toUpperCase());
+    if (isScopedDoctor) {
       where.AND = [
         ...(Array.isArray(where.AND) ? where.AND : []),
         {
@@ -6165,9 +6173,8 @@ function normalizeSupportedBookingTypesInput(raw) {
   return { value: JSON.stringify(normalized) };
 }
 
-const serviceCatalogWriteGate = verifyWellnessRole(["admin", "manager"], {
-  anyOfPermissions: [{ module: "services", action: "write" }],
-});
+const serviceCatalogWriteGate = wellnessPageGate([], "wellness_services", "write");
+const serviceCatalogUpdateGate = wellnessPageGate([], "wellness_services", "update");
 
 router.post("/services", serviceCatalogWriteGate, async (req, res) => {
   try {
@@ -6327,7 +6334,7 @@ router.post("/services", serviceCatalogWriteGate, async (req, res) => {
 
 router.put(
   "/services/:id",
-  serviceCatalogWriteGate,
+  serviceCatalogUpdateGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id);
@@ -7046,7 +7053,7 @@ router.post(
 
 router.put(
   "/membership-plans/:id",
-  membershipPlanWriteGate,
+  membershipPlanUpdateGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -7139,7 +7146,7 @@ router.put(
 // until expiry. Only stops new sales of this plan.
 router.delete(
   "/membership-plans/:id",
-  adminOrPerm("services", "write"),
+  membershipPlanDeleteGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -7192,7 +7199,7 @@ const staffMembershipWriteGate = verifyWellnessRole([
 ], {
   anyOfPermissions: [
     { module: "patients", action: "write" },
-    { module: "services", action: "write" },
+    { module: "wellness_memberships", action: "write" },
   ],
 });
 
@@ -7603,7 +7610,7 @@ router.post("/memberships/:id/redeem", staffMembershipWriteGate, async (req, res
 //     by remaining-balance fraction across the entitlements array)
 //   - expiring-this-week count (active + endDate within next 7 days)
 //   - expired count (status='expired' OR endDate < now)
-// Tenant-scoped; admin/manager only (mirrors POS/staff/POS-extras gating).
+// Tenant-scoped; access follows the explicit wellness_memberships.read grant.
 //
 // Deferred-revenue maths: a membership's "remaining value" is plan.price *
 // (sum(b.remaining) / sum(plan_qty)). That isn't a perfect dollar-cost
@@ -7614,7 +7621,6 @@ router.get(
   "/memberships/dashboard",
   verifyWellnessRole(["admin", "manager"], {
     anyOfPermissions: [{ module: "wellness_memberships", action: "read" }],
-    deny: ["clinical", "doctor", "professional", "helper", "telecaller"],
   }),
   async (req, res) => {
     try {
@@ -7833,12 +7839,6 @@ router.put(
       });
       if (!existing)
         return res.status(404).json({ error: "Recommendation not found" });
-      if (req.user.role !== "ADMIN" && req.user.role !== "MANAGER") {
-        return res.status(403).json({
-          error: "Only ADMIN or MANAGER can amend recommendations",
-          code: "AMEND_FORBIDDEN",
-        });
-      }
       if (existing.status !== "pending" && existing.status !== "snoozed") {
         return res.status(422).json({
           error: `Cannot amend a recommendation in status '${existing.status}'`,
@@ -8219,16 +8219,15 @@ router.get("/locations", async (req, res) => {
       orderBy: { name: "asc" },
       take: 200,
     });
-    // #679: Locations carry clinic-staff phone + email + address. ADMIN /
-    // MANAGER / clinical staff see full contact info (they need it to call
-    // the clinic / route patients). Telecaller / helper / generic USER on a
-    // wellness tenant see masked phone + email (the address itself is OK to
-    // show  it's the clinic's public street address).
+    // Page access and disclosure of location contact details are separate:
+    // settings.read opens the page, while the shared PII policy determines
+    // whether phone/email remain visible to this viewer.
     const fields = ["phone", "email"];
-    const out = shouldMaskForViewer(req)
+    const maskLocationContacts = shouldMaskForViewer(req);
+    const out = maskLocationContacts
       ? maskRows(locations, fields)
       : locations;
-    if (!shouldMaskForViewer(req) && locations.length > 0) {
+    if (!maskLocationContacts && locations.length > 0) {
       // Emit PII_DISCLOSED audit for any caller who saw the unmasked rows.
       // Fire-and-forget; audit failures must not block the response.
       writeAudit(
@@ -17173,20 +17172,9 @@ function saveBrandingLogoLocally(file, tenantId) {
   return `/api/uploads/branding/tenant-${tenantId}/${filename}`;
 }
 
-function requireTenantAdmin(req, res, next) {
-  if (!req.user || req.user.role !== "ADMIN") {
-    // Neutral copy + structured code  no internal role-taxonomy leakage.
-    return res.status(403).json({
-      error: "You do not have permission to perform this action",
-      code: "TENANT_ADMIN_REQUIRED",
-    });
-  }
-  next();
-}
-
 router.post(
   "/branding/logo",
-  requireTenantAdmin,
+  adminOrPerm("settings", "manage"),
   (req, res, next) => {
     brandingLogoUpload.single("logo")(req, res, (err) => {
       if (err) {
@@ -17263,7 +17251,7 @@ router.post(
 // DELETE /branding/logo (2026-07-08)  clears Tenant.logoUrl and removes the
 // underlying file from S3/disk. Companion to POST /branding/logo, whose only
 // prior path to "remove a logo" was uploading a replacement.
-router.delete("/branding/logo", requireTenantAdmin, async (req, res) => {
+router.delete("/branding/logo", adminOrPerm("settings", "manage"), async (req, res) => {
   try {
     const current = await prisma.tenant.findUnique({
       where: { id: req.user.tenantId },
@@ -17284,7 +17272,7 @@ router.delete("/branding/logo", requireTenantAdmin, async (req, res) => {
   }
 });
 
-router.put("/branding/color", requireTenantAdmin, async (req, res) => {
+router.put("/branding/color", adminOrPerm("settings", "manage"), async (req, res) => {
   try {
     const { brandColor } = req.body || {};
     if (
@@ -17307,7 +17295,7 @@ router.put("/branding/color", requireTenantAdmin, async (req, res) => {
   }
 });
 
-router.put("/branding/theme-color", requireTenantAdmin, async (req, res) => {
+router.put("/branding/theme-color", adminOrPerm("settings", "manage"), async (req, res) => {
   try {
     const { themeColor } = req.body || {};
     if (
@@ -17388,15 +17376,10 @@ router.get("/branding", async (req, res) => {
 // Referral lifecycle: pending -> signed_up -> first_visit -> rewarded.
 // /referrals/:id/reward writes the bonus points + flips status atomically.
 
-function requireManagerPlus(req, res, next) {
-  const role = req.user?.role;
-  if (role === "ADMIN" || role === "MANAGER") return next();
-  // Neutral copy + structured code  no internal role-taxonomy leakage.
-  return res.status(403).json({
-    error: "You do not have permission to perform this action",
-    code: "MANAGER_ROLE_REQUIRED",
-  });
-}
+const loyaltyUpdateGate = requirePermission("wellness_loyalty", "update", {
+  wellnessTenantRequired: true,
+});
+const loyaltyWriteGate = wellnessAnyPerm([{ module: "wellness_loyalty", action: "write" }]);
 
 // #614  Loyalty rules (earn / burn config). Per-tenant row in LoyaltyConfig.
 // Defaults mirror the historic hardcoded rule (10% of spend) so behaviour is
@@ -17430,7 +17413,7 @@ router.get("/loyalty/rules", async (req, res) => {
   }
 });
 
-router.put("/loyalty/rules", requireManagerPlus, async (req, res) => {
+router.put("/loyalty/rules", loyaltyUpdateGate, async (req, res) => {
   try {
     const allowed = [
       "earnPerVisit",
@@ -17541,7 +17524,7 @@ router.get("/loyalty/:patientId", async (req, res) => {
 
 router.post(
   "/loyalty/:patientId/credit",
-  requireManagerPlus,
+  loyaltyWriteGate,
   async (req, res) => {
     try {
       const patientId = parseInt(req.params.patientId, 10);
@@ -17713,7 +17696,7 @@ router.post("/referrals", async (req, res) => {
   }
 });
 
-router.put("/referrals/:id/reward", requireManagerPlus, async (req, res) => {
+router.put("/referrals/:id/reward", loyaltyUpdateGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     const rewardPoints = parseInt(req.body.rewardPoints || 100, 10);

@@ -1,8 +1,13 @@
 const express = require('express');
-const { verifyToken, verifyRole } = require('../middleware/auth');
+const { verifyToken } = require('../middleware/auth');
+const { roleOrWellnessPermissionForSharedRoute } = require('../middleware/wellnessPermissionGate');
 const prisma = require('../lib/prisma');
 
 const router = express.Router();
+const calendarWriteGate = roleOrWellnessPermissionForSharedRoute(
+  ['ADMIN', 'MANAGER'],
+  [{ module: 'calendar', action: 'write' }],
+);
 
 // Get all block times for a tenant (wellness staff availability blocks)
 router.get('/', verifyToken, async (req, res) => {
@@ -80,7 +85,7 @@ router.get('/user/:userId', verifyToken, async (req, res) => {
 });
 
 // Create a new block time
-router.post('/', verifyToken, verifyRole(['ADMIN', 'MANAGER']), async (req, res) => {
+router.post('/', verifyToken, calendarWriteGate, async (req, res) => {
   try {
     const { tenantId } = req.user;
     const { targetUserId, startAt, endAt, reason, recurring } = req.body;
@@ -133,7 +138,7 @@ router.post('/', verifyToken, verifyRole(['ADMIN', 'MANAGER']), async (req, res)
 });
 
 // Update a block time
-router.patch('/:id', verifyToken, verifyRole(['ADMIN', 'MANAGER']), async (req, res) => {
+router.patch('/:id', verifyToken, calendarWriteGate, async (req, res) => {
   try {
     const { tenantId } = req.user;
     const { id } = req.params;
@@ -180,7 +185,7 @@ router.patch('/:id', verifyToken, verifyRole(['ADMIN', 'MANAGER']), async (req, 
 });
 
 // Delete a block time
-router.delete('/:id', verifyToken, verifyRole(['ADMIN', 'MANAGER']), async (req, res) => {
+router.delete('/:id', verifyToken, calendarWriteGate, async (req, res) => {
   try {
     const { tenantId } = req.user;
     const { id } = req.params;

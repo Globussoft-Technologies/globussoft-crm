@@ -22,7 +22,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render as rtlRender, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const fetchApiMock = vi.fn();
@@ -43,14 +43,27 @@ vi.mock('../utils/notify', () => ({
   NotifyProvider: ({ children }) => children,
 }));
 
-// AuthContext lives on App.jsx — re-mock it so the page reads a known role
-// without importing the real router-bound App. The page reads
-// `user.role === 'ADMIN'` to decide whether to show the Unblock button.
-vi.mock('../App', () => ({
-  AuthContext: React.createContext({ user: { id: 1, role: 'ADMIN' } }),
-}));
-
 import BlockedNumbers from '../pages/wellness/BlockedNumbers';
+import { AuthContext } from '../appContexts';
+
+function renderWithPermissions(element, permissions = [
+  'wellness_whatsapp_chatbox.read',
+  'wellness_whatsapp_chatbox.write',
+  'wellness_whatsapp_chatbox.delete',
+]) {
+  return rtlRender(
+    <AuthContext.Provider value={{
+      user: { userId: 1, role: 'USER', permissions },
+      tenant: { id: 1, vertical: 'wellness' },
+    }}>
+      {element}
+    </AuthContext.Provider>,
+  );
+}
+
+function render(element) {
+  return renderWithPermissions(element);
+}
 
 const sampleOptOuts = [
   {
@@ -94,7 +107,7 @@ beforeEach(() => {
 
 describe('<BlockedNumbers /> — list rendering', () => {
   it('fetches /api/whatsapp/opt-outs on mount and renders one row per opt-out', async () => {
-    render(<BlockedNumbers />);
+    renderWithPermissions(<BlockedNumbers />);
 
     await waitFor(() => {
       const call = fetchApiMock.mock.calls.find(
@@ -112,7 +125,7 @@ describe('<BlockedNumbers /> — list rendering', () => {
 
   it('renders an empty-state when no opt-outs exist', async () => {
     fetchApiMock.mockImplementation(() => Promise.resolve({ optOuts: [] }));
-    render(<BlockedNumbers />);
+    renderWithPermissions(<BlockedNumbers />);
 
     expect(await screen.findByText(/No blocked numbers/i)).toBeInTheDocument();
   });
@@ -121,7 +134,7 @@ describe('<BlockedNumbers /> — list rendering', () => {
 describe('<BlockedNumbers /> — Add modal', () => {
   it('clicking "Add blocked number" opens the modal', async () => {
     const user = userEvent.setup();
-    render(<BlockedNumbers />);
+    renderWithPermissions(<BlockedNumbers />);
     await screen.findByTestId('blocked-row-501');
 
     await user.click(screen.getByTestId('blocked-add-button'));
@@ -133,7 +146,7 @@ describe('<BlockedNumbers /> — Add modal', () => {
 
   it('submitting the form POSTs /api/whatsapp/opt-outs with contactPhone + reason', async () => {
     const user = userEvent.setup();
-    render(<BlockedNumbers />);
+    renderWithPermissions(<BlockedNumbers />);
     await screen.findByTestId('blocked-row-501');
 
     await user.click(screen.getByTestId('blocked-add-button'));
@@ -156,7 +169,7 @@ describe('<BlockedNumbers /> — Add modal', () => {
 describe('<BlockedNumbers /> — Unblock modal (DPDP §11 reason capture)', () => {
   it('clicking Unblock opens a modal asking for a reason', async () => {
     const user = userEvent.setup();
-    render(<BlockedNumbers />);
+    renderWithPermissions(<BlockedNumbers />);
     await screen.findByTestId('blocked-row-501');
 
     await user.click(screen.getByTestId('blocked-unblock-501'));
@@ -167,7 +180,7 @@ describe('<BlockedNumbers /> — Unblock modal (DPDP §11 reason capture)', () =
 
   it('disables the Confirm button until the reason is ≥10 chars', async () => {
     const user = userEvent.setup();
-    render(<BlockedNumbers />);
+    renderWithPermissions(<BlockedNumbers />);
     await screen.findByTestId('blocked-row-501');
 
     await user.click(screen.getByTestId('blocked-unblock-501'));
@@ -209,21 +222,7 @@ describe('<BlockedNumbers /> — Unblock modal (DPDP §11 reason capture)', () =
 
 describe('<BlockedNumbers /> — non-admin RBAC', () => {
   it('hides the Unblock button for non-admin users', async () => {
-    // Re-mock AuthContext to return a MANAGER (not ADMIN).
-    vi.resetModules();
-    vi.doMock('../App', () => ({
-      AuthContext: React.createContext({ user: { id: 1, role: 'MANAGER' } }),
-    }));
-    vi.doMock('../utils/api', () => ({
-      fetchApi: (...args) => fetchApiMock(...args),
-    }));
-    vi.doMock('../utils/notify', () => ({
-      useNotify: () => notifyObj,
-      NotifyProvider: ({ children }) => children,
-    }));
-    const { default: BlockedNumbersIsolated } = await import('../pages/wellness/BlockedNumbers');
-
-    render(<BlockedNumbersIsolated />);
+    renderWithPermissions(<BlockedNumbers />, ['wellness_whatsapp_chatbox.read']);
     await screen.findByTestId('blocked-row-501');
 
     expect(screen.queryByTestId('blocked-unblock-501')).not.toBeInTheDocument();

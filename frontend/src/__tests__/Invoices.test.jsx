@@ -4,11 +4,8 @@
  * Scope: pins the page-surface invariants for the daily-driver invoice
  * ledger — currency-aware money rendering, status badges + their hide/show
  * logic on row actions, Mark Paid + Void destructive flows, and the
- * inline create-invoice form POST shape.
- *
- * Drift note (vs. earlier #894 draft): the SUT does NOT use a drawer for
- * the Create Invoice form — the form is always-visible in the left column
- * of a 2-column grid. Tests pin the actual inline-form behavior.
+ * create-invoice dialog POST shape, including Wellness percentage tax and
+ * coupon calculations.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -182,6 +179,10 @@ const sampleProducts = [
   { id: 31, name: 'Aftercare kit', price: 500, discountedPrice: null },
 ];
 
+const sampleCoupons = [
+  { id: 51, code: 'SAVE10', discountType: 'PERCENT', discountValue: 10, isActive: true },
+];
+
 function defaultFetchMock(url, opts) {
   if (url === '/api/billing' && (!opts || !opts.method || opts.method === 'GET')) {
     return Promise.resolve(sampleInvoices);
@@ -195,6 +196,7 @@ function defaultFetchMock(url, opts) {
   if (url === '/api/wellness/patients/11/visits') return Promise.resolve([sampleVisit]);
   if (url === '/api/wellness/visits/501/consumptions') return Promise.resolve(sampleVisitConsumptions);
   if (url === '/api/wellness/services') return Promise.resolve(sampleServices);
+  if (url === '/api/wellness/coupons?isActive=true&limit=200') return Promise.resolve(sampleCoupons);
   if (url === '/api/wellness/products?paginate=true&page=1&limit=100') {
     return Promise.resolve({ items: sampleProducts, pagination: { total: sampleProducts.length } });
   }
@@ -570,7 +572,7 @@ describe('<Invoices /> — page surface', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /Void invoice INV-002/i }));
 
     await waitFor(() => expect(notifyPrompt).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.stringContaining('within 24 hours of payment'),
+      message: expect.stringContaining('within 5 days of payment'),
     })));
     await waitFor(() => expect(notifyConfirm).toHaveBeenCalledWith(expect.objectContaining({
       message: expect.stringContaining('does not refund money'),
@@ -783,7 +785,7 @@ describe('<Invoices /> — page surface', () => {
     fireEvent.click(screen.getByRole('button', { name: /Issue Invoice/i }));
 
     await waitFor(() => expect(notifyError).toHaveBeenCalled());
-    expect(notifyError.mock.calls[0][0]).toMatch(/Failed to create invoice/i);
+    expect(notifyError.mock.calls[0][0]).toBe('boom');
   });
 
   it('Mark Paid failure surfaces a notify.error', async () => {
@@ -1620,6 +1622,9 @@ describe('<Invoices /> — wellness customer invoice form', () => {
       expect(screen.getByLabelText(/Line item 2 product or service/i)).toHaveTextContent('Aftercare kit');
     });
     expect(screen.getByText('₹2500.00', { selector: 'strong' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Invoice tax percentage'), { target: { value: '5' } });
+    expect(screen.getByText(/Tax \(5%\)/)).toBeInTheDocument();
+    expect(screen.getByText(/2625\.00/, { selector: 'strong' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Billing address/i), { target: { value: '12 Clinic Road, Ranchi' } });
     fireEvent.change(screen.getByLabelText(/Shipping or service address/i), { target: { value: '12 Clinic Road, Ranchi' } });
     fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: '2026-01-01' } });
@@ -1640,7 +1645,8 @@ describe('<Invoices /> — wellness customer invoice form', () => {
       expect(body.customerEmail).toBe('priya@example.in');
       expect(body.billingAddress).toBe('12 Clinic Road, Ranchi');
       expect(body.paymentMode).toBe('upi');
-      expect(body.amount).toBe(2500);
+      expect(body.taxPercent).toBe(5);
+      expect(body.amount).toBe(2625);
       expect(body.lineItems).toEqual([
         expect.objectContaining({ type: 'service', itemId: '21', quantity: 1, unitPrice: '1500' }),
         expect.objectContaining({ type: 'product', itemId: '31', quantity: 2, unitPrice: '500' }),
@@ -1650,6 +1656,48 @@ describe('<Invoices /> — wellness customer invoice form', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: /Create Invoice/i })).toBeNull();
       expect(notifySuccess).toHaveBeenCalledWith('Invoice created successfully');
+    });
+  });
+
+  it('calculates a coupon against the subtotal plus tax and submits the final total', async () => {
+    renderInvoices(ADMIN_USER, { vertical: 'wellness', defaultCurrency: 'INR' });
+    await waitFor(() => expect(screen.getByText('Invoice Ledger')).toBeInTheDocument());
+    await openCreateInvoiceForm();
+
+    const patientPicker = screen.getByRole('combobox', { name: /Customer or patient/i });
+    fireEvent.focus(patientPicker);
+    fireEvent.click(screen.getByRole('option', { name: /Priya Sharma/i }));
+
+    const servicePicker = screen.getByRole('combobox', { name: /Line item 1 product or service/i });
+    fireEvent.click(servicePicker);
+    fireEvent.click(await screen.findByRole('option', { name: /Skin consultation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Add item/i }));
+    fireEvent.change(screen.getByLabelText(/Line item 2 type/i), { target: { value: 'coupon' } });
+    const couponPicker = screen.getByRole('combobox', { name: /Line item 2 product or service/i });
+    fireEvent.click(couponPicker);
+    fireEvent.click(await screen.findByRole('option', { name: /SAVE10 \(10% off\)/i }));
+    fireEvent.change(screen.getByLabelText('Invoice tax percentage'), { target: { value: '4' } });
+
+    expect(screen.getByLabelText(/Line item 2 unit price/i).value).toBe('-156.00');
+    expect(screen.getByText(/Discount \/ coupon/i)).toBeInTheDocument();
+    expect(screen.getByText(/1404\.00/, { selector: 'strong' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: '2026-01-01' } });
+    fireEvent.change(screen.getByLabelText(/Due date/i), { target: { value: '2099-12-31' } });
+    fireEvent.click(screen.getByRole('button', { name: /Issue Invoice/i }));
+
+    await waitFor(() => {
+      const call = fetchApiMock.mock.calls.find(
+        ([url, opts]) => url === '/api/billing' && opts?.method === 'POST',
+      );
+      expect(call).toBeTruthy();
+      const body = JSON.parse(call[1].body);
+      expect(body.taxPercent).toBe(4);
+      expect(body.amount).toBe(1404);
+      expect(body.lineItems).toEqual(expect.arrayContaining([
+        expect.objectContaining({ type: 'service', itemId: '21' }),
+        expect.objectContaining({ type: 'coupon', itemId: '51', unitPrice: null, quantity: 1 }),
+      ]));
     });
   });
 

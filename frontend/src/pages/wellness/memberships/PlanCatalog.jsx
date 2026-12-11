@@ -8,7 +8,7 @@ import { formatMoney } from '../../../utils/money';
 import { planGradient, deriveBenefits, durationLabel } from './utils';
 
 export function PlanCard({
-  plan, services = [], isAdmin, isOwned, menuOpen, onToggleMenu,
+  plan, services = [], isAdmin, canUpdate = false, canDelete = false, isOwned, menuOpen, onToggleMenu,
   onView, onEdit, onDelete, onDeactivate, onBuy,
 }) {
   const gradient = planGradient(plan);
@@ -113,7 +113,7 @@ export function PlanCard({
 
       {/* Three-dot menu — admin-only. Stops event propagation so the card's
           onClick (View) doesn't fire when the menu is being operated. */}
-      {isAdmin && (
+      {isAdmin && (canUpdate || canDelete) && (
         <div style={{ position: 'absolute', top: 10, right: 10, zIndex: 2 }} onClick={(e) => e.stopPropagation()}>
           <button
             type="button"
@@ -134,14 +134,16 @@ export function PlanCard({
                 zIndex: 3,
               }}
             >
-              <MenuItem icon={<Pencil size={14} />} label="Edit" onClick={onEdit} />
-              <MenuItem icon={<Trash2 size={14} />} label="Delete" onClick={onDelete} danger />
-              <MenuItem
-                icon={<Power size={14} />}
-                label={isActive ? 'Deactivate' : 'Activate'}
-                onClick={onDeactivate}
-                danger={isActive}
-              />
+              {canUpdate && <MenuItem icon={<Pencil size={14} />} label="Edit" onClick={onEdit} />}
+              {canDelete && <MenuItem icon={<Trash2 size={14} />} label="Delete" onClick={onDelete} danger />}
+              {canUpdate && (
+                <MenuItem
+                  icon={<Power size={14} />}
+                  label={isActive ? 'Deactivate' : 'Activate'}
+                  onClick={onDeactivate}
+                  danger={isActive}
+                />
+              )}
             </div>
           )}
         </div>

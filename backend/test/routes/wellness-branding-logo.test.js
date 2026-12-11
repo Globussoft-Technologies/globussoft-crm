@@ -60,8 +60,16 @@ s3Service.extractKeyFromUrl = vi.fn((url) =>
 );
 
 const wellnessRouter = requireCJS('../../routes/wellness');
+const permissionModule = requireCJS('../../middleware/requirePermission');
 
-function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
+function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN', permissions } = {}) {
+  if (permissions) {
+    permissionModule.PERMISSION_CACHE.set(`${tenantId}::${userId}`, {
+      permissions: new Set(permissions),
+      timestamp: Date.now(),
+      vertical: 'wellness',
+    });
+  }
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -77,6 +85,7 @@ function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 beforeEach(() => {
+  permissionModule.PERMISSION_CACHE.delete('1::7');
   prisma.tenant.findUnique.mockReset();
   prisma.tenant.update.mockReset();
   s3Service.uploadImage.mockReset();
@@ -84,7 +93,7 @@ beforeEach(() => {
   s3Service.deleteFile.mockResolvedValue(undefined);
 
   // Defaults: no prior logo, upload returns a fresh S3 URL, update echoes.
-  prisma.tenant.findUnique.mockResolvedValue({ logoUrl: null });
+  prisma.tenant.findUnique.mockResolvedValue({ vertical: 'wellness', logoUrl: null });
   prisma.tenant.update.mockResolvedValue({ id: 1 });
   s3Service.uploadImage.mockResolvedValue(
     `${S3_BASE}/branding/tenant-1/123-logo.png`,
@@ -93,11 +102,11 @@ beforeEach(() => {
 
 describe('POST /api/wellness/branding/logo — S3 upload + replace-deletes-old', () => {
   test('403 TENANT_ADMIN_REQUIRED for a non-admin role', async () => {
-    const res = await request(makeApp({ role: 'MANAGER' }))
+    const res = await request(makeApp({ role: 'MANAGER', permissions: [] }))
       .post('/api/wellness/branding/logo')
       .attach('logo', PNG, 'logo.png');
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('TENANT_ADMIN_REQUIRED');
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     expect(s3Service.uploadImage).not.toHaveBeenCalled();
   });
 
@@ -166,6 +175,7 @@ describe('POST /api/wellness/branding/logo — S3 upload + replace-deletes-old',
   test('200 REPLACE path: the previous S3 object is deleted (no orphan logos)', async () => {
     // A logo is already set on this tenant.
     prisma.tenant.findUnique.mockResolvedValue({
+      vertical: 'wellness',
       logoUrl: `${S3_BASE}/branding/tenant-1/OLD-logo.png`,
     });
     // The new upload lands at a distinct key.
@@ -187,6 +197,7 @@ describe('POST /api/wellness/branding/logo — S3 upload + replace-deletes-old',
 
   test('200 replace continues even when the old-key delete throws (best-effort)', async () => {
     prisma.tenant.findUnique.mockResolvedValue({
+      vertical: 'wellness',
       logoUrl: `${S3_BASE}/branding/tenant-1/OLD-logo.png`,
     });
     s3Service.uploadImage.mockResolvedValue(

@@ -1,14 +1,16 @@
 const express = require("express");
 const {
   verifyToken,
-  verifyRole,
   RBAC_DENIED_MESSAGE,
   RBAC_DENIED_CODE,
 } = require("../middleware/auth");
 const {
   requirePermission,
   requireAnyPermission,
+  userHasPermission,
 } = require("../middleware/requirePermission");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
+const { resolveTenantVerticalDetailed } = require("../lib/tenantVertical");
 const router = express.Router();
 const prisma = require("../lib/prisma");
 const audienceController = require("../controllers/audienceController");
@@ -621,6 +623,9 @@ function coerceValidatedContactIds(data) {
 async function canViewAllLeads(req) {
   if (!req || !req.user) return false;
   const vertical = req.user.vertical || "generic";
+  if (vertical === "wellness") {
+    return userHasPermission(req.user, "leads", "read");
+  }
   // Travel keeps the stricter rule: only ADMIN can see the full tenant.
   // Generic CRM keeps ADMIN/MANAGER unrestricted, while the tenant's lead
   // visibility setting controls every other staff role.
@@ -643,8 +648,11 @@ async function canViewAllLeads(req) {
 
 async function canReassignLead(req, contact) {
   if (!req || !req.user || !contact) return false;
-  if (req.user.role === "ADMIN") return true;
   const vertical = req.user.vertical || "generic";
+  if (vertical === "wellness") {
+    return userHasPermission(req.user, "leads", "update");
+  }
+  if (req.user.role === "ADMIN") return true;
   return (
     vertical === "travel" &&
     Number(contact.assignedToId) === Number(req.user.userId)
@@ -4013,13 +4021,25 @@ router.get("/:id/activities", async (req, res) => {
 
 router.post("/:id/activities", async (req, res) => {
   try {
+    const { type } = req.body;
+    if (type === "Meeting") {
+      const vertical = await resolveTenantVerticalDetailed(req.user.tenantId);
+      if (
+        vertical.vertical === "wellness" &&
+        !(await userHasPermission(req.user, "calendar", "write"))
+      ) {
+        return res.status(403).json({
+          error: RBAC_DENIED_MESSAGE,
+          code: RBAC_DENIED_CODE,
+        });
+      }
+    }
     const contact = await prisma.contact.findFirst({
       where: { id: parseInt(req.params.id), tenantId: req.user.tenantId },
     });
     if (!contact) return res.status(404).json({ error: "Contact not found" });
     if (!(await canAccessLead(req, contact)))
       return res.status(404).json({ error: "Contact not found" });
-    const { type } = req.body;
     let { description } = req.body;
     if (
       isGenericCrmRequest(req) &&
@@ -5625,7 +5645,13 @@ router.delete("/:id", requireContactOrLeadDelete, async (req, res) => {
 
 // Hard-delete policy: restoration is no longer available. A deleted contact
 // must be registered/created again as a fresh account.
-router.post("/:id/restore", verifyRole(["ADMIN"]), async (_req, res) => {
+router.post(
+  "/:id/restore",
+  roleOrWellnessPermissionForSharedRoute(
+    ["ADMIN"],
+    [{ module: "leads", action: "delete" }],
+  ),
+  async (_req, res) => {
   res.status(410).json({
     error: "Deleted contacts cannot be restored. Create a new contact instead.",
     code: "CONTACT_RESTORE_UNAVAILABLE",

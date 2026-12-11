@@ -223,12 +223,18 @@ export default function Tasks() {
   const isGeneric = !isTravel && !isWellness;
   const role = String(user?.role || '').toUpperCase();
   const currentUserId = user?.userId || user?.id || null;
-  const roleFallbackCanManage = ['ADMIN', 'MANAGER', 'OWNER'].includes(role);
+  const roleFallbackCanManage = !isWellness && ['ADMIN', 'MANAGER', 'OWNER'].includes(role);
   const canAssignGenericTasks = isGeneric && ['ADMIN', 'MANAGER'].includes(role);
   const canCreateGenericTaskForSelf = isGeneric && role === 'USER';
-  const canCreateTasks = roleFallbackCanManage || !permsReady || hasPermission('tasks', 'write');
-  const canUpdateTasks = roleFallbackCanManage || !permsReady || hasPermission('tasks', 'update') || hasPermission('tasks', 'write');
-  const canDeleteTasks = roleFallbackCanManage || (permsReady && hasPermission('tasks', 'delete'));
+  const canCreateTasks = isWellness
+    ? permsReady && hasPermission('tasks', 'write')
+    : roleFallbackCanManage || !permsReady || hasPermission('tasks', 'write');
+  const canUpdateTasks = isWellness
+    ? permsReady && hasPermission('tasks', 'update')
+    : roleFallbackCanManage || !permsReady || hasPermission('tasks', 'update') || hasPermission('tasks', 'write');
+  const canDeleteTasks = isWellness
+    ? permsReady && hasPermission('tasks', 'delete')
+    : roleFallbackCanManage || (permsReady && hasPermission('tasks', 'delete'));
   const { activeSubBrand } = useActiveSubBrand();
   const genericAssignableStaff = staff.filter((s) =>
     String(s.role || '').toUpperCase() !== 'ADMIN'

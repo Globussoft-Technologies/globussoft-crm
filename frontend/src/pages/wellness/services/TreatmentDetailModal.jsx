@@ -63,7 +63,7 @@ function formatUnits(value) {
   return Number.isInteger(value) ? value : value.toFixed(1);
 }
 
-export default function TreatmentDetailModal({ treatment, onClose, onChanged }) {
+export default function TreatmentDetailModal({ treatment, canUpdate = false, onClose, onChanged }) {
   const notify = useNotify();
   const [currentTreatment, setCurrentTreatment] = useState(treatment);
   const [busyServiceId, setBusyServiceId] = useState(null);
@@ -289,21 +289,30 @@ export default function TreatmentDetailModal({ treatment, onClose, onChanged }) 
                         </div>
                       </div>
                     </div>
-                    <label style={{ display: 'grid', gap: '0.25rem', color: 'var(--text-secondary)', fontSize: '0.63rem', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
-                      Status
-                      <select
-                        aria-label={`${service.name} status`}
-                        data-testid={`treatment-service-status-${service.id}`}
-                        value={serviceStatuses[String(service.id)] || service.status || 'active'}
-                        disabled={busyServiceId !== null}
-                        onChange={(event) => updateServiceStatus(service.id, event.target.value)}
-                        style={{ width: '100%', minWidth: 0, height: 38, padding: '0 0.6rem', border: '1px solid var(--border-color)', borderRadius: 8, background: 'var(--bg-color)', color: 'var(--text-primary)', fontSize: '0.78rem', fontWeight: 550, letterSpacing: 0, textTransform: 'none' }}
-                      >
-                        {SERVICE_STATUS_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>{option.label}</option>
-                        ))}
-                      </select>
-                    </label>
+                    {canUpdate ? (
+                      <label style={{ display: 'grid', gap: '0.25rem', color: 'var(--text-secondary)', fontSize: '0.63rem', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                        Status
+                        <select
+                          aria-label={`${service.name} status`}
+                          data-testid={`treatment-service-status-${service.id}`}
+                          value={serviceStatuses[String(service.id)] || service.status || 'active'}
+                          disabled={busyServiceId !== null}
+                          onChange={(event) => updateServiceStatus(service.id, event.target.value)}
+                          style={{ width: '100%', minWidth: 0, height: 38, padding: '0 0.6rem', border: '1px solid var(--border-color)', borderRadius: 8, background: 'var(--bg-color)', color: 'var(--text-primary)', fontSize: '0.78rem', fontWeight: 550, letterSpacing: 0, textTransform: 'none' }}
+                        >
+                          {SERVICE_STATUS_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>{option.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : (
+                      <div style={{ display: 'grid', gap: '0.25rem', color: 'var(--text-secondary)', fontSize: '0.63rem', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                        Status
+                        <span style={{ color: 'var(--text-primary)', fontSize: '0.78rem', fontWeight: 550, letterSpacing: 0, textTransform: 'capitalize' }}>
+                          {serviceStatuses[String(service.id)] || service.status || 'active'}
+                        </span>
+                      </div>
+                    )}
                   </article>
                 ))}
               </div>
@@ -321,7 +330,7 @@ export default function TreatmentDetailModal({ treatment, onClose, onChanged }) 
           </Section>
         </main>
 
-        <footer style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', padding: '0.9rem 1.4rem', borderTop: '1px solid var(--border-color)', background: 'var(--surface-color)' }}>
+        {canUpdate && <footer style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', padding: '0.9rem 1.4rem', borderTop: '1px solid var(--border-color)', background: 'var(--surface-color)' }}>
           <button
             type="button"
             onClick={() => updateStatus(currentTreatment.status === 'active' ? 'paused' : 'active')}
@@ -337,7 +346,7 @@ export default function TreatmentDetailModal({ treatment, onClose, onChanged }) 
           >
             <Ban size={14} /> Cancel package
           </button>
-        </footer>
+        </footer>}
       </div>
     </div>
   ), document.body);

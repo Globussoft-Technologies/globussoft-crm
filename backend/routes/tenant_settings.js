@@ -20,11 +20,16 @@
 
 const express = require("express");
 const router = express.Router();
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
 const { requirePermission } = require("../middleware/requirePermission");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const prisma = require("../lib/prisma");
 const { KEYS, DEFAULTS, setSetting } = require("../lib/tenantSettings");
 const { writeAudit } = require("../lib/audit");
+const tenantSettingsManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "settings", action: "manage" }],
+);
 
 const ALLOWED_KEYS = Object.values(KEYS);
 const SENSITIVE_KEYS = new Set([
@@ -473,7 +478,7 @@ router.get("/:key", verifyToken, async (req, res) => {
 // Body: { value, category? }. Validates `key` against the helper's KEYS
 // allowlist. Audit writes capture { key, oldValue, newValue } for history
 // reader can see exactly what changed.
-router.put("/:key", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.put("/:key", verifyToken, tenantSettingsManageGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const key = String(req.params.key);
@@ -584,7 +589,7 @@ router.put("/:key", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
 // 204 on success — the value reverts to the env-var default on next read.
 // 404 if no row exists to delete (idempotent semantics — callers can
 // distinguish "no-op" from "removed" via the status code).
-router.delete("/:key", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.delete("/:key", verifyToken, tenantSettingsManageGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const key = String(req.params.key);

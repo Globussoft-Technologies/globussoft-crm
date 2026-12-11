@@ -6,11 +6,16 @@ const express = require("express");
 const crypto = require("crypto");
 const { google } = require("googleapis");
 const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 
 const router = express.Router();
 const prisma = require("../lib/prisma");
 const { parseSlotWindow, freeSlots } = require("../lib/calendarSlots");
 const zoomClient = require("../services/zoomClient");
+const calendarWriteGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER", "USER"],
+  [{ module: "calendar", action: "write" }],
+);
 
 function isAllDayCalendarEvent(event) {
   if (event?.allDay === true || event?.allDay === "true") return true;
@@ -468,7 +473,7 @@ router.get("/events", verifyToken, async (req, res) => {
 });
 
 // POST /events — create event in Google Calendar + DB
-router.post("/events", verifyToken, async (req, res) => {
+router.post("/events", verifyToken, calendarWriteGate, async (req, res) => {
   try {
     const {
       title,

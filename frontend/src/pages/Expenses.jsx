@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { AuthContext } from '../appContexts';
+import { usePermissions } from '../hooks/usePermissions';
 import { formatMoney, currencySymbol } from '../utils/money';
 import { formatDate } from '../utils/date';
 import { Receipt, Plus, Eye, Trash2, CheckCircle2, XCircle, IndianRupee, Filter } from 'lucide-react';
@@ -193,6 +194,10 @@ export default function Expenses() {
   const notify = useNotify();
   const { user, tenant } = useContext(AuthContext) || {};
   const tenantVertical = tenant?.vertical || user?.tenant?.vertical || null;
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const canReviewExpenses = tenantVertical === 'wellness'
+    ? permissionsReady && hasPermission('expenses', 'update')
+    : user?.role === 'ADMIN';
   const isTravel = tenantVertical === 'travel';
   const isGeneric = !isTravel && tenantVertical !== 'wellness';
   const [expenses, setExpenses] = useState([]);
@@ -1169,7 +1174,7 @@ export default function Expenses() {
                               </button>
                             </>
                           )}
-                          {exp.status === 'Pending' && (
+                          {exp.status === 'Pending' && canReviewExpenses && (
                             <>
                               <button
                                 onClick={() => approveExpense(exp.id)}
@@ -1197,7 +1202,7 @@ export default function Expenses() {
                               </button>
                             </>
                           )}
-                          {exp.status === 'Approved' && (
+                          {exp.status === 'Approved' && canReviewExpenses && (
                             <button
                               onClick={() => updateStatus(exp.id, 'Reimbursed')}
                               title="Mark Reimbursed"

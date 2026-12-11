@@ -110,7 +110,7 @@ export default function Home() {
         sub: "Today's schedule",
         icon: Calendar,
         to: '/wellness/calendar',
-        check: () => hasPermission('appointments', 'read'),
+        check: () => hasPermission('calendar', 'read'),
       },
       {
         key: 'book',
@@ -121,7 +121,7 @@ export default function Home() {
           '/wellness/book-appointment',
           appointmentBookingMode,
         ),
-        check: () => hasPermission('appointments', 'write'),
+        check: () => hasPermission('book_appointment', 'write'),
       },
       {
         key: 'patient',

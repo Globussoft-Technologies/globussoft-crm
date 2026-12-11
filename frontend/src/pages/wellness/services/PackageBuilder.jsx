@@ -126,7 +126,7 @@ function Row({ label, children, negative, muted }) {
  * (sum of the selected services' per-session prices) × sessions. A package of
  * one service therefore prices exactly as it did before multi-select landed.
  */
-export default function PackageBuilder({ services, onSaved }) {
+export default function PackageBuilder({ services, onSaved, canAssignPatient = false }) {
   const notify = useNotify();
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
@@ -168,6 +168,7 @@ export default function PackageBuilder({ services, onSaved }) {
   const copyResetTimerRef = useRef(null);
 
   useEffect(() => {
+    if (!canAssignPatient) return undefined;
     let cancelled = false;
     const timer = setTimeout(async () => {
       setPatientsLoading(true);
@@ -195,7 +196,7 @@ export default function PackageBuilder({ services, onSaved }) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [patientSearch]);
+  }, [canAssignPatient, patientSearch]);
 
   // Drop selections whose service disappeared (category filter, deletion)
   // rather than silently pricing a service that is no longer on the list.
@@ -415,6 +416,7 @@ export default function PackageBuilder({ services, onSaved }) {
           data-testid="package-name-input"
         />
 
+        {canAssignPatient && (
         <div style={{ marginTop: '1rem', padding: '0.85rem', border: '1px solid var(--border-color)', borderRadius: 10, background: 'var(--subtle-bg-2)' }}>
           <label style={{ ...labelStyle, display: 'flex', alignItems: 'center', gap: '0.35rem', marginBottom: '0.45rem' }}>
             <UserRound size={13} /> Assign to patient (optional)
@@ -445,6 +447,7 @@ export default function PackageBuilder({ services, onSaved }) {
                   : `${patientTotal} ${patientTotal === 1 ? 'patient' : 'patients'} available. Choosing one adds this package to their treatment plans.`}
           </div>
         </div>
+        )}
 
         <label style={{ ...labelStyle, marginTop: '1rem' }}>
           Services {selected.length > 0 && <strong>({selected.length} selected)</strong>}

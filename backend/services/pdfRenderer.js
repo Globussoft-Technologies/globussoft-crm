@@ -5843,11 +5843,37 @@ async function renderProfessionalWellnessInvoicePdf(invoice, contact, clinic, op
   const billingAddress = invoice?.billingAddress || patientAddress || "-";
   const shippingAddress = invoice?.shippingAddress || "";
   const lines = professionalInvoiceLines(invoice);
-  const subtotal = lines.reduce((sum, line) => sum + professionalInvoiceLineAmount(line), 0);
+  const taxLineTypes = new Set(["tax", "invoice_tax"]);
+  const discountLineTypes = new Set(["coupon", "discount"]);
+  const taxLines = lines.filter((line) => taxLineTypes.has(String(line?.type || "").toLowerCase()));
+  const discountLines = lines.filter((line) => discountLineTypes.has(String(line?.type || "").toLowerCase()));
+  const subtotal = lines
+    .filter((line) => !taxLineTypes.has(String(line?.type || "").toLowerCase()) && !discountLineTypes.has(String(line?.type || "").toLowerCase()))
+    .reduce((sum, line) => sum + professionalInvoiceLineAmount(line), 0);
+  const discountTotal = discountLines.reduce((sum, line) => {
+    const recordedDiscount = Number(line?.discount);
+    return sum + (Number.isFinite(recordedDiscount)
+      ? Math.abs(recordedDiscount)
+      : Math.abs(professionalInvoiceLineAmount(line)));
+  }, 0);
+  const taxTotal = taxLines.reduce((sum, line) => sum + Math.abs(professionalInvoiceLineAmount(line)), 0);
+  const taxRate = Number(taxLines.find((line) => Number.isFinite(Number(line?.taxPercent)))?.taxPercent) || 0;
   const total = Number.isFinite(Number(invoice?.amount)) ? Number(invoice.amount) : subtotal;
   const isPaid = /^(PAID|COMPLETED)$/i.test(status);
-  const paid = isPaid ? total : 0;
+  const recordedPaid = invoice?.amountPaid == null || invoice.amountPaid === ""
+    ? NaN
+    : Number(invoice.amountPaid);
+  const paid = isPaid
+    ? total
+    : Number.isFinite(recordedPaid)
+      ? Math.max(0, Math.min(total, recordedPaid))
+      : 0;
   const balance = Math.max(0, total - paid);
+  const paymentStatusLabel = paid >= total
+    ? "Payment received"
+    : paid > 0
+      ? "Payment partially received"
+      : "Payment pending";
   const money = (value) => formatMoney(value, currency, locale);
   const drawCard = (x, y, cardWidth, cardHeight, fill = pale) => {
     doc.save().roundedRect(x, y, cardWidth, cardHeight, 6).fillAndStroke(fill, border).restore();
@@ -5969,11 +5995,13 @@ async function renderProfessionalWellnessInvoicePdf(invoice, contact, clinic, op
     const lineType = String(line?.type || "service").toLowerCase();
     const description = String(
       line?.description
-        || (lineType === "drug"
-          ? "Drug"
-          : lineType === "product"
-            ? "Product"
-            : "Service"),
+        || (taxLineTypes.has(lineType)
+          ? "Invoice tax"
+          : lineType === "drug"
+            ? "Drug"
+            : lineType === "product"
+              ? "Product"
+              : "Service"),
     );
     const quantity = Number.isFinite(Number(line?.quantity)) ? String(line.quantity) : "1";
     const amount = professionalInvoiceLineAmount(line);
@@ -6024,9 +6052,9 @@ async function renderProfessionalWellnessInvoicePdf(invoice, contact, clinic, op
   doc.font("Helvetica-Bold").fontSize(10.5).fillColor(accent).text("Payment Information", left + 16, summaryTop + 16);
   doc.font("Helvetica-Bold").fontSize(8.5).fillColor("#55716E").text("PAYMENT MODE", left + 16, summaryTop + 42);
   doc.font("Helvetica-Bold").fontSize(12).fillColor("#203331").text(String(invoice?.paymentMode || "Payment not received").replace(/_/g, " ").toUpperCase(), left + 16, summaryTop + 56, { width: paymentWidth - 32 });
-  doc.font("Helvetica").fontSize(8.5).fillColor("#607572").text(isPaid ? "Payment received" : "Payment pending", left + 16, summaryTop + 81);
+  doc.font("Helvetica").fontSize(8.5).fillColor("#607572").text(paymentStatusLabel, left + 16, summaryTop + 81);
   const summaryRows = [
-    ["Subtotal", money(subtotal)], ["Discount", money(0)], ["Tax (GST 0%)", money(0)],
+    ["Subtotal", money(subtotal)], ["Discount", money(discountTotal)], [`Tax (${taxRate}%)`, money(taxTotal)],
     ["Grand Total", money(total)], ["Amount Paid", money(paid)], ["Balance Due", money(balance)],
   ];
   let summaryY = summaryTop;
@@ -7340,12 +7368,18 @@ async function renderWellnessInvoicePdfLayout(invoice, contact, clinic, options 
     unpricedRows[0].amountIsInvoiceTotalFallback = true;
   }
   const hasUnpricedItems = lineRows.some((row) => row.amount == null);
-  const positiveSubtotal = lineRows.reduce((sum, row) => sum + Math.max(0, row.amount || 0), 0);
+  const positiveSubtotal = lineRows.reduce((sum, row) => {
+    if (String(row.item?.type || '').toLowerCase() === 'tax') return sum;
+    return sum + Math.max(0, row.amount || 0);
+  }, 0);
   const subtotal = readAmount(invoice?.subtotal)
     ?? readAmount(visitCouponBreakdown.baseAmount)
     ?? (hasUnpricedItems ? null : positiveSubtotal);
   const couponLineDiscount = lineRows.reduce((sum, row) => sum + Math.max(0, -(row.amount || 0)), 0);
-  const lineDiscount = lineRows.reduce((sum, row) => sum + Math.max(0, readAmount(row.item?.discount) || 0), 0);
+  const lineDiscount = lineRows.reduce((sum, row) => {
+    if (String(row.item?.type || '').toLowerCase() === 'coupon') return sum;
+    return sum + Math.max(0, readAmount(row.item?.discount) || 0);
+  }, 0);
   const discount = [readAmount(invoice?.discountAmount), readAmount(visitCouponBreakdown.discount), couponLineDiscount + lineDiscount]
     .find((value) => value != null && value > 0) || null;
   const couponCode = visitCouponBreakdown.couponCode?.code || visitCouponBreakdown.couponCode || "";
@@ -7356,6 +7390,11 @@ async function renderWellnessInvoicePdfLayout(invoice, contact, clinic, options 
     lineRows.reduce((sum, row) => sum + (readAmount(row.item?.tax) || readAmount(row.item?.taxAmount) || 0), 0),
   ];
   const tax = taxCandidates.find((value) => value != null && value > 0) || null;
+  const taxRate = readAmount(taxDetails.taxRate)
+    ?? readAmount(invoice?.taxPercent)
+    ?? readAmount(lineRows.find((row) => String(row.item?.type || '').toLowerCase() === 'tax')?.item?.taxPercent)
+    ?? readAmount(lineRows.find((row) => String(row.item?.type || '').toLowerCase() === 'tax')?.item?.taxRate)
+    ?? 0;
   const total = invoiceTotal
     ?? readAmount(invoice?.visit?.amountCharged)
     ?? (subtotal == null ? null : subtotal - (discount || 0) - (lockingFee || 0) + (tax || 0));
@@ -7744,7 +7783,7 @@ async function renderWellnessInvoicePdfLayout(invoice, contact, clinic, options 
   if (discount != null) summaryRows.push(["Discount", money(discount)]);
   if (couponCode && !lineRows.some((row) => row.item?.code === couponCode)) summaryRows.push(["Coupon Code", String(couponCode)]);
   if (lockingFee != null && lockingFee > 0) summaryRows.push(["Locking Fee Applied", money(lockingFee)]);
-  if (tax != null) summaryRows.push([taxDetails.taxRate > 0 ? `Tax (${taxDetails.taxRate}%)` : "Tax", money(tax)]);
+  if (tax != null) summaryRows.push([taxRate > 0 ? `Tax (${taxRate}%)` : "Tax", money(tax)]);
   for (const label of ["cgst", "sgst", "igst"]) {
     const amount = readAmount(taxDetails[label]);
     if (amount != null && amount > 0) summaryRows.push([label.toUpperCase(), money(amount)]);

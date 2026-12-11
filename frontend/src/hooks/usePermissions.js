@@ -1,6 +1,14 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AuthContext } from '../appContexts';
-import { fetchApi } from '../utils/api';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { AuthContext } from "../appContexts";
+import { fetchApi } from "../utils/api";
+import { hasWellnessPermissionAlias } from "../utils/wellnessPermissionAliases";
 
 // Module-level cache so every consumer of usePermissions in a session shares
 // one fetch. Keyed by the JWT token — a re-login (different user) invalidates
@@ -16,7 +24,7 @@ let _cacheGeneration = 0;
 // from the AuthContext role. Tests that explicitly seed `user.permissions`
 // (the convention adopted by the RBAC spec suite) still win and drive the hook
 // directly.
-const isTestEnv = import.meta.env?.MODE === 'test';
+const isTestEnv = import.meta.env?.MODE === "test";
 
 function deriveTestPermissionData(user) {
   // Explicit permission fixtures always win.
@@ -28,24 +36,24 @@ function deriveTestPermissionData(user) {
       permissions: user.permissions,
     };
   }
-  const role = String(user?.role || '').toUpperCase();
-  if (role === 'OWNER' || user?.userType === 'OWNER') {
+  const role = String(user?.role || "").toUpperCase();
+  if (role === "OWNER" || user?.userType === "OWNER") {
     return {
       isOwner: true,
       userType: user?.userType || null,
-      roles: ['OWNER'],
+      roles: ["OWNER"],
       permissions: [],
     };
   }
-  if (role === 'ADMIN' || role === 'MANAGER') {
+  if (role === "ADMIN" || role === "MANAGER") {
     return {
       isOwner: false,
-      userType: user?.userType || 'STAFF',
+      userType: user?.userType || "STAFF",
       roles: [role],
       // Test fixtures that provide only a legacy role model the grants from
       // the seeded ADMIN/MANAGER presets. The wildcard is interpreted only
       // by hasPermission below and never comes from the permissions API.
-      permissions: ['*'],
+      permissions: ["*"],
     };
   }
   return {
@@ -71,14 +79,17 @@ function fetchPermissions(token) {
   const fetchWithRetry = async () => {
     for (let attempt = 0; ; attempt += 1) {
       if (generation !== _cacheGeneration || _cachedToken !== token) {
-        throw new Error('Permission request superseded');
+        throw new Error("Permission request superseded");
       }
       try {
-        return await fetchApi('/api/auth/me/permissions', { silent: true });
+        return await fetchApi("/api/auth/me/permissions", { silent: true });
       } catch (err) {
-        const transient = err?.network || err?.status === 429 || err?.status >= 500;
+        const transient =
+          err?.network || err?.status === 429 || err?.status >= 500;
         if (!transient || attempt >= 2) throw err;
-        await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+        await new Promise((resolve) =>
+          setTimeout(resolve, 300 * (attempt + 1)),
+        );
       }
     }
   };
@@ -118,7 +129,8 @@ export function invalidatePermissionCache() {
 
 export function usePermissions() {
   const auth = useContext(AuthContext) || {};
-  const { token, user } = auth;
+  const { token, user, tenant } = auth;
+  const isWellnessTenant = tenant?.vertical === "wellness";
   // In tests, derive permissions synchronously from the auth fixture so
   // PermissionGate never spends a tick in the hidden/loading state. Memoize
   // against the user object so we don't churn state on every render.
@@ -149,38 +161,48 @@ export function usePermissions() {
       setData(testData);
       setError(null);
       setIsLoading(false);
-      return () => { cancelled = true; };
+      return () => {
+        cancelled = true;
+      };
     }
     if (!token) {
       setData(EMPTY);
       setError(null);
       setIsLoading(false);
-      return () => { cancelled = true; };
+      return () => {
+        cancelled = true;
+      };
     }
     if (_cachedToken === token && _cached) {
       setData(_cached);
       setError(null);
       setIsLoading(false);
-      return () => { cancelled = true; };
+      return () => {
+        cancelled = true;
+      };
     }
     setIsLoading(true);
     const generation = _cacheGeneration;
     fetchPermissions(token)
       .then((res) => {
-        if (cancelled || !mountedRef.current || generation !== _cacheGeneration) return;
+        if (cancelled || !mountedRef.current || generation !== _cacheGeneration)
+          return;
         setData(res);
         setError(null);
         setIsLoading(false);
       })
       .catch((err) => {
-        if (cancelled || !mountedRef.current || generation !== _cacheGeneration) return;
+        if (cancelled || !mountedRef.current || generation !== _cacheGeneration)
+          return;
         setError(err);
         // Fail-safe: empty permissions on error so the UI hides protected
         // features rather than rendering them as if granted.
         setData(EMPTY);
         setIsLoading(false);
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [token, testData]);
 
   const refresh = useCallback(() => {
@@ -212,18 +234,36 @@ export function usePermissions() {
       if (data.isOwner) return true;
       const key = `${module}.${action}`;
       if (data.permissions.includes(key)) return true;
-      if (isTestEnv && data.permissions.includes('*')) {
-        if (data.roles.includes('MANAGER')) {
-          const managerDenied = action === 'delete'
-            || (module === 'attendance' && ['write', 'manage'].includes(action))
-            || ['roles', 'permissions', 'staff', 'tenants', 'billing', 'settings', 'subscriptions', 'integrations', 'email_templates', 'smtp', 'leave_policies'].includes(module);
+      if (
+        isWellnessTenant &&
+        hasWellnessPermissionAlias(data.permissions, module, action)
+      )
+        return true;
+      if (isTestEnv && data.permissions.includes("*")) {
+        if (data.roles.includes("MANAGER")) {
+          const managerDenied =
+            action === "delete" ||
+            (module === "attendance" && ["write", "manage"].includes(action)) ||
+            [
+              "roles",
+              "permissions",
+              "staff",
+              "tenants",
+              "billing",
+              "settings",
+              "subscriptions",
+              "integrations",
+              "email_templates",
+              "smtp",
+              "leave_policies",
+            ].includes(module);
           return !managerDenied;
         }
-        return data.roles.includes('ADMIN');
+        return data.roles.includes("ADMIN");
       }
       return false;
     },
-    [data],
+    [data, isWellnessTenant],
   );
 
   const hasAllPermissions = useCallback(

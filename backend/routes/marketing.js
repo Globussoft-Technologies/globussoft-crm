@@ -1,7 +1,8 @@
 const express = require("express");
 const crypto = require("crypto");
 const prisma = require("../lib/prisma");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const { sendSms } = require("../services/smsProvider");
 const { sendText: sendWhatsAppText } = require("../services/whatsappProvider");
 const { computeFirstResponseDueAt } = require("../lib/leadSla");
@@ -1043,7 +1044,11 @@ router.post("/campaigns/:id/pause", verifyToken, async (req, res) => {
 //   dispatched  — count we actually sent (status flipped to Completed)
 //   skipped     — count whose scheduledAt is still in the future
 //   errors      — per-row failures, mirrors engine's try/catch shape
-router.post("/campaigns/run", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.post(
+  "/campaigns/run",
+  verifyToken,
+  roleOrWellnessPermissionForSharedRoute(["ADMIN"], [{ module: "marketing", action: "write" }]),
+  async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const now = new Date();
@@ -1123,7 +1128,8 @@ router.post("/campaigns/run", verifyToken, verifyRole(["ADMIN"]), async (req, re
     console.error("[marketing/campaigns/run]", err);
     res.status(500).json({ error: "Failed to run campaign engine", detail: err.message });
   }
-});
+  },
+);
 
 // ── Public Form Submit (preserved from original) ──────────────────
 // NOTE: This endpoint is unauthenticated — leads default to Default Org (tenantId=1).

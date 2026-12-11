@@ -52,10 +52,12 @@ vi.mock('../utils/notify', () => ({
   useNotify: () => notifyObj,
 }));
 
+const staffPermissionFixture = vi.hoisted(() => ({ permissions: [] }));
+
 // usePermissions is called by the per-row Permissions button gate. Stub it
 // out so the hook doesn't try to fetchApi('/api/auth/me/permissions') and
-// the gate stays false for these tests (the action-button counts assume
-// no Permissions button rendered).
+// provide explicit grants for the viewer fixture. The roles button remains
+// hidden because these tests intentionally omit roles.read.
 vi.mock('../hooks/usePermissions', () => ({
   usePermissions: () => ({
     permissions: [],
@@ -65,9 +67,9 @@ vi.mock('../hooks/usePermissions', () => ({
     isLoading: false,
     isReady: true,
     error: null,
-    hasPermission: () => false,
-    hasAllPermissions: () => false,
-    hasAnyPermission: () => false,
+    hasPermission: (module, action) => staffPermissionFixture.permissions.includes(`${module}.${action}`),
+    hasAllPermissions: (list) => list.every(({ module, action }) => staffPermissionFixture.permissions.includes(`${module}.${action}`)),
+    hasAnyPermission: (list) => list.some(({ module, action }) => staffPermissionFixture.permissions.includes(`${module}.${action}`)),
     refresh: () => Promise.resolve({}),
   }),
 }));
@@ -110,7 +112,11 @@ function renderStaff(
   tenantVertical = 'wellness',
   initialEntry = '/staff',
   staffRows = STAFF_ROWS,
+  permissions = viewerRole === 'ADMIN'
+    ? ['staff.write', 'staff.update', 'staff.delete', 'staff.manage', 'leave.read']
+    : [],
 ) {
+  staffPermissionFixture.permissions = permissions;
   fetchApiMock.mockReset();
   fetchApiMock.mockImplementation((url) => {
     if (overrides[url] !== undefined) return Promise.resolve(overrides[url]);

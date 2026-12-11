@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { fetchApi } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
+import { usePermissions } from '../../hooks/usePermissions';
 import RetentionReminders from './whatsapp/RetentionReminders';
 import './whatsapp/automation.css';
 
@@ -216,6 +217,9 @@ function OccasionPatients({ automation, close }) {
 
 export default function WhatsAppAutomation() {
   const notify = useNotify();
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const canWriteAutomation = permissionsReady && hasPermission('wellness_whatsapp_automations', 'write');
+  const canManageTemplates = permissionsReady && hasPermission('wellness_whatsapp_templates', 'read');
   const [settings, setSettings] = useState(EMPTY_SETTINGS);
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -253,6 +257,7 @@ export default function WhatsAppAutomation() {
   useEffect(() => { loadSettings(); }, [loadSettings]);
 
   const saveSettings = async (next, successMessage = 'Automation settings saved.', previous) => {
+    if (!canWriteAutomation) return false;
     setSaving(true);
     try {
       const result = await fetchApi('/api/wellness/whatsapp-automations', {
@@ -271,6 +276,7 @@ export default function WhatsAppAutomation() {
   };
 
   const toggleAutomation = async (automation) => {
+    if (!canWriteAutomation) return;
     const previous = settings[automation.id];
     const next = copySettings(settings)[automation.id];
     const enable = !cardIsEnabled(settings, automation);
@@ -301,6 +307,7 @@ export default function WhatsAppAutomation() {
   };
 
   const openEditor = (automation, changes = {}) => {
+    if (!canWriteAutomation) return;
     setEditingId(automation.id);
     setDraft({ ...copySettings(settings)[automation.id], ...changes });
   };
@@ -313,6 +320,7 @@ export default function WhatsAppAutomation() {
 
   const saveDraft = async (event) => {
     event.preventDefault();
+    if (!canWriteAutomation) return;
     if (await saveSettings({ [editingId]: draft }, undefined, { [editingId]: settings[editingId] })) {
       setEditingId(null);
       setDraft(null);
@@ -333,7 +341,7 @@ export default function WhatsAppAutomation() {
           <p>Send timely, approved WhatsApp messages from your clinic’s booking and care activity.</p>
         </div>
         <div className="wa-auto-header-actions">
-          <Link to="/wellness/whatsapp/templates" className="wa-auto-secondary"><MessageCircleMore size={16} /> Manage templates</Link>
+          {canManageTemplates && <Link to="/wellness/whatsapp/templates" className="wa-auto-secondary"><MessageCircleMore size={16} /> Manage templates</Link>}
           <button className="wa-auto-icon-button" type="button" onClick={loadSettings} disabled={loading || saving} aria-label="Refresh automations"><RefreshCw size={17} /></button>
         </div>
       </header>
@@ -376,7 +384,7 @@ export default function WhatsAppAutomation() {
                         <div className="wa-auto-card-top">
                           <span className="wa-auto-card-icon"><Icon size={19} /></span>
                           <span className={`wa-auto-state${enabled ? ' active' : ''}`}><i />{enabled ? 'Active' : 'Paused'}</span>
-                          <button type="button" className="wa-auto-edit" onClick={() => group === 'Patient retention' ? setRetention({ automation, adding: false }) : openEditor(automation)} aria-label={`Configure ${automation.title}`}><Pencil size={15} /></button>
+                          {canWriteAutomation && <button type="button" className="wa-auto-edit" onClick={() => group === 'Patient retention' ? setRetention({ automation, adding: false }) : openEditor(automation)} aria-label={`Configure ${automation.title}`}><Pencil size={15} /></button>}
                         </div>
                         <h3>{automation.title}</h3>
                         <p className="wa-auto-description">{automation.description}</p>
@@ -384,7 +392,7 @@ export default function WhatsAppAutomation() {
                           ? value.timing === 'on' ? `On the patient’s ${automation.id}` : `${value.days} day${value.days === 1 ? '' : 's'} ${value.timing} the patient’s ${automation.id}`
                           : automation.trigger}</strong></div>
                         {automation.kind === 'occasion' && <button type="button" className="wa-auto-secondary wa-rule-add" aria-label={`View eligible patients for ${automation.title}`} onClick={() => setPatientList(automation)}><UsersRound size={16} /> View eligible patients</button>}
-                        {group === 'Patient retention' && <button type="button" className="wa-auto-secondary wa-rule-add" aria-label={`Add reminder for ${automation.title}`} onClick={() => setRetention({ automation, adding: true })}><Plus size={16} /> Add reminder</button>}
+                        {canWriteAutomation && group === 'Patient retention' && <button type="button" className="wa-auto-secondary wa-rule-add" aria-label={`Add reminder for ${automation.title}`} onClick={() => setRetention({ automation, adding: true })}><Plus size={16} /> Add reminder</button>}
                         <div className="wa-auto-card-bottom">
                           <div className="wa-auto-template-summary">
                             <MessageCircleMore size={14} />
@@ -392,7 +400,7 @@ export default function WhatsAppAutomation() {
                           </div>
                           <label className="wa-auto-switch-row">
                             <span>{enabled ? 'On' : 'Off'}</span>
-                            <input type="checkbox" role="switch" aria-label={`${enabled ? 'Pause' : 'Enable'} ${automation.title}`} checked={enabled} disabled={saving} onChange={() => toggleAutomation(automation)} />
+                            <input type="checkbox" role="switch" aria-label={`${enabled ? 'Pause' : 'Enable'} ${automation.title}`} checked={enabled} disabled={saving || !canWriteAutomation} onChange={() => toggleAutomation(automation)} />
                             <span className="wa-auto-toggle-track" aria-hidden="true"><span /></span>
                           </label>
                         </div>
@@ -469,10 +477,10 @@ export default function WhatsAppAutomation() {
                 </>
               )}
 
-              {editorTemplates.length === 0 && <div className="wa-auto-no-templates"><MessageCircleMore size={17} /><span>No approved templates are available for this automation category. <Link to="/wellness/whatsapp/templates">Create or sync templates</Link> before enabling this automation.</span></div>}
+              {editorTemplates.length === 0 && <div className="wa-auto-no-templates"><MessageCircleMore size={17} /><span>No approved templates are available for this automation category. {canManageTemplates ? <Link to="/wellness/whatsapp/templates">Create or sync templates</Link> : 'Ask an administrator to create or sync templates'} before enabling this automation.</span></div>}
               <div className="wa-auto-dialog-actions">
                 <button type="button" className="wa-auto-cancel" onClick={() => setEditingId(null)} disabled={saving}>Cancel</button>
-                <button type="submit" className="wa-auto-save" disabled={saving || (currentAutomation.kind === 'occasion' && draft.enabled && !editorTemplates.some(template => Number(template.id) === Number(draft.templateId)))}>{saving ? 'Saving…' : 'Save settings'}<ChevronRight size={16} /></button>
+                <button type="submit" className="wa-auto-save" disabled={saving || !canWriteAutomation || (currentAutomation.kind === 'occasion' && draft.enabled && !editorTemplates.some(template => Number(template.id) === Number(draft.templateId)))}>{saving ? 'Saving…' : 'Save settings'}<ChevronRight size={16} /></button>
               </div>
             </form>
           </section>

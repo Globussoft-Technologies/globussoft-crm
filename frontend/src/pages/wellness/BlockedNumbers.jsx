@@ -22,11 +22,8 @@
  *
  * RBAC
  * ----
- * The POST + GET routes are open to ADMIN + MANAGER; the DELETE is
- * ADMIN-only (DPDP / TRAI compliance). The frontend route guard at
- * App.jsx:wellness/whatsapp/blocked-numbers wraps with the same
- * envelope. The Unblock action is hidden for non-admins to avoid the
- * confusing "click, get 403" round-trip.
+ * Read, write, and delete grants control the matching operations. The
+ * Unblock action keeps its required DPDP / TRAI reason capture.
  *
  * Pairing with Zylu-Gap #796 (All / Unread / Blocked tabs)
  * --------------------------------------------------------
@@ -36,7 +33,7 @@
  * numbers" affordance.
  */
 
-import { useEffect, useMemo, useState, useContext } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Ban,
   Plus,
@@ -49,7 +46,7 @@ import {
 } from 'lucide-react';
 import { fetchApi } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
-import { AuthContext } from '../../App';
+import { usePermissions } from '../../hooks/usePermissions';
 import TopScrollSync from '../../components/TopScrollSync';
 
 const VALID_REASONS = [
@@ -70,8 +67,9 @@ function formatDate(iso) {
 
 export default function BlockedNumbers() {
   const notify = useNotify();
-  const { user } = useContext(AuthContext) || {};
-  const isAdmin = user && user.role === 'ADMIN';
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const canAdd = permissionsReady && hasPermission('wellness_whatsapp_chatbox', 'write');
+  const canUnblock = permissionsReady && hasPermission('wellness_whatsapp_chatbox', 'delete');
 
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -207,7 +205,7 @@ export default function BlockedNumbers() {
           >
             <RefreshCw size={14} /> Refresh
           </button>
-          <button
+          {canAdd && <button
             type="button"
             onClick={() => setShowAdd(true)}
             className="btn-primary"
@@ -215,7 +213,7 @@ export default function BlockedNumbers() {
             style={{ padding: '0.45rem 0.9rem', display: 'flex', alignItems: 'center', gap: 4 }}
           >
             <Plus size={14} /> Add blocked number
-          </button>
+          </button>}
         </div>
       </header>
 
@@ -282,7 +280,7 @@ export default function BlockedNumbers() {
                     {r.notes || '—'}
                   </td>
                   <td style={{ padding: '0.55rem 0.8rem', textAlign: 'right' }}>
-                    {isAdmin ? (
+                    {canUnblock ? (
                       <button
                         type="button"
                         onClick={() => { setUnblockId(r.id); setUnblockReason(''); }}
@@ -312,7 +310,7 @@ export default function BlockedNumbers() {
       </div>
 
       {/* Add modal */}
-      {showAdd && (
+      {showAdd && canAdd && (
         <div
           role="dialog"
           aria-modal="true"
@@ -410,7 +408,7 @@ export default function BlockedNumbers() {
       )}
 
       {/* Unblock modal — DPDP §11 reason capture. */}
-      {unblockId && (
+      {unblockId && canUnblock && (
         <div
           role="dialog"
           aria-modal="true"

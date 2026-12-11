@@ -55,6 +55,7 @@ const isSettingsContainerModule = (module) => module === 'settings';
 function isPermissionModuleVisibleInEditor(module, vertical) {
   return !PERMISSION_UI_HIDDEN_MODULES.has(module)
     && !SETTINGS_NESTED_MODULES.has(module)
+    && !(vertical === 'wellness' && module === 'whatsapp')
     && (vertical !== 'generic' || !GENERIC_UI_HIDDEN_MODULES.has(module));
 }
 
@@ -308,6 +309,8 @@ const MODULE_DESCRIPTION_OVERRIDES = {
   ),
   wellness: {
     invoices: 'Patient + customer invoice records and the Invoices page.',
+    whatsapp: 'Shared legacy WhatsApp access. Use the individual WhatsApp page permissions for narrower access.',
+    marketing: 'Shared legacy Marketing access. Use the individual WhatsApp Campaigns permission for narrower access.',
   },
   travel: {
     ...Object.fromEntries(
@@ -420,6 +423,8 @@ const TRAVEL_MODULE_LABELS = Object.fromEntries(
 const WELLNESS_MODULE_LABELS = {
   wellness_packages: 'Packages',
   wellness_my_packages: 'My Packages',
+  whatsapp: 'Shared WhatsApp access',
+  marketing: 'Shared Marketing access',
 };
 
 function getModuleLabel(module, vertical) {
@@ -547,6 +552,7 @@ const SENSITIVE_PERMISSION_REASONS = {
   'gift_cards.manage': 'Full gift card program administration.',
   'patient_wallets.write': 'Can top up or debit patient wallet balances.',
   'patient_wallets.update': 'Can adjust patient wallet entries and refund disputed transactions.',
+  'payments.refund': 'Can issue refunds to customers through the configured payment gateway.',
   'patient_wallets.delete': 'Can remove patient wallet ledger entries.',
   'patient_wallets.manage': 'Full patient wallet administration.',
   'accounting.write': 'Can post to the accounting ledger / sync.',
@@ -2027,20 +2033,38 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
   // write endpoint, so this can never affect another tenant.
   const initial = useMemo(() => {
     const visible = new Set();
+    const addPermission = (permission, migrateLegacyWellnessWhatsApp = false, preserveUnavailable = false) => {
+      const m = permission?.module;
+      const a = permission?.action;
+      if (!m || !a) return;
+      if (vertical === 'wellness' && migrateLegacyWellnessWhatsApp && m === 'whatsapp') {
+        // Existing shared grants covered both of the WhatsApp pages that use
+        // the shared /api/whatsapp routes. Hydrate them as page grants so the
+        // next role save preserves access while retiring the hidden legacy key.
+        const pageModules = ['wellness_whatsapp_chatbox', 'wellness_whatsapp_templates'];
+        let migrated = false;
+        for (const pageModule of pageModules) {
+          const pageKey = `${pageModule}.${a}`;
+          if (!catalogKeys.has(pageKey)) continue;
+          visible.add(pageKey);
+          migrated = true;
+        }
+        if (migrated) return;
+      }
+      const key = `${m}.${a}`;
+      if (
+        catalogKeys.has(key)
+        || preserveUnavailable
+        || (vertical === 'wellness' && m === 'whatsapp')
+      ) visible.add(key);
+    };
     // Tenant-hidden permissions are intentionally preserved in the submitted
     // set even though their module is not shown in this matrix. Super Admin
     // can re-enable the page later without forcing every role to be rebuilt.
-    [...(role.permissions || []), ...(role.unavailablePermissions || [])].forEach((p) => {
-      const m = p?.module;
-      const a = p?.action;
-      if (!m || !a) return;
-      const key = `${m}.${a}`;
-      if (catalogKeys.has(key) || (role.unavailablePermissions || []).some((item) => item?.module === m && item?.action === a)) {
-        visible.add(key);
-      }
-    });
+    (role.permissions || []).forEach((permission) => addPermission(permission, true));
+    (role.unavailablePermissions || []).forEach((permission) => addPermission(permission, true, true));
     return visible;
-  }, [role, catalogKeys]);
+  }, [role, catalogKeys, vertical]);
 
   const [selected, setSelected] = useState(initial);
   const previousInitialRef = useRef(initial);

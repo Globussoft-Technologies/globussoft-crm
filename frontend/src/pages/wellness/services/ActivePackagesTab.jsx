@@ -85,7 +85,16 @@ function toDateInput(value) {
  * Read-only for customers (`readOnly`), which is how the same component backs
  * the customer-facing My Packages tab without a second implementation.
  */
-export default function ActivePackagesTab({ packages, loading, onChanged, readOnly = false, onBuy = null, buyingId = null }) {
+export default function ActivePackagesTab({
+  packages,
+  loading,
+  onChanged,
+  readOnly = false,
+  canUpdate = !readOnly,
+  canDelete = !readOnly,
+  onBuy = null,
+  buyingId = null,
+}) {
   const notify = useNotify();
   const [busyId, setBusyId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -359,7 +368,7 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
     );
   }
 
-  const editingPackage = !readOnly && editingId != null
+  const editingPackage = !readOnly && canUpdate && editingId != null
     ? packages.find((pkg) => pkg.id === editingId) || null
     : null;
   const editingBusy = editingPackage ? busyId === editingPackage.id : false;
@@ -636,9 +645,9 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
               </button>
             )}
 
-            {!readOnly && (
+            {!readOnly && (canUpdate || canDelete) && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '0.1rem', flexWrap: 'wrap' }}>
-                {view.isActive && (
+                {canUpdate && view.isActive && (
                   <ActionBtn
                     disabled={busy}
                     onClick={(event) => beginEdit(pkg, event.currentTarget)}
@@ -648,7 +657,7 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
                     Edit
                   </ActionBtn>
                 )}
-                {view.isActive && (
+                {canUpdate && view.isActive && (
                   <ActionBtn
                     disabled={busy}
                     onClick={() => patch(
@@ -663,7 +672,7 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
                     {view.isPublic ? 'Unpublish' : 'Publish'}
                   </ActionBtn>
                 )}
-                {view.isActive ? (
+                {view.isActive && canDelete ? (
                   <ActionBtn
                     disabled={busy}
                     onClick={() => remove(pkg)}
@@ -672,7 +681,7 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
                   >
                     Retire
                   </ActionBtn>
-                ) : (
+                ) : !view.isActive && canUpdate ? (
                   <ActionBtn
                     disabled={busy}
                     onClick={() => patch(pkg, { isActive: true }, `"${pkg.name}" restored`, { isActive: true })}
@@ -681,7 +690,7 @@ export default function ActivePackagesTab({ packages, loading, onChanged, readOn
                   >
                     Restore
                   </ActionBtn>
-                )}
+                ) : null}
               </div>
             )}
           </div>

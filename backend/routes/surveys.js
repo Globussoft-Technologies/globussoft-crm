@@ -3,7 +3,9 @@ const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, "../../.env"), override: true });
 const crypto = require("crypto");
 const prisma = require("../lib/prisma");
-const { verifyRole } = require("../middleware/auth");
+const { userHasPermission } = require("../middleware/requirePermission");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
+const { resolveTenantVerticalDetailed } = require("../lib/tenantVertical");
 const { writeAudit } = require("../lib/audit");
 const { sendEmail: sendTenantEmail } = require("../lib/emailSender");
 
@@ -17,7 +19,27 @@ const router = express.Router();
 // and route their responses to the pre-existing SurveyResponse table —
 // the wellnessOpsEngine cron flow is untouched.
 const VALID_FIELD_TYPES = ["TEXT", "TEXTAREA", "SELECT", "RATE", "RADIO", "YES_NO"];
-const ADMIN_OR_MANAGER = verifyRole(["ADMIN", "MANAGER"]);
+const surveyWriteGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [{ module: "surveys", action: "write" }],
+);
+const surveyUpdateGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [{ module: "surveys", action: "update" }],
+);
+const surveyDeleteGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [{ module: "surveys", action: "delete" }],
+);
+
+async function canManageMultiQuestionSurvey(req, action) {
+  if (req.user?.isOwner) return true;
+  const tenant = await resolveTenantVerticalDetailed(req.user?.tenantId);
+  if (tenant.vertical === "wellness") {
+    return userHasPermission(req.user, "surveys", action);
+  }
+  return ["ADMIN", "MANAGER"].includes(req.user?.role);
+}
 
 // Parse SurveyQuestion.options from its JSON-string storage form, with a
 // safe fallback. Routes that surface a question to the UI use this so
@@ -662,8 +684,11 @@ router.post("/", async (req, res) => {
     // Role-gate the multi-question types — only admin / manager can
     // build review forms. Legacy NPS / CSAT writers (cron + portal)
     // skip this check.
-    if (isMulti && req.user.role !== "ADMIN" && req.user.role !== "MANAGER") {
-      return res.status(403).json({ error: "Only ADMIN or MANAGER can create review forms." });
+    if (isMulti && !(await canManageMultiQuestionSurvey(req, "write"))) {
+      return res.status(403).json({
+        error: "You don't have permission to perform this action. Contact your administrator.",
+        code: "RBAC_DENIED",
+      });
     }
 
     const survey = await prisma.survey.create({
@@ -713,8 +738,11 @@ router.put("/:id", async (req, res) => {
     // If the row is (or is becoming) a multi-question form, gate the
     // mutation by role.
     const effectiveType = data.type || existing.type;
-    if (MULTI_QUESTION_TYPES.has(effectiveType) && req.user.role !== "ADMIN" && req.user.role !== "MANAGER") {
-      return res.status(403).json({ error: "Only ADMIN or MANAGER can edit review forms." });
+    if (MULTI_QUESTION_TYPES.has(effectiveType) && !(await canManageMultiQuestionSurvey(req, "update"))) {
+      return res.status(403).json({
+        error: "You don't have permission to perform this action. Contact your administrator.",
+        code: "RBAC_DENIED",
+      });
     }
 
     const updated = await prisma.survey.update({ where: { id }, data });
@@ -901,7 +929,7 @@ router.get("/:id/answers", async (req, res) => {
 });
 
 // POST /:id/questions — create one question under a survey
-router.post("/:id/questions", ADMIN_OR_MANAGER, async (req, res) => {
+router.post("/:id/questions", surveyWriteGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Invalid survey id." });
@@ -952,7 +980,7 @@ router.post("/:id/questions", ADMIN_OR_MANAGER, async (req, res) => {
 });
 
 // PUT /questions/:qid — update one question
-router.put("/questions/:qid", ADMIN_OR_MANAGER, async (req, res) => {
+router.put("/questions/:qid", surveyUpdateGate, async (req, res) => {
   try {
     const qid = parseInt(req.params.qid, 10);
     if (!Number.isInteger(qid) || qid <= 0) return res.status(400).json({ error: "Invalid question id." });
@@ -1010,7 +1038,7 @@ router.put("/questions/:qid", ADMIN_OR_MANAGER, async (req, res) => {
 });
 
 // DELETE /questions/:qid — delete a question (cascades SurveyAnswer)
-router.delete("/questions/:qid", ADMIN_OR_MANAGER, async (req, res) => {
+router.delete("/questions/:qid", surveyDeleteGate, async (req, res) => {
   try {
     const qid = parseInt(req.params.qid, 10);
     if (!Number.isInteger(qid) || qid <= 0) return res.status(400).json({ error: "Invalid question id." });

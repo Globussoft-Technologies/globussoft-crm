@@ -1,7 +1,8 @@
 const express = require("express");
 const router = express.Router();
 const prisma = require("../lib/prisma");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const { initiateCall, lookupContact, normalizePhone } = require("../services/telephonyProvider");
 const {
   encryptCredential,
@@ -10,6 +11,10 @@ const {
   maskConfigRow,
 } = require("../lib/credentialMasking");
 const { writeAudit } = require("../lib/audit");
+const telephonyManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "integrations", action: "manage" }],
+);
 
 // #651 — third-party credentials on TelephonyConfig. GET masks; PUT requires
 // full fresh value; rotation stamps lastRotatedAt + emits audit row.
@@ -209,7 +214,7 @@ router.post("/webhook/knowlarity", async (req, res) => {
 //
 // #651 — see routes/sms.js GET /config doc-comment. apiKey + apiSecret
 // projected to `{ configured, last4 }`; the browser never sees plaintext.
-router.get("/config", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.get("/config", verifyToken, telephonyManageGate, async (req, res) => {
   try {
     const configs = await prisma.telephonyConfig.findMany({
       where: { tenantId: req.user.tenantId },
@@ -228,7 +233,7 @@ router.get("/config", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
 // #651 — see routes/sms.js PUT /config doc-comment. Masked sentinels are
 // dropped; rotation stamps lastRotatedAt + emits a ProviderConfig.ROTATE
 // audit row.
-router.put("/config/:provider", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.put("/config/:provider", verifyToken, telephonyManageGate, async (req, res) => {
   try {
     const { provider } = req.params;
     const { virtualNumber, agentNumber, isActive, settings } = req.body;

@@ -450,6 +450,32 @@ describe('<Expenses /> — page surface', () => {
     expect(within(detailsDialog).queryByTitle('Expense PDF preview')).not.toBeInTheDocument();
   });
 
+  it('shows the generic created timestamp with time and previews an uploaded PDF', async () => {
+    renderExpenses();
+
+    const officeDetailsButtons = await screen.findAllByRole('button', { name: 'View details for Office stationery' });
+    fireEvent.click(officeDetailsButtons[officeDetailsButtons.length - 1]);
+
+    const detailsDialog = screen.getByRole('dialog', { name: /Expense details for Office stationery/i });
+    expect(within(detailsDialog).getByText('12 Nov 2026, 4:51 PM')).toBeInTheDocument();
+    expect(within(detailsDialog).getByText('expense-1.pdf')).toBeInTheDocument();
+    expect(within(detailsDialog).getByTitle('Expense PDF preview')).toHaveAttribute(
+      'src',
+      'https://files.example.test/expense-1.pdf',
+    );
+  });
+
+  it('does not show a PDF row when the expense has no uploaded PDF', async () => {
+    renderExpenses();
+
+    const figmaDetailsButtons = await screen.findAllByRole('button', { name: 'View details for Figma seat' });
+    fireEvent.click(figmaDetailsButtons[figmaDetailsButtons.length - 1]);
+
+    const detailsDialog = screen.getByRole('dialog', { name: /Expense details for Figma seat/i });
+    expect(within(detailsDialog).queryByText('PDF')).not.toBeInTheDocument();
+    expect(within(detailsDialog).queryByTitle('Expense PDF preview')).not.toBeInTheDocument();
+  });
+
   it('Category dropdown defaults to "Building Rent" and lists the canonical 21-item CATEGORY_OPTIONS', async () => {
     renderExpenses();
     await screen.findByText('Office stationery');

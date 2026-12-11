@@ -6,11 +6,14 @@ const {
   requireAnyPermission,
 } = require("../middleware/requirePermission");
 const crypto = require("crypto");
+const fs = require("fs");
 const PDFDocument = require("pdfkit");
 // Shared ₹-glyph fix: registers the embedded Poppins family under the Helvetica
 // names so the rupee sign renders as ₹ instead of "¹" (built-in WinAnsi gap).
 const { applyRupeeCapableFonts } = require("../services/pdfRenderer");
 const pdfRenderer = require("../services/pdfRenderer");
+const { uploadDocumentSingle, validateDocument } = require("../middleware/uploadHandler");
+const { uploadFile } = require("../services/s3Service");
 
 const router = express.Router();
 const PAID_INVOICE_VOID_WINDOW_MS = 5 * 24 * 60 * 60 * 1000;
@@ -2065,6 +2068,12 @@ router.post(
             }
           : {}),
         ...wellnessData,
+        ...(req.user.vertical === "generic"
+          ? {
+              gstRate: req.body.gstRate === undefined || req.body.gstRate === "" || req.body.gstRate === null ? null : Number(req.body.gstRate),
+              includeGstInPdf: true,
+            }
+          : {}),
       };
       const createInvoiceRow = async (client) => {
         try {
@@ -2161,6 +2170,25 @@ router.post(
   },
 );
 
+router.post("/:id/pdf-upload", verifyToken, uploadDocumentSingle, validateDocument, async (req, res) => {
+  let file = req.file;
+  try {
+    if (req.user.vertical !== "generic") return res.status(404).json({ error: "Invoice PDF upload not found" });
+    const id = parseInt(req.params.id, 10);
+    const existing = await prisma.invoice.findFirst({ where: { id, tenantId: req.user.tenantId }, select: { id: true } });
+    if (!existing) return res.status(404).json({ error: "Invoice not found" });
+    const buffer = await fs.promises.readFile(file.path);
+    const url = await uploadFile(buffer, file.originalname, file.mimetype, `generic-crm/tenant-${req.user.tenantId}/invoices/${id}`);
+    const updated = await prisma.invoice.update({ where: { id }, data: { pdfUrl: url, pdfFileName: file.originalname, pdfMimeType: file.mimetype, pdfSize: file.size } });
+    res.json({ pdfUrl: updated.pdfUrl, pdfFileName: updated.pdfFileName, pdfMimeType: updated.pdfMimeType, pdfSize: updated.pdfSize });
+  } catch (err) {
+    console.error("[billing.pdf-upload]", err);
+    res.status(500).json({ error: "Failed to upload invoice PDF" });
+  } finally {
+    if (file?.path) await fs.promises.unlink(file.path).catch(() => {});
+  }
+});
+
 // #202: PATCH /:id — safe field updates on an invoice. Whitelist of mutable
 // fields only (the schema has flat `amount`, no line items / taxRate / discount
 // / notes columns — see prisma/schema.prisma → model Invoice). Status-machine
@@ -2206,6 +2234,13 @@ router.patch(
 
       // Whitelist of mutable fields. Anything not here is silently ignored.
       const data = {};
+      if (req.user.vertical === "generic") {
+        if (req.body.billingNumber !== undefined) data.billingNumber = req.body.billingNumber ? String(req.body.billingNumber).trim() : null;
+        if (req.body.referenceNumber !== undefined) data.referenceNumber = req.body.referenceNumber ? String(req.body.referenceNumber).trim() : null;
+        if (req.body.billDate !== undefined) data.billDate = req.body.billDate ? new Date(req.body.billDate) : null;
+        if (req.body.gstRate !== undefined) data.gstRate = req.body.gstRate === "" || req.body.gstRate === null ? null : Number(req.body.gstRate);
+        if (req.body.includeGstInPdf !== undefined) data.includeGstInPdf = req.body.includeGstInPdf === true;
+      }
       if (req.body.dueDate !== undefined) {
         const due = new Date(req.body.dueDate);
         if (Number.isNaN(due.getTime())) {

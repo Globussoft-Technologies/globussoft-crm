@@ -2302,7 +2302,9 @@ export default function Reports() {
             <h3 style={{ marginBottom: '1.5rem', fontSize: '1.25rem', fontWeight: 'bold' }}>{editingScheduleId !== null ? 'Edit Scheduled Report' : 'Schedule Email Report'}</h3>
             <form onSubmit={handleCreateSchedule} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
-                <label style={labelStyle}>Report Name</label>
+                <label style={labelStyle}>
+                  Report Name{isGeneric && <span aria-hidden="true" style={{ color: '#ef4444' }}> *</span>}
+                </label>
                 <input type="text" className="input-field" placeholder="e.g. Weekly Sales Summary" required value={newSchedule.name} onChange={e => setNewSchedule({ ...newSchedule, name: e.target.value })} />
               </div>
               <div>
@@ -2388,11 +2390,20 @@ export default function Reports() {
                 </select>
               </div>
               <div>
-                <label style={labelStyle}>Recipients (comma-separated emails)</label>
+                <label style={labelStyle}>
+                  Recipients (comma-separated emails){isGeneric && <span aria-hidden="true" style={{ color: '#ef4444' }}> *</span>}
+                </label>
                 <input type="text" className="input-field" placeholder="admin@company.com, manager@company.com" required value={newSchedule.recipients} onChange={e => setNewSchedule({ ...newSchedule, recipients: e.target.value })} />
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem', marginTop: '0.5rem' }}>
-                <button type="button" onClick={closeScheduleModal} style={{ background: 'transparent', color: 'var(--text-secondary)', border: 'none', cursor: 'pointer' }}>Cancel</button>
+                <button
+                  type="button"
+                  onClick={closeScheduleModal}
+                  className={isGeneric ? 'btn-secondary' : undefined}
+                  style={isGeneric ? { cursor: 'pointer' } : { background: 'transparent', color: 'var(--text-secondary)', border: 'none', cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
                 <button type="submit" className="btn-primary">{editingScheduleId !== null ? 'Save Changes' : 'Create Schedule'}</button>
               </div>
             </form>

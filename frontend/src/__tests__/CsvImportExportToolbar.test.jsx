@@ -887,14 +887,18 @@ describe("CsvImportExportToolbar", () => {
         entity="contacts"
         label="Leads"
         genericLeadWizard
+        genericCrm
         skipMeta
-        mappingFields={[{ key: "name", fieldKey: "name", label: "Name", fieldType: "text" }]}
+        mappingFields={[
+          { key: "name", fieldKey: "name", label: "Name", fieldType: "text" },
+          { key: "company", fieldKey: "company", label: "Company", fieldType: "text" },
+        ]}
       />,
     );
 
     fireEvent.click(screen.getByRole("button", { name: /^Import Leads$/i }));
     fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
-    const csv = "name\nAsha Patel\nArjun Mehta\nPriya Sharma\nVikram Rao\n";
+    const csv = "name,company\nAsha Patel,Acme\nArjun Mehta,Globex\nPriya Sharma,Initech\nVikram Rao,Umbrella\n";
     const file = new File([csv], "leads.csv", { type: "text/csv" });
     Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue(csv) });
     fireEvent.change(screen.getByLabelText("Select CSV file"), { target: { files: [file] } });
@@ -917,7 +921,18 @@ describe("CsvImportExportToolbar", () => {
     expect(actions).toHaveClass("generic-import-actions");
     expect(actions).toHaveStyle({ background: "var(--modal-bg, #ffffff)" });
     expect(within(actions).getByRole("button", { name: "Import" })).toBeEnabled();
-    expect(within(previewScroller).getByRole("columnheader", { name: "name" })).toHaveStyle({ position: "sticky", top: "0px", background: "var(--modal-bg, #ffffff)", color: "var(--text-primary, inherit)", opacity: "1" });
+    expect(within(previewScroller).getAllByRole("columnheader")).toHaveLength(2);
+    const firstHeader = within(previewScroller).getByRole("columnheader", { name: "name" });
+    expect(firstHeader).toHaveStyle({ position: "sticky", top: "0px", background: "var(--modal-bg, #ffffff)", color: "var(--text-primary, inherit)", opacity: "1", textAlign: "left" });
+    expect(firstHeader.style.borderRight).toBe("1px solid var(--border-color, rgba(0,0,0,0.1))");
+    expect(within(previewScroller).getByRole("columnheader", { name: "company" }).style.borderRight).toBe("");
+    expect(within(previewScroller).getByText("Asha Patel").style.borderRight).toBe("1px solid var(--border-color, rgba(0,0,0,0.1))");
+    const resizeHandle = within(previewScroller).getByRole("separator", { name: "Resize name preview column" });
+    expect(resizeHandle).toHaveStyle({ cursor: "col-resize" });
+    fireEvent.pointerDown(resizeHandle, { clientX: 100 });
+    fireEvent.pointerMove(document, { clientX: 160 });
+    fireEvent.pointerUp(document);
+    expect(firstHeader).toHaveStyle({ width: "220px", minWidth: "220px", maxWidth: "220px" });
     expect(within(previewScroller).getAllByRole("row")).toHaveLength(5);
   });
 
@@ -1209,6 +1224,40 @@ describe("CsvImportExportToolbar", () => {
     expect(within(dialog).getByText(/Distribute 1 created by reference/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Assign" })).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Add Creator User to Staff" })).not.toBeInTheDocument();
+  });
+
+  it("hides the Generic CRM sales-owner resolution scrollbar without disabling scrolling", async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === "/api/staff") return Promise.resolve([{ id: 9, name: "Tanmay Gurav", email: "tanmay@example.com", deactivatedAt: "2026-01-01T00:00:00.000Z" }]);
+      if (url === "/api/lead-custom-fields" || url === "/api/csv/contacts/import-history") return Promise.resolve([]);
+      return Promise.resolve({});
+    });
+
+    render(
+      <CsvImportExportToolbar
+        entity="contacts"
+        label="Contacts"
+        genericLeadWizard
+        genericCrm
+        skipMeta
+        mappingFields={[{ key: "assignedTo", fieldKey: "assignedTo", label: "Sales owner", fieldType: "dropdown" }]}
+        endpoints={{ import: "/api/csv/contacts/import.csv" }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Import Contacts$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
+    const csv = "Sales owner\nTanmay Gurav\n";
+    const file = new File([csv], "contacts.csv", { type: "text/csv" });
+    Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue(csv) });
+    fireEvent.change(screen.getByLabelText("Select CSV file"), { target: { files: [file] } });
+
+    expect(await screen.findByRole("combobox", { name: "CRM field for Sales owner" })).toHaveValue("assignedTo");
+    fireEvent.click(screen.getByRole("button", { name: "Go to next page to see preview" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Resolve sales owner" });
+    expect(dialog.firstElementChild).toHaveClass("generic-sales-owner-resolution-panel");
+    expect(dialog.firstElementChild).toHaveStyle({ overflowY: "auto", scrollbarWidth: "none" });
   });
 
   it("puts Add new field above CRM fields and prefills an editable CSV column name for Generic CRM", async () => {

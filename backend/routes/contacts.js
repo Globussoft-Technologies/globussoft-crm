@@ -80,6 +80,23 @@ function canonicalAttachmentUrl(fileUrl) {
   return fileUrl.replace(/^\/uploads\/web-forms\//, "/api/uploads/web-forms/");
 }
 
+function attachmentContentType(attachment) {
+  if (attachment.mimeType) return attachment.mimeType;
+  const filename = String(attachment.filename || attachment.fileUrl || "").toLowerCase();
+  const extensionTypes = {
+    ".pdf": "application/pdf",
+    ".csv": "text/csv",
+    ".json": "application/json",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+  };
+  const extension = Object.keys(extensionTypes).find((suffix) => filename.endsWith(suffix));
+  return extension ? extensionTypes[extension] : "application/octet-stream";
+}
+
 // Contacts pagination must be ordered in the database. Sorting a single page
 // in the browser produces a different order on every page and can hide the
 // actual first/last result. Keep this allowlist explicit so a query parameter
@@ -3931,7 +3948,6 @@ router.get("/:id/activities", async (req, res) => {
     const callLogWhere = {
       contactId: id,
       tenantId: req.user.tenantId,
-      provider: "callified",
     };
     const taskWhere = {
       contactId: id,
@@ -3973,14 +3989,18 @@ router.get("/:id/activities", async (req, res) => {
         if (seenCallLogIds.has(callLog.id)) return rows;
         seenCallLogIds.add(callLog.id);
         const status = String(callLog.status || "INITIATED").toUpperCase();
+        const provider = String(callLog.provider || "crm").toLowerCase();
+        const providerLabel = provider === "crm"
+          ? "CRM"
+          : provider.charAt(0).toUpperCase() + provider.slice(1);
         rows.push({
-          id: `callified-${callLog.id}`,
+          id: `${provider}-${callLog.id}`,
           type: "Call",
-          description: `Callified call ${status.toLowerCase()}`,
+          description: `${providerLabel} call ${status.toLowerCase()}`,
           createdAt: callLog.createdAt,
           contactId: callLog.contactId,
           userId: callLog.userId,
-          provider: "callified",
+          provider,
           status,
           callLogId: callLog.id,
         });
@@ -5432,7 +5452,7 @@ router.get("/:id/attachments/:attachId/preview", async (req, res) => {
     });
     if (!attachment) return res.status(404).json({ error: "Attachment not found" });
 
-    res.setHeader("Content-Type", attachment.mimeType || "application/octet-stream");
+    res.setHeader("Content-Type", attachmentContentType(attachment));
     res.setHeader("Content-Disposition", "inline");
 
     if (s3Service.isLocalUrl(attachment.fileUrl)) {

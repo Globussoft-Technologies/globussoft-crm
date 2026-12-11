@@ -58,8 +58,8 @@ function isValidOrigin(s) {
 export default function EmbedAllowlist() {
   const notify = useNotify();
   const { user, tenant } = useContext(AuthContext) || {};
-  const tenantId = user?.tenantId;
   const isGeneric = !tenant?.vertical || tenant.vertical === 'generic';
+  const tenantId = isGeneric ? (tenant?.id ?? user?.tenantId) : user?.tenantId;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [origins, setOrigins] = useState([]);

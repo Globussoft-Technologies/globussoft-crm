@@ -15,7 +15,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 // Stable mock for fetchApi so call counts across renders are
@@ -313,6 +313,69 @@ describe('Wellness shared WhatsApp permission migration', () => {
 });
 
 describe('Settings permission popup', () => {
+  it('shows Billing and PDF only for Generic CRM', async () => {
+    const verticals = ['generic', 'wellness', 'travel'];
+
+    for (const vertical of verticals) {
+      tenantVertical = vertical;
+      rolesResponse = [{
+        ...dirtyRoleFromList,
+        permissions: [{ module: 'settings', action: 'read' }],
+      }];
+      catalogResponse = {
+        catalog: {
+          settings: ['read', 'manage'],
+          settings_sections: ['general', 'branding', 'appearance', 'api_webhooks'],
+          roles: ['read', 'manage'],
+        },
+        modules: [
+          { module: 'settings', actions: ['read', 'manage'] },
+          { module: 'settings_sections', actions: ['general', 'branding', 'appearance', 'api_webhooks'] },
+          { module: 'roles', actions: ['read', 'manage'] },
+        ],
+        domains: [{
+          domain: 'Admin & Platform',
+          modules: [
+            { module: 'roles', actions: ['read', 'manage'] },
+            { module: 'settings', actions: ['read', 'manage'] },
+            { module: 'settings_sections', actions: ['general', 'branding', 'appearance', 'api_webhooks'] },
+          ],
+        }],
+        vertical,
+      };
+
+      render(renderPageTree());
+      fireEvent.click(await screen.findByRole('button', { name: /View permissions for Manager/i }));
+      fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
+      const popup = await screen.findByRole('dialog', { name: 'Settings options' });
+
+      if (vertical === 'generic') {
+        expect(within(popup).getByRole('button', { name: 'Add Billing' })).toBeInTheDocument();
+        expect(within(popup).getByRole('button', { name: 'Add PDF' })).toBeInTheDocument();
+        fireEvent.click(within(popup).getByRole('button', { name: 'Add Billing' }));
+        fireEvent.click(within(popup).getByRole('button', { name: 'Add PDF' }));
+        fireEvent.click(within(popup).getByRole('button', { name: 'Done' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Save permissions' }));
+        await waitFor(() => {
+          const putCall = fetchApiMock.mock.calls.find(
+            ([url, opts]) => url === `/api/roles/${dirtyRoleFromList.id}/permissions` && opts?.method === 'PUT',
+          );
+          const body = JSON.parse(putCall[1].body);
+          expect(body.permissions).toEqual(expect.arrayContaining([
+            { module: 'settings_sections', action: 'billing' },
+            { module: 'settings_sections', action: 'pdf' },
+          ]));
+        });
+      } else {
+        expect(within(popup).queryByRole('button', { name: 'Add Billing' })).not.toBeInTheDocument();
+        expect(within(popup).queryByRole('button', { name: 'Add PDF' })).not.toBeInTheDocument();
+      }
+
+      fireEvent.click(within(popup).getByRole('button', { name: 'Close' }));
+      cleanup();
+    }
+  });
+
   it.each(['generic', 'wellness', 'travel'])(
     'opens from the Settings card and saves nested options for %s CRM',
     async (vertical) => {

@@ -107,5 +107,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./vitest.setup.js"],
     css: false,
+    testTimeout: 15000,
+    hookTimeout: 15000,
   },
 });

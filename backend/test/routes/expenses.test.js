@@ -355,6 +355,16 @@ describe('POST /api/expenses — create', () => {
     expect(prisma.expense.create.mock.calls[0][0].data.approvedById).toBeUndefined();
   });
 
+  test('legacy generic callers can create an expense without the new type id', async () => {
+    prisma.expense.create.mockResolvedValue({ id: 103, title: 'Legacy expense', amount: 50, status: 'Approved', tenantId: 1, user: null });
+    const res = await request(makeApp({ role: 'ADMIN', vertical: 'generic' }))
+      .post('/api/expenses')
+      .send({ title: 'Legacy expense', amount: 50 });
+    expect(res.status).toBe(201);
+    expect(prisma.expenseType.findFirst).not.toHaveBeenCalled();
+    expect(prisma.expense.create.mock.calls[0][0].data.expenseType).toBe('General');
+  });
+
   test('happy path: title + amount → 201 + expense.created event emitted', async () => {
     prisma.expense.create.mockResolvedValue({
       id: 101,

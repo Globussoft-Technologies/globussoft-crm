@@ -65,6 +65,12 @@ async function main() {
   console.log('  Default Org tenant created (id=1).\n');
   await seedDemoCurrencies(prisma, 1);
 
+  await prisma.expenseType.createMany({
+    data: [
+      'General', 'Office', 'Travel', 'Software', 'Marketing', 'Other',
+    ].map((name) => ({ name, tenantId: 1 })),
+  });
+
   // Keep the seeded demo tenant broad enough for the API contract suite to
   // exercise Generic Quotes. Real/new Generic organizations still receive
   // the default-hidden optional modules from tenantPageVisibility; this

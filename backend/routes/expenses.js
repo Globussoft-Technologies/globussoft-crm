@@ -414,12 +414,17 @@ router.post("/", async (req, res) => {
     let genericExpenseType = null;
     if (isGeneric) {
       const parsedExpenseTypeId = parseInt(expenseTypeId, 10);
-      if (!Number.isInteger(parsedExpenseTypeId) || parsedExpenseTypeId <= 0) return res.status(400).json({ error: "expenseTypeId is required" });
-      genericExpenseType = await prisma.expenseType.findFirst({
-        where: { id: parsedExpenseTypeId, tenantId: req.user.tenantId },
-        select: { id: true, name: true },
-      });
-      if (!genericExpenseType) return res.status(400).json({ error: "Invalid expense type" });
+      if (Number.isInteger(parsedExpenseTypeId) && parsedExpenseTypeId > 0) {
+        genericExpenseType = await prisma.expenseType.findFirst({
+          where: { id: parsedExpenseTypeId, tenantId: req.user.tenantId },
+          select: { id: true, name: true },
+        });
+        if (!genericExpenseType) return res.status(400).json({ error: "Invalid expense type" });
+      } else {
+        // Keep the pre-expense-catalog API contract working for integrations
+        // and older clients that never sent expenseTypeId.
+        genericExpenseType = { name: String(category || "General").trim() || "General" };
+      }
     }
     const tripId = itineraryId == null || itineraryId === "" ? null : parseInt(itineraryId, 10);
     if (tripId !== null && (!Number.isInteger(tripId) || tripId <= 0)) return res.status(400).json({ error: "itineraryId must be a positive integer" });

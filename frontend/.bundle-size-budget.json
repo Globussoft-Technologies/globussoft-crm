@@ -79,8 +79,9 @@
   ],
 
   "totals": {
-    "all-js-maxKB": 11725,
+    "all-js-maxKB": 11775,
     "//generic-ui-consistency-js": "2026-12-09: commit 75be714b expands Generic CRM page-level interactions, data-export controls, responsive behavior, and shared PageHeaderInfo/CompactStatChip UI across existing lazy routes. Linux CI measures 11703.0 KB and a fresh Node 24 Windows build measures 11705.4 KB of aggregate JS. Raise the cap by 45 KB to retain 19.6 KB against the larger measurement while preserving every entry, vendor, and feature-chunk cap.",
+    "//pr1747-generic-billing-expenses": "PR #1747 adds the lazy public expense form, generic billing settings, and expense/invoice workflow UI without a new runtime dependency. The local Node 24 production build measures 11744.1 KB total JS; retain 30.9 KB for Linux CI variance.",
     "//reports-ui-js": "e02255e53 adds the Reports detail-table controls and responsive interaction code to the existing lazy Reports route. CI measures 11665.5 KB total JS; raise the cap to 11680 KB to retain reviewable headroom without changing per-chunk limits.",
     "//pr1732-js": "PR #1732 adds lazy Travel Links and TMC public catalogue views plus teacher catalogue controls. Windows production build measures 11642.3 KB total JS; cap 11660 KB retains 17.7 KB headroom without a new runtime dependency.",
     "//pr1730-js": "PR #1730 adds leave policy management, assigned patient-package checkout, Telegram bot administration, and lead export controls across existing route-split chunks. Linux CI measures 11551.3 KB and a fresh Windows production build measures 11557.1 KB of aggregate JS; raise the cap by 20 KB to retain 12.9 KB against the larger measurement. Every per-chunk limit remains unchanged.",

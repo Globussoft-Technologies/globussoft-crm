@@ -13,6 +13,7 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
 const { seedDemoCurrencies } = require('../lib/seedDemoCurrencies');
+const { SEED_RESET_TABLES } = require('../lib/seedResetTables');
 const {
   SETTING_KEY: PAGE_VISIBILITY_SETTING_KEY,
   SETTING_CATEGORY: PAGE_VISIBILITY_SETTING_CATEGORY,
@@ -43,22 +44,7 @@ async function main() {
   // ══════════════════════════════════════════════════════════════
   console.log('Wiping all tables...');
   await prisma.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 0');
-  const tables = [
-    'ReportSchedule', 'Notification', 'AuditLog', 'RevokedToken', 'PipelineStage', 'EmailTemplate',
-    'CustomValue', 'CustomRecord', 'CustomField', 'CustomEntity',
-    'QuoteLineItem', 'Quote', 'Product',
-    'EstimateLineItem', 'Estimate',
-    'SequenceEnrollment', 'Sequence',
-    'Attachment', 'CallLog', 'EmailMessage',
-    'Activity', 'Task', 'Expense', 'Invoice', 'Contract', 'Project',
-    'Deal', 'Ticket', 'Campaign', 'AutomationRule', 'Integration',
-    'Webhook', 'ApiKey', 'Touchpoint', 'Contact',
-    'UserRole', 'RolePermission', 'Role',
-    'User',
-    'Subscription', 'SubscriptionPlan',
-    'Tenant',
-  ];
-  for (const table of tables) {
+  for (const table of SEED_RESET_TABLES) {
     try { await prisma.$executeRawUnsafe(`TRUNCATE TABLE \`${table}\``); } catch (_e) { /* table may not exist yet */ }
   }
   await prisma.$executeRawUnsafe('SET FOREIGN_KEY_CHECKS = 1');
@@ -78,6 +64,12 @@ async function main() {
   });
   console.log('  Default Org tenant created (id=1).\n');
   await seedDemoCurrencies(prisma, 1);
+
+  await prisma.expenseType.createMany({
+    data: [
+      'General', 'Office', 'Travel', 'Software', 'Marketing', 'Other',
+    ].map((name) => ({ name, tenantId: 1 })),
+  });
 
   // Keep the seeded demo tenant broad enough for the API contract suite to
   // exercise Generic Quotes. Real/new Generic organizations still receive

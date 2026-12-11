@@ -33,6 +33,7 @@
  * that injects req.user via middleware.
  */
 import { describe, test, expect, beforeEach, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
 
 import prisma from '../../lib/prisma.js';
 import { createRequire } from 'node:module';
@@ -58,18 +59,34 @@ prisma.expense = {
   update: vi.fn(),
   delete: vi.fn(),
 };
+prisma.expenseType = {
+  findMany: vi.fn(),
+  findFirst: vi.fn(),
+  create: vi.fn(),
+};
+prisma.expensePublicLink = {
+  findUnique: vi.fn(),
+  updateMany: vi.fn(),
+};
+prisma.tenantSetting = {
+  findUnique: vi.fn(),
+};
+prisma.$transaction = vi.fn(async (callback) => callback(prisma));
 prisma.user = prisma.user || {};
 prisma.user.findUnique = vi.fn();
+prisma.auditLog = {
+  create: vi.fn(),
+};
 
 import express from 'express';
 import request from 'supertest';
 const expensesRouter = requireCJS('../../routes/expenses');
 
-function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN', name = 'Admin User' } = {}) {
+function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN', name = 'Admin User', vertical = 'generic' } = {}) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    req.user = { userId, tenantId, role, name };
+    req.user = { userId, tenantId, role, name, vertical };
     next();
   });
   app.use('/api/expenses', expensesRouter);
@@ -82,10 +99,140 @@ beforeEach(() => {
   prisma.expense.create.mockReset();
   prisma.expense.update.mockReset();
   prisma.expense.delete.mockReset();
+  prisma.expenseType.findMany.mockReset();
+  prisma.expenseType.findFirst.mockReset();
+  prisma.expenseType.create.mockReset();
+  prisma.expenseType.findFirst.mockResolvedValue({ id: 4, name: 'Office', tenantId: 1 });
   prisma.user.findUnique.mockReset();
+  prisma.auditLog.create.mockReset();
+  prisma.expensePublicLink.findUnique.mockReset();
+  prisma.expensePublicLink.updateMany.mockReset();
+  prisma.tenantSetting.findUnique.mockReset();
+  prisma.$transaction.mockClear();
   eventBus.emitEvent.mockClear();
   // Sensible defaults
   prisma.user.findUnique.mockResolvedValue({ name: 'Test Employee' });
+});
+
+describe('POST /api/expenses/public-form/:token', () => {
+  test('stores the recipient name and consumes the public link after submission', async () => {
+    prisma.expensePublicLink.findUnique.mockResolvedValue({
+      id: 12,
+      tenantId: 1,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      usedAt: null,
+      tenant: { id: 1, name: 'NovaCrest Technologies', vertical: 'generic' },
+    });
+    prisma.expensePublicLink.updateMany.mockResolvedValue({ count: 1 });
+    prisma.expenseType.findFirst.mockResolvedValue({ id: 4, name: 'marketing' });
+    prisma.expense.create.mockResolvedValue({ id: 77, status: 'Pending', title: 'Kanchzn', amount: 2000 });
+
+    const res = await request(makeApp()).post('/api/expenses/public-form/token-1').send({
+      title: 'Office purchase', recipientName: 'Kanchzn', amount: 2000, category: 'Building Rent', expenseTypeId: 4, expenseDate: '2026-12-11',
+    });
+
+    expect(res.status).toBe(201);
+    expect(prisma.expense.create.mock.calls[0][0].data.title).toBe('Office purchase');
+    expect(prisma.expense.create.mock.calls[0][0].data.submitterName).toBe('Kanchzn');
+    expect(prisma.expense.create.mock.calls[0][0].data).not.toHaveProperty('pdfUrl');
+    expect(prisma.expensePublicLink.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: 12, usedAt: null }),
+      data: { usedAt: expect.any(Date) },
+    }));
+  });
+
+  test('rejects a public link that was already used', async () => {
+    prisma.expensePublicLink.findUnique.mockResolvedValue({
+      id: 12,
+      tenantId: 1,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      usedAt: new Date(),
+      tenant: { id: 1, name: 'NovaCrest Technologies', vertical: 'generic' },
+    });
+
+    const res = await request(makeApp()).post('/api/expenses/public-form/token-1').send({
+      title: 'Kanchzn', amount: 2000, expenseTypeId: 4,
+    });
+
+    expect(res.status).toBe(410);
+    expect(prisma.expense.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/expenses/public-form/:token', () => {
+  test('returns the saved billing field configuration for the public form', async () => {
+    prisma.expensePublicLink.findUnique.mockResolvedValue({
+      id: 12,
+      tenantId: 1,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      usedAt: null,
+      tenant: { id: 1, name: 'NovaCrest Technologies', vertical: 'generic' },
+    });
+    prisma.expenseType.findMany.mockResolvedValue([{ id: 4, name: 'marketing' }]);
+    prisma.tenantSetting.findUnique.mockResolvedValue({ value: JSON.stringify({ expenses: { billDate: false, gstTax: true } }) });
+
+    const res = await request(makeApp()).get('/api/expenses/public-form/token-1');
+
+    expect(res.status).toBe(200);
+    expect(res.body.billingConfig).toEqual({ expenses: { billDate: false, gstTax: true } });
+    expect(prisma.expensePublicLink.findUnique.mock.calls[0][0].include.tenant.select).toEqual({
+      id: true,
+      name: true,
+      vertical: true,
+    });
+  });
+});
+
+describe('POST /api/expenses/public-form/:token/types', () => {
+  test('creates an expense type for the linked Generic CRM tenant', async () => {
+    prisma.expensePublicLink.findUnique.mockResolvedValue({
+      id: 12,
+      tenantId: 1,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      usedAt: null,
+      tenant: { id: 1, name: 'NovaCrest Technologies', vertical: 'generic' },
+    });
+    prisma.expenseType.findFirst.mockResolvedValue(null);
+    prisma.expenseType.create.mockResolvedValue({ id: 9, name: 'Client Gifts' });
+
+    const res = await request(makeApp()).post('/api/expenses/public-form/token-1/types').send({ name: 'Client Gifts' });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({ id: 9, name: 'Client Gifts' });
+    expect(prisma.expenseType.create).toHaveBeenCalledWith({
+      data: { tenantId: 1, name: 'Client Gifts' },
+      select: { id: true, name: true },
+    });
+  });
+
+  test('does not create a type for an expired public link', async () => {
+    prisma.expensePublicLink.findUnique.mockResolvedValue({
+      id: 12,
+      tenantId: 1,
+      expiresAt: new Date(Date.now() - 1),
+      revokedAt: null,
+      usedAt: null,
+      tenant: { id: 1, name: 'NovaCrest Technologies', vertical: 'generic' },
+    });
+
+    const res = await request(makeApp()).post('/api/expenses/public-form/token-1/types').send({ name: 'Client Gifts' });
+
+    expect(res.status).toBe(410);
+    expect(prisma.expenseType.create).not.toHaveBeenCalled();
+  });
+});
+
+test('Prisma client exposes the ExpensePublicLink delegate used by public-link routes', () => {
+  const result = execFileSync(process.execPath, ['-e', `
+    delete process.env.VITEST;
+    const client = require('./lib/prisma');
+    if (typeof client.expensePublicLink?.create !== 'function') process.exit(1);
+  `], { cwd: process.cwd() });
+  expect(result).toBeInstanceOf(Buffer);
 });
 
 // ─── GET / — list with filters ─────────────────────────────────────
@@ -160,6 +307,64 @@ describe('GET /api/expenses/:id — fetch one', () => {
 // ─── POST / — create ───────────────────────────────────────────────
 
 describe('POST /api/expenses — create', () => {
+  test('generic users can list tenant-scoped expense types', async () => {
+    prisma.expenseType.findMany.mockResolvedValue([{ id: 4, name: 'Client Gifts' }]);
+    const res = await request(makeApp({ tenantId: 8, role: 'USER' })).get('/api/expenses/types');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([{ id: 4, name: 'Client Gifts' }]);
+    expect(prisma.expenseType.findMany).toHaveBeenCalledWith({
+      where: { tenantId: 8 },
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true },
+    });
+  });
+
+  test('all generic roles can create a tenant-scoped expense type', async () => {
+    prisma.expenseType.findFirst.mockResolvedValueOnce(null);
+    prisma.expenseType.create.mockResolvedValue({ id: 4, name: 'Client Gifts' });
+    const res = await request(makeApp({ role: 'USER' }))
+      .post('/api/expenses/types')
+      .send({ name: 'Client Gifts' });
+    expect(res.status).toBe(201);
+    expect(res.body).toEqual({ id: 4, name: 'Client Gifts' });
+    expect(prisma.expenseType.create).toHaveBeenCalled();
+  });
+
+  test('generic admin expense stores type and is auto-approved', async () => {
+    prisma.expenseType.findFirst.mockResolvedValue({ id: 4, name: 'Client Gifts', tenantId: 1 });
+    prisma.expense.create.mockResolvedValue({ id: 101, title: 'Gift', amount: 100, status: 'Approved', approvedById: 7, tenantId: 1, user: null });
+    const res = await request(makeApp({ role: 'ADMIN', userId: 7, vertical: 'generic' }))
+      .post('/api/expenses')
+      .send({ title: 'Gift', amount: 100, expenseTypeId: 4 });
+    expect(res.status).toBe(201);
+    expect(prisma.expense.create.mock.calls[0][0].data).toEqual(expect.objectContaining({
+      expenseType: 'Client Gifts',
+      status: 'Approved',
+      approvedById: 7,
+    }));
+  });
+
+  test('generic non-admin expense remains pending and requires approval', async () => {
+    prisma.expenseType.findFirst.mockResolvedValue({ id: 4, name: 'Client Gifts', tenantId: 1 });
+    prisma.expense.create.mockResolvedValue({ id: 102, title: 'Gift', amount: 100, status: 'Pending', tenantId: 1, user: null });
+    const res = await request(makeApp({ role: 'USER', vertical: 'generic' }))
+      .post('/api/expenses')
+      .send({ title: 'Gift', amount: 100, expenseTypeId: 4 });
+    expect(res.status).toBe(201);
+    expect(prisma.expense.create.mock.calls[0][0].data.status).toBe('Pending');
+    expect(prisma.expense.create.mock.calls[0][0].data.approvedById).toBeUndefined();
+  });
+
+  test('legacy generic callers can create an expense without the new type id', async () => {
+    prisma.expense.create.mockResolvedValue({ id: 103, title: 'Legacy expense', amount: 50, status: 'Approved', tenantId: 1, user: null });
+    const res = await request(makeApp({ role: 'ADMIN', vertical: 'generic' }))
+      .post('/api/expenses')
+      .send({ title: 'Legacy expense', amount: 50 });
+    expect(res.status).toBe(201);
+    expect(prisma.expenseType.findFirst).not.toHaveBeenCalled();
+    expect(prisma.expense.create.mock.calls[0][0].data.expenseType).toBe('General');
+  });
+
   test('happy path: title + amount → 201 + expense.created event emitted', async () => {
     prisma.expense.create.mockResolvedValue({
       id: 101,
@@ -174,7 +379,7 @@ describe('POST /api/expenses — create', () => {
     const app = makeApp({ tenantId: 1, userId: 7 });
     const res = await request(app)
       .post('/api/expenses')
-      .send({ title: 'Client dinner — Acme negotiations', amount: 1850, category: 'Meals' });
+      .send({ title: 'Client dinner — Acme negotiations', amount: 1850, category: 'Meals', expenseTypeId: 4 });
     expect(res.status).toBe(201);
     expect(res.body.id).toBe(101);
     const createArgs = prisma.expense.create.mock.calls[0][0];
@@ -214,7 +419,7 @@ describe('POST /api/expenses — create', () => {
       id: 102, title: 'Misc', amount: 50, category: 'General', tenantId: 1, user: null,
     });
     const app = makeApp({ tenantId: 1 });
-    await request(app).post('/api/expenses').send({ title: 'Misc', amount: 50 });
+    await request(app).post('/api/expenses').send({ title: 'Misc', amount: 50, expenseTypeId: 4 });
     const createArgs = prisma.expense.create.mock.calls[0][0];
     expect(createArgs.data.category).toBe('General');
   });
@@ -269,23 +474,82 @@ describe('PUT /api/expenses/:id — update', () => {
 // ─── DELETE /:id — 204 No Content (#550 contract) ──────────────────
 
 describe('DELETE /api/expenses/:id — delete (#550: 204 No Content)', () => {
-  test('happy path: existing row → 204 with no body', async () => {
-    prisma.expense.findFirst.mockResolvedValue({ id: 7, tenantId: 1 });
-    prisma.expense.delete.mockResolvedValue({ id: 7 });
-    const app = makeApp({ tenantId: 1 });
+  test('generic CRM deletion writes a tenant-scoped audit snapshot and returns 204', async () => {
+    prisma.expense.findFirst.mockResolvedValue({
+      id: 7,
+      tenantId: 1,
+      title: 'Client dinner — Acme negotiations',
+      amount: 1850,
+      category: 'Meals',
+      status: 'Approved',
+      currency: 'INR',
+    });
+    prisma.expense.delete.mockResolvedValue({
+      id: 7,
+      tenantId: 1,
+      title: 'Client dinner — Acme negotiations',
+      amount: 1900,
+      category: 'Meals',
+      status: 'Reimbursed',
+      currency: 'INR',
+    });
+    prisma.auditLog.create.mockResolvedValue({ id: 501 });
+    const app = makeApp({ tenantId: 1, userId: 23, vertical: 'generic' });
     const res = await request(app).delete('/api/expenses/7');
     expect(res.status).toBe(204);
     // 204 means no response body.
     expect(res.body).toEqual({});
     expect(prisma.expense.delete).toHaveBeenCalledWith({ where: { id: 7 } });
+    expect(prisma.auditLog.create).toHaveBeenCalledTimes(1);
+    const auditData = prisma.auditLog.create.mock.calls[0][0].data;
+    expect(auditData).toEqual(expect.objectContaining({
+      action: 'DELETE',
+      entity: 'Expense',
+      entityId: 7,
+      userId: 23,
+      tenantId: 1,
+      details: JSON.stringify({
+        title: 'Client dinner — Acme negotiations',
+        amount: 1900,
+        category: 'Meals',
+        status: 'Reimbursed',
+        currency: 'INR',
+      }),
+    }));
   });
+
+  test.each(['travel', 'wellness'])(
+    '%s deletion keeps the existing 204 behavior without a generic CRM audit row',
+    async (vertical) => {
+      prisma.expense.findFirst.mockResolvedValue({
+        id: 7, tenantId: 1, title: 'Shared expense', amount: 500, currency: 'INR',
+      });
+      prisma.expense.delete.mockResolvedValue({ id: 7 });
+      const app = makeApp({ tenantId: 1, userId: 23, vertical });
+
+      const res = await request(app).delete('/api/expenses/7');
+
+      expect(res.status).toBe(204);
+      expect(prisma.expense.delete).toHaveBeenCalledWith({ where: { id: 7 } });
+      expect(prisma.auditLog.create).not.toHaveBeenCalled();
+    },
+  );
 
   test('missing expense → 404 (cross-tenant or non-existent)', async () => {
     prisma.expense.findFirst.mockResolvedValue(null);
-    const app = makeApp({ tenantId: 99 });
+    const app = makeApp({ tenantId: 99, vertical: 'generic' });
     const res = await request(app).delete('/api/expenses/7');
     expect(res.status).toBe(404);
     expect(prisma.expense.delete).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  test('invalid expense id → 400 without deleting or auditing', async () => {
+    const app = makeApp({ tenantId: 1, vertical: 'generic' });
+    const res = await request(app).delete('/api/expenses/not-a-number');
+    expect(res.status).toBe(400);
+    expect(prisma.expense.delete).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).not.toHaveBeenCalled();
   });
 });
 
@@ -453,6 +717,7 @@ describe('GET /api/expenses?fields=summary — slim-shape opt-in (#920 slice 6)'
         expenseDate: new Date('2026-05-01'),
         userId: 7, contactId: null, tenantId: 1,
         createdAt: new Date('2026-05-01'),
+        expenseType: 'Office',
       },
       {
         id: 2, title: 'Client lunch', amount: 850, category: 'Meals',
@@ -460,6 +725,7 @@ describe('GET /api/expenses?fields=summary — slim-shape opt-in (#920 slice 6)'
         expenseDate: new Date('2026-05-02'),
         userId: 7, contactId: 42, tenantId: 1,
         createdAt: new Date('2026-05-02'),
+        expenseType: 'Office',
       },
     ]);
 
@@ -503,6 +769,8 @@ describe('GET /api/expenses?fields=summary — slim-shape opt-in (#920 slice 6)'
       expenseDate: true,
       userId: true,
       contactId: true,
+      expenseType: true,
+      submitterName: true,
       tenantId: true,
       createdAt: true,
     });

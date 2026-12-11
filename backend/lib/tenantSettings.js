@@ -167,6 +167,10 @@ const KEYS = {
   // Generic CRM lead visibility policy. `open` lets staff with leads.read
   // see every tenant lead; `closed` limits them to their assigned leads.
   GENERIC_LEAD_VISIBILITY:               "generic.leads.visibility",
+  GENERIC_BILLING_EDITING_ENABLED:       "generic.billing.editingEnabled",
+  GENERIC_BILLING_DEFAULT_GST_RATE:      "generic.billing.defaultGstRate",
+  GENERIC_BILLING_INCLUDE_GST_IN_PDF:    "generic.billing.includeGstInPdf",
+  GENERIC_BILLING_FIELD_CONFIG:          "generic.billing.fieldConfig",
 };
 
 // Env-var defaults (overridable per-tenant via TenantSetting row).
@@ -196,6 +200,13 @@ const DEFAULTS = {
   }),
   [KEYS.GENERIC_TASK_ASSIGNMENT_RULES]: JSON.stringify([]),
   [KEYS.GENERIC_LEAD_VISIBILITY]: "closed",
+  [KEYS.GENERIC_BILLING_EDITING_ENABLED]: "true",
+  [KEYS.GENERIC_BILLING_DEFAULT_GST_RATE]: "0",
+  [KEYS.GENERIC_BILLING_INCLUDE_GST_IN_PDF]: "false",
+  [KEYS.GENERIC_BILLING_FIELD_CONFIG]: JSON.stringify({
+    invoices: { billingNumber: true, billDate: false, gstTax: true, uploadPdf: false },
+    expenses: { billingNumber: true, billDate: true, gstTax: false, uploadPdf: true },
+  }),
   [KEYS.GENERIC_RECAPTCHA_SITE_KEY]: process.env.RECAPTCHA_SITE_KEY || "",
   [KEYS.GENERIC_RECAPTCHA_SECRET_KEY]: process.env.RECAPTCHA_SECRET_KEY || "",
   [KEYS.TRAVEL_RECAPTCHA_SITE_KEY]: process.env.TRAVEL_RECAPTCHA_SITE_KEY || "",

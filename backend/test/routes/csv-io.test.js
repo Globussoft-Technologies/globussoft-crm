@@ -151,6 +151,7 @@ prisma.genericImportHistory = {
 };
 prisma.user = prisma.user || {};
 prisma.user.findFirst = vi.fn();
+prisma.user.findMany = vi.fn();
 prisma.tenantSetting = {
   findUnique: vi.fn(),
 };
@@ -224,6 +225,7 @@ beforeEach(() => {
   prisma.genericImportHistory.findFirst.mockReset().mockResolvedValue(null);
   prisma.genericImportHistory.create.mockReset().mockResolvedValue({ id: 1 });
   prisma.user.findFirst.mockReset();
+  prisma.user.findMany.mockReset().mockResolvedValue([]);
   prisma.tenantSetting.findUnique.mockReset().mockResolvedValue(null);
   prisma.auditLog.findFirst.mockReset().mockResolvedValue(null);
   prisma.auditLog.create.mockReset().mockResolvedValue({ id: 1 });
@@ -1237,9 +1239,18 @@ describe('POST /api/csv/contacts/import.csv with XLSX', () => {
   test('maps Created By and Updated By to same-tenant CRM users', async () => {
     prisma.contact.findFirst.mockResolvedValue(null);
     prisma.contact.create.mockResolvedValue({ id: 111 });
-    prisma.user.findFirst
-      .mockResolvedValueOnce({ id: 21 })
-      .mockResolvedValueOnce({ id: 22 });
+    prisma.user.findMany.mockImplementation(async ({ where, select }) => {
+      if (select.name) {
+        return [
+          { id: 21, name: 'Creator User', email: 'creator@example.com' },
+          { id: 22, name: 'Updater User', email: 'updater@example.com' },
+        ];
+      }
+      const name = where.OR.find((candidate) => candidate.name)?.name;
+      if (name === 'Creator User') return [{ id: 21 }];
+      if (name === 'Updater User') return [{ id: 22 }];
+      return [];
+    });
 
     const res = await request(makeApp())
       .post('/api/csv/contacts/import.csv')
@@ -1255,8 +1266,11 @@ describe('POST /api/csv/contacts/import.csv with XLSX', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
-    expect(prisma.user.findFirst).toHaveBeenNthCalledWith(1, {
-      where: { tenantId: 1, name: 'Creator User' },
+    expect(prisma.user.findMany).toHaveBeenNthCalledWith(1, {
+      where: {
+        tenantId: 1,
+        OR: [{ email: 'Creator User' }, { name: 'Creator User' }],
+      },
       select: { id: true },
     });
     expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
@@ -1267,8 +1281,10 @@ describe('POST /api/csv/contacts/import.csv with XLSX', () => {
   test('matches imported audit users when spreadsheet names contain invisible whitespace', async () => {
     prisma.contact.findFirst.mockResolvedValue(null);
     prisma.contact.create.mockResolvedValue({ id: 112 });
-    prisma.user.findFirst.mockImplementation(async ({ where }) => (
-      where.name === 'Sumit Ghosh' ? { id: 21 } : null
+    prisma.user.findMany.mockImplementation(async ({ select }) => (
+      select.name
+        ? [{ id: 21, name: 'Sumit Ghosh', email: 'sumit@example.com' }]
+        : [{ id: 21 }]
     ));
 
     const res = await request(makeApp())
@@ -1290,10 +1306,38 @@ describe('POST /api/csv/contacts/import.csv with XLSX', () => {
     }));
   });
 
+  test('matches Created By and Updated By after normalizing stored and imported spacing and case', async () => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 120 });
+    prisma.user.findMany.mockResolvedValue([
+      { id: 332, name: 'Sumit  Ghosh', email: 'sumit@example.com' },
+    ]);
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({
+        'Created By': 'createdById',
+        'Updated By': 'updatedById',
+      }))
+      .attach(
+        'file',
+        Buffer.from('name,email,Created By,Updated By\nAudit owner lead,audit-owner@example.com,SUMIT GHOSH,sumit   ghosh\n'),
+        { filename: 'audit-owner-case-spacing.csv', contentType: 'text/csv' },
+      );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ createdById: 332, updatedById: 332 }),
+    }));
+  });
+
   test('allows Generic CRM imports to retain an inactive assigned staff member', async () => {
     prisma.contact.findFirst.mockResolvedValue(null);
     prisma.contact.create.mockResolvedValue({ id: 112 });
-    prisma.user.findFirst.mockResolvedValue({ id: 23, deactivatedAt: new Date('2026-11-30T00:00:00.000Z') });
+    prisma.user.findMany.mockResolvedValue([
+      { id: 23, name: 'Tejeshwini S', email: 'tejeshwini@example.com' },
+    ]);
 
     const res = await request(makeApp())
       .post('/api/csv/contacts/import.csv')
@@ -1306,13 +1350,219 @@ describe('POST /api/csv/contacts/import.csv with XLSX', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
-    expect(prisma.user.findFirst).toHaveBeenCalledWith({
-      where: { tenantId: 1, OR: [{ email: 'Tejeshwini S' }, { name: 'Tejeshwini S' }] },
-      select: { id: true },
+    expect(prisma.user.findMany).toHaveBeenCalledWith({
+      where: { tenantId: 1 },
+      select: { id: true, name: true, email: true },
     });
     expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ assignedToId: 23 }),
     }));
+  });
+
+  test('matches a Sales Owner after collapsing repeated spaces in the imported name', async () => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 113 });
+    prisma.user.findMany.mockResolvedValue([
+      { id: 332, name: 'Sumit Ghosh', email: 'sumit@example.com' },
+    ]);
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({ 'Sales owner': 'assignedTo' }))
+      .attach(
+        'file',
+        Buffer.from('name,email,Sales owner\nWhitespace owner lead,whitespace-owner@example.com,Sumit  Ghosh\n'),
+        { filename: 'sales-owner-whitespace.csv', contentType: 'text/csv' },
+      );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ assignedToId: 332 }),
+    }));
+  });
+
+  test('matches a Sales Owner case-insensitively after normalizing both names', async () => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 114 });
+    prisma.user.findMany.mockResolvedValue([
+      { id: 332, name: 'Sumit\u00a0\u00a0Ghosh', email: 'sumit@example.com' },
+    ]);
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({ 'Sales owner': 'assignedTo' }))
+      .attach(
+        'file',
+        Buffer.from('name,email,Sales owner\nCase owner lead,case-owner@example.com,SUMIT  GHOSH\n'),
+        { filename: 'sales-owner-case.csv', contentType: 'text/csv' },
+      );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ assignedToId: 332 }),
+    }));
+  });
+
+  test('loads the normalized Sales Owner index once for multiple imported rows', async () => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 115 });
+    prisma.user.findMany.mockResolvedValue([
+      { id: 332, name: 'Sumit Ghosh', email: 'sumit@example.com' },
+    ]);
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({ 'Sales owner': 'assignedTo' }))
+      .attach(
+        'file',
+        Buffer.from('name,email,Sales owner\nFirst lead,first-owner@example.com,SUMIT GHOSH\nSecond lead,second-owner@example.com,sumit  ghosh\n'),
+        { filename: 'sales-owner-cache.csv', contentType: 'text/csv' },
+      );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ imported: 2, updated: 0, skipped: 0, errors: [] });
+    expect(prisma.user.findMany).toHaveBeenCalledTimes(2);
+    expect(prisma.user.findMany).toHaveBeenCalledWith({
+      where: { tenantId: 1 },
+      select: { id: true, name: true, email: true },
+    });
+  });
+
+  test('rejects an ambiguous normalized Sales Owner instead of assigning an arbitrary user', async () => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.user.findMany.mockResolvedValue([
+      { id: 332, name: 'Sumit Ghosh', email: 'sumit.one@example.com' },
+      { id: 333, name: 'SUMIT  GHOSH', email: 'sumit.two@example.com' },
+    ]);
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({ 'Sales owner': 'assignedTo' }))
+      .attach(
+        'file',
+        Buffer.from('name,email,Sales owner\nAmbiguous owner lead,ambiguous-owner@example.com,sumit ghosh\n'),
+        { filename: 'sales-owner-ambiguous.csv', contentType: 'text/csv' },
+      );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      imported: 0,
+      updated: 0,
+      skipped: 1,
+      errors: [expect.objectContaining({
+        field: 'assignedTo',
+        reason: 'sales owner is ambiguous after normalizing spaces and letter case: sumit ghosh',
+      })],
+    });
+    expect(prisma.contact.create).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['numeric ID', '332'],
+    ['email address', 'SUMIT@EXAMPLE.COM'],
+  ])('preserves Sales Owner matching by %s', async (_label, importedOwner) => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 116 });
+    prisma.user.findMany.mockResolvedValue([
+      { id: 332, name: 'Sumit Ghosh', email: 'sumit@example.com' },
+    ]);
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({ 'Sales owner': 'assignedTo' }))
+      .attach(
+        'file',
+        Buffer.from(`name,email,Sales owner\nCompatible owner lead,compatible-owner@example.com,${importedOwner}\n`),
+        { filename: 'sales-owner-compatible.csv', contentType: 'text/csv' },
+      );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ assignedToId: 332 }),
+    }));
+  });
+
+  test.each([
+    ['digit-only name', '007', { id: 332, name: '007', email: 'agent007@example.com' }],
+    ['email-like name', 'alias@example.com', { id: 332, name: 'alias@example.com', email: 'owner@example.com' }],
+  ])('preserves Sales Owner matching for a %s', async (_label, importedOwner, staff) => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 117 });
+    prisma.user.findMany.mockResolvedValue([staff]);
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({ 'Sales owner': 'assignedTo' }))
+      .attach(
+        'file',
+        Buffer.from(`name,email,Sales owner\nCross namespace lead,cross-namespace@example.com,${importedOwner}\n`),
+        { filename: 'sales-owner-cross-namespace.csv', contentType: 'text/csv' },
+      );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ assignedToId: 332 }),
+    }));
+  });
+
+  test('preserves the database collation match before normalized Sales Owner fallback', async () => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 118 });
+    prisma.user.findMany
+      .mockResolvedValueOnce([{ id: 332 }])
+      .mockResolvedValueOnce([{ id: 332, name: 'Jos\u00e9 Alvarez', email: 'jose@example.com' }]);
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({ 'Sales owner': 'assignedTo' }))
+      .attach(
+        'file',
+        Buffer.from('name,email,Sales owner\nCollation owner lead,collation-owner@example.com,Jose Alvarez\n'),
+        { filename: 'sales-owner-collation.csv', contentType: 'text/csv' },
+      );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ imported: 1, updated: 0, skipped: 0, errors: [] });
+    expect(prisma.user.findMany).toHaveBeenNthCalledWith(1, {
+      where: {
+        tenantId: 1,
+        OR: [{ email: 'Jose Alvarez' }, { name: 'Jose Alvarez' }],
+      },
+      select: { id: true },
+    });
+  });
+
+  test('uses the same normalized Sales Owner value for collation lookup and row caching', async () => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 119 });
+    prisma.user.findMany.mockImplementation(async ({ where, select }) => {
+      if (select.name) return [{ id: 332, name: 'Jos\u00e9 Alvarez', email: 'jose@example.com' }];
+      return where.OR.some((candidate) => candidate.name === 'Jose Alvarez') ? [{ id: 332 }] : [];
+    });
+
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({ 'Sales owner': 'assignedTo' }))
+      .attach(
+        'file',
+        Buffer.from('name,email,Sales owner\nFirst collation lead,first-collation@example.com,Jose  Alvarez\nSecond collation lead,second-collation@example.com,Jose Alvarez\n'),
+        { filename: 'sales-owner-collation-cache.csv', contentType: 'text/csv' },
+      );
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ imported: 2, updated: 0, skipped: 0, errors: [] });
+    expect(prisma.user.findMany).toHaveBeenCalledTimes(2);
+    expect(prisma.user.findMany).toHaveBeenNthCalledWith(1, {
+      where: {
+        tenantId: 1,
+        OR: [{ email: 'Jose Alvarez' }, { name: 'Jose Alvarez' }],
+      },
+      select: { id: true },
+    });
   });
 
   test('does not change Generic lead timestamps during re-import', async () => {

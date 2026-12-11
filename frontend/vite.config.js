@@ -107,5 +107,13 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./vitest.setup.js"],
     css: false,
+    testTimeout: 15000,
+    hookTimeout: 15000,
+    // The full suite contains several large jsdom pages. Run one fork per
+    // shard so CI's per-process 1.5 GB memory ceiling is enforceable and a
+    // worker cannot take down a sibling while retaining jsdom state.
+    pool: "forks",
+    maxWorkers: 1,
+    minWorkers: 1,
   },
 });

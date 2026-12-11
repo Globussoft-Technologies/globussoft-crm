@@ -65,7 +65,7 @@ import {
 } from "../utils/travelSubBrand";
 import { useActiveSubBrand } from "../utils/subBrand";
 import { copyToClipboard } from "../utils/clipboard";
-import { validateGenericCrmInlinePhone } from "../utils/genericCrmPhoneValidation";
+import { validateGenericCrmInlinePhone } from "../utils/genericCrmInlinePhoneValidation";
 import { fallbackTagColor, tagTextColor } from "../utils/genericTagColors";
 import CallifiedLeadCallDialog from "../components/CallifiedLeadCallDialog";
 import { useLeadCalling } from "../hooks/useLeadCalling";
@@ -1790,7 +1790,10 @@ function getGenericInlineEmailError(rawValue) {
   const [localPart, domain] = parts;
   const unsupportedLocalCharacter = localPart.match(/[^A-Z0-9._]/i)?.[0];
   if (unsupportedLocalCharacter) {
-    return `The character "${unsupportedLocalCharacter}" is not allowed before @. Only letters, numbers, dots, and underscores are allowed (e.g. first_name@gmail.com).`;
+    if (/\s/.test(unsupportedLocalCharacter)) {
+      return "Spaces are not allowed in an email address. Enter an address like name@example.com.";
+    }
+    return "Please enter a valid email address (e.g. name@example.com).";
   }
   if (localPart.startsWith(".") || localPart.endsWith(".") || localPart.includes("..")) {
     return "A dot before @ cannot be first, last, or repeated. Enter an address like first.last@gmail.com.";

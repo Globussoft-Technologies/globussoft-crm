@@ -55,6 +55,7 @@ import SettingsHelp from "../components/settings/SettingsHelp";
 import PageHeaderInfo from '../components/PageHeaderInfo';
 import TravelIntegrationTiles from "../components/settings/TravelIntegrationTiles";
 import NotificationEmailCcSettings from "../components/NotificationEmailCcSettings";
+import GenericBillingSettingsCard from "../components/settings/GenericBillingSettingsCard";
 
 // #391: single source of truth for the default brand color so the color
 // picker swatch, the placeholder hint, and the color actually applied
@@ -152,6 +153,7 @@ export default function Settings() {
     ));
   const allowedSettingsSurfaces = hasFullSettingsWorkspace ? null : [
     ...configuredSettingsSurfaces,
+    ...(isGenericVertical && canManageSettings ? ["billing"] : []),
     ...(!hasExplicitSectionConfiguration && canUseNotificationSettings ? ["notification_settings"] : []),
     ...(!hasExplicitSectionConfiguration && canSeeRecoverySection ? ["role_recovery"] : []),
   ];
@@ -1172,6 +1174,7 @@ export default function Settings() {
         }}
         integrationExtras={ctxTenant?.vertical === "travel" ? <TravelIntegrationTiles /> : null}>
           {isGenericVertical && <SettingsSection section="appearance" surface="product_tours"><ProductTourSettings /></SettingsSection>}
+          {isGenericVertical && <SettingsSection section="billing" surface="billing"><GenericBillingSettingsCard /></SettingsSection>}
           {isGenericVertical && ctxUser?.role === "ADMIN" && hasPermission("settings", "manage") && <SettingsSection section="integrations" integration="maps"><GoogleMapsSettingsCard onConnectionStatusChange={reportMapsConnection} /></SettingsSection>}
           {/* Organization Card */}
           <SettingsSection section="general"><div

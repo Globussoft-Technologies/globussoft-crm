@@ -5,11 +5,13 @@ import { useNotify } from '../utils/notify';
 import { AuthContext } from '../appContexts';
 import { usePermissions } from '../hooks/usePermissions';
 import { formatMoney, currencySymbol } from '../utils/money';
-import { formatDate } from '../utils/date';
-import { Receipt, Plus, Eye, Trash2, CheckCircle2, XCircle, IndianRupee, Filter } from 'lucide-react';
+import { formatDate, formatGenericCrmDateTime, todayDateInput } from '../utils/date';
+import { Receipt, Plus, Eye, Trash2, CheckCircle2, XCircle, IndianRupee, Filter, Link2, Copy } from 'lucide-react';
 import { DateRangeFilter, resolveDateRange, EMPTY_DATE_FILTER } from '../components/wellness/DateRangeFilter';
 import SearchableSelect from '../components/ui/SearchableSelect';
 import PageHeaderInfo from '../components/PageHeaderInfo';
+import { EMPTY_GENERIC_BILLING_CONFIG, parseGenericBillingConfig } from '../utils/genericBillingConfig';
+import useResizableColumnWidths from '../utils/useResizableColumnWidths';
 
 const CATEGORY_OPTIONS = [
   'Building Rent',
@@ -34,6 +36,35 @@ const CATEGORY_OPTIONS = [
   'Tips for Staff',
   'Travel',
 ];
+const ADD_CATEGORY_OPTION = '__add_category__';
+
+function formatGenericExpenseDateTime(transactionDate, createdAt, timezone) {
+  const isDateOnly = typeof transactionDate === 'string'
+    && (/^\d{4}-\d{2}-\d{2}$/.test(transactionDate) || /T00:00:00(?:\.000)?Z$/.test(transactionDate));
+  if (!isDateOnly || !createdAt) return formatGenericCrmDateTime(transactionDate, timezone);
+  const dateLabel = new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC',
+  }).format(new Date(transactionDate));
+  const timeLabel = new Intl.DateTimeFormat('en-US', {
+    hour: 'numeric', minute: '2-digit', hour12: true, timeZone: timezone || 'Asia/Kolkata',
+  }).format(new Date(createdAt));
+  return `${dateLabel}, ${timeLabel}`;
+}
+
+function formatGenericCreatedAt(value, timezone) {
+  if (!value) return '—';
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      day: 'numeric', month: 'short', year: 'numeric',
+      hour: 'numeric', minute: '2-digit', hour12: true,
+      timeZone: timezone || 'Asia/Kolkata',
+    }).format(new Date(value))
+      .replace(' at ', ', ')
+      .replace(/\b(am|pm)\b/gi, (period) => period.toUpperCase());
+  } catch {
+    return '—';
+  }
+}
 
 const PAYMENT_METHODS = ['cash', 'card', 'online', 'upi'];
 const EXPENSE_SOURCE_TYPES = [
@@ -180,15 +211,32 @@ const EMPTY_FORM = {
   subBrand: '',
   quoteId: '',
   tmcTripId: '',
+  expenseTypeId: '',
   recipientName: '',
   description: '',
   category: CATEGORY_OPTIONS[0],
   amount: '',
   expenseDate: '',
   payment: { cash: '', card: '', online: '', upi: '' },
+  billingNumber: '',
+  referenceNumber: '',
+  includeGstInPdf: false,
+  pdfFile: null,
 };
 
 const PAGE_SIZE = 25;
+const GENERIC_EXPENSE_COLUMNS = [
+  { key: 'count', width: 52, minWidth: 44 },
+  { key: 'title', width: 180, minWidth: 130 },
+  { key: 'amount', width: 120, minWidth: 90 },
+  { key: 'paymentMode', width: 145, minWidth: 110 },
+  { key: 'category', width: 120, minWidth: 100 },
+  { key: 'expenseType', width: 130, minWidth: 110 },
+  { key: 'status', width: 105, minWidth: 90 },
+  { key: 'user', width: 150, minWidth: 120 },
+  { key: 'date', width: 120, minWidth: 100 },
+  { key: 'actions', width: 340, minWidth: 300 },
+];
 
 export default function Expenses() {
   const notify = useNotify();
@@ -200,6 +248,32 @@ export default function Expenses() {
     : user?.role === 'ADMIN';
   const isTravel = tenantVertical === 'travel';
   const isGeneric = !isTravel && tenantVertical !== 'wellness';
+  const { columnWidths: genericExpenseColumnWidths, resizeColumn: resizeGenericExpenseColumn, tableMinWidth: genericExpenseTableMinWidth } = useResizableColumnWidths(
+    GENERIC_EXPENSE_COLUMNS,
+    isGeneric ? 'generic-expense-column-widths' : null,
+  );
+  const expenseResizeRef = useRef(null);
+  const handleExpenseTableMouseDown = useCallback((event) => {
+    if (!isGeneric || event.button !== 0) return;
+    const header = event.target.closest('th');
+    if (!header || !event.currentTarget.contains(header)) return;
+    const rect = header.getBoundingClientRect();
+    if (event.clientX < rect.right - 10) return;
+    const index = header.cellIndex;
+    const startWidth = genericExpenseColumnWidths[index];
+    if (!Number.isFinite(startWidth)) return;
+    event.preventDefault();
+    const onMove = (moveEvent) => resizeGenericExpenseColumn(index, Math.max(GENERIC_EXPENSE_COLUMNS[index].minWidth, startWidth + moveEvent.clientX - event.clientX));
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      expenseResizeRef.current = null;
+    };
+    expenseResizeRef.current = { onMove, onUp };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [genericExpenseColumnWidths, isGeneric, resizeGenericExpenseColumn]);
+  useEffect(() => () => expenseResizeRef.current?.onUp(), []);
   const [expenses, setExpenses] = useState([]);
   const [expenseStats, setExpenseStats] = useState({
     total: null,
@@ -210,6 +284,8 @@ export default function Expenses() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [quotes, setQuotes] = useState([]);
   const [tmcTrips, setTmcTrips] = useState([]);
+  const [expenseTypes, setExpenseTypes] = useState([]);
+  const [publicExpenseLink, setPublicExpenseLink] = useState(null);
   const [isCreateFormOpen, setIsCreateFormOpen] = useState(false);
   const [selectedExpense, setSelectedExpense] = useState(null);
   const [dateFilter, setDateFilter] = useState(EMPTY_DATE_FILTER);
@@ -229,6 +305,7 @@ export default function Expenses() {
   const [currencyFilter, setCurrencyFilter] = useState('ALL');
   const [currencyFilterOpen, setCurrencyFilterOpen] = useState(false);
   const [currencyFilterMenuPosition, setCurrencyFilterMenuPosition] = useState({ top: 0, left: 0 });
+  const [billingConfig, setBillingConfig] = useState(EMPTY_GENERIC_BILLING_CONFIG);
   const currencyFilterRef = useRef(null);
   const currencyFilterMenuRef = useRef(null);
 
@@ -244,7 +321,7 @@ export default function Expenses() {
   }, [currencyFilterOpen]);
 
   useEffect(() => {
-    if (!isGeneric) return undefined;
+    if (!isGeneric || !isCreateFormOpen) return undefined;
     let cancelled = false;
     fetchApi('/api/currencies?fields=summary', { silent: true })
       .then((rows) => {
@@ -256,7 +333,33 @@ export default function Expenses() {
     return () => {
       cancelled = true;
     };
-  }, [isGeneric]);
+  }, [isGeneric, isCreateFormOpen]);
+
+  useEffect(() => {
+    if (!isGeneric || !isCreateFormOpen) return undefined;
+    let active = true;
+    fetchApi('/api/tenant-settings/generic.billing.fieldConfig', { silent: true })
+      .then((setting) => { if (active) setBillingConfig(setting?.value !== undefined ? parseGenericBillingConfig(setting.value) : EMPTY_GENERIC_BILLING_CONFIG); })
+      .catch(() => { if (active) setBillingConfig(EMPTY_GENERIC_BILLING_CONFIG); });
+    return () => { active = false; };
+  }, [isGeneric, isCreateFormOpen]);
+
+  useEffect(() => {
+    if (!isGeneric) return undefined;
+    let cancelled = false;
+    fetchApi('/api/expenses/types', { silent: true })
+      .then((rows) => {
+        if (!cancelled) {
+          const nextTypes = Array.isArray(rows) ? rows : [];
+          setExpenseTypes(nextTypes);
+          if (nextTypes.length) setForm((current) => current.expenseTypeId ? current : { ...current, expenseTypeId: String(nextTypes[0].id) });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setExpenseTypes([]);
+      });
+    return () => { cancelled = true; };
+  }, [isGeneric, reloadTick]);
 
   useEffect(() => {
     if (!isTravel) {
@@ -384,6 +487,56 @@ export default function Expenses() {
     setReloadTick((n) => n + 1);
   };
 
+  const addExpenseType = async () => {
+    const name = await notify.prompt({
+      title: 'Add Expense Type',
+      message: 'Enter the new expense type name.',
+      placeholder: 'e.g. Client Gifts',
+      confirmText: 'Add type',
+    });
+    const trimmed = String(name || '').trim();
+    if (!trimmed) return;
+    try {
+      const created = await fetchApi('/api/expenses/types', {
+        method: 'POST',
+        body: JSON.stringify({ name: trimmed }),
+      });
+      setExpenseTypes((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name)));
+      setForm((current) => ({ ...current, expenseTypeId: String(created.id) }));
+      notify.success('Expense type added');
+    } catch (err) {
+      notify.error(err?.message || 'Failed to add expense type');
+    }
+  };
+
+  const addCategory = async () => {
+    const name = await notify.prompt({
+      title: 'Add Category',
+      message: 'Enter the new expense category name.',
+      placeholder: 'e.g. Client Events',
+      confirmText: 'Add category',
+    });
+    const trimmed = String(name || '').trim();
+    if (!trimmed) return;
+    setForm((current) => ({ ...current, category: trimmed }));
+  };
+
+  const generateExpenseUrl = async () => {
+    try {
+      const result = await fetchApi('/api/expenses/public-links', { method: 'POST' });
+      setPublicExpenseLink(result);
+      notify.success('Expense URL generated. It expires in 2 days.');
+    } catch (err) {
+      notify.error(err?.message || 'Failed to generate expense URL');
+    }
+  };
+
+  const copyPublicExpenseLink = async () => {
+    if (!publicExpenseLink?.url) return;
+    await navigator.clipboard?.writeText(publicExpenseLink.url);
+    notify.success('Expense URL copied');
+  };
+
   const toggleCurrencyFilter = (event) => {
     const nextOpen = !currencyFilterOpen;
     setCurrencyFilterOpen(nextOpen);
@@ -416,11 +569,22 @@ export default function Expenses() {
     })
   ), [expenses, isGeneric, isTravel, rangeStart, rangeEnd, statusFilter]);
 
+  const availableExpenseCategories = useMemo(() => {
+    if (!isGeneric) return CATEGORY_OPTIONS;
+    const usedCategories = expenses
+      .map((expense) => String(expense.category || '').trim())
+      .filter(Boolean)
+      .filter((category) => !CATEGORY_OPTIONS.includes(category));
+    return [...CATEGORY_OPTIONS, ...new Set(usedCategories)];
+  }, [expenses, isGeneric]);
+
   const createExpense = async (e, status = 'Pending') => {
     e.preventDefault();
-    if (!form.recipientName.trim()) return notify.error('Recipient name is required');
+    if (!form.recipientName.trim()) return notify.error('Title is required');
     if (!form.amount || parseFloat(form.amount) <= 0) return notify.error('Amount is required');
     if (!form.expenseDate) return notify.error('Transaction date is required');
+    if (isGeneric && form.expenseDate > todayDateInput(tenant?.timezone)) return notify.error('Transaction date cannot be in the future');
+    if (isGeneric && !form.expenseTypeId) return notify.error('Expense type is required');
 
     // Validate that payment-method total roughly matches Amount when any
     // breakdown is entered. Mismatch within ±0.01 is treated as fine.
@@ -429,9 +593,11 @@ export default function Expenses() {
       return notify.error(`Payment-method total (${paymentTotal.toFixed(2)}) doesn't match Amount (${parseFloat(form.amount).toFixed(2)}).`);
     }
 
+    let expenseCreated = false;
     try {
-      await fetchApi('/api/expenses', {
+      const createdExpense = await fetchApi('/api/expenses', {
         method: 'POST',
+        silent: true,
         body: JSON.stringify({
           title: form.recipientName.trim(),
           description: form.description.trim() || null,
@@ -444,14 +610,25 @@ export default function Expenses() {
           subBrand: form.subBrand,
           quoteId: form.quoteId || null,
           tmcTripId: form.tmcTripId || null,
+          ...(isGeneric && { expenseTypeId: Number(form.expenseTypeId) }),
+          ...(isGeneric && billingConfig.expenses.billingNumber && { billingNumber: form.billingNumber.trim() || null, referenceNumber: form.referenceNumber.trim() || null }),
+          ...(isGeneric && { includeGstInPdf: true }),
         }),
       });
+      expenseCreated = true;
+      if (isGeneric && billingConfig.expenses.uploadPdf && form.pdfFile && createdExpense?.id) {
+        const uploadBody = new FormData();
+        uploadBody.append('document', form.pdfFile);
+        await fetchApi(`/api/expenses/${createdExpense.id}/pdf`, { method: 'POST', silent: true, body: uploadBody });
+      }
       setForm(EMPTY_FORM);
       setIsCreateFormOpen(false);
       notify.success(`Expense created as ${status}`);
       refreshExpenses();
     } catch (err) {
-      notify.error('Failed to create expense');
+      notify.error(expenseCreated
+        ? 'Expense created, but the PDF upload failed. You can upload the PDF from the expense row.'
+        : `Failed to create expense${err?.message ? `: ${err.message}` : ''}`);
     }
   };
 
@@ -612,7 +789,7 @@ export default function Expenses() {
   );
 
   return (
-    <div className={`expenses-page finance-page${isGeneric ? ' expenses-page--generic' : ''}`} style={{ padding: '2rem', height: isGeneric ? 'auto' : '100%', maxHeight: isGeneric ? 'none' : '100%', minHeight: isGeneric ? 'max-content' : 0, boxSizing: 'border-box', overflow: isGeneric ? 'visible' : 'hidden', ...(isGeneric ? { overflowY: 'visible' } : {}), display: 'flex', flexDirection: 'column', animation: 'fadeIn 0.5s ease-out' }}>
+    <div className={`expenses-page finance-page${isGeneric ? ' expenses-page--generic' : ''}`} style={{ padding: isGeneric ? '1.5rem clamp(1.25rem, 3vw, 3rem)' : '2rem', height: isGeneric ? 'auto' : '100%', maxHeight: isGeneric ? 'none' : '100%', minHeight: isGeneric ? 'max-content' : 0, boxSizing: 'border-box', overflow: isGeneric ? 'visible' : 'hidden', ...(isGeneric ? { overflowY: 'visible' } : {}), display: 'flex', flexDirection: 'column', animation: 'fadeIn 0.5s ease-out' }}>
       <header className="finance-page__header" style={{ marginBottom: isGeneric ? '1rem' : '2rem', ...(isGeneric ? { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem' } : {}) }}>
         <div>
         <h1 className="finance-page__title" style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -636,9 +813,59 @@ export default function Expenses() {
               </>
             )}
             {newExpenseButton}
+            {isGeneric && <button type="button" className="btn-secondary" onClick={generateExpenseUrl} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', padding: '0.65rem 1rem', whiteSpace: 'nowrap' }}><Link2 size={16} /> Generate Expense URL</button>}
           </div>
         )}
       </header>
+      {isGeneric && publicExpenseLink && (
+        <div
+          className="expense-link-backdrop--generic"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Expense URL generated"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPublicExpenseLink(null);
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1100,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            background: 'rgba(15, 23, 42, 0.5)',
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(680px, 100%)',
+              padding: '1.5rem',
+              borderRadius: '16px',
+              border: '1px solid var(--border-color)',
+              background: 'var(--modal-bg, var(--bg-color))',
+              boxShadow: '0 25px 50px -12px rgba(0,0,0,0.28)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', marginBottom: '1rem' }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700 }}>Expense URL generated</h2>
+                <p style={{ margin: '0.35rem 0 0', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Share this link to collect an expense using the same fields as the public expense form.</p>
+              </div>
+              <button type="button" className="btn-secondary" onClick={() => setPublicExpenseLink(null)} aria-label="Close expense URL dialog" style={{ padding: '0.45rem 0.7rem' }}>×</button>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.65rem 0.75rem', border: '1px solid var(--border-color)', borderRadius: 8, background: 'var(--surface-color)' }}>
+              <input readOnly aria-label="Generated expense URL" value={publicExpenseLink.url} style={{ flex: 1, minWidth: 0, border: 0, outline: 0, background: 'transparent', color: 'var(--text-primary)' }} />
+              <button type="button" className="btn-secondary" onClick={copyPublicExpenseLink} title="Copy expense URL" aria-label="Copy expense URL"><Copy size={15} /></button>
+            </div>
+            <small style={{ display: 'block', marginTop: '0.55rem', color: 'var(--text-secondary)' }}>This link expires in 2 days.</small>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem', marginTop: '1.25rem', flexWrap: 'wrap' }}>
+              <button type="button" className="btn-secondary" onClick={() => setPublicExpenseLink(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Summary Stats */}
       <div className="expenses-summary-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: isGeneric ? '1rem' : '1.75rem', flexWrap: 'wrap' }}>
@@ -812,9 +1039,9 @@ export default function Expenses() {
                 <>
               <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>
-                  Recipient Name <span style={{ color: '#ef4444' }}>*</span>
+                  Title <span style={{ color: '#ef4444' }}>*</span>
                 </label>
-                <input type="text" required className="input-field" placeholder="Enter recipient name"
+                <input type="text" required className="input-field" placeholder="Enter expense title"
                   value={form.recipientName} onChange={e => setForm({ ...form, recipientName: e.target.value })} />
               </div>
 
@@ -824,19 +1051,46 @@ export default function Expenses() {
                   value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
               </div>
 
+              {isGeneric && billingConfig.expenses.billingNumber && <label style={{ display: 'grid', gap: '0.35rem', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Billing / Reference No.
+                <input className="input-field" placeholder="Billing or reference number" value={form.billingNumber} onChange={e => setForm({ ...form, billingNumber: e.target.value, referenceNumber: e.target.value })} />
+              </label>}
+
               {form.expenseType !== 'TRIP' && <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>
                   Category <span style={{ color: '#ef4444' }}>*</span>
                 </label>
                 <SearchableSelect
                   value={form.category}
-                  onChange={category => setForm({ ...form, category })}
-                  options={CATEGORY_OPTIONS.map(category => ({ value: category, label: category }))}
+                  onChange={category => category === ADD_CATEGORY_OPTION ? addCategory() : setForm({ ...form, category })}
+                  options={[
+                    { value: ADD_CATEGORY_OPTION, label: '＋ Add Category' },
+                    ...availableExpenseCategories.map(category => ({ value: category, label: category })),
+                    ...(!availableExpenseCategories.includes(form.category) && form.category ? [{ value: form.category, label: form.category }] : []),
+                  ]}
                   placeholder="Search expense categories..."
                   ariaLabel="Category"
                   allowClear={false}
                   boundarySelector=".expense-create-modal"
                 />
+              </div>}
+
+              {isGeneric && <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                  <label style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
+                    Expense Type <span style={{ color: '#ef4444' }}>*</span>
+                  </label>
+                </div>
+                <select required className="input-field" value={form.expenseTypeId} onChange={async (e) => {
+                  if (e.target.value === '__add_expense_type__') {
+                    await addExpenseType();
+                    return;
+                  }
+                  setForm({ ...form, expenseTypeId: e.target.value });
+                }}>
+                  <option value="__add_expense_type__">＋ Add Expense Type</option>
+                  <option value="">Select expense type</option>
+                  {expenseTypes.map(type => <option key={type.id} value={type.id}>{type.name}</option>)}
+                </select>
               </div>}
 
               <div>
@@ -847,15 +1101,20 @@ export default function Expenses() {
                   value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} />
               </div>
 
+              {isGeneric && billingConfig.expenses.uploadPdf && <label style={{ display: 'grid', gap: '0.35rem', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Upload PDF
+                <input type="file" accept="application/pdf,.pdf" className="input-field" aria-label="Upload PDF" onChange={e => setForm({ ...form, pdfFile: e.target.files?.[0] || null })} />
+              </label>}
+
               <div>
                 <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.5rem', color: 'var(--text-secondary)' }}>
                   Transaction Date <span style={{ color: '#ef4444' }}>*</span>
                 </label>
                 <input type="date" required className="input-field" value={form.expenseDate}
+                  max={isGeneric ? todayDateInput(tenant?.timezone) : undefined}
                   onChange={e => setForm({ ...form, expenseDate: e.target.value })} />
               </div>
 
-              <div>
+              <div className="expense-payment-methods">
                 <label style={{ display: 'block', fontSize: '0.875rem', marginBottom: '0.75rem', color: 'var(--text-secondary)' }}>
                   Payment Method <span style={{ color: '#ef4444' }}>*</span>
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginLeft: '0.5rem' }}>
@@ -896,7 +1155,7 @@ export default function Expenses() {
                   className="btn-primary"
                   style={{ flex: '2 1 240px', padding: '1rem', width: '100%' }}
                 >
-                  Submit for Approval
+                  {isGeneric && user?.role === 'ADMIN' ? 'Create Expense' : 'Submit for Approval'}
                 </button>
               </div>
               )}
@@ -961,10 +1220,10 @@ export default function Expenses() {
               <strong>Payment Mode</strong><span style={{ overflowWrap: 'anywhere' }}>{paymentModeLabel(selectedExpense.notes)}</span>
               <strong>Category</strong><span><CategoryBadge category={selectedExpense.category} /></span>
               <strong>Status</strong><span><StatusBadge status={selectedExpense.status} /></span>
-              <strong>User</strong><span>{selectedExpense.user?.name || selectedExpense.user?.email || '—'}</span>
-              <strong>Date</strong><span>{selectedExpense.expenseDate ? formatDate(selectedExpense.expenseDate) : '—'}</span>
-              <strong>Expense Type</strong><span>{(selectedExpenseMeta.expenseType || selectedExpense.expenseType || 'OFFICE').toUpperCase()}</span>
-              {String(selectedExpenseMeta.expenseType || selectedExpense.expenseType || 'OFFICE').toUpperCase() === 'TRIP' && (
+              <strong>{isGeneric ? 'Created By' : 'User'}</strong><span>{selectedExpense.user?.name || selectedExpense.user?.email || selectedExpense.submitterName || '—'}</span>
+              <strong>{isGeneric ? 'Transaction Date' : 'Date'}</strong><span>{selectedExpense.expenseDate ? (isGeneric ? formatGenericExpenseDateTime(selectedExpense.expenseDate, selectedExpense.createdAt, tenant?.timezone) : formatDate(selectedExpense.expenseDate)) : '—'}</span>
+              <strong>Expense Type</strong><span>{isGeneric ? (selectedExpense.expenseType || '—') : (selectedExpenseMeta.expenseType || selectedExpense.expenseType || 'OFFICE').toUpperCase()}</span>
+              {!isGeneric && String(selectedExpenseMeta.expenseType || selectedExpense.expenseType || 'OFFICE').toUpperCase() === 'TRIP' && (
                 <>
                   <strong>Sub-brand</strong><span>{selectedExpenseMeta.subBrand || selectedExpense.subBrand || '—'}</span>
                   <strong>Quote ID</strong>
@@ -982,7 +1241,27 @@ export default function Expenses() {
                 </>
               )}
               <strong>Description</strong><span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{selectedExpense.description || '—'}</span>
-              <strong>Created</strong><span>{selectedExpense.createdAt ? formatDate(selectedExpense.createdAt) : '—'}</span>
+              <strong>Created</strong><span>{isGeneric ? formatGenericCreatedAt(selectedExpense.createdAt, tenant?.timezone) : (selectedExpense.createdAt ? formatDate(selectedExpense.createdAt) : '—')}</span>
+              {isGeneric && selectedExpense.pdfUrl && (
+                <>
+                  <strong>PDF</strong>
+                  <div style={{ minWidth: 0 }}>
+                    <a
+                      href={selectedExpense.pdfUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      style={{ display: 'inline-block', marginBottom: '0.5rem', color: 'var(--primary-color, var(--accent-color))', overflowWrap: 'anywhere' }}
+                    >
+                      {selectedExpense.pdfFileName || 'View uploaded PDF'}
+                    </a>
+                    <iframe
+                      src={selectedExpense.pdfUrl}
+                      title="Expense PDF preview"
+                      style={{ display: 'block', width: '100%', height: 260, border: '1px solid var(--border-color)', borderRadius: 8, background: '#fff' }}
+                    />
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -1048,14 +1327,16 @@ export default function Expenses() {
                 maxHeight: isGeneric ? 520 : 'none',
                 height: isGeneric ? 'auto' : undefined,
                 flex: isGeneric ? '0 1 auto' : 1,
+                marginLeft: isGeneric ? '1rem' : undefined,
                 border: '1px solid var(--border-color)',
                 borderRadius: 8,
                 background: 'var(--surface-color)',
               }}
             >
-              <table className={`expenses-table${isGeneric ? ' expenses-table--generic' : ''}`} style={{ width: '100%', minWidth: isGeneric ? '1120px' : '1540px', borderCollapse: 'separate', borderSpacing: 0, fontSize: '0.875rem', tableLayout: 'fixed' }}>
+              <table className={`expenses-table${isGeneric ? ' expenses-table--generic' : ''}`} style={{ width: '100%', minWidth: isGeneric ? `${genericExpenseTableMinWidth}px` : '1540px', borderCollapse: 'separate', borderSpacing: 0, fontSize: '0.875rem', tableLayout: 'fixed' }} onMouseDown={handleExpenseTableMouseDown}>
                 <thead>
                   <tr style={{ textAlign: 'left' }}>
+                    {isGeneric && <th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)', textAlign: 'center', cursor: 'col-resize' }}>#</th>}
                     <th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)' }}>Title</th>
                     <th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)' }}>
                       {isGeneric ? (
@@ -1097,29 +1378,34 @@ export default function Expenses() {
                     </th>
                     <th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)' }}>Payment Mode</th>
                     <th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)' }}>Category</th>
+                    {isGeneric && <th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)' }}>Expense Type</th>}
                     <th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)' }}>Status</th>
-                    <th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)' }}>User</th>
-                    <th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)' }}>Date</th>
+                    <th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)' }}>{isGeneric ? 'Created By' : 'User'}</th>
+                    <th style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)' }}>{isGeneric ? 'Transaction Date' : 'Date'}</th>
                     <th className="expenses-table__actions-header" style={{ position: 'sticky', top: 0, zIndex: 3, padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', background: 'var(--bg-color)', backgroundClip: 'padding-box', boxShadow: 'inset 0 -1px 0 var(--border-color)' }}>Actions</th>
                   </tr>
                 </thead>
                   <colgroup>
-                    <col style={{ width: isGeneric ? '180px' : '220px' }} /> {/* Title */}
+                    {isGeneric ? genericExpenseColumnWidths.map((width, index) => <col key={GENERIC_EXPENSE_COLUMNS[index].key} style={{ width: `${width}px` }} />) : <col style={{ width: '220px' }} />}
+                    {!isGeneric && <>
                     <col style={{ width: isGeneric ? '120px' : '140px' }} /> {/* Amount */}
                     <col style={{ width: isGeneric ? '145px' : '190px' }} /> {/* Payment Mode */}
                     <col style={{ width: isGeneric ? '120px' : '150px' }} /> {/* Category */}
+                    {isGeneric && <col style={{ width: '130px' }} />}
                     <col style={{ width: isGeneric ? '105px' : '130px' }} /> {/* Status */}
                     <col style={{ width: isGeneric ? '150px' : '220px' }} /> {/* User */}
                     <col style={{ width: isGeneric ? '120px' : '150px' }} /> {/* Date */}
                     <col style={{ width: isGeneric ? '260px' : '340px' }} /> {/* Actions */}
+                    </>}
                   </colgroup>
                 <tbody>
-                  {visibleExpenses.map(exp => {
+                  {visibleExpenses.map((exp, index) => {
                     const paymentLabel = paymentModeOnlyLabel(exp.notes);
                     return (
                     <tr key={exp.id} style={{ borderBottom: '1px solid var(--border-color)', transition: '0.15s' }}
                       onMouseEnter={e => e.currentTarget.style.background = 'var(--subtle-bg-2)'}
                       onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                      {isGeneric && <td style={{ padding: '0.75rem 0.5rem', color: 'var(--text-secondary)', fontWeight: '600', textAlign: 'center' }}>{index + 1}</td>}
                       <td style={{ padding: '0.75rem 0.5rem', fontWeight: '500' }}>{exp.title}</td>
                       <td style={{ padding: '0.75rem 0.5rem', fontWeight: '600', color: '#10b981' }}>
                         {formatExpenseAmount(exp.amount, exp.currency)}
@@ -1138,14 +1424,17 @@ export default function Expenses() {
                       <td style={{ padding: '0.75rem 0.5rem', whiteSpace: 'nowrap', overflow: 'hidden' }}>
                         <CategoryBadge category={exp.category} />
                       </td>
+                      {isGeneric && <td style={{ padding: '0.75rem 0.5rem', whiteSpace: 'nowrap', overflow: 'hidden' }}>
+                        <CategoryBadge category={exp.expenseType || '—'} />
+                      </td>}
                       <td style={{ padding: '0.75rem 0.5rem' }}>
                         <StatusBadge status={exp.status} />
                       </td>
                       <td style={{ padding: '0.75rem 0.5rem', color: 'var(--text-secondary)' }}>
-                        {exp.user ? exp.user.name || exp.user.email : '—'}
+                        {exp.user ? exp.user.name || exp.user.email : (exp.submitterName || '—')}
                       </td>
                       <td style={{ padding: '0.75rem 0.5rem', color: 'var(--text-secondary)' }}>
-                        {formatDate(exp.expenseDate)}
+                        {isGeneric ? formatGenericExpenseDateTime(exp.expenseDate, exp.createdAt, tenant?.timezone) : formatDate(exp.expenseDate)}
                       </td>
                       <td className="expenses-table__actions-cell" style={{ padding: '0.75rem 0.5rem', whiteSpace: 'nowrap' }}>
                         <div className="expenses-table__actions" style={{ display: 'flex', gap: '0.35rem', flexWrap: 'nowrap' }}>
@@ -1306,8 +1595,27 @@ export default function Expenses() {
            remain readable before horizontal scrolling is needed. */
         .expenses-page .expenses-table--generic .expenses-table__actions-header,
         .expenses-page .expenses-table--generic .expenses-table__actions-cell {
-          min-width: 260px;
+          min-width: 340px;
         }
+        .expenses-page--generic .expenses-table-scroll { margin-right: 1rem; }
+        .expenses-page--generic .expenses-table--generic :is(th, td) {
+          border-right: 1px solid #c4ccd8;
+        }
+        .expenses-page--generic .expenses-table--generic :is(th, td):last-child {
+          border-right: 0;
+        }
+        .expenses-page--generic .expenses-table--generic thead th { position: relative; }
+        .expenses-page--generic .expenses-table--generic thead th::after {
+          content: "";
+          position: absolute;
+          top: 0;
+          right: 0;
+          width: 8px;
+          height: 100%;
+          cursor: col-resize;
+          border-right: 2px solid transparent;
+        }
+        .expenses-page--generic .expenses-table--generic thead th:hover::after { border-right-color: var(--primary-color, var(--accent-color)); }
         @media (min-width: 1201px) {
           .expenses-page--generic {
             height: 100% !important;

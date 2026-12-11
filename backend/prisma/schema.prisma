@@ -151,6 +151,8 @@ model Tenant {
   quotes                   Quote[]
   tasks                    Task[]
   expenses                 Expense[]
+  expenseTypes             ExpenseType[]
+  expensePublicLinks       ExpensePublicLink[]
   contracts                Contract[]
   estimates                Estimate[]
   // Generic Finance quote builder records share the existing tenant-scoped
@@ -1925,6 +1927,15 @@ model Invoice {
   paymentMode             String? // cash, upi, card, bank_transfer, other
   lineItemsJson           String?           @db.Text // [{type, itemId, name, quantity, unitPrice, amount}]
   notes                   String?           @db.Text
+  billingNumber           String?
+  referenceNumber         String?
+  billDate                DateTime?
+  gstRate                 Float?
+  includeGstInPdf         Boolean           @default(false)
+  pdfUrl                  String?           @db.Text
+  pdfFileName             String?
+  pdfMimeType             String?
+  pdfSize                 Int?
   proofScreenshotUrl      String?           @db.Text
   proofScreenshotFilename String?
   currency                String            @default("USD")
@@ -2266,10 +2277,21 @@ model Expense {
   description String?   @db.Text
   amount      Float
   category    String    @default("General") // General, Travel, Software, Office, Marketing, Other
+  expenseType String?
   status      String    @default("Pending") // Draft, Pending, Approved, Rejected, Reimbursed
   currency    String    @default("INR")
   receiptUrl  String?
   notes       String?   @db.Text
+  submitterName String?
+  billingNumber String?
+  referenceNumber String?
+  billDate DateTime?
+  gstRate Float?
+  includeGstInPdf Boolean @default(false)
+  pdfUrl String? @db.Text
+  pdfFileName String?
+  pdfMimeType String?
+  pdfSize Int?
   expenseDate DateTime? @default(now())
   createdAt   DateTime  @default(now())
 
@@ -2285,6 +2307,32 @@ model Expense {
   approvedBy   User? @relation("ExpenseApprover", fields: [approvedById], references: [id], onDelete: SetNull)
 
   @@index([tenantId, status])
+}
+
+model ExpenseType {
+  id        Int      @id @default(autoincrement())
+  name      String
+  tenantId  Int
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model ExpensePublicLink {
+  id        Int      @id @default(autoincrement())
+  token     String   @unique
+  tenantId  Int
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, expiresAt])
+  @@index([token, expiresAt])
 }
 
 model Contract {

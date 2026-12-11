@@ -19,6 +19,7 @@
  */
 import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { createRequire } from 'node:module';
+import fs from 'node:fs';
 
 const requireCjs = createRequire(import.meta.url);
 
@@ -121,6 +122,19 @@ describe('s3Service — uploadFile', () => {
     await expect(
       uploadFile(Buffer.from('x'), 'p.jpg', 'image/jpeg', 'images')
     ).rejects.toThrow(/Failed to upload file to S3: AccessDenied/);
+  });
+
+  test('falls back to local disk for rejected cloud credentials outside production', async () => {
+    process.env.ALLOW_LOCAL_UPLOAD_FALLBACK = '1';
+    sendMock.mockRejectedValueOnce(new Error('The AWS Access Key Id you provided does not exist in our records.'));
+
+    const url = await uploadFile(Buffer.from('pdf-bytes'), 'expense.pdf', 'application/pdf', 'test-local-credential-fallback');
+
+    expect(url).toMatch(/^\/api\/uploads\/test-local-credential-fallback\//);
+    const stored = await s3.readLocalFile(url);
+    expect(stored.toString()).toBe('pdf-bytes');
+    await fs.promises.unlink(s3.resolveLocalPath(s3.localKeyFromUrl(url))).catch(() => {});
+    delete process.env.ALLOW_LOCAL_UPLOAD_FALLBACK;
   });
 
   test('sets ContentDisposition when opts.contentDisposition is provided (force download)', async () => {

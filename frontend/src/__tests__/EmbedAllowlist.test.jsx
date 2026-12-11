@@ -129,6 +129,23 @@ describe('<EmbedAllowlist /> — S128 admin embed-allowlist editor', () => {
     );
   });
 
+  it('loads the Generic CRM allowlist from tenant.id when the user payload omits tenantId', async () => {
+    authContextValue.user = { id: 7, role: 'ADMIN' };
+    authContextValue.tenant = { id: 42, vertical: 'generic' };
+    fetchApiMock.mockResolvedValue(listResponse());
+
+    render(<EmbedAllowlist />);
+
+    await waitFor(() => {
+      expect(fetchApiMock).toHaveBeenCalledWith(
+        '/api/admin/tenants/42/embed-allowlist',
+      );
+    });
+    expect(notifyError).not.toHaveBeenCalledWith(
+      'No active tenant — please log in.',
+    );
+  });
+
   it('4. empty origins → renders the wildcard-fallback empty-state copy', async () => {
     fetchApiMock.mockResolvedValue(listResponse([]));
     render(<EmbedAllowlist />);
@@ -296,6 +313,7 @@ describe('<EmbedAllowlist /> — S128 admin embed-allowlist editor', () => {
 
   it('shows the missing-tenant error as a toast only for Generic CRM', async () => {
     authContextValue.user = { userId: 7, role: 'ADMIN' };
+    authContextValue.tenant = { vertical: 'generic' };
     render(<EmbedAllowlist />);
     await waitFor(() => {
       expect(notifyError).toHaveBeenCalledWith('No active tenant — please log in.');

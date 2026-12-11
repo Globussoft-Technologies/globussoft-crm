@@ -30,9 +30,12 @@ import { useActiveSubBrand } from "../utils/subBrand";
 import { getImportedInvoicePaymentBreakdown } from "../utils/wellnessImportDetails";
 import { SUB_BRAND_IDS, subBrandShortLabel } from "../utils/travelSubBrand";
 import TopScrollSync from "../components/TopScrollSync";
+import useResizableColumnWidths from "../utils/useResizableColumnWidths";
 import SearchableSingleSelect from "./wellness/services/SearchableSingleSelect";
 import SearchableDropdownSelect from "./wellness/services/SearchableDropdownSelect";
 import PageHeaderInfo from '../components/PageHeaderInfo';
+import { EMPTY_GENERIC_BILLING_CONFIG, parseGenericBillingConfig } from "../utils/genericBillingConfig";
+import { formatGenericCrmDateTime } from "../utils/date";
 const STATUS_CONFIG = {
   PAID: { color: "#10b981", bg: "rgba(16,185,129,0.15)", label: "Paid" },
   UNPAID: { color: "#f59e0b", bg: "rgba(245,158,11,0.15)", label: "Unpaid" },
@@ -577,12 +580,28 @@ const createInvoiceForm = (subBrand = "", currency = "USD") => ({
   taxPercent: "0",
   paymentAllocations: [{ mode: "cash", amount: "" }],
   lineItems: [createEmptyLineItem()],
+  billingNumber: "",
+  referenceNumber: "",
+  billDate: "",
+  gstRate: "",
+  includeGstInPdf: false,
+  pdfFile: null,
 });
 
 const INVOICE_TABLE_MIN_WIDTH = 930;
 const WELLNESS_INVOICE_TABLE_MIN_WIDTH = 1540;
 const WELLNESS_INVOICE_PRODUCTS_COLUMN_WIDTH = "250px";
 const WELLNESS_INVOICE_QTY_COLUMN_WIDTH = "130px";
+const GENERIC_INVOICE_COLUMNS = [
+  { key: "count", width: 52, minWidth: 44 },
+  { key: "invoice", width: 160, minWidth: 120 },
+  { key: "amount", width: 110, minWidth: 90 },
+  { key: "status", width: 105, minWidth: 90 },
+  { key: "dueDate", width: 120, minWidth: 100 },
+  { key: "issued", width: 170, minWidth: 130 },
+  { key: "contact", width: 180, minWidth: 130 },
+  { key: "actions", width: 220, minWidth: 180 },
+];
 
 /**
  * Date-range presets for the invoice ledger filter.
@@ -680,6 +699,33 @@ export default function Invoices() {
   const isGeneric = vertical === "generic";
   const isTravel = vertical === "travel";
   const isWellness = vertical === "wellness";
+  const invoicePartyLabel = isGeneric ? "Lead" : "Contact";
+  const { columnWidths: genericInvoiceColumnWidths, resizeColumn: resizeGenericInvoiceColumn, tableMinWidth: genericInvoiceTableMinWidth } = useResizableColumnWidths(
+    GENERIC_INVOICE_COLUMNS,
+    isGeneric ? "generic-invoice-column-widths" : null,
+  );
+  const invoiceResizeRef = useRef(null);
+  const handleInvoiceTableMouseDown = useCallback((event) => {
+    if (!isGeneric || event.button !== 0) return;
+    const header = event.target.closest("th");
+    if (!header || !event.currentTarget.contains(header)) return;
+    const rect = header.getBoundingClientRect();
+    if (event.clientX < rect.right - 10) return;
+    const index = header.cellIndex;
+    const startWidth = genericInvoiceColumnWidths[index];
+    if (!Number.isFinite(startWidth)) return;
+    event.preventDefault();
+    const onMove = (moveEvent) => resizeGenericInvoiceColumn(index, Math.max(GENERIC_INVOICE_COLUMNS[index].minWidth, startWidth + moveEvent.clientX - event.clientX));
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      invoiceResizeRef.current = null;
+    };
+    invoiceResizeRef.current = { onMove, onUp };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  }, [genericInvoiceColumnWidths, isGeneric, resizeGenericInvoiceColumn]);
+  useEffect(() => () => invoiceResizeRef.current?.onUp(), []);
   const invoiceDisplayCurrency = isGeneric ? tenant?.defaultCurrency || user?.tenant?.defaultCurrency : undefined;
   const { activeSubBrand, setActiveSubBrand } = useActiveSubBrand() || {};
   const [invoices, setInvoices] = useState([]);
@@ -721,7 +767,17 @@ export default function Invoices() {
   const [actionMenuPosition, setActionMenuPosition] = useState(null);
   const [pdfPreview, setPdfPreview] = useState(null); // { url, invoiceNum } | null
   const [isCreateFormOpen, setIsCreateFormOpen] = useState(false);
+  const [billingConfig, setBillingConfig] = useState(EMPTY_GENERIC_BILLING_CONFIG);
   const [newInvoice, setNewInvoice] = useState(() => createInvoiceForm("", tenant?.defaultCurrency || "USD"));
+
+  useEffect(() => {
+    if (!isGeneric || !isCreateFormOpen) return undefined;
+    let active = true;
+    fetchApi("/api/tenant-settings/generic.billing.fieldConfig", { silent: true })
+      .then((setting) => { if (active) setBillingConfig(setting?.value !== undefined ? parseGenericBillingConfig(setting.value) : EMPTY_GENERIC_BILLING_CONFIG); })
+      .catch(() => { if (active) setBillingConfig(EMPTY_GENERIC_BILLING_CONFIG); });
+    return () => { active = false; };
+  }, [isGeneric, isCreateFormOpen]);
   // #124: replace the old prompt() flow with a proper modal so the user can
   // pick frequency, see what they're about to activate, and stop recurring
   // explicitly instead of guessing the toggle.
@@ -894,7 +950,7 @@ export default function Invoices() {
       const qs = params.toString() ? `?${params.toString()}` : "";
       const [invoiceResult, contactResult, dealResult] = await Promise.allSettled([
         fetchApi(`/api/billing${qs}`),
-        fetchApi("/api/contacts", { silent: true }),
+        fetchApi(isGeneric ? "/api/contacts?status=Lead" : "/api/contacts", { silent: true }),
         fetchApi("/api/deals", { silent: true }),
       ]);
       if (requestId !== invoiceLoadRequestRef.current) return;
@@ -1602,6 +1658,10 @@ export default function Invoices() {
       notify.error("Please select an issue date");
       return;
     }
+    if (isGeneric && newInvoice.issuedDate > todayDateInput()) {
+      notify.error("Issue date cannot be in the future");
+      return;
+    }
     if (!newInvoice.dueDate) {
       notify.error("Please select a due date");
       return;
@@ -1676,12 +1736,14 @@ export default function Invoices() {
       }
     }
     try {
-      await fetchApi("/api/billing", {
+      const createdInvoice = await fetchApi("/api/billing", {
         method: "POST",
         body: JSON.stringify({
           amount: isWellness ? wellnessInvoiceTotal : newInvoice.amount,
           currency: newInvoice.currency,
-          issuedDate: newInvoice.issuedDate,
+          issuedDate: isGeneric && newInvoice.issuedDate === todayDateInput()
+            ? new Date().toISOString()
+            : newInvoice.issuedDate,
           dueDate: newInvoice.dueDate,
           contactId: newInvoice.contactId || undefined,
           dealId: newInvoice.dealId || undefined,
@@ -1712,8 +1774,17 @@ export default function Invoices() {
                   .map((item) => item.type === "coupon" ? { ...item, unitPrice: null, quantity: 1 } : item),
               }
             : {}),
+          ...(isGeneric && billingConfig.invoices.billingNumber ? { billingNumber: newInvoice.billingNumber.trim() || null, referenceNumber: newInvoice.referenceNumber.trim() || null } : {}),
+          ...(isGeneric && billingConfig.invoices.billDate ? { billDate: newInvoice.billDate || null } : {}),
+          ...(isGeneric ? { gstRate: newInvoice.gstRate === "" ? null : Number(newInvoice.gstRate), includeGstInPdf: true } : {}),
         }),
       });
+      if (isGeneric && billingConfig.invoices.uploadPdf && newInvoice.pdfFile && createdInvoice?.id) {
+        const uploadBody = new FormData();
+        uploadBody.append("document", newInvoice.pdfFile);
+        const uploadResponse = await fetch(`/api/billing/${createdInvoice.id}/pdf-upload`, { method: "POST", headers: { Authorization: `Bearer ${getAuthToken()}` }, body: uploadBody });
+        if (!uploadResponse.ok) throw new Error("Failed to upload invoice PDF");
+      }
       setNewInvoice(createInvoiceForm(isTravel ? activeSubBrand || "" : "", tenant?.defaultCurrency || "USD"));
       setVisits([]);
       setIsLoadingVisits(false);
@@ -1889,7 +1960,7 @@ export default function Invoices() {
             : ""
       }`}
       style={{
-        padding: "2rem",
+        padding: isGeneric ? "1.5rem clamp(1.25rem, 3vw, 3rem)" : "2rem",
         minHeight: "100%",
         boxSizing: "border-box",
         animation: isGeneric ? undefined : "fadeIn 0.5s ease-out",
@@ -2394,9 +2465,11 @@ export default function Invoices() {
               }}
             >
               <div
-                className="invoice-create-form-scroll"
+                className={`invoice-create-form-scroll${isGeneric ? " invoice-create-form-scroll--generic" : ""}`}
                 style={{
-                  display: "flex",
+                  display: isGeneric ? "grid" : "flex",
+                  gridTemplateColumns: isGeneric ? "repeat(2, minmax(0, 1fr))" : undefined,
+                  alignContent: isGeneric ? "start" : undefined,
                   flexDirection: "column",
                   gap: "1.25rem",
                   minHeight: 0,
@@ -2697,7 +2770,7 @@ export default function Invoices() {
                       color: "var(--text-secondary)",
                     }}
                   >
-                    Contact <RequiredMark />
+                    {invoicePartyLabel} <RequiredMark />
                   </label>
                   <SearchableSingleSelect
                     value={newInvoice.contactId}
@@ -2706,8 +2779,8 @@ export default function Invoices() {
                       value: String(c.id),
                       label: `${c.name} (${c.email})`,
                     }))}
-                    placeholder="Search contact..."
-                    aria-label="Contact"
+                    placeholder={`Search ${invoicePartyLabel.toLowerCase()}...`}
+                    aria-label={invoicePartyLabel}
                   />
                 </div>
               )}
@@ -2777,6 +2850,32 @@ export default function Invoices() {
                       {d.title} - {formatCurrency(d.amount, d.currency || invoiceDisplayCurrency || tenant?.defaultCurrency || "USD")}
                     </option>
                     ))}
+                  </select>
+                </div>
+              )}
+
+              {isGeneric && (
+                <div className="invoice-status-field">
+                  <label
+                    style={{
+                      display: "block",
+                      fontSize: "0.875rem",
+                      marginBottom: "0.5rem",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Status <RequiredMark />
+                  </label>
+                  <select
+                    className="input-field"
+                    value={newInvoice.status}
+                    onChange={(e) => handleFieldChange("status", e.target.value)}
+                    style={{ background: "var(--input-bg)" }}
+                    aria-label="Invoice status"
+                  >
+                    <option value="UNPAID">Unpaid</option>
+                    <option value="PAID">Paid</option>
+                    <option value="OVERDUE">Overdue</option>
                   </select>
                 </div>
               )}
@@ -2967,7 +3066,7 @@ export default function Invoices() {
                 </section>
               )}
 
-              <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
+              <div className={isGeneric ? "invoice-date-fields" : undefined} style={{ display: isGeneric ? "grid" : "flex", gridTemplateColumns: isGeneric ? "repeat(2, minmax(0, 1fr))" : undefined, gap: "1rem", flexWrap: "wrap" }}>
                 {!isWellness && (
                   <div style={{ flex: 1 }}>
                     <label htmlFor="invoice-currency" style={{ display: "block", fontSize: "0.875rem", marginBottom: "0.5rem", color: "var(--text-secondary)" }}>
@@ -3025,6 +3124,7 @@ export default function Invoices() {
                   <input
                     type="date"
                     required
+                    max={isGeneric ? todayDateInput() : undefined}
                     className="input-field"
                     value={newInvoice.issuedDate}
                     onChange={(e) => handleFieldChange("issuedDate", e.target.value)}
@@ -3046,7 +3146,7 @@ export default function Invoices() {
                   <input
                     type="date"
                     required
-                    min={newInvoice.issuedDate || undefined}
+                    min={newInvoice.issuedDate || (isGeneric ? todayDateInput() : undefined)}
                     className="input-field"
                     value={newInvoice.dueDate}
                     onChange={(e) => handleFieldChange("dueDate", e.target.value)}
@@ -3055,6 +3155,23 @@ export default function Invoices() {
                   />
                 </div>
               </div>
+
+              {isGeneric && (billingConfig.invoices.billingNumber || billingConfig.invoices.billDate || billingConfig.invoices.gstTax || billingConfig.invoices.uploadPdf) && (
+                <div className="invoice-generic-extra-fields" style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "0.85rem" }}>
+                  {billingConfig.invoices.billingNumber && <label style={{ display: "grid", gap: "0.35rem", fontSize: "0.8rem", color: "var(--text-secondary)" }}>Billing / Reference No.
+                    <input className="input-field" value={newInvoice.billingNumber} onChange={(e) => handleFieldChange("billingNumber", e.target.value)} placeholder="Billing number" />
+                  </label>}
+                  {billingConfig.invoices.billDate && <label style={{ display: "grid", gap: "0.35rem", fontSize: "0.8rem", color: "var(--text-secondary)" }}>Bill Date
+                    <input type="date" className="input-field" value={newInvoice.billDate} onChange={(e) => handleFieldChange("billDate", e.target.value)} onClick={openNativeDatePicker} />
+                  </label>}
+                  {billingConfig.invoices.gstTax && <label style={{ display: "grid", gap: "0.35rem", fontSize: "0.8rem", color: "var(--text-secondary)" }}>GST / Tax (%)
+                    <input type="number" min="0" max="100" step="0.01" className="input-field" value={newInvoice.gstRate} onChange={(e) => handleFieldChange("gstRate", e.target.value)} placeholder="0" />
+                  </label>}
+                  {billingConfig.invoices.uploadPdf && <label style={{ display: "grid", gap: "0.35rem", fontSize: "0.8rem", color: "var(--text-secondary)" }}>Upload PDF
+                    <input type="file" accept="application/pdf,.pdf" className="input-field" aria-label="Upload PDF" onChange={(e) => handleFieldChange("pdfFile", e.target.files?.[0] || null)} />
+                  </label>}
+                </div>
+              )}
 
               {isWellness && (
                 <section
@@ -3163,7 +3280,7 @@ export default function Invoices() {
                 </section>
               )}
 
-              <div>
+              {!isGeneric && <div>
                 <label
                   style={{
                     display: "block",
@@ -3185,7 +3302,7 @@ export default function Invoices() {
                   <option value="PAID">Paid</option>
                   <option value="OVERDUE">Overdue</option>
                 </select>
-              </div>
+              </div>}
 
               </div>
 
@@ -3213,7 +3330,7 @@ export default function Invoices() {
 
       {/* Invoice Table */}
       <div className="card invoice-ledger-card" style={{ padding: "1.5rem", minWidth: 0, overflowX: "hidden" }}>
-        {(!isGeneric || isRefreshingInvoices || hasAnyInvoiceFilter) && (
+        {(!isGeneric || isRefreshingInvoices) && (
         <div className="invoice-ledger-heading">
           {!isGeneric && <h3
             style={{
@@ -3233,25 +3350,6 @@ export default function Invoices() {
           )}
           <div className="invoice-ledger-heading-actions">
             {!isGeneric && invoiceSearchControl}
-            {isGeneric && hasAnyInvoiceFilter && (
-              <button
-                type="button"
-                className="btn-secondary invoice-ledger-clear-filters"
-                onClick={() => {
-                  setStatusFilter("ALL");
-                  setSummaryFilter("ALL");
-                  setDateRange("ALL");
-                  setCustomFrom("");
-                  setCustomTo("");
-                  setInvoiceSearch("");
-                  setColumnFilters(EMPTY_INVOICE_COLUMN_FILTERS);
-                  setActiveColumnFilter(null);
-                }}
-              >
-                <X size={14} aria-hidden="true" />
-                Clear filters
-              </button>
-            )}
           </div>
         </div>
         )}
@@ -3288,7 +3386,7 @@ export default function Invoices() {
               <TopScrollSync
                 hideTopBar
                 verticalOverflow={isGeneric ? "auto" : "visible"}
-                scrollWidth={`${isWellness ? WELLNESS_INVOICE_TABLE_MIN_WIDTH : INVOICE_TABLE_MIN_WIDTH}px`}
+                scrollWidth={`${isWellness ? WELLNESS_INVOICE_TABLE_MIN_WIDTH : isGeneric ? genericInvoiceTableMinWidth : INVOICE_TABLE_MIN_WIDTH}px`}
               >
               {/* #243: table-layout fixed + per-column widths so the Contact
                   cell can no longer expand past its allotted space and bleed
@@ -3299,26 +3397,29 @@ export default function Invoices() {
                 data-wellness-invoice={isWellness ? "true" : undefined}
                 style={{
                   width: "100%",
-                  minWidth: `${isWellness ? WELLNESS_INVOICE_TABLE_MIN_WIDTH : INVOICE_TABLE_MIN_WIDTH}px`,
+                  minWidth: `${isWellness ? WELLNESS_INVOICE_TABLE_MIN_WIDTH : isGeneric ? genericInvoiceTableMinWidth : INVOICE_TABLE_MIN_WIDTH}px`,
                   borderCollapse: "collapse",
                   fontSize: "0.875rem",
                   tableLayout: "fixed",
                 }}
                 role="table"
                 aria-label="Invoices table"
+                onMouseDown={handleInvoiceTableMouseDown}
               >
                 <colgroup>
-                  <col style={{ width: isWellness ? "180px" : "160px" }} />
-                  {isWellness && <col style={{ width: "190px" }} />}
-                  {isWellness && <col style={{ width: WELLNESS_INVOICE_PRODUCTS_COLUMN_WIDTH }} />}
-                  {isWellness && <col style={{ width: WELLNESS_INVOICE_QTY_COLUMN_WIDTH }} />}
-                  <col style={{ width: isWellness ? "105px" : "100px" }} />
-                  {isWellness && <col style={{ width: "125px" }} />}
-                  <col style={{ width: isWellness ? "100px" : "90px" }} />
-                  <col style={{ width: isWellness ? "105px" : "100px" }} />
-                  <col style={{ width: isWellness ? "105px" : "100px" }} />
-                  {!isWellness && <col style={{ width: "160px" }} />}
-                  <col style={{ width: isWellness ? "250px" : "220px" }} />
+                  {isGeneric ? genericInvoiceColumnWidths.map((width, index) => <col key={GENERIC_INVOICE_COLUMNS[index].key} style={{ width: `${width}px` }} />) : <col style={{ width: isWellness ? "180px" : "160px" }} />}
+                  {!isGeneric && <>
+                    {isWellness && <col style={{ width: "190px" }} />}
+                    {isWellness && <col style={{ width: WELLNESS_INVOICE_PRODUCTS_COLUMN_WIDTH }} />}
+                    {isWellness && <col style={{ width: WELLNESS_INVOICE_QTY_COLUMN_WIDTH }} />}
+                    <col style={{ width: isWellness ? "105px" : "100px" }} />
+                    {isWellness && <col style={{ width: "125px" }} />}
+                    <col style={{ width: isWellness ? "100px" : "90px" }} />
+                    <col style={{ width: isWellness ? "105px" : "100px" }} />
+                    <col style={{ width: isWellness ? "105px" : "100px" }} />
+                    {!isWellness && <col style={{ width: "160px" }} />}
+                    <col style={{ width: isWellness ? "250px" : "220px" }} />
+                  </>}
                 </colgroup>
                 <thead className="invoice-table-header">
                   <tr
@@ -3327,6 +3428,7 @@ export default function Invoices() {
                       textAlign: "left",
                     }}
                   >
+                    {isGeneric && <th style={{ padding: "0.65rem 0.4rem", color: "var(--text-secondary)", fontWeight: "600", fontSize: "0.75rem", textTransform: "uppercase", letterSpacing: "0.05em", textAlign: "center", cursor: "col-resize" }}>#</th>}
                     <th
                       style={{
                         padding: "0.65rem 0.4rem",
@@ -3550,7 +3652,7 @@ export default function Invoices() {
                     >
                       {isGeneric ? (
                         <InvoiceHeaderFilter
-                          label="Contact"
+                          label={invoicePartyLabel}
                           filterKey="contact"
                           activeFilter={activeColumnFilter}
                           hasValue={Boolean(columnFilters.contact)}
@@ -3559,8 +3661,8 @@ export default function Invoices() {
                           <input
                             value={columnFilters.contact}
                             onChange={(event) => setColumnFilters((current) => ({ ...current, contact: event.target.value }))}
-                            placeholder="Search contact"
-                            aria-label="Filter by contact"
+                            placeholder={`Search ${invoicePartyLabel.toLowerCase()}`}
+                            aria-label={`Filter by ${invoicePartyLabel.toLowerCase()}`}
                             autoFocus
                           />
                         </InvoiceHeaderFilter>
@@ -3580,14 +3682,35 @@ export default function Invoices() {
                         textAlign: "left",
                       }}
                     >
-                      Actions
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+                        <span>Actions</span>
+                        {isGeneric && hasAnyInvoiceFilter && (
+                          <button
+                            type="button"
+                            className="btn-secondary invoice-ledger-clear-filters"
+                            onClick={() => {
+                              setStatusFilter("ALL");
+                              setSummaryFilter("ALL");
+                              setDateRange("ALL");
+                              setCustomFrom("");
+                              setCustomTo("");
+                              setInvoiceSearch("");
+                              setColumnFilters(EMPTY_INVOICE_COLUMN_FILTERS);
+                              setActiveColumnFilter(null);
+                            }}
+                          >
+                            <X size={14} aria-hidden="true" />
+                            Clear filters
+                          </button>
+                        )}
+                      </div>
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   {visibleInvoices.length === 0 && (
                     <tr>
-                      <td colSpan={isWellness ? 10 : 7} className="invoice-filter-empty-cell">
+                      <td colSpan={isWellness ? 10 : isGeneric ? 8 : 7} className="invoice-filter-empty-cell">
                         <Filter size={28} aria-hidden="true" />
                         <span>
                           {hasReportInvoiceFilter
@@ -3597,10 +3720,12 @@ export default function Invoices() {
                       </td>
                     </tr>
                   )}
-                  {visibleInvoices.map((inv) => {
+                  {visibleInvoices.map((inv, index) => {
                     const wellnessLineItems = getInvoiceLineItems(inv);
                     const importedPaymentBreakdown = getImportedInvoicePaymentBreakdown(inv);
                     const plotDetails = isGeneric ? getPlotInvoiceDetails(inv) : null;
+                    const issuedDateIsDateOnly = typeof inv.issuedDate === "string"
+                      && (/^\d{4}-\d{2}-\d{2}$/.test(inv.issuedDate) || /T00:00:00(?:\.000)?Z$/.test(inv.issuedDate));
                     const isPlotInvoice = Boolean(plotDetails) || /^PLOT-/i.test(inv.invoiceNum || "");
                     const displayInvoiceNum = isPlotInvoice
                       ? getPlotInvoiceDisplayNumber(inv, plotDetails)
@@ -3631,6 +3756,7 @@ export default function Invoices() {
                         (e.currentTarget.style.background = "transparent")
                       }
                     >
+                      {isGeneric && <td style={{ padding: "0.75rem 0.4rem", color: "var(--text-secondary)", fontWeight: "600", textAlign: "center" }}>{index + 1}</td>}
                       <td
                         style={{
                           padding: "0.75rem 0.4rem",
@@ -3793,7 +3919,7 @@ export default function Invoices() {
                         }}
                       >
                         {/* #111: Invoice schema uses issuedDate, not createdAt. */}
-                        {inv.issuedDate ? (isGeneric ? formatDateTime(inv.issuedDate) : formatDate(inv.issuedDate)) : "No issue date"}
+                        {inv.issuedDate ? (isGeneric && !issuedDateIsDateOnly ? formatGenericCrmDateTime(inv.issuedDate, tenant?.timezone) : formatDate(inv.issuedDate)) : "No issue date"}
                       </td>
                       {!isWellness && <td
                         style={{
@@ -4656,6 +4782,29 @@ export default function Invoices() {
           background: color-mix(in srgb, var(--primary-color, var(--accent-color)) 10%, transparent);
           color: var(--primary-color, var(--accent-color));
         }
+        .invoices-generic-page table.stable-table thead th { position: relative; }
+        .invoices-generic-page table.stable-table :is(th, td) {
+          border-right: 1px solid #c4ccd8;
+        }
+        .invoices-generic-page table.stable-table :is(th, td):last-child {
+          border-right: 0;
+        }
+        .invoices-generic-page table.stable-table tbody tr:hover,
+        .invoices-generic-page table.stable-table tbody tr:hover > td {
+          background: transparent !important;
+          box-shadow: none !important;
+        }
+        .invoices-generic-page table.stable-table thead th::after {
+          content: "";
+          position: absolute;
+          top: 0;
+          right: 0;
+          width: 8px;
+          height: 100%;
+          cursor: col-resize;
+          border-right: 2px solid transparent;
+        }
+        .invoices-generic-page table.stable-table thead th:hover::after { border-right-color: var(--primary-color, var(--accent-color)); }
         .invoice-header-filter-popover {
           position: fixed;
           display: flex;

@@ -7978,6 +7978,7 @@ async function renderProfessionalInvoicePdf(invoice, contact, clinic, options = 
   const bufPromise = streamToBuffer(doc);
   const c = safeClinic(clinic);
   const tenant = opts.tenant || {};
+  const genericGstEnabled = tenant.vertical === "generic" && invoice?.includeGstInPdf === true;
   const settings = opts.settings || {};
   const left = doc.page.margins.left;
   const right = doc.page.width - doc.page.margins.right;
@@ -8039,12 +8040,24 @@ async function renderProfessionalInvoicePdf(invoice, contact, clinic, options = 
   const explicitDiscount = Number(invoice?.discountAmount);
   const explicitTax = Number(invoice?.taxAmount);
   const discount = Number.isFinite(explicitDiscount) ? explicitDiscount : lineDiscount;
-  const tax = Number.isFinite(explicitTax) ? explicitTax : lineTax;
   const configuredTaxRate = Number(professionalInvoiceSetting(settings, ["invoice.taxRate", "tax.rate"]));
   const taxRate = Number.isFinite(Number(invoice?.taxRate))
     ? Number(invoice.taxRate)
-    : (Number.isFinite(configuredTaxRate) ? configuredTaxRate : 0);
-  const total = Number.isFinite(Number(invoice?.amount)) ? Number(invoice.amount) : subtotal - discount + tax;
+    : Number.isFinite(Number(invoice?.gstRate))
+      ? Number(invoice.gstRate)
+      : (Number.isFinite(configuredTaxRate) ? configuredTaxRate : 0);
+  const hasPersistedTax = Number.isFinite(explicitTax) && explicitTax > 0;
+  const tax = hasPersistedTax
+    ? explicitTax
+    : (genericGstEnabled && taxRate > 0
+      ? Math.round((subtotal * taxRate / 100) * 100) / 100
+      : lineTax);
+  const baseTotal = Number.isFinite(Number(invoice?.amount))
+    ? Number(invoice.amount)
+    : subtotal - discount;
+  const total = genericGstEnabled && taxRate > 0
+    ? Math.round((baseTotal + tax) * 100) / 100
+    : baseTotal;
   // Prefer recorded financial values over status: an UNPAID invoice may
   // already have partial payments. Legacy records without these fields
   // retain the original paid/unpaid status fallback.

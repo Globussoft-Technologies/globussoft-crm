@@ -1895,7 +1895,7 @@ test('matches the Generic Leads page outer gap while using the available space a
   }
 });
 
-test('marquees an overflowing web-form title while keeping the card actions usable', async () => {
+test('marquees an overflowing web-form title fully from right to left on a shared readable cycle', async () => {
   renderPage({
     ...FORM_FIXTURE,
     name: 'Untitled form - 24 Nov 2026 customer enquiry campaign',
@@ -1915,7 +1915,22 @@ test('marquees an overflowing web-form title while keeping the card actions usab
   fireEvent(window, new Event('resize'));
 
   await waitFor(() => expect(title).toHaveClass('is-overflowing'));
-  expect(title).toHaveStyle({ '--wf-title-marquee-distance': '200px' });
+  expect(title).toHaveStyle({
+    '--wf-title-marquee-distance': '200px',
+    '--wf-title-marquee-start': '160px',
+    '--wf-title-marquee-duration': '24s',
+  });
+  const componentCss = Array.from(document.querySelectorAll('style'))
+    .map((style) => style.textContent)
+    .join('\n');
+  const marqueeAnimation = componentCss.match(
+    /\.wf-library-card-title\.is-overflowing \.wf-library-card-title-text\s*\{[^}]*animation:\s*([^;]+);/,
+  );
+  expect(marqueeAnimation).not.toBeNull();
+  expect(marqueeAnimation[1]).not.toMatch(/\balternate\b/);
+  expect(componentCss).toMatch(
+    /@keyframes wf-library-title-marquee\s*\{\s*from\s*\{\s*transform:\s*translateX\(var\(--wf-title-marquee-start\)\);\s*\}\s*to\s*\{\s*transform:\s*translateX\(-100%\);\s*\}\s*\}/,
+  );
   expect(within(title.closest('.wf-library-card')).getByRole('button', { name: 'Open builder' })).toBeEnabled();
 });
 

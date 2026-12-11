@@ -72,7 +72,8 @@ function WebFormCardTitle({ children }) {
       title={children}
       style={marquee.isOverflowing ? {
         "--wf-title-marquee-distance": `${marquee.distance}px`,
-        "--wf-title-marquee-duration": `${Math.max(4, Math.min(12, marquee.distance / 24))}s`,
+        "--wf-title-marquee-start": `${titleRef.current?.clientWidth || 0}px`,
+        "--wf-title-marquee-duration": "24s",
       } : undefined}
     >
       <span ref={textRef} className="wf-library-card-title-text">{children}</span>
@@ -14613,11 +14614,11 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           max-width: none;
           overflow: visible;
           text-overflow: clip;
-          animation: wf-library-title-marquee var(--wf-title-marquee-duration) 1s ease-in-out infinite alternate;
+          animation: wf-library-title-marquee var(--wf-title-marquee-duration) 1s ease-in-out infinite;
         }
         @keyframes wf-library-title-marquee {
-          from { transform: translateX(0); }
-          to { transform: translateX(calc(-1 * var(--wf-title-marquee-distance))); }
+          from { transform: translateX(var(--wf-title-marquee-start)); }
+          to { transform: translateX(-100%); }
         }
         @media (prefers-reduced-motion: reduce) {
           .wf-library-card-title.is-overflowing .wf-library-card-title-text {

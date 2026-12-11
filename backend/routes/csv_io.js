@@ -918,37 +918,70 @@ function normalizeImportedUserReference(value) {
     .replace(/\s+/g, " ");
 }
 
-async function resolveImportedAuditUserId(value, tenantId) {
-  const raw = normalizeImportedUserReference(value);
-  if (!raw) return null;
-  const numericId = /^\d+$/.test(raw) ? Number(raw) : null;
-  const user = await prisma.user.findFirst({
+function normalizeImportedUserIdentity(value) {
+  return normalizeImportedUserReference(value).toLocaleLowerCase("en-US");
+}
+
+function addImportedUserIdentity(index, identity, userId) {
+  if (!identity) return;
+  const matches = index.get(identity) || [];
+  if (!matches.includes(userId)) matches.push(userId);
+  index.set(identity, matches);
+}
+
+function createImportedAssigneeIdentityLoader(tenantId) {
+  let identityIndexPromise;
+  return () => {
+    if (!identityIndexPromise) {
+      identityIndexPromise = prisma.user.findMany({
+        where: { tenantId },
+        select: { id: true, name: true, email: true },
+      }).then((users) => {
+        const byId = new Map();
+        const byName = new Map();
+        const byEmail = new Map();
+        for (const user of users) {
+          byId.set(user.id, user.id);
+          addImportedUserIdentity(byName, normalizeImportedUserIdentity(user.name), user.id);
+          addImportedUserIdentity(byEmail, normalizeImportedUserIdentity(user.email), user.id);
+        }
+        return { byId, byName, byEmail };
+      });
+    }
+    return identityIndexPromise;
+  };
+}
+
+async function resolveImportedAssignee(rawValue, tenantId, loadIdentityIndex, resolutionCache) {
+  const value = normalizeImportedUserReference(rawValue);
+  if (!value) return { id: null, ambiguous: false };
+  const cacheKey = normalizeImportedUserIdentity(value);
+  if (resolutionCache.has(cacheKey)) return resolutionCache.get(cacheKey);
+
+  const numericId = /^\d+$/.test(value) ? Number(value) : null;
+  const exactMatches = await prisma.user.findMany({
     where: {
       tenantId,
-      ...(numericId ? { id: numericId } : { name: raw }),
+      OR: [
+        ...(numericId ? [{ id: numericId }] : []),
+        { email: value },
+        { name: value },
+      ],
     },
     select: { id: true },
   });
-  return user?.id || null;
-}
+  const identityIndex = await loadIdentityIndex();
+  const matchedIds = new Set(exactMatches.map((match) => match.id));
+  if (numericId && identityIndex.byId.has(numericId)) matchedIds.add(numericId);
+  for (const id of identityIndex.byName.get(cacheKey) || []) matchedIds.add(id);
+  for (const id of identityIndex.byEmail.get(cacheKey) || []) matchedIds.add(id);
 
-async function resolveImportedAssigneeId(rawValue, tenantId) {
-  const value = String(rawValue ?? "").trim();
-  if (!value) return null;
-  const numericId = /^\d+$/.test(value) ? Number(value) : null;
-  const where = {
-    tenantId,
-    OR: [
-      ...(numericId ? [{ id: numericId }] : []),
-      { email: value },
-      { name: value },
-    ],
+  const resolution = {
+    id: matchedIds.size === 1 ? [...matchedIds][0] : null,
+    ambiguous: matchedIds.size > 1,
   };
-  const user = await prisma.user.findFirst({
-    where,
-    select: { id: true },
-  });
-  return user?.id || null;
+  resolutionCache.set(cacheKey, resolution);
+  return resolution;
 }
 
 function buildImportedActivityRecords(row) {
@@ -1392,6 +1425,10 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
     if (isGeneric && Object.keys(mapping).length) {
       await ensureGenericImportDefinitions(mapping, mappingFieldTypes, customDefinitions, req.user.tenantId);
     }
+    const loadAssigneeIdentityIndex = isGeneric
+      ? createImportedAssigneeIdentityLoader(req.user.tenantId)
+      : null;
+    const assigneeResolutionCache = new Map();
 
     for (let i = 0; i < rows.length; i++) {
       const sourceRow = rows[i];
@@ -1484,19 +1521,23 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
             "assignedTo",
           ]);
           if (String(assigneeRaw ?? "").trim()) {
-            const assignedToId = await resolveImportedAssigneeId(
+            const assigneeResolution = await resolveImportedAssignee(
               assigneeRaw,
               req.user.tenantId,
+              loadAssigneeIdentityIndex,
+              assigneeResolutionCache,
             );
-            if (!assignedToId) {
+            if (!assigneeResolution.id) {
               recordImportError(
                 "assignedTo",
-                `sales owner not found or inactive: ${String(assigneeRaw).trim()}`,
+                assigneeResolution.ambiguous
+                  ? `sales owner is ambiguous after normalizing spaces and letter case: ${String(assigneeRaw).trim()}`
+                  : `sales owner not found or inactive: ${String(assigneeRaw).trim()}`,
                 assigneeRaw,
               );
               continue;
             }
-            nativeImportData.assignedToId = assignedToId;
+            nativeImportData.assignedToId = assigneeResolution.id;
           }
           const auditMappings = [
             { target: "createdById", aliases: ["createdById", "createdBy"], label: "created by" },
@@ -1505,16 +1546,23 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
           for (const auditMapping of auditMappings) {
             const raw = getSpreadsheetValue(mappedRow, auditMapping.aliases);
             if (!String(raw ?? "").trim()) continue;
-            const userId = await resolveImportedAuditUserId(raw, req.user.tenantId);
-            if (!userId) {
+            const auditUserResolution = await resolveImportedAssignee(
+              raw,
+              req.user.tenantId,
+              loadAssigneeIdentityIndex,
+              assigneeResolutionCache,
+            );
+            if (!auditUserResolution.id) {
               recordImportError(
                 auditMapping.target,
-                `${auditMapping.label} user not found: ${String(raw).trim()}`,
+                auditUserResolution.ambiguous
+                  ? `${auditMapping.label} user is ambiguous after normalizing spaces and letter case: ${String(raw).trim()}`
+                  : `${auditMapping.label} user not found: ${String(raw).trim()}`,
                 raw,
               );
               continue;
             }
-            nativeImportData[auditMapping.target] = userId;
+            nativeImportData[auditMapping.target] = auditUserResolution.id;
           }
           if (errors.at(-1)?.rowNumber === rowNumber) continue;
           nativeImportData.createdById ||= req.user.userId;

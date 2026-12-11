@@ -1550,7 +1550,7 @@ function CreateRoleModal({ isTravel, isGeneric, vertical, activeSubBrand, module
             required
           >
             <option value="STAFF">Staff</option>
-            <option value="CUSTOMER">Customer</option>
+            {!isGeneric && <option value="CUSTOMER">Customer</option>}
           </select>
         </Field>
         <Field label="Data scope" help="How much data holders of this role can see by default." required>
@@ -2469,6 +2469,37 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
       }
       onClose={onClose}
       width={760}
+      footer={(
+        <>
+          <span style={{ flex: 1, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            {visibleSelectedCount} permission{visibleSelectedCount === 1 ? '' : 's'} selected
+            {normalizedQuery && (
+              <span style={{ marginLeft: '0.5rem', opacity: 0.8 }}>
+                · filtered by “{searchQuery.trim()}”
+              </span>
+            )}
+          </span>
+          {!draftMode && (
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              className="btn-secondary"
+              disabled={isLoading}
+              data-testid="open-permissions-history"
+            >
+              History
+            </button>
+          )}
+          <button type="button" onClick={onClose} className="btn-secondary" disabled={isLoading}>
+            {readOnly ? 'Close' : 'Cancel'}
+          </button>
+          {!readOnly && (
+            <button type="button" onClick={save} className="btn-primary" disabled={isLoading}>
+              {isLoading ? 'Saving…' : draftMode ? 'Apply permissions' : 'Save permissions'}
+            </button>
+          )}
+        </>
+      )}
     >
       {/* Search bar — sticks to top of the scrollable body */}
       <div
@@ -3168,39 +3199,6 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
         </div>
       )}
 
-      <ModalActions>
-        <span style={{ flex: 1, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-          {visibleSelectedCount} permission{visibleSelectedCount === 1 ? '' : 's'} selected
-          {normalizedQuery && (
-            <span style={{ marginLeft: '0.5rem', opacity: 0.8 }}>
-              · filtered by “{searchQuery.trim()}”
-            </span>
-          )}
-        </span>
-        {/* Phase 5 — History entry point. Always available (read-
-            gated by roles.read on the backend); the modal it opens
-            shows a Restore button only when canManage is true. */}
-        {!draftMode && (
-          <button
-            type="button"
-            onClick={() => setHistoryOpen(true)}
-            className="btn-secondary"
-            disabled={isLoading}
-            data-testid="open-permissions-history"
-          >
-            History
-          </button>
-        )}
-        <button type="button" onClick={onClose} className="btn-secondary" disabled={isLoading}>
-          {readOnly ? 'Close' : 'Cancel'}
-        </button>
-        {!readOnly && (
-          <button type="button" onClick={save} className="btn-primary" disabled={isLoading}>
-            {isLoading ? 'Saving…' : draftMode ? 'Apply permissions' : 'Save permissions'}
-          </button>
-        )}
-      </ModalActions>
-
       {/* RBAC Hardening Phase 3 — critical-permission removal warning.
           Fires before the sensitive-grant gate.
           Lists exactly which critical perms are being removed + the
@@ -3298,7 +3296,11 @@ const SHARED_SETTINGS_SECTION_OPTIONS = [
 function settingsSectionOptionsFor(vertical) {
   const options = [...SHARED_SETTINGS_SECTION_OPTIONS];
   if (vertical === 'generic') {
-    options.splice(2, 0, { key: 'product_tours', label: 'Product Tours', description: 'Guided tours, automatic starts, and tour availability.' });
+    options.splice(2, 0,
+      { key: 'billing', label: 'Billing', description: 'Invoices, payments, and billing configuration.' },
+      { key: 'pdf', label: 'PDF', description: 'PDF generation and document export settings.' },
+      { key: 'product_tours', label: 'Product Tours', description: 'Guided tours, automatic starts, and tour availability.' },
+    );
   }
   if (vertical === 'travel') {
     options.splice(2, 0, { key: 'website_hosting', label: 'Website Hosting', description: 'Travel website publishing and file-transfer connection.' });

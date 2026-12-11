@@ -489,6 +489,13 @@ function getImportActionColumnWidth(column, rows = []) {
   return Math.max(minimum, Math.min(600, longestValue * 9 + 36));
 }
 
+function getGenericPreviewColumnWidth(column, rows = []) {
+  const longestValue = rows.reduce((length, row) => (
+    Math.max(length, String(row?.[column] ?? "").length)
+  ), String(column).length);
+  return Math.max(160, Math.min(600, longestValue * 8 + 32));
+}
+
 const GENERIC_IMPORT_HISTORY_COLUMNS = ["Import label", "Created", "Updated", "Skipped", "Errors", "Status", "Imported at", "Leads"];
 const DEFAULT_IMPORT_HISTORY_COLUMN_WIDTHS = {
   "Import label": 260,
@@ -1447,6 +1454,7 @@ function ImportModal({
   const [file, setFile] = useState(null);
   const [previewRows, setPreviewRows] = useState([]);
   const [previewHeaders, setPreviewHeaders] = useState([]);
+  const [previewColumnWidths, setPreviewColumnWidths] = useState({});
   const [excludedHeaders, setExcludedHeaders] = useState([]);
   const [mappingSelections, setMappingSelections] = useState({});
   const [mappingFieldTypes, setMappingFieldTypes] = useState({});
@@ -1506,6 +1514,9 @@ function ImportModal({
   const visibleDataPreviewHeaders = genericLeadWizard
     ? previewHeaders.filter((header) => !excludedHeaders.includes(header))
     : previewHeaders;
+  const genericPreviewTableWidth = visibleDataPreviewHeaders.reduce((total, header) => (
+    total + (previewColumnWidths[header] || getGenericPreviewColumnWidth(header, previewRows))
+  ), 0);
 
   const availableMappingFields = buildAvailableMappingFields(mappingFields, dynamicLeadFields, genericLeadWizard);
   const sortedMappingFields = [...availableMappingFields].sort((left, right) => (
@@ -2111,6 +2122,7 @@ function ImportModal({
     setPreviewError(null);
     setPreviewRows([]);
     setPreviewHeaders([]);
+    setPreviewColumnWidths({});
     setExcludedHeaders([]);
     setMappingSelections({});
     setMappingFieldTypes({});
@@ -2205,6 +2217,24 @@ function ImportModal({
 
     if (genericLeadWizard) setPreviewRows(buildGenericPreviewRows().slice(0, 10));
     setWizardStep(4);
+  };
+
+  const startPreviewColumnResize = (event, column) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startWidth = previewColumnWidths[column]
+      || getGenericPreviewColumnWidth(column, previewRows);
+    const onPointerMove = (moveEvent) => {
+      const nextWidth = Math.max(100, Math.min(800, startWidth + moveEvent.clientX - startX));
+      setPreviewColumnWidths((current) => ({ ...current, [column]: nextWidth }));
+    };
+    const onPointerUp = () => {
+      document.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("pointerup", onPointerUp);
+    };
+    document.addEventListener("pointermove", onPointerMove);
+    document.addEventListener("pointerup", onPointerUp);
   };
 
   const doImport = async () => {
@@ -2700,7 +2730,7 @@ function ImportModal({
           style={{ position: "fixed", inset: 0, zIndex: 1250, display: "grid", placeItems: "center", padding: 16, background: "rgba(0, 0, 0, 0.45)" }}
           onClick={(event) => event.stopPropagation()}
         >
-          <div style={{ width: "min(560px, 100%)", maxHeight: "90vh", overflowY: "auto", padding: "1.5rem", borderRadius: 14, background: "var(--modal-bg, #ffffff)", color: "var(--text-primary, #172033)", border: "1px solid var(--border-color, rgba(0,0,0,0.1))", boxShadow: "0 20px 55px rgba(15, 23, 42, 0.3)" }}>
+          <div className={genericCrm ? "generic-sales-owner-resolution-panel" : undefined} style={{ width: "min(560px, 100%)", maxHeight: "90vh", overflowY: "auto", ...(genericCrm ? { overflowX: "hidden", scrollbarWidth: "none", msOverflowStyle: "none" } : {}), padding: "1.5rem", borderRadius: 14, background: "var(--modal-bg, #ffffff)", color: "var(--text-primary, #172033)", border: "1px solid var(--border-color, rgba(0,0,0,0.1))", boxShadow: "0 20px 55px rgba(15, 23, 42, 0.3)" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <h2 id="sales-owner-resolution-title" style={{ margin: 0 }}>Resolve {currentSalesOwnerIssue.label}</h2>
               <button type="button" aria-label="Close sales owner resolution" title="Close" onClick={() => { setStaffResolutionOpen(false); setStaffResolutionRef(""); }} style={{ border: 0, background: "transparent", color: "var(--text-secondary)", cursor: "pointer", padding: 4, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
@@ -3149,12 +3179,20 @@ function ImportModal({
                 overflow: "auto",
               }}
             >
-              <table style={{ width: "100%", borderCollapse: genericLeadWizard && wizardStep === 4 ? "separate" : "collapse", borderSpacing: genericLeadWizard && wizardStep === 4 ? 0 : undefined, fontSize: "0.85rem", color: "var(--text-primary, inherit)" }}>
+              <table style={{ width: "100%", "--generic-import-preview-table-width": genericCrm && wizardStep === 4 ? `${Math.max(1280, genericPreviewTableWidth)}px` : undefined, tableLayout: genericCrm && wizardStep === 4 ? "fixed" : undefined, borderCollapse: genericLeadWizard && wizardStep === 4 ? "separate" : "collapse", borderSpacing: genericLeadWizard && wizardStep === 4 ? 0 : undefined, fontSize: "0.85rem", color: "var(--text-primary, inherit)" }}>
+                {genericCrm && wizardStep === 4 && (
+                  <colgroup>
+                    {visibleDataPreviewHeaders.map((header) => (
+                      <col key={header} style={{ width: previewColumnWidths[header] || getGenericPreviewColumnWidth(header, previewRows) }} />
+                    ))}
+                  </colgroup>
+                )}
                 <thead>
                   <tr>
-                    {visibleDataPreviewHeaders.map((h) => (
+                    {visibleDataPreviewHeaders.map((h, headerIndex) => (
                       <th
                         key={h}
+                        aria-label={h}
                         style={genericLeadWizard && wizardStep === 4 ? {
                           ...tableHeaderCellStyle,
                           position: "sticky",
@@ -3164,9 +3202,28 @@ function ImportModal({
                           color: "var(--text-primary, inherit)",
                           opacity: 1,
                           boxShadow: "0 1px 0 var(--border-color, rgba(0,0,0,0.1))",
+                          ...(genericCrm ? {
+                            width: previewColumnWidths[h] || getGenericPreviewColumnWidth(h, previewRows),
+                            minWidth: previewColumnWidths[h] || getGenericPreviewColumnWidth(h, previewRows),
+                            maxWidth: previewColumnWidths[h] || getGenericPreviewColumnWidth(h, previewRows),
+                            userSelect: "none",
+                          } : {}),
+                          borderRight: genericCrm && headerIndex < visibleDataPreviewHeaders.length - 1
+                            ? "1px solid var(--border-color, rgba(0,0,0,0.1))"
+                            : undefined,
                         } : tableHeaderCellStyle}
                       >
                         {h}
+                        {genericCrm && (
+                          <span
+                            role="separator"
+                            aria-orientation="vertical"
+                            aria-label={`Resize ${h} preview column`}
+                            title={`Drag to resize ${h}`}
+                            onPointerDown={(event) => startPreviewColumnResize(event, h)}
+                            style={{ position: "absolute", top: 0, right: -6, zIndex: 4, width: 12, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--primary-color, var(--accent-color))" }}
+                          />
+                        )}
                       </th>
                     ))}
                   </tr>
@@ -3174,8 +3231,15 @@ function ImportModal({
                 <tbody>
                   {previewRows.map((r, i) => (
                     <tr key={i}>
-                      {visibleDataPreviewHeaders.map((h) => (
-                        <td key={h} style={tableCellStyle}>{String(r[h] || "")}</td>
+                      {visibleDataPreviewHeaders.map((h, columnIndex) => (
+                        <td
+                          key={h}
+                          style={genericCrm && wizardStep === 4
+                            ? { ...tableCellStyle, width: previewColumnWidths[h] || getGenericPreviewColumnWidth(h, previewRows), minWidth: previewColumnWidths[h] || getGenericPreviewColumnWidth(h, previewRows), maxWidth: previewColumnWidths[h] || getGenericPreviewColumnWidth(h, previewRows), borderRight: columnIndex < visibleDataPreviewHeaders.length - 1 ? "1px solid var(--border-color, rgba(0,0,0,0.1))" : undefined, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }
+                            : tableCellStyle}
+                        >
+                          {String(r[h] || "")}
+                        </td>
                       ))}
                     </tr>
                   ))}

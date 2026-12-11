@@ -672,6 +672,13 @@ function AuditLog({ cacheScope, isGeneric }) {
 
   const [expanded, setExpanded] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [exportStatus, setExportStatus] = useState('idle');
+
+  useEffect(() => {
+    if (exportStatus !== 'downloaded') return undefined;
+    const timeoutId = window.setTimeout(() => setExportStatus('idle'), 3000);
+    return () => window.clearTimeout(timeoutId);
+  }, [exportStatus]);
 
   useEffect(() => {
     if (!filterMenuOpen) return undefined;
@@ -752,31 +759,35 @@ function AuditLog({ cacheScope, isGeneric }) {
     return () => { cancelled = true; };
   }, [page, entity, action, from, to, limit]);
 
-  const handleExport = () => {
+  const handleExport = async () => {
+    if (exportStatus === 'exporting') return;
+    setExportStatus('exporting');
     const params = new URLSearchParams();
     if (entity) params.set('entity', entity);
     if (action) params.set('action', action);
     if (from) params.set('from', toApiDateTime(from, viewerTimezone));
     if (to) params.set('to', toApiDateTime(to, viewerTimezone, true));
     const token = getAuthToken();
-    fetch(`/api/audit-viewer/export.csv?${params.toString()}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
-      .then(r => r.blob())
-      .then(blob => {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'audit-log.csv';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-      })
-      .catch(err => {
-        console.error('[AuditLog] export failed', err);
-        notify.error('Failed to export CSV');
+    try {
+      const response = await fetch(`/api/audit-viewer/export.csv?${params.toString()}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
+      if (!response.ok) throw new Error(`Export request failed (${response.status})`);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'audit-log.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setExportStatus('downloaded');
+    } catch (err) {
+      console.error('[AuditLog] export failed', err);
+      setExportStatus('idle');
+      notify.error('Failed to export CSV');
+    }
   };
 
   // Client-side search across user name/email + entity + details
@@ -950,9 +961,13 @@ function AuditLog({ cacheScope, isGeneric }) {
           <button
             className="btn-primary"
             onClick={handleExport}
+            disabled={isGeneric && exportStatus === 'exporting'}
+            aria-live={isGeneric ? 'polite' : undefined}
             style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
           >
-            <Upload size={16} /> Export CSV
+            {isGeneric && exportStatus === 'downloaded' ? <Check size={16} /> : <Upload size={16} />}
+            {isGeneric && exportStatus === 'exporting' ? 'Exporting…' :
+              isGeneric && exportStatus === 'downloaded' ? 'Downloaded' : 'Export CSV'}
           </button>
         </div>
       </header>

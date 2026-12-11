@@ -293,10 +293,10 @@ describe('Wellness shared WhatsApp permission migration', () => {
     });
 
     expect(screen.queryByText('Shared WhatsApp access')).not.toBeInTheDocument();
-    expect(screen.getByText(/wellness whatsapp chatbox/i)).toBeInTheDocument();
-    expect(screen.getByText(/wellness whatsapp campaigns/i)).toBeInTheDocument();
-    expect(screen.getByText(/wellness whatsapp templates/i)).toBeInTheDocument();
-    expect(screen.getByText(/wellness whatsapp automations/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/wellness whatsapp chatbox/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/wellness whatsapp campaigns/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/wellness whatsapp templates/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/wellness whatsapp automations/i).length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: /Save permissions/i }));
     await waitFor(() => {

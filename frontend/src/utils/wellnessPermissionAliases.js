@@ -22,7 +22,6 @@ const WELLNESS_PERMISSION_PAIRS = [
   ["wellness_services", "services"],
   ["wellness_packages", "services"],
   ["wellness_service_categories", "services"],
-  ["wellness_drugs", "prescriptions"],
   ["wellness_memberships", "services"],
   ["wellness_resources", "settings"],
   ["wellness_holidays", "settings"],

@@ -410,7 +410,7 @@ describe('<WhatsAppThreads /> — current Meta inbox contract', () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter>
-        <AuthContext.Provider value={{ user: { id: 99, tenantId: 1, role: 'USER' } }}>
+        <AuthContext.Provider value={{ user: { id: 99, tenantId: 1, role: 'USER', permissions: ['whatsapp.read', 'whatsapp.write'] }, tenant: { id: 1, vertical: 'generic' } }}>
           <WhatsAppThreads transport="meta" showThreadList />
         </AuthContext.Provider>
       </MemoryRouter>,
@@ -564,7 +564,7 @@ describe('<WhatsAppThreads /> — current Meta inbox contract', () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter>
-        <AuthContext.Provider value={{ user: { id: 99, tenantId: 1, role: 'USER' } }}>
+        <AuthContext.Provider value={{ user: { id: 99, tenantId: 1, role: 'USER', permissions: ['whatsapp.read', 'whatsapp.write'] }, tenant: { id: 1, vertical: 'generic' } }}>
           <WhatsAppThreads transport="meta" showThreadList />
         </AuthContext.Provider>
       </MemoryRouter>,
@@ -590,7 +590,7 @@ describe('<WhatsAppThreads /> — current Meta inbox contract', () => {
     const user = userEvent.setup();
     render(
       <MemoryRouter>
-        <AuthContext.Provider value={{ user: { id: 99, tenantId: 1, role: 'USER' } }}>
+        <AuthContext.Provider value={{ user: { id: 99, tenantId: 1, role: 'USER', permissions: ['whatsapp.read', 'whatsapp.write'] }, tenant: { id: 1, vertical: 'generic' } }}>
           <WhatsAppThreads transport="meta" showThreadList />
         </AuthContext.Provider>
       </MemoryRouter>,

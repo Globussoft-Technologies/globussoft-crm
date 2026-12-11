@@ -33,6 +33,7 @@ const requireCJS = createRequire(import.meta.url);
 const authMw = requireCJS("../../middleware/auth");
 authMw.verifyToken = (_req, _res, next) => next();
 authMw.verifyRole = () => (_req, _res, next) => next();
+const permissionModule = requireCJS("../../middleware/requirePermission");
 
 prisma.contact = prisma.contact || {};
 prisma.contact.findMany = vi.fn();
@@ -97,6 +98,7 @@ function makeApp({ tenantId = 1, userId = 7, role = "ADMIN", vertical = "generic
 }
 
 beforeEach(() => {
+  permissionModule.PERMISSION_CACHE.delete("1::7");
   prisma.$queryRaw.mockReset().mockResolvedValue([]);
   prisma.contact.findMany.mockReset().mockResolvedValue([SAMPLE_CONTACT]);
   prisma.contact.findFirst.mockReset().mockResolvedValue({ id: 1 });
@@ -486,6 +488,12 @@ describe("GET /api/contacts/filter-values/:field", () => {
   });
 
   test("Wellness Leads status filters expose the tenant's stored CRM statuses", async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: "wellness" });
+    permissionModule.PERMISSION_CACHE.set("1::7", {
+      permissions: new Set(["leads.read"]),
+      timestamp: Date.now(),
+      vertical: "wellness",
+    });
     prisma.contact.findMany.mockResolvedValue([
       { status: "Customer" },
       { status: "Lead" },

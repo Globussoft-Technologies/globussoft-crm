@@ -69,16 +69,27 @@ vi.mock('../utils/date', () => ({
   default: (d) => (d ? new Date(d).toISOString().slice(0, 10) : '—'),
 }));
 
-// AuthContext is consumed via useContext; the App module exports the
-// context. Provide an admin user so the create/edit/delete UI mounts.
-vi.mock('../App', () => {
-  const { createContext } = require('react');
+// Share the same permission-bearing context with usePermissions and App.
+vi.mock('../appContexts', async () => {
+  const ReactMod = await import('react');
   return {
-    AuthContext: createContext({
-      user: { id: 1, role: 'ADMIN', wellnessRole: 'admin' },
+    AuthContext: ReactMod.createContext({
+      user: {
+        userId: 1,
+        id: 1,
+        role: 'USER',
+        wellnessRole: 'admin',
+        permissions: ['wellness_pos.manage'],
+      },
+      tenant: { id: 1, vertical: 'wellness' },
     }),
-    ThemeContext: createContext({}),
+    ThemeContext: ReactMod.createContext({}),
   };
+});
+vi.mock('../App', async () => {
+  const ReactMod = await import('react');
+  const contexts = await import('../appContexts');
+  return { ...contexts, ThemeContext: ReactMod.createContext({}) };
 });
 
 // Import AFTER the mocks so the page picks up our AuthContext default.

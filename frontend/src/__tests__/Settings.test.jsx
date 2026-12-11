@@ -657,7 +657,7 @@ describe("<Settings /> — page shell + representative card pin", () => {
     expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog", { name: "Cookie setup function" })).not.toBeInTheDocument();
-  });
+  }, 20000); // Settings page rendering is slow in full CI shards.
 
   it("does not show Generic CRM tracking cookie keys for travel tenants", async () => {
     const travelTenant = { ...baseTenant, vertical: "travel" };

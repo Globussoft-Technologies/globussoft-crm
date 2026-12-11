@@ -490,10 +490,19 @@ WELLNESS_MODULES.wellness_field_permissions = [...GENERIC_MODULES.field_permissi
 // separate from the shared WhatsApp and Marketing API permissions.
 WELLNESS_MODULES.wellness_whatsapp_automations = ["read", "write"];
 
+// The Drug Catalogue has full CRUD endpoints guarded by the independent
+// `wellness_drugs` page permission. Prescribers continue to use the separate
+// `prescriptions.write` quick-add route; it does not grant catalogue writes.
+WELLNESS_MODULES.wellness_drugs = ["read", "write"];
+
 // Per-vertical catalogs (what the matrix renders for each tenant type)
 // ─────────────────────────────────────────────────────────────────────
 const PERMISSION_CATALOG_GENERIC = { ...COMMON_MODULES, ...GENERIC_MODULES };
 const PERMISSION_CATALOG_WELLNESS = { ...COMMON_MODULES, ...WELLNESS_MODULES };
+// Wellness uses four dedicated page permissions for the current Meta
+// WhatsApp workspace. The shared WhatsApp module remains valid for Generic
+// and Travel, but is not part of the Wellness role editor/API grant set.
+delete PERMISSION_CATALOG_WELLNESS.whatsapp;
 const PERMISSION_CATALOG_TRAVEL = { ...COMMON_MODULES, ...TRAVEL_MODULES };
 
 // Union — the validation surface. isValidPermission accepts ANY entry

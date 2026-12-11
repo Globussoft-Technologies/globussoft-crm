@@ -47,16 +47,27 @@ vi.mock('../utils/notify', () => ({
   useNotify: () => notifyObj,
 }));
 
-vi.mock('../App', async () => {
+vi.mock('../appContexts', async () => {
   const ReactMod = await import('react');
   return {
     AuthContext: ReactMod.createContext({
-      user: { userId: 1, id: 1, role: 'ADMIN' },
+      user: {
+        userId: 1,
+        id: 1,
+        role: 'USER',
+        permissions: ['wellness_working_hours.update'],
+      },
+      tenant: { id: 1, vertical: 'wellness' },
     }),
   };
 });
 
-import { AuthContext as MockAuthContext } from '../App';
+vi.mock('../App', async () => {
+  const contexts = await import('../appContexts');
+  return { AuthContext: contexts.AuthContext };
+});
+
+import { AuthContext as MockAuthContext } from '../appContexts';
 import WorkingHoursEditor from '../pages/wellness/WorkingHoursEditor';
 
 const DR_HARSH = { id: 11, name: 'Dr. Harsh', role: 'USER', wellnessRole: 'doctor' };

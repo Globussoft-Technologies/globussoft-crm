@@ -51,6 +51,18 @@ vi.mock('../utils/date', () => ({
 }));
 
 import Estimates from '../pages/Estimates';
+import { AuthContext } from '../appContexts';
+
+function renderEstimates() {
+  return render(
+    <AuthContext.Provider value={{
+      user: { userId: 1, role: 'ADMIN' },
+      tenant: { id: 1, vertical: 'generic' },
+    }}>
+      <Estimates />
+    </AuthContext.Provider>,
+  );
+}
 
 const sampleEstimate = {
   id: 42,
@@ -105,7 +117,7 @@ describe('<Estimates /> — #603 per-row actions', () => {
   });
 
   it('renders PDF, Email, Convert, and Delete row buttons for each estimate', async () => {
-    render(<Estimates />);
+    renderEstimates();
     await waitFor(() => expect(screen.getByText('EST-AAAA01')).toBeInTheDocument());
     // PDF + Email + Convert + Delete present for the first row.
     expect(screen.getByLabelText(/Download PDF for estimate EST-AAAA01/i)).toBeInTheDocument();
@@ -116,7 +128,7 @@ describe('<Estimates /> — #603 per-row actions', () => {
 
   it('clicking PDF fetches /api/estimates/:id/pdf with the auth header', async () => {
     const user = userEvent.setup();
-    render(<Estimates />);
+    renderEstimates();
     await waitFor(() => expect(screen.getByText('EST-AAAA01')).toBeInTheDocument());
     await user.click(screen.getByLabelText(/Download PDF for estimate EST-AAAA01/i));
     await waitFor(() => {
@@ -129,7 +141,7 @@ describe('<Estimates /> — #603 per-row actions', () => {
 
   it('clicking Email POSTs to /api/estimates/:id/email and surfaces success', async () => {
     const user = userEvent.setup();
-    render(<Estimates />);
+    renderEstimates();
     await waitFor(() => expect(screen.getByText('EST-AAAA01')).toBeInTheDocument());
     await user.click(screen.getByLabelText(/Email estimate EST-AAAA01/i));
     await waitFor(() => {
@@ -142,7 +154,7 @@ describe('<Estimates /> — #603 per-row actions', () => {
   });
 
   it('Email button is disabled when the contact has no email', async () => {
-    render(<Estimates />);
+    renderEstimates();
     await waitFor(() => expect(screen.getByText('EST-AAAA02')).toBeInTheDocument());
     const emailBtn = screen.getByLabelText(/Email estimate EST-AAAA02/i);
     expect(emailBtn).toBeDisabled();

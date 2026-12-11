@@ -933,7 +933,7 @@ export default function Payments() {
       {/* #848: per-tenant Razorpay keys (BYOK) for CUSTOMER payments. Admin-only.
           Distinct from the platform env-var gateway below (which powers the
           payments table + subscription billing). */}
-      {isAdmin && (
+      {!isGenericCrm && isAdmin && (
         <RazorpayGatewayCard
           onViewGatewayConfiguration={
             isGenericCrm ? () => setShowGatewayConfiguration(true) : undefined

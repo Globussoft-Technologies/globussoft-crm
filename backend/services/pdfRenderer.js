@@ -7368,12 +7368,18 @@ async function renderWellnessInvoicePdfLayout(invoice, contact, clinic, options 
     unpricedRows[0].amountIsInvoiceTotalFallback = true;
   }
   const hasUnpricedItems = lineRows.some((row) => row.amount == null);
-  const positiveSubtotal = lineRows.reduce((sum, row) => sum + Math.max(0, row.amount || 0), 0);
+  const positiveSubtotal = lineRows.reduce((sum, row) => {
+    if (String(row.item?.type || '').toLowerCase() === 'tax') return sum;
+    return sum + Math.max(0, row.amount || 0);
+  }, 0);
   const subtotal = readAmount(invoice?.subtotal)
     ?? readAmount(visitCouponBreakdown.baseAmount)
     ?? (hasUnpricedItems ? null : positiveSubtotal);
   const couponLineDiscount = lineRows.reduce((sum, row) => sum + Math.max(0, -(row.amount || 0)), 0);
-  const lineDiscount = lineRows.reduce((sum, row) => sum + Math.max(0, readAmount(row.item?.discount) || 0), 0);
+  const lineDiscount = lineRows.reduce((sum, row) => {
+    if (String(row.item?.type || '').toLowerCase() === 'coupon') return sum;
+    return sum + Math.max(0, readAmount(row.item?.discount) || 0);
+  }, 0);
   const discount = [readAmount(invoice?.discountAmount), readAmount(visitCouponBreakdown.discount), couponLineDiscount + lineDiscount]
     .find((value) => value != null && value > 0) || null;
   const couponCode = visitCouponBreakdown.couponCode?.code || visitCouponBreakdown.couponCode || "";
@@ -7384,6 +7390,11 @@ async function renderWellnessInvoicePdfLayout(invoice, contact, clinic, options 
     lineRows.reduce((sum, row) => sum + (readAmount(row.item?.tax) || readAmount(row.item?.taxAmount) || 0), 0),
   ];
   const tax = taxCandidates.find((value) => value != null && value > 0) || null;
+  const taxRate = readAmount(taxDetails.taxRate)
+    ?? readAmount(invoice?.taxPercent)
+    ?? readAmount(lineRows.find((row) => String(row.item?.type || '').toLowerCase() === 'tax')?.item?.taxPercent)
+    ?? readAmount(lineRows.find((row) => String(row.item?.type || '').toLowerCase() === 'tax')?.item?.taxRate)
+    ?? 0;
   const total = invoiceTotal
     ?? readAmount(invoice?.visit?.amountCharged)
     ?? (subtotal == null ? null : subtotal - (discount || 0) - (lockingFee || 0) + (tax || 0));
@@ -7772,7 +7783,7 @@ async function renderWellnessInvoicePdfLayout(invoice, contact, clinic, options 
   if (discount != null) summaryRows.push(["Discount", money(discount)]);
   if (couponCode && !lineRows.some((row) => row.item?.code === couponCode)) summaryRows.push(["Coupon Code", String(couponCode)]);
   if (lockingFee != null && lockingFee > 0) summaryRows.push(["Locking Fee Applied", money(lockingFee)]);
-  if (tax != null) summaryRows.push([taxDetails.taxRate > 0 ? `Tax (${taxDetails.taxRate}%)` : "Tax", money(tax)]);
+  if (tax != null) summaryRows.push([taxRate > 0 ? `Tax (${taxRate}%)` : "Tax", money(tax)]);
   for (const label of ["cgst", "sgst", "igst"]) {
     const amount = readAmount(taxDetails[label]);
     if (amount != null && amount > 0) summaryRows.push([label.toUpperCase(), money(amount)]);

@@ -44,10 +44,9 @@ const TRAVEL_SIDEBAR_PERMISSION_MODULES = new Set(
 const WELLNESS_SIDEBAR_PERMISSION_MODULES = new Set(
   Object.values(WELLNESS_SIDEBAR_PERMISSION_BY_PATH).map(({ module }) => module),
 );
-// Keep the former shared grants visible while roles are moving to the
-// page-specific WhatsApp permissions. An admin must be able to remove an
-// existing broad grant; otherwise it could continue opening sibling pages.
-const WELLNESS_SHARED_COMPATIBILITY_MODULES = new Set(['whatsapp', 'marketing']);
+// Keep Marketing visible as a shared capability. WhatsApp access is managed
+// through the four Wellness page permissions and has no shared role card.
+const WELLNESS_SHARED_COMPATIBILITY_MODULES = new Set(['marketing']);
 
 // These routes are safe landing surfaces. Keeping them enabled prevents a
 // tenant configuration from creating a redirect loop or leaving a user with

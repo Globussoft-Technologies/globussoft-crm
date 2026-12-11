@@ -68,8 +68,8 @@ function formatDate(iso) {
 export default function BlockedNumbers() {
   const notify = useNotify();
   const { hasPermission, isReady: permissionsReady } = usePermissions();
-  const canAdd = permissionsReady && hasPermission('whatsapp', 'write');
-  const canUnblock = permissionsReady && hasPermission('whatsapp', 'delete');
+  const canAdd = permissionsReady && hasPermission('wellness_whatsapp_chatbox', 'write');
+  const canUnblock = permissionsReady && hasPermission('wellness_whatsapp_chatbox', 'delete');
 
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);

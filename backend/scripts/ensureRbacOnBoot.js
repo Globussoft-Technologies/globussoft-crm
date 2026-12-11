@@ -121,6 +121,12 @@ const MANAGER_PERMISSIONS = [
   // split into explicit RBAC actions.
   'appointments.ai_call', 'appointments.manual_call',
   'services.read',
+  // Preserve the former ADMIN/MANAGER service-catalogue management routes
+  // as explicit grants now that catalog writes use page permissions.
+  'services.write', 'services.update',
+  // Applying a purchased gift card remains part of the manager's front-desk
+  // workflow; the route now checks the exact permission rather than role.
+  'gift_cards.update',
   'inventory.read',
   'pos.read',
   // Wellness master catalog — Manager curates products + auto-consumption
@@ -1235,6 +1241,13 @@ async function migrateWellnessFeaturePermissions(stats, tenantId) {
     grants.add(managerRole.id, existing, 'wellness_locations', 'manage');
     if (existing.has('appointments.read')) {
       grants.add(managerRole.id, existing, 'visits', 'read');
+    }
+    if (existing.has('services.read')) {
+      grants.add(managerRole.id, existing, 'services', 'write');
+      grants.add(managerRole.id, existing, 'services', 'update');
+    }
+    if (existing.has('gift_cards.read')) {
+      grants.add(managerRole.id, existing, 'gift_cards', 'update');
     }
     if (existing.has('reports.read')) {
       grants.add(managerRole.id, existing, 'wellness_owner_dashboard', 'read');

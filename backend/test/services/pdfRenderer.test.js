@@ -1420,7 +1420,7 @@ describe('renderProfessionalWellnessInvoicePdf', () => {
     expect(normalizedText).toMatch(/Subtotal\s+\D*1,000\.00/);
     expect(normalizedText).toMatch(/Discount\s+\D*104\.00/);
     expect(normalizedText).toMatch(/Tax \(4%\)\s+\D*40\.00/);
-    expect(normalizedText).toMatch(/Grand Total\s+\D*936\.00/);
+    expect(normalizedText).toMatch(/Invoice Total\s+\D*936\.00/);
     expect(normalizedText).toMatch(/Amount Paid\s+\D*300\.00/);
     expect(normalizedText).toMatch(/Balance Due\s+\D*636\.00/);
   });

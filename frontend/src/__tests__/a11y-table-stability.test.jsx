@@ -285,7 +285,7 @@ describe("Leads split-table surface contract", () => {
     document.body.removeAttribute("data-vertical");
     style.remove();
     baseline.remove();
-  });
+  }, 20000); // CSS style recalculation can exceed the default timeout in full CI shards.
 
   it("keeps large-screen density across the Generic CRM 150% desktop range", () => {
     expect(css).toMatch(

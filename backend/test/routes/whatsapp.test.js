@@ -555,7 +555,7 @@ describe('POST /threads/:id/assign — RBAC for cross-assign', () => {
       .send({ targetUserId: 99 }); // not self → cross-assign attempt
 
     expect(res.status).toBe(403);
-    expect(res.body.error).toMatch(/Only managers can assign threads/i);
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     // Never reached the thread fetch — guard tripped first.
     expect(prisma.whatsAppThread.findFirst).not.toHaveBeenCalled();
   });

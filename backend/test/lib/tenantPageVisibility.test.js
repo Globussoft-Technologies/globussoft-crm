@@ -395,16 +395,18 @@ describe('tenant page visibility resolution', () => {
       [],
     );
 
-    expect(WELLNESS_SIDEBAR_PERMISSION_SPECS).toHaveLength(81);
-    expect(pages).toHaveLength(81);
-    expect(new Set(pages.map((page) => page.path)).size).toBe(81);
-    expect(new Set(targetModules).size).toBe(81);
+    expect(WELLNESS_SIDEBAR_PERMISSION_SPECS).toHaveLength(84);
+    expect(pages).toHaveLength(84);
+    expect(new Set(pages.map((page) => page.path)).size).toBe(84);
+    expect(new Set(targetModules).size).toBe(84);
     expect(pages.find((page) => page.path === '/wellness/packages'))
       .toMatchObject({ requiredPermissions: [{ module: 'wellness_packages', action: 'read' }] });
     expect(pages.find((page) => page.path === '/wellness/my-packages'))
       .toMatchObject({ requiredPermissions: [{ module: 'wellness_my_packages', action: 'read' }] });
     expect(pages.some((page) => page.path === '/converted-leads')).toBe(false);
-    expect(new Set(Object.keys(filtered))).toEqual(new Set([...targetModules, 'settings_sections']));
+    expect(new Set(Object.keys(filtered))).toEqual(
+      new Set([...targetModules, 'marketing', 'settings_sections']),
+    );
     expect(filtered.settings_sections).toContain('clinical_role_types');
   });
 
@@ -413,9 +415,9 @@ describe('tenant page visibility resolution', () => {
     const whatsappPages = catalog.filter((page) => page.path === '/wellness/whatsapp');
     expect(whatsappPages).toHaveLength(1);
     expect(whatsappPages[0]).toMatchObject({
-      label: 'WhatsApp',
-      category: 'Communication',
-      description: 'Control access to the WhatsApp Chatbox, Campaigns, Templates, and Automation.',
+      label: 'Chatbox',
+      category: 'WhatsApp',
+      description: 'Two-way WhatsApp conversations',
     });
     expect(visibility.normalizeHiddenPaths(['/wellness/whatsapp'], 'wellness'))
       .toEqual(['/wellness/whatsapp']);
@@ -477,7 +479,7 @@ describe('tenant page visibility resolution', () => {
       { isOwner: true },
     );
     expect(pages).toEqual(visibility.getTenantPageVisibilityCatalog('wellness'));
-    expect(pages).toHaveLength(81);
+    expect(pages).toHaveLength(84);
   });
 
   it('removes only the matching Wellness permission module when its page is hidden', () => {

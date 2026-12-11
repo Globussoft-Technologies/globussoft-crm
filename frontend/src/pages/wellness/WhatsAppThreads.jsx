@@ -61,18 +61,13 @@ export default function WhatsAppThreads({
   const { hasPermission, isReady: permissionsReady } = usePermissions();
   const isWellnessTenant = tenant?.vertical === "wellness";
   const isAdmin = currentUser?.role === "ADMIN";
-  const canWriteWhatsApp = isWellnessTenant
-    ? permissionsReady && hasPermission("whatsapp", "write")
-    : isAdmin;
-  const canUpdateThreads = isWellnessTenant
-    ? permissionsReady && hasPermission("whatsapp", "update")
-    : isAdmin;
-  const canDeleteWhatsApp = isWellnessTenant
-    ? permissionsReady && hasPermission("whatsapp", "delete")
-    : isAdmin;
-  const canManageWhatsAppConfig = isWellnessTenant
-    ? permissionsReady && hasPermission("settings", "manage")
-    : isAdmin;
+  const whatsappPermissionModule = isWellnessTenant
+    ? "wellness_whatsapp_chatbox"
+    : "whatsapp";
+  const canWriteWhatsApp = permissionsReady && hasPermission(whatsappPermissionModule, "write");
+  const canUpdateThreads = permissionsReady && hasPermission(whatsappPermissionModule, "update");
+  const canDeleteWhatsApp = permissionsReady && hasPermission(whatsappPermissionModule, "delete");
+  const canManageWhatsAppConfig = permissionsReady && hasPermission("settings", "manage");
   const [threads, setThreads] = useState([]);
   const [loadingList, setLoadingList] = useState(true);
   const [statusFilter, setStatusFilter] = useState("");
@@ -1520,7 +1515,10 @@ export default function WhatsAppThreads({
           animation: "fadeIn 0.4s ease-out",
         }}
       >
-        <WhatsAppMetaConnectBar isAdmin={canManageWhatsAppConfig} />
+        <WhatsAppMetaConnectBar
+          isAdmin={canManageWhatsAppConfig}
+          isGeneric={isGeneric}
+        />
 
         <div
           className={`whatsapp-inbox${showThreadList ? " whatsapp-inbox--with-list" : ""}${selectedId ? " whatsapp-inbox--selected" : ""}`}

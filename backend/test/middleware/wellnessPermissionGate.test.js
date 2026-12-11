@@ -185,7 +185,7 @@ describe("roleOrWellnessPermission", () => {
     }
   });
 
-  test("preserves an explicit page-role allowlist in a Wellness tenant", async () => {
+  test("requires the saved page grant even for a listed role in a Wellness tenant", async () => {
     const {
       roleOrWellnessPermission,
     } = require("../../middleware/wellnessPermissionGate");
@@ -195,11 +195,18 @@ describe("roleOrWellnessPermission", () => {
       { wellnessTenantRequired: true, allowListedWellnessRoles: true },
     );
 
+    permissionModule.getUserPermissions.mockResolvedValue(
+      new Set(["wellness_giftcards.update"]),
+    );
     const ctx = makeReqResNext({ role: "MANAGER" });
     await gate(ctx.req, ctx.res, ctx.next);
 
     expect(ctx.next).toHaveBeenCalledOnce();
-    expect(permissionModule.getUserPermissions).not.toHaveBeenCalled();
+    expect(permissionModule.getUserPermissions).toHaveBeenCalledWith(
+      7,
+      41,
+      "wellness",
+    );
   });
 
   test("Wellness-specific wrappers return WELLNESS_TENANT_REQUIRED on other verticals", async () => {

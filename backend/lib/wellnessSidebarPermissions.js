@@ -58,7 +58,9 @@ const WELLNESS_SIDEBAR_PERMISSION_SPECS = [
     "services",
     "read",
   ],
-  ["/wellness/drugs", "wellness_drugs", "prescriptions", "read"],
+  // Drug catalogue management is independent from prescribing. Legacy
+  // prescriptions.write is intentionally limited to /drugs/quick-add.
+  ["/wellness/drugs", "wellness_drugs", null, "read"],
   ["/wellness/memberships", "wellness_memberships", "services", "read"],
   ["/wellness/resources", "wellness_resources", "settings", "read"],
   ["/wellness/holidays", "wellness_holidays", "settings", "read"],

@@ -44,7 +44,13 @@ describe('<Packages />', () => {
     usePermissionsMock.mockReturnValue({
       isReady: true,
       userType: 'STAFF',
-      hasPermission: (module, action) => module === 'services' && action === 'write',
+      hasPermission: (module, action) => ({
+        wellness_packages: ['read', 'write', 'update', 'delete'],
+        services: ['read', 'write'],
+        patients: ['read', 'update'],
+        visits: ['read'],
+        appointments: ['read', 'update'],
+      }[module] || []).includes(action),
     });
   });
 

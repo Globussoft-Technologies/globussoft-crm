@@ -131,16 +131,14 @@ describe('GET /api/canned-responses', () => {
     expect(args.where).toEqual({ tenantId: 1, category: 'Billing' });
   });
 
-  test('403 RBAC_DENIED when no req.user is present (verifyRole gate)', async () => {
-    // Security audit-fix (214017c1): the in-route `|| 1` tenant fallback was
-    // removed and verifyRole([ADMIN,MANAGER]) now gates every handler. With
-    // no req.user, verifyRole short-circuits with 403 before any query runs.
+  test('401 when no req.user is present', async () => {
+    // The shared route gate treats a missing authenticated user as an
+    // unauthenticated request and stops before querying tenant data.
     prisma.cannedResponse.findMany.mockResolvedValue([]);
 
     const res = await request(makeApp({ user: null })).get('/api/canned-responses');
 
-    expect(res.status).toBe(403);
-    expect(res.body.code).toBe('RBAC_DENIED');
+    expect(res.status).toBe(401);
     expect(prisma.cannedResponse.findMany).not.toHaveBeenCalled();
   });
 

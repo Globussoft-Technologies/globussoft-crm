@@ -115,6 +115,7 @@ function makeApp() {
         const token = authHeader.split(' ')[1];
         const decoded = jwt.verify(token, JWT_SECRET);
         req.user = decoded;
+        req.permissionTenant = { id: decoded.tenantId, vertical: 'generic' };
       } catch {
         // Fall through — admin-gated routes will re-run verifyToken and
         // produce the correct 401; open routes will hit the 500 path,

@@ -1341,24 +1341,57 @@ router.get("/patients", patientReadGate, async (req, res) => {
     // list (`['name','phone','email','dob']`). Reviewers querying for
     // PII_DISCLOSED rows are looking for phone/email/dob leaks; a
     // name-only slim read isn't in that risk class.
-    const canReadPatientPii = await userHasPermission(req.user, "patients", "read");
+    // Page access is controlled by `patientReadGate`; it does not imply the
+    // same PHI disclosure level for every staff member. Keep the established
+    // viewer policy: tenant admins/managers and clinical staff see the full
+    // record, while a receptionist may see contact details only when their
+    // role assignment belongs to this tenant. Receptionists never see DOB.
+    const userRole = String(req.user.role || "").toUpperCase();
+    const wellnessRole = String(req.user.wellnessRole || "").toLowerCase();
+    const canReadAllPatientPii = Boolean(req.user.isOwner) ||
+      ["ADMIN", "MANAGER"].includes(userRole) ||
+      ["doctor", "professional"].includes(wellnessRole);
+    let canReadReceptionistContactPii = false;
+    if (!canReadAllPatientPii && wellnessRole === "receptionist") {
+      try {
+        const assignment = await prisma.userRole.findUnique({
+          where: { userId: req.user.userId },
+          select: { role: { select: { key: true, tenantId: true } } },
+        });
+        canReadReceptionistContactPii =
+          String(assignment?.role?.key || "").toUpperCase() === "RECEPTIONIST" &&
+          Number(assignment.role.tenantId) === Number(req.user.tenantId);
+      } catch (assignmentError) {
+        // Fail closed on a missing or failed role-assignment lookup.
+        console.warn("[wellness] receptionist role lookup failed:", assignmentError.message);
+      }
+    }
+    const canReadPatientIdentity = canReadAllPatientPii || canReadReceptionistContactPii;
     if (!wantFullShape) {
-      const outPatientsSlim = !canReadPatientPii
+      const outPatientsSlim = !canReadPatientIdentity
         ? maskRows(patients, ["name", "firstName", "lastName", "displayName"])
         : patients;
       return res.json({ patients: outPatientsSlim, total });
     }
     const piiFields = ["name", "firstName", "lastName", "displayName", "phone", "secondaryPhone", "email", "dob"];
-    const maskPatientListPii = !canReadPatientPii;
-    const outPatients = maskPatientListPii ? maskRows(patients, piiFields) : patients;
-    if (!maskPatientListPii && patients.length > 0) {
+    const disclosedFields = canReadAllPatientPii
+      ? piiFields
+      : canReadReceptionistContactPii
+        ? piiFields.filter((field) => field !== "dob")
+        : [];
+    const outPatients = canReadAllPatientPii
+      ? patients
+      : canReadReceptionistContactPii
+        ? maskRows(patients, ["dob"])
+        : maskRows(patients, piiFields);
+    if (disclosedFields.length > 0 && patients.length > 0) {
       writeAudit(
         "Patient",
         "PII_DISCLOSED",
         null,
         req.user.userId,
         req.user.tenantId,
-        auditDisclosureDetails(req, "patient_list", patients, { fields: piiFields }),
+        auditDisclosureDetails(req, "patient_list", patients, { fields: disclosedFields }),
       ).catch((auditErr) => {
         console.warn(
           "[wellness] audit Patient PII_DISCLOSED failed:",
@@ -3466,7 +3499,9 @@ router.get("/visits", visitReadGate, async (req, res) => {
     // their visit feed to visits they're the assigned doctor on. ADMIN /
     // MANAGER keep org-wide oversight, and the explicit ?doctorId= query
     // path (used by the per-doctor profile view) is preserved.
-    if (!isOrgRole && wRole === "doctor") {
+    const isScopedDoctor = wRole === "doctor" &&
+      !["ADMIN", "MANAGER"].includes(String(req.user?.role || "").toUpperCase());
+    if (isScopedDoctor) {
       where.AND = [
         ...(Array.isArray(where.AND) ? where.AND : []),
         {

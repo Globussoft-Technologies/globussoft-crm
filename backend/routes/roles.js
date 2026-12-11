@@ -682,8 +682,8 @@ router.get(
       visibility.hiddenPaths,
     );
     // Wellness WhatsApp pages now have separate permission modules. Keep the
-    // shared `whatsapp` key in the internal catalog for route compatibility
-    // and Generic CRM, but omit it from the Wellness role-editor catalog.
+    // shared `whatsapp` key out of the Wellness role-editor catalog; it remains
+    // valid for Generic CRM and Travel through their vertical catalogs.
     const roleEditorCatalog = { ...catalog };
     if (vertical === "wellness") delete roleEditorCatalog.whatsapp;
     const hiddenModules = getUnavailablePermissionModulesForTenant(

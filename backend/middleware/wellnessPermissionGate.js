@@ -102,9 +102,17 @@ function roleOrWellnessPermissionForSharedRoute(allowedRoles, permissions) {
     if (req.user.isOwner) return next();
 
     try {
-      const resolution = await tenantVerticalModule.resolveTenantVerticalDetailed(
-        req.user.tenantId,
-      );
+      const verifiedVertical =
+        req.travelTenant?.id === req.user.tenantId
+          ? req.travelTenant.vertical
+          : req.permissionTenant?.id === req.user.tenantId
+            ? req.permissionTenant.vertical
+            : null;
+      const resolution = verifiedVertical
+        ? { vertical: verifiedVertical, lookupFailed: false }
+        : await tenantVerticalModule.resolveTenantVerticalDetailed(
+            req.user.tenantId,
+          );
       if (
         permissionModule.isVitestRuntime?.() &&
         permissionModule.isUnmockedPrismaError?.(resolution?.error)

@@ -82,6 +82,10 @@ describe('GET /api/pages/me - Wellness sidebar parity', () => {
   });
 
   it.each(['ADMIN', 'MANAGER'])('%s can see the staff patient-booking page', async (role) => {
+    getUserPermissions.mockResolvedValue(new Set([
+      'wellness_patients.read',
+      'book_appointment.write',
+    ]));
     const res = await request(makeApp({ role })).get('/api/pages/me');
 
     expect(res.status).toBe(200);

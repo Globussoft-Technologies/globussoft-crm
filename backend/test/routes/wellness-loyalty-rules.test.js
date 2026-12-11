@@ -39,12 +39,14 @@ import request from 'supertest';
 import { createRequire } from 'node:module';
 const requireCJS = createRequire(import.meta.url);
 const wellnessRouter = requireCJS('../../routes/wellness');
+const permissionModule = requireCJS('../../middleware/requirePermission');
 
 function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
     req.user = { userId, tenantId, role };
+    req.permissionTenant = { id: tenantId, vertical: 'wellness' };
     next();
   });
   app.use('/api/wellness', wellnessRouter);
@@ -52,6 +54,7 @@ function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
 }
 
 beforeEach(() => {
+  permissionModule.PERMISSION_CACHE.delete('1::7');
   prisma.loyaltyConfig.findUnique.mockReset();
   prisma.loyaltyConfig.upsert.mockReset();
   prisma.auditLog.create.mockReset();

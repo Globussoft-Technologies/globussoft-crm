@@ -68,6 +68,7 @@ import jwt from 'jsonwebtoken';
 import prisma from '../../lib/prisma.js';
 
 const requireCJS = createRequire(import.meta.url);
+const permissionModule = requireCJS('../../middleware/requirePermission');
 const Module = requireCJS('node:module');
 
 // ── Patch lib/audit + lib/eventBus + utils/deduplication + middleware/fieldFilter
@@ -316,6 +317,7 @@ function makeApp({ tenantId = TENANT_ID, userId = USER_ID, role = 'ADMIN', verti
 }
 
 beforeEach(() => {
+  permissionModule.PERMISSION_CACHE.delete(`${TENANT_ID}::${USER_ID}`);
   prisma.contact.findMany.mockReset().mockResolvedValue([SAMPLE_CONTACT]);
   prisma.contact.count.mockReset().mockResolvedValue(1);
   prisma.contact.findFirst.mockReset().mockResolvedValue(null);
@@ -605,6 +607,12 @@ describe('GET /api/contacts — list', () => {
   });
 
   test('Wellness Leads include converted customer contacts when CRM statuses are requested', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'wellness' });
+    permissionModule.PERMISSION_CACHE.set(`${TENANT_ID}::${USER_ID}`, {
+      permissions: new Set(['leads.read']),
+      timestamp: Date.now(),
+      vertical: 'wellness',
+    });
     const customer = { ...SAMPLE_CONTACT, id: 9002, status: 'Customer' };
     prisma.contact.findMany.mockResolvedValueOnce([customer]);
 

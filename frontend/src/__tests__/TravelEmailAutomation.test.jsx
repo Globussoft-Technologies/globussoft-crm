@@ -102,6 +102,22 @@ beforeEach(() => {
 });
 
 describe('TravelEmailAutomation template triggers', () => {
+  it('shows a legacy duplicated signature once and preserves the separate footer link', async () => {
+    const signature = '<table><tr><td><img src="/logo.png"></td><td>Warm regards, The Modern Classroom Team</td></tr></table>';
+    const contact = '<hr><p>Your Partner in Experiential Learning</p><a href="mailto:demo@example.org">Contact us</a>';
+    const card = '<table><tr><td>Dear customer,' + signature + contact + '</td></tr></table>';
+    const body = card + signature + contact + '<a href="/unsubscribe">Unsubscribe</a>';
+    const original = fetchApiMock.getMockImplementation();
+    fetchApiMock.mockImplementation((url, options) => url.endsWith('/templates/preview-draft')
+      ? Promise.resolve({ subject: 'Confirmed', body, templateBody: card }) : original(url, options));
+    renderAutomation();
+    await screen.findByRole('heading', { name: 'Registration approved' });
+    fireEvent.click(screen.getByRole('button', { name: /create new template/i }));
+    const frame = screen.getByTitle('Email live preview');
+    await waitFor(() => expect(frame.getAttribute('srcdoc')).toContain('Unsubscribe'));
+    expect(frame.getAttribute('srcdoc').match(/Warm regards/g)).toHaveLength(1);
+    expect(frame.getAttribute('srcdoc').match(/Your Partner/g)).toHaveLength(1);
+  });
   it('hides configured triggers only for the selected sub-brand', async () => {
     const defaultFetch = fetchApiMock.getMockImplementation();
     fetchApiMock.mockImplementation((url, options) => {

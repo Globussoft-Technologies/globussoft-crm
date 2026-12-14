@@ -4789,11 +4789,23 @@ const Leads = ({ initialListState = null } = {}) => {
     // medium filter in subsequent requests.
     const effectiveMediumFilter =
       filterOverrides?.mediumFilter ?? (isGeneric ? drillParams.get("medium") || "" : restoredLeadsTableState.mediumFilter || "");
+    const queryAdvancedFilters =
+      effectiveMediumFilter &&
+      !effectiveAdvancedFilters.some((filter) => filter?.field === "medium")
+        ? [
+            ...effectiveAdvancedFilters,
+            {
+              field: "medium",
+              operator: "contains",
+              values: [effectiveMediumFilter],
+            },
+          ]
+        : effectiveAdvancedFilters;
     const effectiveLeadStatusFilter =
       filterOverrides?.leadStatusFilter ?? leadStatusFilter;
     // Prefer the serialized URL filter when state is still hydrating; the
     // single-value dashboard drill-down must not mask a newer multi-select.
-    const selectedMediumFilter = [...urlAdvancedFilters, ...effectiveAdvancedFilters].find(
+    const selectedMediumFilter = [...urlAdvancedFilters, ...queryAdvancedFilters].find(
       (filter) => filter.field === "medium",
     );
     const shouldUseDirectMediumFilter = Boolean(
@@ -4820,8 +4832,8 @@ const Leads = ({ initialListState = null } = {}) => {
     const effectiveScoreMin = filterOverrides?.scoreMin ?? scoreMin;
     const effectiveScoreMax = filterOverrides?.scoreMax ?? scoreMax;
     const filtersQs =
-      effectiveAdvancedFilters.length > 0
-        ? `&filters=${encodeURIComponent(JSON.stringify(effectiveAdvancedFilters.map(({ field, operator, values }) => ({ field, operator, values }))))}`
+      queryAdvancedFilters.length > 0
+        ? `&filters=${encodeURIComponent(JSON.stringify(queryAdvancedFilters.map(({ field, operator, values }) => ({ field, operator, values }))))}`
         : "";
     const genericSearchQs =
       isGeneric && effectiveSearchTerm.trim()

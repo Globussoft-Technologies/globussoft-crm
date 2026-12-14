@@ -1520,7 +1520,13 @@ export default function Dashboard() {
   const [configuredRoleId, setConfiguredRoleId] = useState(null);
   const [widgetLayoutResolved, setWidgetLayoutResolved] = useState(false);
   const [isCustomizing, setIsCustomizing] = useState(false);
-  const [customLayout, setCustomLayout] = useState([]);
+  const [customLayout, setCustomLayout] = useState(() => {
+    try {
+      const saved = localStorage.getItem(dashboardCustomizationStorageKey);
+      const parsed = saved ? JSON.parse(saved) : null;
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  });
   const [isLayoutEditing, setIsLayoutEditing] = useState(false);
   const [dashboardViewMode, setDashboardViewMode] = useState('default');
   useEffect(() => {
@@ -1888,8 +1894,9 @@ export default function Dashboard() {
   const configuredDefaultWidgetKeys = configuredWidgets
     .filter((widget) => widget.isEnabled !== false && !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(widget.widgetKey))
     .map((widget) => widget.widgetKey);
-  const defaultEnabledWidgetKeys = widgetLayoutResolved && configuredWidgets.length > 0
-    ? [...configuredDefaultWidgetKeys, ...(isGenericCrm && !configuredWidgets.some((widget) => widget.widgetKey === 'generic-missed-callified-leads') ? ['generic-missed-callified-leads'] : []), ...(isGenericCrm && !configuredDefaultWidgetKeys.includes('generic-recent-leads') ? ['generic-recent-leads'] : []), ...(isGenericCrm && !configuredDefaultWidgetKeys.includes('generic-new-leads-not-contacted') ? ['generic-new-leads-not-contacted'] : []), ...(isGenericCrm && !configuredDefaultWidgetKeys.includes('generic-won-deals') ? ['generic-won-deals'] : []), ...(isGenericCrm && !configuredDefaultWidgetKeys.includes('generic-lost-deals') ? ['generic-lost-deals'] : []), ...(isGenericCrm && !configuredDefaultWidgetKeys.includes('generic-deals-by-owner') ? ['generic-deals-by-owner'] : []), ...(isGenericCrm && !configuredDefaultWidgetKeys.includes('generic-leads-by-owner') ? ['generic-leads-by-owner'] : [])]
+  const configuredWidgetKeySet = new Set(configuredDefaultWidgetKeys);
+  const defaultEnabledWidgetKeys = widgetLayoutResolved
+    ? configuredDefaultWidgetKeys
     : DEFAULT_GENERIC_DASHBOARD_WIDGET_KEYS;
   const catalogTiles = [
     {
@@ -1959,7 +1966,7 @@ export default function Dashboard() {
   // Generic CRM keeps the established Enterprise Overview presentation.
   // The role-widget layout controls which existing cards/panels render and
   // their order; it does not swap in the visually different /home widgets.
-  const hasWidgetDraft = dashboardViewMode === 'custom' && isLayoutEditing && customLayout.length > 0;
+  const hasWidgetDraft = dashboardViewMode === 'custom' && customLayout.length > 0;
   const effectiveConfiguredWidgets = hasWidgetDraft && isGenericCrm
     ? customLayout
       .filter((widget) => widget.isEnabled !== false)
@@ -1990,6 +1997,10 @@ export default function Dashboard() {
   const widgetContactCountFor = (widgetKey, preset) => widgetContactCounts[widgetDataKey(widgetKey, preset)] ?? widgetContactCounts[preset] ?? contactCount;
   const widgetRecentDealsFor = (widgetKey, preset) => widgetRecentDeals[widgetDataKey(widgetKey, preset)] || widgetRecentDeals[preset] || recentDeals;
   const widgetDateLabelFor = (widgetKey, preset) => dashboardDateContextLabel(preset, configuredCustomRange(widgetKey));
+  const visibleWidgetKeys = widgetLayoutResolved
+    ? configuredWidgetKeySet
+    : new Set(DEFAULT_GENERIC_DASHBOARD_WIDGET_KEYS);
+  const isWidgetVisible = (key) => visibleWidgetKeys.has(key) && (!appliesConfiguredLayout || configuredOrder.has(key));
   const panelDatePresets = (widgetKey) => (
     isGenericCrm && dashboardViewMode === 'default'
       ? ['all']
@@ -2018,22 +2029,22 @@ export default function Dashboard() {
         }))
     : isGenericCrm
       ? tiles
+        .filter((tile) => !widgetLayoutResolved || visibleWidgetKeys.has(tile.widgetKey))
         .filter((tile) => DEFAULT_GENERIC_DASHBOARD_WIDGET_KEYS.includes(tile.widgetKey))
         .sort((a, b) => DEFAULT_GENERIC_DASHBOARD_WIDGET_KEYS.indexOf(a.widgetKey) - DEFAULT_GENERIC_DASHBOARD_WIDGET_KEYS.indexOf(b.widgetKey))
       : tiles;
-  const defaultWidgetOrder = new Map(DEFAULT_GENERIC_DASHBOARD_WIDGET_KEYS.map((widgetKey, index) => [widgetKey, index]));
-  const showDealsAnalytics = !appliesConfiguredLayout || configuredOrder.has('generic-deals-analytics');
-  const showRecentDeals = !appliesConfiguredLayout || configuredOrder.has('generic-recent-deals');
-  const showRecentLeads = !appliesConfiguredLayout || configuredOrder.has('generic-recent-leads');
-  const showNewLeadsNotContacted = !appliesConfiguredLayout || configuredOrder.has('generic-new-leads-not-contacted');
-  const showWonDeals = !appliesConfiguredLayout || configuredOrder.has('generic-won-deals');
-  const showLostDeals = !appliesConfiguredLayout || configuredOrder.has('generic-lost-deals');
-  const showDealsByOwner = !appliesConfiguredLayout || configuredOrder.has('generic-deals-by-owner');
-  const showLeadsByOwner = !appliesConfiguredLayout || configuredOrder.has('generic-leads-by-owner');
-  const showLeadsByMedium = !appliesConfiguredLayout || configuredOrder.has('generic-leads-by-medium');
-  const showLeadsByForm = !appliesConfiguredLayout || configuredOrder.has('generic-leads-by-form');
-  const showLeadsByStatus = !appliesConfiguredLayout || configuredOrder.has('generic-leads-by-status');
-  const showTopCustomer = !appliesConfiguredLayout || configuredOrder.has('generic-top-customer-revenue');
+  const showDealsAnalytics = isWidgetVisible('generic-deals-analytics');
+  const showRecentDeals = isWidgetVisible('generic-recent-deals');
+  const showRecentLeads = isWidgetVisible('generic-recent-leads');
+  const showNewLeadsNotContacted = isWidgetVisible('generic-new-leads-not-contacted');
+  const showWonDeals = isWidgetVisible('generic-won-deals');
+  const showLostDeals = isWidgetVisible('generic-lost-deals');
+  const showDealsByOwner = isWidgetVisible('generic-deals-by-owner');
+  const showLeadsByOwner = isWidgetVisible('generic-leads-by-owner');
+  const showLeadsByMedium = isWidgetVisible('generic-leads-by-medium');
+  const showLeadsByForm = isWidgetVisible('generic-leads-by-form');
+  const showLeadsByStatus = isWidgetVisible('generic-leads-by-status');
+  const showTopCustomer = isWidgetVisible('generic-top-customer-revenue');
   const hasVisibleDashboardWidgets = visibleTiles.length > 0 || showDealsAnalytics || showRecentDeals || showRecentLeads || showNewLeadsNotContacted || showWonDeals || showLostDeals || showDealsByOwner || showLeadsByOwner || showLeadsByMedium || showLeadsByForm || showLeadsByStatus || showTopCustomer;
 
   const [dashboardLayoutDraft, setDashboardLayoutDraft] = useState(null);
@@ -2167,9 +2178,9 @@ export default function Dashboard() {
     next.splice(to, 0, item);
     setDashboardWidgetOrder(next);
     setDraggedDashboardWidget(null);
-    if (isGenericCrm && role === 'ADMIN' && configuredRoleId) {
+    if (isGenericCrm && configuredRoleId) {
       try {
-        await fetchApi(`/api/roles/${configuredRoleId}/widgets`, {
+        await fetchApi('/api/widgets/me', {
           method: 'PUT',
           body: JSON.stringify({
             widgets: next.map((widgetKey, index) => ({ widgetKey, position: (index + 1) * 10, isEnabled: true })),
@@ -2203,15 +2214,13 @@ export default function Dashboard() {
     setDashboardViewMode('custom');
     setCustomError('');
     try {
-      const [catalogResponse, layoutResponse] = await Promise.all([
-        fetchApi('/api/widgets/catalog'),
-        fetchApi(`/api/roles/${configuredRoleId}/widgets`),
-      ]);
-      const catalog = Array.isArray(catalogResponse?.catalog) ? catalogResponse.catalog : [];
-      const customizationCatalog = isGenericCrm
-        ? catalog.filter((item) => !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(item.key))
-        : catalog;
-      const existing = Array.isArray(layoutResponse?.widgets) ? layoutResponse.widgets : configuredWidgets;
+      const layoutResponse = await fetchApi('/api/widgets/me');
+      const permissionAllowed = new Set((layoutResponse?.permittedWidgets || []).map((item) => item.key));
+      const roleWidgetKeys = new Set((layoutResponse?.widgets || []).map((widget) => widget.widgetKey));
+      const customizationCatalog = (Array.isArray(layoutResponse?.permittedWidgets) ? layoutResponse.permittedWidgets : [])
+        .filter((item) => permissionAllowed.has(item.key) && roleWidgetKeys.has(item.key))
+        .filter((item) => !isGenericCrm || !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(item.key));
+      const existing = configuredWidgets;
       const layout = existing
         .filter((widget) => customizationCatalog.some((item) => item.key === widget.widgetKey))
         .sort((a, b) => a.position - b.position)
@@ -2228,21 +2237,10 @@ export default function Dashboard() {
         } catch { savedDraft = null; }
       }
       const validWidgetKeys = new Set(customizationCatalog.map((item) => item.key));
-      const draftLayout = Array.isArray(savedDraft) && savedDraft.length > 0
+      const draftLayout = Array.isArray(savedDraft)
         ? savedDraft.filter((widget) => validWidgetKeys.has(widget.widgetKey))
         : layout;
-      const draftWithGenericCards = isGenericCrm
-        ? [
-          ...draftLayout,
-          ...[
-            'generic-new-leads-not-contacted',
-            'generic-won-deals',
-            'generic-lost-deals',
-            'generic-deals-by-owner',
-          ].filter((widgetKey) => !draftLayout.some((widget) => widget.widgetKey === widgetKey))
-            .map((widgetKey) => ({ widgetKey, isEnabled: true, datePresets: ['all'], size: 'medium' })),
-        ]
-        : draftLayout;
+      const draftWithGenericCards = draftLayout;
       setCustomCatalog(customizationCatalog);
       const visibleDraft = draftWithGenericCards.filter((widget) => !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(widget.widgetKey));
       setCustomLayout(isGenericCrm ? groupGenericDashboardWidgets(visibleDraft) : visibleDraft);
@@ -2256,13 +2254,7 @@ export default function Dashboard() {
     setCustomSaving(true);
     setCustomError('');
     try {
-      await fetchApi(`/api/roles/${configuredRoleId}/widgets`, {
-        method: 'PUT',
-        body: JSON.stringify({ widgets: customLayout.filter((widget) => !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(widget.widgetKey)).map((widget, index) => ({ widgetKey: widget.widgetKey, position: (index + 1) * 10, isEnabled: widget.isEnabled, settings: JSON.stringify({ datePresets: widget.datePresets || ['all'], customRange: widget.customRange || { from: '', to: '' }, ...(isGenericCrm ? { size: widget.size || 'medium' } : {}) }) })) }),
-      });
-      const refreshed = await fetchApi('/api/widgets/me', { silent: true });
-      setConfiguredWidgets(Array.isArray(refreshed?.widgets) ? refreshed.widgets : []);
-      try { localStorage.removeItem(dashboardCustomizationStorageKey); } catch { /* storage may be unavailable */ }
+      localStorage.setItem(dashboardCustomizationStorageKey, JSON.stringify(customLayout));
       setIsLayoutEditing(false);
       setIsCustomizing(false);
       return true;
@@ -2347,7 +2339,7 @@ export default function Dashboard() {
         </div>
         {/* #128: this button only navigates — rename so the label matches the action */}
         <div className="dashboard-header-actions" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '0.75rem', marginLeft: 'auto', maxWidth: '100%' }}>
-          {isGenericCrm && role === 'ADMIN' && configuredRoleId && <>{!isLayoutEditing && <div className="dashboard-layout-mode-toggle" role="group" aria-label="Dashboard layout mode"><button type="button" className="btn-secondary" aria-pressed={dashboardViewMode === 'custom'} onClick={() => { setDashboardViewMode('custom'); setIsLayoutEditing(true); }}><Settings2 size={15} /> Customize</button><button type="button" className="btn-secondary" aria-pressed={dashboardViewMode === 'default'} onClick={useDefaultDashboardLayout} disabled={customSaving}>Use default layout</button></div>}{isLayoutEditing && <DashboardActionButton type="button" className="btn-secondary" aria-label="Customize widgets" tooltip="Customize widgets" aria-pressed={isCustomizing} onClick={openCustomizer}><Settings2 size={16} aria-hidden="true" /></DashboardActionButton>}{isLayoutEditing && <DashboardActionButton type="button" className="btn-primary" aria-label={customSaving ? 'Saving layout' : 'Save layout'} tooltip={customSaving ? 'Saving layout' : 'Save layout'} onClick={saveDashboardLayout} disabled={customSaving} style={{ height: 38 }}><Save size={17} aria-hidden="true" /></DashboardActionButton>}{isLayoutEditing && <DashboardActionButton type="button" className="btn-danger" aria-label="Cancel" tooltip="Cancel" onClick={cancelDashboardLayout} disabled={customSaving}><X size={17} aria-hidden="true" /></DashboardActionButton>}</>}
+          {isGenericCrm && configuredRoleId && <>{!isLayoutEditing && <div className="dashboard-layout-mode-toggle" role="group" aria-label="Dashboard layout mode"><button type="button" className="btn-secondary" aria-pressed={dashboardViewMode === 'custom'} onClick={() => { setDashboardViewMode('custom'); setIsLayoutEditing(true); }}><Settings2 size={15} /> Customize</button><button type="button" className="btn-secondary" aria-pressed={dashboardViewMode === 'default'} onClick={useDefaultDashboardLayout} disabled={customSaving}>Use default layout</button></div>}{isLayoutEditing && <DashboardActionButton type="button" className="btn-secondary" aria-label="Customize widgets" tooltip="Customize widgets" aria-pressed={isCustomizing} onClick={openCustomizer}><Settings2 size={16} aria-hidden="true" /></DashboardActionButton>}{isLayoutEditing && <DashboardActionButton type="button" className="btn-primary" aria-label={customSaving ? 'Saving layout' : 'Save layout'} tooltip={customSaving ? 'Saving layout' : 'Save layout'} onClick={saveDashboardLayout} disabled={customSaving} style={{ height: 38 }}><Save size={17} aria-hidden="true" /></DashboardActionButton>}{isLayoutEditing && <DashboardActionButton type="button" className="btn-danger" aria-label="Cancel" tooltip="Cancel" onClick={cancelDashboardLayout} disabled={customSaving}><X size={17} aria-hidden="true" /></DashboardActionButton>}</>}
         </div>
       </header>
 
@@ -2363,7 +2355,7 @@ export default function Dashboard() {
         </div>
       )}
 
-      {hasVisibleDashboardWidgets && (dashboardViewMode === 'default' && isGenericCrm && !isUser ? <DefaultGenericDashboardLayout enabledWidgetKeys={defaultEnabledWidgetKeys} kpis={defaultDashboardKpis} pipelineRows={defaultPipelineRows} leadStatusRows={leadStatuses} leadMediums={leadMediums} leadWebForms={leadWebForms} recentLeads={recentLeads} newLeadsNotContacted={newLeadsNotContacted} topCustomers={topCustomers} recentDeals={recentDeals} navigate={navigate} moneyOptions={moneyOptions} currency={currency} pipelines={dashboardPipelines} selectedPipelineId={selectedDashboardPipelineId} onPipelineChange={setSelectedDashboardPipelineId} wonDealCount={dashboardPipelineStats.wonCount} lostDealCount={dashboardPipelineStats.lostCount} dealOwners={dashboardPipelineStats.byOwner || []} leadOwners={genericLeadStats.bySalesOwner || []} /> : <DashboardMasonryGrid movable={isGenericCrm && isLayoutEditing} resetVersion={layoutResetVersion} applySavedLayout={isGenericCrm && dashboardViewMode === 'custom'} storageKey={dashboardCustomizationStorageKey} onLayoutChange={handleDashboardLayoutChange} sizeMap={dashboardViewMode === 'custom' ? dashboardCardSizes : {}} groupByCategory={isGenericCrm && dashboardViewMode === 'custom'}>
+  {hasVisibleDashboardWidgets && (dashboardViewMode === 'default' && isGenericCrm ? <DefaultGenericDashboardLayout enabledWidgetKeys={defaultEnabledWidgetKeys} kpis={isUser ? tiles.map((tile) => ({ ...tile, label: tile.label, title: tile.value, key: tile.widgetKey })) : defaultDashboardKpis} pipelineRows={defaultPipelineRows} leadStatusRows={leadStatuses} leadMediums={leadMediums} leadWebForms={leadWebForms} recentLeads={recentLeads} newLeadsNotContacted={newLeadsNotContacted} topCustomers={topCustomers} recentDeals={recentDeals} navigate={navigate} moneyOptions={moneyOptions} currency={currency} pipelines={dashboardPipelines} selectedPipelineId={selectedDashboardPipelineId} onPipelineChange={setSelectedDashboardPipelineId} wonDealCount={dashboardPipelineStats.wonCount} lostDealCount={dashboardPipelineStats.lostCount} dealOwners={dashboardPipelineStats.byOwner || []} leadOwners={genericLeadStats.bySalesOwner || []} /> : <DashboardMasonryGrid movable={isGenericCrm && isLayoutEditing} resetVersion={layoutResetVersion} applySavedLayout={isGenericCrm && dashboardViewMode === 'custom'} storageKey={dashboardCustomizationStorageKey} onLayoutChange={handleDashboardLayoutChange} sizeMap={dashboardViewMode === 'custom' ? dashboardCardSizes : {}} groupByCategory={isGenericCrm && dashboardViewMode === 'custom'}>
       {isGenericCrm && dashboardViewMode === 'custom' && comparisonConfig.enabled && <>
         {comparisonMetricIsVisible('leadsByStatus') && <DashboardBreakdownComparisonCard key="generic-comparison-leads-by-status" data-dashboard-size-key="comparison-leadsByStatus" title="Leads by Status" categoryLabel="Status" rangeA={comparisonDateLabel(comparisonConfig.rangeA)} rangeB={comparisonDateLabel(comparisonConfig.rangeB)} seriesA={comparisonStats?.rangeA?.seriesByStatus || []} seriesB={comparisonStats?.rangeB?.seriesByStatus || []} />}
         {comparisonMetricIsVisible('leadsByMedium') && <DashboardBreakdownComparisonCard key="generic-comparison-leads-by-medium" data-dashboard-size-key="comparison-leadsByMedium" title="Leads by Medium" categoryLabel="Medium" rangeA={comparisonDateLabel(comparisonConfig.rangeA)} rangeB={comparisonDateLabel(comparisonConfig.rangeB)} seriesA={comparisonStats?.rangeA?.seriesByMedium || []} seriesB={comparisonStats?.rangeB?.seriesByMedium || []} />}
@@ -2538,7 +2530,7 @@ export default function Dashboard() {
             })}
           </div>
           {(() => {
-            const addableWidgets = customCatalog.filter((item) => item.key !== 'generic-expected-revenue' && item.key !== 'generic-total-contacts' && !customLayout.some((widget) => widget.widgetKey === item.key));
+            const addableWidgets = customCatalog.filter((item) => !customLayout.some((widget) => widget.widgetKey === item.key));
             return addableWidgets.length > 0 && <>
               <h3 style={{ fontSize: 14, margin: '1.25rem 0 0.65rem' }}>Add widget</h3>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>{addableWidgets.map((item) => <button type="button" key={item.key} className="btn-secondary" onClick={() => setCustomLayout((previous) => [...previous, { widgetKey: item.key, isEnabled: true, datePresets: ['all'], size: 'medium' }])}>+ {item.title}</button>)}</div>

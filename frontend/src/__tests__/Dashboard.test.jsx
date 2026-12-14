@@ -430,7 +430,7 @@ describe('<Dashboard />', () => {
 
   it('previews widget visibility without persisting it before Save layout', () => {
     const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
-    expect(source).toMatch(/const hasWidgetDraft = dashboardViewMode === 'custom' && isLayoutEditing && customLayout\.length > 0/);
+    expect(source).toMatch(/const hasWidgetDraft = dashboardViewMode === 'custom' && customLayout\.length > 0/);
     expect(source).toMatch(/const effectiveConfiguredWidgets = hasWidgetDraft && isGenericCrm/);
     expect(source).toMatch(/customLayout[\s\S]*filter\(\(widget\) => widget\.isEnabled !== false\)/);
     expect(source).toMatch(/if \(hasWidgetDraft\)[\s\S]*const savedWidgets = await saveCustomizer\(\)/);
@@ -707,7 +707,7 @@ describe('<Dashboard />', () => {
     expect(css).toMatch(/dashboard-masonry-grid \{[\s\S]*grid-auto-rows: 1px !important/);
   });
 
-  it('keeps the fixed default dashboard active for USER even when a custom role layout exists', async () => {
+  it('shows the enabled role widgets when USER selects the default dashboard', async () => {
     fetchApi.mockImplementation((url) => {
       if (url === '/api/widgets/me') return Promise.resolve({
         role: { id: 3, key: 'USER', name: 'User' },
@@ -749,7 +749,7 @@ describe('<Dashboard />', () => {
     renderDashboard({ user: { id: 2, role: 'USER' } });
 
     expect(screen.queryByText('My Closed Revenue')).not.toBeInTheDocument();
-    expect(screen.getByText('My Pipeline')).toBeInTheDocument();
+    expect(screen.getByText('Open Pipeline by Stage')).toBeInTheDocument();
     expect(screen.getAllByText('My Pending Tasks').length).toBeGreaterThan(0);
     expect(screen.queryByText('Configured Deal')).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Dashboard date preset' })).not.toBeInTheDocument();
@@ -877,7 +877,7 @@ describe('<Dashboard />', () => {
     const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
     expect(source).toMatch(/setMissedCallifiedLeadCount\(Number\.isFinite\(d\?\.total\) \? d\.total : 0\)/);
     expect(source).toMatch(/if \(active\) setMissedCallifiedLeadCount\(0\)/);
-    expect(source).toMatch(/configuredWidgets\.some\(\(widget\) => widget\.widgetKey === 'generic-missed-callified-leads'/);
+    expect(source).toMatch(/configuredWidgetKeySet\.has\('generic-missed-callified-leads'\)/);
     expect(source).toMatch(/if \(widgetKey === 'generic-missed-callified-leads'\) return \['all'\]/);
     expect(source).toMatch(/const Tile = Link/);
   });
@@ -1154,6 +1154,15 @@ describe('<Dashboard />', () => {
     expect(source).toMatch(/dashboardViewMode === 'default'[\s\S]*datePresets.*\['all'\]/);
     expect(source).toMatch(/applySavedLayout=\{isGenericCrm && dashboardViewMode === 'custom'\}/);
     expect(source).toMatch(/dashboardViewMode === 'custom'[\s\S]*Use default layout/);
+  });
+
+  it('persists custom widget visibility and restores it after reload without changing role defaults', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/const \[customLayout, setCustomLayout\] = useState\(\(\) => \{[\s\S]*localStorage\.getItem\(dashboardCustomizationStorageKey\)/);
+    expect(source).toMatch(/localStorage\.setItem\(dashboardCustomizationStorageKey, JSON\.stringify\(customLayout\)\)/);
+    expect(source).toMatch(/const addableWidgets = customCatalog\.filter\(\(item\) => !customLayout\.some\(\(widget\) => widget\.widgetKey === item\.key\)\)/);
+    expect(source).toMatch(/const saveCustomizer = async \(\) => \{[\s\S]*localStorage\.setItem\(dashboardCustomizationStorageKey, JSON\.stringify\(customLayout\)\)/);
+    expect(source).toMatch(/const effectiveConfiguredWidgets = hasWidgetDraft && isGenericCrm/);
   });
 
   it('returns to the fixed default without deleting the customized layout', () => {

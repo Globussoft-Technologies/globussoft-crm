@@ -93,6 +93,7 @@ describe('GET /api/widgets/me', () => {
       'generic-won-deals',
       'generic-lost-deals',
       'generic-deals-by-owner',
+      'generic-leads-by-owner',
       'generic-leads-by-status',
       'generic-top-customer-revenue',
     ]);

@@ -3309,6 +3309,8 @@ const Leads = ({ initialListState = null } = {}) => {
   const queryLeadsTableState = readLeadsTableStateFromQuery(location.search, {
     includeMedium: isGeneric,
   });
+  const hasInitialQueryFilters = Boolean(queryLeadsTableState?.advancedFilters?.length);
+  const initialQueryFiltersJson = JSON.stringify(queryLeadsTableState?.advancedFilters || []);
   const restoredLeadsTableState = (() => {
     try {
       return queryLeadsTableState
@@ -3806,8 +3808,9 @@ const Leads = ({ initialListState = null } = {}) => {
     ? String(drillParams.get("webForm") || "").trim()
     : "";
   const [advancedFilters, setAdvancedFilters] = useState(() => {
-    if (!supportsLeadCustomFields || typeof window === "undefined") return [];
+    if (typeof window === "undefined") return [];
     if (Array.isArray(restoredLeadsTableState.advancedFilters)) return restoredLeadsTableState.advancedFilters;
+    if (!supportsLeadCustomFields) return [];
     try {
       const saved = JSON.parse(
         window.sessionStorage.getItem(leadFiltersStorageKey) || "[]",
@@ -4188,7 +4191,8 @@ const Leads = ({ initialListState = null } = {}) => {
   // const [draggedLeadColumnKey, setDraggedLeadColumnKey] = useState(null);
   // const [dropLeadColumnKey, setDropLeadColumnKey] = useState(null);
   const [sortConfig, setSortConfig] = useState(restoredLeadsTableState.sortConfig || { key: null, direction: null });
-  const applyingLeadsUrlStateRef = useRef(false);
+  const applyingLeadsUrlStateRef = useRef(hasInitialQueryFilters);
+  const pendingInitialQueryHydrationRef = useRef(hasInitialQueryFilters);
 
   // Query parameters are the canonical list state. Rehydrate these controls
   // when browser Back/Forward changes the current /leads history entry.
@@ -4230,6 +4234,10 @@ const Leads = ({ initialListState = null } = {}) => {
     if (applyingLeadsUrlStateRef.current) {
       applyingLeadsUrlStateRef.current = false;
       return;
+    }
+    if (pendingInitialQueryHydrationRef.current) {
+      if (JSON.stringify(advancedFilters) !== initialQueryFiltersJson) return;
+      pendingInitialQueryHydrationRef.current = false;
     }
     setDrillParams(
       (previous) => {
@@ -4276,6 +4284,7 @@ const Leads = ({ initialListState = null } = {}) => {
     genericLeadsPageSize,
     isGeneric,
     isTravel,
+    initialQueryFiltersJson,
     leadStatusFilter,
     leadsPage,
     leadsPageSize,
@@ -4324,15 +4333,33 @@ const Leads = ({ initialListState = null } = {}) => {
   // path) means the dropdowns visibly reflect what's applied and the user can
   // widen or clear it from the normal controls.
   useEffect(() => {
+    const urlState = readLeadsTableStateFromQuery(location.search, {
+      includeMedium: isGeneric,
+    });
+    const urlMediumFilter = urlState?.advancedFilters?.find(
+      (filter) => filter?.field === "medium",
+    );
+    const urlCallStatusFilter = urlState?.advancedFilters?.find(
+      (filter) => filter?.field === "callifiedLeadStatus",
+    );
+    const hasSerializedFilters = new URLSearchParams(location.search).has("filters");
     const callStatus = drillParams.get("callStatus");
     const source = drillParams.get("source");
     const assignee = drillParams.get("assignee");
     const webForm = drillParams.get("webForm");
     const medium = isGeneric ? String(drillParams.get("medium") || "").trim() : "";
-    if (callStatus) setLeadStatusFilter(normalizeCallStatus(callStatus));
+    const hasCallStatusFilter = advancedFilters.some(
+      (filter) => filter?.field === "callifiedLeadStatus",
+    );
+    const hasMediumFilter = advancedFilters.some(
+      (filter) => filter?.field === "medium",
+    );
+    if (callStatus && !urlCallStatusFilter && !hasCallStatusFilter && !hasSerializedFilters && !drillParams.has("filters") && !hasInitialQueryFilters) {
+      setLeadStatusFilter(normalizeCallStatus(callStatus));
+    }
     if (source) setSourceFilter(source);
     if (assignee) setAssigneeFilter(assignee);
-    if (medium) {
+    if (medium && !urlMediumFilter && !hasMediumFilter && !hasSerializedFilters && !drillParams.has("filters") && !hasInitialQueryFilters) {
       setAdvancedFilters((prev) => [
         ...prev.filter((filter) => filter?.field !== "medium"),
         {
@@ -4369,7 +4396,7 @@ const Leads = ({ initialListState = null } = {}) => {
     }
     // Read once per URL — re-running on every render would fight the user's
     // own changes to the dropdowns.
-  }, [drillParams, isGeneric]);
+  }, [advancedFilters, drillParams, hasInitialQueryFilters, initialQueryFiltersJson, isGeneric, location.search]);
 
   useEffect(() => {
     if (columnLayoutStorageOwnerKey !== columnLayoutStorageKey) return;
@@ -4741,28 +4768,53 @@ const Leads = ({ initialListState = null } = {}) => {
   });
 
   const getLeadFiltersQuery = (filterOverrides) => {
+    const urlAdvancedFilters = readLeadsTableStateFromQuery(location.search, {
+      includeMedium: isGeneric,
+    })?.advancedFilters || [];
+    const serializedMediumFilter = urlAdvancedFilters.find(
+      (filter) => filter.field === "medium",
+    );
     const effectiveAdvancedFilters =
-      filterOverrides?.advancedFilters ?? advancedFilters;
+      filterOverrides?.advancedFilters ??
+      (serializedMediumFilter?.values?.length > 1
+        ? urlAdvancedFilters
+        : advancedFilters);
     const effectiveSearchTerm = filterOverrides?.searchTerm ?? searchTerm;
     const effectiveNameStartsWith =
       filterOverrides?.nameStartsWith ?? nameStartsWith;
     const effectiveSourceFilter =
       filterOverrides?.sourceFilter ?? sourceFilter;
+    // Read drill-down parameters from the current URL, not the snapshot used
+    // during the initial mount. Otherwise Reset leaves the old dashboard
+    // medium filter in subsequent requests.
     const effectiveMediumFilter =
-      filterOverrides?.mediumFilter ?? restoredLeadsTableState.mediumFilter ?? "";
-    const selectedMediumFilter = effectiveAdvancedFilters.find(
+      filterOverrides?.mediumFilter ?? (isGeneric ? drillParams.get("medium") || "" : restoredLeadsTableState.mediumFilter || "");
+    const effectiveLeadStatusFilter =
+      filterOverrides?.leadStatusFilter ?? leadStatusFilter;
+    // Prefer the serialized URL filter when state is still hydrating; the
+    // single-value dashboard drill-down must not mask a newer multi-select.
+    const selectedMediumFilter = [...urlAdvancedFilters, ...effectiveAdvancedFilters].find(
       (filter) => filter.field === "medium",
     );
     const shouldUseDirectMediumFilter = Boolean(
       effectiveMediumFilter &&
+        !drillParams.has("filters") &&
+        !(serializedMediumFilter?.values?.length > 1) &&
         (!selectedMediumFilter ||
           (selectedMediumFilter.values?.length === 1 &&
             String(selectedMediumFilter.values[0]) === effectiveMediumFilter)),
     );
+    const selectedCallStatusFilter = effectiveAdvancedFilters.find(
+      (filter) => filter.field === "callifiedLeadStatus",
+    );
+    const shouldUseDirectCallStatusFilter = Boolean(
+      effectiveLeadStatusFilter &&
+        (!selectedCallStatusFilter ||
+          (selectedCallStatusFilter.values?.length === 1 &&
+            String(selectedCallStatusFilter.values[0]) === effectiveLeadStatusFilter)),
+    );
     const effectiveCampaignFilter =
       filterOverrides?.campaignFilter ?? campaignFilter;
-    const effectiveLeadStatusFilter =
-      filterOverrides?.leadStatusFilter ?? leadStatusFilter;
     const effectiveAssigneeFilter =
       filterOverrides?.assigneeFilter ?? assigneeFilter;
     const effectiveScoreMin = filterOverrides?.scoreMin ?? scoreMin;
@@ -4793,7 +4845,7 @@ const Leads = ({ initialListState = null } = {}) => {
       ? `&callifiedCampaignIds=${matchingCampaignIds.join(",")}`
       : "";
     const genericFilterQs = isGeneric
-      ? `${effectiveNameStartsWith ? `&nameStartsWith=${encodeURIComponent(effectiveNameStartsWith)}` : ""}${effectiveSourceFilter ? `&leadSource=${encodeURIComponent(effectiveSourceFilter)}` : ""}${shouldUseDirectMediumFilter ? `&medium=${encodeURIComponent(effectiveMediumFilter)}` : ""}${effectiveCampaignFilter ? `&callifiedCampaignId=${encodeURIComponent(effectiveCampaignFilter)}` : ""}${effectiveLeadStatusFilter ? `&callifiedLeadStatus=${encodeURIComponent(effectiveLeadStatusFilter)}` : ""}${effectiveAssigneeFilter === "unassigned" ? "&unassigned=true" : effectiveAssigneeFilter ? `&assignedToId=${encodeURIComponent(effectiveAssigneeFilter)}` : ""}${effectiveScoreMin !== "" ? `&scoreMin=${encodeURIComponent(effectiveScoreMin)}` : ""}${effectiveScoreMax !== "" ? `&scoreMax=${encodeURIComponent(effectiveScoreMax)}` : ""}`
+      ? `${effectiveNameStartsWith ? `&nameStartsWith=${encodeURIComponent(effectiveNameStartsWith)}` : ""}${effectiveSourceFilter ? `&leadSource=${encodeURIComponent(effectiveSourceFilter)}` : ""}${shouldUseDirectMediumFilter ? `&medium=${encodeURIComponent(effectiveMediumFilter)}` : ""}${effectiveCampaignFilter ? `&callifiedCampaignId=${encodeURIComponent(effectiveCampaignFilter)}` : ""}${shouldUseDirectCallStatusFilter ? `&callifiedLeadStatus=${encodeURIComponent(effectiveLeadStatusFilter)}` : ""}${effectiveAssigneeFilter === "unassigned" ? "&unassigned=true" : effectiveAssigneeFilter ? `&assignedToId=${encodeURIComponent(effectiveAssigneeFilter)}` : ""}${effectiveScoreMin !== "" ? `&scoreMin=${encodeURIComponent(effectiveScoreMin)}` : ""}${effectiveScoreMax !== "" ? `&scoreMax=${encodeURIComponent(effectiveScoreMax)}` : ""}`
       : "";
     // Keep converted contacts visible in Generic and Wellness Leads views.
     const crmStatusQs = includesAllCrmStatuses
@@ -12331,6 +12383,18 @@ const Leads = ({ initialListState = null } = {}) => {
                   : `/api/contacts/filter-values/${field}?status=Lead`
               }
               filters={filterPanelFilters}
+              onReset={isGeneric ? () => {
+                // Block the URL-hydration effect from restoring the old
+                // dashboard drill-down during this same render cycle.
+                applyingLeadsUrlStateRef.current = true;
+                setAdvancedFilters([]);
+                setLeadStatusFilter("");
+                setDrillParams((previous) => {
+                  const next = new URLSearchParams(previous);
+                  ["medium", "filters", "callStatus", "leadStatus"].forEach((key) => next.delete(key));
+                  return next;
+                }, { replace: true });
+              } : undefined}
               onChange={(filters) => {
                 setAdvancedFilters(filters);
                 if (

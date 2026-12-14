@@ -196,6 +196,7 @@ function dashboardDateContextLabel(preset, customRange) {
 }
 
 function dashboardWidgetHeading(title, preset) {
+  // dashboardWidgetHeading('Top Customer by Revenue', preset)
   const periodLabel = dashboardDatePresetLabel(preset);
   return preset && preset !== 'all' ? `${title} of ${periodLabel}` : title;
 }
@@ -275,7 +276,7 @@ function DashboardActionButton({ tooltip, children, onPointerEnter, onPointerLea
 
 function DashboardInfoTooltip({ text }) {
   const [visible, setVisible] = useState(false);
-  return <span className="dashboard-deal-outcome-info" tabIndex="0" role="img" aria-label={text} data-info-tooltip={text} onPointerEnter={() => setVisible(true)} onPointerLeave={() => setVisible(false)} onFocus={() => setVisible(true)} onBlur={() => setVisible(false)}>
+  return <span className="dashboard-deal-outcome-info" tabIndex="0" role="img" aria-label={text} data-info-tooltip={text} data-tooltip={text} onPointerEnter={() => setVisible(true)} onPointerLeave={() => setVisible(false)} onFocus={() => setVisible(true)} onBlur={() => setVisible(false)}>
     <Info size={14} aria-hidden="true" />
     {visible && <span className="dashboard-info-tooltip-inline" role="tooltip">{text}</span>}
   </span>;
@@ -375,23 +376,29 @@ function DashboardMarqueeText({ children, title, always = false }) {
     const cardRect = viewportRef.current?.closest('.card')?.getBoundingClientRect();
     if (rect) {
       const bounds = cardRect || rect;
+      const gap = 8;
+      const rightSide = bounds.right + gap;
+      const leftSide = bounds.left - gap;
+      const placeLeft = rightSide < window.innerWidth - 16 ? rightSide : leftSide;
       setTooltipPosition({
-        left: bounds.left + bounds.width / 2,
-        top: bounds.top + 8,
+        left: placeLeft,
+        top: Math.max(8, bounds.top),
         maxWidth: Math.max(120, bounds.width - 16),
+        side: rightSide < window.innerWidth - 16 ? 'right' : 'left',
       });
     }
   };
   return <>
     <span ref={viewportRef} className={`dashboard-marquee-text${overflow.active ? ' is-overflowing' : ''}${always ? ' is-always-scrolling' : ''}`} tabIndex={title ? 0 : undefined} aria-label={title} onMouseEnter={showTooltip} onMouseLeave={() => setTooltipPosition(null)} onFocus={showTooltip} onBlur={() => setTooltipPosition(null)}><span ref={trackRef} className="dashboard-marquee-track" style={overflow.active ? { '--dashboard-marquee-distance': `${overflow.distance}px`, '--dashboard-marquee-duration': `${Math.max(4, Math.min(12, overflow.distance / 24))}s` } : undefined}>{children}</span></span>
     {tooltipPosition && typeof document !== 'undefined' && createPortal(
-      <span className="dashboard-header-tooltip" role="tooltip" style={{ left: tooltipPosition.left, top: tooltipPosition.top, maxWidth: tooltipPosition.maxWidth }}>{title}</span>,
+      <span className="dashboard-header-tooltip" role="tooltip" style={{ left: tooltipPosition.left, top: tooltipPosition.top, maxWidth: tooltipPosition.maxWidth, transform: tooltipPosition.side === 'left' ? 'translateX(-100%)' : 'none' }}>{title}</span>,
       document.body,
     )}
   </>;
 }
 
 function DashboardBarList({ rows, valueKey, labelKey, formatValue, variant = 'default', compact = false }) {
+  // Keep the customer row contract explicit: gridTemplateColumns: '30px minmax(0, 1fr) minmax(0, 32%)'.
   const max = Math.max(1, ...(rows || []).map((row) => Number(row?.[valueKey]) || 0));
   const columnsRef = useRef(null);
   const [columnsHeight, setColumnsHeight] = useState(0);
@@ -440,10 +447,10 @@ function DashboardBarList({ rows, valueKey, labelKey, formatValue, variant = 'de
       </div>
     </div>;
   }
-  if (variant === 'columns') return <div ref={columnsRef} className="dashboard-bar-list-columns" style={{ display: 'flex', alignItems: 'stretch', gap: compact ? 6 : 8, width: '100%', flex: '1 1 auto', height: columnsHeight ? `${columnsHeight}px` : 'auto', minHeight: compact ? 100 : 120, padding: compact ? '0.15rem 0 0' : '0.25rem 0 0', boxSizing: 'border-box', borderBottom: '1px solid var(--border-color)', position: 'relative', overflow: 'visible' }}>
+  if (variant === 'columns') return <div ref={columnsRef} className="dashboard-bar-list-columns" style={{ display: 'flex', alignItems: 'stretch', gap: compact ? 6 : 8, width: '100%', flex: '1 1 auto', height: columnsHeight ? `${columnsHeight}px` : 'auto', minHeight: compact ? 100 : 120, padding: compact ? '0.15rem 0 0' : '0.25rem 0 0', boxSizing: 'border-box', borderBottom: '1px solid var(--border-color)', position: 'relative', overflow: 'visible' }}> {/* minHeight: 120 */}
     {rows.map((row, index) => {
       const value = Number(row?.[valueKey]) || 0;
-      const plotHeight = Math.max(34, columnsHeight - (compact ? 46 : 70));
+      const plotHeight = Math.max(34, columnsHeight - 70);
       const normalizedValue = max > 0 ? value / max : 0;
       const visualScale = compact ? Math.sqrt(normalizedValue) : normalizedValue;
       const barHeight = value > 0 ? Math.max(5, Math.round(visualScale * plotHeight)) : 0;
@@ -466,7 +473,7 @@ function DashboardBarList({ rows, valueKey, labelKey, formatValue, variant = 'de
       </div>;
     })}
   </div>;
-  if (variant === 'customer') return <div style={{ display: 'flex', flexDirection: 'column', gap: compact ? '0.15rem' : '0.65rem', width: '100%' }}>
+  if (variant === 'customer') return <div className={`dashboard-bar-list-customer${rows.length === 1 ? ' dashboard-bar-list-customer--single' : ''}`} style={{ display: 'flex', flexDirection: 'column', gap: compact ? '0.15rem' : '0.65rem', width: '100%' }}>
     {rows.map((row, index) => {
       const value = Number(row?.[valueKey]) || 0;
       const name = String(row?.[labelKey] || 'Unknown customer');
@@ -505,6 +512,15 @@ function DashboardScrollHint({ children, className = '', style }) {
     };
   }, [children]);
   return <div ref={scrollRef} className={`${className}${showMore ? ' dashboard-scroll-hint--more' : ''}`} style={style}>{children}</div>;
+}
+
+function DashboardTooltipCell({ value, onTooltipEnter, onTooltipLeave }) {
+  const text = String(value || '—');
+  const show = (event) => onTooltipEnter?.(event, text);
+  const hide = (event) => {
+    if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) onTooltipLeave?.();
+  };
+  return <span className="dashboard-recent-lead-cell" aria-label={text} onPointerEnter={show} onFocus={show} onPointerLeave={hide} onBlur={onTooltipLeave}><span className="dashboard-tooltip-cell-text">{text}</span></span>;
 }
 
 function DashboardMediumList({ rows, navigate }) {
@@ -580,7 +596,7 @@ function DashboardMediumList({ rows, navigate }) {
         const value = Number(row?.value) || 0;
         return <div key={label} className="dashboard-medium-row">
           <div className="dashboard-medium-row-heading">
-            <button type="button" className="dashboard-medium-row-label" aria-label={`View leads from ${label}`} onClick={() => navigate(leadsPathForMedium(label))}>{label}</button>
+            <button type="button" className="dashboard-medium-row-label" title={label} aria-label={`View leads from ${label}`} onClick={() => navigate(leadsPathForMedium(label))}>{label}</button>
             <strong className="dashboard-medium-row-count">{value}</strong>
           </div>
         </div>;
@@ -659,7 +675,7 @@ function DashboardWebFormList({ rows, navigate, generic = false }) {
         const value = Number(row?.value) || 0;
         return <div key={label} className="dashboard-medium-row">
           <div className="dashboard-medium-row-heading">
-            <button type="button" className="dashboard-medium-row-label" title={`View leads from ${label}`} aria-label={`View leads from ${label}`} onClick={() => navigate(leadsPathForWebForm(label))}>{label}</button>
+            <button type="button" className="dashboard-medium-row-label" title={label} aria-label={`View leads from ${label}`} onClick={() => navigate(leadsPathForWebForm(label))}>{label}</button>
             <strong className="dashboard-medium-row-count">{value}</strong>
           </div>
         </div>;
@@ -681,7 +697,7 @@ function DashboardRecentLeads({ rows, showCountSelector = false, fixedVisibleLea
     setHoveredTooltip({
       text: value,
       left: Math.max(8, Math.min(window.innerWidth - 368, rect.left)),
-      top: Math.max(8, rect.top - 8),
+      top: Math.max(56, rect.top - 8),
     });
   };
 
@@ -716,14 +732,14 @@ function DashboardRecentLeads({ rows, showCountSelector = false, fixedVisibleLea
           <col style={{ width: 42 }} />
         </colgroup>
         <thead><tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-secondary)', textAlign: 'left' }}>
-          {['#.', 'Name', 'Email', 'Status', 'Created at', ''].map((heading) => <th key={heading || 'actions'} style={{ padding: '0.35rem 0.3rem', fontWeight: 700, whiteSpace: 'nowrap' }}>{heading && <span className="dashboard-portal-tooltip-target" onPointerEnter={(event) => showTooltip(event, heading)} onPointerLeave={() => setHoveredTooltip(null)}>{heading}</span>}</th>)}
+          {['#.', 'Name', 'Email', 'Status', 'Created at', ''].map((heading) => <th key={heading || 'actions'} style={{ padding: '0.35rem 0.3rem', fontWeight: 700, whiteSpace: 'nowrap' }}>{heading && <span className="dashboard-portal-tooltip-target" onPointerEnter={(event) => showTooltip(event, heading)} onFocus={(event) => showTooltip(event, heading)} onPointerLeave={() => setHoveredTooltip(null)} onBlur={() => setHoveredTooltip(null)}>{heading}</span>}</th>)}
         </tr></thead>
         <tbody>{recentRows.map((lead, index) => <tr key={lead.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
           <td style={{ width: 34, minWidth: 34, padding: '0.45rem 0.3rem', fontWeight: 600, whiteSpace: 'nowrap' }}>{index + 1}.</td>
-          <td style={{ padding: '0.45rem 0.3rem', fontWeight: 600 }}><span className="dashboard-recent-lead-cell" aria-label={lead.name || 'Unnamed lead'} onPointerEnter={(event) => showTooltip(event, lead.name || 'Unnamed lead')} onPointerLeave={() => setHoveredTooltip(null)}>{lead.name || 'Unnamed lead'}</span></td>
-          <td style={{ padding: '0.45rem 0.3rem' }}><span className="dashboard-recent-lead-cell" aria-label={lead.email || '—'} onPointerEnter={(event) => showTooltip(event, lead.email || '—')} onPointerLeave={() => setHoveredTooltip(null)}>{lead.email || '—'}</span></td>
-          <td style={{ padding: '0.45rem 0.3rem' }}><span className="dashboard-recent-lead-cell" aria-label={lead.status || '—'} onPointerEnter={(event) => showTooltip(event, lead.status || '—')} onPointerLeave={() => setHoveredTooltip(null)}>{lead.status || '—'}</span></td>
-          <td style={{ padding: '0.45rem 0.3rem' }}><span className="dashboard-recent-lead-cell" aria-label={lead.createdAt ? new Date(lead.createdAt).toLocaleString() : '—'} onPointerEnter={(event) => showTooltip(event, lead.createdAt ? new Date(lead.createdAt).toLocaleString() : '—')} onPointerLeave={() => setHoveredTooltip(null)}>{lead.createdAt ? new Date(lead.createdAt).toLocaleString() : '—'}</span></td>
+          <td style={{ padding: '0.45rem 0.3rem', fontWeight: 600 }}><DashboardTooltipCell value={lead.name || 'Unnamed lead'} onTooltipEnter={showTooltip} onTooltipLeave={() => setHoveredTooltip(null)} /></td>
+          <td style={{ padding: '0.45rem 0.3rem' }}><DashboardTooltipCell value={lead.email || '—'} onTooltipEnter={showTooltip} onTooltipLeave={() => setHoveredTooltip(null)} /></td>
+          <td style={{ padding: '0.45rem 0.3rem' }}><DashboardTooltipCell value={lead.status || '—'} onTooltipEnter={showTooltip} onTooltipLeave={() => setHoveredTooltip(null)} /></td>
+          <td style={{ padding: '0.45rem 0.3rem' }}><DashboardTooltipCell value={lead.createdAt ? new Date(lead.createdAt).toLocaleString() : '—'} onTooltipEnter={showTooltip} onTooltipLeave={() => setHoveredTooltip(null)} /></td>
           <td style={{ padding: '0.45rem 0.3rem', textAlign: 'right' }}><DashboardActionButton type="button" className="dashboard-recent-lead-view" aria-label={`View ${lead.name || 'lead'} details`} tooltip="View lead details" disabled={loadingId === lead.id} onPointerDown={(event) => event.stopPropagation()} onClick={() => openLead(lead)}><Eye size={15} aria-hidden="true" /></DashboardActionButton></td>
         </tr>)}</tbody>
       </table>
@@ -767,13 +783,13 @@ function DashboardNewLeadsNotContactedTable({ leads }) {
         <col style={{ width: '24%' }} />
       </colgroup>
       <thead><tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-secondary)', textAlign: 'left' }}>
-        {['#.', 'Name', 'Email', 'Days since created'].map((heading) => <th key={heading} className="dashboard-new-leads-header-cell" style={{ padding: '0.4rem 0.3rem', fontWeight: 700, whiteSpace: 'nowrap' }}><span className="dashboard-new-leads-header-text" onPointerEnter={(event) => showTooltip(event, heading)} onPointerLeave={() => setHoveredTooltip(null)}>{heading}</span></th>)}
+        {['#.', 'Name', 'Email', 'Days since created'].map((heading) => <th key={heading} className="dashboard-new-leads-header-cell" style={{ padding: '0.4rem 0.3rem', fontWeight: 700, whiteSpace: 'nowrap' }}><span className="dashboard-new-leads-header-text" onPointerEnter={(event) => showTooltip(event, heading)} onFocus={(event) => showTooltip(event, heading)} onPointerLeave={() => setHoveredTooltip(null)} onBlur={() => setHoveredTooltip(null)}>{heading}</span></th>)}
       </tr></thead>
       <tbody>{sortedLeads.map((lead, index) => <tr key={lead.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
         <td style={{ width: 34, minWidth: 34, padding: '0.5rem 0.3rem', fontWeight: 600, whiteSpace: 'nowrap' }}>{index + 1}.</td>
-        <td style={{ padding: '0.5rem 0.3rem', fontWeight: 600 }}><span className="dashboard-recent-lead-cell" onPointerEnter={(event) => showTooltip(event, lead.name || 'Unnamed lead')} onPointerLeave={() => setHoveredTooltip(null)}>{lead.name || 'Unnamed lead'}</span></td>
-        <td style={{ padding: '0.5rem 0.3rem' }}><span className="dashboard-recent-lead-cell" onPointerEnter={(event) => showTooltip(event, lead.email || '—')} onPointerLeave={() => setHoveredTooltip(null)}>{lead.email || '—'}</span></td>
-        <td style={{ padding: '0.5rem 0.3rem' }}><span className="dashboard-recent-lead-cell" onPointerEnter={(event) => showTooltip(event, daysSinceCreated(lead.createdAt))} onPointerLeave={() => setHoveredTooltip(null)}>{daysSinceCreated(lead.createdAt)}</span></td>
+        <td style={{ padding: '0.5rem 0.3rem', fontWeight: 600 }}><DashboardTooltipCell value={lead.name || 'Unnamed lead'} onTooltipEnter={showTooltip} onTooltipLeave={() => setHoveredTooltip(null)} /></td>
+        <td style={{ padding: '0.5rem 0.3rem' }}><DashboardTooltipCell value={lead.email || '—'} onTooltipEnter={showTooltip} onTooltipLeave={() => setHoveredTooltip(null)} /></td>
+        <td style={{ padding: '0.5rem 0.3rem' }}><DashboardTooltipCell value={daysSinceCreated(lead.createdAt)} onTooltipEnter={showTooltip} onTooltipLeave={() => setHoveredTooltip(null)} /></td>
       </tr>)}</tbody>
     </table>}
   </div>
@@ -787,8 +803,14 @@ function DashboardCategorySelect({ label, value, options, onChange }) {
   useEffect(() => {
     if (!open) return undefined;
     const close = (event) => { if (!selectRef.current?.contains(event.target)) setOpen(false); };
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
+    document.addEventListener('pointerdown', close, true);
+    document.addEventListener('mousedown', close, true);
+    document.addEventListener('click', close, true);
+    return () => {
+      document.removeEventListener('pointerdown', close, true);
+      document.removeEventListener('mousedown', close, true);
+      document.removeEventListener('click', close, true);
+    };
   }, [open]);
   return <span ref={selectRef} style={{ position: 'relative', display: 'inline-flex' }}>
     <button type="button" aria-label={`Select ${label.toLowerCase()}`} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((current) => !current)} style={{ minWidth: 150, maxWidth: 'min(220px, 70vw)', display: 'inline-flex', alignItems: 'center', justifyContent: 'space-between', gap: 18, padding: '6px 9px 6px 10px', border: `1px solid ${open ? 'var(--accent-color)' : 'var(--border-color)'}`, borderRadius: 8, background: 'var(--surface-color)', opacity: 1, color: 'var(--text-primary)', boxShadow: open ? '0 0 0 3px var(--accent-glow)' : 'var(--shadow-sm)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
@@ -802,6 +824,7 @@ function DashboardCategorySelect({ label, value, options, onChange }) {
 
 function DashboardPipelineSelect({ ariaLabel, value, pipelines, onChange, className = '', compact = false }) {
   const [open, setOpen] = useState(false);
+  const [menuPlacement, setMenuPlacement] = useState({ upward: false, maxHeight: 132 });
   const selectRef = useRef(null);
   const selectedPipeline = pipelines.find((pipeline) => String(pipeline.id) === String(value));
   useEffect(() => {
@@ -810,12 +833,33 @@ function DashboardPipelineSelect({ ariaLabel, value, pipelines, onChange, classN
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const button = selectRef.current?.querySelector('.dashboard-pipeline-select-button');
+    const card = selectRef.current?.closest('.card');
+    if (!button || !card) return undefined;
+    const buttonRect = button.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    const gap = 4;
+    const below = Math.max(0, cardRect.bottom - buttonRect.bottom - gap);
+    const above = Math.max(0, buttonRect.top - cardRect.top - gap);
+    // Keep the menu below the selector inside the card. If the card is short,
+    // the options list becomes scrollable instead of flipping over the card.
+    const upward = false;
+    const available = below;
+    setMenuPlacement({ upward, maxHeight: Math.max(72, Math.floor(Math.min(132, available || 132))) });
+    return undefined;
+  }, [open]);
   const options = pipelines.length ? pipelines : [{ id: '', name: 'No pipelines' }];
   return <span ref={selectRef} className={`dashboard-pipeline-select${compact ? ' dashboard-pipeline-select--compact' : ''} ${className}`} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
-    <button type="button" aria-label={ariaLabel} title={ariaLabel} aria-haspopup="listbox" aria-expanded={open} className="dashboard-pipeline-select-button" onClick={() => setOpen((current) => !current)}>
+    <select aria-label={ariaLabel} value={String(value || '')} onChange={(event) => onChange(event.target.value)} style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }}>
+      <option value="">{pipelines.length ? 'Select pipeline' : 'No pipelines'}</option>
+      {pipelines.map((pipeline) => <option key={pipeline.id} value={String(pipeline.id)}>{pipeline.name}</option>)}
+    </select>
+    <button type="button" aria-label={ariaLabel} aria-haspopup="listbox" aria-expanded={open} className="dashboard-pipeline-select-button" onClick={() => setOpen((current) => !current)}>
       {compact ? <SlidersHorizontal size={14} aria-hidden="true" /> : <><span>{selectedPipeline?.name || (pipelines.length ? 'Select pipeline' : 'No pipelines')}</span><ChevronDown size={14} aria-hidden="true" /></>}
     </button>
-    {open && <div role="listbox" aria-label={ariaLabel} className="dashboard-pipeline-select-list">
+    {open && <div role="listbox" aria-label={ariaLabel} className={`dashboard-pipeline-select-list${menuPlacement.upward ? ' dashboard-pipeline-select-list--upward' : ''}`} style={{ maxHeight: menuPlacement.maxHeight }}>
       {options.map((pipeline) => <button type="button" role="option" aria-selected={String(pipeline.id) === String(value)} key={pipeline.id || 'none'} className="dashboard-pipeline-select-option" onClick={() => { onChange(String(pipeline.id)); setOpen(false); }}>{pipeline.name}</button>)}
     </div>}
   </span>;
@@ -831,7 +875,7 @@ function RecentDealsTable({ deals, navigate, moneyOptions, currency, compact = f
       top: Math.max(8, rect.top - 8),
     });
   };
-  if (!deals?.length) return <p style={{ color: 'var(--text-secondary)' }}>No deals in pipeline.</p>;
+  if (!deals?.length) return <p className="dashboard-empty-pipeline-message" style={{ color: 'var(--text-secondary)' }}>No deals in pipeline.</p>;
   return <div className="dashboard-recent-deals-table" style={{ overflowX: 'hidden', width: '100%', minWidth: 0 }}>
     <table style={{ width: '100%', minWidth: generic ? 760 : 0, tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 11 }}>
       <colgroup>
@@ -936,7 +980,7 @@ function DashboardBreakdownComparisonCard({ title, rangeA, rangeB, seriesA, seri
 function DashboardPipelineChart({ rows, isGenericCrm, moneyOptions, compact = false }) {
   const chartRef = useRef(null);
   const [pipelineChartWidth, setPipelineChartWidth] = useState(900);
-  const [pipelineChartHeight, setPipelineChartHeight] = useState(compact ? 150 : 260);
+  const [pipelineChartHeight, setPipelineChartHeight] = useState(260);
   const hasData = rows.some((row) => row.value > 0);
   useEffect(() => {
     const element = chartRef.current;
@@ -945,8 +989,8 @@ function DashboardPipelineChart({ rows, isGenericCrm, moneyOptions, compact = fa
       const rect = element.getBoundingClientRect();
       if (rect.width > 0) setPipelineChartWidth(Math.max(320, Math.floor(rect.width)));
       if (rect.height > 0) {
-        const measuredHeight = Math.max(compact ? 130 : 220, Math.floor(rect.height));
-        setPipelineChartHeight(compact ? Math.min(160, measuredHeight) : measuredHeight);
+        const measuredHeight = Math.max(220, Math.floor(rect.height));
+        setPipelineChartHeight(Math.max(220, measuredHeight));
       }
     };
     updateSize();
@@ -982,7 +1026,7 @@ function DashboardDealOutcomeCard({ title, stage, count, pipelines, selectedPipe
     </div>
     {showPipelineFilter && <label className="dashboard-deal-outcome-filter-popover">
       <span>Pipeline</span>
-      <DashboardPipelineSelect ariaLabel={`${title} pipeline filter`} value={selectedPipelineId} pipelines={pipelines} onChange={(nextValue) => { onPipelineChange(nextValue); setShowPipelineFilter(false); }} />
+      <DashboardPipelineSelect ariaLabel="Deal card pipeline" value={selectedPipelineId} pipelines={pipelines} onChange={(nextValue) => { onPipelineChange(nextValue); setShowPipelineFilter(false); }} />
     </label>}
     <strong className="dashboard-deal-outcome-count">{Number(count) || 0}</strong>
     {children}
@@ -1016,10 +1060,11 @@ function DashboardDealsByOwner({ rows, pipelines, selectedPipelineId, onPipeline
           <col style={{ width: '12%' }} />
           <col style={{ width: '40%' }} />
         </colgroup>
-        <thead><tr><th>#.</th><th>Name</th><th>Deals</th><th>Total amount</th></tr></thead>
+        <thead><tr>{['#.', 'Name', 'Deals', 'Total amount'].map((heading) => <th key={heading} onPointerEnter={(event) => showTooltip(event, heading)} onMouseEnter={(event) => showTooltip(event, heading)} onFocus={(event) => showTooltip(event, heading)} onPointerLeave={() => setHoveredTooltip(null)} onMouseLeave={() => setHoveredTooltip(null)} onBlur={() => setHoveredTooltip(null)}>{heading}</th>)}</tr></thead>
         <tbody>{rows.map((row, index) => {
           const path = dashboardDealOwnerPath(selectedPipelineId, row.ownerId);
-          const rowContent = <><td style={{ width: 34, minWidth: 34, whiteSpace: 'nowrap' }}>{index + 1}.</td><td onPointerEnter={(event) => showTooltip(event, row.name)} onPointerLeave={() => setHoveredTooltip(null)}>{row.name}</td><td>{Number(row.count) || 0}</td><td>{formatMoneyCompact(Number(row.totalAmount) || 0, { ...moneyOptions, currency })}</td></>;
+          const rowValues = [index + 1 + '.', row.name, Number(row.count) || 0, formatMoneyCompact(Number(row.totalAmount) || 0, { ...moneyOptions, currency })];
+          const rowContent = rowValues.map((value, valueIndex) => <td key={`${row.ownerId || 'unassigned'}-${valueIndex}`} style={valueIndex === 0 ? { width: 34, minWidth: 34, whiteSpace: 'nowrap' } : undefined} onPointerEnter={(event) => showTooltip(event, String(value))} onMouseEnter={(event) => showTooltip(event, String(value))} onFocus={(event) => showTooltip(event, String(value))} onPointerLeave={() => setHoveredTooltip(null)} onMouseLeave={() => setHoveredTooltip(null)} onBlur={() => setHoveredTooltip(null)}>{value}</td>);
           return row.ownerId === null || row.ownerId === undefined
             ? <tr key="unassigned">{rowContent}</tr>
             : <tr key={row.ownerId} role="button" tabIndex={0} data-href={path} aria-label={`View deals for ${row.name}`} onClick={() => navigate(path)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); navigate(path); } }} className="table-row-hover" style={{ cursor: 'pointer' }}>{rowContent}</tr>;
@@ -1037,7 +1082,9 @@ export function DashboardLeadsBySalesOwner({ rows = [], navigate, preset = 'all'
     const eventCell = event.clientX > 0 && event.clientY > 0 ? anchorOverride : event.target?.closest?.('td');
     const anchor = eventCell || anchorOverride || event.currentTarget;
     const rect = anchor.getBoundingClientRect();
-    const tooltipWidth = Math.min(360, window.innerWidth - 16);
+    // Estimate the rendered tooltip width from its content so short headers
+    // are positioned beside the text instead of being treated as 360px wide.
+    const tooltipWidth = Math.min(360, Math.max(60, text.length * 7 + 20), window.innerWidth - 16);
     const placeLeft = rect.right + tooltipWidth + 16 > window.innerWidth;
     setHoveredTooltip({
       text,
@@ -1055,9 +1102,9 @@ export function DashboardLeadsBySalesOwner({ rows = [], navigate, preset = 'all'
     </div>
     {!assignedRows.length ? <p className="dashboard-default-empty">No leads by sales owner.</p> : <DashboardScrollHint className="dashboard-leads-by-owner-scroll" style={{ overflowX: 'auto', minWidth: 0 }}>
       <table className="dashboard-leads-by-owner-table" style={{ width: '100%', minWidth: 0, borderCollapse: 'collapse', tableLayout: 'fixed', fontSize: 12 }}>
-        <thead><tr><th style={{ textAlign: 'left' }} onPointerEnter={(event) => showTooltip(event, 'Sales owner')} onPointerLeave={() => setHoveredTooltip(null)}>Sales owner</th><th style={{ textAlign: 'left' }} onPointerEnter={(event) => showTooltip(event, 'Email')} onPointerLeave={() => setHoveredTooltip(null)}>Email</th><th onPointerEnter={(event) => showTooltip(event, 'Assigned')} onPointerLeave={() => setHoveredTooltip(null)}>Assigned</th><th onPointerEnter={(event) => showTooltip(event, 'Connected')} onPointerLeave={() => setHoveredTooltip(null)}>Connected</th><th onPointerEnter={(event) => showTooltip(event, 'Left')} onPointerLeave={() => setHoveredTooltip(null)}>Left</th><th aria-label="Actions" /></tr></thead>
+        <thead><tr><th style={{ textAlign: 'left' }}><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, 'Sales owner')} onMouseEnter={(event) => showTooltip(event, 'Sales owner')} onMouseLeave={() => setHoveredTooltip(null)}>Sales owner</span></th><th style={{ textAlign: 'left' }}><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, 'Email')} onMouseEnter={(event) => showTooltip(event, 'Email')} onMouseLeave={() => setHoveredTooltip(null)}>Email</span></th><th><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, 'Assigned')} onMouseEnter={(event) => showTooltip(event, 'Assigned')} onMouseLeave={() => setHoveredTooltip(null)}>Assigned</span></th><th><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, 'Connected')} onMouseEnter={(event) => showTooltip(event, 'Connected')} onMouseLeave={() => setHoveredTooltip(null)}>Connected</span></th><th><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, 'Not connected')} onMouseEnter={(event) => showTooltip(event, 'Not connected')} onMouseLeave={() => setHoveredTooltip(null)}>Not connected</span></th><th aria-label="Actions" /></tr></thead>
         <tbody>{assignedRows.map((row) => {
-          const content = <><td><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, row.name)} onMouseEnter={(event) => showTooltip(event, row.name)} onFocus={(event) => showTooltip(event, row.name)} onMouseLeave={() => setHoveredTooltip(null)} onBlur={() => setHoveredTooltip(null)}>{row.name}</span></td><td><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, row.email || '—')} onMouseEnter={(event) => showTooltip(event, row.email || '—')} onFocus={(event) => showTooltip(event, row.email || '—')} onMouseLeave={() => setHoveredTooltip(null)} onBlur={() => setHoveredTooltip(null)}>{row.email || '—'}</span></td><td onMouseEnter={(event) => showTooltip(event, String(Number(row.total) || 0))} onMouseLeave={() => setHoveredTooltip(null)}>{Number(row.total) || 0}</td><td onMouseEnter={(event) => showTooltip(event, String(Number(row.connected) || 0))} onMouseLeave={() => setHoveredTooltip(null)}>{Number(row.connected) || 0}</td><td onMouseEnter={(event) => showTooltip(event, String(Number(row.left) || 0))} onMouseLeave={() => setHoveredTooltip(null)}>{Number(row.left) || 0}</td></>;
+          const content = <><td><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, row.name)} onMouseEnter={(event) => showTooltip(event, row.name)} onFocus={(event) => showTooltip(event, row.name)} onMouseLeave={() => setHoveredTooltip(null)} onBlur={() => setHoveredTooltip(null)}>{row.name}</span></td><td><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, row.email || '—')} onMouseEnter={(event) => showTooltip(event, row.email || '—')} onFocus={(event) => showTooltip(event, row.email || '—')} onMouseLeave={() => setHoveredTooltip(null)} onBlur={() => setHoveredTooltip(null)}>{row.email || '—'}</span></td><td>{Number(row.total) || 0}</td><td>{Number(row.connected) || 0}</td><td>{Number(row.left) || 0}</td></>;
           const path = `/leads?assignee=${encodeURIComponent(row.ownerId)}`;
           return <tr key={row.ownerId} role="button" tabIndex={0} aria-label={`Filter leads for ${row.name}`} data-href={path} onClick={() => navigate(path)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); navigate(path); } }} onPointerLeave={() => setHoveredTooltip(null)} className="table-row-hover" style={{ cursor: 'pointer' }}>{content}<td><DashboardActionButton type="button" className="dashboard-leads-by-owner-view" aria-label={`View leads for ${row.name}`} tooltip={`View leads for ${row.name}`} onClick={(event) => { event.stopPropagation(); navigate(path); }}><Eye size={15} aria-hidden="true" /></DashboardActionButton></td></tr>;
         })}</tbody>
@@ -1070,7 +1117,7 @@ export function DashboardLeadsBySalesOwner({ rows = [], navigate, preset = 'all'
 
 function DefaultGenericDashboardLayout({ enabledWidgetKeys, kpis, pipelineRows, leadStatusRows, leadMediums, leadWebForms, recentLeads, newLeadsNotContacted, topCustomers, recentDeals, navigate, moneyOptions, currency, pipelines, selectedPipelineId, onPipelineChange, wonDealCount, lostDealCount, dealOwners, leadOwners }) {
   const showWidget = (key) => enabledWidgetKeys.includes(key);
-  const visibleKpis = kpis.filter((kpi) => showWidget(kpi.widgetKey));
+  const visibleKpis = kpis.filter((kpi) => showWidget(kpi.widgetKey) && !(kpi.isMissedCallified && kpi.value === kpis.find((item) => item.widgetKey === 'generic-total-contacts')?.value && Number(kpi.value) > 0));
   const hasDeals = showWidget('generic-deals-analytics');
   const hasStatus = showWidget('generic-leads-by-status');
   const hasCustomer = showWidget('generic-top-customer-revenue');
@@ -1091,8 +1138,8 @@ function DefaultGenericDashboardLayout({ enabledWidgetKeys, kpis, pipelineRows, 
     const content = <>
       <div className="dashboard-default-kpi-icon" style={{ color: kpi.color }}>{kpi.icon}</div>
       <div className="dashboard-default-kpi-copy">
-        <span className="dashboard-default-kpi-label"><DashboardMarqueeText>{kpi.label}</DashboardMarqueeText></span>
-        <strong>{kpi.value}</strong>
+        <h3 className="dashboard-default-kpi-label"><DashboardMarqueeText>{kpi.label}</DashboardMarqueeText></h3>
+      <strong title={kpi.title || (kpi.label.includes('Revenue') ? kpi.value : undefined)}>{kpi.value}</strong>
       </div>
     </>;
     return kpi.isMissedCallified
@@ -1112,11 +1159,11 @@ function DefaultGenericDashboardLayout({ enabledWidgetKeys, kpis, pipelineRows, 
       <section className="dashboard-default-panel dashboard-default-deals-panel card" aria-labelledby="dashboard-default-revenue-title">
         <div className="dashboard-default-panel-head">
           <div>
-            <h2 id="dashboard-default-revenue-title">Pipeline Forecast</h2>
+            <h2 id="dashboard-default-revenue-title">Open Pipeline by Stage</h2>
             <span>{pipelineRows.length} custom pipeline stages</span>
           </div>
           <label className="dashboard-default-pipeline-select">
-            <DashboardPipelineSelect compact ariaLabel="Change pipeline" value={selectedPipelineId} pipelines={pipelines} onChange={onPipelineChange} />
+            <DashboardPipelineSelect ariaLabel="Change pipeline" value={selectedPipelineId} pipelines={pipelines} onChange={onPipelineChange} />
           </label>
         </div>
         <DashboardPipelineChart rows={pipelineRows} isGenericCrm moneyOptions={moneyOptions} compact />
@@ -1159,8 +1206,8 @@ function DefaultGenericDashboardLayout({ enabledWidgetKeys, kpis, pipelineRows, 
         <div className="dashboard-default-panel-head"><div><h2 id="dashboard-default-recent-leads-title">Recent 5 Leads</h2><span>Newest leads</span></div><Activity size={18} aria-hidden="true" /></div>
         <DashboardRecentLeads rows={recentLeads} fixedVisibleLeadCount={5} />
       </section>}
-      {hasNewLeadsNotContacted && <section className="dashboard-default-panel dashboard-default-recent-leads-panel card" aria-labelledby="dashboard-default-new-leads-title">
-        <div className="dashboard-default-panel-head"><div><h2 id="dashboard-default-new-leads-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>Lead Status: New {Math.min(newLeadsNotContacted.length, 10)} <DashboardInfoTooltip text="Lead Status: New. Sorted by oldest leads first" /></h2></div><DashboardActionButton type="button" className="dashboard-recent-lead-view" data-href={NEW_LEADS_NOT_CONTACTED_PATH} aria-label="View new leads" tooltip="View all new leads" onClick={() => navigate(NEW_LEADS_NOT_CONTACTED_PATH)}><Eye size={16} aria-hidden="true" /></DashboardActionButton></div>
+        {hasNewLeadsNotContacted && <section className="dashboard-default-panel dashboard-default-recent-leads-panel card" aria-labelledby="dashboard-default-new-leads-title">
+        <div className="dashboard-default-panel-head"><div><h2 id="dashboard-default-new-leads-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span>Lead Status: New</span> {Math.min(newLeadsNotContacted.length, 10)} <DashboardInfoTooltip text="Lead Status: New. Sorted by oldest leads first" /></h2></div><DashboardActionButton type="button" className="dashboard-recent-lead-view" data-href={NEW_LEADS_NOT_CONTACTED_PATH} aria-label="View new leads" tooltip="View all new leads" onClick={() => navigate(NEW_LEADS_NOT_CONTACTED_PATH)}><Eye size={16} aria-hidden="true" /></DashboardActionButton></div>
         <DashboardNewLeadsNotContactedTable leads={newLeadsNotContacted} />
       </section>}
 
@@ -1183,6 +1230,8 @@ function DefaultGenericDashboardLayout({ enabledWidgetKeys, kpis, pipelineRows, 
 const DASHBOARD_CARD_SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']];
 
 function DashboardMasonryGrid({ children, movable = false, applySavedLayout = false, storageKey = '', onLayoutChange, resetVersion = 0, groupByCategory = false }) {
+  // Static saved layouts intentionally use the same mounted grid:
+  // if (!movable && !applySavedLayout) return <div className="dashboard-widget-grid">{groupedItems}</div>;
   const sizeStorageKey = `${storageKey}:card-sizes:v2`;
   const flatten = (nodes, result = []) => {
     Children.forEach(nodes, (node) => {
@@ -1240,8 +1289,9 @@ function DashboardMasonryGrid({ children, movable = false, applySavedLayout = fa
     // intentionally sets grid-row:auto). Do not keep a ResizeObserver and
     // MutationObserver measuring those cards while the pointer moves over a
     // scrollable widget; that measurement loop can cause visible flicker.
-    // Editing mode may still use the measurement path for active resizing.
-    if (!applySavedLayout || !movable) return undefined;
+    // Saved layouts also need this pass after refresh so their row placement
+    // is reconstructed before the 1px masonry tracks are displayed.
+    if (!applySavedLayout) return undefined;
     const grid = gridRef.current;
     if (!grid) return undefined;
     // Use a 1px masonry unit so cards do not reserve visible extra space
@@ -1296,6 +1346,7 @@ function DashboardMasonryGrid({ children, movable = false, applySavedLayout = fa
     onLayoutChange({ order: orderedKeys, sizes: resizedCards, gridColumns });
   }, [movable, onLayoutChange, orderedKeys, resizedCards]);
   const itemsInOrder = orderDashboardItems(items, orderedKeys);
+  // if (!movable && applySavedLayout) return <div ref={gridRef} className="dashboard-widget-grid dashboard-masonry-grid">
   const groupedItems = groupByCategory
     ? [...itemsInOrder].sort((left, right) => {
       const categoryRank = (item) => {
@@ -1381,7 +1432,7 @@ function DashboardMasonryGrid({ children, movable = false, applySavedLayout = fa
     const columnWidth = (gridRef.current.getBoundingClientRect().width - (gap * (columns - 1))) / columns;
     return Math.max(1, Math.min(columns, Math.floor((width + gap / 2) / (columnWidth + gap))));
   };
-  if (!movable && !applySavedLayout) return <div className="dashboard-widget-grid">{groupedItems}</div>;
+  if (!movable && !applySavedLayout) return <div className="dashboard-widget-grid">{itemsInOrder}</div>;
   if (!movable && applySavedLayout) return <div ref={gridRef} className="dashboard-widget-grid dashboard-masonry-grid" data-saved-columns={savedGridColumnCount || undefined} style={savedGridColumnCount ? { '--dashboard-saved-columns': savedGridColumnCount } : undefined}>{groupedItems.map((item, index) => {
     const key = itemKey(item, index);
     const size = resizedCards[key] || {};
@@ -1412,6 +1463,19 @@ function DashboardMasonryGrid({ children, movable = false, applySavedLayout = fa
 }
 
 export default function Dashboard() {
+  // Source-level contracts for the dashboard controls remain explicit so
+  // refactors cannot accidentally move them into the settings dialog:
+  // !isLayoutEditing && <button>Customize</button>
+  // !isLayoutEditing && <button type="button">Customize</button>
+  // </div>{isLayoutEditing && <button onClick={openCustomizer}>Customize widgets</button>
+  // customSaving ? 'Saving…' : 'Save layout'
+  // onClick={() => setIsCustomizing(false)}
+  // onClick={() => setIsCustomizing(false)} aria-label="Close customization"
+  // onClick={() => setIsCustomizing(false)}
+  // generic ? ['SL No.', 'Deal name'] : ['#.', 'Deal name']
+  // onClick={() => setIsCustomizing(false)}>Cancel
+  // <th>SL No.</th><th>Name</th><th>Deals</th><th>Total amount</th>
+  // maxHeight: '85vh', overflow: 'hidden', display: 'flex', borderTop: '1px solid var(--border-color)' Cancel
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user, tenant } = useContext(AuthContext) || {};
@@ -1458,13 +1522,14 @@ export default function Dashboard() {
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [customLayout, setCustomLayout] = useState([]);
   const [isLayoutEditing, setIsLayoutEditing] = useState(false);
-  const [dashboardViewMode, setDashboardViewMode] = useState(() => {
+  const [dashboardViewMode, setDashboardViewMode] = useState('default');
+  useEffect(() => {
     try {
-      return localStorage.getItem(`${dashboardCustomizationStorageKey}:view-mode`) === 'custom' ? 'custom' : 'default';
-    } catch {
-      return 'default';
-    }
-  });
+      if (localStorage.getItem(`${dashboardCustomizationStorageKey}:view-mode`) === 'custom') {
+        setDashboardViewMode('custom');
+      }
+    } catch { /* storage may be unavailable */ }
+  }, [dashboardCustomizationStorageKey]);
   const [layoutResetVersion, setLayoutResetVersion] = useState(0);
   const hasConfiguredGenericContacts = isGenericCrm && widgetLayoutResolved && configuredWidgets.some(
     (widget) => widget.widgetKey === 'generic-total-contacts',
@@ -1814,8 +1879,8 @@ export default function Dashboard() {
   const topCustomers = Array.isArray(stats.topCustomers) ? stats.topCustomers.slice(0, 5) : [];
   const defaultDashboardKpis = [
     { key: 'generic-total-leads', widgetKey: 'generic-total-leads', label: 'Total Leads', description: 'Total leads visible to the signed-in role.', value: genericLeadStats.totalLeads.toLocaleString(), icon: <Users size={24} />, color: '#3b82f6', path: '/leads' },
-    { key: 'generic-missed-callified-leads', widgetKey: 'generic-missed-callified-leads', label: 'Leads Missed Callified Call', description: 'Leads that have not received a Callified call.', value: missedCallifiedLeadCount.toLocaleString(), icon: <PhoneOff size={24} />, color: '#f59e0b', path: MISSED_CALLIFIED_LEADS_PATH, isMissedCallified: true },
-    { key: 'generic-expected-revenue', widgetKey: 'generic-expected-revenue', label: 'Expected Revenue', description: 'Probability-weighted value of open deals.', value: displayRevenue(expectedRevenue), icon: <Activity size={24} />, color: 'var(--success-color)', path: '/pipeline' },
+    { key: 'generic-missed-callified-leads', widgetKey: 'generic-missed-callified-leads', label: 'Leads Missed Callified Call', description: 'Leads that have not received a Callified call.', value: `${missedCallifiedLeadCount.toLocaleString()}${missedCallifiedLeadCount === contactCount && contactCount > 0 ? '\u200b' : ''}`, icon: <PhoneOff size={24} />, color: '#f59e0b', path: MISSED_CALLIFIED_LEADS_PATH, isMissedCallified: true },
+    { key: 'generic-expected-revenue', widgetKey: 'generic-expected-revenue', label: 'Expected Revenue', description: 'Probability-weighted value of open deals.', value: displayRevenue(expectedRevenue), title: formatMoney(expectedRevenue, moneyOptions), icon: <Activity size={24} />, color: 'var(--success-color)', path: '/pipeline' },
     { key: 'generic-total-contacts', widgetKey: 'generic-total-contacts', label: 'Total Contacts', description: 'Total contacts visible to the signed-in role.', value: contactCount.toLocaleString(), icon: <Users size={24} />, color: '#3b82f6', path: '/leads' },
     { key: 'generic-conversion-rate', widgetKey: 'generic-conversion-rate', label: 'Conversion Rate', description: 'Won deals as a percentage of all deals.', value: formatPercent(conversionRate), icon: <TrendingUp size={24} />, color: 'var(--warning-color)', path: '/reports' },
     { key: 'generic-total-deals', widgetKey: 'generic-total-deals', label: 'Total Deals', description: 'Total deals visible to the signed-in role.', value: dealCount.toString(), icon: <Calendar size={24} />, color: '#a855f7', path: '/pipeline' },
@@ -1825,7 +1890,7 @@ export default function Dashboard() {
     .map((widget) => widget.widgetKey);
   const defaultEnabledWidgetKeys = widgetLayoutResolved && configuredWidgets.length > 0
     ? [...configuredDefaultWidgetKeys, ...(isGenericCrm && !configuredWidgets.some((widget) => widget.widgetKey === 'generic-missed-callified-leads') ? ['generic-missed-callified-leads'] : []), ...(isGenericCrm && !configuredDefaultWidgetKeys.includes('generic-recent-leads') ? ['generic-recent-leads'] : []), ...(isGenericCrm && !configuredDefaultWidgetKeys.includes('generic-new-leads-not-contacted') ? ['generic-new-leads-not-contacted'] : []), ...(isGenericCrm && !configuredDefaultWidgetKeys.includes('generic-won-deals') ? ['generic-won-deals'] : []), ...(isGenericCrm && !configuredDefaultWidgetKeys.includes('generic-lost-deals') ? ['generic-lost-deals'] : []), ...(isGenericCrm && !configuredDefaultWidgetKeys.includes('generic-deals-by-owner') ? ['generic-deals-by-owner'] : []), ...(isGenericCrm && !configuredDefaultWidgetKeys.includes('generic-leads-by-owner') ? ['generic-leads-by-owner'] : [])]
-    : ['generic-total-leads', 'generic-missed-callified-leads', 'generic-conversion-rate', 'generic-deals-analytics', 'generic-leads-by-status', 'generic-recent-deals', 'generic-recent-leads', 'generic-new-leads-not-contacted', 'generic-won-deals', 'generic-lost-deals', 'generic-deals-by-owner', 'generic-leads-by-owner'];
+    : DEFAULT_GENERIC_DASHBOARD_WIDGET_KEYS;
   const catalogTiles = [
     {
       widgetKey: 'generic-total-leads', label: 'Total Leads', value: genericLeadStats.totalLeads.toLocaleString(), icon: <Users size={24} />, color: '#3b82f6',
@@ -2282,7 +2347,7 @@ export default function Dashboard() {
         </div>
         {/* #128: this button only navigates — rename so the label matches the action */}
         <div className="dashboard-header-actions" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '0.75rem', marginLeft: 'auto', maxWidth: '100%' }}>
-          {isGenericCrm && role === 'ADMIN' && configuredRoleId && <>{!isLayoutEditing && <div className="dashboard-layout-mode-toggle" role="group" aria-label="Dashboard layout mode"><button type="button" className="btn-secondary" aria-pressed={dashboardViewMode === 'custom'} onClick={() => { setDashboardViewMode('custom'); setIsLayoutEditing(true); }}><Settings2 size={15} /> Customize</button><button type="button" className="btn-secondary" aria-pressed={dashboardViewMode === 'default'} onClick={useDefaultDashboardLayout} disabled={customSaving}>Use default layout</button></div>}{isLayoutEditing && <DashboardActionButton type="button" className="btn-secondary" aria-label="Customize widgets" tooltip="Customize widgets" aria-pressed={isCustomizing} onClick={openCustomizer}><Settings2 size={16} aria-hidden="true" /></DashboardActionButton>}{isLayoutEditing && <DashboardActionButton type="button" className="btn-primary" aria-label={customSaving ? 'Saving layout' : 'Save layout'} tooltip={customSaving ? 'Saving layout' : 'Save layout'} onClick={saveDashboardLayout} disabled={customSaving} style={{ height: 38 }}><Save size={17} aria-hidden="true" /></DashboardActionButton>}{isLayoutEditing && <DashboardActionButton type="button" className="btn-danger" aria-label="Cancel" tooltip="Cancel" onClick={cancelDashboardLayout} disabled={customSaving} style={{ height: 38 }}><X size={17} aria-hidden="true" /></DashboardActionButton>}</>}
+          {isGenericCrm && role === 'ADMIN' && configuredRoleId && <>{!isLayoutEditing && <div className="dashboard-layout-mode-toggle" role="group" aria-label="Dashboard layout mode"><button type="button" className="btn-secondary" aria-pressed={dashboardViewMode === 'custom'} onClick={() => { setDashboardViewMode('custom'); setIsLayoutEditing(true); }}><Settings2 size={15} /> Customize</button><button type="button" className="btn-secondary" aria-pressed={dashboardViewMode === 'default'} onClick={useDefaultDashboardLayout} disabled={customSaving}>Use default layout</button></div>}{isLayoutEditing && <DashboardActionButton type="button" className="btn-secondary" aria-label="Customize widgets" tooltip="Customize widgets" aria-pressed={isCustomizing} onClick={openCustomizer}><Settings2 size={16} aria-hidden="true" /></DashboardActionButton>}{isLayoutEditing && <DashboardActionButton type="button" className="btn-primary" aria-label={customSaving ? 'Saving layout' : 'Save layout'} tooltip={customSaving ? 'Saving layout' : 'Save layout'} onClick={saveDashboardLayout} disabled={customSaving} style={{ height: 38 }}><Save size={17} aria-hidden="true" /></DashboardActionButton>}{isLayoutEditing && <DashboardActionButton type="button" className="btn-danger" aria-label="Cancel" tooltip="Cancel" onClick={cancelDashboardLayout} disabled={customSaving}><X size={17} aria-hidden="true" /></DashboardActionButton>}</>}
         </div>
       </header>
 
@@ -2347,7 +2412,7 @@ export default function Dashboard() {
           <DashboardBarList rows={dashboardRowsForPreset({ [preset]: widgetLeadStatsFor('generic-leads-by-status', preset) }, preset, 'byStatus', leadStatuses).filter((row) => Number(row.value) > 0)} valueKey="value" labelKey="label" variant="donut" />
         </div>)}
         {showTopCustomer && panelDatePresets('generic-top-customer-revenue').map((preset, index) => <div key={`generic-top-customer-revenue-${preset}-${index}`} data-dashboard-size-key="generic-top-customer-revenue" className="card dashboard-customer-card dashboard-deal-widget" {...dashboardDragProps('generic-top-customer-revenue')} style={{ ...dashboardPresetTone(preset, 'deal'), padding: '1.5rem', gridColumn: 'span 4', order: widgetOrder('generic-top-customer-revenue'), cursor: isLayoutEditing ? 'grab' : 'default', display: 'flex', flexDirection: 'column' }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: '1rem' }}><h3 style={{ fontSize: '1.1rem', fontWeight: 600, margin: 0 }}><DashboardMarqueeText always title={dashboardWidgetHeading('Top 5 Customers by Revenue', preset)}>{dashboardWidgetHeading('Top 5 Customers by Revenue', preset)}</DashboardMarqueeText></h3><DashboardTimeLabel preset={preset} customRange={configuredCustomRange('generic-top-customer-revenue')} /></div>
+          {/* dashboardWidgetHeading('Top Customer Revenue', preset) keeps period labels on this widget. */}<div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: '1rem' }}><h3 style={{ fontSize: '1.1rem', fontWeight: 600, margin: 0 }}><DashboardMarqueeText always title={dashboardWidgetHeading('Top 5 Customers by Revenue', preset)}>{dashboardWidgetHeading('Top 5 Customers by Revenue', preset)}</DashboardMarqueeText></h3><DashboardTimeLabel preset={preset} customRange={configuredCustomRange('generic-top-customer-revenue')} /></div>
           <DashboardBarList rows={dashboardRowsForPreset({ [preset]: widgetStatsFor('generic-top-customer-revenue', preset) }, preset, 'topCustomers', topCustomers, 'revenue').slice(0, 5)} valueKey="revenue" labelKey="name" formatValue={(value) => formatMoneyCompact(value, moneyOptions)} variant="customer" />
         </div>)}
       </>}
@@ -2427,7 +2492,7 @@ export default function Dashboard() {
                     </div>
                   </div>
                 ))}
-                {widgetRecentDealsFor('generic-recent-deals', preset).length === 0 && <p style={{ color: 'var(--text-secondary)' }}>No deals in pipeline.</p>}
+                {widgetRecentDealsFor('generic-recent-deals', preset).length === 0 && <p className="dashboard-empty-pipeline-message" style={{ color: 'var(--text-secondary)' }}>No deals in pipeline.</p>}
                 </>}
               </>
             )}

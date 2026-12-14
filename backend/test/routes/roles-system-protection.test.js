@@ -478,13 +478,24 @@ describe('POST /api/roles custom-role quota', () => {
     expect(res.status).toBe(201);
     const createData = prisma.role.create.mock.calls[0][0].data;
     expect(createData.widgets.create.map((widget) => widget.widgetKey)).toEqual([
-      'generic-closed-revenue',
+      'generic-total-leads',
+      'generic-missed-callified-leads',
       'generic-expected-revenue',
       'generic-total-contacts',
       'generic-conversion-rate',
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',
+      'generic-leads-by-medium',
+      'generic-leads-by-form',
+      'generic-recent-leads',
+      'generic-new-leads-not-contacted',
+      'generic-won-deals',
+      'generic-lost-deals',
+      'generic-deals-by-owner',
+      'generic-leads-by-owner',
+      'generic-leads-by-status',
+      'generic-top-customer-revenue',
     ]);
     expect(createData.widgets.create.every((widget) => widget.isEnabled)).toBe(true);
     expect(createData.permissions.create).toEqual(expect.arrayContaining([

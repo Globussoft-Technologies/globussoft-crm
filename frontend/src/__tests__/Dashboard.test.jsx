@@ -153,9 +153,9 @@ describe('<Dashboard />', () => {
   it('shows the layout toggle only outside customize mode', () => {
     const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
     expect(source).toMatch(/!isLayoutEditing[\s\S]*dashboard-layout-mode-toggle/);
-    expect(source).toMatch(/isLayoutEditing && <button[^>]+aria-label="Customize widgets"/);
-    expect(source).toMatch(/isLayoutEditing && <button[^>]+aria-label=\{customSaving \? 'Saving layout' : 'Save layout'\}/);
-    expect(source).toMatch(/isLayoutEditing && <button[^>]+aria-label="Cancel"/);
+    expect(source).toMatch(/isLayoutEditing && <DashboardActionButton[^>]+aria-label="Customize widgets"[^>]+tooltip="Customize widgets"/);
+    expect(source).toMatch(/isLayoutEditing && <DashboardActionButton[^>]+aria-label=\{customSaving \? 'Saving layout' : 'Save layout'\}[^>]+tooltip=\{customSaving \? 'Saving layout' : 'Save layout'\}/);
+    expect(source).toMatch(/isLayoutEditing && <DashboardActionButton[^>]+aria-label="Cancel"[^>]+tooltip="Cancel"/);
   });
 
   it('uses deterministic dense placement on large Generic CRM layouts', () => {
@@ -272,6 +272,7 @@ describe('<Dashboard />', () => {
     expect(source).toMatch(/type="checkbox"/);
     expect(source).toMatch(/dashboard-medium-row/);
     expect(source).toMatch(/navigate\(leadsPathForMedium/);
+    expect(source).toMatch(/leadsPathForMedium\(label\)/);
     expect(source).toMatch(/Leads by Form/);
     expect(source).toMatch(/leadsPathForWebForm/);
     expect(source).toMatch(/Recent Leads/);
@@ -298,7 +299,8 @@ describe('<Dashboard />', () => {
   it('keeps web-form labels stable while hovering them', () => {
     const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
     const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
-    expect(source).toMatch(/dashboard-medium-row-label" title=\{`View leads from \$\{label\}`\}/);
+    expect(source).toMatch(/dashboard-medium-row-label" title=\{label\}/);
+    expect(source).toMatch(/dashboard-medium-row-label" title=\{label\} aria-label=\{`View leads from \$\{label\}`\}/);
     expect(source).toMatch(/DashboardWebFormList rows=\{leadWebForms\} navigate=\{navigate\} generic/);
     expect(source).toMatch(/DashboardScrollHint className="dashboard-medium-list dashboard-medium-list-scroll"/);
     const webFormStart = source.indexOf('function DashboardWebFormList');
@@ -308,6 +310,9 @@ describe('<Dashboard />', () => {
     expect(css).toMatch(/body\[data-vertical="generic"\] \.dashboard-page \.dashboard-web-form-card \.dashboard-medium-list-scroll[\s\S]*overscroll-behavior: contain/);
     expect(css).toMatch(/body\[data-vertical="generic"\] \.dashboard-page \.dashboard-web-form-card::before[\s\S]*display: none !important/);
     expect(css).toMatch(/body\[data-vertical="generic"\] \.dashboard-page \.dashboard-web-form-card:hover[\s\S]*box-shadow: none !important/);
+    expect(css).toMatch(/\.dashboard-page \.dashboard-default-medium-panel:hover[\s\S]*box-shadow: none !important/);
+    expect(css).toMatch(/\.dashboard-page \.dashboard-default-medium-panel \.dashboard-medium-row[\s\S]*width: 100%/);
+    expect(css).toMatch(/\.dashboard-medium-list-scroll[\s\S]*scrollbar-gutter: auto[\s\S]*scrollbar-width: none/);
   });
 
   it('keeps medium filter controls interactive while dashboard cards are draggable', () => {
@@ -1017,6 +1022,7 @@ describe('<Dashboard />', () => {
       expect(screen.getByText('Won Deals').closest('.card')).toHaveTextContent('3');
       expect(screen.getByText('Lost Deals').closest('.card')).toHaveTextContent('2');
     });
+    screen.getAllByRole('button', { name: /Filter (won|lost) deals by pipeline/i }).forEach((button) => fireEvent.click(button));
     expect(screen.getAllByRole('combobox', { name: 'Deal card pipeline' })).toHaveLength(2);
     const wonDealsInfo = screen.getByLabelText('Won deals in selected pipeline');
     expect(wonDealsInfo).toHaveAttribute('data-tooltip', 'Won deals in selected pipeline');
@@ -1178,7 +1184,11 @@ describe('<Dashboard />', () => {
     expect(source).toMatch(/<DashboardPipelineSelect ariaLabel="Change pipeline" value=\{selectedPipelineId\}/);
     expect(source).toMatch(/const pipelineQuery = selectedDashboardPipelineId/);
     expect(source).toMatch(/function DashboardPipelineSelect\(/);
+    expect(source).not.toMatch(/dashboard-pipeline-select-button"[^>]*title=\{ariaLabel\}/);
+    expect(css).toMatch(/dashboard-pipeline-select-button::after[\s\S]*display: none !important/);
     expect(source).toMatch(/role="listbox" aria-label=\{ariaLabel\}/);
+    expect(source).toMatch(/dashboard-pipeline-select-list--upward/);
+    expect(source).toMatch(/cardRect\.bottom - buttonRect\.bottom/);
     expect(source).toMatch(/generic \? \['SL No\.', 'Deal name'/);
     expect(source).toMatch(/deals\.slice\(0, 5\)\.map\(\(deal, index\)/);
     expect(source).toMatch(/<th>SL No\.<\/th><th>Name<\/th><th>Deals<\/th><th>Total amount<\/th>/);

@@ -1368,8 +1368,10 @@ body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > 
 
 .dashboard-card-drag-handle {
   position: absolute !important;
-  top: 5px !important;
-  right: 5px !important;
+  top: 0 !important;
+  right: 0 !important;
+  left: auto !important;
+  transform: none;
   z-index: 5;
   display: inline-flex;
   align-items: center;
@@ -1383,6 +1385,13 @@ body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > 
   margin: 0 !important;
   line-height: 0;
   pointer-events: none;
+}
+
+html[data-theme="dark"] body[data-vertical="generic"] .dashboard-card-drag-handle {
+  background: #1f2937;
+  border-color: rgba(165, 180, 252, 0.45);
+  color: #c7d2fe;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
 }
 
 /* A saved layout keeps the same track count after refresh. Without this,
@@ -1841,6 +1850,7 @@ body:has(.dashboard-page) .app-main > main.generic-page-content {
 }
 
 .dashboard-layout-mode-toggle {
+  /* width: fit-content; */
   display: inline-flex;
   align-items: stretch;
   gap: 0;
@@ -1858,6 +1868,7 @@ body:has(.dashboard-page) .app-main > main.generic-page-content {
 }
 
 .dashboard-layout-mode-toggle > button {
+  /* width: auto !important; */
   width: 50% !important;
   min-width: 0 !important;
   flex: 1 1 0 !important;
@@ -2506,16 +2517,22 @@ body[data-vertical="generic"] .dashboard-leads-by-owner-card {
 
 .dashboard-leads-by-owner-table th:last-child,
 .dashboard-leads-by-owner-table td:last-child {
+  width: 34px;
+  min-width: 34px;
   padding-left: 0.2rem;
   padding-right: 0.2rem;
   text-align: center !important;
+  overflow: visible;
 }
 
 .dashboard-leads-by-owner-view {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0.25rem;
+  width: 28px;
+  min-width: 28px;
+  height: 32px;
+  padding: 0;
   border: 1px solid var(--border-color);
   border-radius: 0.4rem;
   background: var(--surface-color);
@@ -2778,7 +2795,9 @@ body[data-vertical="generic"] .dashboard-deal-outcome-filter-popover {
   padding: 0.65rem;
   border: 1px solid var(--border-color);
   border-radius: 9px;
-  background: var(--surface-color);
+  background: #fff !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
   box-shadow: 0 10px 24px rgba(30, 41, 59, 0.16);
 }
 
@@ -2795,7 +2814,8 @@ body[data-vertical="generic"] .dashboard-deal-outcome-filter-popover select {
   padding: 0.45rem 0.55rem;
   border: 1px solid var(--border-color);
   border-radius: 7px;
-  background: var(--surface-color);
+  background: #fff !important;
+  background-image: none !important;
   color: var(--text-primary);
   appearance: auto;
   cursor: pointer;
@@ -2896,6 +2916,10 @@ body[data-vertical="generic"] .dashboard-default-top-customer-panel {
   justify-content: space-evenly;
 }
 
+.dashboard-default-top-customer-panel > .dashboard-bar-list-customer--single {
+  justify-content: flex-start;
+}
+
 .dashboard-default-panel-head,
 .dashboard-default-actions-head {
   display: flex;
@@ -2911,6 +2935,20 @@ body[data-vertical="generic"] .dashboard-default-top-customer-panel {
   color: var(--text-primary);
   font-size: 1rem;
   font-weight: 700;
+}
+
+/* Keep the Lead Status card heading aligned with the other dashboard card
+   headings instead of inheriting the smaller table/header scale. */
+.dashboard-default-panel-head h2#dashboard-default-new-leads-title,
+.dashboard-new-leads-card-head h3 {
+  font-size: 1.1rem !important;
+  line-height: 1.25 !important;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-new-leads-card-head h3,
+body[data-vertical="generic"] .dashboard-page h2#dashboard-default-new-leads-title {
+  font-size: 1.1rem !important;
+  line-height: 1.25 !important;
 }
 
 .dashboard-default-panel-head span {
@@ -3034,9 +3072,18 @@ body[data-vertical="generic"] .dashboard-default-recent-leads-panel > .dashboard
   font-weight: 600;
   line-height: 1.35;
   white-space: normal;
-  text-align: center;
+  text-align: left;
   pointer-events: none;
-  transform: translateX(-50%);
+  transform: none;
+}
+
+.dashboard-empty-pipeline-message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  margin: 0;
+  text-align: center;
 }
 
 .dashboard-medium-list-wrap {
@@ -3119,18 +3166,48 @@ body[data-vertical="generic"] .dashboard-default-recent-leads-panel > .dashboard
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow: visible !important;
   cursor: help;
 }
 
-.dashboard-portal-tooltip-target {
+.dashboard-tooltip-cell-text {
   display: block;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.dashboard-recent-leads-table th,
+.dashboard-recent-leads-table td,
+.dashboard-new-leads-not-contacted-table th,
+.dashboard-new-leads-not-contacted-table td {
+  min-width: 0;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-recent-leads-table th,
+.dashboard-new-leads-not-contacted-table th,
+.dashboard-portal-tooltip-target,
+.dashboard-new-leads-header-text {
+  font-size: 12px;
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.dashboard-portal-tooltip-target {
+  display: inline-block;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
   cursor: help;
 }
 
@@ -3141,10 +3218,13 @@ body[data-vertical="generic"] .dashboard-default-recent-leads-panel > .dashboard
 }
 
 .dashboard-new-leads-header-text {
-  display: block;
+  display: inline-block;
+  width: auto;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  vertical-align: top;
 }
 
 .dashboard-new-leads-header-cell[data-tooltip]::after {
@@ -3272,13 +3352,84 @@ body[data-vertical="generic"] .dashboard-default-recent-leads-panel > .dashboard
 
 .dashboard-page .dashboard-recent-lead-cell[data-tooltip]:hover::after,
 .dashboard-page .dashboard-recent-lead-cell[data-tooltip]:focus::after {
+  display: block !important;
+  visibility: visible !important;
   opacity: 1;
   transform: translateY(0);
 }
 
+/* Header tooltip targets are inner spans, so anchor the tooltip to the span
+   itself and allow it to escape the table/card while it is active. */
+.dashboard-page .dashboard-portal-tooltip-target[data-tooltip],
+.dashboard-page .dashboard-new-leads-header-text[data-tooltip] {
+  position: relative;
+  display: inline-block;
+  width: auto;
+  max-width: 100%;
+  overflow: hidden !important;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.dashboard-page .dashboard-recent-lead-cell[data-tooltip] {
+  overflow: visible !important;
+}
+
+.dashboard-page .dashboard-portal-tooltip-target[data-tooltip]::after,
+.dashboard-page .dashboard-new-leads-header-text[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 7px);
+  z-index: 2147483647;
+  width: max-content;
+  max-width: min(360px, 50vw);
+  padding: 7px 10px;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  border-radius: 8px;
+  background: linear-gradient(135deg, #312e81, #4f46e5);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(49, 46, 129, 0.28);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
+}
+
+.dashboard-page .dashboard-portal-tooltip-target[data-tooltip]:hover::after,
+.dashboard-page .dashboard-portal-tooltip-target[data-tooltip]:focus::after,
+.dashboard-page .dashboard-new-leads-header-text[data-tooltip]:hover::after,
+.dashboard-page .dashboard-new-leads-header-text[data-tooltip]:focus::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+.dashboard-page .dashboard-default-recent-leads-panel:has(.dashboard-recent-lead-cell:hover),
+.dashboard-page .dashboard-default-recent-leads-panel:has(.dashboard-portal-tooltip-target:hover),
+.dashboard-page .dashboard-default-recent-leads-panel:has(.dashboard-new-leads-header-text:hover) {
+  overflow: visible !important;
+}
+
+/* Customized dashboard cards use a different shell, so lift them too when a
+   name/email tooltip is active. */
+.dashboard-page .card:has(.dashboard-recent-lead-cell:hover),
+.dashboard-page .card:has(.dashboard-portal-tooltip-target:hover),
+.dashboard-page .card:has(.dashboard-new-leads-header-text:hover) {
+  position: relative;
+  z-index: 1000 !important;
+  overflow: visible !important;
+}
+
 .dashboard-recent-lead-tooltip {
   position: fixed;
-  z-index: 1200;
+  z-index: 2147483647;
   width: max-content;
   max-width: min(360px, calc(100vw - 16px));
   padding: 7px 10px;
@@ -3377,13 +3528,15 @@ body[data-vertical="generic"] .dashboard-default-recent-leads-panel > .dashboard
   min-height: 20rem;
   max-height: 20rem;
   overflow-y: scroll;
-  scrollbar-gutter: stable;
-  scrollbar-width: auto;
-  scrollbar-color: #6366f1 rgba(148, 163, 184, 0.25);
+  /* Keep the list width stable; the dashboard's scroll hint replaces the
+     need for a permanently reserved scrollbar column. */
+  scrollbar-gutter: auto;
+  scrollbar-width: none;
 }
 
 .dashboard-medium-list-scroll::-webkit-scrollbar {
-  width: 10px;
+  display: none;
+  width: 0;
 }
 
 .dashboard-medium-list-scroll::-webkit-scrollbar-track {
@@ -3483,6 +3636,33 @@ body[data-vertical="generic"] .dashboard-page .dashboard-web-form-card .dashboar
   transition: none !important;
 }
 
+/* The default dashboard uses the same medium-card markup, but does not have
+   the customized-grid wrapper. Keep its cards and inner lists dimensionally
+   stable while a form/medium label or filter is hovered. */
+.dashboard-page .dashboard-default-medium-panel,
+.dashboard-page .dashboard-default-medium-panel:hover,
+.dashboard-page .dashboard-default-medium-panel:focus-within {
+  transform: none !important;
+  box-shadow: none !important;
+  transition: none !important;
+}
+
+.dashboard-page .dashboard-default-medium-panel::before,
+.dashboard-page .dashboard-default-medium-panel:hover::before,
+.dashboard-page .dashboard-default-medium-panel:focus-within::before {
+  content: none !important;
+  display: none !important;
+  transition: none !important;
+}
+
+.dashboard-page .dashboard-default-medium-panel .dashboard-medium-list-wrap,
+.dashboard-page .dashboard-default-medium-panel .dashboard-medium-list-scroll,
+.dashboard-page .dashboard-default-medium-panel .dashboard-medium-row {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
 .dashboard-page .dashboard-web-form-card,
 .dashboard-page .dashboard-web-form-card:hover {
   transform: none !important;
@@ -3564,6 +3744,14 @@ body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a[data-d
   text-align: left;
 }
 
+/* Pipeline selectors are self-explanatory controls; never render a hover
+   tooltip for their accessible label. */
+.dashboard-page .dashboard-pipeline-select-button::before,
+.dashboard-page .dashboard-pipeline-select-button::after {
+  display: none !important;
+  content: none !important;
+}
+
 .dashboard-pipeline-select--compact .dashboard-pipeline-select-button {
   width: 34px;
   min-width: 34px;
@@ -3608,9 +3796,20 @@ body[data-vertical="generic"] .dashboard-pipeline-select-button > span {
   padding: 4px;
   border: 1px solid var(--border-color, #d8dee8);
   border-radius: 0.45rem;
-  background: var(--surface-color, #fff);
+  background: #fff !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
   opacity: 1 !important;
   box-shadow: 0 10px 24px rgba(30, 41, 59, 0.18);
+}
+
+.dashboard-pipeline-select-list--upward {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+html[data-theme="dark"] body[data-vertical="generic"] .dashboard-page :is(.dashboard-deal-outcome-filter-popover, .dashboard-pipeline-select-list, .dashboard-deal-outcome-filter-popover select) {
+  background: #1f2937 !important;
 }
 
 .dashboard-pipeline-select-list::-webkit-scrollbar {
@@ -4063,6 +4262,128 @@ body[data-vertical="generic"] .dashboard-deal-outcome-card .dashboard-default-pi
 .dashboard-page .dashboard-header-actions > button.btn-primary > svg,
 .dashboard-page .dashboard-header-actions > button.btn-danger > svg {
   color: #fff !important;
+}
+
+/* Edit mode is reserved for moving and resizing cards. Disable filter,
+   selector, button, link, and tooltip interactions inside the cards. */
+.dashboard-page .dashboard-masonry-grid-editing [data-tooltip]::after,
+.dashboard-page .dashboard-masonry-grid-editing .dashboard-medium-filter-menu,
+.dashboard-page .dashboard-masonry-grid-editing .dashboard-pipeline-select-list {
+  display: none !important;
+}
+
+.dashboard-page .dashboard-masonry-grid-editing button,
+.dashboard-page .dashboard-masonry-grid-editing select,
+.dashboard-page .dashboard-masonry-grid-editing input,
+.dashboard-page .dashboard-masonry-grid-editing a,
+.dashboard-page .dashboard-masonry-grid-editing [role="button"],
+.dashboard-page .dashboard-masonry-grid-editing [role="listbox"] {
+  pointer-events: none !important;
+}
+
+.dashboard-page .dashboard-masonry-grid-editing .dashboard-card-drag-handle,
+.dashboard-page .dashboard-masonry-grid-editing .dashboard-card-resize-handle {
+  pointer-events: auto !important;
+}
+
+/* Portal tooltips are mounted under body, so hide them from the editor state
+   at the body level as well. */
+body:has(.dashboard-masonry-grid-editing) .dashboard-recent-lead-tooltip,
+body:has(.dashboard-masonry-grid-editing) .dashboard-action-tooltip,
+body:has(.dashboard-masonry-grid-editing) .dashboard-header-action-tooltip,
+body:has(.dashboard-masonry-grid-editing) .dashboard-header-tooltip,
+body:has(.dashboard-masonry-grid-editing) .dashboard-date-tooltip,
+body:has(.dashboard-masonry-grid-editing) .dashboard-info-tooltip,
+body:has(.dashboard-masonry-grid-editing) .dashboard-info-tooltip-inline,
+body:has(.dashboard-masonry-grid-editing) .dashboard-new-leads-info-tooltip {
+  display: none !important;
+}
+
+/* Header edit controls are icon-only, but their hover labels must be allowed
+   to escape the compact button box. */
+.dashboard-page .dashboard-header-actions > button[data-tooltip] {
+  overflow: visible !important;
+}
+
+.dashboard-page .dashboard-header-actions > button[data-tooltip]::after {
+  content: attr(data-tooltip) !important;
+  display: block !important;
+  width: max-content !important;
+  max-width: min(220px, calc(100vw - 16px)) !important;
+  padding: 6px 9px !important;
+  border: 0 !important;
+  border-radius: 2px !important;
+  background: #202124 !important;
+  color: #fff !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28) !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+  line-height: 1.25 !important;
+  white-space: nowrap !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  top: calc(100% + 8px) !important;
+  right: auto !important;
+  bottom: auto !important;
+  left: 50% !important;
+  transform: translate(-50%, 0) !important;
+  z-index: 2147483647 !important;
+}
+
+.dashboard-page .dashboard-header-actions > button[data-tooltip]:hover::after,
+.dashboard-page .dashboard-header-actions > button[data-tooltip]:focus-visible::after {
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: translate(-50%, 0) !important;
+}
+
+.dashboard-page .dashboard-header-actions > button[data-tooltip]::after {
+  content: none !important;
+  display: none !important;
+}
+
+.dashboard-header-action-tooltip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  z-index: 2147483647;
+  display: block;
+  width: max-content;
+  max-width: min(220px, calc(100vw - 16px));
+  padding: 6px 9px;
+  border-radius: 2px;
+  background: #202124;
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  font-size: 12px !important;
+  font-weight: 400;
+  line-height: 1.25;
+  text-indent: 0;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, -2px);
+  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s ease;
+}
+
+.dashboard-page .dashboard-header-actions > button[data-tooltip]:hover .dashboard-header-action-tooltip,
+.dashboard-page .dashboard-header-actions > button[data-tooltip]:focus-visible .dashboard-header-action-tooltip,
+.dashboard-page .dashboard-header-actions > button[data-tooltip].dashboard-header-action-tooltip-visible .dashboard-header-action-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+/* Keep default-layout Recent Leads tooltips above the card's final clipping
+   rules, matching the customized dashboard behavior. */
+.dashboard-page .dashboard-default-recent-leads-panel:has(.dashboard-recent-lead-cell:hover),
+.dashboard-page .dashboard-default-recent-leads-panel:has(.dashboard-recent-lead-cell:focus),
+.dashboard-page .dashboard-default-recent-leads-panel:has(.dashboard-portal-tooltip-target:hover),
+.dashboard-page .dashboard-default-recent-leads-panel:has(.dashboard-new-leads-header-text:hover) {
+  position: relative !important;
+  z-index: 1000 !important;
+  overflow: visible !important;
 }
 
 /* Use one rendered black tooltip for every dashboard info icon. */

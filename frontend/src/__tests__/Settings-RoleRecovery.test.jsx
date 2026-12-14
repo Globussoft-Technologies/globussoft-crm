@@ -366,52 +366,12 @@ describe('Settings → Role Recovery — dialog close + opacity', () => {
     });
   });
 
-  it('renders a header X close button that is always reachable (flex-shrink: 0 layout guarantee)', async () => {
-    // The custom popup's header is flex-shrink: 0 so it never gets
-    // pushed off-screen by tall body content (the failure mode that
-    // hit the shared <Modal> primitive on the Admin role with 8+
-    // version snapshots). Pin the header X presence + closing
-    // semantics so future contributors can't silently drop this
-    // guaranteed-visible affordance.
-    renderSettings();
-    fireEvent.click(await screen.findByTestId('settings-role-recovery-open-ADMIN'));
-    await screen.findByTestId('history-version-9');
-    const headerClose = await screen.findByTestId('role-history-header-close');
-    expect(headerClose).toBeTruthy();
-    expect(headerClose.getAttribute('aria-label')).toMatch(/close dialog/i);
-    fireEvent.click(headerClose);
-    await waitFor(() => {
-      expect(screen.queryByTestId('history-version-9')).toBeNull();
-    });
-  });
-
-  it('renders a floating close button at viewport top-right that cannot be cropped or hidden', async () => {
-    // The floating close button is z-index: 10001 (above the dialog
-    // overlay's 9999) and position: fixed at top-right of the
-    // viewport — not inside the dialog. This is the universal
-    // belt-and-braces close affordance that can't be hidden by
-    // viewport quirks, partial screenshots, browser chrome, or
-    // any other UI overlay (telephony widget, OS watermarks). Pin
-    // its testid + closing semantics so it can't silently drop.
-    renderSettings();
-    fireEvent.click(await screen.findByTestId('settings-role-recovery-open-ADMIN'));
-    await screen.findByTestId('history-version-9');
-    const floatingClose = await screen.findByTestId('role-history-floating-close');
-    expect(floatingClose).toBeTruthy();
-    expect(floatingClose.style.position).toBe('fixed');
-    expect(parseInt(floatingClose.style.zIndex, 10)).toBeGreaterThan(9999);
-    fireEvent.click(floatingClose);
-    await waitFor(() => {
-      expect(screen.queryByTestId('history-version-9')).toBeNull();
-    });
-  });
-
   it('uses absolute-positioned header + footer so they can never be pushed off-screen by body content', async () => {
     // Layout contract: position: relative on the dialog with
     // explicit fixed height + absolute-positioned header at top:0
     // and footer at bottom:0. Body fills the space between via its
-    // own absolute positioning. This guarantees header X and footer
-    // Close stay visible regardless of how tall the version list
+    // own absolute positioning. This guarantees the footer Close stays
+    // visible regardless of how tall the version list
     // grows. (Earlier flex-column attempts failed when the body's
     // intrinsic height pushed the footer below the dialog.)
     renderSettings();
@@ -420,23 +380,16 @@ describe('Settings → Role Recovery — dialog close + opacity', () => {
     expect(dialog.style.position).toBe('relative');
     expect(dialog.style.overflow).toBe('hidden');
     expect(dialog.style.height).toMatch(/vh$/);
-    // Both close affordances are testid-pinned + present.
-    expect(await screen.findByTestId('role-history-header-close')).toBeTruthy();
     expect(await screen.findByTestId('role-history-close')).toBeTruthy();
   });
 
-  it('renders multiple close affordances with aria-label="Close dialog" — header X + floating close', async () => {
+  it('renders only one visible Close button', async () => {
     renderSettings();
     fireEvent.click(await screen.findByTestId('settings-role-recovery-open-ADMIN'));
     await screen.findByTestId('history-version-9');
-    // The dialog now ships THREE close paths: header X (inside the
-    // dialog top bar), footer Close (bottom-right of the dialog),
-    // and a floating Close button anchored to the viewport top-right
-    // (z-index above everything else). Both the header X and the
-    // floating button carry aria-label="Close dialog" for screen
-    // readers — pin that we have at least 2 such affordances.
-    const closeAffordances = screen.getAllByLabelText(/close dialog/i);
-    expect(closeAffordances.length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByRole('button', { name: 'Close' })).toHaveLength(1);
+    expect(screen.queryByTestId('role-history-floating-close')).toBeNull();
+    expect(screen.queryByTestId('role-history-header-close')).toBeNull();
   });
 });
 

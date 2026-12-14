@@ -3,6 +3,7 @@ import { AlertCircle, Globe, Plus, Save, Shield, X } from "lucide-react";
 import { fetchApi } from "../utils/api";
 import { useNotify } from "../utils/notify";
 import { AuthContext } from "../App";
+import "./LeadSourceAllowlistCard.css";
 
 const HTTPS_ORIGIN_RE_V2 = /^https:\/\/(\*\.)?[^\s/*]+(:\d+)?(\/.*)?$/;
 
@@ -302,6 +303,7 @@ export default function LeadSourceAllowlistCard({ tenantId }) {
             <div style={{ display: "flex", gap: "0.6rem", marginTop: "0.4rem" }}>
               <input
                 id="lead-source-allowlist-input"
+                className={`lead-source-allowlist-input${inputError ? " has-error" : ""}`}
                 value={inputValue}
                 onChange={(e) => {
                   setInputValue(e.target.value);
@@ -319,14 +321,10 @@ export default function LeadSourceAllowlistCard({ tenantId }) {
                   flex: 1,
                   padding: "0.8rem 0.9rem",
                   borderRadius: "8px",
-                  border: inputError
-                    ? "1px solid #ef4444"
-                    : "1px solid var(--border-color, rgba(255,255,255,0.12))",
                   background: "var(--surface-color, rgba(255,255,255,0.04))",
                   color: "var(--text-primary)",
                   fontSize: "0.9rem",
                   fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-                  outline: "none",
                 }}
               />
               <button
@@ -352,20 +350,19 @@ export default function LeadSourceAllowlistCard({ tenantId }) {
               </div>
             )}
           </div>
-
-          <div
-            style={{
-              fontSize: "0.75rem",
-              color: "var(--text-secondary)",
-              display: "flex",
-              flexWrap: "wrap",
-              gap: "0.75rem",
-            }}
-          >
-            <span>HTTPS only.</span>
-            <span>Up to 100 origins.</span>
-            <span>An empty list means unrestricted embedding.</span>
-          </div>
+            <div
+              style={{
+                fontSize: "0.75rem",
+                color: "var(--text-secondary)",
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "0.75rem",
+              }}
+            >
+              <span>HTTPS only.</span>
+              <span>Up to 100 origins.</span>
+              <span>An empty list means unrestricted embedding.</span>
+            </div>
 
           <div style={{ display: "flex", justifyContent: "flex-end" }}>
             <button

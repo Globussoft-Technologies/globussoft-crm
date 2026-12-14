@@ -124,6 +124,7 @@ function renderTerritories() {
 
 describe('<Territories /> — page surface', () => {
   beforeEach(() => {
+    localStorage.clear();
     fetchApiMock.mockReset();
     fetchApiMock.mockImplementation(defaultFetchMock);
     notifyError.mockReset();
@@ -298,6 +299,41 @@ describe('<Territories /> — page surface', () => {
     const createButton = screen.getByRole('button', { name: /Create Territory/i });
     expect(footer).toContainElement(createButton);
     expect(body).not.toContainElement(createButton);
+  });
+
+  it('shows territory name errors while typing and marks required fields red', async () => {
+    renderTerritories();
+    await screen.findByText('North America West');
+    fireEvent.click(screen.getByRole('button', { name: /Add Territory/i }));
+    const input = screen.getByLabelText('Name *');
+    fireEvent.change(input, { target: { value: '123West' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('start with a letter');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(input, { target: { value: 'West 123' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(input.labels[0].querySelector('span')).toHaveStyle({ color: 'var(--danger-color, #dc2626)' });
+    expect(document.querySelector('label[for="territory-country"] span')).toHaveStyle({ color: 'var(--danger-color, #dc2626)' });
+  });
+
+  it('restores a new territory draft after closing and remounting, until Clear is pressed', async () => {
+    const view = renderTerritories();
+    await screen.findByText('North America West');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Territory' }));
+    fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'West Region' } });
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'west-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close territory dialog' }));
+    view.unmount();
+
+    renderTerritories();
+    await screen.findByText('North America West');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Territory' }));
+    expect(screen.getByLabelText('Name *')).toHaveValue('West Region');
+    expect(screen.getByLabelText('Code')).toHaveValue('WEST-01');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByLabelText('Name *')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Territory' }));
+    expect(screen.getByLabelText('Name *')).toHaveValue('');
   });
 
   it('shows Manage staff only when editing an existing territory', async () => {

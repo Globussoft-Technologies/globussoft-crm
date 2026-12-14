@@ -1,0 +1,18 @@
+.lead-source-allowlist-input {
+  min-width: 0;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
+  outline: none;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.lead-source-allowlist-input:hover,
+.lead-source-allowlist-input:focus {
+  border-color: var(--primary-color, var(--accent-color));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color, var(--accent-color)) 12%, transparent);
+}
+
+.lead-source-allowlist-input.has-error,
+.lead-source-allowlist-input.has-error:hover,
+.lead-source-allowlist-input.has-error:focus {
+  border-color: #ef4444;
+}

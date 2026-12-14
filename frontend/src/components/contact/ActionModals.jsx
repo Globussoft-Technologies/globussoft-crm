@@ -300,7 +300,7 @@ export function EmailModal({ contact, onClose, onDone }) {
     <button key={title} type="button" title={title} aria-label={title} onMouseDown={(e) => { e.preventDefault(); fn(); }} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 26, height: 26, border: 'none', background: 'none', borderRadius: 5, cursor: 'pointer', color: 'inherit' }}>{icon}</button>
   );
   return createPortal((
-    <div className="cp-task-overlay cp-email-overlay" onClick={onClose} role="dialog" aria-modal="true" aria-label="New mail">
+    <div className={`cp-task-overlay cp-email-overlay${tenantVertical === 'generic' ? ' cp-generic-email-overlay' : ''}`} onClick={onClose} role="dialog" aria-modal="true" aria-label="New mail">
       <aside className="cp-meeting-drawer" style={{ width: '72vw', maxWidth: 1100 }} onClick={(e) => e.stopPropagation()}>
         <header className="cp-task-head"><h3>New mail</h3><button type="button" className="cp-icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button></header>
         <div className={`cp-meeting-body${tenantVertical === 'generic' ? ' cp-generic-mail-body' : ''}`} style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', minHeight: 0, flexShrink: 1, padding: '0.75rem 1.25rem', overflowY: tenantVertical === 'generic' ? 'hidden' : 'auto' }}>
@@ -1394,9 +1394,9 @@ function CreatePipelineModal({ onClose, onCreated, isGeneric = false }) {
           <button type="button" onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)' }}><X size={20} /></button>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', minHeight: 0, overflowY: 'auto' }}>
-          <div><label style={labelStyle}>Pipeline Name *</label><input autoFocus style={inputStyle} type="text" placeholder="e.g. Enterprise Sales" value={name} onChange={(event) => setName(event.target.value)} /></div>
+          <div><label style={labelStyle}>Pipeline Name {isGeneric ? <span style={{ color: '#dc2626' }}>*</span> : '*'}</label><input autoFocus style={inputStyle} type="text" placeholder="e.g. Enterprise Sales" value={name} onChange={(event) => setName(event.target.value)} /></div>
           <div><label style={labelStyle}>Description</label><textarea style={{ ...inputStyle, minHeight: '80px', resize: 'vertical' }} placeholder="Describe what this pipeline is for" value={description} onChange={(event) => setDescription(event.target.value)} /></div>
-          <div><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}><label style={labelStyle}>Stages *</label><div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}><select aria-label="Select Existing Stage" defaultValue="" onChange={addExistingStage} style={{ ...iconButtonStyle, maxWidth: '180px' }}><option value="">Select Existing Stage</option>{unselectedStages.map((stage) => <option key={stage.id} value={stage.id}>{stage.name}</option>)}</select><button type="button" onClick={() => setStages((current) => [...current, { name: '', color: '#3b82f6' }])} style={iconButtonStyle}><Plus size={13} /> Add Stage</button></div></div><div style={{ maxHeight: 'min(35vh, 300px)', overflowY: 'auto', paddingRight: '0.25rem' }}>{stages.map((stage, index) => <div key={`new-pipeline-stage-${index}`} style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem', alignItems: 'center' }}><input style={{ ...inputStyle, flex: 1 }} placeholder="Stage name" value={stage.name || ''} disabled={Boolean(stage.id)} onChange={(event) => setStages((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item))} /><button type="button" onClick={() => setStages((current) => current.filter((_, itemIndex) => itemIndex !== index))} style={{ ...iconButtonStyle, color: '#ef4444' }} aria-label="Remove stage"><X size={13} /></button></div>)}{stages.length === 0 && <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Add at least one stage.</div>}</div></div>
+          <div><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}><label style={labelStyle}>Stages {isGeneric ? <span style={{ color: '#dc2626' }}>*</span> : '*'}</label><div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}><select aria-label="Select Existing Stage" defaultValue="" onChange={addExistingStage} style={{ ...iconButtonStyle, maxWidth: '180px' }}><option value="">Select Existing Stage</option>{unselectedStages.map((stage) => <option key={stage.id} value={stage.id}>{stage.name}</option>)}</select><button type="button" onClick={() => setStages((current) => [...current, { name: '', color: '#3b82f6' }])} style={iconButtonStyle}><Plus size={13} /> Add Stage</button></div></div><div style={{ maxHeight: 'min(35vh, 300px)', overflowY: 'auto', paddingRight: '0.25rem' }}>{stages.map((stage, index) => <div key={`new-pipeline-stage-${index}`} style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.5rem', alignItems: 'center' }}><input style={{ ...inputStyle, flex: 1 }} placeholder="Stage name" value={stage.name || ''} disabled={Boolean(stage.id)} onChange={(event) => setStages((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item))} /><button type="button" onClick={() => setStages((current) => current.filter((_, itemIndex) => itemIndex !== index))} style={{ ...iconButtonStyle, color: '#ef4444' }} aria-label="Remove stage"><X size={13} /></button></div>)}{stages.length === 0 && <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Add at least one stage.</div>}</div></div>
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.625rem', marginTop: '1rem', flexShrink: 0 }}><button type="button" onClick={onClose} style={{ ...iconButtonStyle, padding: '0.5rem 1rem' }}>Cancel</button><button type="button" className="btn-primary" onClick={save} disabled={saving} style={{ padding: '0.5rem 1.25rem', fontSize: '0.875rem' }}>{saving ? 'Saving...' : 'Create Pipeline'}</button></div>
       </div>
@@ -1445,6 +1445,10 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
   const [staff, setStaff] = useState([]);
   const [listsLoading, setListsLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [validatedFields, setValidatedFields] = useState({});
+  const markValidated = (field) => setValidatedFields((current) => ({ ...current, [field]: true }));
+  const fieldError = (field, message) => isGeneric && validatedFields[field] && message
+    ? <small role="alert" style={{ color: '#dc2626', fontSize: '0.75rem' }}>{message}</small> : null;
   const [createPipelineOpen, setCreatePipelineOpen] = useState(false);
   const [pipelineStagesOpen, setPipelineStagesOpen] = useState(false);
   const shouldApplyWonDefault = useRef(defaultToWon && isGeneric && !editing && !deal?.pipelineId && !deal?.stage);
@@ -1648,24 +1652,20 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
   const submit = async (e) => {
     e.preventDefault();
     const name = title.trim();
-    if (isGeneric && !contactId) {
-      notify.error(contactType === 'lead' ? 'Select a related lead.' : 'Select a related contact.');
-      return;
-    }
+    if (isGeneric) setValidatedFields({ contact: true, title: true, amount: true, pipeline: true, stage: true, billingPeriod: true });
+    if (isGeneric && !contactId) return;
     if (isGeneric && !contactType) {
       notify.error('Select a contact type.');
       return;
     }
     if (requiresPipeline && !pipelineId) {
-      notify.error('Select a pipeline.');
+      if (!isGeneric) notify.error('Select a pipeline.');
       return;
     }
     if (isGeneric && dealKind === 'recurring' && !billingPeriod) {
-      notify.error('Select a billing period for recurring deals.');
       return;
     }
     if (isGeneric && (!stage || stage === '__new_stage__')) {
-      notify.error('Select a deal stage.');
       return;
     }
     if (expectedClose && expectedClose < minimumExpectedClose) {
@@ -1673,11 +1673,11 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
       return;
     }
     if (!name) {
-      notify.error('Enter a deal name.');
+      if (!isGeneric) notify.error('Enter a deal name.');
       return;
     }
-    if (amount === '' || !Number.isFinite(Number(amount)) || (isGeneric ? Number(amount) <= 0 : Number(amount) < 0)) {
-      notify.error(isGeneric ? 'Enter a deal value greater than zero.' : 'Enter a deal value of 0 or more.');
+    if ((isGeneric && (!/^\d+(?:\.\d+)?$/.test(amount) || Number(amount) > 1e12)) || amount === '' || !Number.isFinite(Number(amount)) || (isGeneric ? Number(amount) <= 0 : Number(amount) < 0)) {
+      if (!isGeneric) notify.error('Enter a deal value of 0 or more.');
       return;
     }
     const activeStageConfigs = isGeneric ? stages : undefined;
@@ -1745,7 +1745,13 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
             <button type="button" className="cp-icon-btn" onClick={onClose} aria-label="Close"><X size={18} /></button>
           </span>
         </header>
-        <form onSubmit={submit}>
+        <form onSubmit={submit} onFocusCapture={(event) => {
+          if (!isGeneric) return;
+          const field = event.target.getAttribute('aria-label');
+          if (['Deal name', 'Deal type', 'Billing period', 'Currency', 'Deal value', 'Pipeline', 'Deal stage', 'Payment', 'Notes'].includes(field)) markValidated('contact');
+          if (['Deal type', 'Billing period', 'Currency', 'Deal value', 'Pipeline', 'Deal stage', 'Payment', 'Notes'].includes(field)) markValidated('title');
+          if (['Pipeline', 'Deal stage', 'Payment', 'Notes'].includes(field)) markValidated('amount');
+        }}>
           <div className="cp-deal-body">
             {isGeneric && <label className="cp-deal-field">
               <span>Contact type <b>*</b></span>
@@ -1769,7 +1775,7 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
                     value={contactQuery}
                     onChange={(e) => { setContactQuery(e.target.value); setContactFocused(true); }}
                     onFocus={() => setContactFocused(true)}
-                    onBlur={() => setTimeout(() => setContactFocused(false), 120)}
+                    onBlur={() => { markValidated('contact'); setTimeout(() => setContactFocused(false), 120); }}
                     placeholder={listsLoading ? 'Loading contacts…' : (isGeneric ? 'Search customer by name' : 'Search contact by name')}
                     aria-label={isGeneric ? 'Search related customer' : 'Search related contact'}
                   />
@@ -1786,6 +1792,7 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
                   )}
                 </>
               )}
+              {fieldError('contact', !contactId && (contactType === 'lead' ? 'Select a related lead.' : 'Select a related contact.'))}
             </div>
             {!isGeneric && <label className="cp-deal-field">
               <span>Deal type</span>
@@ -1809,7 +1816,8 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
             )}
             {isGeneric && <label className="cp-deal-field">
               <span>Deal name <b>*</b></span>
-              <input className="cp-input" value={title} onChange={(event) => { setTitle(event.target.value); setTitleTouched(true); }} aria-label="Deal name" />
+              <input className="cp-input" value={title} onChange={(event) => { setTitle(event.target.value); setTitleTouched(true); }} onBlur={() => markValidated('title')} aria-label="Deal name" />
+              {fieldError('title', !title.trim() && 'Enter a deal name.')}
             </label>}
             {isGeneric && <label className="cp-deal-field">
               <span>Deal type <b>*</b></span>
@@ -1820,13 +1828,14 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
             </label>}
             {isGeneric && dealKind === 'recurring' && <label className="cp-deal-field">
               <span>Billing period <b>*</b></span>
-              <select aria-label="Billing period" className="cp-input" value={billingPeriod} onChange={(event) => setBillingPeriod(event.target.value)}>
+              <select aria-label="Billing period" className="cp-input" value={billingPeriod} onChange={(event) => setBillingPeriod(event.target.value)} onBlur={() => markValidated('billingPeriod')}>
                 <option value="">Select billing period</option>
                 <option value="monthly">Monthly</option>
                 <option value="quarterly">Quarterly</option>
                 <option value="half-yearly">Half-Yearly</option>
                 <option value="yearly">Yearly</option>
               </select>
+              {fieldError('billingPeriod', !billingPeriod && 'Select a billing period for recurring deals.')}
             </label>}
             {!isGeneric && (
               <label className="cp-deal-field">
@@ -1848,15 +1857,23 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
                 </select>
                 <input
                   className="cp-input"
-                  type="number"
-                  min={isGeneric ? '0.01' : '0'}
-                  step="any"
+                  type={isGeneric ? 'text' : 'number'}
+                  inputMode={isGeneric ? 'decimal' : undefined}
+                  min={isGeneric ? undefined : '0'}
+                  step={isGeneric ? undefined : 'any'}
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onBlur={() => markValidated('amount')}
+                  onChange={(e) => {
+                    if (!isGeneric || /^\d*(?:\.\d*)?$/.test(e.target.value)) {
+                      setAmount(e.target.value);
+                      if (isGeneric && Number(e.target.value) > 1e12) markValidated('amount');
+                    }
+                  }}
                   placeholder="Enter value"
                   aria-label="Deal value"
                 />
               </span>
+              {fieldError('amount', Number(amount) > 1e12 ? 'Deal value cannot exceed 1,000,000,000,000.' : (!/^\d+(?:\.\d+)?$/.test(amount) || Number(amount) <= 0) && 'Enter a deal value greater than zero.')}
             </div>
             {!isGeneric && <div className="cp-deal-field">
                 {productsOpen ? (
@@ -1922,22 +1939,24 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
             {(isGeneric || showAll) && (
               <label className="cp-deal-field">
                 <span>Pipeline {requiresPipeline && <b aria-hidden="true">*</b>}</span>
-                <select aria-label="Pipeline" className="cp-input" value={pipelineId} onChange={(e) => { if (e.target.value === '__create_pipeline__') { setCreatePipelineOpen(true); return; } setPipelineId(e.target.value); if (isGeneric) setStage(''); }}>
-                  <option value="">{isGeneric ? 'Select pipeline' : 'Click to select'}</option>
+                <select aria-label="Pipeline" className="cp-input" value={pipelineId} onBlur={() => markValidated('pipeline')} onChange={(e) => { if (e.target.value === '__create_pipeline__') { setCreatePipelineOpen(true); return; } setPipelineId(e.target.value); if (isGeneric) setStage(''); }}>
+                  {!isGeneric && <option value="">Click to select</option>}
                   <option value="__create_pipeline__">+ Create pipeline</option>
                   {pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
+                {fieldError('pipeline', requiresPipeline && !pipelineId && 'Select a pipeline.')}
               </label>
             )}
             <label className="cp-deal-field">
               <span>Deal stage {isGeneric && <b aria-hidden="true">*</b>}</span>
-              <select aria-label="Deal stage" className="cp-input" value={stage} disabled={requiresPipeline && !pipelineId} onChange={(e) => { if (isGeneric && e.target.value === '__new_stage__') { setPipelineStagesOpen(true); return; } setStage(e.target.value); }}>
+              <select aria-label="Deal stage" className="cp-input" value={stage} disabled={requiresPipeline && !pipelineId} onBlur={() => markValidated('stage')} onChange={(e) => { if (isGeneric && e.target.value === '__new_stage__') { setPipelineStagesOpen(true); return; } setStage(e.target.value); }}>
                 {requiresPipeline && !pipelineId && <option value="">Select pipeline first</option>}
                 {isGeneric && (!requiresPipeline || pipelineId) && stageOptions.length === 0 && <option value="" disabled>No deal stages configured</option>}
                 {isGeneric && (!requiresPipeline || pipelineId) && <option value="__new_stage__">+ Add new stage</option>}
                 {!isGeneric && <option value="">Click to select</option>}
                 {stageOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
+              {fieldError('stage', (!stage || stage === '__new_stage__') && 'Select a deal stage.')}
             </label>
             {isGeneric && <label className="cp-deal-field">
               <span>Payment</span>

@@ -316,10 +316,10 @@ const WELLNESS_SOURCE_OPTIONS = [
 // Preserve the established Wellness contract: bare Indian mobile or an
 // optional +91/91-prefixed value. Generic CRM uses the country rules below.
 const INDIAN_MOBILE_RE = /^(?:\+?91)?[6-9]\d{9}$/;
-const LEAD_NAME_RE = /^\p{L}+(?: +\p{L}+)*$/u;
+const LEAD_NAME_RE = /^[A-Za-z]+(?: +[A-Za-z]+)*$/;
 const sanitizeLeadNameInput = (value) =>
   String(value || "")
-    .replace(/[^\p{L} ]/gu, "")
+    .replace(/[^A-Za-z ]/g, "")
     .replace(/ {2,}/g, " ");
 const FIELD_LIMITS = {
   name: 191,
@@ -483,6 +483,15 @@ const LEADS_DIAL_CAMPAIGNS_STORAGE_PREFIX =
   "globuscrm.leads.selectedDialCampaigns.v1";
 const LEADS_FILTERS_STORAGE_PREFIX = "globuscrm.leads.filters.v1";
 const CREATE_LEAD_FIELDS_STORAGE_PREFIX = "globuscrm.leads.createFields.v3";
+const CREATE_LEAD_DRAFT_STORAGE_PREFIX = "globuscrm.leads.createDraft.v1";
+const readCreateLeadDraft = (storageKey) => {
+  try {
+    const saved = JSON.parse(window.sessionStorage.getItem(storageKey) || "null");
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : null;
+  } catch {
+    return null;
+  }
+};
 const GENERIC_FIELD_CONFIG_SETTING_KEY = "generic.fieldConfig";
 const DEFAULT_CREATE_LEAD_VISIBLE_FIELDS = [
   "name",
@@ -2331,12 +2340,15 @@ function BuiltInInlineCellEditor({
   disableTruncation = false,
   alwaysSelect = false,
   onEdit = null,
+  validateName = false,
+  onValidationError,
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value ?? "");
   const [saving, setSaving] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [copied, setCopied] = useState(false);
+  const lastRejectedNameRef = useRef(null);
   const inputRef = useRef(null);
 
   useEffect(() => {
@@ -2367,6 +2379,14 @@ function BuiltInInlineCellEditor({
       setEditing(false);
       return;
     }
+    if (validateName && !LEAD_NAME_RE.test(normalized)) {
+      if (lastRejectedNameRef.current !== normalized) {
+        onValidationError?.("Use letters A–Z and spaces only. Remove numbers and symbols such as hyphens (-) or apostrophes (').");
+        lastRejectedNameRef.current = normalized;
+      }
+      return;
+    }
+    lastRejectedNameRef.current = null;
     setSaving(true);
     try {
       const saved = await onSave(lead, field, normalized);
@@ -2506,7 +2526,10 @@ function BuiltInInlineCellEditor({
       type={type}
       value={draft}
       disabled={saving}
-      onChange={(e) => setDraft(e.target.value)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        lastRejectedNameRef.current = null;
+      }}
       onBlur={() => save()}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
@@ -3698,6 +3721,7 @@ const Leads = ({ initialListState = null } = {}) => {
     useState(false);
   const [leadFieldModalOpen, setLeadFieldModalOpen] = useState(false);
   const createLeadFieldsStorageKey = `${CREATE_LEAD_FIELDS_STORAGE_PREFIX}.${auth?.tenant?.id || "tenant"}.${auth?.user?.userId || auth?.user?.id || "user"}`;
+  const createLeadDraftStorageKey = `${CREATE_LEAD_DRAFT_STORAGE_PREFIX}.${auth?.tenant?.id || "tenant"}.${auth?.user?.userId || auth?.user?.id || "user"}`;
   const [savedCreateLeadFieldPrefs, setSavedCreateLeadFieldPrefs] = useState(
     () =>
       isGeneric
@@ -4549,7 +4573,7 @@ const Leads = ({ initialListState = null } = {}) => {
   };
   // #600  Initial source defaults differ per vertical: wellness leads
   // typically arrive walk-in/WhatsApp; generic CRM leads default to Organic.
-  const [newLead, setNewLead] = useState({
+  const emptyNewLead = {
     name: "",
     email: "",
     phone: "",
@@ -4563,7 +4587,25 @@ const Leads = ({ initialListState = null } = {}) => {
     preferredLocationId: "",
     preferredPractitionerId: "",
     customFields: {},
-  });
+  };
+  const [newLead, setNewLead] = useState(() =>
+    isGeneric
+      ? { ...emptyNewLead, ...readCreateLeadDraft(createLeadDraftStorageKey) }
+      : emptyNewLead,
+  );
+  useEffect(() => {
+    if (!isGeneric) return;
+    try {
+      window.sessionStorage.setItem(createLeadDraftStorageKey, JSON.stringify(newLead));
+    } catch {
+      // The form remains usable when browser storage is unavailable.
+    }
+  }, [createLeadDraftStorageKey, isGeneric, newLead]);
+  const clearCreateLeadDraft = () => {
+    setNewLead({ ...emptyNewLead });
+    setCreateFieldErrors({ name: "", phone: "" });
+    setLeadDuplicate(null);
+  };
   const [travelPhoneValid, setTravelPhoneValid] = useState(false);
   const travelPhoneInputRef = useRef(null);
   const createLeadModalRef = useRef(null);
@@ -6191,15 +6233,18 @@ const Leads = ({ initialListState = null } = {}) => {
     automationDirtyRef.current = false; setAutomationDirty(false);
     setAutomationSaveStatus('Saving…');
     try {
-      await fetchApi("/api/tenant-settings/callified", {
-        method: "PUT",
-        body: JSON.stringify({
-          settings: settings.map(([key, value]) => ({
-            key,
-            value: String(value),
-          })),
+      await Promise.all([
+        fetchApi("/api/tenant-settings/callified", {
+          method: "PUT",
+          body: JSON.stringify({
+            settings: settings.map(([key, value]) => ({
+              key,
+              value: String(value),
+            })),
+          }),
         }),
-      });
+        new Promise((resolve) => window.setTimeout(resolve, 1200)),
+      ]);
       setDnpMaxRetries(normalized.dnpMaxRetries);
       setDnpIntervalMinutes(normalized.dnpIntervalMinutes);
       setDnpDayInterval(normalized.dnpDayInterval);
@@ -12133,7 +12178,7 @@ const Leads = ({ initialListState = null } = {}) => {
             }}
           >
             <div
-              className={isWellness ? "wellness-leads-search-field" : undefined}
+              className={isGeneric ? "generic-leads-search-field" : isWellness ? "wellness-leads-search-field" : undefined}
               style={{
                 width: "min(100%, 300px)",
                 display: "flex",
@@ -13544,6 +13589,8 @@ const Leads = ({ initialListState = null } = {}) => {
                                 label="Name"
                                 value={lead.name}
                                 onSave={updateLeadInlineValue}
+                                validateName={isGeneric}
+                                onValidationError={notify.error}
                                 required
                                 editOnDisplayClick={false}
                                 showEditButton={canLeadUpdate}
@@ -13724,6 +13771,8 @@ const Leads = ({ initialListState = null } = {}) => {
                                   label="Name"
                                   value={lead.name}
                                   onSave={updateLeadInlineValue}
+                                  validateName={isGeneric}
+                                  onValidationError={notify.error}
                                   required
                                   editOnDisplayClick={false}
                                   showEditButton={canLeadUpdate}
@@ -16459,9 +16508,9 @@ const Leads = ({ initialListState = null } = {}) => {
           style={{
             position: "fixed",
             inset: 0,
-            background: "var(--catalogue-modal-backdrop)",
-            backdropFilter: "blur(4px)",
-            WebkitBackdropFilter: "blur(4px)",
+            background: isGeneric ? "rgba(240, 242, 245, 0.12)" : "var(--catalogue-modal-backdrop)",
+            backdropFilter: isGeneric ? "blur(1px)" : "blur(4px)",
+            WebkitBackdropFilter: isGeneric ? "blur(1px)" : "blur(4px)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -16526,6 +16575,7 @@ const Leads = ({ initialListState = null } = {}) => {
                   type="button"
                   onClick={closeCreate}
                   aria-label="Close"
+                  title="Close Create Lead"
                   style={{
                     background: "transparent",
                     border: "none",
@@ -17068,8 +17118,14 @@ const Leads = ({ initialListState = null } = {}) => {
                   marginTop: "0.5rem",
                 }}
               >
+                {isGeneric && (
+                  <button type="button" className="btn-secondary" onClick={clearCreateLeadDraft}>
+                    Clear
+                  </button>
+                )}
                 <button
                   type="button"
+                  className={isGeneric ? "create-lead-cancel" : undefined}
                   onClick={closeCreate}
                   style={{
                     padding: "0.5rem 1rem",

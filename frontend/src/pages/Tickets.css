@@ -105,7 +105,8 @@ body[data-vertical="generic"] .tickets-detail-modal {
   display: flex !important;
   flex-direction: column;
   flex: 0 0 auto !important;
-  height: min(760px, calc(100dvh - 2rem)) !important;
+  height: auto !important;
+  block-size: fit-content !important;
   min-height: 0 !important;
   max-height: calc(100dvh - 2rem) !important;
   overflow: hidden;
@@ -114,6 +115,24 @@ body[data-vertical="generic"] .tickets-detail-modal {
   align-self: flex-start;
   background: var(--modal-bg) !important;
   padding: clamp(1.25rem, 2.5vw, 2rem) !important;
+  transition: none !important;
+}
+
+body[data-vertical="generic"] .tickets-detail-modal--compact {
+  display: block !important;
+  height: fit-content !important;
+  block-size: fit-content !important;
+  min-height: 0 !important;
+}
+
+body[data-vertical="generic"] .tickets-detail-modal.card:hover {
+  transform: none !important;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2) !important;
+  border-color: var(--border-color) !important;
+}
+
+body[data-vertical="generic"] .tickets-detail-modal.card::before {
+  display: none !important;
 }
 
 body[data-vertical="generic"] .tickets-detail-modal > .tickets-modal-header {
@@ -123,18 +142,31 @@ body[data-vertical="generic"] .tickets-detail-modal > .tickets-modal-header {
 body[data-vertical="generic"] .tickets-detail-backdrop {
   background: transparent;
   backdrop-filter: none;
+  overflow-y: auto;
 }
 
 .tickets-detail-content {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
+  flex: none;
   min-height: 0;
   max-height: none;
   overflow-y: auto;
   overflow-x: hidden;
   padding-right: 0.35rem;
   gap: 1rem;
+}
+
+body[data-vertical="generic"] .tickets-detail-content--compact {
+  display: block;
+  height: fit-content !important;
+  min-height: 0 !important;
+  flex: 0 0 auto !important;
+  overflow: visible;
+}
+
+body[data-vertical="generic"] .tickets-detail-content--compact > * + * {
+  margin-top: 1rem;
 }
 
 .tickets-detail-summary {
@@ -777,7 +809,7 @@ body[data-vertical="generic"] .tickets-page .tickets-table tbody tr:hover td {
   }
 
   body[data-vertical="generic"] .tickets-detail-modal {
-    height: min(760px, calc(100dvh - 1rem)) !important;
+    height: auto !important;
     max-height: calc(100dvh - 2rem);
     overflow: hidden;
     margin: 0.5rem auto;

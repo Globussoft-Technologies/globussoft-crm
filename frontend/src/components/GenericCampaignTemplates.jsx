@@ -776,7 +776,7 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
   return (
     <div className="generic-campaign-templates" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
       {!embeddedCreateChannel && <>
-      <div className="generic-campaign-templates__header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
+      <div className="generic-campaign-templates__header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
         <div>
           <h3 style={{ margin: 0, fontSize: '1.25rem' }}>Templates</h3>
         </div>
@@ -792,8 +792,8 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
           </button>}
           <button type="button" className="btn-primary" onClick={() => templateChannel === 'WHATSAPP'
             ? openNewTemplate({ name: '', subject: '', category: 'UTILITY', body: '', channel: 'WHATSAPP', whatsappBusinessTemplate: true, language: 'en_US', footer: '', whatsappVariableMapping: {} })
-            : openNewTemplate({ ...EMPTY_TEMPLATE, channel: templateChannel === 'ALL' ? 'EMAIL' : templateChannel })} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-            <Plus size={16} /> Create New Template
+            : openNewTemplate({ ...EMPTY_TEMPLATE, channel: templateChannel === 'ALL' ? 'EMAIL' : templateChannel })} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.4rem 0.7rem', fontSize: '0.8rem' }}>
+            <Plus size={14} /> Create New Template
           </button>
         </div>
       </div>
@@ -930,7 +930,7 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
             <aside className="generic-template-scrollbar generic-template-modal__personalization" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}><h4 style={{ fontSize: '0.85rem', margin: 0 }}>Personalization</h4><span style={{ color: 'var(--text-secondary)', fontSize: '0.7rem' }}>{editorFields.length} tags</span></div>
               <span style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>{editor.whatsappBusinessTemplate ? 'Choose a CRM field to insert it as a Meta placeholder. Its value is filled when sending.' : 'Fields come from Generic CRM backend metadata.'}</span>
-              <label style={{ position: 'relative', display: 'flex', alignItems: 'center' }}><Search size={14} style={{ position: 'absolute', left: 8, color: 'var(--text-secondary)' }} /><input className="input-field" value={personalizationQuery} onChange={event => setPersonalizationQuery(event.target.value)} placeholder="Filter merge fields..." aria-label="Filter merge fields" style={{ paddingLeft: 28 }} /></label>
+              <label style={{ position: 'relative', display: 'flex', alignItems: 'center' }}><input className={`input-field${personalizationQuery ? '' : ' generic-template-modal__search'}`} value={personalizationQuery} onChange={event => setPersonalizationQuery(event.target.value)} placeholder="Filter merge fields..." aria-label="Filter merge fields" style={{ width: '100%', paddingLeft: personalizationQuery ? undefined : 38 }} />{!personalizationQuery && <Search size={14} aria-hidden="true" style={{ position: 'absolute', left: 12, color: 'var(--text-secondary)', pointerEvents: 'none' }} />}</label>
               {personalizationGroups.length > 0 && <>
                 <select className="input-field generic-template-modal__group-select" value={activePersonalizationGroup} onChange={event => setPersonalizationGroup(event.target.value)} aria-label="Personalization field group">{personalizationGroups.map(group => <option key={group} value={group}>{group}</option>)}</select>
                 <button type="button" className="input-field generic-template-modal__group-trigger" aria-label="Personalization field group" aria-expanded={groupDropdownOpen} aria-haspopup="listbox" onClick={() => setGroupDropdownOpen(open => !open)}>{activePersonalizationGroup}<ChevronDown size={16} /></button>

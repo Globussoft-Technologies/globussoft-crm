@@ -429,7 +429,7 @@ router.post("/inbox/mark-all-read", communicationsReadGate, async (req, res) => 
   // silently fail for read-only staff accounts.
   try {
     const result = await prisma.emailMessage.updateMany({
-      where: { tenantId: req.user.tenantId, direction: "INBOUND", read: false },
+      where: { tenantId: req.user.tenantId, ...(req.user.vertical === "generic" ? {} : { direction: "INBOUND" }), read: false },
       data: { read: true },
     });
     res.json({ updated: result.count, read: true });
@@ -441,7 +441,7 @@ router.post("/inbox/mark-all-read", communicationsReadGate, async (req, res) => 
 router.post("/inbox/mark-all-unread", communicationsReadGate, async (req, res) => {
   try {
     const result = await prisma.emailMessage.updateMany({
-      where: { tenantId: req.user.tenantId, direction: "INBOUND" },
+      where: { tenantId: req.user.tenantId, ...(req.user.vertical === "generic" ? {} : { direction: "INBOUND" }) },
       data: { read: false },
     });
     res.json({ updated: result.count, read: false });
@@ -687,7 +687,8 @@ router.post("/send-email", communicationsWriteGate, composeAttachmentUpload, ema
       // the existing unconfigured-provider contract.
       const failedProviderSend = !mailResult.sent && (
         String(mailResult.reason || "").startsWith("sendgrid_") ||
-        mailResult.reason === "send_error"
+        mailResult.reason === "send_error" ||
+        (isGenericCrm && mailResult.reason === "no_api_key")
       );
       if (failedProviderSend && emailRecord) {
         try {

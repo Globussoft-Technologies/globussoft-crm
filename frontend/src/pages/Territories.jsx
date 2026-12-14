@@ -8,6 +8,9 @@ import SearchableSelect from '../components/ui/SearchableSelect';
 import MultiSelectDropdown from '../components/MultiSelectDropdown';
 import PageHeaderInfo from '../components/PageHeaderInfo';
 
+const territoryNameError = (value) => !value.trim() ? 'Territory name is required' : value.trim().length < 2 ? 'Territory name must be at least 2 characters' : !/^\p{L}/u.test(value.trim()) ? 'Territory name must start with a letter' : '';
+const emptyTerritoryForm = { name: '', code: '', description: '', country: '', selectedStates: [], city: '', managerId: '', isActive: true, customState: '', regionsText: '', selectedUserIds: [] };
+
 export default function Territories() {
   const notify = useNotify();
   const { tenant, user } = useContext(AuthContext) || {};
@@ -23,20 +26,18 @@ export default function Territories() {
   const [assignmentWarning, setAssignmentWarning] = useState('');
   const [savingAssignment, setSavingAssignment] = useState(false);
   const [toast, setToast] = useState(null);
+  const [nameError, setNameError] = useState('');
 
-  const [form, setForm] = useState({
-    name: '',
-    code: '',
-    description: '',
-    country: '',
-    selectedStates: [],
-    city: '',
-    managerId: '',
-    isActive: true,
-    customState: '',
-    regionsText: '',
-    selectedUserIds: [],
-  });
+  const [form, setForm] = useState(emptyTerritoryForm);
+  const draftKey = `territory-draft:${tenant?.id || user?.tenantId || 'default'}`;
+
+  useEffect(() => {
+    if (!showModal || editing) return;
+    try {
+      if (JSON.stringify(form) === JSON.stringify(emptyTerritoryForm)) localStorage.removeItem(draftKey);
+      else localStorage.setItem(draftKey, JSON.stringify(form));
+    } catch { /* Storage may be unavailable; the open dialog still retains its state. */ }
+  }, [form, showModal, editing, draftKey]);
 
   const availableStates = useMemo(() => statesForCountry(form.country), [form.country]);
   const stateOptions = useMemo(() => {
@@ -75,12 +76,23 @@ export default function Territories() {
   };
 
   const openNew = () => {
+    setNameError('');
     setEditing(null);
-    setForm({ name: '', code: '', description: '', country: '', selectedStates: [], city: '', managerId: '', isActive: true, customState: '', regionsText: '', selectedUserIds: [] });
+    try {
+      const saved = JSON.parse(localStorage.getItem(draftKey));
+      setForm(saved && typeof saved === 'object' && !Array.isArray(saved) ? { ...emptyTerritoryForm, ...saved } : emptyTerritoryForm);
+    } catch { setForm(emptyTerritoryForm); }
     setShowModal(true);
   };
 
+  const clearDraft = () => {
+    setForm(emptyTerritoryForm);
+    setNameError('');
+    try { localStorage.removeItem(draftKey); } catch { /* Storage may be unavailable. */ }
+  };
+
   const openEdit = (t) => {
+    setNameError('');
     setEditing(t);
     setForm({
       name: t.name || '',
@@ -99,7 +111,9 @@ export default function Territories() {
   };
 
   const save = async () => {
+    if (isGeneric && territoryNameError(form.name)) { setNameError(territoryNameError(form.name)); return; }
     if (!form.name.trim()) { showToast('Name is required', 'error'); return; }
+    setNameError('');
     if (isGeneric && !form.country) { showToast('Country is required', 'error'); return; }
     const payload = {
       name: form.name.trim(),
@@ -123,6 +137,7 @@ export default function Territories() {
         showToast('Territory updated');
       } else {
         await fetchApi('/api/territories', { method: 'POST', body: JSON.stringify(payload) });
+        try { localStorage.removeItem(draftKey); } catch { /* Storage may be unavailable. */ }
         showToast('Territory created');
       }
       setShowModal(false);
@@ -399,8 +414,9 @@ export default function Territories() {
             <div data-territory-modal-region="body" style={isGeneric ? { minHeight: 0, overflowY: 'auto', overflowX: 'hidden', padding: '1rem 1.75rem', scrollbarGutter: 'stable' } : undefined}>
 
             <div style={{ marginBottom: '1rem' }}>
-              <label htmlFor="territory-name" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Name{isGeneric ? ' *' : ''}</label>
-              <input id="territory-name" className="input-field" required={isGeneric} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="e.g. North America West" style={{ boxSizing: 'border-box', width: '100%', marginTop: 4 }} />
+              <label htmlFor="territory-name" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Name{isGeneric && <> <span style={{ color: 'var(--danger-color, #dc2626)' }}>*</span></>}</label>
+              <input id="territory-name" className="input-field" required={isGeneric} aria-invalid={Boolean(nameError)} aria-describedby={nameError ? 'territory-name-error' : undefined} value={form.name} onChange={e => { setForm({ ...form, name: e.target.value }); setNameError(isGeneric && e.target.value ? territoryNameError(e.target.value) : ''); }} onBlur={() => { if (isGeneric) setNameError(territoryNameError(form.name)); }} placeholder="e.g. North America West" style={{ boxSizing: 'border-box', width: '100%', marginTop: 4 }} />
+              {nameError && <div id="territory-name-error" role="alert" style={{ color: 'var(--danger-color, #dc2626)', fontSize: '0.8rem', marginTop: 4 }}>{nameError}</div>}
             </div>
 
             {isGeneric ? (
@@ -416,7 +432,7 @@ export default function Territories() {
                   <textarea id="territory-description" className="input-field" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Describe this territory" rows={3} style={{ boxSizing: 'border-box', width: '100%', marginTop: 4, resize: 'vertical' }} />
                 </div>
                 <div style={{ marginBottom: '1rem' }}>
-                  <label htmlFor="territory-country" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Country *</label>
+                  <label htmlFor="territory-country" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Country <span style={{ color: 'var(--danger-color, #dc2626)' }}>*</span></label>
                   <SearchableSelect
                     id="territory-country"
                     ariaLabel="Country"
@@ -446,6 +462,7 @@ export default function Territories() {
             {editing && <div style={{ display: 'flex', justifyContent: 'flex-start', marginTop: '0.25rem', marginBottom: '1rem' }}><button type="button" className="btn-secondary" onClick={() => { setShowModal(false); openAssignment(editing); }}>Manage staff</button></div>}
             </div>
             <div data-territory-modal-region="footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', padding: isGeneric ? '1rem 1.75rem 1.75rem' : 0, borderTop: isGeneric ? '1px solid var(--border-color)' : 0, background: isGeneric ? 'var(--modal-bg)' : undefined, position: isGeneric ? 'relative' : undefined, zIndex: isGeneric ? 1 : undefined }}>
+              {!editing && <button type="button" onClick={clearDraft} className="btn-secondary" style={{ marginRight: 'auto' }}>Clear</button>}
               <button onClick={() => setShowModal(false)} className="btn-secondary">Cancel</button>
               <button onClick={save} className="btn-primary">{editing ? 'Save Changes' : 'Create Territory'}</button>
             </div>

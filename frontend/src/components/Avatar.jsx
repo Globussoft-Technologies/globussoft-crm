@@ -126,7 +126,7 @@ const Avatar = ({
         lineHeight: 1,
         userSelect: 'none',
         flexShrink: 0,
-        overflow: 'hidden',
+        overflow: 'visible',
       }}
     >
       {showImage ? (
@@ -138,6 +138,7 @@ const Avatar = ({
             width: '100%',
             height: '100%',
             objectFit: 'cover',
+            borderRadius: '50%',
             display: 'block',
           }}
         />

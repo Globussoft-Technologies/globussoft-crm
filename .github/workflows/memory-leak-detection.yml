@@ -206,17 +206,17 @@ jobs:
           set -euo pipefail
           npm ci --no-audit --no-fund
           # A Vitest fork is reused across files and can retain jsdom/module
-          # memory until the process exits. Run 1/32 of the suite per process.
-          # Push/PR jobs each own four groups; the weekly job owns all 32.
+          # memory until the process exits. Run 1/64 of the suite per process.
+          # Push/PR jobs each own eight groups; the weekly job owns all 64.
           if [ "${{ github.event_name }}" = "schedule" ]; then
             first=1
-            last=32
+            last=64
           else
-            first=$(( (${{ matrix.shard }} - 1) * 4 + 1 ))
-            last=$(( first + 3 ))
+            first=$(( (${{ matrix.shard }} - 1) * 8 + 1 ))
+            last=$(( first + 7 ))
           fi
           for ((group=first; group<=last; group++)); do
-            node --max-old-space-size=1536 ./node_modules/.bin/vitest run --shard="$group/32" --reporter=default --reporter=json --outputFile="test-results/memory-${group}.json"
+            node --max-old-space-size=1536 ./node_modules/.bin/vitest run --shard="$group/64" --reporter=default --reporter=json --outputFile="test-results/memory-${group}.json"
           done
           echo "::notice::Frontend vitest completed within 1.5 GB heap ceiling"
 

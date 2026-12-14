@@ -32,13 +32,16 @@ vi.mock('../utils/api', () => ({
 
 const notifySuccess = vi.fn();
 const notifyError = vi.fn();
+const notifyInfo = vi.fn();
+const notifyConfirm = () => Promise.resolve(true);
+const notify = {
+  success: notifySuccess,
+  error: notifyError,
+  info: notifyInfo,
+  confirm: notifyConfirm,
+};
 vi.mock('../utils/notify', () => ({
-  useNotify: () => ({
-    success: notifySuccess,
-    error: notifyError,
-    info: vi.fn(),
-    confirm: () => Promise.resolve(true),
-  }),
+  useNotify: () => notify,
 }));
 
 // Settings.jsx pulls ThemeContext + AuthContext from App.jsx; stub the

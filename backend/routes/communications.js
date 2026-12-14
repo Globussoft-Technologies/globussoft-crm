@@ -687,8 +687,7 @@ router.post("/send-email", communicationsWriteGate, composeAttachmentUpload, ema
       // the existing unconfigured-provider contract.
       const failedProviderSend = !mailResult.sent && (
         String(mailResult.reason || "").startsWith("sendgrid_") ||
-        mailResult.reason === "send_error" ||
-        (isGenericCrm && mailResult.reason === "no_api_key")
+        mailResult.reason === "send_error"
       );
       if (failedProviderSend && emailRecord) {
         try {

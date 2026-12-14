@@ -469,7 +469,7 @@ describe('POST /send-email — Travel SendGrid BYOK identity', () => {
     expect(prisma.emailMessage.delete).toHaveBeenCalledWith({ where: { id: 1001 } });
   });
 
-  test('does not keep an undelivered Generic CRM email when SendGrid is unconfigured', async () => {
+  test('keeps a Generic CRM email for local tracking when SendGrid is unconfigured', async () => {
     const res = await request(makeApp())
       .post('/api/communications/send-email')
       .send({ to: 'client@example.com', subject: 'Follow up', body: 'Hello' });
@@ -477,11 +477,9 @@ describe('POST /send-email — Travel SendGrid BYOK identity', () => {
     expect(res.status).toBe(200);
     expect(res.body.delivered).toBe(false);
     expect(res.body.reason).toBe('no_api_key');
-    expect(res.body.email).toBeNull();
-    expect(prisma.emailTracking.deleteMany).toHaveBeenCalledWith({
-      where: { emailId: 1001, tenantId: 1 },
-    });
-    expect(prisma.emailMessage.delete).toHaveBeenCalledWith({ where: { id: 1001 } });
+    expect(res.body.email.id).toBe(1001);
+    expect(prisma.emailTracking.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.emailMessage.delete).not.toHaveBeenCalled();
   });
 });
 

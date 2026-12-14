@@ -5103,7 +5103,6 @@ describe('Leads — Callified campaign column + bulk dial + call summary', () =>
     fireEvent.click(screen.getByRole('button', { name: 'Automation' }));
     fireEvent.click(screen.getByLabelText(/Enable automatic dialing for new leads/i));
     await waitFor(() => expect(findSavedCallSetting('feature.callified.auto_dial_new_leads.enabled')?.value).toBe('false'), { timeout: 2000 });
-    expect(screen.getByRole('status')).toHaveTextContent('Saving');
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('All changes saved.'), { timeout: 3000 });
     expect(screen.getByRole('dialog', { name: 'Automation' })).toBeInTheDocument();
     expect(screen.getByLabelText(/Enable automatic dialing for new leads/i)).not.toBeChecked();

@@ -3865,6 +3865,7 @@ const Leads = ({ initialListState = null } = {}) => {
   const automationDirtyRef = useRef(false);
   const automationSaveRef = useRef(null);
   const [callSettingsSaving, setCallSettingsSaving] = useState(false);
+  const closeAfterAutomationSaveRef = useRef(false);
   // Generic CRM Leads page — DNP retry settings (max retries + interval).
   const [dnpRetryEnabled, setDnpRetryEnabled] = useState(true);
   const [dnpMaxRetries, setDnpMaxRetries] = useState(3);
@@ -6159,11 +6160,12 @@ const Leads = ({ initialListState = null } = {}) => {
   ]);
 
   const closeCallSettings = useCallback(() => {
+    if (callSettingsSaving) { closeAfterAutomationSaveRef.current = true; return; }
     if (automationDirtyRef.current) { void automationSaveRef.current?.({ close: true }); return; }
     setAiSettingsOpen(false);
     // Discard unsaved draft values and restore the last server state.
     loadCallSettings();
-  }, [loadCallSettings]);
+  }, [callSettingsSaving, loadCallSettings]);
 
   const saveAllCallSettings = async ({ close = true, quiet = false } = {}) => {
     if (!canManageCallSettings || callSettingsSaving) return;
@@ -6233,18 +6235,15 @@ const Leads = ({ initialListState = null } = {}) => {
     automationDirtyRef.current = false; setAutomationDirty(false);
     setAutomationSaveStatus('Saving…');
     try {
-      await Promise.all([
-        fetchApi("/api/tenant-settings/callified", {
-          method: "PUT",
-          body: JSON.stringify({
-            settings: settings.map(([key, value]) => ({
-              key,
-              value: String(value),
-            })),
-          }),
+      await fetchApi("/api/tenant-settings/callified", {
+        method: "PUT",
+        body: JSON.stringify({
+          settings: settings.map(([key, value]) => ({
+            key,
+            value: String(value),
+          })),
         }),
-        new Promise((resolve) => window.setTimeout(resolve, 1200)),
-      ]);
+      });
       setDnpMaxRetries(normalized.dnpMaxRetries);
       setDnpIntervalMinutes(normalized.dnpIntervalMinutes);
       setDnpDayInterval(normalized.dnpDayInterval);
@@ -6255,13 +6254,15 @@ const Leads = ({ initialListState = null } = {}) => {
       setSavedAutoRefreshEnabled(autoRefreshEnabled);
       setSavedPendingRetryEnabled(pendingRetryEnabled);
       setAutomationSaveStatus('All changes saved.');
-      if (close) setAiSettingsOpen(false);
+      if (close || closeAfterAutomationSaveRef.current) setAiSettingsOpen(false);
+      closeAfterAutomationSaveRef.current = false;
       if (!quiet) notify.success(
         !savedPendingRetryEnabled && pendingRetryEnabled
           ? "Call settings saved. Existing eligible Pending leads will be scheduled within one minute using this retry interval."
           : "Call settings saved",
       );
     } catch (e) {
+      closeAfterAutomationSaveRef.current = false;
       notify.error(e?.body?.error || "Failed to save call settings");
       automationDirtyRef.current = true;
       setAutomationSaveStatus('Could not save. Use Done to try again.');
@@ -13210,11 +13211,8 @@ const Leads = ({ initialListState = null } = {}) => {
                             type="button"
                             className="btn-primary"
                             onClick={closeCallSettings}
-                            disabled={
-                              callSettingsSaving
-                            }
                           >
-                            {callSettingsSaving ? "Saving…" : "Done"}
+                            Done
                           </button>
                         </div>
                       </div>

@@ -377,6 +377,22 @@ test.describe('whatsapp.js — 2-way: threads + opt-outs (Wave 2 Agent KK)', () 
     });
   }
 
+  async function waitForOptOut(request, phone) {
+    let found;
+    await expect.poll(async () => {
+      const list = await request.get(
+        `${API}/whatsapp/opt-outs?phone=${encodeURIComponent(phone.slice(-7))}`,
+        { headers: auth() }
+      );
+      expect(list.status()).toBe(200);
+      const body = await list.json();
+      expect(Array.isArray(body.optOuts)).toBe(true);
+      found = body.optOuts.find((o) => o.contactPhone.endsWith(phone.slice(-10)));
+      return found?.id;
+    }, { timeout: 10_000 }).toBeTruthy();
+    return found;
+  }
+
   // ── Auth gates ──────────────────────────────────────────────────────────
   test('GET /whatsapp/threads requires auth', async ({ request }) => {
     const res = await request.get(`${API}/whatsapp/threads`);
@@ -606,38 +622,17 @@ test.describe('whatsapp.js — 2-way: threads + opt-outs (Wave 2 Agent KK)', () 
   test('inbound STOP keyword auto-records a WhatsAppOptOut row', async ({ request }) => {
     const res = await postInbound(request, PHONE_STOP, 'STOP');
     expect(res.status()).toBe(200);
-    await new Promise((r) => setTimeout(r, 350));
-
-    const list = await request.get(
-      `${API}/whatsapp/opt-outs?phone=${encodeURIComponent(PHONE_STOP.slice(-7))}`,
-      { headers: auth() }
-    );
-    expect(list.status()).toBe(200);
-    const body = await list.json();
-    expect(Array.isArray(body.optOuts)).toBe(true);
-    const found = body.optOuts.find((o) => o.contactPhone.endsWith(PHONE_STOP.slice(-10)));
-    expect(found).toBeTruthy();
-    if (found) {
-      createdOptOutIds.push(found.id);
-      expect(found.reason).toBe('STOP_KEYWORD');
-    }
+    const found = await waitForOptOut(request, PHONE_STOP);
+    createdOptOutIds.push(found.id);
+    expect(found.reason).toBe('STOP_KEYWORD');
   });
 
   test('inbound UNSUBSCRIBE keyword also auto-records opt-out (case-insensitive)', async ({ request }) => {
     const tempPhone = `+9199${stamp}9`;
     const res = await postInbound(request, tempPhone, 'unsubscribe');
     expect(res.status()).toBe(200);
-    await new Promise((r) => setTimeout(r, 350));
-
-    const list = await request.get(
-      `${API}/whatsapp/opt-outs?phone=${encodeURIComponent(tempPhone.slice(-7))}`,
-      { headers: auth() }
-    );
-    expect(list.status()).toBe(200);
-    const body = await list.json();
-    const found = body.optOuts.find((o) => o.contactPhone.endsWith(tempPhone.slice(-10)));
-    expect(found).toBeTruthy();
-    if (found) createdOptOutIds.push(found.id);
+    const found = await waitForOptOut(request, tempPhone);
+    createdOptOutIds.push(found.id);
   });
 
   test('inbound non-STOP message with the word "stopwatch" does NOT auto-record opt-out', async ({ request }) => {

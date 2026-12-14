@@ -181,7 +181,7 @@ jobs:
   frontend_memory_regression:
     runs-on: ubuntu-latest
     name: Frontend memory regression (${{ github.event_name == 'schedule' && 'full suite' || format('shard {0}/8', matrix.shard) }})
-    timeout-minutes: ${{ github.event_name == 'schedule' && 30 || 15 }}
+    timeout-minutes: ${{ github.event_name == 'schedule' && 60 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -205,11 +205,19 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
-          shard_args=()
-          if [ "${{ github.event_name }}" != "schedule" ]; then
-            shard_args+=(--shard=${{ matrix.shard }}/8)
+          # A Vitest fork is reused across files and can retain jsdom/module
+          # memory until the process exits. Run 1/32 of the suite per process.
+          # Push/PR jobs each own four groups; the weekly job owns all 32.
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            first=1
+            last=32
+          else
+            first=$(( (${{ matrix.shard }} - 1) * 4 + 1 ))
+            last=$(( first + 3 ))
           fi
-          node --max-old-space-size=1536 ./node_modules/.bin/vitest run "${shard_args[@]}" --reporter=default --reporter=json --outputFile=test-results/memory-${{ matrix.shard }}.json
+          for ((group=first; group<=last; group++)); do
+            node --max-old-space-size=1536 ./node_modules/.bin/vitest run --shard="$group/32" --reporter=default --reporter=json --outputFile="test-results/memory-${group}.json"
+          done
           echo "::notice::Frontend vitest completed within 1.5 GB heap ceiling"
 
       - name: Upload frontend memory test results
@@ -217,7 +225,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: frontend-memory-results-${{ matrix.shard }}
-          path: frontend/test-results/memory-${{ matrix.shard }}.json
+          path: frontend/test-results/memory-*.json
           if-no-files-found: ignore
           retention-days: 7
 

@@ -770,7 +770,13 @@ jobs:
         working-directory: frontend
         run: |
           set -euo pipefail
-          npm test -- --shard=${{ matrix.shard }}/8 --reporter=default --reporter=json --outputFile=test-results/frontend-${{ matrix.shard }}.json
+          # Limit retained jsdom state by starting a fresh Vitest process for
+          # each small group. Every one of the 32 groups runs exactly once.
+          first=$(( (${{ matrix.shard }} - 1) * 4 + 1 ))
+          last=$(( first + 3 ))
+          for ((group=first; group<=last; group++)); do
+            npm test -- --shard="$group/32" --reporter=default --reporter=json --outputFile="test-results/frontend-${group}.json"
+          done
           echo "::notice::Frontend unit test shard ${{ matrix.shard }}/8 passed"
 
       - name: Upload frontend test results
@@ -778,7 +784,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: frontend-unit-results-${{ matrix.shard }}
-          path: frontend/test-results/frontend-${{ matrix.shard }}.json
+          path: frontend/test-results/frontend-*.json
           if-no-files-found: ignore
           retention-days: 7
 

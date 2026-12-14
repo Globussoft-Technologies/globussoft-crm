@@ -109,9 +109,8 @@ export default defineConfig({
     css: false,
     testTimeout: 15000,
     hookTimeout: 15000,
-    // The full suite contains several large jsdom pages. Run one fork per
-    // shard so CI's per-process 1.5 GB memory ceiling is enforceable and a
-    // worker cannot take down a sibling while retaining jsdom state.
+    // The memory workflow runs small groups in fresh processes. Keep one
+    // fork per group so its 1.5 GB ceiling applies to the whole group.
     pool: "forks",
     maxWorkers: 1,
     minWorkers: 1,

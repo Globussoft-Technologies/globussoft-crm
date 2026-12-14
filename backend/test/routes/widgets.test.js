@@ -30,9 +30,10 @@ describe('GET /api/widgets/me', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic' });
+    permissions.getUserPermissions.mockResolvedValue(new Set(['leads.read', 'deals.read']));
   });
 
-  test('generic CRM returns all configured dashboard widgets without a second feature-permission filter', async () => {
+  test('generic CRM returns configured dashboard widgets allowed by role permissions', async () => {
     prisma.userRole.findFirst.mockResolvedValue({
       role: {
         id: 3,
@@ -61,7 +62,11 @@ describe('GET /api/widgets/me', () => {
       'generic-deals-analytics',
       'generic-recent-deals',
     ]);
-    expect(permissions.getUserPermissions).not.toHaveBeenCalled();
+    expect(permissions.getUserPermissions).toHaveBeenCalledWith(4, 9);
+    expect(response.body.permittedWidgets).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'generic-total-leads' }),
+      expect.objectContaining({ key: 'generic-total-deals' }),
+    ]));
   });
 
   test('every generic role receives all dashboard widgets when no layout has been configured', async () => {

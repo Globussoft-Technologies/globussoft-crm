@@ -771,7 +771,7 @@ describe('<Dashboard />', () => {
     });
 
     expect((await screen.findAllByText('My Pending Tasks')).length).toBeGreaterThan(0);
-    expect(screen.getByText('My Pipeline')).toBeInTheDocument();
+    expect(screen.getByText('My Work')).toBeInTheDocument();
     expect(screen.queryByText('Total Contacts')).not.toBeInTheDocument();
   });
 
@@ -877,7 +877,7 @@ describe('<Dashboard />', () => {
     const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
     expect(source).toMatch(/setMissedCallifiedLeadCount\(Number\.isFinite\(d\?\.total\) \? d\.total : 0\)/);
     expect(source).toMatch(/if \(active\) setMissedCallifiedLeadCount\(0\)/);
-    expect(source).toMatch(/configuredWidgetKeySet\.has\('generic-missed-callified-leads'\)/);
+    expect(source).toMatch(/configuredDefaultWidgetKeys[\s\S]*widget\.widgetKey/);
     expect(source).toMatch(/if \(widgetKey === 'generic-missed-callified-leads'\) return \['all'\]/);
     expect(source).toMatch(/const Tile = Link/);
   });

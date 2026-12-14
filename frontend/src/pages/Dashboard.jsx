@@ -1898,6 +1898,7 @@ export default function Dashboard() {
   const defaultEnabledWidgetKeys = widgetLayoutResolved
     ? configuredDefaultWidgetKeys
     : DEFAULT_GENERIC_DASHBOARD_WIDGET_KEYS;
+  const defaultWidgetOrder = new Map(DEFAULT_GENERIC_DASHBOARD_WIDGET_KEYS.map((widgetKey, index) => [widgetKey, index]));
   const catalogTiles = [
     {
       widgetKey: 'generic-total-leads', label: 'Total Leads', value: genericLeadStats.totalLeads.toLocaleString(), icon: <Users size={24} />, color: '#3b82f6',

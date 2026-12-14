@@ -148,6 +148,7 @@ describe('Omnibar (inline top-bar)', () => {
     expect(marquee).toHaveAttribute('aria-hidden', 'true');
     expect(track).toHaveTextContent(hint);
     expect(track).toHaveClass('omnibar-placeholder-marquee__track');
+    expect(marquee.classList.contains('omnibar-placeholder-marquee--generic')).toBe(vertical === 'generic');
 
     act(() => input.focus());
     await waitFor(() => {

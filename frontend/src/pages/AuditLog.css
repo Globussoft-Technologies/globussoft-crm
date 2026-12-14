@@ -251,8 +251,8 @@ body[data-vertical="generic"] .travel-audit-page .audit-log-table-card > .top-sc
 }
 
 .audit-log-search:focus-within {
-  outline: 2px solid color-mix(in srgb, var(--accent-color) 45%, transparent);
-  outline-offset: 1px;
+  outline: none;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent-color) 45%, transparent);
 }
 
 /* Travel's shared toolbar density rule overrides direct toolbar labels.

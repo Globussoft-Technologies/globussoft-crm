@@ -331,6 +331,30 @@ describe("<LeadFields />", () => {
     expect(serverFieldConfig.fieldOverrides.industry.quickAdd).toBe(true);
   });
 
+  it("updates a custom Required checkbox immediately and keeps it stable after saving", async () => {
+    authContextValue.tenant = { vertical: "generic" };
+    render(<MemoryRouter><FieldConfig /></MemoryRouter>);
+
+    const row = (await screen.findByRole("button", { name: "Alpha" })).closest(".field-config-row");
+    const required = within(row).getByRole("checkbox", { name: "Required" });
+    expect(required).not.toBeChecked();
+
+    fireEvent.click(required);
+    expect(required).toBeChecked();
+    expect(required).toBeDisabled();
+    expect(required.closest("label")).toHaveClass("is-saving-required");
+    expect(pendingPuts).toHaveLength(1);
+    expect(fetchApiMock).toHaveBeenCalledWith("/api/lead-custom-fields/1", {
+      method: "PUT",
+      body: JSON.stringify({ isRequired: true }),
+    });
+
+    flushPendingPuts();
+    await waitFor(() => expect(required).toBeEnabled());
+    expect(required).toBeChecked();
+    expect(required.closest("label")).not.toHaveClass("is-saving-required");
+  });
+
   it("restores collapsed generic groups after leaving and returning to Field Config", async () => {
     authContextValue.tenant = { id: 42, vertical: "generic" };
     const user = userEvent.setup();

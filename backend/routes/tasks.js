@@ -782,6 +782,9 @@ router.post("/", verifyToken, requireTaskWrite, async (req, res) => {
     )) {
       return res.status(400).json({ error: "Task name, type, priority, due date, and assignee are required.", code: "REQUIRED_TASK_FIELDS_MISSING" });
     }
+    if (genericTenant && !/\p{L}/u.test(String(title))) {
+      return res.status(400).json({ error: "Task name must contain at least one letter.", code: "TASK_NAME_LETTER_REQUIRED" });
+    }
     // #163: reject invalid status / priority instead of silently coercing.
     const normalizedStatus = normalizeTaskStatusForTenant(req.body.status, travelTenant);
     const inputErr = validateTaskInput({ ...req.body, status: normalizedStatus }, { travelTenant });

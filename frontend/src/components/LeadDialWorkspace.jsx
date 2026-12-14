@@ -231,14 +231,15 @@ export function LeadDialRuns({ refreshKey = 0, managedRefresh = false, campaigns
   const [historyCount, setHistoryCount] = useState(null);
   const [busy, setBusy] = useState(null);
   const [loadError, setLoadError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const [paused, setPaused] = useState(false);
   const [queues, setQueues] = useState(null);
   const [clock, setClock] = useState(null);
   const requestVersion = useRef(0);
-  const load = useCallback(async () => {
+  const load = useCallback(async (fresh = false) => {
     const version = ++requestVersion.current;
     try {
-      const result = await fetchApi('/api/callified/dial-jobs?includeQueues=1', { silent: true });
+      const result = await fetchApi('/api/callified/dial-jobs?includeQueues=1', { silent: true, ...(fresh ? { cache: 'no-store' } : {}) });
       if (version !== requestVersion.current) return;
       setJobs(result?.jobs || []);
       setQueues(result?.queues || null);
@@ -248,6 +249,17 @@ export function LeadDialRuns({ refreshKey = 0, managedRefresh = false, campaigns
     }
     catch { if (version === requestVersion.current) setLoadError('Dial runs are unavailable. Refresh to try again.'); }
   }, []);
+  const refreshRuns = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        load(true),
+        new Promise(resolve => window.setTimeout(resolve, 1200)),
+      ]);
+    }
+    finally { setRefreshing(false); }
+  };
   useEffect(() => {
     let disposed = false; let timer;
     const poll = async () => {
@@ -288,12 +300,13 @@ export function LeadDialRuns({ refreshKey = 0, managedRefresh = false, campaigns
     finally { setBusy(null); }
   };
   const queueCount = queues ? queues.pending.due + queues.pending.upcoming + queues.dnp.due + queues.dnp.upcoming + queues.autoDial.queued + queues.autoDial.submitting + queues.activeCalls : 0;
-  return <section className="lead-dial-runs dial-run-workspace" aria-label="Dial runs">
+  return <section className="lead-dial-runs dial-run-workspace" aria-label="Dial runs" aria-busy={refreshing}>
     <div className="lead-dial-runs-heading">
       <strong><CalendarClock size={16} /> Dial runs</strong>
       {managedRefresh && connected != null && <span className="cs-pill" data-tone={connected ? 'COMPLETED' : 'FAILED'}>Callified {connected ? 'connected' : 'disconnected'}</span>}
-      {!managedRefresh && <button type="button" aria-label="Refresh dial runs" onClick={load}>Refresh</button>}
+      {!managedRefresh && <button type="button" aria-label="Refresh dial runs" onClick={refreshRuns} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>}
     </div>
+    {refreshing && <div className="dial-run-refresh-overlay" role="status" aria-label="Refreshing dial runs"><span className="dial-run-refresh-spinner" /></div>}
     <div className="lead-dial-run-filters" aria-label="Filter dial runs">
       <button type="button" className="btn-secondary" aria-pressed={view === 'open'} onClick={() => setView('open')}>Active &amp; upcoming{managedRefresh ? ` (${activeQueueSize(jobs, queues)})` : openRuns.length > 0 && ` (${openRuns.length})`}</button>
       <button type="button" className="btn-secondary" aria-pressed={view === 'previous'} onClick={() => setView('previous')}>Past runs{!managedRefresh || historyCount !== null ? ` (${managedRefresh ? historyCount : previousRuns.length})` : ''}</button>

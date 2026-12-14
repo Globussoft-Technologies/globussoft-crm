@@ -668,6 +668,28 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     expect(wellnessDialog.querySelector('.create-lead-form--generic')).toBeNull();
   });
 
+  it('keeps a generic Create Lead draft after closing and remounting until Clear is clicked', async () => {
+    const auth = {
+      user: { userId: 1, role: 'ADMIN' },
+      tenant: { id: 1, vertical: 'generic', name: 'Generic CRM' },
+      loading: false,
+    };
+    const view = renderLeads(auth);
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalled());
+    openDrawer();
+    fireEvent.change(screen.getByPlaceholderText('Email Address'), { target: { value: 'draft@example.com' } });
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Create Lead' })).getByRole('button', { name: 'Cancel' }));
+    openDrawer();
+    expect(screen.getByPlaceholderText('Email Address')).toHaveValue('draft@example.com');
+    view.unmount();
+
+    renderLeads(auth);
+    openDrawer();
+    expect(screen.getByPlaceholderText('Email Address')).toHaveValue('draft@example.com');
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Create Lead' })).getByRole('button', { name: 'Clear' }));
+    expect(screen.getByPlaceholderText('Email Address')).toHaveValue('');
+  });
+
   it('defaults to six standard fields and lets generic users opt into custom fields', async () => {
     window.localStorage.setItem(
       'globuscrm.leads.createFields.v1.1.1',
@@ -1635,6 +1657,19 @@ describe('Leads Freshsales-style list UI affordances', () => {
 
     fireEvent.click(editButton);
     expect(screen.getByLabelText('Edit Name for Alice Lead')).toHaveValue('Alice Lead');
+  });
+
+  it('explains invalid characters in one toast for a generic lead name', async () => {
+    renderLeads(authValue);
+    await screen.findByRole('link', { name: 'Alice Lead' });
+    fireEvent.click(screen.getByLabelText('Edit Name for Alice Lead'));
+    const input = screen.getByLabelText('Edit Name for Alice Lead');
+    fireEvent.change(input, { target: { value: 'Alice-Lead' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(notifyError).toHaveBeenCalledWith(expect.stringContaining('Remove numbers and symbols such as hyphens (-) or apostrophes'));
+    fireEvent.blur(input);
+    expect(notifyError).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('saves built-in column edits inline without opening the full edit drawer', async () => {
@@ -2690,6 +2725,13 @@ describe('Leads  vertical-aware form schema (#600)', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Name can contain letters and spaces only. Numbers and special characters are not allowed.',
     );
+    for (const invalidName of ['Anne-Marie', "O'Connor", 'José Silva']) {
+      fireEvent.change(nameInput, { target: { value: invalidName } });
+      expect(nameInput).toHaveValue('');
+    }
+    fireEvent.change(nameInput, { target: { value: 'Priya Sharma' } });
+    expect(nameInput).toHaveValue('Priya Sharma');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('filters non-digits from the phone input for Generic CRM', async () => {
@@ -5061,6 +5103,7 @@ describe('Leads — Callified campaign column + bulk dial + call summary', () =>
     fireEvent.click(screen.getByRole('button', { name: 'Automation' }));
     fireEvent.click(screen.getByLabelText(/Enable automatic dialing for new leads/i));
     await waitFor(() => expect(findSavedCallSetting('feature.callified.auto_dial_new_leads.enabled')?.value).toBe('false'), { timeout: 2000 });
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('All changes saved.'), { timeout: 3000 });
     expect(screen.getByRole('dialog', { name: 'Automation' })).toBeInTheDocument();
     expect(screen.getByLabelText(/Enable automatic dialing for new leads/i)).not.toBeChecked();
   });

@@ -1128,6 +1128,24 @@ describe("POST /api/billing — create invoice (#158 #177 #198)", () => {
     expect(createArgs.data.invoiceNum).toMatch(/^INV-/);
   });
 
+  test.each(['PAID', 'OVERDUE'])("Generic CRM creation saves requested %s status", async (status) => {
+    const dueDate = new Date(Date.now() + 7 * 86400000).toISOString();
+    prisma.tenant.findUnique.mockResolvedValue({ defaultCurrency: 'INR' });
+    prisma.invoice.create.mockResolvedValue({ id: 1002, amount: 250, status });
+    const res = await request(makeApp()).post('/api/billing').send({ amount: 250, dueDate, contactId: 42, status });
+    expect(res.status).toBe(201);
+    expect(prisma.invoice.create.mock.calls[0][0].data).toMatchObject({ status });
+    expect(prisma.invoice.create.mock.calls[0][0].data.paidAt instanceof Date).toBe(status === 'PAID');
+  });
+
+  test('Generic CRM rejects an unsupported invoice status', async () => {
+    const dueDate = new Date(Date.now() + 7 * 86400000).toISOString();
+    const res = await request(makeApp()).post('/api/billing').send({ amount: 250, dueDate, contactId: 42, status: 'VOIDED' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INVALID_STATUS');
+    expect(prisma.invoice.create).not.toHaveBeenCalled();
+  });
+
   test("uses the tenant currency by default and accepts an explicit invoice currency", async () => {
     const futureDate = new Date(Date.now() + 7 * 86400000).toISOString();
     prisma.tenant.findUnique.mockResolvedValue({ defaultCurrency: "INR" });

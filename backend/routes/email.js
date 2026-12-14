@@ -87,9 +87,9 @@ router.get('/', verifyToken, async (req, res) => {
     const where = { tenantId: req.user.tenantId };
     if (req.query.unread === '1') {
       where.read = false;
-      // This endpoint backs the Communication > Inbox badge. Keep sent mail
-      // out of that badge so bulk "mark all as read" can bring it to zero.
-      if (!req.query.folder) where.direction = 'INBOUND';
+      // Generic CRM's All mailbox and bulk actions include sent mail. Other
+      // verticals retain the inbound-only Inbox badge.
+      if (!req.query.folder && req.user.vertical !== 'generic') where.direction = 'INBOUND';
     }
     if (req.query.folder === 'inbox') where.direction = 'INBOUND';
     if (req.query.folder === 'sent') where.direction = 'OUTBOUND';

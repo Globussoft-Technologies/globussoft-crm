@@ -97,6 +97,21 @@ describe('calling workspace', () => {
     expect(screen.getByText('Dial run #3', { selector: 'strong' })).toBeVisible();
     expect(screen.getByText('2 skipped')).toBeVisible();
   });
+  it('refreshes the popup content without reloading the Leads page', async () => {
+    render(<LeadDialRuns />);
+    await screen.findByText('Nothing running or scheduled');
+    let finishRefresh;
+    fetchApi.mockImplementationOnce(() => new Promise(resolve => { finishRefresh = resolve; }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh dial runs' }));
+    expect(screen.getByRole('region', { name: 'Dial runs' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('status', { name: 'Refreshing dial runs' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh dial runs' })).toHaveTextContent('Refreshing…');
+    expect(fetchApi).toHaveBeenCalledWith('/api/callified/dial-jobs?includeQueues=1', expect.objectContaining({ cache: 'no-store' }));
+    finishRefresh({ jobs: [{ id: 12, status: 'running', total: 1, completed: 0, skipped: 0, failed: 0 }] });
+    expect(await screen.findByText('Dial run #12', { selector: 'strong' })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Dial runs' })).toHaveAttribute('aria-busy', 'false'), { timeout: 2000 });
+    expect(screen.queryByText('Dial runs refreshed.')).toBeNull();
+  });
   it('shows five past runs at a time with their recorded outcome counts', async () => {
     fetchApi.mockResolvedValue({ jobs: Array.from({ length: 7 }, (_, index) => ({
       id: index + 1, status: 'completed', total: 2, completed: 2, skipped: 0, failed: 0,

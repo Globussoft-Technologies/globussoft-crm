@@ -139,6 +139,10 @@ const TASK_OUTCOMES = [
 ];
 const VISIT_TYPES = ['Meeting', 'Site Visit'];
 const TASK_ASSIGNMENT_RULES_KEY = 'generic.taskAssignmentRules';
+const emptyTaskRuleDraft = () => ({
+  id: `task-rule-${Date.now()}`,
+  name: '', mappings: [{ assignerRole: 'ADMIN', assigneeRole: 'MANAGER' }], isActive: true, isDefault: false,
+});
 
 const normalizeTaskAssignmentRules = (rules, preferredRuleId = null) => {
   if (!Array.isArray(rules) || rules.length === 0) return [];
@@ -196,6 +200,7 @@ export default function Tasks() {
   const navigate = useNavigate();
   const { hasPermission, isReady: permsReady } = usePermissions();
   const [tasks, setTasks] = useState([]);
+  const [selectedStat, setSelectedStat] = useState('');
   const [activePage, setActivePage] = useState(1);
   const [completedPage, setCompletedPage] = useState(1);
   const [activeTotal, setActiveTotal] = useState(0);
@@ -208,6 +213,7 @@ export default function Tasks() {
   const [taskContactSearch, setTaskContactSearch] = useState('');
   const [allTags, setAllTags] = useState([]);
   const [newTask, setNewTask] = useState(EMPTY_FORM);
+  const [taskNameError, setTaskNameError] = useState('');
   const [taskContext, setTaskContext] = useState(null);
   const travelTaskReturnToRef = useRef('');
   const [showTagPicker, setShowTagPicker] = useState(false);
@@ -223,6 +229,10 @@ export default function Tasks() {
   const isGeneric = !isTravel && !isWellness;
   const role = String(user?.role || '').toUpperCase();
   const currentUserId = user?.userId || user?.id || null;
+  const taskDraftKey = isGeneric && tenant?.id && currentUserId
+    ? `generic-task-draft:${tenant.id}:${currentUserId}` : null;
+  const ruleDraftKey = isGeneric && tenant?.id && currentUserId
+    ? `generic-task-rules-draft:${tenant.id}:${currentUserId}` : null;
   const roleFallbackCanManage = !isWellness && ['ADMIN', 'MANAGER', 'OWNER'].includes(role);
   const canAssignGenericTasks = isGeneric && ['ADMIN', 'MANAGER'].includes(role);
   const canCreateGenericTaskForSelf = isGeneric && role === 'USER';
@@ -278,6 +288,14 @@ export default function Tasks() {
   // X / ESC / outside-click; submit handler is preserved verbatim.
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [creating, setCreating] = useState(false);
+  useEffect(() => {
+    if (!creating || !taskDraftKey) return;
+    try {
+      if (JSON.stringify(newTask) !== JSON.stringify(EMPTY_FORM)) {
+        localStorage.setItem(taskDraftKey, JSON.stringify(newTask));
+      }
+    } catch { /* Storage may be unavailable; the form still works. */ }
+  }, [creating, newTask, taskDraftKey]);
   const [selectedTask, setSelectedTask] = useState(null);
   const [editingTask, setEditingTask] = useState(false);
   const [editTask, setEditTask] = useState(EMPTY_FORM);
@@ -286,9 +304,19 @@ export default function Tasks() {
   const [showTaskHistory, setShowTaskHistory] = useState(false);
   const [showTaskRules, setShowTaskRules] = useState(false);
   const [taskRules, setTaskRules] = useState([]);
-  const [taskRuleDraft, setTaskRuleDraft] = useState({
-    id: '', name: '', mappings: [{ assignerRole: 'ADMIN', assigneeRole: 'MANAGER' }], isActive: true, isDefault: false,
-  });
+  const [taskRuleDraft, setTaskRuleDraft] = useState(emptyTaskRuleDraft);
+  const [taskRuleNameTouched, setTaskRuleNameTouched] = useState(false);
+  const savedTaskRulesRef = useRef([]);
+  useEffect(() => {
+    if (!showTaskRules || !ruleDraftKey) return;
+    try {
+      const hasDraft = taskRuleDraft.name || JSON.stringify(taskRules) !== JSON.stringify(savedTaskRulesRef.current)
+        || taskRuleDraft.mappings.length !== 1
+        || taskRuleDraft.mappings[0]?.assignerRole !== 'ADMIN'
+        || taskRuleDraft.mappings[0]?.assigneeRole !== 'MANAGER';
+      if (hasDraft) localStorage.setItem(ruleDraftKey, JSON.stringify({ taskRuleDraft, taskRules }));
+    } catch { /* Storage may be unavailable. */ }
+  }, [showTaskRules, ruleDraftKey, taskRuleDraft, taskRules]);
   const [taskRulesSaving, setTaskRulesSaving] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -469,19 +497,36 @@ export default function Tasks() {
   };
 
   const openTaskRules = async () => {
-    setShowTaskRules(true);
+    let savedRules = [];
     try {
       const setting = await fetchApi(`/api/tenant-settings/${encodeURIComponent(TASK_ASSIGNMENT_RULES_KEY)}`, { silent: true });
       const raw = setting?.value || setting?.defaultValue || '[]';
       const parsed = JSON.parse(raw);
-      setTaskRules(normalizeTaskAssignmentRules(Array.isArray(parsed) ? parsed : []));
+      savedRules = normalizeTaskAssignmentRules(Array.isArray(parsed) ? parsed : []);
     } catch {
-      setTaskRules([]);
+      savedRules = [];
     }
-    setTaskRuleDraft({
-      id: `task-rule-${Date.now()}`,
-      name: '', mappings: [{ assignerRole: 'ADMIN', assigneeRole: 'MANAGER' }], isActive: true, isDefault: false,
-    });
+    savedTaskRulesRef.current = savedRules;
+    let draft = null;
+    if (ruleDraftKey) {
+      try { draft = JSON.parse(localStorage.getItem(ruleDraftKey)); } catch { /* Ignore invalid drafts. */ }
+    }
+    setTaskRules(Array.isArray(draft?.taskRules) ? draft.taskRules : savedRules);
+    setTaskRuleDraft(draft?.taskRuleDraft && typeof draft.taskRuleDraft === 'object'
+      && Array.isArray(draft.taskRuleDraft.mappings)
+      ? { ...emptyTaskRuleDraft(), ...draft.taskRuleDraft, name: String(draft.taskRuleDraft.name || '') }
+      : emptyTaskRuleDraft());
+    setTaskRuleNameTouched(false);
+    setShowTaskRules(true);
+  };
+
+  const clearTaskRulesDraft = () => {
+    if (ruleDraftKey) {
+      try { localStorage.removeItem(ruleDraftKey); } catch { /* Storage may be unavailable. */ }
+    }
+    setTaskRules(savedTaskRulesRef.current);
+    setTaskRuleDraft(emptyTaskRuleDraft());
+    setTaskRuleNameTouched(false);
   };
 
   const saveTaskRules = async () => {
@@ -494,7 +539,12 @@ export default function Tasks() {
         || taskRuleDraft.mappings.some((mapping) => mapping.assignerRole !== 'ADMIN' || mapping.assigneeRole !== 'MANAGER'),
       );
       if (hasDraftContent) {
+        if (taskRuleDraft.name.trim().length > 50) {
+          setTaskRuleNameTouched(true);
+          return;
+        }
         if (!taskRuleDraft.name.trim() || !taskRuleDraft.mappings.length || taskRuleDraft.mappings.some((mapping) => !mapping.assignerRole || !mapping.assigneeRole)) {
+          setTaskRuleNameTouched(true);
           notify.error('Complete the current rule before saving.');
           setTaskRulesSaving(false);
           return;
@@ -512,6 +562,9 @@ export default function Tasks() {
         method: 'PUT',
         body: JSON.stringify({ value: JSON.stringify(rulesToSave), category: 'task-assignment' }),
       });
+      if (ruleDraftKey) {
+        try { localStorage.removeItem(ruleDraftKey); } catch { /* Storage may be unavailable. */ }
+      }
       notify.success('Task assignment rules saved.');
       setShowTaskRules(false);
     } catch (error) {
@@ -522,7 +575,12 @@ export default function Tasks() {
   };
 
   const addTaskRule = () => {
+    if (taskRuleDraft.name.trim().length > 50) {
+      setTaskRuleNameTouched(true);
+      return;
+    }
     if (!taskRuleDraft.name.trim() || !Array.isArray(taskRuleDraft.mappings) || taskRuleDraft.mappings.length === 0 || taskRuleDraft.mappings.some((mapping) => !mapping.assignerRole || !mapping.assigneeRole)) {
+      setTaskRuleNameTouched(true);
       notify.error('Enter a rule name and complete each role mapping.');
       return;
     }
@@ -533,10 +591,8 @@ export default function Tasks() {
         : [...current, nextRule];
       return normalizeTaskAssignmentRules(nextRules, nextRule.isActive ? nextRule.id : null);
     });
-    setTaskRuleDraft({
-      id: `task-rule-${Date.now()}`,
-      name: '', mappings: [{ assignerRole: 'ADMIN', assigneeRole: 'MANAGER' }], isActive: true, isDefault: false,
-    });
+    setTaskRuleDraft(emptyTaskRuleDraft());
+    setTaskRuleNameTouched(false);
   };
 
   const editTaskRule = (rule) => setTaskRuleDraft({
@@ -564,10 +620,28 @@ export default function Tasks() {
   };
 
   const openCreate = () => {
-    setNewTask(EMPTY_FORM);
+    let draft = EMPTY_FORM;
+    if (taskDraftKey) {
+      try {
+        const saved = JSON.parse(localStorage.getItem(taskDraftKey));
+        if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+          draft = { ...EMPTY_FORM, ...saved, tagIds: Array.isArray(saved.tagIds) ? saved.tagIds : [] };
+        }
+      } catch { /* Ignore an invalid or unavailable draft. */ }
+    }
+    setNewTask(draft);
+    setTaskNameError('');
     setTaskContext(null);
     setShowTagPicker(false);
     setCreating(true);
+  };
+
+  const clearCreateDraft = () => {
+    if (taskDraftKey) {
+      try { localStorage.removeItem(taskDraftKey); } catch { /* Storage may be unavailable. */ }
+    }
+    setNewTask(EMPTY_FORM);
+    setTaskNameError('');
   };
 
   const closeCreate = () => {
@@ -581,6 +655,10 @@ export default function Tasks() {
 
   const createTask = async (e) => {
     e.preventDefault();
+    if (isGeneric && !/\p{L}/u.test(newTask.title)) {
+      setTaskNameError('Task name must contain at least one letter.');
+      return;
+    }
     try {
       // #313: <input type="datetime-local"> returns a wall-clock string
       // ("2026-05-20T15:30") with no timezone. Sending it bare to the server
@@ -611,6 +689,9 @@ export default function Tasks() {
         targetUserId: newTask.assignedToId || undefined,
       };
       const created = await fetchApi('/api/tasks', { method: 'POST', body: JSON.stringify(payload) });
+      if (taskDraftKey) {
+        try { localStorage.removeItem(taskDraftKey); } catch { /* Storage may be unavailable. */ }
+      }
       setNewTask(EMPTY_FORM);
       setTaskContext(null);
       setCreating(false);
@@ -829,6 +910,9 @@ export default function Tasks() {
   const allCompletedTasks = tasks.filter(t => t.status === 'Completed');
   const pendingCount = tasks.filter((t) => t.status === 'Pending').length;
   const pendingAndInProgressCount = tasks.filter((t) => ['Pending', 'In Progress'].includes(t.status)).length;
+  const allTasksCount = (activeTotal || completedTotal)
+    ? activeTotal + completedTotal
+    : pendingAndInProgressCount + allCompletedTasks.length;
   const inProgressCount = allActiveTasks.filter(t => t.status === 'In Progress').length;
 
   const criticalCount = allActiveTasks.filter(t => normalizePriority(t.priority) === 'Critical').length;
@@ -893,13 +977,25 @@ export default function Tasks() {
     return true;
   };
 
-  const activeTasks = allActiveTasks.filter(matchesFilters);
+  const statMatches = (task) => {
+    if (selectedStat === 'pending') return task.status === 'Pending';
+    if (selectedStat === 'progress') return task.status === 'In Progress';
+    if (selectedStat === 'completed') return task.status === 'Completed';
+    if (selectedStat === 'critical') return normalizePriority(task.priority) === 'Critical';
+    if (selectedStat === 'high') return normalizePriority(task.priority) === 'High';
+    if (selectedStat === 'overdue') return isOverdue(task);
+    return true;
+  };
+  const activeTasks = (isGeneric && selectedStat === 'completed' ? allCompletedTasks
+    : isGeneric && selectedStat === 'all' ? [...allActiveTasks, ...allCompletedTasks] : allActiveTasks)
+    .filter(task => matchesFilters(task) && statMatches(task));
   const completedTasks = allCompletedTasks.filter(matchesFilters);
 
   const filtersActive = Boolean(
-    filters.q || filters.priority || filters.type || filters.assignee || filters.assignment || filters.due || filters.overdueOnly,
+    filters.q || filters.priority || filters.type || filters.assignee || filters.assignment || filters.due || filters.overdueOnly || selectedStat,
   );
-  const clearFilters = () => setFilters(EMPTY_FILTERS);
+  const clearFilters = () => { setFilters(EMPTY_FILTERS); setSelectedStat(''); };
+  const toggleStat = (stat) => setSelectedStat(current => current === stat ? '' : stat);
   const togglePriority = (p) =>
     setFilters((f) => ({ ...f, priority: f.priority === p ? '' : p }));
   const toggleOverdue = () => setFilters((f) => ({ ...f, overdueOnly: !f.overdueOnly }));
@@ -1070,16 +1166,16 @@ export default function Tasks() {
       )}
 
       <div className={isGeneric ? 'tasks-controls-row--generic' : 'tasks-controls-stack'}>
-      {allActiveTasks.length > 0 && (
+      {tasks.length > 0 && (
         isGeneric ? (
           <div className="tasks-summary-chips--generic" role="group" aria-label="Task summary">
-            <CompactStatChip icon={Clock} label="TOTAL PENDING" value={pendingCount} color="var(--accent-color)" />
-            <CompactStatChip icon={Flame} label="ALL TASKS" value={pendingAndInProgressCount} color="#6366f1" />
-            <CompactStatChip icon={Clock} label="IN PROGRESS" value={inProgressCount} color="#0284c7" />
-            <CompactStatChip icon={CheckCircle2} label="COMPLETED TASKS" value={allCompletedTasks.length} color="#059669" />
-            <CompactStatChip icon={AlertTriangle} label="CRITICAL" value={criticalCount} color="#dc2626" />
-            <CompactStatChip icon={Flame} label="HIGH PRIORITY" value={highCount} color="#ea580c" />
-            <CompactStatChip icon={AlertTriangle} label="OVERDUE" value={overdueCount} color="#ef4444" />
+            <CompactStatChip icon={Clock} label="TOTAL PENDING" value={pendingCount} color="var(--accent-color)" active={selectedStat === 'pending'} onClick={() => toggleStat('pending')} />
+            <CompactStatChip icon={Flame} label="ALL TASKS" value={allTasksCount} color="#6366f1" active={selectedStat === 'all'} onClick={() => toggleStat('all')} />
+            <CompactStatChip icon={Clock} label="IN PROGRESS" value={inProgressCount} color="#0284c7" active={selectedStat === 'progress'} onClick={() => toggleStat('progress')} />
+            <CompactStatChip icon={CheckCircle2} label="COMPLETED TASKS" value={allCompletedTasks.length} color="#059669" active={selectedStat === 'completed'} onClick={() => toggleStat('completed')} />
+            <CompactStatChip icon={AlertTriangle} label="CRITICAL" value={criticalCount} color="#dc2626" active={selectedStat === 'critical'} onClick={() => toggleStat('critical')} />
+            <CompactStatChip icon={Flame} label="HIGH PRIORITY" value={highCount} color="#ea580c" active={selectedStat === 'high'} onClick={() => toggleStat('high')} />
+            <CompactStatChip icon={AlertTriangle} label="OVERDUE" value={overdueCount} color="#ef4444" active={selectedStat === 'overdue'} onClick={() => toggleStat('overdue')} />
           </div>
         ) : <div className="tasks-chips" role="group" aria-label="Filter the queue">
           {criticalCount > 0 && (
@@ -1230,7 +1326,7 @@ export default function Tasks() {
               // "Nothing matched" and "nothing to do" are different states —
               // showing "Excellent work" over a filter that hid everything is a
               // lie the user then has to debug.
-              allActiveTasks.length > 0 ? (
+              (selectedStat === 'completed' ? allCompletedTasks.length : selectedStat === 'all' ? allActiveTasks.length + allCompletedTasks.length : allActiveTasks.length) > 0 ? (
                 <p id="empty-filtered-msg" className={isGeneric ? 'tasks-empty-queue-message' : undefined} style={{ color: 'var(--text-secondary)', textAlign: 'center', padding: '2rem', ...(isGeneric ? { fontSize: '1.25rem', fontWeight: 600 } : {}) }}>
                   No tasks match these filters.{' '}
                   {!isGeneric && <button type="button" className="tasks-filterbar__clear" onClick={clearFilters}>
@@ -1321,7 +1417,7 @@ export default function Tasks() {
                     >
                       <Eye size={14} /> Details
                     </button>
-                    {canResolveTask(t) && (
+                    {t.status !== 'Completed' && canResolveTask(t) && (
                     <button
                       onClick={() => markComplete(t)}
                       className="btn-secondary"
@@ -1335,7 +1431,8 @@ export default function Tasks() {
               );
             })}
           </div>
-          <Pager page={activePage} total={activeTotal || allActiveTasks.length} onChange={setActivePage} label="Active Priority Queue" />
+          <Pager page={selectedStat === 'completed' ? completedPage : activePage} total={selectedStat === 'completed' ? (completedTotal || allCompletedTasks.length) : (activeTotal || allActiveTasks.length)} onChange={selectedStat === 'completed' ? setCompletedPage : setActivePage} label={selectedStat === 'all' ? 'Open tasks' : 'Active Priority Queue'} />
+          {isGeneric && selectedStat === 'all' && <Pager page={completedPage} total={completedTotal || allCompletedTasks.length} onChange={setCompletedPage} label="Completed tasks" />}
         </div>
 
         {/* Completed Log */}
@@ -1449,7 +1546,8 @@ export default function Tasks() {
               <div className="task-rules-modal__body">
               <div style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem', marginBottom: '1rem' }}>
                 <strong style={{ display: 'block', marginBottom: '0.65rem', fontSize: '0.85rem' }}>{taskRules.some((rule) => rule.id === taskRuleDraft.id) ? 'Edit assignment rule' : 'Add assignment rule'}</strong>
-                <input value={taskRuleDraft.name} onChange={(e) => setTaskRuleDraft({ ...taskRuleDraft, name: e.target.value })} placeholder="Rule name" style={{ ...modalInputStyle, width: '100%', boxSizing: 'border-box', marginBottom: '0.6rem' }} />
+                <input value={taskRuleDraft.name} aria-label="Rule name" aria-invalid={taskRuleNameTouched && taskRuleDraft.name.trim().length > 50 ? 'true' : undefined} aria-describedby={taskRuleNameTouched && taskRuleDraft.name.trim().length > 50 ? 'task-rule-name-error' : undefined} onBlur={() => setTaskRuleNameTouched(true)} onChange={(e) => setTaskRuleDraft({ ...taskRuleDraft, name: e.target.value })} placeholder="Rule name" style={{ ...modalInputStyle, width: '100%', boxSizing: 'border-box', marginBottom: '0.6rem' }} />
+                {taskRuleNameTouched && taskRuleDraft.name.trim().length > 50 && <div id="task-rule-name-error" role="alert" style={{ color: '#dc2626', fontSize: '0.78rem', marginBottom: '0.6rem' }}>Rule name must be 50 characters or fewer.</div>}
                 <div className="task-rule-mapping-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '0.5rem', fontSize: '0.75rem', fontWeight: 700, marginBottom: '0.35rem' }}><span>Who can assign</span><span>Whom can assign</span><span /></div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>{taskRuleDraft.mappings.map((mapping, index) => <div className="task-rule-mapping-grid" key={`draft-mapping-${index}`} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '0.5rem', alignItems: 'center' }}><select value={mapping.assignerRole} onChange={(e) => updateTaskRuleMapping(index, 'assignerRole', e.target.value)} style={modalInputStyle}>{genericRoleOptions.map((option) => <option key={option} value={option}>{genericRoleLabel(option)}</option>)}</select><select value={mapping.assigneeRole} onChange={(e) => updateTaskRuleMapping(index, 'assigneeRole', e.target.value)} style={modalInputStyle}>{genericTargetRoleOptions.map((option) => <option key={option} value={option}>{genericRoleLabel(option)}</option>)}</select><button type="button" onClick={() => removeTaskRuleMapping(index)} className="btn-secondary" aria-label="Remove role mapping" style={{ padding: '0.4rem', color: '#ef4444' }} disabled={taskRuleDraft.mappings.length === 1}><Trash2 size={13} /></button></div>)}</div>
                 <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', marginTop: '0.6rem' }}><button type="button" onClick={addTaskRuleMapping} className="btn-secondary" style={{ whiteSpace: 'nowrap' }}><Plus size={14} /> Add mapping</button><button type="button" onClick={addTaskRule} className="btn-secondary" style={{ whiteSpace: 'nowrap' }}>{taskRules.some((rule) => rule.id === taskRuleDraft.id) ? <><Save size={14} /> Update rule mapping</> : <><Save size={14} /> Save rule mapping</>}</button></div>
@@ -1472,7 +1570,7 @@ export default function Tasks() {
                 })}
               </div>
               </div>
-              <div className="task-rules-modal__footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}><button type="button" onClick={() => setShowTaskRules(false)} className="btn-secondary">Cancel</button><button type="button" onClick={saveTaskRules} className="btn-primary" disabled={taskRulesSaving}>{taskRulesSaving ? 'Saving…' : 'Save rule'}</button></div>
+              <div className="task-rules-modal__footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}><button type="button" onClick={clearTaskRulesDraft} className="btn-secondary" style={{ marginRight: 'auto' }}>Clear draft</button><button type="button" onClick={() => setShowTaskRules(false)} className="btn-secondary">Cancel</button><button type="button" onClick={saveTaskRules} className="btn-primary" disabled={taskRulesSaving}>{taskRulesSaving ? 'Saving…' : 'Save rule'}</button></div>
             </div>
           </div>
         )}
@@ -1830,7 +1928,7 @@ export default function Tasks() {
           >
             {/* Header */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>Add Todo</h2>
+              <h2 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' }}>{isGeneric ? 'Create Task' : 'Add Todo'}</h2>
               <button
                 type="button"
                 onClick={closeCreate}
@@ -1855,7 +1953,7 @@ export default function Tasks() {
                   color: "var(--text-secondary)",
                 }}
               >
-                Task Name *
+                Task Name <span style={{ color: '#dc2626' }}>*</span>
               </label>
             )}
             <input
@@ -1864,7 +1962,10 @@ export default function Tasks() {
               required
               placeholder={isGeneric ? "Task Name *" : "Task Name"}
               value={newTask.title}
-              onChange={e => setNewTask({ ...newTask, title: e.target.value })}
+              onChange={e => { setNewTask({ ...newTask, title: e.target.value }); if (isGeneric) setTaskNameError(''); }}
+              onBlur={e => {
+                if (isGeneric) setTaskNameError(!e.target.value.trim() ? 'Task name is required.' : !/\p{L}/u.test(e.target.value) ? 'Task name must contain at least one letter.' : '');
+              }}
               style={{
                 width: '100%', boxSizing: 'border-box',
                 padding: '0.65rem 0.9rem', fontSize: '0.95rem', fontWeight: 500,
@@ -1873,6 +1974,7 @@ export default function Tasks() {
                 borderRadius: 8, color: 'var(--text-primary)', outline: 'none',
               }}
             />
+            {isGeneric && taskNameError && <div role="alert" style={{ color: '#dc2626', fontSize: '0.8rem' }}>{taskNameError}</div>}
 
             {isTravel && taskContext?.contactId && (
               <div
@@ -1899,11 +2001,11 @@ export default function Tasks() {
             {/* Status + Priority — two equal columns, label left of select */}
             <div style={{ display: 'grid', gridTemplateColumns: isGeneric ? '1fr' : '1fr 1fr', gap: '0.75rem' }}>
               {/* Status */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', minWidth: 0 }}>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ flexShrink: 0, color: 'var(--text-secondary)' }}>
+              <div style={{ display: 'flex', flexDirection: isGeneric ? 'column' : 'row', alignItems: isGeneric ? 'stretch' : 'center', gap: '0.4rem', minWidth: 0 }}>
+                {!isGeneric && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ flexShrink: 0, color: 'var(--text-secondary)' }}>
                   <circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="3" />
-                </svg>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', flexShrink: 0, whiteSpace: 'nowrap' }}>Status:</span>
+                </svg>}
+                <span style={{ fontSize: '0.78rem', fontWeight: isGeneric ? 600 : undefined, color: 'var(--text-secondary)', flexShrink: 0, whiteSpace: 'nowrap' }}>Status{isGeneric ? '' : ':'}</span>
                 <select
                   id="task-status-select"
                   value={newTask.status}
@@ -1912,16 +2014,18 @@ export default function Tasks() {
                     flex: 1, minWidth: 0, padding: '0.38rem 0.5rem',
                     fontSize: '0.82rem', fontWeight: 600, borderRadius: 7,
                     background: newTask.status === 'Pending'
-                      ? 'var(--text-primary, #1a1a2e)'
+                      ? (isGeneric ? 'rgba(109,40,217,0.14)' : 'var(--text-primary, #1a1a2e)')
                       : newTask.status === 'Completed'
                         ? 'rgba(34,197,94,0.12)'
                         : 'rgba(59,130,246,0.12)',
                     color: newTask.status === 'Pending'
-                      ? 'var(--bg-color, #fff)'
+                      ? (isGeneric ? '#6d28d9' : 'var(--bg-color, #fff)')
                       : newTask.status === 'Completed'
                         ? '#16a34a'
                         : '#2563eb',
-                    border: '1px solid var(--border-color, rgba(0,0,0,0.15))',
+                    border: newTask.status === 'Pending' && isGeneric
+                      ? '1px solid #a78bfa'
+                      : '1px solid var(--border-color, rgba(0,0,0,0.15))',
                     outline: 'none', cursor: 'pointer',
                   }}
                 >
@@ -1932,11 +2036,11 @@ export default function Tasks() {
               </div>
 
               {/* Priority */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', minWidth: 0 }}>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ flexShrink: 0, color: 'var(--text-secondary)' }}>
+              <div style={{ display: 'flex', flexDirection: isGeneric ? 'column' : 'row', alignItems: isGeneric ? 'stretch' : 'center', gap: '0.4rem', minWidth: 0 }}>
+                {!isGeneric && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ flexShrink: 0, color: 'var(--text-secondary)' }}>
                   <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" />
-                </svg>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', flexShrink: 0, whiteSpace: 'nowrap' }}>Priority{isGeneric ? ' *' : ''}:</span>
+                </svg>}
+                <span style={{ fontSize: '0.78rem', fontWeight: isGeneric ? 600 : undefined, color: 'var(--text-secondary)', flexShrink: 0, whiteSpace: 'nowrap' }}>Priority{isGeneric && <> <span style={{ color: '#dc2626' }}>*</span></>}{isGeneric ? '' : ':'}</span>
                 <select
                   id="task-priority-select"
                   required={isGeneric}
@@ -1964,9 +2068,9 @@ export default function Tasks() {
                 Reports meetings-and-site-visits queue; Outcome is only offered
                 once the task is a Meeting / Site Visit, since it means nothing
                 on a plain to-do. Both optional — blank keeps the old shape. */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', minWidth: 0 }}>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', flexShrink: 0, whiteSpace: 'nowrap' }}>{isGeneric ? 'Task type' : 'Type'}{isGeneric ? ' *' : ''}:</span>
+            <div style={{ display: 'grid', gridTemplateColumns: isGeneric ? '1fr' : '1fr 1fr', gap: '0.75rem' }}>
+              <div style={{ display: 'flex', flexDirection: isGeneric ? 'column' : 'row', alignItems: isGeneric ? 'stretch' : 'center', gap: '0.4rem', minWidth: 0 }}>
+                <span style={{ fontSize: '0.78rem', fontWeight: isGeneric ? 600 : undefined, color: 'var(--text-secondary)', flexShrink: 0, whiteSpace: 'nowrap' }}>{isGeneric ? 'Task type' : 'Type'}{isGeneric && <> <span style={{ color: '#dc2626' }}>*</span></>}{isGeneric ? '' : ':'}</span>
                 <select
                   id="task-type-select"
                   aria-label="Task type"
@@ -2007,13 +2111,13 @@ export default function Tasks() {
 
             {/* Due At + Completed At — stacked label above input, two columns */}
             {isGeneric && (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', minWidth: 0, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                  <span>Due date *</span>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '0.75rem' }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', minWidth: 0, fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  <span>Due date <span style={{ color: '#dc2626' }}>*</span></span>
                   <input type="date" required value={newTask.dueDate?.split('T')[0] || ''} onChange={e => setNewTask({ ...newTask, dueDate: `${e.target.value}T${newTask.dueDate?.split('T')[1] || '00:00'}` })} style={{ width: '100%', boxSizing: 'border-box', padding: '0.42rem 0.6rem', fontSize: '0.8rem', border: '1px solid var(--border-color, rgba(0,0,0,0.15))', borderRadius: 7, background: 'var(--surface-color, #fff)', color: 'var(--text-primary)', outline: 'none' }} />
                 </label>
-                <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', minWidth: 0, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                  <span>Due time *</span>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', minWidth: 0, fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  <span>Due time <span style={{ color: '#dc2626' }}>*</span></span>
                   <input type="time" required value={newTask.dueDate?.split('T')[1] || ''} onChange={e => setNewTask({ ...newTask, dueDate: `${newTask.dueDate?.split('T')[0] || ''}T${e.target.value}` })} style={{ width: '100%', boxSizing: 'border-box', padding: '0.42rem 0.6rem', fontSize: '0.8rem', border: '1px solid var(--border-color, rgba(0,0,0,0.15))', borderRadius: 7, background: 'var(--surface-color, #fff)', color: 'var(--text-primary)', outline: 'none' }} />
                 </label>
               </div>
@@ -2080,11 +2184,11 @@ export default function Tasks() {
 
             {/* Assignees — label + full-width select */}
             {(!isGeneric || canAssignGenericTasks || canCreateGenericTaskForSelf) && <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', fontWeight: isGeneric ? 600 : undefined, color: 'var(--text-secondary)' }}>
+                {!isGeneric && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
-                </svg>
-                Assignees{isGeneric ? ': *' : ':'}
+                </svg>}
+                Assignees{isGeneric ? '' : ':'} {isGeneric && <span style={{ color: '#dc2626' }}>*</span>}
               </label>
               <select
                 value={newTask.assignedToId}
@@ -2115,8 +2219,8 @@ export default function Tasks() {
                 dropdown button → TagPickerPopover → chip strip below */}
             {isGeneric && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-                <label htmlFor="task-contact-select" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                  Related lead/contact:
+                <label htmlFor="task-contact-select" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                  Related lead/contact
                 </label>
                 <select
                   id="task-contact-select"
@@ -2245,14 +2349,14 @@ export default function Tasks() {
 
             {/* Description */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.78rem', fontWeight: isGeneric ? 600 : undefined, color: 'var(--text-secondary)' }}>
+                {!isGeneric && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                   <polyline points="14 2 14 8 20 8" />
                   <line x1="16" y1="13" x2="8" y2="13" />
                   <line x1="16" y1="17" x2="8" y2="17" />
-                </svg>
-                Description:
+                </svg>}
+                Description{isGeneric ? '' : ':'}
               </label>
               <textarea
                 rows="4"
@@ -2272,7 +2376,8 @@ export default function Tasks() {
             </div>
 
             {/* Footer */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: '0.25rem' }}>
+            <div style={{ display: 'flex', justifyContent: isGeneric ? 'space-between' : 'flex-end', paddingTop: '0.25rem', gap: '0.75rem' }}>
+              {isGeneric && <button type="button" className="btn-secondary" onClick={clearCreateDraft}>Clear draft</button>}
               <button
                 id="assign-task-btn"
                 type="submit"

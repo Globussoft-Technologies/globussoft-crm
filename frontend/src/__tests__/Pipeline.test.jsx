@@ -261,6 +261,16 @@ describe('Deals and Pipelines page', () => {
     expect(screen.getAllByRole('button', { name: /add deal/i }).length).toBeGreaterThan(0);
   });
 
+  it('shows Next as unavailable on the last Generic CRM deals page', async () => {
+    renderGenericPipeline();
+    expect(await screen.findByText('Page 1 of 1')).toBeInTheDocument();
+    const next = screen.getByRole('button', { name: 'Next' });
+    expect(next).toBeDisabled();
+    expect(next).toHaveStyle({ opacity: '0.45', cursor: 'not-allowed' });
+    fireEvent.click(next);
+    expect(screen.getByText('Page 1 of 1')).toBeInTheDocument();
+  });
+
   it('shows the Generic CRM Deals description from an info tooltip instead of inline copy', async () => {
     renderGenericPipeline();
 

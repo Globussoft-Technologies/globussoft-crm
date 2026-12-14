@@ -38,6 +38,20 @@ beforeEach(() => {
 });
 
 describe('Generic CRM template personalization', () => {
+  it('keeps the search icon clear of the placeholder and hides it while typing', async () => {
+    render(<GenericCampaignTemplates />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create New Template' }));
+
+    const search = screen.getByRole('textbox', { name: 'Filter merge fields' });
+    expect(search).toHaveClass('generic-template-modal__search');
+    expect(search).toHaveStyle({ paddingLeft: '38px' });
+    expect(search.parentElement.querySelector('.lucide-search')).toHaveStyle({ left: '12px' });
+
+    fireEvent.change(search, { target: { value: 'contact' } });
+    expect(search).not.toHaveClass('generic-template-modal__search');
+    expect(search.parentElement.querySelector('.lucide-search')).not.toBeInTheDocument();
+  });
+
   it('reorders Generic CRM template cards and persists the new position', async () => {
     fetchApiMock.mockImplementation((url, options = {}) => {
       if (String(url).startsWith('/api/email-templates?paginate=1')) {

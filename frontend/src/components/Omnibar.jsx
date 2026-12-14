@@ -1270,7 +1270,7 @@ export default function Omnibar() {
         <div className="omnibar-input-shell">
           {tenant?.vertical !== "travel" && !query && !isFocused && (
             <div
-              className="omnibar-placeholder-marquee"
+              className={`omnibar-placeholder-marquee${tenant?.vertical === "generic" || !tenant?.vertical ? " omnibar-placeholder-marquee--generic" : ""}`}
               data-testid="omnibar-placeholder-marquee"
               aria-hidden="true"
             >

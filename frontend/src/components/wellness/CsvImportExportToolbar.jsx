@@ -3104,6 +3104,7 @@ function ImportModal({
             <button
               key={f}
               type="button"
+              className={genericCrm || opaqueModal ? "generic-import-template-download" : undefined}
               onClick={() => downloadTemplate(f)}
               style={templateBtnStyle}
             >

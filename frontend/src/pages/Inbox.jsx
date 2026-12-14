@@ -177,9 +177,22 @@ function buildFallbackSubject(toValue, bodyValue, tone) {
   return "Following up";
 }
 
+function formatMeetingTime(time) {
+  const match = /^(\d{2}):(\d{2})$/.exec(String(time || ""));
+  if (!match) return time;
+  const hour = Number(match[1]);
+  if (hour > 23) return time;
+  return `${hour % 12 || 12}:${match[2]} ${hour < 12 ? "AM" : "PM"}`;
+}
+
+function displayMeetingCopy(email, value) {
+  if (!/^(Meeting assigned|Meeting invitation)\s*[—-]/i.test(String(email?.subject || ""))) return value;
+  return String(value || "").replace(/\bat (\d{2}:\d{2})(?!\s*[AP]M)/g, (_match, time) => `at ${formatMeetingTime(time)}`);
+}
+
 function buildMeetingActivityDescription({ date, time, agenda, staffNames = [], recipientLabel }) {
   const parts = [
-    `Scheduled Meeting for ${date} at ${time}.`,
+    `Scheduled Meeting for ${date} at ${formatMeetingTime(time)}.`,
     recipientLabel ? `Contact: ${recipientLabel}.` : null,
     staffNames.length > 0 ? `Assigned staff: ${staffNames.join(", ")}.` : null,
     agenda ? `Agenda: ${agenda}` : null,
@@ -191,7 +204,7 @@ function buildContactMeetingEmail({ recipientLabel, date, time, agenda, staffNam
   return [
     `Hello ${recipientLabel},`,
     "",
-    `Your meeting has been scheduled for ${date} at ${time}.`,
+    `Your meeting has been scheduled for ${date} at ${formatMeetingTime(time)}.`,
     staffNames.length > 0 ? `Assigned staff: ${staffNames.join(", ")}.` : null,
     agenda ? `Agenda: ${agenda}` : null,
     "",
@@ -203,7 +216,7 @@ function buildStaffMeetingEmail({ staffName, recipientLabel, date, time, agenda 
   return [
     `Hello ${staffName},`,
     "",
-    `You have been assigned to a meeting with ${recipientLabel} on ${date} at ${time}.`,
+    `You have been assigned to a meeting with ${recipientLabel} on ${date} at ${formatMeetingTime(time)}.`,
     agenda ? `Agenda: ${agenda}` : null,
     "",
     "Please review the details and join on time.",
@@ -212,7 +225,7 @@ function buildStaffMeetingEmail({ staffName, recipientLabel, date, time, agenda 
 
 function buildStaffMeetingNotification({ recipientLabel, date, time, agenda }) {
   return [
-    `You have been assigned to a meeting with ${recipientLabel} on ${date} at ${time}.`,
+    `You have been assigned to a meeting with ${recipientLabel} on ${date} at ${formatMeetingTime(time)}.`,
     agenda ? `Agenda: ${agenda}` : null,
   ].filter(Boolean).join(" ");
 }
@@ -340,6 +353,7 @@ export default function Inbox({
   const [inboxDateTo, setInboxDateTo] = useState("");
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const [showInboxActions, setShowInboxActions] = useState(false);
+  const [refreshingInbox, setRefreshingInbox] = useState(false);
   const [emailPagination, setEmailPagination] = useState(() => ({
     page: 0,
     limit: getInboxPageSize(),
@@ -460,7 +474,7 @@ export default function Inbox({
     return () => document.removeEventListener("pointerdown", handleOutsidePointerDown);
   }, [showInboxActions]);
 
-  const loadEmailsPage = useCallback(async ({ page = 1, reset = false } = {}) => {
+  const loadEmailsPage = useCallback(async ({ page = 1, reset = false, fresh = false } = {}) => {
     const currentPagination = emailPaginationRef.current;
     const currentInboxPath = inboxPathRef.current;
 
@@ -485,7 +499,7 @@ export default function Inbox({
     const pageUrl = `${currentInboxPath}${currentInboxPath.includes("?") ? "&" : "?"}page=${page}&limit=${pageSize}`;
 
     try {
-      const data = await fetchApi(pageUrl);
+      const data = await fetchApi(pageUrl, fresh ? { cache: "no-store", silent: true } : undefined);
       const rows = extractPagedRows(data, "emails").map((row) => (
         pendingReadIdsRef.current.has(row?.id) ? { ...row, read: true } : row
       ));
@@ -502,6 +516,7 @@ export default function Inbox({
       return rows;
     } catch (err) {
       if (requestSequence === inboxRequestSequenceRef.current) console.error(err);
+      if (fresh) throw err;
       return [];
     } finally {
       if (requestSequence === inboxRequestSequenceRef.current) {
@@ -513,6 +528,21 @@ export default function Inbox({
       }
     }
   }, []);
+
+  const refreshInbox = async () => {
+    if (refreshingInbox) return;
+    setRefreshingInbox(true);
+    try {
+      await Promise.all([
+        loadEmailsPage({ page: emailPaginationRef.current.page || 1, reset: true, fresh: true }),
+        new Promise((resolve) => window.setTimeout(resolve, 800)),
+      ]);
+    } catch (err) {
+      notify.error(err?.message || "Could not refresh inbox. Please try again.");
+    } finally {
+      setRefreshingInbox(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -611,12 +641,13 @@ export default function Inbox({
     if (markingAllRead) return;
     setMarkingAllRead(true);
     try {
-      await fetchApi("/api/communications/inbox/mark-all-read", { method: "POST" });
-      setEmails((prev) => prev.map((email) => ({ ...email, read: true })));
+      await fetchApi("/api/communications/inbox/mark-all-read", { method: "POST", ...(isGeneric ? { silent: true } : {}) });
+      if (!isGeneric) setEmails((prev) => prev.map((email) => ({ ...email, read: true })));
       pendingReadIdsRef.current.clear();
       await loadEmailsPage({
         page: emailPaginationRef.current.page || 1,
         reset: true,
+        fresh: isGeneric,
       });
       if (typeof window !== "undefined") {
         // The endpoint updates every unread email in the tenant, not just
@@ -627,6 +658,7 @@ export default function Inbox({
       }
     } catch (err) {
       console.error(err);
+      if (isGeneric) notify.error(err?.message || "Could not mark all inbox mail as read.");
     } finally {
       setMarkingAllRead(false);
       setShowInboxActions(false);
@@ -637,8 +669,8 @@ export default function Inbox({
     if (markingAllRead) return;
     setMarkingAllRead(true);
     try {
-      await fetchApi("/api/communications/inbox/mark-all-unread", { method: "POST" });
-      setEmails((prev) => prev.map((email) => (
+      await fetchApi("/api/communications/inbox/mark-all-unread", { method: "POST", ...(isGeneric ? { silent: true } : {}) });
+      if (!isGeneric) setEmails((prev) => prev.map((email) => (
         email.direction === "INBOUND" ? { ...email, read: false } : email
       )));
       pendingReadIdsRef.current.clear();
@@ -647,6 +679,7 @@ export default function Inbox({
       await loadEmailsPage({
         page: emailPaginationRef.current.page || 1,
         reset: true,
+        fresh: isGeneric,
       });
       if (typeof window !== "undefined") {
         // This bulk action affects all tenant emails, so let Sidebar read the
@@ -655,6 +688,7 @@ export default function Inbox({
       }
     } catch (err) {
       console.error(err);
+      if (isGeneric) notify.error(err?.message || "Could not mark all inbox mail as unread.");
     } finally {
       setMarkingAllRead(false);
       setShowInboxActions(false);
@@ -664,8 +698,8 @@ export default function Inbox({
   const renderEmailRow = (email) => {
     const participant = emailFolder === "sent" ? email.to : email.from;
     const participantLabel = String(participant || "Unknown sender").trim();
-    const summarySubject = getInboxPreviewText(email.subject);
-    const summaryBody = getInboxPreviewText(email.body);
+    const summarySubject = getInboxPreviewText(isGeneric ? displayMeetingCopy(email, email.subject) : email.subject);
+    const summaryBody = getInboxPreviewText(isGeneric ? displayMeetingCopy(email, email.body) : email.body);
     const showSummaryBody = summaryBody && summaryBody !== summarySubject;
     return (
     <div
@@ -929,6 +963,12 @@ export default function Inbox({
   const handleSendEmail = async (e) => {
     e.preventDefault();
 
+    if (isGeneric && !composeData.subject.trim()) {
+      notify.error("Subject is required.");
+      e.currentTarget.elements.namedItem("subject")?.focus();
+      return;
+    }
+
     try {
       const subject =
         composeData.subject.trim() ||
@@ -960,6 +1000,9 @@ export default function Inbox({
       });
 
       if (result?.delivered !== true) {
+        if (isGeneric && result?.reason === "no_api_key") {
+          throw new Error("Email was not sent because SendGrid is not configured. Add a SendGrid API key and verified sender in Settings.");
+        }
         if (result?.reason === "sendgrid_error_403") {
           throw new Error("Email was not sent because the configured sender address is not verified in SendGrid.");
         }
@@ -1005,6 +1048,8 @@ export default function Inbox({
       notify.error("Meeting start time must be now or in the future.");
       return;
     }
+
+    const displayTime = formatMeetingTime(meetData.time);
 
     try {
       const isPatient = String(meetData.contactId).startsWith("patient:");
@@ -1094,7 +1139,7 @@ export default function Inbox({
             method: "POST",
             body: JSON.stringify({
               to: recipientEmail,
-              subject: `Meeting invitation — ${meetData.date} at ${meetData.time}`,
+              subject: `Meeting invitation — ${meetData.date} at ${displayTime}`,
               contactId: isPatient ? undefined : rawId,
               body: buildContactMeetingEmail({
                 recipientLabel,
@@ -1117,7 +1162,7 @@ export default function Inbox({
             method: "POST",
             body: JSON.stringify({
               to: selectedStaffEmails.join(", "),
-              subject: `Meeting assigned — ${meetData.date} at ${meetData.time}`,
+              subject: `Meeting assigned — ${meetData.date} at ${displayTime}`,
               body: buildStaffMeetingEmail({
                 staffName: "Team",
                 recipientLabel,
@@ -1138,7 +1183,7 @@ export default function Inbox({
               method: "POST",
               body: JSON.stringify({
                 targetUserId: staff.id,
-                title: `Meeting assigned — ${meetData.date} at ${meetData.time}`,
+                title: `Meeting assigned — ${meetData.date} at ${displayTime}`,
                 message: buildStaffMeetingNotification({
                   recipientLabel,
                   date: meetData.date,
@@ -1352,7 +1397,8 @@ export default function Inbox({
               ))}
               </div>
               <div className="inbox-toolbar-actions" style={{ display: "flex", alignItems: "center", gap: "0.25rem", order: 3 }}>
-                  <button type="button" aria-label="Refresh inbox" onClick={() => loadEmailsPage({ page: 1, reset: true })} disabled={markingAllRead} title="Refresh" style={{ border: "none", background: "transparent", color: "var(--text-secondary)", cursor: markingAllRead ? "not-allowed" : "pointer", opacity: markingAllRead ? 0.5 : 1, padding: "0.45rem" }}><RefreshCw size={17} /></button>
+                  <button type="button" aria-label="Refresh inbox" onClick={refreshInbox} disabled={markingAllRead || refreshingInbox} title={refreshingInbox ? "Refreshing inbox" : "Refresh"} style={{ border: "none", background: "transparent", color: "var(--text-secondary)", cursor: markingAllRead || refreshingInbox ? "not-allowed" : "pointer", opacity: markingAllRead ? 0.5 : 1, padding: "0.45rem" }}><RefreshCw size={17} className={refreshingInbox ? "inbox-refresh-spin" : undefined} /></button>
+                  {refreshingInbox && <span role="status" className="inbox-refresh-status">Refreshing inbox…</span>}
                   <div ref={inboxActionsRef} style={{ position: "relative" }}>
                     <button type="button" aria-label="More inbox actions" title="More" onClick={() => setShowInboxActions((visible) => !visible)} style={{ border: "none", background: "transparent", color: "var(--text-secondary)", cursor: "pointer", padding: "0.45rem" }}><MoreVertical size={17} /></button>
                     {showInboxActions && (
@@ -1602,6 +1648,7 @@ export default function Inbox({
                 >
                   <label
                     htmlFor="compose-to"
+                    className={tenant?.vertical === "generic" ? "inbox-required-label" : undefined}
                     style={{
                       display: "block",
                       fontSize: "0.9rem",
@@ -1748,6 +1795,7 @@ export default function Inbox({
               <div>
                 <label
                   htmlFor="compose-subject"
+                  className={tenant?.vertical === "generic" ? "inbox-required-label" : undefined}
                   style={{
                     display: "block",
                     marginBottom: "0.5rem",
@@ -1759,7 +1807,9 @@ export default function Inbox({
                 </label>
                 <input
                   id="compose-subject"
+                  name="subject"
                   type="text"
+                  required={isGeneric}
                   className="input-field"
                   value={composeData.subject}
                   onChange={(e) => setComposeData({ ...composeData, subject: e.target.value })}
@@ -1770,6 +1820,7 @@ export default function Inbox({
               <div>
                 <label
                   htmlFor="compose-body"
+                  className={tenant?.vertical === "generic" ? "inbox-required-label" : undefined}
                   style={{
                     display: "block",
                     marginBottom: "0.5rem",
@@ -2085,6 +2136,7 @@ export default function Inbox({
               <div className="inbox-modal__body">
               <div>
                 <label
+                  className={tenant?.vertical === "generic" ? "inbox-required-label" : undefined}
                   style={{
                     display: "block",
                     marginBottom: "0.5rem",
@@ -2129,6 +2181,7 @@ export default function Inbox({
               <div style={{ display: "flex", gap: "1rem" }}>
                 <div style={{ flex: 1 }}>
                   <label
+                    className={tenant?.vertical === "generic" ? "inbox-required-label" : undefined}
                   style={{
                     display: "block",
                     marginBottom: "0.5rem",
@@ -2153,6 +2206,7 @@ export default function Inbox({
                 </div>
                 <div style={{ flex: 1 }}>
                   <label
+                    className={tenant?.vertical === "generic" ? "inbox-required-label" : undefined}
                   style={{
                     display: "block",
                     marginBottom: "0.5rem",
@@ -2179,6 +2233,7 @@ export default function Inbox({
 
               <div>
                 <label
+                  className={tenant?.vertical === "generic" ? "inbox-required-label" : undefined}
                   style={{
                     display: "block",
                     marginBottom: "0.5rem",
@@ -2428,7 +2483,7 @@ export default function Inbox({
                   marginBottom: "0.4rem",
                 }}
               >
-                {detail.subject}
+                {isGeneric ? displayMeetingCopy(detail, detail.subject) : detail.subject}
               </h2>
               <p
                 style={{
@@ -2455,7 +2510,7 @@ export default function Inbox({
                 }}
               >
                 {detail.body ? (
-                  isRichTextMarkup(detail.body) ? <RichText value={detail.body} /> : renderTextWithLinks(detail.body)
+                  isRichTextMarkup(detail.body) ? <RichText value={detail.body} /> : renderTextWithLinks(isGeneric ? displayMeetingCopy(detail, detail.body) : detail.body)
                 ) : (
                   <em style={{ color: "var(--text-secondary)" }}>(empty body)</em>
                 )}

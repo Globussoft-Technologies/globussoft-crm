@@ -369,7 +369,9 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     // Inputs render with placeholders.
     expect(screen.getByPlaceholderText(/e\.g\. Enterprise Sales/i)).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Describe what this pipeline is for/i)).toBeInTheDocument();
-    expect(await screen.findByText('Add at least one stage.')).toBeInTheDocument();
+    expect(screen.getByText('Pipeline Name', { exact: false }).querySelector('span')).toHaveStyle({ color: '#dc2626' });
+    expect(screen.getByText('Stages', { exact: false }).querySelector('span')).toHaveStyle({ color: '#dc2626' });
+    expect(await screen.findByText('Add at least one stage.')).toHaveStyle({ fontSize: '0.875rem' });
     expect(screen.queryByText('Required')).not.toBeInTheDocument();
     // Submit-action button label is "Create Pipeline" (modal footer) — there
     // will be both the header CTA and modal footer CTA bearing that label.
@@ -392,6 +394,40 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
       ([u, o]) => u === '/api/pipelines' && o?.method === 'POST',
     );
     expect(postCall).toBeUndefined();
+  });
+
+  it('rejects a numbers-only Generic CRM pipeline name', async () => {
+    render(<Pipelines />);
+    await screen.findByText('Default Pipeline');
+    fireEvent.click(screen.getByRole('button', { name: /Create Pipeline/i }));
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. Enterprise Sales/i), { target: { value: '12345' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /Create Pipeline/i }).at(-1));
+    expect(await screen.findByText('Pipeline name must contain at least one letter.')).toBeInTheDocument();
+    expect(fetchApiMock.mock.calls.some(([url, options]) => url === '/api/pipelines' && options?.method === 'POST')).toBe(false);
+  });
+
+  it('shows the Generic CRM pipeline name error when focus leaves the field', async () => {
+    render(<Pipelines />);
+    await screen.findByText('Default Pipeline');
+    fireEvent.click(screen.getByRole('button', { name: /Create Pipeline/i }));
+    const name = screen.getByPlaceholderText(/e\.g\. Enterprise Sales/i);
+    fireEvent.change(name, { target: { value: '12345' } });
+    fireEvent.blur(name);
+    expect(screen.getByRole('alert')).toHaveTextContent('Pipeline name must contain at least one letter.');
+    fireEvent.change(name, { target: { value: 'Sales 12345' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('visibly disables both reorder buttons for a single Generic CRM stage', async () => {
+    render(<Pipelines />);
+    await screen.findByText('Default Pipeline');
+    fireEvent.click(screen.getByRole('button', { name: /Create Pipeline/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Stage' }));
+    for (const direction of ['up', 'down']) {
+      const button = screen.getByRole('button', { name: new RegExp(`^Move.*${direction}$`, 'i') });
+      expect(button).toBeDisabled();
+      expect(button).toHaveStyle({ opacity: '0.4', cursor: 'not-allowed' });
+    }
   });
 
   it('does not create a Generic pipeline until at least one stage is added', async () => {

@@ -87,6 +87,8 @@ vi.mock('../pages/wellness/patients/constants', () => ({
 import Tasks from '../pages/Tasks';
 import { AuthContext } from '../App';
 
+beforeEach(() => localStorage.clear());
+
 const futureISO = new Date(Date.now() + 7 * 86_400_000).toISOString();
 const pastISO = new Date(Date.now() - 7 * 86_400_000).toISOString();
 
@@ -458,11 +460,11 @@ describe('<Tasks /> — page surface', () => {
     });
 
     // Before click: modal not visible.
-    expect(screen.queryByText(/Add Todo/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Create Task' })).not.toBeInTheDocument();
 
     // Click header CTA → modal opens with title input present.
     fireEvent.click(screen.getByRole('button', { name: /Create a new task/i }));
-    const addTodoHeading = screen.getByText(/Add Todo/i);
+    const addTodoHeading = screen.getByRole('heading', { name: 'Create Task' });
     expect(addTodoHeading).toBeInTheDocument();
     expect(document.getElementById('task-title-input')).toBeInTheDocument();
     expect(addTodoHeading.closest('form').parentElement).toHaveStyle({
@@ -472,15 +474,15 @@ describe('<Tasks /> — page surface', () => {
     // Close via the X button (aria-label="Close").
     fireEvent.click(screen.getByRole('button', { name: /^Close$/i }));
     await waitFor(() => {
-      expect(screen.queryByText(/Add Todo/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Create Task' })).not.toBeInTheDocument();
     });
 
     // Re-open + close via ESC keydown on window.
     fireEvent.click(screen.getByRole('button', { name: /Create a new task/i }));
-    expect(screen.getByText(/Add Todo/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Create Task' })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => {
-      expect(screen.queryByText(/Add Todo/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Create Task' })).not.toBeInTheDocument();
     });
   });
 
@@ -522,7 +524,7 @@ describe('<Tasks /> — page surface', () => {
 
     // Drawer closes on success.
     await waitFor(() => {
-      expect(screen.queryByText(/Add Todo/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Create Task' })).not.toBeInTheDocument();
     });
   });
 
@@ -533,8 +535,8 @@ describe('<Tasks /> — page surface', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Create a new task/i }));
-    expect(screen.getByText('Due date *')).toBeInTheDocument();
-    expect(screen.getByText('Due time *')).toBeInTheDocument();
+    expect(screen.getByText(/Due date/)).toHaveTextContent('Due date *');
+    expect(screen.getByText(/Due time/)).toHaveTextContent('Due time *');
     expect(document.querySelector('input[type="date"]')).toBeInTheDocument();
     expect(document.querySelector('input[type="time"]')).toBeInTheDocument();
     expect(document.querySelector('input[type="datetime-local"]')).not.toBeInTheDocument();
@@ -566,7 +568,7 @@ describe('<Tasks /> — page surface', () => {
       );
     });
     // Drawer stays open so the user can correct + retry.
-    expect(screen.getByText(/Add Todo/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Create Task' })).toBeInTheDocument();
   });
 
   it('priority normalization: non-canonical "CRITICAL_OMG" collapses to "Critical" badge (#296)', async () => {
@@ -604,9 +606,76 @@ describe('<Tasks /> — page surface', () => {
 
     const statusSelect = document.getElementById('task-status-select');
     expect(statusSelect).toBeInTheDocument();
+    expect(statusSelect).toHaveStyle({ background: 'rgba(109,40,217,0.14)', color: '#6d28d9', border: '1px solid #a78bfa' });
     expect(within(statusSelect).getByRole('option', { name: 'Pending' })).toBeInTheDocument();
     expect(within(statusSelect).getByRole('option', { name: 'Completed' })).toBeInTheDocument();
     expect(within(statusSelect).getByRole('option', { name: 'In Progress' })).toBeInTheDocument();
+  });
+
+  it('shows red required-field marks in the Generic CRM Add Todo form', async () => {
+    renderTasks();
+    await screen.findByText('Q3 Renewal Call');
+    fireEvent.click(screen.getByRole('button', { name: /Create a new task/i }));
+
+    const form = screen.getByRole('heading', { name: 'Create Task' }).closest('form');
+    const marks = form.querySelectorAll('span[style*="color: rgb(220, 38, 38)"]');
+    expect(marks).toHaveLength(6);
+    for (const mark of marks) expect(mark).toHaveTextContent('*');
+  });
+
+  it('shows a numbers-only task name error on blur, before Save', async () => {
+    renderTasks();
+    await screen.findByText('Q3 Renewal Call');
+    fireEvent.click(screen.getByRole('button', { name: /Create a new task/i }));
+    const name = document.getElementById('task-title-input');
+    fireEvent.change(name, { target: { value: '12345' } });
+    fireEvent.blur(name);
+    expect(screen.getByRole('alert')).toHaveTextContent('Task name must contain at least one letter.');
+    fireEvent.change(name, { target: { value: 'Call 12345' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('restores a generic Add Todo draft after closing and remounting, then clears it', async () => {
+    const view = renderTasks();
+    await screen.findByText('Q3 Renewal Call');
+    fireEvent.click(screen.getByRole('button', { name: /Create a new task/i }));
+    fireEvent.change(document.getElementById('task-title-input'), { target: { value: 'Call client' } });
+    fireEvent.change(screen.getByPlaceholderText('Write description or notes here...'), { target: { value: 'Discuss renewal' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    view.unmount();
+
+    renderTasks();
+    await screen.findByText('Q3 Renewal Call');
+    fireEvent.click(screen.getByRole('button', { name: /Create a new task/i }));
+    expect(document.getElementById('task-title-input')).toHaveValue('Call client');
+    expect(screen.getByPlaceholderText('Write description or notes here...')).toHaveValue('Discuss renewal');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear draft' }));
+    expect(document.getElementById('task-title-input')).toHaveValue('');
+    expect(screen.getByPlaceholderText('Write description or notes here...')).toHaveValue('');
+    expect(localStorage.getItem('generic-task-draft:1:1')).toBeNull();
+  });
+
+  it('validates task rule names after blur and restores and clears the rule draft', async () => {
+    const view = renderTasks();
+    await screen.findByText('Q3 Renewal Call');
+    fireEvent.click(screen.getByRole('button', { name: 'Task Rules' }));
+    const name = await screen.findByRole('textbox', { name: 'Rule name' });
+    fireEvent.change(name, { target: { value: 'a'.repeat(60) } });
+    expect(name).toHaveValue('a'.repeat(60));
+    fireEvent.blur(name);
+    expect(screen.getByRole('alert')).toHaveTextContent('Rule name must be 50 characters or fewer.');
+    fireEvent.click(screen.getByRole('button', { name: 'Save rule mapping' }));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close task rules' }));
+    view.unmount();
+
+    renderTasks();
+    await screen.findByText('Q3 Renewal Call');
+    fireEvent.click(screen.getByRole('button', { name: 'Task Rules' }));
+    expect(await screen.findByRole('textbox', { name: 'Rule name' })).toHaveValue('a'.repeat(60));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear draft' }));
+    expect(screen.getByRole('textbox', { name: 'Rule name' })).toHaveValue('');
+    expect(localStorage.getItem('generic-task-rules-draft:1:1')).toBeNull();
   });
 
   it('form has separate required date and time inputs for Generic CRM due date', async () => {
@@ -847,7 +916,7 @@ describe('<Tasks /> — queue filters', () => {
     // Still reports the whole queue, not the filtered slice on screen.
     expect(screen.getByText('HIGH PRIORITY').closest('.compact-stat-chip')).toHaveTextContent('1');
     expect(screen.getByText('TOTAL PENDING').closest('.compact-stat-chip')).toHaveTextContent('4');
-    expect(screen.getByText('ALL TASKS').closest('.compact-stat-chip')).toHaveTextContent('4');
+    expect(screen.getByText('ALL TASKS').closest('.compact-stat-chip')).toHaveTextContent('5');
     expect(screen.getByText('IN PROGRESS').closest('.compact-stat-chip')).toHaveTextContent('0');
     expect(screen.getByText('COMPLETED TASKS').closest('.compact-stat-chip')).toHaveTextContent('1');
     expect(screen.getByRole('button', { name: 'Task History' })).toBeInTheDocument();

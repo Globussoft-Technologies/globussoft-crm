@@ -203,6 +203,7 @@ const TmcReadinessReport = lazy(
 const TravelDiagnosticPublicForm = lazy(
   () => import("./pages/public/TravelDiagnosticPublicForm"),
 );
+const PublicExpenseForm = lazy(() => import("./pages/public/PublicExpenseForm"));
 const TmcCataloguePublicForm = lazy(
   () => import("./pages/public/TmcCataloguePublicForm"),
 );
@@ -1917,6 +1918,7 @@ export default function App() {
                     />
                     {/* #184: customer-facing survey landing page from SMS  no auth, no admin chrome */}
                     <Route path="/survey/:id" element={<SurveyPublic />} />
+                    <Route path="/expense/:token" element={<PublicExpenseForm />} />
                     {/* v3.7.17  token-based respondent landing page. The
                       Send-Survey email link points here. */}
                     <Route

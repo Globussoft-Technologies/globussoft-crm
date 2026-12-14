@@ -12,6 +12,7 @@ const WorkspaceContext = createContext(null);
 
 const SECTIONS = [
   { id: "general", group: "Workspace", label: "General", icon: Building2, description: "Your organization details, regional defaults, and email storage preferences.", keywords: "organization name slug owner email plan currency locale review retention sent" },
+  { id: "billing", group: "Workspace", label: "Billing & PDF", icon: FileSignature, description: "Configure invoice and expense editing, GST defaults, and PDF inclusion.", keywords: "billing invoice expense edit gst tax pdf reference bill date" },
   { id: "branding", group: "Workspace", label: "Branding", icon: Palette, description: "Make the CRM your own with your organization’s logo and colors.", keywords: "logo upload brand theme color" },
   { id: "hosting", vertical: "travel", group: "Publishing", label: "Website hosting", icon: Globe2, description: "Manage your travel landing-page website and file transfer connection.", keywords: "promotional website hosting publishing ftp ftps sftp transfer password fingerprint" },
   { id: "consent", vertical: "wellness", group: "Clinical workspace", label: "Consent templates", icon: FileSignature, description: "Manage the consent wording used by your wellness practice.", keywords: "clinic procedure patient consent templates wording" },

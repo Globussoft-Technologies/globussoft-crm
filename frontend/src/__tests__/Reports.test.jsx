@@ -750,6 +750,34 @@ describe('<Reports /> — broad page surface', () => {
     ).toBeInTheDocument();
   });
 
+  it('marks required schedule fields and shows a visible Cancel button for Generic CRM only', async () => {
+    const genericRender = render(<Reports tenant={{ vertical: 'generic' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Schedule$/i }));
+
+    await screen.findByRole('heading', { name: /Schedule Email Report/i });
+
+    expect(screen.getByText(/Report Name/, { selector: 'label' })).toHaveTextContent('Report Name *');
+    expect(screen.getByText(/Recipients \(comma-separated emails\)/, { selector: 'label' }))
+      .toHaveTextContent('Recipients (comma-separated emails) *');
+    expect(screen.getByText(/^Report Type$/, { selector: 'label' })).not.toHaveTextContent('*');
+    expect(screen.getByRole('button', { name: /^Cancel$/i })).toHaveClass('btn-secondary');
+
+    genericRender.unmount();
+
+    render(<Reports tenant={{ vertical: 'wellness' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Schedule$/i }));
+
+    await screen.findByRole('heading', { name: /Schedule Email Report/i });
+
+    expect(screen.getByText(/Report Name/, { selector: 'label' })).toHaveTextContent('Report Name');
+    expect(screen.getByText(/Report Name/, { selector: 'label' })).not.toHaveTextContent('*');
+    expect(screen.getByText(/Recipients \(comma-separated emails\)/, { selector: 'label' }))
+      .not.toHaveTextContent('*');
+    expect(screen.getByRole('button', { name: /^Cancel$/i })).not.toHaveClass('btn-secondary');
+  });
+
   it('Schedule modal: invalid email format calls notify.error and does NOT POST', async () => {
     render(<Reports />);
     fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));

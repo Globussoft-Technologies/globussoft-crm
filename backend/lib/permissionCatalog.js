@@ -108,6 +108,8 @@ const COMMON_MODULES = {
   settings_sections: [
     "general",
     "branding",
+    "billing",
+    "pdf",
     "product_tours",
     "appearance",
     "notification_settings",

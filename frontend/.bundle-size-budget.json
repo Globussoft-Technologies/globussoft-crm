@@ -79,8 +79,9 @@
   ],
 
   "totals": {
-    "all-js-maxKB": 11725,
+    "all-js-maxKB": 11775,
     "//generic-ui-consistency-js": "2026-12-09: commit 75be714b expands Generic CRM page-level interactions, data-export controls, responsive behavior, and shared PageHeaderInfo/CompactStatChip UI across existing lazy routes. Linux CI measures 11703.0 KB and a fresh Node 24 Windows build measures 11705.4 KB of aggregate JS. Raise the cap by 45 KB to retain 19.6 KB against the larger measurement while preserving every entry, vendor, and feature-chunk cap.",
+    "//pr1747-generic-billing-expenses": "PR #1747 adds the lazy public expense form, generic billing settings, and expense/invoice workflow UI without a new runtime dependency. The local Node 24 production build measures 11744.1 KB total JS; retain 30.9 KB for Linux CI variance.",
     "//reports-ui-js": "e02255e53 adds the Reports detail-table controls and responsive interaction code to the existing lazy Reports route. CI measures 11665.5 KB total JS; raise the cap to 11680 KB to retain reviewable headroom without changing per-chunk limits.",
     "//pr1732-js": "PR #1732 adds lazy Travel Links and TMC public catalogue views plus teacher catalogue controls. Windows production build measures 11642.3 KB total JS; cap 11660 KB retains 17.7 KB headroom without a new runtime dependency.",
     "//pr1730-js": "PR #1730 adds leave policy management, assigned patient-package checkout, Telegram bot administration, and lead export controls across existing route-split chunks. Linux CI measures 11551.3 KB and a fresh Windows production build measures 11557.1 KB of aggregate JS; raise the cap by 20 KB to retain 12.9 KB against the larger measurement. Every per-chunk limit remains unchanged.",
@@ -133,7 +134,8 @@
     "//previous-total-bump-3": "7950→8150 on 2026-09-15: PR #1441 adds lazy-loaded contact/deal profile workflows and the standalone email composer, bringing total JS to 8027.5 KB. No new runtime dependency was added; this preserves 122.5 KB headroom while retaining per-chunk limits.",
     "//previous-total-bump-2": "7850→7950 on 2026-09-10: PR #1432 added the lazy-loaded TMC teacher and parent portal screens, bringing total JS to 7885.4 KB. The feature adds no new dependency; this restores 64.6 KB of total-budget headroom while retaining the existing per-chunk limits.",
     "//previous-total-bump": "7800→7850 on 2026-09-04: PR #1404 added the wellness patient-signature workflow and pushed total JS to 7803.4 KB. This small increase restored 46.6 KB headroom; no new dependency was introduced.",
-    "all-css-maxKB": 1340,
+    "all-css-maxKB": 1360,
+    "//pr1747-css-ci": "2026-12-14: PR #1747 full-validation build (run 49213180278) measures 1341.9 KB of aggregate CSS after the generic expense/invoice and billing settings UI landed alongside the scoped Generic and Travel styles. Raise the total cap by 20 KB to retain 18.1 KB headroom; all JavaScript and per-chunk caps remain unchanged.",
     "//travel-responsive-css": "2026-12-10: Travel CRM fluid typography, inbox rows and scroll layout, dashboard links, and tooltip styling add scoped CSS. A fresh branch build measures 1301.7 KB; the reported combined CI build measures 1335.7 KB against the 1340 KB cap, leaving 4.3 KB.",
     "//generic-ui-consistency-final-css": "2026-12-10: the finalized Generic CRM UI consistency work adds scoped modal, fixed header/footer, table, inventory, settings, and responsive styles across existing pages. Linux CI measures 1325.0 KB total CSS; raise the aggregate cap from 1300 to 1340 KB to retain 15 KB of reviewable headroom while preserving every JavaScript and per-chunk limit.",
     "//generic-responsive-ui-css": "2026-12-08: Generic CRM responsive layout and UI-consistency work adds intentional styles for shared shell, contact, lead, staff, reports, finance, settings, and table surfaces. Linux CI and a fresh Node 24 Windows production build both measure 1284.5 KB total CSS; raise the cap to 1300 KB to retain 15.5 KB of reviewable headroom while preserving every JavaScript and per-chunk limit.",

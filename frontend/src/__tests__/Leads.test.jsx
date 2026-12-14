@@ -1698,7 +1698,7 @@ describe('Leads Freshsales-style list UI affordances', () => {
 
     await waitFor(() => {
       expect(notifyError).toHaveBeenCalledWith(
-        'The character "+" is not allowed before @. Only letters, numbers, dots, and underscores are allowed (e.g. first_name@gmail.com).',
+        'Please enter a valid email address (e.g. name@example.com).',
       );
     });
     expect(fetchApiMock).not.toHaveBeenCalledWith(
@@ -1721,7 +1721,7 @@ describe('Leads Freshsales-style list UI affordances', () => {
 
     await waitFor(() => {
       expect(notifyError).toHaveBeenCalledWith(
-        'The character "-" is not allowed before @. Only letters, numbers, dots, and underscores are allowed (e.g. first_name@gmail.com).',
+        'Please enter a valid email address (e.g. name@example.com).',
       );
     });
     expect(fetchApiMock).not.toHaveBeenCalledWith(
@@ -1744,7 +1744,7 @@ describe('Leads Freshsales-style list UI affordances', () => {
 
     await waitFor(() => {
       expect(notifyError).toHaveBeenCalledWith(
-        'The character "\\" is not allowed before @. Only letters, numbers, dots, and underscores are allowed (e.g. first_name@gmail.com).',
+        'Please enter a valid email address (e.g. name@example.com).',
       );
     });
     expect(fetchApiMock).not.toHaveBeenCalledWith(
@@ -3028,7 +3028,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     expect(within(dialog).queryByRole('alert')).toBeNull();
     fireEvent.blur(emailInput);
     expect(within(dialog).getByRole('alert')).toHaveTextContent(
-      'The character "-" is not allowed before @. Only letters, numbers, dots, and underscores are allowed',
+      'Please enter a valid email address (e.g. name@example.com).',
     );
     expect(emailInput).toHaveAttribute('aria-invalid', 'true');
     expect(notifyError).not.toHaveBeenCalled();

@@ -73,6 +73,8 @@ vi.mock('../utils/money', () => ({
 
 vi.mock('../utils/date', () => ({
   formatDate: (d) => (d ? new Date(d).toISOString().slice(0, 10) : '—'),
+  formatGenericCrmDateTime: (d) => (d ? `Generic ${new Date(d).toISOString()}` : '—'),
+  todayDateInput: () => '2099-12-31',
 }));
 
 import Expenses from '../pages/Expenses';
@@ -86,6 +88,9 @@ const sampleExpenses = [
     category: 'Stationery',
     status: 'Draft',
     expenseDate: '2026-04-01',
+    createdAt: '2026-11-12T11:21:00.000Z',
+    pdfUrl: 'https://files.example.test/expense-1.pdf',
+    pdfFileName: 'expense-1.pdf',
     notes: JSON.stringify({ payment: { cash: 60, card: 40, online: 20, upi: 10 } }),
     user: { id: 7, name: 'Priya Kapoor', email: 'priya@x.test' },
   },
@@ -125,6 +130,12 @@ function defaultFetch(url, opts) {
   const method = opts?.method || 'GET';
   if (url === '/api/expenses' && method === 'GET') {
     return Promise.resolve(sampleExpenses);
+  }
+  if (url === '/api/expenses/types' && method === 'GET') {
+    return Promise.resolve([{ id: 4, name: 'Office' }]);
+  }
+  if (url === '/api/expenses/public-links' && method === 'POST') {
+    return Promise.resolve({ url: 'http://localhost:5173/expense/test-token', expiresAt: '2026-12-13T00:00:00.000Z' });
   }
   return Promise.resolve({ ok: true });
 }
@@ -200,7 +211,7 @@ describe('<Expenses /> — page surface', () => {
     expect(screen.queryByRole('heading', { name: /New Expense/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /New Expense/i }));
     expect(await screen.findByRole('heading', { name: /New Expense/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Submit for Approval/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Create Expense$/i })).toBeInTheDocument();
     const dialog = screen.getByRole('dialog', { name: 'Create Expense' });
     const modal = dialog.querySelector('.expense-create-modal--generic');
     const body = modal.querySelector('.expense-create-modal__body');
@@ -209,6 +220,23 @@ describe('<Expenses /> — page surface', () => {
     expect(modal).toContainElement(body);
     expect(modal).toContainElement(footer);
     expect(body).not.toContainElement(footer);
+    expect(screen.queryByText('Include GST in PDF')).toBeNull();
+    expect(screen.queryByText('Bill Date')).toBeNull();
+    expect(screen.getAllByText('Transaction Date').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('opens the generated expense URL in a dialog with copy and close actions', async () => {
+    renderExpenses();
+    await screen.findByText('Office stationery');
+
+    fireEvent.click(screen.getByRole('button', { name: /Generate Expense URL/i }));
+
+    const linkDialog = await screen.findByRole('dialog', { name: /Expense URL generated/i });
+    expect(within(linkDialog).getByDisplayValue('http://localhost:5173/expense/test-token')).toBeInTheDocument();
+    expect(within(linkDialog).getByText(/Expires in 2 days/i)).toBeInTheDocument();
+    expect(within(linkDialog).getByRole('button', { name: /Copy expense URL/i })).toBeInTheDocument();
+
+    expect(within(linkDialog).queryByRole('button', { name: /Add Expense/i })).toBeNull();
   });
 
   it('places the Generic date filter beside New Expense without an expense-list heading', async () => {
@@ -234,6 +262,7 @@ describe('<Expenses /> — page surface', () => {
       height: 'auto',
       maxHeight: '520px',
       flex: '0 1 auto',
+      marginLeft: '1rem',
     });
     expect(tableViewport.closest('.finance-page__table-card')).toHaveStyle({
       padding: '0px',
@@ -374,8 +403,8 @@ describe('<Expenses /> — page surface', () => {
     expect(screen.getByText('finance@x.test')).toBeInTheDocument();
 
     // Formatted dates (mocked to ISO date prefix).
-    expect(screen.getByText('2026-04-01')).toBeInTheDocument();
-    expect(screen.getByText('2026-03-31')).toBeInTheDocument();
+    expect(screen.getByText('01 Apr 2026, 4:51 PM')).toBeInTheDocument();
+    expect(screen.getByText('Generic 2026-03-31T00:00:00.000Z')).toBeInTheDocument();
   });
 
   it('shows payment methods without amounts and preserves the category tooltip', async () => {
@@ -395,6 +424,58 @@ describe('<Expenses /> — page surface', () => {
     expect(detailsDialog.querySelector('.expense-details-modal--generic')).toBeInTheDocument();
   });
 
+  it('shows the generic created timestamp with time and previews an uploaded PDF', async () => {
+    renderExpenses();
+
+    const officeDetailsButtons = await screen.findAllByRole('button', { name: 'View details for Office stationery' });
+    fireEvent.click(officeDetailsButtons[officeDetailsButtons.length - 1]);
+
+    const detailsDialog = screen.getByRole('dialog', { name: /Expense details for Office stationery/i });
+    expect(within(detailsDialog).getByText('12 Nov 2026, 4:51 PM')).toBeInTheDocument();
+    expect(within(detailsDialog).getByText('expense-1.pdf')).toBeInTheDocument();
+    expect(within(detailsDialog).getByTitle('Expense PDF preview')).toHaveAttribute(
+      'src',
+      'https://files.example.test/expense-1.pdf',
+    );
+  });
+
+  it('does not show a PDF row when the expense has no uploaded PDF', async () => {
+    renderExpenses();
+
+    const figmaDetailsButtons = await screen.findAllByRole('button', { name: 'View details for Figma seat' });
+    fireEvent.click(figmaDetailsButtons[figmaDetailsButtons.length - 1]);
+
+    const detailsDialog = screen.getByRole('dialog', { name: /Expense details for Figma seat/i });
+    expect(within(detailsDialog).queryByText('PDF')).not.toBeInTheDocument();
+    expect(within(detailsDialog).queryByTitle('Expense PDF preview')).not.toBeInTheDocument();
+  });
+
+  it('shows the generic created timestamp with time and previews an uploaded PDF', async () => {
+    renderExpenses();
+
+    const officeDetailsButtons = await screen.findAllByRole('button', { name: 'View details for Office stationery' });
+    fireEvent.click(officeDetailsButtons[officeDetailsButtons.length - 1]);
+
+    const detailsDialog = screen.getByRole('dialog', { name: /Expense details for Office stationery/i });
+    expect(within(detailsDialog).getByText('12 Nov 2026, 4:51 PM')).toBeInTheDocument();
+    expect(within(detailsDialog).getByText('expense-1.pdf')).toBeInTheDocument();
+    expect(within(detailsDialog).getByTitle('Expense PDF preview')).toHaveAttribute(
+      'src',
+      'https://files.example.test/expense-1.pdf',
+    );
+  });
+
+  it('does not show a PDF row when the expense has no uploaded PDF', async () => {
+    renderExpenses();
+
+    const figmaDetailsButtons = await screen.findAllByRole('button', { name: 'View details for Figma seat' });
+    fireEvent.click(figmaDetailsButtons[figmaDetailsButtons.length - 1]);
+
+    const detailsDialog = screen.getByRole('dialog', { name: /Expense details for Figma seat/i });
+    expect(within(detailsDialog).queryByText('PDF')).not.toBeInTheDocument();
+    expect(within(detailsDialog).queryByTitle('Expense PDF preview')).not.toBeInTheDocument();
+  });
+
   it('Category dropdown defaults to "Building Rent" and lists the canonical 21-item CATEGORY_OPTIONS', async () => {
     renderExpenses();
     await screen.findByText('Office stationery');
@@ -407,6 +488,7 @@ describe('<Expenses /> — page surface', () => {
       .getAllByRole('option')
       .map((option) => option.textContent.trim());
     expect(options).toEqual([
+      '＋ Add Category',
       'Building Rent',
       'Business Loan Repayment',
       'Electricity Bill',
@@ -437,7 +519,7 @@ describe('<Expenses /> — page surface', () => {
     await openCreateExpenseForm();
 
     // Fill the three required fields: recipient name, amount, date.
-    fireEvent.change(screen.getByPlaceholderText(/Enter recipient name/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Enter expense title/i), {
       target: { value: 'AWS bill April' },
     });
     fireEvent.change(screen.getByPlaceholderText(/Enter amount/i), {
@@ -450,7 +532,7 @@ describe('<Expenses /> — page surface', () => {
     fetchApiMock.mockClear();
     fetchApiMock.mockImplementation(defaultFetch);
 
-    fireEvent.click(screen.getByRole('button', { name: /Submit for Approval/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create Expense$/i }));
 
     await waitFor(() => {
       const postCall = fetchApiMock.mock.calls.find(
@@ -467,6 +549,7 @@ describe('<Expenses /> — page surface', () => {
       expect(body.notes).toBeNull();
       // Description is empty → null (component normalizes blank to null).
       expect(body.description).toBeNull();
+      expect(body.includeGstInPdf).toBe(true);
     });
 
     await waitFor(() => {
@@ -490,7 +573,7 @@ describe('<Expenses /> — page surface', () => {
     await screen.findByText('Office stationery');
     await openCreateExpenseForm();
 
-    fireEvent.change(screen.getByPlaceholderText(/Enter recipient name/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Enter expense title/i), {
       target: { value: 'Cafeteria stock' },
     });
     fireEvent.change(screen.getByPlaceholderText(/Enter amount/i), {
@@ -508,7 +591,7 @@ describe('<Expenses /> — page surface', () => {
     fetchApiMock.mockClear();
     fetchApiMock.mockImplementation(defaultFetch);
 
-    fireEvent.click(screen.getByRole('button', { name: /Submit for Approval/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create Expense$/i }));
 
     await waitFor(() => {
       const postCall = fetchApiMock.mock.calls.find(
@@ -527,7 +610,7 @@ describe('<Expenses /> — page surface', () => {
     await screen.findByText('Office stationery');
     await openCreateExpenseForm();
 
-    fireEvent.change(screen.getByPlaceholderText(/Enter recipient name/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Enter expense title/i), {
       target: { value: 'Mismatched payment' },
     });
     fireEvent.change(screen.getByPlaceholderText(/Enter amount/i), {
@@ -544,7 +627,7 @@ describe('<Expenses /> — page surface', () => {
     fetchApiMock.mockClear();
     fetchApiMock.mockImplementation(defaultFetch);
 
-    fireEvent.click(screen.getByRole('button', { name: /Submit for Approval/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create Expense$/i }));
 
     await waitFor(() => {
       expect(notifyError).toHaveBeenCalledWith(
@@ -715,7 +798,7 @@ describe('<Expenses /> — page surface', () => {
     await screen.findByText('Office stationery');
     await openCreateExpenseForm();
 
-    fireEvent.change(screen.getByPlaceholderText(/Enter recipient name/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Enter expense title/i), {
       target: { value: 'Will fail' },
     });
     fireEvent.change(screen.getByPlaceholderText(/Enter amount/i), {
@@ -732,7 +815,7 @@ describe('<Expenses /> — page surface', () => {
       return defaultFetch(url, opts);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Submit for Approval/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create Expense$/i }));
 
     await waitFor(() => {
       expect(notifyError).toHaveBeenCalledWith(
@@ -740,7 +823,7 @@ describe('<Expenses /> — page surface', () => {
       );
     });
     // Form state survives the failure — recipient name input still holds "Will fail".
-    expect(screen.getByPlaceholderText(/Enter recipient name/i)).toHaveValue('Will fail');
+    expect(screen.getByPlaceholderText(/Enter expense title/i)).toHaveValue('Will fail');
   });
 
   it('clicking Submit on a Draft row PATCHes /api/expenses/:id/submit and fires success toast', async () => {
@@ -778,7 +861,7 @@ describe('<Expenses /> — page surface', () => {
     // attribute (any non-empty string counts) but the component's
     // `.trim()` JS validator rejects it. Pins the JS-side guard separately
     // from the browser validation surface.
-    fireEvent.change(screen.getByPlaceholderText(/Enter recipient name/i), {
+    fireEvent.change(screen.getByPlaceholderText(/Enter expense title/i), {
       target: { value: '   ' },
     });
     fireEvent.change(screen.getByPlaceholderText(/Enter amount/i), {
@@ -791,11 +874,11 @@ describe('<Expenses /> — page surface', () => {
     fetchApiMock.mockClear();
     fetchApiMock.mockImplementation(defaultFetch);
 
-    fireEvent.click(screen.getByRole('button', { name: /Submit for Approval/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create Expense$/i }));
 
     await waitFor(() => {
       expect(notifyError).toHaveBeenCalledWith(
-        expect.stringMatching(/Recipient name is required/i),
+        expect.stringMatching(/Title is required/i),
       );
     });
     const postCall = fetchApiMock.mock.calls.find(

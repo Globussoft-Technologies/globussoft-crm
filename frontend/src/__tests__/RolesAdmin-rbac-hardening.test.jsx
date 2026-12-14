@@ -326,6 +326,19 @@ describe('role key editing', () => {
     expect(screen.queryByRole('button', { name: 'Explain staff and customer user types' })).toBeNull();
   });
 
+  it('offers only the Staff user type when creating a Generic CRM role', async () => {
+    renderPage([], {
+      '/api/roles/catalog': { ...CATALOG, vertical: 'generic' },
+    }, 'generic');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'New role' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Create a new role' });
+    const userType = within(dialog).getByRole('combobox', { name: 'User type' });
+    expect(within(userType).getByRole('option', { name: 'Staff' })).toBeInTheDocument();
+    expect(within(userType).queryByRole('option', { name: 'Customer' })).toBeNull();
+  });
+
   it('suggests a key from the new role name until the key is edited', async () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'New role' }));
@@ -430,6 +443,27 @@ describe('role key editing', () => {
     expect(body).toContainElement(within(dialog).getByPlaceholderText('e.g. Receptionist'));
     expect(footer).toContainElement(within(dialog).getByRole('button', { name: 'Create role' }));
     expect(body).not.toContainElement(within(dialog).getByRole('button', { name: 'Create role' }));
+  });
+
+  it('keeps Generic CRM permission actions fixed outside the scrollable matrix body', async () => {
+    renderPage([], {
+      '/api/roles/catalog': { ...CATALOG, vertical: 'generic' },
+    }, 'generic');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'New role' }));
+    fireEvent.change(screen.getByPlaceholderText('e.g. Receptionist'), { target: { value: 'Receptionist' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add permission' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Permissions: Receptionist' });
+    const body = dialog.querySelector('[data-modal-region="body"]');
+    const footer = dialog.querySelector('[data-modal-region="footer"]');
+    const applyButton = within(dialog).getByRole('button', { name: 'Apply permissions' });
+
+    expect(body).toHaveStyle({ overflowY: 'auto', minHeight: '0' });
+    expect(footer).toHaveStyle({ flexShrink: '0' });
+    expect(footer).toContainElement(within(dialog).getByText('0 permissions selected'));
+    expect(footer).toContainElement(applyButton);
+    expect(body).not.toContainElement(applyButton);
   });
 
   it('keeps Generic CRM edit-role actions fixed outside the scrollable form body', async () => {

@@ -1105,6 +1105,29 @@ describe('renderBrandedInvoicePdf', () => {
 });
 
 describe('renderProfessionalInvoicePdf', () => {
+  test('adds configured GST on top of the generic invoice base amount', async () => {
+    const buf = await renderProfessionalInvoicePdf(
+      {
+        invoiceNum: 'INV-GST-UPDATE',
+        amount: 2000,
+        gstRate: 18,
+        includeGstInPdf: true,
+        status: 'UNPAID',
+        lineItemsJson: JSON.stringify([
+          { name: 'CRM service', quantity: 1, unitPrice: 2000, amount: 2000 },
+        ]),
+      },
+      { name: 'Star Lord' }, null, {
+        tenant: { vertical: 'generic' }, currency: 'INR', locale: 'en-IN',
+      },
+    );
+
+    const text = extractPdfText(buf);
+    expect(text).toContain('Tax (18%)');
+    expect(text).toMatch(/360\.00/);
+    expect(text).toMatch(/2,360\.00/);
+  });
+
   test.each([
     ['partial payment', { status: 'UNPAID', amountPaid: 250, balance: 750 }, '250.00', '750.00'],
     ['derive missing balance', { status: 'UNPAID', amountPaid: '250' }, '250.00', '750.00'],

@@ -1043,6 +1043,7 @@ app.use("/api", (req, res, next) => {
     "/scim/v2",
     "/booking-pages/public",
     "/forms/public",
+    "/expenses/public-form",
     "/knowledge-base/public",
     "/live-chat/visitor",
     "/document-views/track",

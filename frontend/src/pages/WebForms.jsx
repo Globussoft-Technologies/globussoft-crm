@@ -21661,6 +21661,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
       {canViewFormLeads && leadsForm && <WebFormLeadsModal
         key={leadsForm.id}
         form={leadsForm}
+        isGenericCrm={scope !== 'travel'}
         onClose={() => setLeadsForm(null)}
         onOpenLead={navigateForm ? (contactId) => {
           setLeadsForm(null);

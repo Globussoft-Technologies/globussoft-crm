@@ -1881,6 +1881,17 @@ router.get("/", async (req, res) => {
         }
         where.source = leadSource;
       }
+      if (req.query.medium !== undefined) {
+        const medium = String(req.query.medium).trim();
+        if (medium.length < 1 || medium.length > 128) {
+          return res.status(400).json({
+            error: "medium must be a non-empty string ≤128 chars",
+            code: "INVALID_MEDIUM",
+            field: "medium",
+          });
+        }
+        where.medium = { contains: medium };
+      }
       if (req.query.callifiedCampaignId !== undefined) {
         const campaignId = Number(req.query.callifiedCampaignId);
         if (!Number.isInteger(campaignId) || campaignId < 1) {

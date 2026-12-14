@@ -294,7 +294,7 @@ export default function DealInsights() {
   // list (browse pages backend row windows), deals in OPEN_DEALS.
   const pageUnit = isOpenDealsView ? 'deal' : 'insight';
   const paginationBar = totalItems > 0 ? (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginTop: '1.5rem', padding: '1rem 1.25rem', border: '1px solid var(--border-color)', borderRadius: '12px', background: isGeneric ? 'var(--surface-color, #fff)' : 'var(--card-bg, #fff)' }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginTop: '1.5rem', padding: '1rem 1.25rem', border: '1px solid var(--border-color)', borderRadius: '12px', background: isGeneric ? 'var(--surface-muted, var(--surface-color))' : 'var(--card-bg, #fff)' }}>
       <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', margin: 0 }}>
         Showing {startItem}-{endItem} of {totalItems} {pageUnit}{totalItems !== 1 ? 's' : ''}
       </p>
@@ -865,7 +865,7 @@ export default function DealInsights() {
                       </div>
                     ) : dealInsights.length === 0 ? (
                       <div style={{ padding: '2rem', textAlign: 'center', background: 'var(--subtle-bg-2)', borderRadius: '12px', color: 'var(--text-secondary)' }}>
-                        <Lightbulb size={32} style={{ marginBottom: '0.5rem', opacity: 0.5 }} />
+                        <Lightbulb size={32} style={{ marginBottom: '0.5rem' }} />
                         <div style={{ fontWeight: 500 }}>No insights yet</div>
                         <div style={{ fontSize: '0.9rem', marginTop: '0.5rem' }}>Generate insights from the main view to see analysis.</div>
                       </div>
@@ -880,7 +880,6 @@ export default function DealInsights() {
                               background: sev.bg,
                               border: `1px solid ${sev.border}`,
                               borderRadius: '12px',
-                              opacity: ins.isResolved ? 0.6 : 1,
                             }}
                           >
                             <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap' }}>

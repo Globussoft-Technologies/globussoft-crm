@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { MapPin, Pencil, Plus, Power, PowerOff, RefreshCw, Save, Search, X } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
+import { formatGenericCrmDateTime } from '../utils/date';
 import ResizableTableHeader from '../components/ResizableTableHeader';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 import InventorySpreadsheetImport from '../components/InventorySpreadsheetImport';
@@ -19,6 +20,7 @@ const PICKUP_INVENTORY_COLUMNS = [
   { label: 'Maximum limit', width: 180, minWidth: 145 },
   { label: 'Created at', width: 140, minWidth: 120 },
   { label: 'Updated at', width: 140, minWidth: 120 },
+  { label: 'Status', width: 100, minWidth: 90 },
   { label: 'Actions', width: 190, minWidth: 180 },
 ];
 
@@ -41,11 +43,11 @@ function mapsUrl(location) {
     || googleMapsSearchUrl(location.address);
 }
 
-function formatDate(value) {
+/* function formatDate(value) {
   if (!value) return '—';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
-}
+} */
 
 export default function PickupInventory() {
   const { tenant } = useContext(AuthContext);
@@ -314,13 +316,7 @@ export default function PickupInventory() {
                 const assignedCount = Number(location.assignedCount ?? location.plotCount ?? 0);
                 return <tr key={location.id} style={{ display: 'grid', gridTemplateColumns, width: '100%' }}>
                   <td style={{ ...cellStyle, width: 'auto' }}>{index + 1}</td>
-                  <td style={{ ...cellStyle, width: 'auto' }}>
-                    <strong>{location.name}</strong>
-                    <span className={`pickup-inventory-status-badge ${location.isActive === false ? 'is-inactive' : 'is-active'}`}>
-                      <span aria-hidden="true" />
-                      {location.isActive === false ? 'Inactive' : 'Active'}
-                    </span>
-                  </td>
+                  <td style={{ ...cellStyle, width: 'auto' }}><strong>{location.name}</strong></td>
                   <td style={{ ...cellStyle, width: 'auto', minWidth: 0 }}>
                     <a
                       href={mapsUrl(location)}
@@ -342,8 +338,14 @@ export default function PickupInventory() {
                       <button type="button" className="btn-secondary" aria-label={`Save maximum assignments for ${location.name}`} disabled={savingId === location.id} onClick={() => saveLimit(location)}><Save size={14} /></button>
                     </div>
                   </td>
-                  <td style={{ ...cellStyle, width: 'auto' }}>{formatDate(location.createdAt)}</td>
-                  <td style={{ ...cellStyle, width: 'auto' }}>{formatDate(location.updatedAt)}</td>
+                  <td style={{ ...cellStyle, width: 'auto' }}>{formatGenericCrmDateTime(location.createdAt)}</td>
+                  <td style={{ ...cellStyle, width: 'auto' }}>{formatGenericCrmDateTime(location.updatedAt)}</td>
+                  <td className="pickup-inventory-status-cell" style={{ ...cellStyle, width: 'auto' }}>
+                    <span className={`pickup-inventory-status-badge ${location.isActive === false ? 'is-inactive' : 'is-active'}`}>
+                      <span aria-hidden="true" />
+                      {location.isActive === false ? 'Inactive' : 'Active'}
+                    </span>
+                  </td>
                   <td className="pickup-inventory-actions-cell" style={{ ...cellStyle, width: 'auto' }}>
                     <div className="pickup-inventory-actions">
                       <button

@@ -117,13 +117,24 @@ test.describe('GET /api/widgets/catalog', () => {
     expect(Array.isArray(body.categories)).toBe(true);
     const keys = body.catalog.map((/** @type {{key:string}} */ w) => w.key);
     expect(keys).toEqual([
-      'generic-closed-revenue',
+      'generic-total-leads',
+      'generic-missed-callified-leads',
       'generic-expected-revenue',
       'generic-total-contacts',
       'generic-conversion-rate',
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',
+      'generic-leads-by-medium',
+      'generic-leads-by-form',
+      'generic-recent-leads',
+      'generic-new-leads-not-contacted',
+      'generic-won-deals',
+      'generic-lost-deals',
+      'generic-deals-by-owner',
+      'generic-leads-by-owner',
+      'generic-leads-by-status',
+      'generic-top-customer-revenue',
     ]);
     expect(keys).not.toContain('quick-links');
     // Wellness/travel-only widget keys are hidden from the generic tenant.

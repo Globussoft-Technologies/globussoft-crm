@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthContext } from '../App';
+import { formatGenericCrmDateTime } from '../utils/date';
 
 const notifyObj = {
   error: vi.fn(),
@@ -343,6 +344,13 @@ describe('Deals and Pipelines page', () => {
     }
   });
 
+  it('opens Generic CRM advanced filters when navigation includes a filter', async () => {
+    renderGenericPipeline('/pipeline?pipelineId=7&ownerId=11');
+
+    expect(await screen.findByText('Acme Corp Renewal')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Owner selector' })).toBeInTheDocument();
+  });
+
   it('shows a toast after refreshing deals successfully', async () => {
     renderPipeline();
     await screen.findByText('Acme Corp Renewal');
@@ -483,6 +491,8 @@ describe('Deals and Pipelines page', () => {
   });
 
   it('switches to List view and renders the list columns', async () => {
+    const createdAt = '2026-12-08T10:30:00.000Z';
+    mockApi({ deals: [{ ...DEALS[0], createdAt }] });
     renderPipeline();
     await screen.findByText('Acme Corp Renewal');
     fireEvent.click(screen.getByRole('button', { name: /list/i }));
@@ -490,6 +500,8 @@ describe('Deals and Pipelines page', () => {
     expect(screen.getByText('Contact')).toBeInTheDocument();
     expect(screen.getByText('Stage')).toBeInTheDocument();
     expect(screen.getByText('Owner')).toBeInTheDocument();
+    expect(screen.getByText('Created')).toBeInTheDocument();
+    expect(screen.getByText(formatGenericCrmDateTime(createdAt))).toBeInTheDocument();
     expect(screen.getByText('Probability')).toBeInTheDocument();
   });
 

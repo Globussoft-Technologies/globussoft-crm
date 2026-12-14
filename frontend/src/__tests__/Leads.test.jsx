@@ -150,6 +150,17 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     navigateMock.mockReset();
   });
 
+  it('shows a Generic CRM sales-owner URL filter as active', async () => {
+    renderLeads(
+      { user: { userId: 1, role: 'ADMIN' }, tenant: { id: 1, vertical: 'generic' }, loading: false },
+      ['/leads?assignee=83'],
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Filter by' })).toHaveTextContent('1');
+    });
+  });
+
   it.each([false, true])('preserves unspecified quick-add defaults when Phone visibility is %s', async (quickAdd) => {
     fetchApiMock.mockImplementation((url, opts) => {
       if (url === '/api/tenant-settings/generic.fieldConfig') {
@@ -1070,6 +1081,75 @@ describe('Leads Freshsales-style list UI affordances', () => {
         { field: 'source', operator: 'contains', values: ['Website'] },
         { field: 'webForm', operator: 'contains', values: ['EmpMonitor Demo'] },
       ]);
+    });
+  });
+
+  it('applies a medium filter when opened from a dashboard medium link', async () => {
+    const mediumFilter = [{ field: 'medium', operator: 'contains', values: ['Google Ads'] }];
+    renderLeads(authValue, [`/leads?filters=${encodeURIComponent(JSON.stringify(mediumFilter))}`]);
+    await screen.findByText('Alice Lead');
+
+    await waitFor(() => {
+      const requests = fetchApiMock.mock.calls
+        .map(([url]) => url)
+        .filter((url) => typeof url === 'string' && url.startsWith('/api/contacts?status=Lead'))
+        .map((url) => new URL(url, 'http://localhost'))
+        .filter((url) => url.searchParams.get('filters'));
+
+      expect(requests.at(-1)).toBeDefined();
+      expect(JSON.parse(requests.at(-1).searchParams.get('filters'))).toEqual(mediumFilter);
+    });
+  });
+
+  it('applies a direct medium drill-down query to the Leads request', async () => {
+    renderLeads(authValue, ['/leads?page=1&limit=10&medium=Google%20Ads']);
+    await screen.findByText('Alice Lead');
+
+    await waitFor(() => {
+      const requests = fetchApiMock.mock.calls
+        .map(([url]) => url)
+        .filter((url) => typeof url === 'string' && url.startsWith('/api/contacts?status=Lead'));
+      expect(requests.at(-1)).toContain('medium=Google%20Ads');
+      expect(JSON.parse(new URL(requests.at(-1), 'http://localhost').searchParams.get('filters'))).toEqual([
+        expect.objectContaining({ field: 'medium', values: ['Google Ads'] }),
+      ]);
+    });
+  });
+
+  it('activates the Generic CRM Filter by control for a medium drill-down', async () => {
+    renderLeads(authValue, ['/leads?page=1&limit=10&medium=Google%20Ads']);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Filter by' })).toHaveTextContent('1');
+    });
+  });
+
+  it('uses updated Generic CRM medium checkbox selections instead of the original dashboard medium', async () => {
+    const selectedMediums = [{
+      field: 'medium',
+      operator: 'contains',
+      values: ['AdsGPT Lander Page API', 'Globusoft Lander Page API'],
+    }];
+    renderLeads(authValue, [`/leads?page=1&limit=10&medium=Globusoft%20Lander%20Page%20API&filters=${encodeURIComponent(JSON.stringify(selectedMediums))}`]);
+    await screen.findByText('Alice Lead');
+
+    await waitFor(() => {
+      const requests = fetchApiMock.mock.calls
+        .map(([url]) => url)
+        .filter((url) => typeof url === 'string' && url.startsWith('/api/contacts?status=Lead'));
+      const latest = new URL(requests.at(-1), 'http://localhost');
+      expect(latest.searchParams.get('medium')).toBeNull();
+      expect(JSON.parse(latest.searchParams.get('filters'))).toEqual(selectedMediums);
+    });
+  });
+
+  it('clears the Generic CRM medium drill-down when Reset is clicked', async () => {
+    renderLeads(authValue, ['/leads?page=1&limit=10&medium=Google%20Ads&filters=%5B%7B%22field%22%3A%22medium%22%2C%22operator%22%3A%22contains%22%2C%22values%22%3A%5B%22Google%20Ads%22%5D%7D%5D']);
+    fireEvent.click(await screen.findByRole('button', { name: 'Filter by' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('router-location')).toHaveAttribute('data-search', '?page=1&limit=10');
     });
   });
 
@@ -4257,6 +4337,62 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
         && url.includes('assignedToId=7')
         && url.includes('callifiedLeadStatus=qualified'),
     )).toBe(true));
+  });
+
+  it('applies the New Callified status from the dashboard drill-down on the initial request', async () => {
+    renderLeads(ADMIN_AUTH, ['/leads?callStatus=new']);
+
+    await waitFor(() => {
+      const leadRequests = fetchApiMock.mock.calls
+        .map(([url]) => url)
+        .filter((url) => typeof url === 'string' && url.includes('/api/contacts?status=Lead'));
+      expect(leadRequests[0]).toContain('callifiedLeadStatus=yet_to_call');
+    });
+  });
+
+  it('activates the Callified New filter from the dashboard URL', async () => {
+    const filter = [{ field: 'callifiedLeadStatus', operator: 'contains', values: ['yet_to_call'] }];
+    renderLeads(ADMIN_AUTH, [`/leads?page=1&limit=10&filters=${encodeURIComponent(JSON.stringify(filter))}`]);
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Filter by' })).toHaveTextContent('1'));
+  });
+
+  it('activates the Generic CRM New status filter from the dashboard URL', async () => {
+    const filter = [{ field: 'status', operator: 'contains', values: ['New'] }];
+    renderLeads(ADMIN_AUTH, [`/leads?page=1&limit=10&filters=${encodeURIComponent(JSON.stringify(filter))}`]);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Filter by' })).toHaveTextContent('1');
+      const leadRequests = fetchApiMock.mock.calls
+        .map(([url]) => url)
+        .filter((url) => typeof url === 'string' && url.startsWith('/api/contacts?status=Lead'));
+      expect(leadRequests.some((url) =>
+        JSON.parse(new URL(url, 'http://crm.test').searchParams.get('filters'))
+          .some(({ field, operator, values }) => field === 'status' && operator === 'contains' && values.includes('New')),
+      )).toBe(true);
+    });
+  });
+
+  it('lets a manual Call Status selection replace the dashboard New drill-down', async () => {
+    const filter = [{ field: 'callifiedLeadStatus', operator: 'contains', values: ['yet_to_call'] }];
+    renderLeads(ADMIN_AUTH, [`/leads?page=1&limit=10&callStatus=yet_to_call&filters=${encodeURIComponent(JSON.stringify(filter))}`]);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Filter by' }));
+    const dialog = await screen.findByRole('dialog', { name: /^Filters$/i });
+    const callStatusSection = within(dialog).getByText('callifiedLeadStatus').closest('.filter-panel-section');
+    fireEvent.click(await within(callStatusSection).findByRole('checkbox', { name: 'Junk' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Apply$/i }));
+
+    await waitFor(() => {
+      const requests = fetchApiMock.mock.calls
+        .map(([url]) => url)
+        .filter((url) => typeof url === 'string' && url.startsWith('/api/contacts?status=Lead'));
+      const latest = new URL(requests.at(-1), 'http://localhost');
+      expect(latest.searchParams.get('callifiedLeadStatus')).toBeNull();
+      expect(JSON.parse(latest.searchParams.get('filters'))).toEqual([
+        { field: 'callifiedLeadStatus', operator: 'contains', values: ['yet_to_call', 'junk'] },
+      ]);
+    });
   });
 
   it('hides prospect conversion for Generic and Wellness but keeps it for Travel', async () => {

@@ -257,10 +257,22 @@ router.get("/overview", async (req, res) => {
           tenantId,
           createdAt,
           deletedAt: null,
-          status: "Lead",
+          ...(isGeneric ? {} : { status: "Lead" }),
           ...(ownerId === null ? {} : { assignedToId: ownerId }),
         },
-        select: { id: true, createdAt: true, source: true, medium: true, status: true, lifecycleStageKey: true },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          createdAt: true,
+          source: true,
+          medium: true,
+          status: true,
+          assignedToId: true,
+          lifecycleStageKey: true,
+          genericImportDataJson: true,
+          webFormSubmissions: { select: { webForm: { select: { name: true } } } },
+        },
         orderBy: { createdAt: "desc" },
         take: MAX_ROWS,
       }),
@@ -348,6 +360,7 @@ router.get("/overview", async (req, res) => {
 
     const sourceCounts = new Map();
     const mediumCounts = new Map();
+    const webFormCounts = new Map();
     const lifecycleCounts = new Map(
       lifecycleConfig.stages.map((stage) => [stage.id, { key: stage.id, label: stage.label, value: 0 }]),
     );
@@ -358,6 +371,29 @@ router.get("/overview", async (req, res) => {
       sourceCounts.set(source, (sourceCounts.get(source) || 0) + 1);
       const medium = String(contact.medium || "Unknown").trim() || "Unknown";
       mediumCounts.set(medium, (mediumCounts.get(medium) || 0) + 1);
+      const formNames = new Set(
+        (contact.webFormSubmissions || [])
+          .map((submission) => String(submission?.webForm?.name || "").trim())
+          .filter(Boolean),
+      );
+      try {
+        const imported = contact.genericImportDataJson
+          ? JSON.parse(contact.genericImportDataJson)
+          : null;
+        const importedForm = [
+          imported?.webForm,
+          imported?.formName,
+          imported?.["Web Form"],
+          imported?.["Form Name"],
+          imported?.["Web forms"],
+        ].map((value) => String(value || "").trim()).find(Boolean) || "";
+        if (importedForm) formNames.add(importedForm);
+      } catch (_error) {
+        // Ignore malformed legacy import metadata; relation-backed forms still count.
+      }
+      for (const formName of formNames) {
+        webFormCounts.set(formName, (webFormCounts.get(formName) || 0) + 1);
+      }
       if (comparisonBucket) {
         comparisonBucket.byMedium[medium] = (comparisonBucket.byMedium[medium] || 0) + 1;
       }
@@ -397,6 +433,36 @@ router.get("/overview", async (req, res) => {
     const bySource = ranked(sourceCounts);
     const byLifecycleStage = Array.from(lifecycleCounts.values());
     const byStatus = isGeneric ? buildGenericLeadStatusCounts(statusContacts) : undefined;
+    const bySalesOwner = isGeneric
+      ? M.groupLeadsBySalesOwner(contacts).map((row) => {
+        const owner = users.find((user) => user.id === row.ownerId);
+        return {
+          ...row,
+          name: owner?.name || owner?.email || (row.ownerId === null ? "Unassigned" : `User #${row.ownerId}`),
+          email: owner?.email || null,
+        };
+      })
+      : [];
+    const recentLeads = isGeneric
+      ? contacts.slice(0, 50).map((contact) => ({
+        id: contact.id,
+        name: contact.name || "",
+        email: contact.email || "",
+        status: contact.status || "",
+        createdAt: contact.createdAt,
+      }))
+      : [];
+    const webFormCatalog = isGeneric
+      ? await prisma.webForm.findMany({
+        where: { tenantId, scope: "generic" },
+        select: { name: true },
+        orderBy: { name: "asc" },
+      })
+      : [];
+    for (const form of webFormCatalog) {
+      const name = String(form?.name || "").trim();
+      if (name && !webFormCounts.has(name)) webFormCounts.set(name, 0);
+    }
 
     res.json({
       preset,
@@ -418,8 +484,11 @@ router.get("/overview", async (req, res) => {
       seriesByMedium,
       bySource,
       ...(isGeneric ? { byMedium: ranked(mediumCounts) } : {}),
+      ...(isGeneric ? { byWebForm: ranked(webFormCounts) } : {}),
+      ...(isGeneric ? { recentLeads } : {}),
       byLifecycleStage,
       ...(isGeneric ? { byStatus } : {}),
+      ...(isGeneric ? { bySalesOwner } : {}),
       users: users.map((user) => ({ id: user.id, name: user.name || user.email })),
       truncated: allRows.some((rows) => rows.length >= MAX_ROWS) || statusContacts.length >= MAX_ROWS,
     });

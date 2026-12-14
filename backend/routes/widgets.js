@@ -140,19 +140,17 @@ router.get('/me', verifyToken, async (req, res) => {
     const verticalWidgetKeys = new Set(
       verticalCatalog.map((widget) => widget.key),
     );
-    const userPerms = vertical === 'generic'
-      ? null
-      : await getUserPermissions(req.user.tenantId, req.user.userId);
+    const userPerms = await getUserPermissions(req.user.tenantId, req.user.userId);
+    const permittedCatalog = verticalCatalog.filter((meta) =>
+      meta.requiredPermissions.every(({ module, action }) => userPerms.has(`${module}.${action}`)),
+    );
 
     const filtered = rows
       .map((row) => {
         const meta = getWidget(row.widgetKey);
         if (!meta) return null; // catalogue removed this widget
-        const ok = vertical === 'generic'
-          ? verticalWidgetKeys.has(row.widgetKey)
-          : meta.requiredPermissions.every(({ module, action }) =>
-              userPerms.has(`${module}.${action}`),
-            );
+        const ok = verticalWidgetKeys.has(row.widgetKey)
+      && meta.requiredPermissions.every(({ module, action }) => userPerms.has(`${module}.${action}`));
         if (!ok) return null;
         return {
           widgetKey: row.widgetKey,
@@ -165,10 +163,58 @@ router.get('/me', verifyToken, async (req, res) => {
       .filter(Boolean)
       .sort((a, b) => a.position - b.position);
 
-    res.json({ widgets: filtered, role: userRole?.role ? { id: userRole.role.id, key: userRole.role.key, name: userRole.role.name } : null });
+    res.json({ widgets: filtered, permittedWidgets: permittedCatalog.map((meta) => ({ key: meta.key, title: meta.title, description: meta.description, category: meta.category })), role: userRole?.role ? { id: userRole.role.id, key: userRole.role.key, name: userRole.role.name } : null });
   } catch (err) {
     console.error('[widgets/me] error:', err);
     res.status(500).json({ error: 'Failed to load widget layout' });
+  }
+});
+
+// Replace the signed-in user's primary role dashboard layout. Dashboard
+// customization is intentionally role-wide, but only widgets granted by the
+// role's permissions may be saved.
+router.put('/me', verifyToken, async (req, res) => {
+  try {
+    const { widgets } = req.body || {};
+    if (!Array.isArray(widgets)) {
+      return res.status(400).json({ error: 'widgets must be an array', code: 'INVALID_WIDGETS' });
+    }
+    const vertical = await resolveTenantVertical(req);
+    if (!vertical) return res.status(503).json({ error: 'Tenant vertical is unavailable', code: 'TENANT_VERTICAL_UNAVAILABLE' });
+    const userRole = await prisma.userRole.findFirst({
+      where: { userId: req.user.userId, role: { OR: [{ tenantId: req.user.tenantId }, { tenantId: null }] } },
+      include: { role: { include: { widgets: true } } },
+      orderBy: { assignedAt: 'desc' },
+    });
+    if (!userRole?.role) return res.status(403).json({ error: 'No dashboard role is assigned', code: 'ROLE_REQUIRED' });
+
+    const userPerms = await getUserPermissions(req.user.tenantId, req.user.userId);
+    const allowed = new Set(getCatalogForVertical(vertical)
+      .filter((meta) => meta.requiredPermissions.every(({ module, action }) => userPerms.has(`${module}.${action}`)))
+      .map((meta) => meta.key));
+    const seen = new Set();
+    const normalized = [];
+    for (const [index, widget] of widgets.entries()) {
+      if (!widget || typeof widget.widgetKey !== 'string' || !allowed.has(widget.widgetKey)) {
+        return res.status(403).json({ error: 'Widget is not available to this role', code: 'WIDGET_NOT_PERMITTED' });
+      }
+      if (seen.has(widget.widgetKey)) continue;
+      seen.add(widget.widgetKey);
+      let settings = null;
+      if (widget.settings != null) {
+        try { settings = typeof widget.settings === 'string' ? widget.settings.slice(0, 4000) : JSON.stringify(widget.settings).slice(0, 4000); }
+        catch { return res.status(400).json({ error: 'Widget settings are invalid', code: 'INVALID_WIDGET_SETTINGS' }); }
+      }
+      normalized.push({ roleId: userRole.role.id, widgetKey: widget.widgetKey, position: Number.isFinite(widget.position) ? Math.floor(widget.position) : index * 10, isEnabled: widget.isEnabled !== false, settings });
+    }
+    await prisma.$transaction([
+      prisma.roleWidget.deleteMany({ where: { roleId: userRole.role.id } }),
+      ...(normalized.length ? [prisma.roleWidget.createMany({ data: normalized })] : []),
+    ]);
+    res.json({ ok: true, widgets: normalized });
+  } catch (err) {
+    console.error('[widgets/me] save error:', err);
+    res.status(500).json({ error: 'Failed to save widget layout', code: 'WIDGET_LAYOUT_SAVE_FAILED' });
   }
 });
 

@@ -281,6 +281,102 @@ body[data-vertical="generic"] .cp-slide-panel { width: 90vw; }
   background: #626b79;
 }
 
+/* Generic CRM contact profiles share these components with the wellness and
+   travel verticals. Theme only the Generic surface so light/dark mode can use
+   the global semantic palette without changing either vertical's styling. */
+body[data-vertical="generic"] :is(
+  .cp-header,
+  .cp-action-btn:not(.cp-action-primary),
+  .cp-side,
+  .cp-card,
+  .cp-ov-card
+) {
+  background: var(--surface-color, #fff);
+  color: var(--text-primary);
+}
+
+body[data-vertical="generic"] :is(
+  .cp-overview-editor,
+  .cp-seq-item,
+  .cp-soc,
+  .cp-custom-pill,
+  .cp-filter:not(.active)
+) {
+  background: var(--surface-color, #fff);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+
+/* Zero-specificity vertical scoping lets .cf-row:hover and .cf-row.cf-drop
+   retain their existing hover and drag-insertion treatments. */
+:where(body[data-vertical="generic"]) .cf-row {
+  background: var(--surface-color, #fff);
+  color: var(--text-primary);
+}
+
+body[data-vertical="generic"] :is(
+  .cp-chev-menu,
+  .cp-more-menu,
+  .cp-soc-pop,
+  .cp-custom-menu
+) {
+  background: var(--popover-bg, var(--modal-bg, #fff));
+  color: var(--text-primary);
+}
+
+body[data-vertical="generic"] :is(
+  .cp-note-composer,
+  .cp-task-drawer,
+  .cp-meeting-drawer,
+  .cp-modal,
+  .cf-panel
+) {
+  background: var(--modal-bg, var(--surface-color));
+  color: var(--text-primary);
+}
+
+body[data-vertical="generic"] :is(.cp-meeting-footer, .cf-footer) {
+  background: var(--modal-bg, var(--surface-color));
+  border-color: var(--border-color);
+}
+
+body[data-vertical="generic"] :is(
+  .cp-note-related,
+  .cp-step:not(.done):not(.current),
+  .cp-msg.in
+) {
+  background: var(--surface-muted, var(--subtle-bg));
+  color: var(--text-primary);
+}
+
+body[data-vertical="generic"] .cp-stage-reset-warning {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--status-warning-text);
+}
+
+body[data-vertical="generic"] .cp-note-form textarea {
+  background: var(--input-bg, var(--surface-color));
+  color: var(--text-primary);
+}
+
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-main {
+  scrollbar-color: var(--scrollbar-thumb) var(--subtle-bg);
+}
+
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-main::-webkit-scrollbar-track {
+  background: var(--subtle-bg);
+}
+
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-main::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-color: var(--subtle-bg);
+}
+
+body[data-vertical="generic"] .cp-profile-fixed--generic .cp-main::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
 .cp-full-page.cp-profile-fixed--standalone {
   height: 100%;
   max-height: 100%;

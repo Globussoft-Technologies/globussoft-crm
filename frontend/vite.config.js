@@ -107,5 +107,12 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./vitest.setup.js"],
     css: false,
+    testTimeout: 15000,
+    hookTimeout: 15000,
+    // The memory workflow runs small groups in fresh processes. Keep one
+    // fork per group so its 1.5 GB ceiling applies to the whole group.
+    pool: "forks",
+    maxWorkers: 1,
+    minWorkers: 1,
   },
 });

@@ -1420,6 +1420,7 @@ export default function TravelWhatsAppChat() {
     loadingOlderMessages,
     reply,
     sending,
+    canWriteWhatsApp: isAdmin,
     replyToMsg,
     isAdmin,
     staff,

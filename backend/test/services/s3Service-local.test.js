@@ -63,4 +63,10 @@ describe('s3Service local fallback containment', () => {
     await expect(s3.deleteFile(url)).resolves.toBeUndefined();
     await expect(s3.readLocalFile(url)).resolves.toBeNull();
   });
+
+  test('does not store Generic CRM files locally when OCI is not configured', async () => {
+    await expect(
+      s3.uploadFile(Buffer.from('pdf-bytes'), 'expense.pdf', 'application/pdf', 'generic-crm/tenant-1/expenses'),
+    ).rejects.toThrow('OCI Object Storage is required for Generic CRM uploads');
+  });
 });

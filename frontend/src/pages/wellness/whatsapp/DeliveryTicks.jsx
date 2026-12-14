@@ -10,7 +10,7 @@ import {
 // Icons are familiar to anyone who's used WhatsApp on a phone:
 //   QUEUED → small clock (still being dispatched)
 //   SENT   → single grey check
-//   DELIVERED → double grey check
+//   DELIVERED → single grey check
 //   READ   → double blue check
 //   FAILED → red triangle/exclamation
 // QUEUED is treated as "no checkmark yet" — the row's status text alongside
@@ -29,19 +29,19 @@ export default function DeliveryTicks({ status, direction }) {
     ? { 'aria-label': statusLabel, title: statusLabel }
     : {};
   if (status === 'READ') {
-    return <CheckCheck size={14} color="#3b82f6" {...accessibilityProps} data-testid="delivery-tick-read" />;
+    return <CheckCheck size={17} strokeWidth={2.5} color="var(--chat-read-tick)" {...accessibilityProps} data-testid="delivery-tick-read" />;
   }
   if (status === 'DELIVERED') {
-    return <CheckCheck size={14} color="rgba(255,255,255,0.7)" {...accessibilityProps} data-testid="delivery-tick-delivered" />;
+    return <Check size={16} strokeWidth={2.5} color="currentColor" {...accessibilityProps} data-testid="delivery-tick-delivered" />;
   }
   if (status === 'SENT') {
-    return <Check size={14} color="rgba(255,255,255,0.7)" {...accessibilityProps} data-testid="delivery-tick-sent" />;
+    return <Check size={16} strokeWidth={2.5} color="currentColor" {...accessibilityProps} data-testid="delivery-tick-sent" />;
   }
   if (status === 'FAILED') {
     return <AlertTriangle size={14} color="#ef4444" {...accessibilityProps} data-testid="delivery-tick-failed" />;
   }
   if (status === 'QUEUED') {
-    return <Clock size={12} color="rgba(255,255,255,0.5)" {...accessibilityProps} data-testid="delivery-tick-queued" />;
+    return <Clock size={12} color="currentColor" {...accessibilityProps} data-testid="delivery-tick-queued" />;
   }
   return null;
 }

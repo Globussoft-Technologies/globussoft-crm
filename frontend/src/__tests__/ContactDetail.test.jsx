@@ -142,6 +142,39 @@ async function getProfile() {
 }
 
 describe('ContactDetail — current profile contract', () => {
+  it('downloads a specific Generic CRM profile as a lead export', async () => {
+    const baseFetch = makeFetchImpl();
+    fetchApiMock.mockImplementation((url, options = {}) => {
+      if (url === '/api/gdpr/export/contact/42' && options.method === 'POST') {
+        return Promise.resolve({ contact: BASE_CONTACT });
+      }
+      return baseFetch(url, options);
+    });
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    const originalAnchorClick = HTMLAnchorElement.prototype.click;
+    let downloadedName = '';
+    URL.createObjectURL = vi.fn(() => 'blob:lead-export');
+    URL.revokeObjectURL = vi.fn();
+    HTMLAnchorElement.prototype.click = vi.fn(function captureDownload() {
+      downloadedName = this.download;
+    });
+
+    try {
+      renderPage({ vertical: 'generic', listType: 'leads', renderBackdrop: false });
+      const profile = await getProfile();
+      fireEvent.click(profile.getByRole('button', { name: 'More actions' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Export' }));
+
+      await waitFor(() => expect(downloadedName).toBe('lead-42-export.json'));
+      expect(notifyObj.success).toHaveBeenCalledWith('Lead data exported.');
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+      HTMLAnchorElement.prototype.click = originalAnchorClick;
+    }
+  });
+
   it('reveals and highlights the Generic tag row when opened from the leads More control', async () => {
     fetchApiMock.mockImplementation(makeFetchImpl({
       contact: { kind: 'ok', data: { ...BASE_CONTACT, tags: ['Warm', 'VIP'] } },

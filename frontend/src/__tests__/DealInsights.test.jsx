@@ -66,11 +66,13 @@ beforeEach(() => {
   }
 });
 
-function renderPage() {
+function renderPage(vertical = 'generic') {
   return render(
-    <MemoryRouter>
-      <DealInsights />
-    </MemoryRouter>
+    <AuthContext.Provider value={{ tenant: { vertical } }}>
+      <MemoryRouter>
+        <DealInsights />
+      </MemoryRouter>
+    </AuthContext.Provider>
   );
 }
 
@@ -410,6 +412,22 @@ describe('<DealInsights /> — loaded insights list', () => {
     // separately with its "Showing" prefix (footer-only match).
     expect(screen.getAllByText(/2 insights/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Showing 1-2 of 2 insights/i)).toBeInTheDocument();
+  });
+
+  it('uses the themed Generic CRM surface for the pagination bar', async () => {
+    mockLoaded();
+    renderPage();
+
+    const summary = await screen.findByText(/Showing 1-2 of 2 insights/i);
+    expect(summary.parentElement).toHaveStyle({ background: 'var(--surface-color, #fff)' });
+  });
+
+  it('preserves the shared pagination surface outside Generic CRM', async () => {
+    mockLoaded();
+    renderPage('travel');
+
+    const summary = await screen.findByText(/Showing 1-2 of 2 insights/i);
+    expect(summary.parentElement).toHaveStyle({ background: 'var(--card-bg, #fff)' });
   });
 
   it('renders severity badges + type labels for each insight', async () => {

@@ -2,6 +2,66 @@ body[data-vertical="generic"] .pickup-inventory-location-modal {
   overflow: visible;
 }
 
+body[data-vertical="generic"] .pickup-inventory-location-modal--generic {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 2rem);
+  padding: 0 !important;
+  overflow: hidden !important;
+  transform: none !important;
+  transition: none !important;
+}
+
+body[data-vertical="generic"] .pickup-inventory-location-modal--generic:hover {
+  transform: none !important;
+  transition: none !important;
+  border-color: var(--border-color) !important;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18) !important;
+}
+
+body[data-vertical="generic"] .pickup-inventory-location-modal--generic::before,
+body[data-vertical="generic"] .pickup-inventory-location-modal--generic:hover::before {
+  display: none !important;
+  content: none !important;
+}
+
+body[data-vertical="generic"] .pickup-inventory-edit-modal--generic,
+body[data-vertical="generic"] .pickup-inventory-edit-modal--generic:hover {
+  opacity: 1 !important;
+  transform: none !important;
+  transition: none !important;
+  border-color: var(--border-color) !important;
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.18) !important;
+}
+
+body[data-vertical="generic"] .pickup-inventory-edit-modal--generic::before,
+body[data-vertical="generic"] .pickup-inventory-edit-modal--generic:hover::before {
+  display: none !important;
+  content: none !important;
+}
+
+body[data-vertical="generic"] .pickup-inventory-location-modal--generic .pickup-inventory-location-modal__header {
+  flex: 0 0 auto;
+  padding: 1.25rem 1.25rem 1rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+body[data-vertical="generic"] .pickup-inventory-location-modal--generic .pickup-inventory-location-modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 0 !important;
+  padding: 1rem 1.25rem;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+body[data-vertical="generic"] .pickup-inventory-location-modal--generic .pickup-inventory-location-modal__footer {
+  flex: 0 0 auto;
+  margin-top: 0 !important;
+  padding: 1rem 1.25rem;
+  border-top: 1px solid var(--border-color);
+}
+
 .pickup-inventory-status-badge {
   display: inline-flex;
   align-items: center;

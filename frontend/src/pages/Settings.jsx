@@ -55,6 +55,7 @@ import SettingsHelp from "../components/settings/SettingsHelp";
 import PageHeaderInfo from '../components/PageHeaderInfo';
 import TravelIntegrationTiles from "../components/settings/TravelIntegrationTiles";
 import NotificationEmailCcSettings from "../components/NotificationEmailCcSettings";
+import GenericBillingSettingsCard from "../components/settings/GenericBillingSettingsCard";
 
 // #391: single source of truth for the default brand color so the color
 // picker swatch, the placeholder hint, and the color actually applied
@@ -127,6 +128,9 @@ export default function Settings() {
   const emailProviderCrmLabel = isGenericVertical ? "Generic CRM" : "Travel CRM";
   const hasSettingsWorkspace = ["generic", "travel", "wellness"].includes(ctxTenant?.vertical);
   const canManageSettings = hasPermission("settings", "manage");
+  const canManageEmailRecipients = ctxTenant?.vertical === "wellness"
+    ? permissionsReady && canManageSettings
+    : ctxUser?.role === "ADMIN";
   const canSeeRecoverySection =
     hasPermission("roles", "read") || canManageSettings;
   const canViewTenantSettings = !permissionsReady || !ctxUser || isOwner
@@ -149,6 +153,7 @@ export default function Settings() {
     ));
   const allowedSettingsSurfaces = hasFullSettingsWorkspace ? null : [
     ...configuredSettingsSurfaces,
+    ...(isGenericVertical && canManageSettings ? ["billing"] : []),
     ...(!hasExplicitSectionConfiguration && canUseNotificationSettings ? ["notification_settings"] : []),
     ...(!hasExplicitSectionConfiguration && canSeeRecoverySection ? ["role_recovery"] : []),
   ];
@@ -1169,6 +1174,7 @@ export default function Settings() {
         }}
         integrationExtras={ctxTenant?.vertical === "travel" ? <TravelIntegrationTiles /> : null}>
           {isGenericVertical && <SettingsSection section="appearance" surface="product_tours"><ProductTourSettings /></SettingsSection>}
+          {isGenericVertical && <SettingsSection section="billing" surface="billing"><GenericBillingSettingsCard /></SettingsSection>}
           {isGenericVertical && ctxUser?.role === "ADMIN" && hasPermission("settings", "manage") && <SettingsSection section="integrations" integration="maps"><GoogleMapsSettingsCard onConnectionStatusChange={reportMapsConnection} /></SettingsSection>}
           {/* Organization Card */}
           <SettingsSection section="general"><div
@@ -2545,7 +2551,7 @@ export default function Settings() {
 
           {/* Notification Preferences Card */}
           {canUseNotificationSettings && (
-            <SettingsSection section="notifications" surface="notification_settings"><NotificationPreferencesCard notify={notify} isTravel={ctxTenant?.vertical === "travel"} isAdmin={ctxUser?.role === "ADMIN"} /></SettingsSection>
+            <SettingsSection section="notifications" surface="notification_settings"><NotificationPreferencesCard notify={notify} isTravel={ctxTenant?.vertical === "travel"} canManageEmailRecipients={canManageEmailRecipients} /></SettingsSection>
           )}
 
           {/* Branding Card */}
@@ -4694,7 +4700,7 @@ function AiProviderConfigCard({ notify }) {
 }
 
 // Notification Preferences — per-user opt-in/out of categories, channels, and quiet hours
-function NotificationPreferencesCard({ notify, isTravel = false, isAdmin = false }) {
+function NotificationPreferencesCard({ notify, isTravel = false, canManageEmailRecipients = false }) {
   const [prefs, setPrefs] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -4943,7 +4949,7 @@ function NotificationPreferencesCard({ notify, isTravel = false, isAdmin = false
                     </span>
                   </span>
                 </label>
-                {channel.key === "email" && isAdmin && (
+                {channel.key === "email" && canManageEmailRecipients && (
                   <button
                     type="button"
                     aria-label={emailSettingsOpen ? "Close email notification settings" : "Open email notification settings"}
@@ -4960,8 +4966,8 @@ function NotificationPreferencesCard({ notify, isTravel = false, isAdmin = false
           })}
         </div>
         <span aria-live="polite" style={{ position: "absolute", width: 1, height: 1, padding: 0, margin: -1, overflow: "hidden", clip: "rect(0, 0, 0, 0)", whiteSpace: "nowrap", border: 0 }}>{channelSaving ? "Saving delivery channel" : ""}</span>
-        {emailSettingsOpen && isAdmin && (
-          <NotificationEmailCcSettings isAdmin onClose={() => setEmailSettingsOpen(false)} />
+        {emailSettingsOpen && canManageEmailRecipients && (
+          <NotificationEmailCcSettings canManage onClose={() => setEmailSettingsOpen(false)} />
         )}
         <div style={{ marginTop: "0.5rem" }}>
           <h4 style={{ fontSize: "0.95rem", fontWeight: 600, margin: "0 0 0.2rem", color: "var(--text-primary)" }}>Channel Preferences</h4>

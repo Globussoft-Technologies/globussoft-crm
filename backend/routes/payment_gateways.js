@@ -14,7 +14,8 @@
 // ─────────────────────────────────────────────────────────────────
 const express = require("express");
 const prisma = require("../lib/prisma");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const {
   encryptCredential,
   looksLikeMaskedSentinel,
@@ -33,6 +34,17 @@ const SECRET_FIELDS = ["keySecret"];
 // The schema still carries a webhookSecret column (forward-compat) but the
 // minimal slice never collects or exposes it — strip it from GET responses.
 const HIDDEN_FIELDS = ["webhookSecret"];
+const paymentGatewayReadGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [
+    { module: "settings", action: "read" },
+    { module: "settings", action: "manage" },
+  ],
+);
+const paymentGatewayManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "settings", action: "manage" }],
+);
 
 function toClientRow(row) {
   const masked = maskConfigRow(row, SECRET_FIELDS);
@@ -45,7 +57,7 @@ function toClientRow(row) {
 router.get(
   "/",
   verifyToken,
-  verifyRole(["ADMIN", "MANAGER"]),
+  paymentGatewayReadGate,
   async (req, res) => {
     try {
       const configs = await prisma.paymentGatewayConfig.findMany({
@@ -66,7 +78,7 @@ router.get(
 router.put(
   "/:provider",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  paymentGatewayManageGate,
   async (req, res) => {
     try {
       const { provider } = req.params;
@@ -160,7 +172,7 @@ router.put(
 router.delete(
   "/:provider",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  paymentGatewayManageGate,
   async (req, res) => {
     try {
       const { provider } = req.params;

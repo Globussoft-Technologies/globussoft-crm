@@ -246,6 +246,14 @@ describe('<BookAppointment /> — staff booking on behalf of a patient', () => {
     fireEvent.mouseDown(timeInput);
     fireEvent.focus(timeInput);
     fireEvent.click(await screen.findByRole('option', { name: '11:00' }));
+    const phone = screen.getByRole('textbox', { name: /phone number/i });
+    expect(phone).toBeRequired();
+    expect(screen.getByText('+91', { exact: true })).toBeVisible();
+    fireEvent.change(phone, { target: { value: 'abc9876543210' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Appointment' }));
+    expect(fetchApiMock.mock.calls.some(([url]) => url.endsWith('/appointments/book'))).toBe(false);
+    fireEvent.change(phone, { target: { value: '+91 98765 43210' } });
+    expect(screen.queryByText('+91', { exact: true })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm Appointment' }));
 
     await waitFor(() => {
@@ -254,6 +262,7 @@ describe('<BookAppointment /> — staff booking on behalf of a patient', () => {
       ));
       expect(call).toBeTruthy();
       expect(JSON.parse(call[1].body)).toEqual(expect.objectContaining({
+        phone: '+919876543210',
         treatmentPlanId: 29,
         serviceId: 21,
         appointmentDate: '2026-07-08',
@@ -528,6 +537,7 @@ describe('<BookAppointment /> — past date+time guard', () => {
     fireEvent.focus(getTimeSelect());
     fireEvent.click(await screen.findByRole('option', { name: '15:00' }));
 
+    fireEvent.change(screen.getByPlaceholderText('Enter your phone number'), { target: { value: '9876543210' } });
     // Submit.
     fireEvent.click(screen.getByRole('button', { name: /Confirm Appointment/i }));
 

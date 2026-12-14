@@ -55,6 +55,7 @@ const isSettingsContainerModule = (module) => module === 'settings';
 function isPermissionModuleVisibleInEditor(module, vertical) {
   return !PERMISSION_UI_HIDDEN_MODULES.has(module)
     && !SETTINGS_NESTED_MODULES.has(module)
+    && !(vertical === 'wellness' && module === 'whatsapp')
     && (vertical !== 'generic' || !GENERIC_UI_HIDDEN_MODULES.has(module));
 }
 
@@ -308,6 +309,8 @@ const MODULE_DESCRIPTION_OVERRIDES = {
   ),
   wellness: {
     invoices: 'Patient + customer invoice records and the Invoices page.',
+    whatsapp: 'Shared legacy WhatsApp access. Use the individual WhatsApp page permissions for narrower access.',
+    marketing: 'Shared legacy Marketing access. Use the individual WhatsApp Campaigns permission for narrower access.',
   },
   travel: {
     ...Object.fromEntries(
@@ -420,6 +423,8 @@ const TRAVEL_MODULE_LABELS = Object.fromEntries(
 const WELLNESS_MODULE_LABELS = {
   wellness_packages: 'Packages',
   wellness_my_packages: 'My Packages',
+  whatsapp: 'Shared WhatsApp access',
+  marketing: 'Shared Marketing access',
 };
 
 function getModuleLabel(module, vertical) {
@@ -547,6 +552,7 @@ const SENSITIVE_PERMISSION_REASONS = {
   'gift_cards.manage': 'Full gift card program administration.',
   'patient_wallets.write': 'Can top up or debit patient wallet balances.',
   'patient_wallets.update': 'Can adjust patient wallet entries and refund disputed transactions.',
+  'payments.refund': 'Can issue refunds to customers through the configured payment gateway.',
   'patient_wallets.delete': 'Can remove patient wallet ledger entries.',
   'patient_wallets.manage': 'Full patient wallet administration.',
   'accounting.write': 'Can post to the accounting ledger / sync.',
@@ -1544,7 +1550,7 @@ function CreateRoleModal({ isTravel, isGeneric, vertical, activeSubBrand, module
             required
           >
             <option value="STAFF">Staff</option>
-            <option value="CUSTOMER">Customer</option>
+            {!isGeneric && <option value="CUSTOMER">Customer</option>}
           </select>
         </Field>
         <Field label="Data scope" help="How much data holders of this role can see by default." required>
@@ -2027,20 +2033,38 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
   // write endpoint, so this can never affect another tenant.
   const initial = useMemo(() => {
     const visible = new Set();
+    const addPermission = (permission, migrateLegacyWellnessWhatsApp = false, preserveUnavailable = false) => {
+      const m = permission?.module;
+      const a = permission?.action;
+      if (!m || !a) return;
+      if (vertical === 'wellness' && migrateLegacyWellnessWhatsApp && m === 'whatsapp') {
+        // Existing shared grants covered both of the WhatsApp pages that use
+        // the shared /api/whatsapp routes. Hydrate them as page grants so the
+        // next role save preserves access while retiring the hidden legacy key.
+        const pageModules = ['wellness_whatsapp_chatbox', 'wellness_whatsapp_templates'];
+        let migrated = false;
+        for (const pageModule of pageModules) {
+          const pageKey = `${pageModule}.${a}`;
+          if (!catalogKeys.has(pageKey)) continue;
+          visible.add(pageKey);
+          migrated = true;
+        }
+        if (migrated) return;
+      }
+      const key = `${m}.${a}`;
+      if (
+        catalogKeys.has(key)
+        || preserveUnavailable
+        || (vertical === 'wellness' && m === 'whatsapp')
+      ) visible.add(key);
+    };
     // Tenant-hidden permissions are intentionally preserved in the submitted
     // set even though their module is not shown in this matrix. Super Admin
     // can re-enable the page later without forcing every role to be rebuilt.
-    [...(role.permissions || []), ...(role.unavailablePermissions || [])].forEach((p) => {
-      const m = p?.module;
-      const a = p?.action;
-      if (!m || !a) return;
-      const key = `${m}.${a}`;
-      if (catalogKeys.has(key) || (role.unavailablePermissions || []).some((item) => item?.module === m && item?.action === a)) {
-        visible.add(key);
-      }
-    });
+    (role.permissions || []).forEach((permission) => addPermission(permission, true));
+    (role.unavailablePermissions || []).forEach((permission) => addPermission(permission, true, true));
     return visible;
-  }, [role, catalogKeys]);
+  }, [role, catalogKeys, vertical]);
 
   const [selected, setSelected] = useState(initial);
   const previousInitialRef = useRef(initial);
@@ -2445,6 +2469,37 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
       }
       onClose={onClose}
       width={760}
+      footer={(
+        <>
+          <span style={{ flex: 1, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            {visibleSelectedCount} permission{visibleSelectedCount === 1 ? '' : 's'} selected
+            {normalizedQuery && (
+              <span style={{ marginLeft: '0.5rem', opacity: 0.8 }}>
+                · filtered by “{searchQuery.trim()}”
+              </span>
+            )}
+          </span>
+          {!draftMode && (
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              className="btn-secondary"
+              disabled={isLoading}
+              data-testid="open-permissions-history"
+            >
+              History
+            </button>
+          )}
+          <button type="button" onClick={onClose} className="btn-secondary" disabled={isLoading}>
+            {readOnly ? 'Close' : 'Cancel'}
+          </button>
+          {!readOnly && (
+            <button type="button" onClick={save} className="btn-primary" disabled={isLoading}>
+              {isLoading ? 'Saving…' : draftMode ? 'Apply permissions' : 'Save permissions'}
+            </button>
+          )}
+        </>
+      )}
     >
       {/* Search bar — sticks to top of the scrollable body */}
       <div
@@ -3144,39 +3199,6 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
         </div>
       )}
 
-      <ModalActions>
-        <span style={{ flex: 1, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-          {visibleSelectedCount} permission{visibleSelectedCount === 1 ? '' : 's'} selected
-          {normalizedQuery && (
-            <span style={{ marginLeft: '0.5rem', opacity: 0.8 }}>
-              · filtered by “{searchQuery.trim()}”
-            </span>
-          )}
-        </span>
-        {/* Phase 5 — History entry point. Always available (read-
-            gated by roles.read on the backend); the modal it opens
-            shows a Restore button only when canManage is true. */}
-        {!draftMode && (
-          <button
-            type="button"
-            onClick={() => setHistoryOpen(true)}
-            className="btn-secondary"
-            disabled={isLoading}
-            data-testid="open-permissions-history"
-          >
-            History
-          </button>
-        )}
-        <button type="button" onClick={onClose} className="btn-secondary" disabled={isLoading}>
-          {readOnly ? 'Close' : 'Cancel'}
-        </button>
-        {!readOnly && (
-          <button type="button" onClick={save} className="btn-primary" disabled={isLoading}>
-            {isLoading ? 'Saving…' : draftMode ? 'Apply permissions' : 'Save permissions'}
-          </button>
-        )}
-      </ModalActions>
-
       {/* RBAC Hardening Phase 3 — critical-permission removal warning.
           Fires before the sensitive-grant gate.
           Lists exactly which critical perms are being removed + the
@@ -3274,7 +3296,11 @@ const SHARED_SETTINGS_SECTION_OPTIONS = [
 function settingsSectionOptionsFor(vertical) {
   const options = [...SHARED_SETTINGS_SECTION_OPTIONS];
   if (vertical === 'generic') {
-    options.splice(2, 0, { key: 'product_tours', label: 'Product Tours', description: 'Guided tours, automatic starts, and tour availability.' });
+    options.splice(2, 0,
+      { key: 'billing', label: 'Billing', description: 'Invoices, payments, and billing configuration.' },
+      { key: 'pdf', label: 'PDF', description: 'PDF generation and document export settings.' },
+      { key: 'product_tours', label: 'Product Tours', description: 'Guided tours, automatic starts, and tour availability.' },
+    );
   }
   if (vertical === 'travel') {
     options.splice(2, 0, { key: 'website_hosting', label: 'Website Hosting', description: 'Travel website publishing and file-transfer connection.' });
@@ -3683,7 +3709,8 @@ function SensitiveGrantsConfirmModal({ roleName, grants, isLoading, onCancel, on
 
 function WidgetsModal({ role, onClose, onSaved }) {
   const { tenant } = useContext(AuthContext);
-  const widgetSurface = tenant?.vertical === 'generic' ? '/dashboard' : '/home';
+  const isGeneric = tenant?.vertical === 'generic';
+  const widgetSurface = isGeneric ? '/dashboard' : '/home';
   // catalog: the full list of available widgets from /api/widgets/catalog
   // layout:  array of { widgetKey, position, isEnabled } in display order
   const [catalog, setCatalog] = useState([]);
@@ -3806,13 +3833,24 @@ function WidgetsModal({ role, onClose, onSaved }) {
   };
 
   const widgetMetaByKey = (key) => catalog.find((c) => c.key === key) || null;
+  const actions = (
+    <>
+      <button type="button" onClick={onClose} className="btn-secondary" disabled={isSaving}>
+        Cancel
+      </button>
+      <button type="button" onClick={save} className="btn-primary" disabled={isSaving || isLoading}>
+        {isSaving ? 'Saving…' : 'Save layout'}
+      </button>
+    </>
+  );
 
   return (
     <ModalShell
-      title={`${tenant?.vertical === 'generic' ? 'Dashboard' : 'Home'} widgets: ${role.name}`}
+      title={`${isGeneric ? 'Dashboard' : 'Home'} widgets: ${role.name}`}
       subtitle={`Pick which widgets appear on ${widgetSurface} for this role, and in what order.`}
       onClose={onClose}
       width={760}
+      footer={isGeneric ? actions : null}
     >
       {isLoading ? (
         <div style={{ padding: '1rem', color: 'var(--text-secondary)' }}>Loading widgets…</div>
@@ -3934,6 +3972,7 @@ function WidgetsModal({ role, onClose, onSaved }) {
 
       {warning && <div role="status" style={warningBoxStyle}>{warning}</div>}
       {error && <div role="alert" style={errBoxStyle}>{error}</div>}
+      {!isGeneric && (
       <ModalActions>
         <button type="button" onClick={onClose} className="btn-secondary" disabled={isSaving}>
           Cancel
@@ -3942,6 +3981,7 @@ function WidgetsModal({ role, onClose, onSaved }) {
           {isSaving ? 'Saving…' : 'Save layout'}
         </button>
       </ModalActions>
+      )}
     </ModalShell>
   );
 }

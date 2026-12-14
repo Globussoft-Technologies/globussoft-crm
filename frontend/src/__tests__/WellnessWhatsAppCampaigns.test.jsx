@@ -22,6 +22,12 @@ beforeEach(() => {
   fetchApi.mockImplementation(async url => url === api ? { items: [campaign] } : { campaign, items: [recipient], total: 2, pageSize: 1 });
 });
 describe('Wellness WhatsApp campaigns', () => {
+  it('opens campaign details when clicking a cell outside the campaign name', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('cell', { name: 'WhatsApp' }));
+    expect(await screen.findByRole('heading', { name: 'Spring event' })).toBeInTheDocument();
+  });
+
   it('opens a full-page recipient report from a campaign and keeps server counts across filters', async () => {
     open();
     fireEvent.click(await screen.findByRole('link', { name: 'Spring event' }));

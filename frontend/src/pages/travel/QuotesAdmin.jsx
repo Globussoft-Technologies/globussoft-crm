@@ -31,6 +31,7 @@ import {
   ArrowUpDown,
   ChevronUp,
   ChevronDown,
+  Search,
 } from "lucide-react";
 import { fetchApi } from "../../utils/api";
 import { useNotify } from "../../utils/notify";
@@ -573,14 +574,17 @@ export default function QuotesAdmin() {
         <select value={status} onChange={(e) => { setStatus(e.target.value); updateListParam("status", e.target.value); }} style={selectStyle} aria-label="Filter by status">
           {QUOTE_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
         </select>
-        <input
-          type="text"
-          placeholder="Filter by customer name…"
-          value={nameFilter}
-          onChange={(e) => { setNameFilter(e.target.value); updateListParam("name", e.target.value); }}
-          style={{ ...selectStyle, minWidth: 200 }}
-          aria-label="Filter by customer name"
-        />
+        <div className="travel-customer-search">
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="text"
+            placeholder="Filter by customer name…"
+            value={nameFilter}
+            onChange={(e) => { setNameFilter(e.target.value); updateListParam("name", e.target.value); }}
+            style={selectStyle}
+            aria-label="Filter by customer name"
+          />
+        </div>
         <button type="button" onClick={() => load({ reset: true })} style={secondaryBtn}>Refresh</button>
         <button type="button" onClick={resetFilters} style={secondaryBtn}>Reset filters</button>
       </div>

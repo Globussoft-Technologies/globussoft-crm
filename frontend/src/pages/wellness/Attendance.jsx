@@ -140,7 +140,7 @@ export default function Attendance() {
   const { hasPermission, isReady: permissionsReady } = usePermissions();
   const isWellnessTenant = tenant?.vertical === 'wellness';
   const isManager = isWellnessTenant
-    ? permissionsReady && (hasPermission('attendance', 'read') || hasPermission('reports', 'read'))
+    ? permissionsReady && hasPermission('attendance', 'manage')
     : user?.role === 'ADMIN' || user?.role === 'MANAGER';
   const canReviewRegularization = isWellnessTenant
     && permissionsReady

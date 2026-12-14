@@ -26,6 +26,7 @@ import {
 } from "../../utils/landingPageUtils";
 import { useNotify } from "../../utils/notify";
 import IconTooltipScope from "../../components/ui/IconTooltipScope";
+import { DashboardBackLink } from "../../components/PageHeader";
 import "./Links.css";
 
 const GROUPS = [
@@ -339,6 +340,7 @@ export default function TravelLinks() {
   return (
     <main className="travel-links-page">
       <IconTooltipScope className="travel-links__tooltip-scope">
+        <DashboardBackLink />
         <header className="travel-links__header">
           <div className="travel-links__heading-copy">
             <span className="travel-links__header-icon">

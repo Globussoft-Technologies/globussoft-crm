@@ -15,43 +15,13 @@ const {
   getAccessibleTenantSidebarPages,
   isPathHidden,
 } = require("../lib/tenantPageVisibility");
-const { getCatalogForVertical, getAccessiblePages } = require("../lib/pageCatalog");
+const {
+  getCatalogForVertical,
+  getAccessiblePages,
+} = require("../lib/pageCatalog");
 const { getSetting, KEYS } = require("../lib/tenantSettings");
 
 const router = express.Router();
-
-// Wellness-tenant + PHI-eligible-role gate for conditional entities like Patient.
-// Mirrors the role list in routes/wellness.js phiReadGate
-// (clinical / doctor / professional / telecaller / admin / manager).
-const PHI_WELLNESS_ROLES = new Set([
-  "doctor",
-  "professional",
-  "telecaller",
-  "helper",
-]);
-
-async function canAccessConditionalEntities(req) {
-  if (!req.user?.tenantId) return false;
-  if (req.user.role === "ADMIN" || req.user.role === "MANAGER") {
-    // ADMIN/MANAGER still need to be on a wellness tenant.
-  } else if (!PHI_WELLNESS_ROLES.has(req.user.wellnessRole)) {
-    return false;
-  }
-  let vertical = req.user.vertical;
-  if (!vertical) {
-    try {
-      const tenant = await prisma.tenant.findUnique({
-        where: { id: req.user.tenantId },
-        select: { vertical: true },
-      });
-      vertical = tenant?.vertical || "generic";
-      req.user.vertical = vertical;
-    } catch {
-      return false;
-    }
-  }
-  return vertical === "wellness";
-}
 
 // Search filter (MySQL handles case-insensitivity at DB level)
 const searchContains = (value) => ({
@@ -132,7 +102,11 @@ const SEARCH_ENTITY_PAGE_PATHS = {
   tmcTrips: ["/travel/trips"],
 };
 
-function isSearchEntityAvailable(entityKey, visibility, accessiblePaths = null) {
+function isSearchEntityAvailable(
+  entityKey,
+  visibility,
+  accessiblePaths = null,
+) {
   const paths = SEARCH_ENTITY_PAGE_PATHS[entityKey];
   if (!paths || paths.length === 0) return true;
   if (accessiblePaths instanceof Set) {
@@ -168,15 +142,19 @@ async function getGenericAccessibleSearchPaths(req, visibility) {
   const sidebarPaths = new Set(
     getTenantPageVisibilityCatalog("generic").map((page) => page.path),
   );
-  const accessiblePaths = new Set(pages
-    .filter((page) => sidebarPaths.has(page.path))
-    .filter((page) => !isPathHidden(page.path, visibility?.hiddenPaths))
-    .map((page) => page.path));
-  for (const [path, permission] of Object.entries(GENERIC_SEARCH_ONLY_PATH_PERMISSIONS)) {
+  const accessiblePaths = new Set(
+    pages
+      .filter((page) => sidebarPaths.has(page.path))
+      .filter((page) => !isPathHidden(page.path, visibility?.hiddenPaths))
+      .map((page) => page.path),
+  );
+  for (const [path, permission] of Object.entries(
+    GENERIC_SEARCH_ONLY_PATH_PERMISSIONS,
+  )) {
     if (
-      sidebarPaths.has(path)
-      && !isPathHidden(path, visibility?.hiddenPaths)
-      && (req.user.isOwner || permissions?.has(permission))
+      sidebarPaths.has(path) &&
+      !isPathHidden(path, visibility?.hiddenPaths) &&
+      (req.user.isOwner || permissions?.has(permission))
     ) {
       accessiblePaths.add(path);
     }
@@ -188,11 +166,9 @@ async function getWellnessAccessibleSearchPaths(req, visibility) {
   const permissions = req.user.isOwner
     ? null
     : await getUserPermissions(req.user.tenantId, req.user.userId);
-  const pages = getAccessibleTenantSidebarPages(
-    "wellness",
-    permissions,
-    { isOwner: Boolean(req.user.isOwner) },
-  );
+  const pages = getAccessibleTenantSidebarPages("wellness", permissions, {
+    isOwner: Boolean(req.user.isOwner),
+  });
   return new Set(
     pages
       .filter((page) => !isPathHidden(page.path, visibility?.hiddenPaths))
@@ -229,15 +205,26 @@ function travelRelevance(values, query) {
     if (!field) continue;
     if (field === needle) best = Math.min(best, 0);
     else if (field.startsWith(`${needle} `)) best = Math.min(best, 10);
-    else if (field.includes(needle)) best = Math.min(best, 20 + field.indexOf(needle));
-    else if (queryWords.every((word) => field.includes(word))) best = Math.min(best, 60);
+    else if (field.includes(needle))
+      best = Math.min(best, 20 + field.indexOf(needle));
+    else if (queryWords.every((word) => field.includes(word)))
+      best = Math.min(best, 60);
   }
   return best;
 }
 
-function rankTravelRows(rows, query, valuesForRow, limit = TRAVEL_SEARCH_RESULT_LIMIT) {
+function rankTravelRows(
+  rows,
+  query,
+  valuesForRow,
+  limit = TRAVEL_SEARCH_RESULT_LIMIT,
+) {
   return rows
-    .map((row, index) => ({ row, index, score: travelRelevance(valuesForRow(row), query) }))
+    .map((row, index) => ({
+      row,
+      index,
+      score: travelRelevance(valuesForRow(row), query),
+    }))
     .sort((left, right) => left.score - right.score || left.index - right.index)
     .slice(0, limit)
     .map(({ row }) => row);
@@ -257,15 +244,18 @@ function uniqueTravelRows(rows) {
  * updated partial match cannot push an older exact match out of the candidate
  * window. Both queries remain bounded and deterministically ordered.
  */
-async function findTravelMatches(model, {
-  where,
-  exactOr,
-  partialOr,
-  select,
-  query,
-  valuesForRow,
-  limit = TRAVEL_SEARCH_RESULT_LIMIT,
-}) {
+async function findTravelMatches(
+  model,
+  {
+    where,
+    exactOr,
+    partialOr,
+    select,
+    query,
+    valuesForRow,
+    limit = TRAVEL_SEARCH_RESULT_LIMIT,
+  },
+) {
   const exactRows = exactOr.length
     ? await model.findMany({
         where: { ...where, OR: exactOr },
@@ -287,19 +277,30 @@ async function findTravelMatches(model, {
     select,
     orderBy: TRAVEL_SEARCH_ORDER,
   });
-  const partial = rankTravelRows(uniqueTravelRows(partialRows), query, valuesForRow, limit);
+  const partial = rankTravelRows(
+    uniqueTravelRows(partialRows),
+    query,
+    valuesForRow,
+    limit,
+  );
   return uniqueTravelRows([...exact, ...partial]).slice(0, limit);
 }
 
 function extractTravelRecordId(query, prefix) {
-  const match = String(query || "").trim().match(new RegExp(`^${prefix}[-\\s#]*0*(\\d+)$`, "i"));
+  const match = String(query || "")
+    .trim()
+    .match(new RegExp(`^${prefix}[-\\s#]*0*(\\d+)$`, "i"));
   return match ? Number(match[1]) : null;
 }
 
 async function searchTravelEntities(req, query) {
   const tenantId = req.user.tenantId;
-  const visibility = await getTenantPageVisibility(tenantId, { vertical: "travel" });
-  const requestedSubBrand = String(req.query.subBrand || "").trim().toLowerCase();
+  const visibility = await getTenantPageVisibility(tenantId, {
+    vertical: "travel",
+  });
+  const requestedSubBrand = String(req.query.subBrand || "")
+    .trim()
+    .toLowerCase();
   if (requestedSubBrand && !VALID_SUB_BRANDS.includes(requestedSubBrand)) {
     const error = new Error("Invalid travel sub-brand");
     error.status = 400;
@@ -330,23 +331,39 @@ async function searchTravelEntities(req, query) {
       : await getUserPermissions(req.user.tenantId, req.user.userId);
   const permissionEntries = permissionPairs.map(([key, module]) => [
     key,
-    (effectivePermissions === null || effectivePermissions.has(`${module}.read`))
-      && isSearchEntityAvailable(key, visibility),
+    (effectivePermissions === null ||
+      effectivePermissions.has(`${module}.read`)) &&
+      isSearchEntityAvailable(key, visibility),
   ]);
   const canSearch = Object.fromEntries(permissionEntries);
-  const tripVisible = canSearch.tmcTrips
-    && (!requestedSubBrand || requestedSubBrand === "tmc")
-    && canAccessSubBrand(allowed, "tmc");
-  const contactSelect = { id: true, name: true, email: true, company: true, phone: true, status: true, subBrand: true };
-  const contactRelationSelect = canSearch.contacts ? { select: { name: true, email: true } } : undefined;
+  const tripVisible =
+    canSearch.tmcTrips &&
+    (!requestedSubBrand || requestedSubBrand === "tmc") &&
+    canAccessSubBrand(allowed, "tmc");
+  const contactSelect = {
+    id: true,
+    name: true,
+    email: true,
+    company: true,
+    phone: true,
+    status: true,
+    subBrand: true,
+  };
+  const contactRelationSelect = canSearch.contacts
+    ? { select: { name: true, email: true } }
+    : undefined;
 
   // Every entity is both sub-brand scoped and permission scoped. Exact rows
   // are fetched separately so result correctness does not depend on recency.
   const contactsPromise = canSearch.contacts
     ? findTravelMatches(prisma.contact, {
         where: scopedWhere(),
-        exactOr: ["name", "email", "company", "phone"].map((field) => ({ [field]: query })),
-        partialOr: ["name", "email", "company", "phone"].map((field) => ({ [field]: contains })),
+        exactOr: ["name", "email", "company", "phone"].map((field) => ({
+          [field]: query,
+        })),
+        partialOr: ["name", "email", "company", "phone"].map((field) => ({
+          [field]: contains,
+        })),
         select: contactSelect,
         query,
         valuesForRow: (row) => [row.name, row.company, row.email, row.phone],
@@ -359,103 +376,212 @@ async function searchTravelEntities(req, query) {
   const contactCandidates = await contactsPromise;
   const contacts = contactCandidates.slice(0, TRAVEL_SEARCH_RESULT_LIMIT);
   const matchingContactIds = contactCandidates.map((contact) => contact.id);
-  const [itineraries, travelQuotes, travelInvoices, travelSuppliers, tmcTrips] = await Promise.all([
-    canSearch.itineraries
-      ? findTravelMatches(prisma.itinerary, {
-          where: scopedWhere(),
-          exactOr: [
-            { destination: query },
-            { title: query },
-            ...(canSearch.contacts ? [{ contact: { is: { OR: [{ name: query }, { email: query }] } } }] : []),
-          ],
-          partialOr: [
-            { destination: contains },
-            { title: contains },
-            ...(canSearch.contacts ? [{ contact: { is: { OR: [{ name: contains }, { email: contains }] } } }] : []),
-          ],
-          select: {
-            id: true, destination: true, title: true, status: true, subBrand: true, startDate: true,
-            ...(contactRelationSelect ? { contact: contactRelationSelect } : {}),
-          },
-          query,
-          valuesForRow: (row) => [row.title, row.destination, row.contact?.name, row.contact?.email],
-        })
-      : Promise.resolve([]),
-    canSearch.travelQuotes
-      ? findTravelMatches(prisma.travelQuote, {
-          where: scopedWhere(),
-          exactOr: [
-            ...(quoteId ? [{ id: quoteId }] : []),
-            ...(canSearch.contacts ? [{ contact: { is: { OR: [{ name: query }, { email: query }] } } }] : []),
-            { itinerary: { is: { OR: [{ destination: query }, { title: query }] } } },
-          ],
-          partialOr: [
-            ...(quoteId ? [{ id: quoteId }] : []),
-            ...(canSearch.contacts ? [{ contact: { is: { OR: [{ name: contains }, { email: contains }] } } }] : []),
-            { itinerary: { is: { OR: [{ destination: contains }, { title: contains }] } } },
-          ],
-          select: {
-            id: true, status: true, totalAmount: true, currency: true, subBrand: true,
-            ...(contactRelationSelect ? { contact: contactRelationSelect } : {}),
-            itinerary: { select: { destination: true, title: true } },
-          },
-          query,
-          valuesForRow: (row) => [
-            `QT-${String(row.id).padStart(4, "0")}`, `QUOTE-${row.id}`,
-            row.contact?.name, row.contact?.email, row.itinerary?.title, row.itinerary?.destination,
-          ],
-        })
-      : Promise.resolve([]),
-    canSearch.travelInvoices
-      ? findTravelMatches(prisma.travelInvoice, {
-          where: scopedWhere(),
-          exactOr: [{ invoiceNum: query }],
-          partialOr: [
-            { invoiceNum: contains },
-            ...(matchingContactIds.length ? [{ contactId: { in: matchingContactIds } }] : []),
-          ],
-          select: { id: true, invoiceNum: true, status: true, totalAmount: true, currency: true, subBrand: true },
-          query,
-          valuesForRow: (row) => [row.invoiceNum],
-        })
-      : Promise.resolve([]),
-    canSearch.travelSuppliers
-      ? findTravelMatches(prisma.travelSupplier, {
-          where: scopedWhere(),
-          exactOr: ["name", "contactPerson", "email", "phone", "gstin"].map((field) => ({ [field]: query })),
-          partialOr: ["name", "contactPerson", "email", "phone", "gstin"].map((field) => ({ [field]: contains })),
-          select: {
-            id: true, name: true, contactPerson: true, email: true, phone: true, gstin: true,
-            supplierCategory: true, status: true, subBrand: true,
-          },
-          query,
-          valuesForRow: (row) => [row.name, row.contactPerson, row.email, row.phone, row.gstin],
-        })
-      : Promise.resolve([]),
-    tripVisible
-      ? findTravelMatches(prisma.tmcTrip, {
-          where: { tenantId },
-          exactOr: [{ tripCode: query }, { destination: query }],
-          partialOr: [
-            { tripCode: contains },
-            { destination: contains },
-            ...(matchingContactIds.length ? [{ schoolContactId: { in: matchingContactIds } }] : []),
-          ],
-          select: { id: true, tripCode: true, destination: true, status: true, departDate: true },
-          query,
-          valuesForRow: (row) => [row.tripCode, row.destination],
-        })
-      : Promise.resolve([]),
-  ]);
+  const [itineraries, travelQuotes, travelInvoices, travelSuppliers, tmcTrips] =
+    await Promise.all([
+      canSearch.itineraries
+        ? findTravelMatches(prisma.itinerary, {
+            where: scopedWhere(),
+            exactOr: [
+              { destination: query },
+              { title: query },
+              ...(canSearch.contacts
+                ? [
+                    {
+                      contact: {
+                        is: { OR: [{ name: query }, { email: query }] },
+                      },
+                    },
+                  ]
+                : []),
+            ],
+            partialOr: [
+              { destination: contains },
+              { title: contains },
+              ...(canSearch.contacts
+                ? [
+                    {
+                      contact: {
+                        is: { OR: [{ name: contains }, { email: contains }] },
+                      },
+                    },
+                  ]
+                : []),
+            ],
+            select: {
+              id: true,
+              destination: true,
+              title: true,
+              status: true,
+              subBrand: true,
+              startDate: true,
+              ...(contactRelationSelect
+                ? { contact: contactRelationSelect }
+                : {}),
+            },
+            query,
+            valuesForRow: (row) => [
+              row.title,
+              row.destination,
+              row.contact?.name,
+              row.contact?.email,
+            ],
+          })
+        : Promise.resolve([]),
+      canSearch.travelQuotes
+        ? findTravelMatches(prisma.travelQuote, {
+            where: scopedWhere(),
+            exactOr: [
+              ...(quoteId ? [{ id: quoteId }] : []),
+              ...(canSearch.contacts
+                ? [
+                    {
+                      contact: {
+                        is: { OR: [{ name: query }, { email: query }] },
+                      },
+                    },
+                  ]
+                : []),
+              {
+                itinerary: {
+                  is: { OR: [{ destination: query }, { title: query }] },
+                },
+              },
+            ],
+            partialOr: [
+              ...(quoteId ? [{ id: quoteId }] : []),
+              ...(canSearch.contacts
+                ? [
+                    {
+                      contact: {
+                        is: { OR: [{ name: contains }, { email: contains }] },
+                      },
+                    },
+                  ]
+                : []),
+              {
+                itinerary: {
+                  is: { OR: [{ destination: contains }, { title: contains }] },
+                },
+              },
+            ],
+            select: {
+              id: true,
+              status: true,
+              totalAmount: true,
+              currency: true,
+              subBrand: true,
+              ...(contactRelationSelect
+                ? { contact: contactRelationSelect }
+                : {}),
+              itinerary: { select: { destination: true, title: true } },
+            },
+            query,
+            valuesForRow: (row) => [
+              `QT-${String(row.id).padStart(4, "0")}`,
+              `QUOTE-${row.id}`,
+              row.contact?.name,
+              row.contact?.email,
+              row.itinerary?.title,
+              row.itinerary?.destination,
+            ],
+          })
+        : Promise.resolve([]),
+      canSearch.travelInvoices
+        ? findTravelMatches(prisma.travelInvoice, {
+            where: scopedWhere(),
+            exactOr: [{ invoiceNum: query }],
+            partialOr: [
+              { invoiceNum: contains },
+              ...(matchingContactIds.length
+                ? [{ contactId: { in: matchingContactIds } }]
+                : []),
+            ],
+            select: {
+              id: true,
+              invoiceNum: true,
+              status: true,
+              totalAmount: true,
+              currency: true,
+              subBrand: true,
+            },
+            query,
+            valuesForRow: (row) => [row.invoiceNum],
+          })
+        : Promise.resolve([]),
+      canSearch.travelSuppliers
+        ? findTravelMatches(prisma.travelSupplier, {
+            where: scopedWhere(),
+            exactOr: ["name", "contactPerson", "email", "phone", "gstin"].map(
+              (field) => ({ [field]: query }),
+            ),
+            partialOr: ["name", "contactPerson", "email", "phone", "gstin"].map(
+              (field) => ({ [field]: contains }),
+            ),
+            select: {
+              id: true,
+              name: true,
+              contactPerson: true,
+              email: true,
+              phone: true,
+              gstin: true,
+              supplierCategory: true,
+              status: true,
+              subBrand: true,
+            },
+            query,
+            valuesForRow: (row) => [
+              row.name,
+              row.contactPerson,
+              row.email,
+              row.phone,
+              row.gstin,
+            ],
+          })
+        : Promise.resolve([]),
+      tripVisible
+        ? findTravelMatches(prisma.tmcTrip, {
+            where: { tenantId },
+            exactOr: [{ tripCode: query }, { destination: query }],
+            partialOr: [
+              { tripCode: contains },
+              { destination: contains },
+              ...(matchingContactIds.length
+                ? [{ schoolContactId: { in: matchingContactIds } }]
+                : []),
+            ],
+            select: {
+              id: true,
+              tripCode: true,
+              destination: true,
+              status: true,
+              departDate: true,
+            },
+            query,
+            valuesForRow: (row) => [row.tripCode, row.destination],
+          })
+        : Promise.resolve([]),
+    ]);
 
-  const response = { contacts, itineraries, travelQuotes, travelInvoices, travelSuppliers, tmcTrips };
-  response.totalResults = Object.values(response).reduce((sum, rows) => sum + rows.length, 0);
+  const response = {
+    contacts,
+    itineraries,
+    travelQuotes,
+    travelInvoices,
+    travelSuppliers,
+    tmcTrips,
+  };
+  response.totalResults = Object.values(response).reduce(
+    (sum, rows) => sum + rows.length,
+    0,
+  );
   return response;
 }
 
 router.get("/", verifyToken, async (req, res) => {
   try {
-    const query = String(req.query.q || "").trim().slice(0, 120);
+    const query = String(req.query.q || "")
+      .trim()
+      .slice(0, 120);
     if (query.trim().length === 0) return res.json({});
     const tenantId = req.user.tenantId;
 
@@ -473,22 +599,28 @@ router.get("/", verifyToken, async (req, res) => {
       return res.json(await searchTravelEntities(req, query));
     }
 
-    const canAccessConditional = await canAccessConditionalEntities(req);
     const visibility = await getTenantPageVisibility(tenantId, { vertical });
-    const accessibleSearchPaths = vertical === "generic"
-      ? await getGenericAccessibleSearchPaths(req, visibility)
-      : vertical === "wellness"
-        ? await getWellnessAccessibleSearchPaths(req, visibility)
-        : null;
+    const accessibleSearchPaths =
+      vertical === "generic"
+        ? await getGenericAccessibleSearchPaths(req, visibility)
+        : vertical === "wellness"
+          ? await getWellnessAccessibleSearchPaths(req, visibility)
+          : null;
     const searchFilter = searchContains(query);
     const normalizedQuery = normalizeSearchText(query);
     let genericLeadOwnerId = null;
-    if (vertical === "generic" && !["ADMIN", "MANAGER"].includes(req.user.role)) {
+    if (
+      vertical === "generic" &&
+      !["ADMIN", "MANAGER"].includes(req.user.role)
+    ) {
       const leadVisibility = await getSetting(
         tenantId,
         KEYS.GENERIC_LEAD_VISIBILITY,
         {
-          coerce: (value) => String(value || "closed").trim().toLowerCase(),
+          coerce: (value) =>
+            String(value || "closed")
+              .trim()
+              .toLowerCase(),
           fallback: "closed",
         },
       ).catch(() => "closed");
@@ -500,8 +632,10 @@ router.get("/", verifyToken, async (req, res) => {
     const assignmentCustomerIds = new Map();
 
     const getAssignedCustomerIds = async (scope) => {
-      if (assignmentCustomerIds.has(scope)) return assignmentCustomerIds.get(scope);
-      const assignmentModel = scope === "transport" ? prisma.transportPerson : prisma.plotBroker;
+      if (assignmentCustomerIds.has(scope))
+        return assignmentCustomerIds.get(scope);
+      const assignmentModel =
+        scope === "transport" ? prisma.transportPerson : prisma.plotBroker;
       const row = await assignmentModel.findFirst({
         where: { tenantId, userId: req.user.userId },
         select: { customerIdsJson: true },
@@ -512,24 +646,32 @@ router.get("/", verifyToken, async (req, res) => {
     };
 
     for (const entity of SEARCHABLE_ENTITIES) {
-      if (Array.isArray(entity.verticals) && !entity.verticals.includes(vertical)) {
+      if (
+        Array.isArray(entity.verticals) &&
+        !entity.verticals.includes(vertical)
+      ) {
         queryPromises[entity.key] = Promise.resolve([]);
         continue;
       }
       // Check if entity is visible for this vertical
-      const isWellnessOnly = entity.key === 'whatsappMessages' || entity.key === 'patients';
-      if (isWellnessOnly && vertical !== 'wellness') {
+      const isWellnessOnly =
+        entity.key === "whatsappMessages" || entity.key === "patients";
+      if (isWellnessOnly && vertical !== "wellness") {
         queryPromises[entity.key] = Promise.resolve([]);
         continue;
       }
 
-      // Check if user can access conditional entities
-      if (entity.conditional && !canAccessConditional) {
+      // Conditional entities here are Wellness-only. Their visibility is
+      // governed by the entity's destination page permission below, not by a
+      // second hardcoded wellnessRole allowlist.
+      if (entity.conditional === "wellness" && vertical !== "wellness") {
         queryPromises[entity.key] = Promise.resolve([]);
         continue;
       }
 
-      if (!isSearchEntityAvailable(entity.key, visibility, accessibleSearchPaths)) {
+      if (
+        !isSearchEntityAvailable(entity.key, visibility, accessibleSearchPaths)
+      ) {
         queryPromises[entity.key] = Promise.resolve([]);
         continue;
       }
@@ -541,18 +683,23 @@ router.get("/", verifyToken, async (req, res) => {
         continue;
       }
 
-
       const matchesQueryAlias = (entity.queryAliases || []).some((alias) => {
         const normalizedAlias = normalizeSearchText(alias);
-        return normalizedAlias.includes(normalizedQuery) || normalizedQuery.includes(normalizedAlias);
+        return (
+          normalizedAlias.includes(normalizedQuery) ||
+          normalizedQuery.includes(normalizedAlias)
+        );
       });
-      const searchFields = entity.searchFields.map(field => ({
+      const searchFields = entity.searchFields.map((field) => ({
         [field]: searchFilter,
       }));
-      const relationSearchFields = Object.entries(entity.relationSearchFields || {})
-        .flatMap(([relation, fields]) => fields.map((field) => ({
+      const relationSearchFields = Object.entries(
+        entity.relationSearchFields || {},
+      ).flatMap(([relation, fields]) =>
+        fields.map((field) => ({
           [relation]: { is: { [field]: searchFilter } },
-        })));
+        })),
+      );
       const searchClauses = matchesQueryAlias
         ? []
         : [...searchFields, ...relationSearchFields];
@@ -571,7 +718,9 @@ router.get("/", verifyToken, async (req, res) => {
       }
       if (entity.scopeToUser) where.userId = req.user.userId;
       if (entity.assignmentScope) {
-        const customerIds = await getAssignedCustomerIds(entity.assignmentScope);
+        const customerIds = await getAssignedCustomerIds(
+          entity.assignmentScope,
+        );
         if (customerIds.length === 0) {
           queryPromises[entity.key] = Promise.resolve([]);
           continue;
@@ -579,14 +728,16 @@ router.get("/", verifyToken, async (req, res) => {
         where.contactId = { in: customerIds };
       }
       if (entity.webhookOnly) {
-        where.AND = [{
-          OR: [
-            { actionType: "send_webhook" },
-            { targetState: { contains: '"send_webhook"' } },
-          ],
-        }];
+        where.AND = [
+          {
+            OR: [
+              { actionType: "send_webhook" },
+              { targetState: { contains: '"send_webhook"' } },
+            ],
+          },
+        ];
       }
-      if (entity.model === 'contact' || entity.model === 'patient') {
+      if (entity.model === "contact" || entity.model === "patient") {
         where.deletedAt = null;
       }
 
@@ -598,10 +749,12 @@ router.get("/", verifyToken, async (req, res) => {
       }
 
       const select = {};
-      entity.selectFields.forEach(field => {
+      entity.selectFields.forEach((field) => {
         select[field] = true;
       });
-      for (const [relation, fields] of Object.entries(entity.selectRelations || {})) {
+      for (const [relation, fields] of Object.entries(
+        entity.selectRelations || {},
+      )) {
         select[relation] = {
           select: Object.fromEntries(fields.map((field) => [field, true])),
         };
@@ -612,14 +765,14 @@ router.get("/", verifyToken, async (req, res) => {
         take: 5,
       };
 
-      if (entity.model === 'invoice') {
+      if (entity.model === "invoice") {
         findManyOptions.include = { contact: { select: { name: true } } };
       } else if (Object.keys(select).length > 0) {
         findManyOptions.select = select;
       }
 
-      if (entity.model === 'patient') {
-        findManyOptions.orderBy = { createdAt: 'desc' };
+      if (entity.model === "patient") {
+        findManyOptions.orderBy = { createdAt: "desc" };
       }
 
       queryPromises[entity.key] = model.findMany(findManyOptions);
@@ -627,7 +780,10 @@ router.get("/", verifyToken, async (req, res) => {
 
     // Execute all queries in parallel
     const results = await Promise.all(
-      Object.entries(queryPromises).map(async ([key, promise]) => [key, await promise])
+      Object.entries(queryPromises).map(async ([key, promise]) => [
+        key,
+        await promise,
+      ]),
     );
 
     const response = {};
@@ -641,7 +797,12 @@ router.get("/", verifyToken, async (req, res) => {
     res.json(response);
   } catch (err) {
     console.error("[Search] Error:", err.message);
-    res.status(err.status || 500).json({ error: err.status ? err.message : "Search failed", ...(err.code ? { code: err.code } : {}) });
+    res
+      .status(err.status || 500)
+      .json({
+        error: err.status ? err.message : "Search failed",
+        ...(err.code ? { code: err.code } : {}),
+      });
   }
 });
 

@@ -18,10 +18,12 @@ describe("Generic CRM Field Config layout", () => {
         <main class="generic-page-content">
           <section class="field-config-page">
             <div class="field-config-toolbar"></div>
-            <div class="field-config-group">
-              <div class="field-config-group-header"></div>
+            <div class="field-config-scroll-region">
+              <div class="field-config-group">
+                <div class="field-config-group-header"></div>
+              </div>
+              <div class="field-config-loading"></div>
             </div>
-            <div class="field-config-loading"></div>
           </section>
         </main>
       </div>
@@ -30,6 +32,7 @@ describe("Generic CRM Field Config layout", () => {
     const main = document.querySelector("main");
     const page = document.querySelector(".field-config-page");
     const toolbar = document.querySelector(".field-config-toolbar");
+    const scrollRegion = document.querySelector(".field-config-scroll-region");
     const group = document.querySelector(".field-config-group");
     const groupHeader = document.querySelector(".field-config-group-header");
     const loading = document.querySelector(".field-config-loading");
@@ -39,6 +42,9 @@ describe("Generic CRM Field Config layout", () => {
     expect(getComputedStyle(page).paddingLeft).toBe("0px");
     expect(getComputedStyle(page).paddingRight).toBe("0px");
     expect(getComputedStyle(toolbar).marginBottom).toBe("0px");
+    expect(getComputedStyle(page).overflow).toBe("hidden");
+    expect(getComputedStyle(toolbar).flexShrink).toBe("0");
+    expect(getComputedStyle(scrollRegion).overflowY).toBe("auto");
     expect(getComputedStyle(groupHeader).minHeight).toBe("36px");
     expect(getComputedStyle(toolbar).maxWidth).toBe("none");
     expect(getComputedStyle(group).maxWidth).toBe("none");

@@ -75,7 +75,7 @@ function RotateCredentialDialog({ field, label, onClose, onSaved, portal = false
   return portal ? createPortal(dialog, document.body) : dialog;
 }
 
-export default function TwilioSettingsCard({ embedded = false, portalDialogs = false, onConnectionStatusChange }) {
+export default function TwilioSettingsCard({ embedded = false, portalDialogs = false, onConnectionStatusChange, hideIntro = false }) {
   const notify = useNotify();
   const [config, setConfig] = useState(EMPTY_CONFIG);
   const [loading, setLoading] = useState(true);
@@ -136,12 +136,16 @@ export default function TwilioSettingsCard({ embedded = false, portalDialogs = f
 
   return (
     <CardFrame embedded={embedded} className="card" data-testid="generic-twilio-settings" style={{ padding: "clamp(1.25rem, 3vw, 2rem)" }}>
-      <h3 style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "1.25rem", fontWeight: 600, marginBottom: "0.35rem" }}>
-        <MessageSquareText size={20} color="var(--primary-color, var(--accent-color))" /> Twilio SMS
-      </h3>
-      <p style={{ color: "var(--text-secondary)", fontSize: "0.875rem", marginBottom: "1.25rem" }}>
-        Configure the same Twilio SMS connection available under Communication Channels.
-      </p>
+      {!hideIntro && (
+        <>
+          <h3 style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "1.25rem", fontWeight: 600, marginBottom: "0.35rem" }}>
+            <MessageSquareText size={20} color="var(--primary-color, var(--accent-color))" /> Twilio SMS
+          </h3>
+          <p style={{ color: "var(--text-secondary)", fontSize: "0.875rem", marginBottom: "1.25rem" }}>
+            Configure the same Twilio SMS connection available under Communication Channels.
+          </p>
+        </>
+      )}
       {loading ? (
         <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem" }}>Loading Twilio configuration…</p>
       ) : (

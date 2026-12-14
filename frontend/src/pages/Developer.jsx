@@ -204,9 +204,9 @@ export default function Developer() {
             as they land.
           </p>
         ) : (
-          <div className="developer-activity-table-scroll" role="region" aria-label="Live agent activity data" tabIndex={0} style={{ maxHeight: 320, overflowY: 'auto', overflowX: 'auto', fontSize: '0.85rem', fontFamily: 'monospace' }}>
-            <table className="developer-activity-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead style={{ position: 'sticky', top: 0, background: 'var(--surface-color, #fff)' }}>
+          <div className="developer-activity-table-scroll" role="region" aria-label="Live agent activity data" tabIndex={0} style={{ maxHeight: 320, overflow: 'hidden auto', fontSize: '0.85rem', fontFamily: 'monospace' }}>
+            <table className="developer-activity-table" style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse' }}>
+              <thead style={{ position: 'sticky', top: 0, background: 'var(--popover-bg, #fff)' }}>
                 <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border-color, #e5e7eb)' }}>
                   <th style={{ padding: '0.4rem 0.5rem', fontWeight: 600 }}>Time</th>
                   <th style={{ padding: '0.4rem 0.5rem', fontWeight: 600 }}>Agent</th>

@@ -3,6 +3,7 @@ import { Clock, Save, Search, Users, X, Calendar as CalendarIcon } from 'lucide-
 import { fetchApi } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
 import { AuthContext } from '../../App';
+import { usePermissions } from '../../hooks/usePermissions';
 
 // Wave 11 Agent GG — per-staff working-hours editor. 2026-05-29 redesign:
 // two-pane layout (left: search + role chips + grouped staff list with
@@ -81,7 +82,8 @@ const formatHours = (minutes) => {
 export default function WorkingHoursEditor() {
   const notify = useNotify();
   const { user } = useContext(AuthContext) || {};
-  const isAdmin = user?.role === 'ADMIN' || user?.role === 'MANAGER';
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const isAdmin = permissionsReady && hasPermission('wellness_working_hours', 'update');
   const [staff, setStaff] = useState([]);
   const [doctorId, setDoctorId] = useState('');
   const [schedule, setSchedule] = useState(() => Array.from({ length: 7 }, (_, i) => defaultRow(i)));

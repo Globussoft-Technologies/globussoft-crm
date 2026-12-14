@@ -1,19 +1,20 @@
 // @ts-check
 /**
- * Unit tests for backend/routes/calendar_events.js — pins the tiny 12-LOC
- * router that mounts the calendar-event update + delete handlers behind
- * verifyToken.
+ * Unit tests for backend/routes/calendar_events.js — pins the calendar-event
+ * update + delete handlers behind verifyToken and the Wellness calendar.write
+ * permission gate.
  *
  * Why this file exists
  * ────────────────────
- * routes/calendar_events.js is a 12-line router: it does nothing but mount
- * two controller methods (updateCalendarEvent, deleteCalendarEvent from
- * controllers/calendarEventController.js) behind verifyToken on PUT /:id
- * and DELETE /:id. The controller is independently covered in
+ * routes/calendar_events.js mounts two controller methods
+ * (updateCalendarEvent, deleteCalendarEvent from
+ * controllers/calendarEventController.js) behind verifyToken and the
+ * calendar.write permission on PUT /:id and DELETE /:id. The controller is independently covered in
  * test/controllers/calendarEventController.test.js. What is NOT covered
  * elsewhere is:
  *
  *   - the verifyToken gate is actually in front of BOTH endpoints
+ *   - custom Wellness staff pass with `calendar.write` and fail without it
  *   - the controller methods are wired to the correct HTTP verbs
  *   - the :id path param is forwarded through to the controller
  *
@@ -44,13 +45,27 @@
  *     branch is never reached — no prisma mock needed in this file.
  */
 
-import { describe, test, expect, beforeEach, vi } from 'vitest';
+import { describe, test, expect, beforeEach, afterAll, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import { createRequire } from 'node:module';
 
 const requireCJS = createRequire(import.meta.url);
+
+// The router now uses the saved Wellness permission matrix for calendar
+// writes. Stub the tenant and permission resolvers so the route tests exercise
+// that gate without depending on the shared Prisma client.
+const permissionModule = requireCJS('../../middleware/requirePermission');
+const tenantVerticalModule = requireCJS('../../lib/tenantVertical');
+const originalGetUserPermissions = permissionModule.getUserPermissions;
+const originalResolveTenantVerticalDetailed = tenantVerticalModule.resolveTenantVerticalDetailed;
+tenantVerticalModule.resolveTenantVerticalDetailed = vi.fn().mockResolvedValue({
+  vertical: 'wellness',
+  lookupFailed: false,
+  error: null,
+});
+permissionModule.getUserPermissions = vi.fn().mockResolvedValue(new Set(['calendar.write']));
 
 // ─── Defensive #937 eventBus mock ─────────────────────────────────
 // Patch eventBus.emitEvent BEFORE the router is required, so any future
@@ -88,7 +103,7 @@ const calendarEventsRouter = requireCJS('../../routes/calendar_events');
 const { JWT_SECRET } = requireCJS('../../config/secrets');
 
 function mintToken({ userId = 7, tenantId = 1, role = 'USER' } = {}) {
-  return jwt.sign({ userId, tenantId, role }, JWT_SECRET, {
+  return jwt.sign({ userId, tenantId, role, userType: 'STAFF', wellnessRole: 'custom_staff' }, JWT_SECRET, {
     algorithm: 'HS256',
     expiresIn: '5m',
   });
@@ -105,6 +120,17 @@ beforeEach(() => {
   updateStub.mockClear();
   deleteStub.mockClear();
   eb.emitEvent.mockClear();
+  tenantVerticalModule.resolveTenantVerticalDetailed.mockResolvedValue({
+    vertical: 'wellness',
+    lookupFailed: false,
+    error: null,
+  });
+  permissionModule.getUserPermissions.mockResolvedValue(new Set(['calendar.write']));
+});
+
+afterAll(() => {
+  permissionModule.getUserPermissions = originalGetUserPermissions;
+  tenantVerticalModule.resolveTenantVerticalDetailed = originalResolveTenantVerticalDetailed;
 });
 
 // ─── Router smoke ─────────────────────────────────────────────────────
@@ -124,7 +150,7 @@ describe('routes/calendar_events — router exports', () => {
 
 // ─── Auth gate ────────────────────────────────────────────────────────
 
-describe('PUT/DELETE /:id — verifyToken gate', () => {
+describe('PUT/DELETE /:id — authentication gate', () => {
   test('PUT /:id without Authorization header → 401 + WWW-Authenticate: Bearer', async () => {
     const app = makeApp();
     const res = await request(app).put('/api/calendar/events/42').send({ title: 'x' });
@@ -157,10 +183,10 @@ describe('PUT/DELETE /:id — verifyToken gate', () => {
 
 // ─── Wiring: verb + path param forwarded to controller ───────────────
 
-describe('PUT/DELETE /:id — controller wiring', () => {
-  test('PUT /:id with valid JWT forwards :id to updateCalendarEvent', async () => {
+describe('PUT/DELETE /:id — calendar.write permission and controller wiring', () => {
+  test('custom Wellness staff with calendar.write forwards :id to updateCalendarEvent', async () => {
     const app = makeApp();
-    const token = mintToken({ userId: 7, tenantId: 1 });
+    const token = mintToken({ userId: 7, tenantId: 1, role: 'USER' });
     const res = await request(app)
       .put('/api/calendar/events/42')
       .set('Authorization', `Bearer ${token}`)
@@ -176,9 +202,9 @@ describe('PUT/DELETE /:id — controller wiring', () => {
     expect(reqArg.params.id).toBe('42');
   });
 
-  test('DELETE /:id with valid JWT forwards :id to deleteCalendarEvent', async () => {
+  test('custom Wellness staff with calendar.write forwards :id to deleteCalendarEvent', async () => {
     const app = makeApp();
-    const token = mintToken({ userId: 9, tenantId: 2 });
+    const token = mintToken({ userId: 9, tenantId: 2, role: 'USER' });
     const res = await request(app)
       .delete('/api/calendar/events/99')
       .set('Authorization', `Bearer ${token}`);
@@ -191,6 +217,20 @@ describe('PUT/DELETE /:id — controller wiring', () => {
     expect(reqArg.user.userId).toBe(9);
     expect(reqArg.user.tenantId).toBe(2);
     expect(reqArg.params.id).toBe('99');
+  });
+
+  test('custom Wellness staff without calendar.write is denied before the controller', async () => {
+    permissionModule.getUserPermissions.mockResolvedValue(new Set());
+    const app = makeApp();
+    const token = mintToken({ userId: 19, tenantId: 3, role: 'USER' });
+    const res = await request(app)
+      .put('/api/calendar/events/42')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ title: 'blocked' });
+
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(updateStub).not.toHaveBeenCalled();
   });
 
   test('GET /:id 404s — only PUT + DELETE are mounted', async () => {

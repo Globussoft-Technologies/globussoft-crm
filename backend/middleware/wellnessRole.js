@@ -21,10 +21,11 @@
  * Everything else must literally match req.user.wellnessRole.
  *
  * Optional second argument `{ anyOfPermissions: [{module, action}, ...] }`
- * accepts saved permission grants as an alternative to the role list.
- * Routes that set `permissionsAuthoritative: true` require one of those
- * grants before considering any role name. This lets tenant admins control
- * access for built-in and custom roles through the same permissions matrix.
+ * makes saved permission grants authoritative by default. The org's role
+ * matrix controls access for built-in and custom roles alike. A route can
+ * explicitly set `permissionsAuthoritative: false` only for a temporary
+ * compatibility bridge; role-only clinical gates should be migrated to a
+ * catalog permission rather than relying on that escape hatch.
  *
  * Backwards-compat: tokens minted before the JWT carries `wellnessRole`
  * lack the claim entirely. Legacy role-only routes still require ADMIN,
@@ -116,7 +117,8 @@ function verifyWellnessRole(allowed, opts = {}) {
   const anyOfPermissions = Array.isArray(opts.anyOfPermissions)
     ? opts.anyOfPermissions.filter((p) => p && p.module && p.action)
     : [];
-  const permissionsAuthoritative = opts.permissionsAuthoritative === true;
+  const permissionsAuthoritative = anyOfPermissions.length > 0 &&
+    opts.permissionsAuthoritative !== false;
   // Explicit deny rules protect clinical/operational roles from sensitive
   // surfaces even if an old sidebar migration left them a broad permission.
   const denyWellnessRoles = Array.isArray(opts.deny)
@@ -158,7 +160,7 @@ function verifyWellnessRole(allowed, opts = {}) {
     const deniedClinicalRole = !explicitlyDenied &&
       denyWellnessRoles.includes("clinical") &&
       await isCatalogClinical(req, req.user.wellnessRole);
-    if (explicitlyDenied || deniedClinicalRole) {
+    if (!permissionsAuthoritative && (explicitlyDenied || deniedClinicalRole)) {
       return res.status(403).json({
         error: RBAC_DENIED_MESSAGE,
         code: denialCode,
@@ -167,8 +169,8 @@ function verifyWellnessRole(allowed, opts = {}) {
     }
 
     // Permission-authoritative gates check saved grants before considering
-    // legacy role names. Explicit deny rules above remain a security boundary
-    // for known clinical/operational roles.
+    // legacy role names. A saved grant from the org admin is authoritative
+    // for both built-in and custom Wellness roles.
     if (permissionsAuthoritative && anyOfPermissions.length > 0) {
       if (!req.user.tenantId || !req.user.userId) {
         return res.status(403).json({
@@ -184,7 +186,12 @@ function verifyWellnessRole(allowed, opts = {}) {
           vertical,
         );
         if (anyOfPermissions.some(({ module, action }) =>
-          userPerms.has(`${module}.${action}`),
+          requirePermissionModule.hasPermissionForRoute(
+            userPerms,
+            module,
+            action,
+            vertical,
+          ),
         )) {
           return next();
         }

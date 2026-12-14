@@ -62,8 +62,8 @@ function waLog(tag, payload) {
  * @param {string} opts.accessToken - Meta access token
  * @returns {Promise<{success: boolean, providerMsgId?: string, error?: string}>}
  */
-function sendTemplate({ to, templateName, language, parameters, phoneNumberId, accessToken }) {
-  const components = [];
+function sendTemplate({ to, templateName, language, parameters, phoneNumberId, accessToken, templateComponents = [] }) {
+  const components = [...templateComponents];
   if (parameters && parameters.length > 0) {
     components.push({
       type: "body",
@@ -514,6 +514,37 @@ function listPhoneNumbers({ wabaId, accessToken }) {
  * @param {Array<{type: string, text: string}>} [opts.buttons] optional quick replies
  * @returns {Promise<{ ok, data?, error?, code? }>}
  */
+async function uploadMessageMedia({ phoneNumberId, accessToken, buffer, mime, filename }) {
+  const body = new FormData();
+  body.append("messaging_product", "whatsapp");
+  body.append("file", new Blob([buffer], { type: mime }), filename);
+  const response = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(phoneNumberId)}/media`, {
+    method: "POST", headers: { Authorization: `Bearer ${accessToken}` }, body, redirect: "error", signal: AbortSignal.timeout(60000),
+  });
+  const data = await response.json();
+  if (!response.ok || !data.id) throw new Error(data.error?.message || "Could not upload campaign media to WhatsApp.");
+  return data.id;
+}
+
+async function uploadTemplateSample({ appId, accessToken, file }) {
+  const graph = `https://graph.facebook.com/${GRAPH_API_VERSION}`;
+  const query = new URLSearchParams({ file_name: file.originalname, file_type: file.mimetype, file_length: String(file.size) });
+  const post = async (path, headers, body) => {
+    const response = await fetch(graph + path, {
+      method: "POST", headers: { Authorization: `OAuth ${accessToken}`, ...headers },
+      body, signal: AbortSignal.timeout(60000), redirect: "error",
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.error_user_msg || data.error?.message || "Meta rejected the sample upload.");
+    return data;
+  };
+  const session = await post(`/${encodeURIComponent(appId)}/uploads?${query}`);
+  if (!session.id?.startsWith("upload:")) throw new Error("Meta did not return an upload session.");
+  const result = await post("/" + session.id, { file_offset: "0", "Content-Type": "application/octet-stream" }, file.buffer);
+  if (!result.h) throw new Error("Meta did not return a sample handle.");
+  return result.h;
+}
+
 function submitTemplateToMeta({ wabaId, accessToken, name, language, category, body, header, mediaHeader, footer, buttons }) {
   // Meta requires `example` blocks on any component that contains
   // `{{N}}` placeholders. Without these, the API returns
@@ -625,6 +656,8 @@ function sendInteractive({ to, type, body, header, footer, action, phoneNumberId
 }
 
 module.exports = {
+  uploadTemplateSample,
+  uploadMessageMedia,
   submitTemplateToMeta,
   sendTemplate,
   sendText,

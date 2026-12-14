@@ -37,6 +37,7 @@ import { createRequire } from 'node:module';
 import prisma from '../../lib/prisma.js';
 
 const requireCJS = createRequire(import.meta.url);
+const permissionModule = requireCJS('../../middleware/requirePermission');
 const Module = requireCJS('node:module');
 
 const writeAuditMock = vi.fn().mockResolvedValue(undefined);
@@ -180,6 +181,7 @@ const prospect = {
 };
 
 beforeEach(() => {
+  permissionModule.PERMISSION_CACHE.delete(`${TENANT_ID}::${USER_ID}`);
   prisma.contact.findFirst.mockReset().mockResolvedValue(null);
   prisma.contact.findUnique.mockReset().mockResolvedValue(null);
   prisma.contact.update.mockReset();
@@ -442,7 +444,7 @@ describe('GET /api/contacts/:id/activities — deterministic pagination', () => 
     });
   });
 
-  test('merges Generic CRM Callified CallLogs as Call activities', async () => {
+  test('merges all Generic CRM CallLogs as Call activities', async () => {
     prisma.tenant.findUnique.mockResolvedValueOnce({ vertical: 'generic' });
     prisma.contact.findFirst.mockResolvedValueOnce(prospect);
     prisma.activity.findMany.mockResolvedValueOnce([
@@ -457,16 +459,24 @@ describe('GET /api/contacts/:id/activities — deterministic pagination', () => 
         status: 'INITIATED',
         createdAt: '2026-09-22T11:00:00.000Z',
       },
+      {
+        id: 78,
+        contactId: CONTACT_ID,
+        userId: USER_ID,
+        provider: null,
+        status: 'COMPLETED',
+        createdAt: '2026-09-22T10:30:00.000Z',
+      },
     ]);
     prisma.activity.count.mockResolvedValueOnce(1);
-    prisma.callLog.count.mockResolvedValueOnce(1);
+    prisma.callLog.count.mockResolvedValueOnce(2);
     prisma.task.findMany.mockResolvedValueOnce([]);
     prisma.task.count.mockResolvedValueOnce(0);
 
     const res = await request(makeApp()).get(`/api/contacts/${CONTACT_ID}/activities?page=1&limit=10`);
 
     expect(res.status).toBe(200);
-    expect(res.body.total).toBe(2);
+    expect(res.body.total).toBe(3);
     expect(res.body.data[0]).toMatchObject({
       id: 'callified-77',
       type: 'Call',
@@ -477,8 +487,18 @@ describe('GET /api/contacts/:id/activities — deterministic pagination', () => 
       status: 'INITIATED',
       callLogId: 77,
     });
+    expect(res.body.data[1]).toMatchObject({
+      id: 'crm-78',
+      type: 'Call',
+      description: 'CRM call completed',
+      contactId: CONTACT_ID,
+      userId: USER_ID,
+      provider: 'crm',
+      status: 'COMPLETED',
+      callLogId: 78,
+    });
     expect(prisma.callLog.findMany).toHaveBeenCalledWith({
-      where: { contactId: CONTACT_ID, tenantId: TENANT_ID, provider: 'callified' },
+      where: { contactId: CONTACT_ID, tenantId: TENANT_ID },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 10,
     });
@@ -547,7 +567,7 @@ describe('GET /api/contacts/:id/activities — deterministic pagination', () => 
       skip: 0,
     });
     expect(prisma.callLog.findMany).toHaveBeenCalledWith({
-      where: { contactId: CONTACT_ID, tenantId: TENANT_ID, provider: 'callified' },
+      where: { contactId: CONTACT_ID, tenantId: TENANT_ID },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 30,
     });
@@ -609,6 +629,11 @@ describe('GET /api/contacts/:id/lifecycle-history', () => {
   });
 
   test('does not read Generic status activities for another CRM vertical', async () => {
+    permissionModule.PERMISSION_CACHE.set(`${TENANT_ID}::${USER_ID}`, {
+      permissions: new Set(['leads.read']),
+      timestamp: Date.now(),
+      vertical: 'wellness',
+    });
     prisma.contact.findFirst.mockResolvedValueOnce(prospect);
     prisma.auditLog.findMany.mockResolvedValueOnce([{
       id: 89,

@@ -545,7 +545,7 @@ describe('anyOfPermissions (RBAC fallback)', () => {
     expect(next).toHaveBeenCalledOnce();
   });
 
-  test('explicit wellness-role deny wins over an RBAC permission grant', async () => {
+  test('an explicit prescription grant allows a doctor despite the legacy role deny', async () => {
     const mw = verifyWellnessRole(
       ['admin', 'manager'],
       {
@@ -565,13 +565,12 @@ describe('anyOfPermissions (RBAC fallback)', () => {
 
     await mw(req, res, next);
 
-    expect(res.status).toHaveBeenCalledWith(403);
-    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
-    expect(next).not.toHaveBeenCalled();
-    expect(requirePermissionModule.getUserPermissions).not.toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledOnce();
+    expect(requirePermissionModule.getUserPermissions).toHaveBeenCalledWith(1, 42, 'wellness');
   });
 
-  test('explicit deny wins over a grant in permission-authoritative mode', async () => {
+  test('an explicit report grant allows a doctor despite the legacy role deny', async () => {
     const mw = verifyWellnessRole(
       ['admin', 'manager'],
       {
@@ -592,10 +591,9 @@ describe('anyOfPermissions (RBAC fallback)', () => {
 
     await mw(req, res, next);
 
-    expect(res.status).toHaveBeenCalledWith(403);
-    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
-    expect(requirePermissionModule.getUserPermissions).not.toHaveBeenCalled();
-    expect(next).not.toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalled();
+    expect(requirePermissionModule.getUserPermissions).toHaveBeenCalledWith(1, 42, 'wellness');
+    expect(next).toHaveBeenCalledOnce();
   });
 
   test('supports route-specific denial codes for clinical-only actions', async () => {
@@ -627,7 +625,7 @@ describe('anyOfPermissions (RBAC fallback)', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  test('admin/manager literal aliases still short-circuit before RBAC lookup', async () => {
+  test('admin/manager still need the declared grant when a permission is supplied', async () => {
     // ADMIN passes via the "admin" alias before any DB lookup. Same
     // for MANAGER. anyOfPermissions is irrelevant to that path.
     const mw = verifyWellnessRole(
@@ -639,6 +637,14 @@ describe('anyOfPermissions (RBAC fallback)', () => {
       perms: [], // empty — proves admin alias short-circuits
     });
     await mw(req, res, next);
-    expect(next).toHaveBeenCalledOnce();
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(next).not.toHaveBeenCalled();
+
+    const granted = makeReq({
+      user: { role: 'ADMIN', userId: 42, tenantId: 1 },
+      perms: ['patients.read'],
+    });
+    await mw(granted.req, granted.res, granted.next);
+    expect(granted.next).toHaveBeenCalledOnce();
   });
 });

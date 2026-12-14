@@ -79,6 +79,7 @@ vi.mock('../utils/notify', () => ({
 }));
 
 import Chatbots from '../pages/Chatbots';
+import { AuthContext } from '../appContexts';
 
 const sampleBots = [
   {
@@ -119,7 +120,15 @@ function defaultFetch(url, opts) {
 function renderChatbots() {
   return render(
     <MemoryRouter>
-      <Chatbots />
+      <AuthContext.Provider value={{
+        user: {
+          userId: 7,
+          role: 'ADMIN',
+        },
+        tenant: { id: 1, vertical: 'generic' },
+      }}>
+        <Chatbots />
+      </AuthContext.Provider>
     </MemoryRouter>,
   );
 }

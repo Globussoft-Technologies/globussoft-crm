@@ -73,6 +73,7 @@ describe('<BillingPersons />', () => {
       .mockResolvedValueOnce({ ...payload, billingPersons: [] });
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: /Add Billing Person/i }));
+    expect(screen.getByRole('dialog', { name: 'Add Billing Person' })).toHaveClass('billing-person-modal--generic');
     expect(screen.getByRole('dialog', { name: 'Add Billing Person' })).toHaveStyle({
       opacity: '1', background: 'var(--popover-bg, #fff)', backdropFilter: 'none',
     });

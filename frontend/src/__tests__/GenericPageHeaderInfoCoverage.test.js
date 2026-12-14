@@ -34,7 +34,7 @@ describe('Generic CRM page header descriptions', () => {
   ])('%s uses the shared white page-header tooltip for "%s"', (page, description) => {
     const pageSource = source(page);
 
-    expect(pageSource).toContain("import PageHeaderInfo from '../components/PageHeaderInfo'");
+    expect(pageSource).toMatch(/import PageHeaderInfo from ["']\.\.\/components\/PageHeaderInfo["']/);
     expect(pageSource).toContain('<PageHeaderInfo');
     expect(pageSource).toContain(description);
   });

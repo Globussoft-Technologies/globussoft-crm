@@ -4,11 +4,8 @@
  * Scope: pins the page-surface invariants for the daily-driver invoice
  * ledger — currency-aware money rendering, status badges + their hide/show
  * logic on row actions, Mark Paid + Void destructive flows, and the
- * inline create-invoice form POST shape.
- *
- * Drift note (vs. earlier #894 draft): the SUT does NOT use a drawer for
- * the Create Invoice form — the form is always-visible in the left column
- * of a 2-column grid. Tests pin the actual inline-form behavior.
+ * create-invoice dialog POST shape, including Wellness percentage tax and
+ * coupon calculations.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -48,6 +45,15 @@ vi.mock('../utils/money', () => ({
 vi.mock('../utils/date', () => ({
   formatDate: (d) => (d ? new Date(d).toISOString().slice(0, 10) : '—'),
   formatDateTime: (d) => (d ? new Date(d).toISOString().replace('T', ' ').slice(0, 16) : '—'),
+  formatGenericCrmDateTime: (d, timeZone) => (d ? new Intl.DateTimeFormat('en-GB', {
+    timeZone: timeZone || 'UTC',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(new Date(d)).replace(/\b(am|pm)\b/gi, (period) => period.toUpperCase()) : '—'),
 }));
 
 import { AuthContext } from '../App';
@@ -182,11 +188,16 @@ const sampleProducts = [
   { id: 31, name: 'Aftercare kit', price: 500, discountedPrice: null },
 ];
 
+const sampleCoupons = [
+  { id: 51, code: 'SAVE10', discountType: 'PERCENT', discountValue: 10, isActive: true },
+];
+
 function defaultFetchMock(url, opts) {
   if (url === '/api/billing' && (!opts || !opts.method || opts.method === 'GET')) {
     return Promise.resolve(sampleInvoices);
   }
   if (url === '/api/contacts') return Promise.resolve(sampleContacts);
+  if (url === '/api/contacts?status=Lead') return Promise.resolve(sampleContacts);
   if (url === '/api/deals') return Promise.resolve(sampleDeals);
   if (url === '/api/payments/config') return Promise.resolve(samplePaymentConfig);
   if (url === '/api/wellness/patients?limit=50&offset=0&fields=full') {
@@ -195,6 +206,7 @@ function defaultFetchMock(url, opts) {
   if (url === '/api/wellness/patients/11/visits') return Promise.resolve([sampleVisit]);
   if (url === '/api/wellness/visits/501/consumptions') return Promise.resolve(sampleVisitConsumptions);
   if (url === '/api/wellness/services') return Promise.resolve(sampleServices);
+  if (url === '/api/wellness/coupons?isActive=true&limit=200') return Promise.resolve(sampleCoupons);
   if (url === '/api/wellness/products?paginate=true&page=1&limit=100') {
     return Promise.resolve({ items: sampleProducts, pagination: { total: sampleProducts.length } });
   }
@@ -212,6 +224,15 @@ describe('<Invoices /> — page surface', () => {
     notifyPrompt.mockReset();
     notifyPrompt.mockResolvedValue('Customer requested cancellation');
     fetchApiMock.mockImplementation(defaultFetchMock);
+  });
+
+  it('uses leads for the generic invoice ledger and create form', async () => {
+    renderInvoices();
+
+    expect(await screen.findByRole('columnheader', { name: /^Lead$/i })).toBeInTheDocument();
+    await openCreateInvoiceForm();
+    expect(screen.getByLabelText(/^Lead$/i)).toBeInTheDocument();
+    expect(fetchApiMock).toHaveBeenCalledWith('/api/contacts?status=Lead', { silent: true });
   });
 
   it('renders the Generic CRM search beside Create Invoice without the redundant ledger heading', async () => {
@@ -239,11 +260,12 @@ describe('<Invoices /> — page surface', () => {
     expect(createButton).toHaveStyle({
       background: 'var(--primary-color, var(--accent-color))',
     });
-    expect(screen.getByRole('columnheader', { name: /^Contact$/i })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^Lead$/i })).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: /Products \/ Services/i })).toBeNull();
     expect(screen.queryByRole('columnheader', { name: /Payment Mode/i })).toBeNull();
     await openCreateInvoiceForm();
     expect(screen.getByRole('button', { name: /Issue Invoice/i })).toBeInTheDocument();
+    expect(screen.queryByText('Include GST in PDF')).toBeNull();
   });
 
   it('marks only the required Generic CRM create-invoice fields with an asterisk', async () => {
@@ -259,14 +281,35 @@ describe('<Invoices /> — page surface', () => {
     );
 
     expect(markedLabels).toEqual([
-      'Contact *',
+      'Lead *',
+      'Status *',
       'Currency *',
       'Amount ($) *',
       'Issue Date *',
       'Due Date *',
-      'Status *',
     ]);
     expect(screen.getByText('Deal (Optional)').querySelector('.invoice-required-mark')).toBeNull();
+  });
+
+  it('places the Generic CRM status field beside the Deal field', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === '/api/tenant-settings/generic.billing.fieldConfig') {
+        return Promise.resolve({ value: JSON.stringify({
+          invoices: { billingNumber: true, billDate: true, gstTax: true, uploadPdf: true },
+          expenses: { billingNumber: true, billDate: true, gstTax: true, uploadPdf: true },
+        }) });
+      }
+      return defaultFetchMock(url);
+    });
+
+    renderInvoices();
+    await screen.findByRole('heading', { name: /^Invoices$/i });
+    await openCreateInvoiceForm();
+
+    const statusField = screen.getByLabelText('Invoice status').parentElement;
+    expect(statusField).toHaveClass('invoice-status-field');
+    expect(statusField).not.toHaveStyle({ gridColumn: '1 / -1' });
+    expect(statusField.previousElementSibling.querySelector('[aria-label="Associated deal"]')).toBeInTheDocument();
   });
 
   it('renders one row per invoice with invoiceNum, contact, amount, and status', async () => {
@@ -288,6 +331,36 @@ describe('<Invoices /> — page surface', () => {
     expect(genericUnpaidBadge.getAttribute('style')).not.toMatch(/border:\s*none/i);
   });
 
+  it('renders Generic CRM issued timestamps in the selected tenant timezone', async () => {
+    const issuedAt = '2026-05-01T00:30:00.000Z';
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/billing' && (!opts || !opts.method || opts.method === 'GET')) {
+        return Promise.resolve([{ ...sampleInvoices[0], issuedDate: issuedAt }]);
+      }
+      return defaultFetchMock(url, opts);
+    });
+
+    renderInvoices(ADMIN_USER, { vertical: 'generic', timezone: 'America/Los_Angeles' });
+
+    const invoiceRow = (await screen.findByText('INV-001')).closest('tr');
+    expect(invoiceRow).toHaveTextContent('30 Apr 2026, 5:30 PM');
+  });
+
+  it('does not invent a time for date-only Generic CRM issued values', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/billing' && (!opts || !opts.method || opts.method === 'GET')) {
+        return Promise.resolve([{ ...sampleInvoices[0], issuedDate: '2026-05-01T00:00:00.000Z' }]);
+      }
+      return defaultFetchMock(url, opts);
+    });
+
+    renderInvoices(ADMIN_USER, { vertical: 'generic', timezone: 'Asia/Kolkata' });
+
+    const invoiceRow = (await screen.findByText('INV-001')).closest('tr');
+    expect(invoiceRow).toHaveTextContent('2026-05-01');
+    expect(invoiceRow).not.toHaveTextContent('5:30 AM');
+  });
+
   it('shows the most recently issued Generic CRM invoices first', async () => {
     const unorderedInvoices = [
       { ...sampleInvoices[1], id: 21, invoiceNum: 'OLDER-INVOICE', issuedDate: '2026-08-31' },
@@ -305,7 +378,7 @@ describe('<Invoices /> — page surface', () => {
 
     await waitFor(() => expect(screen.getByText('NEWEST-INVOICE')).toBeInTheDocument());
     const invoiceNumbers = Array.from(
-      screen.getByRole('table', { name: 'Invoices table' }).querySelectorAll('tbody tr td:first-child'),
+      screen.getByRole('table', { name: 'Invoices table' }).querySelectorAll('tbody tr td:nth-child(2)'),
       (cell) => cell.textContent.trim(),
     );
     expect(invoiceNumbers).toEqual(['NEWEST-INVOICE', 'MIDDLE-INVOICE', 'OLDER-INVOICE']);
@@ -408,7 +481,7 @@ describe('<Invoices /> — page surface', () => {
       if (url === '/api/billing' && (!opts || !opts.method || opts.method === 'GET')) {
         return Promise.resolve([{ ...sampleInvoices[0], invoiceNum: 'LIVE-INVOICE-ONLY' }]);
       }
-      if (url === '/api/contacts') return Promise.reject(new Error('contacts unavailable'));
+      if (url === '/api/contacts' || url === '/api/contacts?status=Lead') return Promise.reject(new Error('contacts unavailable'));
       if (url === '/api/deals') return Promise.resolve([]);
       if (url === '/api/payments/config') return Promise.resolve(samplePaymentConfig);
       return Promise.resolve(null);
@@ -419,7 +492,7 @@ describe('<Invoices /> — page surface', () => {
     expect(await screen.findByText('LIVE-INVOICE-ONLY')).toBeInTheDocument();
     expect(screen.queryByText('INV-002')).toBeNull();
     expect(screen.queryByText('INV-003')).toBeNull();
-    expect(fetchApiMock).toHaveBeenCalledWith('/api/contacts', { silent: true });
+    expect(fetchApiMock).toHaveBeenCalledWith('/api/contacts?status=Lead', { silent: true });
     expect(fetchApiMock).toHaveBeenCalledWith('/api/deals', { silent: true });
   });
 
@@ -459,7 +532,7 @@ describe('<Invoices /> — page surface', () => {
   it('shows the empty-state message when /api/billing returns []', async () => {
     fetchApiMock.mockImplementation((url) => {
       if (url === '/api/billing') return Promise.resolve([]);
-      if (url === '/api/contacts') return Promise.resolve([]);
+      if (url === '/api/contacts' || url === '/api/contacts?status=Lead') return Promise.resolve([]);
       if (url === '/api/deals') return Promise.resolve([]);
       if (url === '/api/payments/config') return Promise.resolve(samplePaymentConfig);
       return Promise.resolve(null);
@@ -570,7 +643,7 @@ describe('<Invoices /> — page surface', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /Void invoice INV-002/i }));
 
     await waitFor(() => expect(notifyPrompt).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.stringContaining('within 24 hours of payment'),
+      message: expect.stringContaining('within 5 days of payment'),
     })));
     await waitFor(() => expect(notifyConfirm).toHaveBeenCalledWith(expect.objectContaining({
       message: expect.stringContaining('does not refund money'),
@@ -632,7 +705,7 @@ describe('<Invoices /> — page surface', () => {
 
     // Select the contact via the labeled Contact combobox (now SearchableSingleSelect).
     const user = userEvent.setup();
-    const contactSelect = screen.getByLabelText(/^Contact$/i);
+    const contactSelect = screen.getByLabelText(/^Lead$/i);
     await user.click(contactSelect);
     await user.click(await screen.findByRole('option', { name: /Acme Corp \(billing@acme.test\)/i }));
 
@@ -641,7 +714,7 @@ describe('<Invoices /> — page surface', () => {
     fireEvent.change(amountInput, { target: { value: '999.99' } });
 
     // Due date input — labeled "Due date".
-    fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: '2026-01-01' } });
+    fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: new Date().toISOString().slice(0, 10) } });
     const dateInput = screen.getByLabelText(/^Due date$/i);
     fireEvent.change(dateInput, { target: { value: '2099-07-01' } });
 
@@ -656,7 +729,9 @@ describe('<Invoices /> — page surface', () => {
       expect(body.contactId).toBe('1');
       expect(body.amount).toBe('999.99');
       expect(body.currency).toBe('USD');
+      expect(body.issuedDate).toMatch(/T/);
       expect(body.dueDate).toBe('2099-07-01');
+      expect(body.includeGstInPdf).toBe(true);
     });
   });
 
@@ -683,6 +758,21 @@ describe('<Invoices /> — page surface', () => {
     await waitFor(() => expect(notifyError).toHaveBeenCalledWith('Due date cannot be before the issue date'));
     expect(fetchApiMock.mock.calls.some(([url, opts]) => url === '/api/billing' && opts?.method === 'POST')).toBe(false);
     expect(screen.getByRole('dialog', { name: /Create Invoice/i })).toBeInTheDocument();
+  });
+
+  it('rejects a future Generic CRM issue date', async () => {
+    renderInvoices();
+    await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
+    await openCreateInvoiceForm();
+
+    const issueDate = screen.getByLabelText(/^Issue date$/i);
+    expect(issueDate).toHaveAttribute('max', expect.any(String));
+    fireEvent.change(issueDate, { target: { value: '2099-01-01' } });
+    fireEvent.change(screen.getByLabelText(/^Due date$/i), { target: { value: '2099-01-02' } });
+    fireEvent.submit(screen.getByRole('button', { name: /Issue Invoice/i }).closest('form'));
+
+    await waitFor(() => expect(notifyError).toHaveBeenCalledWith('Issue date cannot be in the future'));
+    expect(fetchApiMock.mock.calls.some(([url, opts]) => url === '/api/billing' && opts?.method === 'POST')).toBe(false);
   });
 
   it('opens the native date picker when the due-date field itself is clicked', async () => {
@@ -744,7 +834,7 @@ describe('<Invoices /> — page surface', () => {
     });
 
     const user = userEvent.setup();
-    await user.click(screen.getByLabelText(/^Contact$/i));
+    await user.click(screen.getByLabelText(/^Lead$/i));
     await user.click(await screen.findByRole('option', { name: /Acme Corp \(billing@acme.test\)/i }));
     fireEvent.change(screen.getByLabelText(/Associated deal/i), { target: { value: '1' } });
     fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '250.00' } });
@@ -775,7 +865,7 @@ describe('<Invoices /> — page surface', () => {
     });
 
     const user = userEvent.setup();
-    await user.click(screen.getByLabelText(/^Contact$/i));
+    await user.click(screen.getByLabelText(/^Lead$/i));
     await user.click(await screen.findByRole('option', { name: /Acme Corp \(billing@acme.test\)/i }));
     fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '10.00' } });
     fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: '2026-01-01' } });
@@ -783,7 +873,7 @@ describe('<Invoices /> — page surface', () => {
     fireEvent.click(screen.getByRole('button', { name: /Issue Invoice/i }));
 
     await waitFor(() => expect(notifyError).toHaveBeenCalled());
-    expect(notifyError.mock.calls[0][0]).toMatch(/Failed to create invoice/i);
+    expect(notifyError.mock.calls[0][0]).toBe('boom');
   });
 
   it('Mark Paid failure surfaces a notify.error', async () => {
@@ -917,7 +1007,7 @@ describe('<Invoices /> — page surface', () => {
     expect(screen.getByRole('button', { name: 'Filter Status' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Filter Due date' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Filter Issued' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Filter Contact' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Filter Lead' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Filter invoices by date range')).toBeNull();
     expect(screen.queryByLabelText('Filter invoices by status')).toBeNull();
 
@@ -925,15 +1015,15 @@ describe('<Invoices /> — page surface', () => {
     expect(screen.getByLabelText('Filter by currency')).toBeInTheDocument();
     expect(screen.queryByLabelText('Filter by exact amount')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Filter Contact' }));
-    const contactFilter = screen.getByLabelText('Filter by contact');
+    fireEvent.click(screen.getByRole('button', { name: 'Filter Lead' }));
+    const contactFilter = screen.getByLabelText('Filter by lead');
     expect(contactFilter.closest('.invoice-header-filter-popover')?.parentElement).toBe(document.body);
     fireEvent.change(contactFilter, { target: { value: 'Globex' } });
     expect(screen.queryByText('INV-001')).toBeNull();
     expect(screen.getByText('INV-002')).toBeInTheDocument();
 
     const clearFilters = screen.getByRole('button', { name: 'Clear filters' });
-    expect(clearFilters.closest('.invoice-ledger-heading')).not.toBeNull();
+    expect(clearFilters.closest('th')).toHaveTextContent('Actions');
     fireEvent.click(clearFilters);
     expect(screen.getByText('INV-001')).toBeInTheDocument();
     expect(screen.getByText('INV-003')).toBeInTheDocument();
@@ -1058,7 +1148,7 @@ describe('<Invoices /> — page surface', () => {
   it('keeps the table header visible and offers Clear filters when no rows match', async () => {
     fetchApiMock.mockImplementation((url) => {
       if (url === '/api/billing') return Promise.resolve([sampleInvoices[0]]);
-      if (url === '/api/contacts') return Promise.resolve(sampleContacts);
+      if (url === '/api/contacts' || url === '/api/contacts?status=Lead') return Promise.resolve(sampleContacts);
       if (url === '/api/deals') return Promise.resolve(sampleDeals);
       if (url === '/api/payments/config') return Promise.resolve(samplePaymentConfig);
       return Promise.resolve(null);
@@ -1123,7 +1213,7 @@ describe('<Invoices /> — page surface', () => {
     ];
     fetchApiMock.mockImplementation((url) => {
       if (url === '/api/billing') return Promise.resolve(withOverdue);
-      if (url === '/api/contacts') return Promise.resolve(sampleContacts);
+      if (url === '/api/contacts' || url === '/api/contacts?status=Lead') return Promise.resolve(sampleContacts);
       if (url === '/api/deals') return Promise.resolve(sampleDeals);
       if (url === '/api/payments/config') return Promise.resolve(samplePaymentConfig);
       return Promise.resolve(null);
@@ -1156,6 +1246,29 @@ describe('<Invoices /> — page surface', () => {
     expect(screen.queryByRole('button', { name: /Close payment dialog/i })).toBeNull();
   });
 
+  it('keeps only the blue setup notice for a missing Generic CRM Razorpay gateway', async () => {
+    renderInvoices();
+    await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/billing/1/payment-link' && opts?.method === 'POST') {
+        return Promise.reject(Object.assign(
+          new Error('Razorpay is not configured for this account. Please add your keys in Settings → Payment.'),
+          { code: 'NO_GATEWAY' },
+        ));
+      }
+      return defaultFetchMock(url, opts);
+    });
+
+    openInvoiceActions('INV-001');
+    fireEvent.click(screen.getByRole('menuitem', { name: /Generate payment link for invoice INV-001/i }));
+
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith(
+      '/api/billing/1/payment-link',
+      expect.objectContaining({ method: 'POST' }),
+    ));
+    expect(notifyError).not.toHaveBeenCalled();
+  });
+
   it('payment modal displays the generated link and a Copy button', async () => {
     renderInvoices();
     await waitFor(() => expect(screen.getByText('INV-001')).toBeInTheDocument());
@@ -1182,6 +1295,9 @@ describe('<Invoices /> — page surface', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /Create Recurring/i }));
 
     expect(screen.getByText(/Set up recurring billing/i)).toBeInTheDocument();
+    const recurringDialog = screen.getByText(/Set up recurring billing/i).closest('.card');
+    expect(recurringDialog).toHaveClass('invoice-recurring-modal--generic');
+    expect(recurringDialog.parentElement).toHaveClass('invoice-recurring-backdrop--generic');
     // The activate button reads "Activate monthly" by default.
     expect(screen.getByRole('button', { name: /Activate monthly/i })).toBeInTheDocument();
   });
@@ -1219,7 +1335,7 @@ describe('<Invoices /> — page surface', () => {
     ];
     fetchApiMock.mockImplementation((url) => {
       if (url === '/api/billing') return Promise.resolve(withRecurring);
-      if (url === '/api/contacts') return Promise.resolve(sampleContacts);
+      if (url === '/api/contacts' || url === '/api/contacts?status=Lead') return Promise.resolve(sampleContacts);
       if (url === '/api/deals') return Promise.resolve(sampleDeals);
       if (url === '/api/payments/config') return Promise.resolve(samplePaymentConfig);
       return Promise.resolve(null);
@@ -1238,7 +1354,7 @@ describe('<Invoices /> — page surface', () => {
     ];
     fetchApiMock.mockImplementation((url) => {
       if (url === '/api/billing') return Promise.resolve(withRecurring);
-      if (url === '/api/contacts') return Promise.resolve(sampleContacts);
+      if (url === '/api/contacts' || url === '/api/contacts?status=Lead') return Promise.resolve(sampleContacts);
       if (url === '/api/deals') return Promise.resolve(sampleDeals);
       if (url === '/api/payments/config') return Promise.resolve(samplePaymentConfig);
       return Promise.resolve(null);
@@ -1260,7 +1376,7 @@ describe('<Invoices /> — page surface', () => {
     ];
     fetchApiMock.mockImplementation((url) => {
       if (url === '/api/billing') return Promise.resolve(noContact);
-      if (url === '/api/contacts') return Promise.resolve(sampleContacts);
+      if (url === '/api/contacts' || url === '/api/contacts?status=Lead') return Promise.resolve(sampleContacts);
       if (url === '/api/deals') return Promise.resolve(sampleDeals);
       if (url === '/api/payments/config') return Promise.resolve(samplePaymentConfig);
       return Promise.resolve(null);
@@ -1273,7 +1389,7 @@ describe('<Invoices /> — page surface', () => {
   it('nextInvoiceNum defaults to INV-001 when the invoice list is empty', async () => {
     fetchApiMock.mockImplementation((url) => {
       if (url === '/api/billing') return Promise.resolve([]);
-      if (url === '/api/contacts') return Promise.resolve(sampleContacts);
+      if (url === '/api/contacts' || url === '/api/contacts?status=Lead') return Promise.resolve(sampleContacts);
       if (url === '/api/deals') return Promise.resolve(sampleDeals);
       if (url === '/api/payments/config') return Promise.resolve(samplePaymentConfig);
       return Promise.resolve(null);
@@ -1292,7 +1408,7 @@ describe('<Invoices /> — page surface', () => {
     ];
     fetchApiMock.mockImplementation((url) => {
       if (url === '/api/billing') return Promise.resolve(overdue);
-      if (url === '/api/contacts') return Promise.resolve(sampleContacts);
+      if (url === '/api/contacts' || url === '/api/contacts?status=Lead') return Promise.resolve(sampleContacts);
       if (url === '/api/deals') return Promise.resolve(sampleDeals);
       if (url === '/api/payments/config') return Promise.resolve(samplePaymentConfig);
       return Promise.resolve(null);
@@ -1364,6 +1480,7 @@ describe('<Invoices /> — page surface', () => {
       fireEvent.click(screen.getByRole('button', { name: /View invoice INV-001/i }));
 
       const dialog = await screen.findByRole('dialog', { name: 'Invoice preview INV-001' });
+      expect(dialog).toHaveClass('invoice-pdf-preview--generic');
       expect(within(dialog).getByText('Invoice PDF')).toBeInTheDocument();
       expect(within(dialog).getByRole('link', { name: 'Download invoice INV-001' }))
         .toHaveAttribute('download', 'INV-001.pdf');
@@ -1593,6 +1710,9 @@ describe('<Invoices /> — wellness customer invoice form', () => {
       expect(screen.getByLabelText(/Line item 2 product or service/i)).toHaveTextContent('Aftercare kit');
     });
     expect(screen.getByText('₹2500.00', { selector: 'strong' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Invoice tax percentage'), { target: { value: '5' } });
+    expect(screen.getByText(/Tax \(5%\)/)).toBeInTheDocument();
+    expect(screen.getByText(/2625\.00/, { selector: 'strong' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Billing address/i), { target: { value: '12 Clinic Road, Ranchi' } });
     fireEvent.change(screen.getByLabelText(/Shipping or service address/i), { target: { value: '12 Clinic Road, Ranchi' } });
     fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: '2026-01-01' } });
@@ -1613,7 +1733,8 @@ describe('<Invoices /> — wellness customer invoice form', () => {
       expect(body.customerEmail).toBe('priya@example.in');
       expect(body.billingAddress).toBe('12 Clinic Road, Ranchi');
       expect(body.paymentMode).toBe('upi');
-      expect(body.amount).toBe(2500);
+      expect(body.taxPercent).toBe(5);
+      expect(body.amount).toBe(2625);
       expect(body.lineItems).toEqual([
         expect.objectContaining({ type: 'service', itemId: '21', quantity: 1, unitPrice: '1500' }),
         expect.objectContaining({ type: 'product', itemId: '31', quantity: 2, unitPrice: '500' }),
@@ -1623,6 +1744,48 @@ describe('<Invoices /> — wellness customer invoice form', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: /Create Invoice/i })).toBeNull();
       expect(notifySuccess).toHaveBeenCalledWith('Invoice created successfully');
+    });
+  });
+
+  it('calculates a coupon against the subtotal plus tax and submits the final total', async () => {
+    renderInvoices(ADMIN_USER, { vertical: 'wellness', defaultCurrency: 'INR' });
+    await waitFor(() => expect(screen.getByText('Invoice Ledger')).toBeInTheDocument());
+    await openCreateInvoiceForm();
+
+    const patientPicker = screen.getByRole('combobox', { name: /Customer or patient/i });
+    fireEvent.focus(patientPicker);
+    fireEvent.click(screen.getByRole('option', { name: /Priya Sharma/i }));
+
+    const servicePicker = screen.getByRole('combobox', { name: /Line item 1 product or service/i });
+    fireEvent.click(servicePicker);
+    fireEvent.click(await screen.findByRole('option', { name: /Skin consultation/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Add item/i }));
+    fireEvent.change(screen.getByLabelText(/Line item 2 type/i), { target: { value: 'coupon' } });
+    const couponPicker = screen.getByRole('combobox', { name: /Line item 2 product or service/i });
+    fireEvent.click(couponPicker);
+    fireEvent.click(await screen.findByRole('option', { name: /SAVE10 \(10% off\)/i }));
+    fireEvent.change(screen.getByLabelText('Invoice tax percentage'), { target: { value: '4' } });
+
+    expect(screen.getByLabelText(/Line item 2 unit price/i).value).toBe('-156.00');
+    expect(screen.getByText(/Discount \/ coupon/i)).toBeInTheDocument();
+    expect(screen.getByText(/1404\.00/, { selector: 'strong' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: '2026-01-01' } });
+    fireEvent.change(screen.getByLabelText(/Due date/i), { target: { value: '2099-12-31' } });
+    fireEvent.click(screen.getByRole('button', { name: /Issue Invoice/i }));
+
+    await waitFor(() => {
+      const call = fetchApiMock.mock.calls.find(
+        ([url, opts]) => url === '/api/billing' && opts?.method === 'POST',
+      );
+      expect(call).toBeTruthy();
+      const body = JSON.parse(call[1].body);
+      expect(body.taxPercent).toBe(4);
+      expect(body.amount).toBe(1404);
+      expect(body.lineItems).toEqual(expect.arrayContaining([
+        expect.objectContaining({ type: 'service', itemId: '21' }),
+        expect.objectContaining({ type: 'coupon', itemId: '51', unitPrice: null, quantity: 1 }),
+      ]));
     });
   });
 

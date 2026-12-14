@@ -1,6 +1,7 @@
 "use strict";
 
 const express = require("express");
+const multer = require("multer");
 const prisma = require("../lib/prisma");
 const { verifyToken } = require("../middleware/auth");
 const { verifyWellnessRole } = require("../middleware/wellnessRole");
@@ -69,8 +70,17 @@ router.get("/audience", access("write"), handle(async (req, res) => {
   res.json({ total: rows.length, pageSize: limit, filterOptions, items: rows.slice(start, start + limit).map(({ phone, name, sources }) => ({ phone, name, sources })) });
 }));
 
-router.post("/campaigns", access("write"), handle(async (req, res) => {
-  const row = await createCampaign(req.user.tenantId, req.user.userId, req.body);
+const upload = multer({ storage: multer.memoryStorage(), limits: { files: 1, fields: 1, fieldSize: 128 * 1024, fileSize: 16 * 1024 * 1024 } }).single("file");
+router.post("/campaigns", access("write"), (req, res, next) => upload(req, res, err => {
+  if (err) return res.status(400).json({ code: "INVALID_ATTACHMENT", error: "Invalid campaign upload. The file size limit is 16 MB." });
+  next();
+}), handle(async (req, res) => {
+  let input = req.body;
+  if (req.is("multipart/form-data")) {
+    try { input = JSON.parse(req.body.campaign); } catch { input = null; }
+    if (!input || typeof input !== "object") return res.status(400).json({ code: "INVALID_CAMPAIGN", error: "Missing campaign details." });
+  }
+  const row = await createCampaign(req.user.tenantId, req.user.userId, input, req.file);
   res.status(201).json(row);
 }));
 

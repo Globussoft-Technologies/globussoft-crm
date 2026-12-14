@@ -32,7 +32,7 @@
 const express = require("express");
 const prisma = require("../lib/prisma");
 const { writeAudit, diffFields } = require("../lib/audit");
-const { requirePermission } = require("../middleware/requirePermission");
+const { requirePermission, requireAnyPermission } = require("../middleware/requirePermission");
 const { generateReceiptNumber } = require("../lib/inventoryReceiptNumber");
 const { ALLOWED_UNITS, isAllowedUnit, isConvertible } = require("../lib/consumptionUnits");
 // #665: shared inverted-date-range guard — see lib/validateDateRange.js.
@@ -109,7 +109,14 @@ const canManageInventory = requirePermission("inventory", "manage", WELLNESS_PER
 // Service image uploads follow the service catalog grants. Inventory stats
 // follow the inventory page grant; neither route depends on built-in role
 // names.
-const serviceImageUpdate = requirePermission("services", "update", WELLNESS_PERMISSION_OPTIONS);
+const serviceImageWrite = requireAnyPermission([
+  { module: "wellness_services", action: "write" },
+  { module: "wellness_services", action: "update" },
+], WELLNESS_PERMISSION_OPTIONS);
+const serviceCategoryImageWrite = requireAnyPermission([
+  { module: "wellness_service_categories", action: "write" },
+  { module: "wellness_service_categories", action: "update" },
+], WELLNESS_PERMISSION_OPTIONS);
 const inventoryRead = requirePermission("inventory", "read", WELLNESS_PERMISSION_OPTIONS);
 
 // ── ProductCategory CRUD ───────────────────────────────────────────
@@ -311,7 +318,7 @@ router.post("/upload/product-image", canWriteProducts, upload.single("file"), as
 // Service catalog + category image uploads — mirrors the product-image
 // shape above so the frontend uploader (multipart 'file' field, returns
 // `{ success, url, filename }`) is identical across both surfaces.
-router.post("/upload/service-image", serviceImageUpdate, upload.single("file"), async (req, res) => {
+router.post("/upload/service-image", serviceImageWrite, upload.single("file"), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: "file is required (multipart field 'file')" });
@@ -332,7 +339,7 @@ router.post("/upload/service-image", serviceImageUpdate, upload.single("file"), 
   }
 });
 
-router.post("/upload/service-category-image", serviceImageUpdate, upload.single("file"), async (req, res) => {
+router.post("/upload/service-category-image", serviceCategoryImageWrite, upload.single("file"), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ error: "file is required (multipart field 'file')" });

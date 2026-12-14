@@ -1105,6 +1105,29 @@ describe('renderBrandedInvoicePdf', () => {
 });
 
 describe('renderProfessionalInvoicePdf', () => {
+  test('adds configured GST on top of the generic invoice base amount', async () => {
+    const buf = await renderProfessionalInvoicePdf(
+      {
+        invoiceNum: 'INV-GST-UPDATE',
+        amount: 2000,
+        gstRate: 18,
+        includeGstInPdf: true,
+        status: 'UNPAID',
+        lineItemsJson: JSON.stringify([
+          { name: 'CRM service', quantity: 1, unitPrice: 2000, amount: 2000 },
+        ]),
+      },
+      { name: 'Star Lord' }, null, {
+        tenant: { vertical: 'generic' }, currency: 'INR', locale: 'en-IN',
+      },
+    );
+
+    const text = extractPdfText(buf);
+    expect(text).toContain('Tax (18%)');
+    expect(text).toMatch(/360\.00/);
+    expect(text).toMatch(/2,360\.00/);
+  });
+
   test.each([
     ['partial payment', { status: 'UNPAID', amountPaid: 250, balance: 750 }, '250.00', '750.00'],
     ['derive missing balance', { status: 'UNPAID', amountPaid: '250' }, '250.00', '750.00'],
@@ -1389,6 +1412,40 @@ describe('renderProfessionalWellnessInvoicePdf', () => {
     expect(text).toContain('Amount Paid');
     expect(text).not.toContain('Balance Due');
     expect(text).toContain('Please bring the membership card');
+  });
+
+  test('renders invoice percentage tax, coupon discount, and the post-tax balance', async () => {
+    const buf = await renderProfessionalWellnessInvoicePdf(
+      {
+        invoiceNum: 'WLV-TAX-COUPON-01',
+        amount: 936,
+        amountPaid: 300,
+        balance: 636,
+        status: 'PARTIALLY_PAID',
+        customerName: 'Asha Customer',
+        lineItems: [
+          { type: 'service', name: 'Skin consultation', quantity: 1, unitPrice: 1000, amount: 1000 },
+          { type: 'tax', name: 'Tax (4%)', quantity: 1, unitPrice: 40, amount: 40, tax: 40, taxPercent: 4 },
+          { type: 'coupon', name: 'Coupon SAVE10', code: 'SAVE10', quantity: 1, unitPrice: -104, amount: -104, discount: 104 },
+        ],
+      },
+      { name: 'Asha Customer' },
+      clinicFixture(),
+      { tenant: { name: 'Enhanced Wellness', defaultCurrency: 'INR', locale: 'en-IN' } },
+    );
+
+    const text = extractPdfText(buf);
+    const normalizedText = text.replace(/\s+/g, ' ');
+    expect(text).toContain('Skin consultation');
+    expect(text).toContain('Tax (4%)');
+    expect(text).toContain('Coupon SAVE10');
+    expect(text).toContain('Discount');
+    expect(normalizedText).toMatch(/Subtotal\s+\D*1,000\.00/);
+    expect(normalizedText).toMatch(/Discount\s+\D*104\.00/);
+    expect(normalizedText).toMatch(/Tax \(4%\)\s+\D*40\.00/);
+    expect(normalizedText).toMatch(/Invoice Total\s+\D*936\.00/);
+    expect(normalizedText).toMatch(/Amount Paid\s+\D*300\.00/);
+    expect(normalizedText).toMatch(/Balance Due\s+\D*636\.00/);
   });
 
   test('shows the persisted total for one unpriced imported item and imported split payments', async () => {

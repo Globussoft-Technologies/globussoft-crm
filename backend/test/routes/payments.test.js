@@ -117,7 +117,7 @@ prisma.sale.findMany = vi.fn();
 prisma.visit = prisma.visit || {};
 prisma.visit.findFirst = vi.fn();
 prisma.visit.findMany = vi.fn();
-prisma.visit.update = vi.fn();
+prisma.visit.updateMany = vi.fn();
 prisma.user = prisma.user || {};
 prisma.user.findMany = vi.fn();
 prisma.tenant = prisma.tenant || {};
@@ -245,7 +245,7 @@ beforeEach(() => {
   prisma.plotInvoiceItem.create.mockReset().mockResolvedValue({});
   prisma.visit.findFirst.mockReset().mockResolvedValue(null);
   prisma.visit.findMany.mockReset().mockResolvedValue([]);
-  prisma.visit.update.mockReset().mockResolvedValue({});
+  prisma.visit.updateMany.mockReset().mockResolvedValue({ count: 1 });
   prisma.user.findMany.mockReset().mockResolvedValue([]);
 
   // Sensible defaults — each test overrides what it cares about.
@@ -1428,8 +1428,8 @@ describe('POST /webhook/razorpay — payment_link.paid wellness-visit reconcilia
         paymentMode: 'upi',
       }),
     });
-    expect(prisma.visit.update).toHaveBeenCalledWith({
-      where: { id: 99 },
+    expect(prisma.visit.updateMany).toHaveBeenCalledWith({
+      where: { id: 99, tenantId: 1, paymentStatus: { not: 'paid' } },
       data: { paymentStatus: 'paid' },
     });
   });
@@ -1445,7 +1445,7 @@ describe('POST /webhook/razorpay — payment_link.paid wellness-visit reconcilia
     });
     prisma.invoice.findFirst.mockResolvedValue({ id: 56, tenantId: 1, status: 'PENDING', visitId: 100 });
     prisma.payment.update.mockResolvedValue({ id: 78, status: 'SUCCESS' });
-    prisma.visit.update.mockRejectedValue(new Error('DB timeout'));
+    prisma.visit.updateMany.mockRejectedValue(new Error('DB timeout'));
 
     const eventObj = makePlinkPaidEvent('plink_visit_56');
     const bodyStr = JSON.stringify(eventObj);
@@ -1462,6 +1462,6 @@ describe('POST /webhook/razorpay — payment_link.paid wellness-visit reconcilia
 
     expect(res.status).toBe(200);
     expect(prisma.invoice.update).toHaveBeenCalled();
-    expect(prisma.visit.update).toHaveBeenCalled();
+    expect(prisma.visit.updateMany).toHaveBeenCalled();
   });
 });

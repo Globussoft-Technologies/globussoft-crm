@@ -180,12 +180,12 @@ jobs:
   # ── FRONTEND: run vitest under a tight heap ceiling ────────────────────
   frontend_memory_regression:
     runs-on: ubuntu-latest
-    name: Frontend memory regression (${{ github.event_name == 'schedule' && 'full suite' || format('shard {0}/4', matrix.shard) }})
-    timeout-minutes: ${{ github.event_name == 'schedule' && 30 || 15 }}
+    name: Frontend memory regression (${{ github.event_name == 'schedule' && 'full suite' || format('shard {0}/8', matrix.shard) }})
+    timeout-minutes: ${{ github.event_name == 'schedule' && 60 || 15 }}
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event_name == 'schedule' && '[1]' || '[1,2,3,4]') }}
+        shard: ${{ fromJSON(github.event_name == 'schedule' && '[1]' || '[1,2,3,4,5,6,7,8]') }}
     env:
       # Also propagate the ceiling to Vitest worker processes. This is a
       # per-process V8 old-space limit, not a total runner RSS limit.
@@ -205,11 +205,19 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
-          shard_args=()
-          if [ "${{ github.event_name }}" != "schedule" ]; then
-            shard_args+=(--shard=${{ matrix.shard }}/4)
+          # A Vitest fork is reused across files and can retain jsdom/module
+          # memory until the process exits. Run 1/64 of the suite per process.
+          # Push/PR jobs each own eight groups; the weekly job owns all 64.
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            first=1
+            last=64
+          else
+            first=$(( (${{ matrix.shard }} - 1) * 8 + 1 ))
+            last=$(( first + 7 ))
           fi
-          node --max-old-space-size=1536 ./node_modules/.bin/vitest run "${shard_args[@]}" --reporter=default --reporter=json --outputFile=test-results/memory-${{ matrix.shard }}.json
+          for ((group=first; group<=last; group++)); do
+            node --max-old-space-size=1536 ./node_modules/.bin/vitest run --shard="$group/64" --reporter=default --reporter=json --outputFile="test-results/memory-${group}.json"
+          done
           echo "::notice::Frontend vitest completed within 1.5 GB heap ceiling"
 
       - name: Upload frontend memory test results
@@ -217,7 +225,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: frontend-memory-results-${{ matrix.shard }}
-          path: frontend/test-results/memory-${{ matrix.shard }}.json
+          path: frontend/test-results/memory-*.json
           if-no-files-found: ignore
           retention-days: 7
 

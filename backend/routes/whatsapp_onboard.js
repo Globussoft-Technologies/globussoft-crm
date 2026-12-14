@@ -21,11 +21,16 @@
 const express = require("express");
 const router = express.Router();
 const prisma = require("../lib/prisma");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const onboarding = require("../lib/whatsappOnboardingService");
 const health = require("../lib/whatsappHealth");
 const provider = require("../services/whatsappProvider");
 const { decryptCredential, maskConfigRow } = require("../lib/credentialMasking");
+const whatsappConfigManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "settings", action: "manage" }],
+);
 
 // Verbose terminal logging for the WhatsApp connection callback. Mirrors
 // the WA_DEBUG flag in services/whatsappProvider.js so a single env var
@@ -88,7 +93,7 @@ function requireEnabled(req, res, next) {
 // POST /exchange — step 1
 // Body: { code, wabaId, phoneNumberId, redirectUri? }
 // ────────────────────────────────────────────────────────────────────────
-router.post("/exchange", verifyToken, verifyRole(["ADMIN"]), requireEnabled, async (req, res) => {
+router.post("/exchange", verifyToken, whatsappConfigManageGate, requireEnabled, async (req, res) => {
   try {
     connLog(`→ POST /api/whatsapp/onboard/exchange tenantId=${req.user.tenantId} userId=${req.user.userId}`, {
       body: redactConnectionBody(req.body || {}),
@@ -135,7 +140,7 @@ router.post("/exchange", verifyToken, verifyRole(["ADMIN"]), requireEnabled, asy
 // POST /finalize — step 2
 // Body: { handoffId, registerPin? }
 // ────────────────────────────────────────────────────────────────────────
-router.post("/finalize", verifyToken, verifyRole(["ADMIN"]), requireEnabled, async (req, res) => {
+router.post("/finalize", verifyToken, whatsappConfigManageGate, requireEnabled, async (req, res) => {
   try {
     connLog(`→ POST /api/whatsapp/onboard/finalize tenantId=${req.user.tenantId} userId=${req.user.userId}`, {
       body: redactConnectionBody(req.body || {}),
@@ -204,7 +209,7 @@ router.post("/finalize", verifyToken, verifyRole(["ADMIN"]), requireEnabled, asy
 // POST /disconnect
 // Body: { alsoUnsubscribeFromMeta?: boolean }
 // ────────────────────────────────────────────────────────────────────────
-router.post("/disconnect", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.post("/disconnect", verifyToken, whatsappConfigManageGate, async (req, res) => {
   try {
     const alsoUnsubscribe = !!req.body?.alsoUnsubscribeFromMeta;
     const result = await onboarding.disconnect({
@@ -255,7 +260,7 @@ router.get("/status", verifyToken, async (req, res) => {
 // GET /numbers — list phone numbers attached to the tenant's WABA
 // Calls Graph live, so changes Meta-side appear without a sync.
 // ────────────────────────────────────────────────────────────────────────
-router.get("/numbers", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.get("/numbers", verifyToken, whatsappConfigManageGate, async (req, res) => {
   try {
     const cfg = await prisma.whatsAppConfig.findFirst({
       where: { tenantId: req.user.tenantId, provider: "meta_cloud" },
@@ -279,7 +284,7 @@ router.get("/numbers", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
 // GET /config — masked WhatsAppConfig (admin only). Mirrors the legacy
 // GET /api/whatsapp/config but lives under /onboard for the new flow.
 // ────────────────────────────────────────────────────────────────────────
-router.get("/config", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.get("/config", verifyToken, whatsappConfigManageGate, async (req, res) => {
   try {
     const cfg = await prisma.whatsAppConfig.findFirst({
       where: { tenantId: req.user.tenantId, provider: "meta_cloud" },

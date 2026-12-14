@@ -22,11 +22,12 @@ const SERVICE_PAGE_SIZE = 24;
 
 export default function Services() {
   const notify = useNotify();
-  // Backend gates POST/PUT/DELETE on adminOrPerm('services', 'write').
-  // One flag for everything since this route doesn't split write/update/delete.
   const { hasPermission, isReady: permsReady, userType } = usePermissions();
   const { user, tenant } = useContext(AuthContext) || {};
-  const canManageServices = permsReady && hasPermission('services', 'write');
+  const canReadServices = permsReady && hasPermission('wellness_services', 'read');
+  const canCreateServices = permsReady && hasPermission('wellness_services', 'write');
+  const canUpdateServices = permsReady && hasPermission('wellness_services', 'update');
+  const canManageServices = canCreateServices || canUpdateServices;
   const canViewMyPackages = permsReady && hasPermission('wellness_my_packages', 'read');
   const canViewPackageCatalog = permsReady && hasPermission('wellness_packages', 'read');
   // Customers use the service catalog's My Packages tab. The packages API
@@ -236,17 +237,19 @@ export default function Services() {
           </span>
         ) : null}
       >
-        {tab === 'catalog' && canManageServices && (
+        {tab === 'catalog' && canReadServices && (
           <>
             {/* Issue #816: services CSV. No active filter, so we pass an empty
                 filters object — the export reflects the same all-active view
                 as the catalog tab. CsvImportExportToolbar wraps Import POST
                 and the destructive backend hits services.write too, so it is
                 gated alongside New service. */}
-            <CsvImportExportToolbar entity="services" label="Services" formats={['csv', 'xlsx']} onImported={load} />
-            <button onClick={() => setShowAdd(!showAdd)} style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', padding: '0.5rem 1rem', background: 'var(--primary-color, var(--accent-color))', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer' }}>
-              <Plus size={16} /> {showAdd ? 'Cancel' : 'New service'}
-            </button>
+            <CsvImportExportToolbar entity="services" label="Services" formats={['csv', 'xlsx']} onImported={load} allowImport={canCreateServices} />
+            {canCreateServices && (
+              <button onClick={() => setShowAdd(!showAdd)} style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', padding: '0.5rem 1rem', background: 'var(--primary-color, var(--accent-color))', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer' }}>
+                <Plus size={16} /> {showAdd ? 'Cancel' : 'New service'}
+              </button>
+            )}
           </>
         )}
       </PageHeader>

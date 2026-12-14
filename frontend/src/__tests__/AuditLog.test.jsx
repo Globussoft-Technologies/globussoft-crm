@@ -105,8 +105,11 @@ describe('<AuditLog /> — page surface', () => {
     expect(genericView.container.querySelector('.audit-log-table-viewport--generic')).toBeInTheDocument();
 
     fireEvent.click(within(genericHeader).getByRole('button', { name: /Add filter/i }));
-    expect(within(genericHeader).getByRole('menu', { name: 'Choose a filter to add' }))
-      .toHaveClass('audit-filter-menu--generic-header');
+    const genericFilterMenu = within(genericHeader).getByRole('menu', { name: 'Choose a filter to add' });
+    expect(genericFilterMenu).toHaveClass('audit-filter-menu--generic-header');
+    fireEvent.click(within(genericFilterMenu).getByRole('menuitem', { name: /Entity/i }));
+    expect(within(genericHeader).getByDisplayValue('All entities')).toBeInTheDocument();
+    expect(genericView.container.querySelector('.audit-log-active-filters')).not.toBeInTheDocument();
 
     genericView.unmount();
 
@@ -122,6 +125,29 @@ describe('<AuditLog /> — page surface', () => {
     expect(within(wellnessHeader).getByRole('button', { name: /Export CSV/i })).toBeInTheDocument();
     expect(within(wellnessView.container.querySelector('.card.audit-log-toolbar')).getByRole('searchbox', { name: 'Search audit logs' })).toBeInTheDocument();
     expect(wellnessView.container.querySelector('.audit-log-table-viewport--generic')).not.toBeInTheDocument();
+  });
+
+  it('keeps all Generic CRM filter controls compact on one header line', async () => {
+    document.body.dataset.vertical = 'generic';
+    try {
+      const { container } = renderAuditLog();
+      await waitFor(() => expect(screen.getByText('Alice Admin')).toBeInTheDocument());
+
+      await addFilter('Entity');
+      await addFilter('Action');
+      await addFilter('Date & time');
+
+      const toolbar = container.querySelector('.audit-log-toolbar--generic');
+      const entityControl = screen.getByDisplayValue('All entities').closest('.audit-filter-control');
+      const actionControl = screen.getByDisplayValue('All actions').closest('.audit-filter-control');
+      expect(toolbar).toContainElement(entityControl);
+      expect(toolbar).toContainElement(actionControl);
+      expect(entityControl.querySelector('label')).not.toBeInTheDocument();
+      expect(actionControl.querySelector('label')).not.toBeInTheDocument();
+      expect(within(toolbar).queryByText(/Time zone:/i)).not.toBeInTheDocument();
+    } finally {
+      delete document.body.dataset.vertical;
+    }
   });
 
   it('loads the event list without integrity or repair controls', async () => {

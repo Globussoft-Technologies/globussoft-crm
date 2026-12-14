@@ -46,16 +46,11 @@ export default function CalendarGrid() {
     String(user?.userType || '').toUpperCase() === 'CUSTOMER' || user?.role === 'CUSTOMER';
   const canUseAppointmentBookingPage =
     canBookAppointment ||
-    user?.role === 'ADMIN' ||
-    user?.role === 'MANAGER' ||
     hasPermission('book_appointment', 'write');
   // Assignment/reassignment of practitioners is gated on the appointments.assign
-  // permission (or admin/manager). Doctors can see pending visits but cannot
+  // permission. Doctors can see pending visits but cannot
   // assign them to other doctors.
-  const canAssignDoctor =
-    user?.role === 'ADMIN' ||
-    user?.role === 'MANAGER' ||
-    hasPermission('appointments', 'assign');
+  const canAssignDoctor = hasPermission('appointments', 'assign');
   // Appointments + MyAppointments link here as `?focus=<visitId>&date=<yyyy-mm-dd>`.
   // `date` lets us snap the from/to filter without an extra round-trip; `focus`
   // is the chip we highlight + scroll into view once visits load.

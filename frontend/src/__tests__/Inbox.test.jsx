@@ -317,6 +317,29 @@ describe("<Inbox />", () => {
     expect(fallback).toHaveStyle({ whiteSpace: "nowrap", textOverflow: "ellipsis" });
   });
 
+  it("keeps branded HTML email media inside the detail modal", async () => {
+    const user = userEvent.setup();
+    fetchApiMock.mockImplementation((url, opts) => {
+      if ((!opts || !opts.method || opts.method === "GET") && typeof url === "string" && url.startsWith("/api/communications/inbox")) {
+        return Promise.resolve([{ ...sampleInboxEmail, body: '<p>Hi</p><img src="https://example.com/logo.png" style="max-width:180px;max-height:72px" alt="Brand logo">' }]);
+      }
+      return defaultFetch(url, opts);
+    });
+
+    renderInbox();
+    await user.click(await screen.findByText(sampleInboxEmail.subject));
+
+    const body = document.querySelector(".inbox-email-body");
+    expect(body).toBeTruthy();
+    expect(body.querySelector("img")).toHaveAttribute("alt", "Brand logo");
+    expect(body.querySelector("img")).toHaveStyle({ maxWidth: "180px", maxHeight: "72px" });
+    expect(body).toHaveClass("inbox-email-body");
+    const dialog = body.closest(".inbox-email-detail-modal");
+    expect(dialog).toHaveStyle({ display: "flex", overflow: "hidden" });
+    expect(body.closest(".inbox-email-detail-scroll")).toHaveStyle({ overflowY: "auto", minHeight: "0" });
+    expect(dialog.querySelector("button.btn-secondary")).toBeInTheDocument();
+  });
+
   it("uses the shared full-width Generic CRM content shell", async () => {
     renderInbox();
 
@@ -703,6 +726,39 @@ describe("<Inbox />", () => {
     });
   });
 
+  it('renders compact two-line Travel email rows in All, Inbox, and Sent', async () => {
+    const user = userEvent.setup();
+    renderInbox({ tenant: { vertical: 'travel' } });
+
+    const inboxSubject = await screen.findByText('client itinerary update');
+    expect(screen.getByTestId('inbox-page-shell')).toHaveClass('inbox-page-shell--travel');
+    const listCard = screen.getByTestId('inbox-list-card');
+    const toolbar = listCard.querySelector('.inbox-toolbar');
+    const messageList = listCard.querySelector('.travel-inbox-message-list');
+    expect(listCard).toHaveStyle({ maxHeight: 'none', overflowY: 'hidden' });
+    expect(toolbar).toHaveStyle({ position: 'relative', background: 'var(--modal-bg, #ffffff)' });
+    expect(messageList).toHaveStyle({ overflowY: 'auto', minHeight: '0' });
+    expect(toolbar.parentElement).toBe(messageList.parentElement);
+    expect(toolbar.compareDocumentPosition(messageList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const inboxRow = inboxSubject.closest('.travel-inbox-email-row');
+    expect(inboxRow.querySelector('.travel-inbox-email-row__addresses')).toHaveTextContent('client@x.com');
+    expect(inboxRow.querySelector('.travel-inbox-email-row__addresses')).toHaveTextContent('me@globussoft.com');
+    expect(inboxRow.querySelector('.travel-inbox-email-row__date')).toBeInTheDocument();
+    const summary = inboxSubject.closest('.travel-inbox-email-row__summary');
+    expect(summary.querySelector('.travel-inbox-email-row__separator')).toHaveTextContent('—');
+    expect(summary.querySelector('.travel-inbox-email-row__preview')).toHaveTextContent('Please confirm the revised itinerary.');
+    expect(inboxRow.querySelector('.travel-inbox-email-row__unread-dot')).toBeInTheDocument();
+    expect(screen.getByText('sample sent').closest('.travel-inbox-email-row')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Inbox' }));
+    expect(await screen.findByText('client itinerary update')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Sent' }));
+    const sentSubject = await screen.findByText('sample sent');
+    expect(sentSubject.closest('.travel-inbox-email-row__summary').querySelector('.travel-inbox-email-row__preview')).toHaveTextContent('hello there');
+    await user.click(sentSubject);
+    expect(await screen.findByRole('heading', { name: 'sample sent' })).toBeInTheDocument();
+  });
+
   it('closes the inbox actions menu when clicking outside it', async () => {
     const user = userEvent.setup();
     renderInbox();
@@ -812,6 +868,7 @@ describe("<Inbox />", () => {
     expect(screen.getByText("Meeting Agenda & Conferencing Links:")).toBeInTheDocument();
     expect(screen.getByText(/Assign Staff Members:/i)).toBeInTheDocument();
     expect(screen.getByText(/Selected staff will receive the invite/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveClass("btn-secondary", "inbox-modal__cancel");
 
     const contactSelect = screen.getByRole("combobox");
     await user.selectOptions(contactSelect, "c1");

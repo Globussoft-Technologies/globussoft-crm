@@ -58,7 +58,11 @@ describe('<PickupInventory />', () => {
     expect(await screen.findByRole('heading', { name: 'No pickup locations yet' })).toBeInTheDocument();
     expect(screen.getByTestId('pickup-inventory-empty-state')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add pickup location' }));
-    expect(screen.getByRole('dialog', { name: 'Add pickup location' })).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Add pickup location' });
+    expect(dialog).toHaveClass('pickup-inventory-location-modal--generic');
+    expect(dialog.querySelector('.pickup-inventory-location-modal__header')).toBeInTheDocument();
+    expect(dialog.querySelector('.pickup-inventory-location-modal__body')).toBeInTheDocument();
+    expect(dialog.querySelector('.pickup-inventory-location-modal__footer')).toBeInTheDocument();
   });
 
   it('adds a pickup location from the inventory page', async () => {
@@ -214,7 +218,7 @@ describe('<PickupInventory />', () => {
     render(<PickupInventory />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Edit North Gate' }));
-    expect(screen.getByRole('dialog', { name: 'Edit pickup location' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Edit pickup location' })).toHaveClass('pickup-inventory-edit-modal--generic');
     fireEvent.change(screen.getByRole('textbox', { name: 'Edit location name *' }), { target: { value: 'North Gate Updated' } });
     fireEvent.change(screen.getByRole('combobox', { name: 'Edit pickup address *' }), { target: { value: '12 Palace Road, Bengaluru' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));

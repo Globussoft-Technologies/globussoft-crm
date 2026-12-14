@@ -27,7 +27,7 @@ export default function ServiceDetailModal({ service, categories, onClose, onCha
   const navigate = useNavigate();
   const { user } = useContext(AuthContext) || {};
   const { hasPermission, isReady: permsReady, userType } = usePermissions();
-  const canManageServices = permsReady && hasPermission('services', 'write');
+  const canUpdateServices = permsReady && hasPermission('wellness_services', 'update');
   // USER / CUSTOMER roles get a customer-facing view: the internal "marketing
   // radius" metric is hidden and a "Book service" CTA is shown instead. Admin
   // / Manager keep the full management view untouched.
@@ -170,7 +170,7 @@ export default function ServiceDetailModal({ service, categories, onClose, onCha
           </div>
         )}
 
-        {canManageServices && (
+        {canUpdateServices && (
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
             <button
               type="button"

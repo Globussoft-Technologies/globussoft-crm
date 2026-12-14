@@ -3513,29 +3513,32 @@ function WorkflowList({
     setDragIndex(null);
   };
   return (
-    <>
-      <div className="workflow-usage">
-        <Activity size={16} />{" "}
-        <b>{workflows.filter((workflow) => workflow.isActive).length}</b> active
-        workflows.
-      </div>
-      <div className="workflow-heading">
-        <div>
-          <h1>
-            {view === "active"
-              ? "Active workflows"
-              : view === "inactive"
-                ? "Inactive workflows"
-                : "All workflows"}
-          </h1>
-          <p>
-            {view === "inactive"
-              ? "Use the toggle to enable a workflow."
-              : "All your workflows are executed in the order below. Feel free to reorder them."}
-          </p>
+    <div className="workflow-list-shell">
+      <div className={`workflow-list-summary ${isGenericCrm ? "workflow-list-summary--generic" : ""}`}>
+        <div className="workflow-usage">
+          <Activity size={16} />{" "}
+          <b>{workflows.filter((workflow) => workflow.isActive).length}</b> active
+          workflows.
+        </div>
+        <div className="workflow-heading">
+          <div>
+            <h1>
+              {view === "active"
+                ? "Active workflows"
+                : view === "inactive"
+                  ? "Inactive workflows"
+                  : "All workflows"}
+            </h1>
+            <p>
+              {view === "inactive"
+                ? "Use the toggle to enable a workflow."
+                : "All your workflows are executed in the order below. Feel free to reorder them."}
+            </p>
+          </div>
         </div>
       </div>
-      {loading ? (
+      <div className={`workflow-list-scroll-region ${isGenericCrm ? "workflow-list-scroll-region--generic" : ""}`}>
+        {loading ? (
         <div className="workflow-empty">Loading workflows...</div>
       ) : workflows.length === 0 ? (
         <div className="workflow-empty">
@@ -3657,8 +3660,9 @@ function WorkflowList({
             </div>
           ))}
         </div>
-      )}
-    </>
+        )}
+      </div>
+    </div>
   );
 }
 

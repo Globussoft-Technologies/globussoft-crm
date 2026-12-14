@@ -9,12 +9,13 @@
  *   - Expiring this week (active + endDate within next 7 days)
  *   - Expired (status='expired' OR endDate < now)
  *
- * The endpoint is admin/manager-gated via verifyWellnessRole(['admin','manager'])
- * and tenant-scoped (only same-tenant memberships counted).
+ * The endpoint is tenant-scoped and permission-gated by
+ * wellness_memberships.read. Existing services.read role grants are migrated
+ * to this page permission so prior access survives the sidebar split.
  *
  * Acceptance:
  *   ✅ Auth gate: no token → 401/403
- *   ✅ RBAC: doctor/professional/telecaller → 403 (admin/manager only)
+ *   ✅ RBAC: a Wellness role with wellness_memberships.read can view aggregates
  *   ✅ Happy path: returns the 3 documented aggregate fields
  *   ✅ Tenant isolation: generic admin sees zero counts (no wellness data
  *     leaks; backend's verifyWellnessRole will hard-bounce a generic admin
@@ -25,7 +26,7 @@
  *   - Local: cd e2e && BASE_URL=http://127.0.0.1:5000 npx playwright test \
  *            --project=chromium --no-deps tests/memberships-dashboard-api.spec.js
  *   - Login: admin@wellness.demo / password123 (wellness admin)
- *            drharsh@enhancedwellness.in / password123 (doctor — should 403)
+ *            drharsh@enhancedwellness.in / password123 (doctor — seeded read grant)
  *            admin@globussoft.com / password123 (generic — should 403 / WELLNESS_TENANT_REQUIRED)
  *
  * RUN_TAG: E2E_FLOW_MEMB_DASH_<ts> — matches the global /^E2E_FLOW_/ teardown
@@ -80,12 +81,15 @@ test.describe('Memberships dashboard — Wave 7D', () => {
     expect(body.asOf).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
-  test('doctor (drharsh) → 403 (admin/manager only)', async ({ request }) => {
+  test('doctor with migrated wellness_memberships.read grant → 200', async ({ request }) => {
     const tok = await login(request, 'drharsh');
     test.skip(!tok, 'doctor login failed');
     const res = await request.get(`${API}/wellness/memberships/dashboard`, { headers: headers(tok) });
-    // verifyWellnessRole(['admin','manager']) should hard-403 a doctor
-    expect([401, 403]).toContain(res.status());
+    expect(res.status()).toBe(200);
+    const body = await res.json();
+    expect(typeof body.active.count).toBe('number');
+    expect(typeof body.expiringThisWeek.count).toBe('number');
+    expect(typeof body.expired.count).toBe('number');
   });
 
   test('generic-tenant admin → 403 (wellness-only route)', async ({ request }) => {

@@ -12,6 +12,7 @@ import {
 } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { createPortal } from "react-dom";
+import { clearDashboardNavigation } from "../utils/dashboardNavigation";
 import { io } from "socket.io-client";
 import {
   Users,
@@ -786,6 +787,7 @@ const Sidebar = ({
     return (
       <NavLink
         to={datedTo}
+        onClick={clearDashboardNavigation}
         data-tour-nav={activeTarget}
         end={end}
         className={({ isActive }) => {
@@ -1269,7 +1271,8 @@ const Sidebar = ({
               type="button"
               className="travel-sidebar-collapse"
               aria-label={isMobileViewport ? "Close navigation menu" : isTravelRailCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              title={isMobileViewport ? "Close navigation menu" : isTravelRailCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              data-icon-tip={isMobileViewport ? "Close navigation menu" : isTravelRailCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              data-tip-position="below"
               onClick={isMobileViewport ? onMobileClose : () => setIsTravelCollapsed((value) => !value)}
             >
               {isMobileViewport ? <X size={20} /> : isTravelRailCollapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
@@ -2024,16 +2027,17 @@ function renderWellnessNav({
     // remains reachable via deep-link.
   };
 
-  const whatsappPage = accessiblePages.find((page) => page.path === "/wellness/whatsapp");
-  // WhatsApp's campaign and automation workspaces are nested WhatsApp pages.
-  // They remain available when the tenant hides the general Marketing page.
-  const canAccessWhatsAppMarketing = permissionsReady && hasPermission("marketing", "read");
-  const whatsappChildPaths = [
-    "/wellness/whatsapp",
-    ...(canAccessWhatsAppMarketing ? ["/wellness/whatsapp/campaigns", "/wellness/whatsapp/automation"] : []),
-    "/wellness/whatsapp/templates",
-  ];
-  const whatsappGroup = whatsappPage ? (
+  const whatsappPages = [
+    ["/wellness/whatsapp", "Chatbox", MessageSquare],
+    ["/wellness/whatsapp/campaigns", "Campaigns", Megaphone],
+    ["/wellness/whatsapp/templates", "Templates", FileText],
+    ["/wellness/whatsapp/automation", "Automation", Network],
+  ].flatMap(([path, label, icon]) => {
+    const page = accessiblePages.find((item) => item.path === path);
+    return page ? [{ ...page, label, icon }] : [];
+  });
+  const whatsappChildPaths = whatsappPages.map((page) => page.path);
+  const whatsappGroup = whatsappPages.length > 0 ? (
     <WellnessNavGroup
       key="whatsapp"
       label="WhatsApp"
@@ -2043,10 +2047,16 @@ function renderWellnessNav({
       activeGroup={openWellnessGroup}
       onActivate={onOpenWellnessGroup}
     >
-      <Link to="/wellness/whatsapp" icon={MessageSquare} label="Chatbox" requiredPermission={whatsappPage.requiredPermissions?.[0]} end />
-      {canAccessWhatsAppMarketing && <Link to="/wellness/whatsapp/campaigns" icon={Megaphone} label="Campaigns" requiredPermission={{ module: "marketing", action: "read" }} />}
-      <Link to="/wellness/whatsapp/templates" icon={FileText} label="Templates" requiredPermission={whatsappPage.requiredPermissions?.[0]} />
-      {canAccessWhatsAppMarketing && <Link to="/wellness/whatsapp/automation" icon={Network} label="Automation" requiredPermission={{ module: "marketing", action: "read" }} />}
+      {whatsappPages.map((page) => (
+        <Link
+          key={page.path}
+          to={page.path}
+          icon={page.icon}
+          label={page.label}
+          requiredPermission={page.requiredPermissions?.[0]}
+          end={page.path === "/wellness/whatsapp"}
+        />
+      ))}
     </WellnessNavGroup>
   ) : null;
 

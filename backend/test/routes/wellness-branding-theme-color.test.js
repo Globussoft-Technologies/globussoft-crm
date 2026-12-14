@@ -33,8 +33,16 @@ import { createRequire } from 'node:module';
 const requireCJS = createRequire(import.meta.url);
 
 const wellnessRouter = requireCJS('../../routes/wellness');
+const permissionModule = requireCJS('../../middleware/requirePermission');
 
-function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
+function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN', permissions } = {}) {
+  if (permissions) {
+    permissionModule.PERMISSION_CACHE.set(`${tenantId}::${userId}`, {
+      permissions: new Set(permissions),
+      timestamp: Date.now(),
+      vertical: 'wellness',
+    });
+  }
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -46,11 +54,13 @@ function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
 }
 
 beforeEach(() => {
+  permissionModule.PERMISSION_CACHE.delete('1::7');
   prisma.tenant.findUnique.mockReset();
   prisma.tenant.update.mockReset();
 
   // Default: tenant exists with no theme color set.
   prisma.tenant.findUnique.mockResolvedValue({
+    vertical: 'wellness',
     logoUrl: null,
     brandColor: null,
   });
@@ -59,11 +69,11 @@ beforeEach(() => {
 
 describe('PUT /api/wellness/branding/theme-color', () => {
   test('403 TENANT_ADMIN_REQUIRED for a non-admin role', async () => {
-    const res = await request(makeApp({ role: 'MANAGER' }))
+    const res = await request(makeApp({ role: 'MANAGER', permissions: [] }))
       .put('/api/wellness/branding/theme-color')
       .send({ themeColor: '#C9A063' });
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('TENANT_ADMIN_REQUIRED');
+    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
     expect(prisma.tenant.update).not.toHaveBeenCalled();
   });
 

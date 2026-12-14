@@ -44,6 +44,7 @@ prisma.patient.update = vi.fn();
 
 prisma.user = prisma.user || {};
 prisma.user.findUnique = vi.fn();
+prisma.user.update = vi.fn();
 
 prisma.visit = prisma.visit || {};
 prisma.visit.create = vi.fn();
@@ -392,6 +393,7 @@ describe("POST /api/wellness/appointments/book — patient resolution", () => {
       .post("/api/wellness/appointments/book")
       .send({
         reason: "Self checkup",
+        phone: "87451 20369",
         appointmentDate: "2026-07-25",
         appointmentTime: "10:00",
         patientId: 123, // should be ignored for CUSTOMER
@@ -400,7 +402,7 @@ describe("POST /api/wellness/appointments/book — patient resolution", () => {
     expect(res.status).toBe(201);
     expect(prisma.visit.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ patientId: 42 }),
+        data: expect.objectContaining({ patientId: 42, bookingPhone: "+918745120369" }),
       }),
     );
   });
@@ -795,6 +797,14 @@ describe("POST /api/wellness/appointments/book — patient resolution", () => {
   });
 });
 
+test.each(["book", "book-and-pay"])("%s rejects an invalid booking phone before booking or payment", async path => {
+  const res = await request(makeApp({ role: "USER", userType: "CUSTOMER" }))
+    .post("/api/wellness/appointments/" + path)
+    .send({ phone: "invalid9876543210" });
+  expect(res.status).toBe(400);
+  expect(res.body.code).toBe("INVALID_PHONE");
+});
+
 describe("POST /api/wellness/appointments/book-and-pay + confirm-payment — patient resolution", () => {
   test("book-and-pay stashes resolved patientId in payment metadata", async () => {
     const targetPatient = {
@@ -826,6 +836,7 @@ describe("POST /api/wellness/appointments/book-and-pay + confirm-payment — pat
       .post("/api/wellness/appointments/book-and-pay")
       .send({
         reason: "Paid checkup",
+        phone: "+44 7700 900123",
         serviceId: 10,
         appointmentDate: "2026-07-25",
         appointmentTime: "10:00",
@@ -833,6 +844,7 @@ describe("POST /api/wellness/appointments/book-and-pay + confirm-payment — pat
       });
 
     expect(res.status).toBe(201);
+    expect(JSON.parse(prisma.payment.create.mock.calls[0][0].data.metadata).bookingPhone).toBe("+447700900123");
     expect(prisma.payment.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

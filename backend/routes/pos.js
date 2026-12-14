@@ -30,6 +30,7 @@ const { writeAudit, diffFields } = require("../lib/audit");
 const {
   requirePermission,
   requireAnyPermission,
+  userHasPermission,
 } = require("../middleware/requirePermission");
 const { computeCouponDiscount } = require("../lib/walletCodes");
 const { loadCouponForApply } = require("../lib/couponApply");
@@ -68,6 +69,17 @@ const cashierGate = requireAnyPermission([
   { module: "wellness_pos", action: "read" },
   { module: "wellness_pos", action: "write" },
 ], WELLNESS_PERMISSION_OPTIONS);
+
+async function canManagePos(req) {
+  if (req._canManagePos === undefined) {
+    req._canManagePos = await userHasPermission(
+      req.user,
+      "wellness_pos",
+      "manage",
+    );
+  }
+  return req._canManagePos;
+}
 
 // ── Sale-side loyalty auto-credit (PRD Gap §2 item 9) ────────────────
 // Sibling of routes/wellness.js maybeAutoCreditLoyalty(visit, ...). The
@@ -500,7 +512,7 @@ router.post("/shifts/:id/close", cashierGate, async (req, res) => {
         });
     }
     // Only the cashier who opened the shift OR an admin can close it.
-    if (req.user.role !== "ADMIN" && shift.userId !== req.user.userId) {
+    if (!(await canManagePos(req)) && shift.userId !== req.user.userId) {
       return res.status(403).json({
         error:
           "Only the cashier who opened this shift (or an admin) can close it",
@@ -683,11 +695,7 @@ router.get("/shifts/:id", cashierGate, async (req, res) => {
     });
     if (!shift) return res.status(404).json({ error: "Shift not found" });
     // Cashiers can only see their own shifts; admin/manager can see all.
-    if (
-      req.user.role !== "ADMIN" &&
-      req.user.role !== "MANAGER" &&
-      shift.userId !== req.user.userId
-    ) {
+    if (!(await canManagePos(req)) && shift.userId !== req.user.userId) {
       return res.status(403).json({
         error: "Cannot view another cashier's shift",
         code: "SHIFT_NOT_OWNER",
@@ -831,11 +839,7 @@ router.get("/shifts/:id/petty-cash", cashierGate, async (req, res) => {
       where: tenantWhere(req, { id }),
     });
     if (!shift) return res.status(404).json({ error: "Shift not found" });
-    if (
-      req.user.role !== "ADMIN" &&
-      req.user.role !== "MANAGER" &&
-      shift.userId !== req.user.userId
-    ) {
+    if (!(await canManagePos(req)) && shift.userId !== req.user.userId) {
       return res.status(403).json({
         error: "Cannot view another cashier's shift ledger",
         code: "SHIFT_NOT_OWNER",
@@ -1011,11 +1015,7 @@ router.post("/sales", cashierGate, async (req, res) => {
       });
     }
     // Cashiers can only ring up sales on their own shift; admin/manager bypass
-    if (
-      req.user.role !== "ADMIN" &&
-      req.user.role !== "MANAGER" &&
-      shift.userId !== req.user.userId
-    ) {
+    if (!(await canManagePos(req)) && shift.userId !== req.user.userId) {
       return res.status(403).json({
         error: "Cannot ring up a sale on another cashier's shift",
         code: "SHIFT_NOT_OWNER",
@@ -1140,8 +1140,7 @@ router.post("/sales", cashierGate, async (req, res) => {
     let total = computedTotal;
     let managerOverrideNote = null;
     if (managerOverride && typeof managerOverride === "object") {
-      const isPrivileged =
-        req.user.role === "ADMIN" || req.user.role === "MANAGER";
+      const isPrivileged = await canManagePos(req);
       if (!isPrivileged) {
         return res.status(403).json({
           error: "Only ADMIN or MANAGER can apply a manager override",
@@ -1445,7 +1444,7 @@ router.get("/sales", cashierGate, async (req, res) => {
       if (to) where.createdAt.lte = new Date(to);
     }
     // Cashiers see only their own sales unless admin/manager
-    if (req.user.role !== "ADMIN" && req.user.role !== "MANAGER") {
+    if (!(await canManagePos(req))) {
       where.cashierId = req.user.userId;
     }
     const items = await prisma.sale.findMany({
@@ -1808,11 +1807,7 @@ router.get("/sales/:id", cashierGate, async (req, res) => {
     });
     if (!sale) return res.status(404).json({ error: "Sale not found" });
     // Cashier scope: own sales only unless admin/manager
-    if (
-      req.user.role !== "ADMIN" &&
-      req.user.role !== "MANAGER" &&
-      sale.cashierId !== req.user.userId
-    ) {
+    if (!(await canManagePos(req)) && sale.cashierId !== req.user.userId) {
       return res.status(403).json({
         error: "Cannot view another cashier's sale",
         code: "SALE_NOT_OWNER",

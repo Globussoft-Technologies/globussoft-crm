@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { MapPin, Pencil, Plus, Power, PowerOff, RefreshCw, Save, Search, X } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
@@ -9,6 +9,7 @@ import useResizableColumnWidths from '../utils/useResizableColumnWidths';
 import { googleMapsCoordinateUrl, googleMapsPlaceUrl, googleMapsSearchUrl, openPreciseGoogleMap } from '../utils/googleMaps';
 import './PickupInventory.css';
 import PageHeaderInfo from '../components/PageHeaderInfo';
+import { AuthContext } from '../App';
 
 const PICKUP_INVENTORY_COLUMNS = [
   { label: 'S.No.', width: 80, minWidth: 70 },
@@ -47,6 +48,8 @@ function formatDate(value) {
 }
 
 export default function PickupInventory() {
+  const { tenant } = useContext(AuthContext);
+  const isGeneric = (tenant?.vertical || 'generic') === 'generic';
   const notify = useNotify();
   const [locations, setLocations] = useState([]);
   const [limits, setLimits] = useState({});
@@ -394,12 +397,12 @@ export default function PickupInventory() {
 
       {addingLocation && (
         <div role="presentation" style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(15,23,42,.48)', display: 'grid', placeItems: 'center', padding: 16 }}>
-          <form role="dialog" aria-modal="true" aria-labelledby="add-pickup-location-title" className="card pickup-inventory-location-modal" onSubmit={saveNewLocation} style={{ width: 'min(560px, 100%)', padding: '1.25rem', opacity: 1, background: 'var(--popover-bg, #fff)', backdropFilter: 'none' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <form role="dialog" aria-modal="true" aria-labelledby="add-pickup-location-title" className={`card pickup-inventory-location-modal${isGeneric ? ' pickup-inventory-location-modal--generic' : ''}`} onSubmit={saveNewLocation} style={{ width: 'min(560px, 100%)', padding: '1.25rem', opacity: 1, background: 'var(--popover-bg, #fff)', backdropFilter: 'none' }}>
+            <div className="pickup-inventory-location-modal__header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <h2 id="add-pickup-location-title" style={{ margin: 0, fontSize: '1.2rem' }}>Add pickup location</h2>
               <button type="button" className="btn-secondary" aria-label="Close add pickup location" onClick={() => setAddingLocation(false)} style={{ padding: '.4rem' }}><X size={17} /></button>
             </div>
-            <div style={{ display: 'grid', gap: 14, marginTop: 18 }}>
+            <div className="pickup-inventory-location-modal__body" style={{ display: 'grid', gap: 14, marginTop: 18 }}>
               <label style={{ display: 'grid', gap: 6, fontSize: '.78rem', fontWeight: 700, color: 'var(--text-secondary)' }}>Location name *
                 <input className="input-field" aria-label="Location name *" required maxLength={150} value={newLocation.name} onChange={(event) => setNewLocation((current) => ({ ...current, name: event.target.value }))} placeholder="e.g. Bangalore Palace" />
               </label>
@@ -421,7 +424,7 @@ export default function PickupInventory() {
                 <input className="input-field" aria-label="Maximum assignments" type="number" min="1" step="1" placeholder="No limit" value={newLocation.maxAssignments} onChange={(event) => setNewLocation((current) => ({ ...current, maxAssignments: event.target.value }))} />
               </label>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 18 }}>
+            <div className="pickup-inventory-location-modal__footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 18 }}>
               <button type="button" className="btn-secondary" onClick={() => setAddingLocation(false)}>Cancel</button>
               <button type="submit" className="btn-primary" disabled={savingLocation}>{savingLocation ? 'Saving…' : 'Add location'}</button>
             </div>
@@ -431,7 +434,7 @@ export default function PickupInventory() {
 
       {editingLocation && (
         <div role="presentation" style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(15,23,42,.48)', display: 'grid', placeItems: 'center', padding: 16 }}>
-          <form role="dialog" aria-modal="true" aria-labelledby="edit-pickup-location-title" className="card pickup-inventory-location-modal" onSubmit={saveEditedLocation} style={{ width: 'min(560px, 100%)', padding: '1.25rem', opacity: 1, background: 'var(--popover-bg, #fff)', backdropFilter: 'none' }}>
+          <form role="dialog" aria-modal="true" aria-labelledby="edit-pickup-location-title" className={`card pickup-inventory-location-modal${isGeneric ? ' pickup-inventory-edit-modal--generic' : ''}`} onSubmit={saveEditedLocation} style={{ width: 'min(560px, 100%)', padding: '1.25rem', opacity: 1, background: 'var(--popover-bg, #fff)', backdropFilter: 'none' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <div>
                 <h2 id="edit-pickup-location-title" style={{ margin: 0, fontSize: '1.2rem' }}>Edit pickup location</h2>

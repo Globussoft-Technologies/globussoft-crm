@@ -1,5 +1,7 @@
 .omnibar-input-shell {
   position: relative;
+  display: flex;
+  align-items: center;
   flex: 1 1 auto;
   min-width: 0;
   height: 100%;
@@ -9,13 +11,17 @@
 
 .omnibar-search-input {
   position: relative;
-  z-index: 1;
   width: 100%;
-  height: 100%;
+  height: auto;
+  line-height: 1;
 }
 
 .omnibar-search-input::placeholder {
   color: transparent;
+}
+
+.omnibar-search-input--travel::placeholder {
+  color: var(--text-secondary);
 }
 
 .omnibar-placeholder-marquee {

@@ -123,7 +123,7 @@ describe('<PickupPlotInventory />', () => {
     expect(screen.getByTestId('plot-inventory-table')).toHaveClass('pickup-plot-table-scroll', 'pickup-plot-table-body-scroll');
     expect(screen.getByTestId('plot-inventory-table')).toHaveStyle({
       flex: '0 0 auto', minHeight: '0', maxHeight: 'calc(100vh - 260px)', width: '100%', maxWidth: '100%',
-      overflowX: 'auto', overflowY: 'auto',
+      overflowX: 'auto', overflowY: 'hidden',
     });
     expect(screen.getByTestId('plot-inventory-table-width')).toHaveStyle({ width: '2400px', minWidth: '100%' });
     expect(screen.getByRole('table')).toHaveStyle({ width: '100%', height: 'auto' });
@@ -299,6 +299,11 @@ describe('<PickupPlotInventory />', () => {
     renderPage();
     await screen.findByText('Plot A-9');
     fireEvent.click(screen.getByRole('button', { name: /Add Plot \/ Site/i }));
+    const dialog = screen.getByRole('dialog', { name: 'Add Plot / Site' });
+    expect(dialog).toHaveClass('pickup-plot-modal--generic');
+    expect(dialog.querySelector('.pickup-plot-modal__header')).toBeInTheDocument();
+    expect(dialog.querySelector('.pickup-plot-modal__body')).toBeInTheDocument();
+    expect(dialog.querySelector('.pickup-plot-modal__footer')).toBeInTheDocument();
 
     expect(screen.getByRole('button', { name: 'Pickup locations (select multiple)' })).toHaveTextContent(
       'Select one or more pickup locations',

@@ -137,7 +137,9 @@ describe('GET /api/audit — ADMIN-only listing, no filters', () => {
       .get('/api/audit')
       .set('Authorization', `Bearer ${tokenFor('ADMIN', 1)}`);
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('AUDIT_SCOPE_INVALID');
+    // The route permission gate fails closed before the handler can build an
+    // audit scope when the tenant has no verifiable vertical.
+    expect(res.body.code).toBe('RBAC_DENIED');
     expect(prisma.auditLog.findMany).not.toHaveBeenCalled();
   });
 

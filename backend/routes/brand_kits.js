@@ -32,7 +32,8 @@ const path = require("path");
 const fs = require("fs");
 const multer = require("multer");
 const router = express.Router();
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const prisma = require("../lib/prisma");
 const {
   getSubBrandAccessSet,
@@ -40,6 +41,10 @@ const {
   assertValidSubBrand,
 } = require("../middleware/travelGuards");
 const { writeAudit } = require("../lib/audit");
+const brandKitManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "settings", action: "manage" }],
+);
 const {
   validateAssetUpload,
   ASSET_CLASSES,
@@ -453,7 +458,7 @@ router.get("/:id", verifyToken, async (req, res) => {
 router.post(
   "/",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  brandKitManageGate,
   async (req, res) => {
     try {
       const body = req.body || {};
@@ -530,7 +535,7 @@ router.post(
 router.put(
   "/:id",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  brandKitManageGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -644,7 +649,7 @@ router.put(
 // sub-brand falls straight through to the tenant's default-brand /
 // system-default logo via lib/brandResolver.js, with no page reload
 // needed (callers re-fetch GET /active/:subBrand or /effective/:subBrand).
-router.delete("/:id/logo", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.delete("/:id/logo", verifyToken, brandKitManageGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (!Number.isFinite(id)) {
@@ -695,7 +700,7 @@ router.delete("/:id/logo", verifyToken, verifyRole(["ADMIN"]), async (req, res) 
 router.delete(
   "/:id",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  brandKitManageGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -777,7 +782,7 @@ router.delete(
 router.post(
   "/upload",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  brandKitManageGate,
   wrappedUpload,
   async (req, res) => {
     try {
@@ -917,7 +922,7 @@ router.get("/:id/versions", verifyToken, async (req, res) => {
 router.post(
   "/:id/revert/:version",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  brandKitManageGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -1021,7 +1026,7 @@ router.post(
 router.post(
   "/:id/copy-from/:sourceId",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  brandKitManageGate,
   async (req, res) => {
     try {
       const id = parseInt(req.params.id, 10);
@@ -1141,7 +1146,7 @@ router.get("/effective/:subBrand", verifyToken, async (req, res) => {
 // behaviour. Every branding consumer (Sidebar, Settings, and — once wired
 // — PDFs/email) that goes through lib/brandResolver.js picks this up
 // immediately, no separate propagation step needed.
-router.post("/:id/set-default", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.post("/:id/set-default", verifyToken, brandKitManageGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (!Number.isFinite(id)) {

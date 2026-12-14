@@ -4,7 +4,7 @@ import { useNotify } from '../../../utils/notify';
 import { formatDate } from '../../../utils/date';
 import { iconBtn, statusColor } from './shared';
 
-export default function TreatmentCard({ treatment, onChanged, onSelect }) {
+export default function TreatmentCard({ treatment, canUpdate = false, onChanged, onSelect }) {
   const notify = useNotify();
   const statusLabel = treatment.status ? treatment.status.charAt(0).toUpperCase() + treatment.status.slice(1) : 'Active';
   const progressPercent = Number.isFinite(treatment.serviceProgress?.percent)
@@ -55,7 +55,7 @@ export default function TreatmentCard({ treatment, onChanged, onSelect }) {
       style={{ padding: '1.25rem', minWidth: 0, position: 'relative', cursor: 'pointer', transition: 'all 0.3s ease' }}
       onClick={() => onSelect(treatment)}
     >
-      <div
+      {canUpdate && <div
         style={{ position: 'absolute', top: '0.5rem', right: '0.5rem', display: 'flex', gap: '0.25rem', zIndex: 10 }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -65,7 +65,7 @@ export default function TreatmentCard({ treatment, onChanged, onSelect }) {
         <button onClick={handleCancel} title="Cancel" style={{ ...iconBtn, color: 'var(--danger-color)' }}>
           <Trash2 size={12} />
         </button>
-      </div>
+      </div>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '0.5rem', paddingRight: '6.5rem' }}>
         <div>
           <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>

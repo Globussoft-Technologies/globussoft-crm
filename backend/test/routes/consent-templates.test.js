@@ -110,8 +110,8 @@ const wellnessRouter = requireCJS('../../routes/wellness');
 const permissionModule = requireCJS('../../middleware/requirePermission');
 const { seedRolePermissionCache } = requireCJS('../helpers/rbacFixtures');
 
-function makeApp({ role = 'ADMIN', tenantId = 1, userId = 7, wellnessRole = 'admin' } = {}) {
-  seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical: 'wellness' });
+function makeApp({ role = 'ADMIN', tenantId = 1, userId = 7, wellnessRole = 'admin', permissions } = {}) {
+  seedRolePermissionCache(permissionModule, { tenantId, userId, role, vertical: 'wellness', permissions });
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -267,7 +267,7 @@ describe('PUT /api/wellness/consent-templates/:id', () => {
   });
 
   test('non-admin role gets 403', async () => {
-    const app = makeApp({ role: 'MANAGER' });
+    const app = makeApp({ role: 'MANAGER', permissions: [] });
     const res = await request(app)
       .put('/api/wellness/consent-templates/5')
       .send({ label: 'X' });

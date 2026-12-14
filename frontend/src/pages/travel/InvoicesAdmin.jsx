@@ -1397,14 +1397,17 @@ export default function InvoicesAdmin() {
         <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); updateListParam("status", e.target.value); }} style={selectStyle} aria-label="Filter by status">
           {INVOICE_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
         </select>
-        <input
-          type="text"
-          placeholder="Filter by customer name…"
-          value={customerNameFilter}
-          onChange={(e) => { setCustomerNameFilter(e.target.value); setPage(1); updateListParam("customer", e.target.value); }}
-          style={{ ...selectStyle, minWidth: 220 }}
-          aria-label="Filter by customer name"
-        />
+        <div className="travel-customer-search">
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="text"
+            placeholder="Filter by customer name…"
+            value={customerNameFilter}
+            onChange={(e) => { setCustomerNameFilter(e.target.value); setPage(1); updateListParam("customer", e.target.value); }}
+            style={selectStyle}
+            aria-label="Filter by customer name"
+          />
+        </div>
         <button type="button" onClick={() => setReloadTick((tick) => tick + 1)} style={secondaryBtn}>Refresh</button>
         <button type="button" onClick={resetFilters} style={secondaryBtn}>Reset filters</button>
       </div>

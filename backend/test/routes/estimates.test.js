@@ -123,6 +123,7 @@ function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
   app.use(express.json());
   app.use((req, _res, next) => {
     req.user = { userId, tenantId, role };
+    req.permissionTenant = { id: tenantId, vertical: 'generic' };
     next();
   });
   app.use('/api/estimates', estimatesRouter);

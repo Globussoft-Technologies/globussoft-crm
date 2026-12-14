@@ -79,6 +79,25 @@ describe('loadUserPermissions — matrix is authoritative', () => {
     expect(hasPermissionForRoute(permissions, 'services', 'read', 'travel')).toBe(false);
   });
 
+  test('broad reports and leads grants do not unlock the Wellness dashboard or telecaller queue', () => {
+    const permissions = new Set(['reports.read', 'leads.read']);
+
+    expect(hasPermissionForRoute(permissions, 'wellness_owner_dashboard', 'read', 'wellness')).toBe(false);
+    expect(hasPermissionForRoute(permissions, 'wellness_telecaller', 'read', 'wellness')).toBe(false);
+    expect(hasPermissionForRoute(
+      new Set(['wellness_owner_dashboard.read']),
+      'wellness_owner_dashboard',
+      'read',
+      'wellness',
+    )).toBe(true);
+    expect(hasPermissionForRoute(
+      new Set(['wellness_telecaller.read']),
+      'wellness_telecaller',
+      'read',
+      'wellness',
+    )).toBe(true);
+  });
+
   test('wellness effective permissions include runtime legacy aliases for page controls', async () => {
     prisma.userRole.findMany = vi.fn().mockResolvedValue([{
       role: {

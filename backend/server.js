@@ -1043,6 +1043,7 @@ app.use("/api", (req, res, next) => {
     "/scim/v2",
     "/booking-pages/public",
     "/forms/public",
+    "/expenses/public-form",
     "/knowledge-base/public",
     "/live-chat/visitor",
     "/document-views/track",
@@ -1321,10 +1322,9 @@ app.use("/api/audit", auditRoutes);
 app.use("/api/marketplace-leads", marketplaceLeadsRoutes);
 app.use("/api/sms", smsRoutes);
 app.use("/api/whatsapp", whatsappRoutes);
-// Vertical-agnostic WhatsApp Web (QR-scan) transport — same engine as travel,
-// scoped to req.user.tenantId, so the wellness inbox can use scan-and-connect
-// instead of the Meta Cloud API. Mounted AFTER /api/whatsapp so the shared
-// threads CRUD is unaffected.
+// Retain the legacy URL only for Travel's thread-to-lead sync action. The
+// vertical-agnostic QR connection and messaging endpoints were removed;
+// Travel's WhatsApp transport remains under /api/travel/whatsapp.
 app.use("/api/whatsapp-web", require("./routes/whatsapp_web"));
 // P2: WhatsApp embedded-signup onboarding routes. Mounted as a separate
 // router under /api/whatsapp/onboard so the rate-limiter + auth guard

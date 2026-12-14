@@ -43,6 +43,24 @@ afterAll(() => {
 });
 
 describe('Wellness campaign dispatch', () => {
+  it('resolves the selected image when dispatching and keeps the approved button parameters', async () => {
+    const storage = requireCJS('../../services/s3Service');
+    const key = 'whatsapp/1/campaigns/test/image.jpg';
+    const extract = vi.spyOn(storage, 'extractKeyFromUrl').mockReturnValue(key);
+    const sign = vi.spyOn(storage, 'getSignedUrl').mockResolvedValue('https://files.example/image.jpg?signed');
+    const button = { type: 'button', index: '0', sub_type: 'quick_reply', parameters: [{ type: 'payload', payload: 'Confirm' }] };
+    const message = { ...job.message, interactiveJson: JSON.stringify({
+      ...JSON.parse(job.message.interactiveJson), components: [button],
+      attachment: { type: 'image', url: 'https://files.example/' + key },
+    }) };
+    try {
+      expect((await processJob({ ...job, message }, config)).ok).toBe(true);
+      expect(sign).toHaveBeenCalledWith(key);
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ parameters: ['Maya'], templateComponents: [
+        { type: 'header', parameters: [{ type: 'image', image: { link: 'https://files.example/image.jpg?signed' } }] }, button,
+      ] }));
+    } finally { sign.mockRestore(); extract.mockRestore(); }
+  });
   it('picks the active Meta connection when another provider is also active', async () => {
     const restoreMocks = [];
     function patch(model, method, value) {

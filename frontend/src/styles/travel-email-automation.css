@@ -473,6 +473,48 @@ body[data-vertical="travel"] .travel-code-editor-input { height: 100% !important
   .travel-template-editor .travel-editor-toolbar .travel-ai-write { flex-basis: auto; }
 }
 
+/* Final layout guardrails for the two-pane template editor. Keep the preview
+   inside its grid track even when an email contains a fixed-width table or a
+   long unbroken merge value. */
+.travel-template-editor,
+.travel-template-editor-content,
+.travel-template-editor-layout,
+.travel-template-editor-main,
+.travel-template-preview,
+.travel-preview-canvas {
+  min-width: 0;
+  box-sizing: border-box;
+}
+.travel-template-editor-content { width: 100%; }
+.travel-template-editor-layout { grid-template-columns: minmax(0, 1fr) minmax(280px, 1fr); }
+.travel-template-preview { width: 100%; max-width: 100%; }
+.travel-preview-canvas {
+  width: 100%;
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--surface-color, #fff);
+}
+.travel-preview-canvas iframe {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 900px) and (min-width: 761px) {
+  .travel-template-editor-layout { grid-template-columns: minmax(0, 1fr) minmax(240px, .85fr); gap: 12px; }
+}
+
+@media (max-width: 760px) {
+  .travel-template-editor-layout { display: block; overflow: visible; }
+  .travel-template-preview { width: 100%; }
+  .travel-preview-canvas { width: 100%; min-height: 360px; }
+  .travel-preview-canvas iframe { width: 100%; height: 360px; }
+}
+
 /* Template cards: status under the title, content in the middle, and stable
    left/right action groups pinned to the card footer. */
 .travel-template-badges {
@@ -570,4 +612,46 @@ body[data-vertical="travel"] .travel-code-editor-input { height: 100% !important
   .travel-template-controls .travel-template-action.edit {
     padding-inline: .55rem;
   }
+}
+
+/* Final guardrails for the two-pane template editor. Email markup often has
+   fixed-width tables; contain that content so it cannot paint over the modal
+   boundary or squeeze the editor column out of the grid. */
+.travel-template-editor,
+.travel-template-editor-content,
+.travel-template-editor-layout,
+.travel-template-editor-main,
+.travel-template-preview,
+.travel-preview-canvas {
+  min-width: 0;
+  box-sizing: border-box;
+}
+.travel-template-editor-content { width: 100%; }
+.travel-template-editor-layout { grid-template-columns: minmax(0, 1fr) minmax(280px, 1fr); }
+.travel-template-preview { width: 100%; max-width: 100%; }
+.travel-preview-canvas {
+  width: 100%;
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--surface-color, #fff);
+}
+.travel-preview-canvas iframe {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 900px) and (min-width: 761px) {
+  .travel-template-editor-layout { grid-template-columns: minmax(0, 1fr) minmax(240px, .85fr); gap: 12px; }
+}
+
+@media (max-width: 760px) {
+  .travel-template-editor-layout { display: block; overflow: visible; }
+  .travel-template-preview { width: 100%; }
+  .travel-preview-canvas { width: 100%; min-height: 360px; }
+  .travel-preview-canvas iframe { width: 100%; height: 360px; }
 }

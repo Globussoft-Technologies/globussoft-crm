@@ -57,6 +57,8 @@ prisma.notification = prisma.notification || {};
 prisma.notification.createMany = vi.fn();
 prisma.auditLog = prisma.auditLog || {};
 prisma.auditLog.create = vi.fn();
+prisma.tenant = prisma.tenant || {};
+prisma.tenant.findUnique = vi.fn();
 
 import express from 'express';
 import request from 'supertest';
@@ -83,6 +85,7 @@ beforeEach(() => {
   prisma.user.findMany.mockReset();
   prisma.notification.createMany.mockReset();
   prisma.auditLog.create.mockReset();
+  prisma.tenant.findUnique.mockReset().mockResolvedValue({ vertical: 'generic' });
   eventBus.emitEvent.mockClear();
 
   // Sensible defaults — overridden per-test as needed.

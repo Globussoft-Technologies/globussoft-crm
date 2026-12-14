@@ -243,7 +243,6 @@ export default function KnowledgeBaseAdmin() {
       setFiles(res?.files ?? []);
       setFilesTotal(res?.total ?? 0);
       setFilesPage(page);
-      setSelectedFileIds(new Set());
     } catch (e) {
       if (filesRequestRef.current.id === requestId) {
         notify.error(e.message || 'Failed to load files');
@@ -517,7 +516,14 @@ export default function KnowledgeBaseAdmin() {
   };
 
   const toggleAllFiles = (select) => {
-    setSelectedFileIds(select ? new Set(files.map((f) => f.id)) : new Set());
+    setSelectedFileIds((prev) => {
+      const next = new Set(prev);
+      files.forEach((file) => {
+        if (select) next.add(file.id);
+        else next.delete(file.id);
+      });
+      return next;
+    });
   };
 
   const toggleJobSelection = (id) => {
@@ -1089,7 +1095,7 @@ export default function KnowledgeBaseAdmin() {
                     <th style={{ width: 40, padding: '10px 8px', textAlign: 'center', verticalAlign: 'middle' }}>
                       <input
                         type="checkbox"
-                        checked={selectedFileIds.size > 0 && selectedFileIds.size === files.length}
+                        checked={files.length > 0 && files.every((file) => selectedFileIds.has(file.id))}
                         onChange={(e) => toggleAllFiles(e.target.checked)}
                         aria-label="Select all files"
                         style={{ cursor: 'pointer', width: 16, height: 16, margin: 0, verticalAlign: 'middle' }}

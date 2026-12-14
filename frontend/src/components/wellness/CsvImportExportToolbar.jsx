@@ -442,28 +442,32 @@ function SearchableMappingFieldSelect({ value, options, onChange, ariaLabel, tit
         <ChevronDown size={16} aria-hidden="true" />
       </button>
       {open && (
-        <div role="listbox" aria-label={`${ariaLabel} options`} style={{ position: "absolute", zIndex: 1, top: "calc(100% + 4px)", left: 0, right: 0, minWidth: 220, maxHeight: 280, overflowY: "auto", padding: 6, border: "1px solid var(--border-color)", borderRadius: 8, background: "var(--popover-bg, var(--surface-color, #fff))", color: "var(--text-primary, inherit)", opacity: 1, boxShadow: "0 12px 28px rgba(0,0,0,.18)" }}>
-          <input
-            type="search"
-            autoFocus
-            className="input-field"
-            placeholder="Search fields"
-            aria-label={`${ariaLabel} search`}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            style={{ width: "100%", boxSizing: "border-box", marginBottom: 6, minHeight: 32, height: 32 }}
-          />
-          <div style={{ display: "flex", gap: 12, padding: "0.2rem 0.5rem 0.45rem", color: "var(--text-secondary)", fontSize: "0.7rem" }}>
+        <div className="generic-import-mapping-picker" role="listbox" aria-label={`${ariaLabel} options`} style={{ position: "absolute", zIndex: 1, top: "calc(100% + 4px)", left: 0, right: "auto", width: "max(100%, 240px)", minWidth: 240, maxWidth: "min(270px, calc(100vw - 2rem))", maxHeight: 280, overflow: "hidden", padding: 6, border: "1px solid var(--border-color)", borderRadius: 8, background: "var(--popover-bg, var(--surface-color, #fff))", color: "var(--text-primary, inherit)", opacity: 1, boxShadow: "0 12px 28px rgba(0,0,0,.18)", display: "flex", flexDirection: "column" }}>
+          <div className="generic-import-mapping-picker-header">
+            <input
+              type="search"
+              autoFocus
+              className="input-field"
+              placeholder="Search fields"
+              aria-label={`${ariaLabel} search`}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              style={{ width: "100%", boxSizing: "border-box", marginBottom: 6, minHeight: 32, height: 32 }}
+            />
+          <div className="generic-import-mapping-picker-legend" style={{ display: "flex", gap: 12, padding: "0.2rem 0.5rem 0.45rem", color: "var(--text-secondary)", fontSize: "0.7rem" }}>
             <span><span aria-hidden="true" style={{ display: "inline-block", width: 7, height: 7, marginRight: 4, borderRadius: "50%", background: "#374151" }} />Default field</span>
             <span><span aria-hidden="true" style={{ display: "inline-block", width: 7, height: 7, marginRight: 4, borderRadius: "50%", background: "#4338ca" }} />Custom field</span>
           </div>
-          <button type="button" role="option" aria-selected={value === "__add_new_field__"} onClick={() => choose("__add_new_field__")} style={{ width: "100%", padding: "0.45rem 0.5rem", border: 0, background: value === "__add_new_field__" ? "var(--accent-bg, #eef2ff)" : "transparent", color: "inherit", textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}><span>＋ Add new field</span><span style={{ color: "var(--text-secondary)", fontSize: "0.75rem", fontWeight: 600, whiteSpace: "nowrap" }}>Total fields: {options.length}</span></button>
+          <button className="generic-import-mapping-picker-add" type="button" role="option" aria-selected={value === "__add_new_field__"} onClick={() => choose("__add_new_field__")} style={{ width: "100%", padding: "0.45rem 0.35rem", border: 0, background: value === "__add_new_field__" ? "var(--accent-bg, #eef2ff)" : "transparent", color: "inherit", textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}><span style={{ whiteSpace: "nowrap" }}>＋ Add new field</span><span style={{ color: "var(--text-secondary)", fontSize: "0.7rem", fontWeight: 600, whiteSpace: "nowrap" }}>Total fields: {options.length}</span></button>
+          </div>
+          <div className="generic-import-mapping-picker-options" data-testid="generic-import-mapping-picker-options">
           {filteredOptions.map((field) => {
             const fieldValue = getMappingFieldValue(field);
             const isDefaultField = !String(field.key || "").startsWith("cf_");
             return <button key={field.id || fieldValue} type="button" role="option" aria-selected={fieldValue === value} onClick={() => choose(fieldValue)} style={{ width: "100%", padding: "0.45rem 0.5rem", border: 0, background: fieldValue === value ? "var(--accent-bg, #eef2ff)" : "transparent", color: isDefaultField ? "inherit" : "#4338ca", fontWeight: "inherit", textAlign: "left", cursor: "pointer" }}>{getMappingFieldLabel(field)}</button>;
           })}
           {!filteredOptions.length && <div style={{ padding: "0.5rem", color: "var(--text-secondary)", fontSize: "0.85rem" }}>No CRM fields found</div>}
+          </div>
         </div>
       )}
     </div>
@@ -483,6 +487,13 @@ function getImportActionColumnWidth(column, rows = []) {
   ), String(column).length);
   const minimum = column === "reason" ? 280 : 140;
   return Math.max(minimum, Math.min(600, longestValue * 9 + 36));
+}
+
+function getGenericPreviewColumnWidth(column, rows = []) {
+  const longestValue = rows.reduce((length, row) => (
+    Math.max(length, String(row?.[column] ?? "").length)
+  ), String(column).length);
+  return Math.max(160, Math.min(600, longestValue * 8 + 32));
 }
 
 const GENERIC_IMPORT_HISTORY_COLUMNS = ["Import label", "Created", "Updated", "Skipped", "Errors", "Status", "Imported at", "Leads"];
@@ -1443,6 +1454,7 @@ function ImportModal({
   const [file, setFile] = useState(null);
   const [previewRows, setPreviewRows] = useState([]);
   const [previewHeaders, setPreviewHeaders] = useState([]);
+  const [previewColumnWidths, setPreviewColumnWidths] = useState({});
   const [excludedHeaders, setExcludedHeaders] = useState([]);
   const [mappingSelections, setMappingSelections] = useState({});
   const [mappingFieldTypes, setMappingFieldTypes] = useState({});
@@ -1502,6 +1514,9 @@ function ImportModal({
   const visibleDataPreviewHeaders = genericLeadWizard
     ? previewHeaders.filter((header) => !excludedHeaders.includes(header))
     : previewHeaders;
+  const genericPreviewTableWidth = visibleDataPreviewHeaders.reduce((total, header) => (
+    total + (previewColumnWidths[header] || getGenericPreviewColumnWidth(header, previewRows))
+  ), 0);
 
   const availableMappingFields = buildAvailableMappingFields(mappingFields, dynamicLeadFields, genericLeadWizard);
   const sortedMappingFields = [...availableMappingFields].sort((left, right) => (
@@ -2107,6 +2122,7 @@ function ImportModal({
     setPreviewError(null);
     setPreviewRows([]);
     setPreviewHeaders([]);
+    setPreviewColumnWidths({});
     setExcludedHeaders([]);
     setMappingSelections({});
     setMappingFieldTypes({});
@@ -2201,6 +2217,24 @@ function ImportModal({
 
     if (genericLeadWizard) setPreviewRows(buildGenericPreviewRows().slice(0, 10));
     setWizardStep(4);
+  };
+
+  const startPreviewColumnResize = (event, column) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startWidth = previewColumnWidths[column]
+      || getGenericPreviewColumnWidth(column, previewRows);
+    const onPointerMove = (moveEvent) => {
+      const nextWidth = Math.max(100, Math.min(800, startWidth + moveEvent.clientX - startX));
+      setPreviewColumnWidths((current) => ({ ...current, [column]: nextWidth }));
+    };
+    const onPointerUp = () => {
+      document.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("pointerup", onPointerUp);
+    };
+    document.addEventListener("pointermove", onPointerMove);
+    document.addEventListener("pointerup", onPointerUp);
   };
 
   const doImport = async () => {
@@ -2696,7 +2730,7 @@ function ImportModal({
           style={{ position: "fixed", inset: 0, zIndex: 1250, display: "grid", placeItems: "center", padding: 16, background: "rgba(0, 0, 0, 0.45)" }}
           onClick={(event) => event.stopPropagation()}
         >
-          <div style={{ width: "min(560px, 100%)", maxHeight: "90vh", overflowY: "auto", padding: "1.5rem", borderRadius: 14, background: "var(--modal-bg, #ffffff)", color: "var(--text-primary, #172033)", border: "1px solid var(--border-color, rgba(0,0,0,0.1))", boxShadow: "0 20px 55px rgba(15, 23, 42, 0.3)" }}>
+          <div className={genericCrm ? "generic-sales-owner-resolution-panel" : undefined} style={{ width: "min(560px, 100%)", maxHeight: "90vh", overflowY: "auto", ...(genericCrm ? { overflowX: "hidden", scrollbarWidth: "none", msOverflowStyle: "none" } : {}), padding: "1.5rem", borderRadius: 14, background: "var(--modal-bg, #ffffff)", color: "var(--text-primary, #172033)", border: "1px solid var(--border-color, rgba(0,0,0,0.1))", boxShadow: "0 20px 55px rgba(15, 23, 42, 0.3)" }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <h2 id="sales-owner-resolution-title" style={{ margin: 0 }}>Resolve {currentSalesOwnerIssue.label}</h2>
               <button type="button" aria-label="Close sales owner resolution" title="Close" onClick={() => { setStaffResolutionOpen(false); setStaffResolutionRef(""); }} style={{ border: 0, background: "transparent", color: "var(--text-secondary)", cursor: "pointer", padding: 4, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
@@ -3145,12 +3179,20 @@ function ImportModal({
                 overflow: "auto",
               }}
             >
-              <table style={{ width: "100%", borderCollapse: genericLeadWizard && wizardStep === 4 ? "separate" : "collapse", borderSpacing: genericLeadWizard && wizardStep === 4 ? 0 : undefined, fontSize: "0.85rem", color: "var(--text-primary, inherit)" }}>
+              <table style={{ width: "100%", "--generic-import-preview-table-width": genericCrm && wizardStep === 4 ? `${Math.max(1280, genericPreviewTableWidth)}px` : undefined, tableLayout: genericCrm && wizardStep === 4 ? "fixed" : undefined, borderCollapse: genericLeadWizard && wizardStep === 4 ? "separate" : "collapse", borderSpacing: genericLeadWizard && wizardStep === 4 ? 0 : undefined, fontSize: "0.85rem", color: "var(--text-primary, inherit)" }}>
+                {genericCrm && wizardStep === 4 && (
+                  <colgroup>
+                    {visibleDataPreviewHeaders.map((header) => (
+                      <col key={header} style={{ width: previewColumnWidths[header] || getGenericPreviewColumnWidth(header, previewRows) }} />
+                    ))}
+                  </colgroup>
+                )}
                 <thead>
                   <tr>
-                    {visibleDataPreviewHeaders.map((h) => (
+                    {visibleDataPreviewHeaders.map((h, headerIndex) => (
                       <th
                         key={h}
+                        aria-label={h}
                         style={genericLeadWizard && wizardStep === 4 ? {
                           ...tableHeaderCellStyle,
                           position: "sticky",
@@ -3160,9 +3202,28 @@ function ImportModal({
                           color: "var(--text-primary, inherit)",
                           opacity: 1,
                           boxShadow: "0 1px 0 var(--border-color, rgba(0,0,0,0.1))",
+                          ...(genericCrm ? {
+                            width: previewColumnWidths[h] || getGenericPreviewColumnWidth(h, previewRows),
+                            minWidth: previewColumnWidths[h] || getGenericPreviewColumnWidth(h, previewRows),
+                            maxWidth: previewColumnWidths[h] || getGenericPreviewColumnWidth(h, previewRows),
+                            userSelect: "none",
+                          } : {}),
+                          borderRight: genericCrm && headerIndex < visibleDataPreviewHeaders.length - 1
+                            ? "1px solid var(--border-color, rgba(0,0,0,0.1))"
+                            : undefined,
                         } : tableHeaderCellStyle}
                       >
                         {h}
+                        {genericCrm && (
+                          <span
+                            role="separator"
+                            aria-orientation="vertical"
+                            aria-label={`Resize ${h} preview column`}
+                            title={`Drag to resize ${h}`}
+                            onPointerDown={(event) => startPreviewColumnResize(event, h)}
+                            style={{ position: "absolute", top: 0, right: -6, zIndex: 4, width: 12, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--primary-color, var(--accent-color))" }}
+                          />
+                        )}
                       </th>
                     ))}
                   </tr>
@@ -3170,8 +3231,15 @@ function ImportModal({
                 <tbody>
                   {previewRows.map((r, i) => (
                     <tr key={i}>
-                      {visibleDataPreviewHeaders.map((h) => (
-                        <td key={h} style={tableCellStyle}>{String(r[h] || "")}</td>
+                      {visibleDataPreviewHeaders.map((h, columnIndex) => (
+                        <td
+                          key={h}
+                          style={genericCrm && wizardStep === 4
+                            ? { ...tableCellStyle, width: previewColumnWidths[h] || getGenericPreviewColumnWidth(h, previewRows), minWidth: previewColumnWidths[h] || getGenericPreviewColumnWidth(h, previewRows), maxWidth: previewColumnWidths[h] || getGenericPreviewColumnWidth(h, previewRows), borderRight: columnIndex < visibleDataPreviewHeaders.length - 1 ? "1px solid var(--border-color, rgba(0,0,0,0.1))" : undefined, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }
+                            : tableCellStyle}
+                        >
+                          {String(r[h] || "")}
+                        </td>
                       ))}
                     </tr>
                   ))}

@@ -125,6 +125,16 @@ describe('whatsappProvider — submitTemplateToMeta', () => {
 });
 
 describe('whatsappProvider — sendTemplate', () => {
+  test('sends the campaign media header, button and recipient body parameters together', async () => {
+    respondNext(200, { messages: [{ id: 'wamid.media' }] });
+    const header = { type: 'header', parameters: [{ type: 'image', image: { id: 'media123' } }] };
+    const button = { type: 'button', sub_type: 'quick_reply', index: '0', parameters: [{ type: 'payload', payload: 'Book' }] };
+    await sendTemplate({ to: '1234', templateName: 'clinic_offer', parameters: ['Priya'],
+      templateComponents: [header, button], phoneNumberId: 'phone', accessToken: 'test' });
+    expect(JSON.parse(httpsState.lastRequest.payload).template.components).toEqual([
+      header, button, { type: 'body', parameters: [{ type: 'text', text: 'Priya' }] },
+    ]);
+  });
   test('happy path → returns providerMsgId from Cloud API', async () => {
     respondNext(200, {
       messaging_product: 'whatsapp',

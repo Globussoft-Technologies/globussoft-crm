@@ -68,6 +68,7 @@ import jwt from 'jsonwebtoken';
 import prisma from '../../lib/prisma.js';
 
 const requireCJS = createRequire(import.meta.url);
+const permissionModule = requireCJS('../../middleware/requirePermission');
 const Module = requireCJS('node:module');
 
 // ── Patch lib/audit + lib/eventBus + utils/deduplication + middleware/fieldFilter
@@ -232,6 +233,7 @@ prisma.contact.update = vi.fn();
 prisma.contact.updateMany = vi.fn();
 prisma.contactAttachment = prisma.contactAttachment || {};
 prisma.contactAttachment.findMany = vi.fn();
+prisma.contactAttachment.findFirst = vi.fn();
 prisma.user = prisma.user || {};
 prisma.user.findMany = vi.fn();
 prisma.user.findFirst = vi.fn().mockResolvedValue(null);
@@ -276,6 +278,7 @@ prisma.leadCustomFieldValue.upsert = vi.fn().mockResolvedValue({});
 import express from 'express';
 import request from 'supertest';
 const contactsRouter = requireCJS('../../routes/contacts');
+const s3Service = requireCJS('../../services/s3Service');
 
 const TENANT_ID = 1;
 const USER_ID = 7;
@@ -316,6 +319,7 @@ function makeApp({ tenantId = TENANT_ID, userId = USER_ID, role = 'ADMIN', verti
 }
 
 beforeEach(() => {
+  permissionModule.PERMISSION_CACHE.delete(`${TENANT_ID}::${USER_ID}`);
   prisma.contact.findMany.mockReset().mockResolvedValue([SAMPLE_CONTACT]);
   prisma.contact.count.mockReset().mockResolvedValue(1);
   prisma.contact.findFirst.mockReset().mockResolvedValue(null);
@@ -324,6 +328,7 @@ beforeEach(() => {
   prisma.contact.update.mockReset();
   prisma.contact.updateMany.mockReset().mockResolvedValue({ count: 0 });
   prisma.contactAttachment.findMany.mockReset().mockResolvedValue([]);
+  prisma.contactAttachment.findFirst.mockReset().mockResolvedValue(null);
   prisma.user.findFirst.mockReset().mockResolvedValue(null);
   prisma.user.findMany.mockReset().mockResolvedValue([]);
   prisma.user.findUnique.mockReset().mockResolvedValue({ role: 'ADMIN', subBrandAccess: null });
@@ -371,6 +376,33 @@ describe('GET /api/contacts/:id/attachments', () => {
       expect.objectContaining({ fileUrl: '/api/uploads/web-forms/legacy.pdf' }),
       expect.objectContaining({ fileUrl: 'https://files.example.com/external.pdf' }),
     ]);
+  });
+});
+
+describe('GET /api/contacts/:id/attachments/:attachId/preview', () => {
+  test('serves legacy PDF attachments inline even when mimeType was not stored', async () => {
+    prisma.contact.findFirst
+      .mockResolvedValueOnce(SAMPLE_CONTACT)
+      .mockResolvedValueOnce(SAMPLE_CONTACT);
+    prisma.contactAttachment.findFirst.mockResolvedValueOnce({
+      id: 91,
+      contactId: SAMPLE_CONTACT.id,
+      tenantId: TENANT_ID,
+      filename: 'proposal.pdf',
+      mimeType: null,
+      fileUrl: '/api/uploads/documents/proposal.pdf',
+    });
+    vi.spyOn(s3Service, 'isLocalUrl').mockReturnValue(true);
+    vi.spyOn(s3Service, 'readLocalFile').mockResolvedValue(Buffer.from('%PDF-1.7'));
+
+    const res = await request(makeApp()).get('/api/contacts/9001/attachments/91/preview');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toMatch(/^application\/pdf/);
+    expect(res.headers['content-disposition']).toBe('inline');
+    expect(res.body.toString()).toBe('%PDF-1.7');
+    s3Service.isLocalUrl.mockRestore();
+    s3Service.readLocalFile.mockRestore();
   });
 });
 
@@ -605,6 +637,12 @@ describe('GET /api/contacts — list', () => {
   });
 
   test('Wellness Leads include converted customer contacts when CRM statuses are requested', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'wellness' });
+    permissionModule.PERMISSION_CACHE.set(`${TENANT_ID}::${USER_ID}`, {
+      permissions: new Set(['leads.read']),
+      timestamp: Date.now(),
+      vertical: 'wellness',
+    });
     const customer = { ...SAMPLE_CONTACT, id: 9002, status: 'Customer' };
     prisma.contact.findMany.mockResolvedValueOnce([customer]);
 

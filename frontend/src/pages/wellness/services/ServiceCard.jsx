@@ -9,7 +9,7 @@ import ImageUploadField from './ImageUploadField';
 export default function ServiceCard({ service, onChanged, onOpen, editRequested, onEditConsumed }) {
   const notify = useNotify();
   const { hasPermission, isReady: permsReady } = usePermissions();
-  const canManageServices = permsReady && hasPermission('services', 'write');
+  const canUpdateServices = permsReady && hasPermission('wellness_services', 'update');
   const [editing, setEditing] = useState(false);
   // Hydrate the draft with a flat `imageUrl` (first of the JSON array) so
   // the inline ImageUploadField stays controlled.
@@ -149,7 +149,7 @@ export default function ServiceCard({ service, onChanged, onOpen, editRequested,
         <span style={{ background: tierColor[service.ticketTier], color: '#fff', padding: '0.15rem 0.5rem', borderRadius: 4, fontSize: '0.65rem', textTransform: 'uppercase', fontWeight: 600, lineHeight: 1.4 }}>
           {service.ticketTier}
         </span>
-        {canManageServices && (
+        {canUpdateServices && (
           <>
             <button onClick={(e) => { e.stopPropagation(); setEditing(true); }} aria-label={`Edit service ${service.name}`} title="Edit" style={iconBtn}><Pencil size={12} /></button>
             <button onClick={(e) => { e.stopPropagation(); remove(); }} aria-label={`Deactivate service ${service.name}`} title="Deactivate" style={{ ...iconBtn, color: 'var(--danger-color)' }}><Trash2 size={12} /></button>

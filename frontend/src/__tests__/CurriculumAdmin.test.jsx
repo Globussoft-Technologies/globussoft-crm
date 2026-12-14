@@ -311,6 +311,10 @@ describe('<CurriculumAdmin /> — create modal', () => {
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalled());
     fireEvent.click(screen.getByTestId('curriculum-mapping-new'));
     expect(await screen.findByText(/New Curriculum Mapping/i)).toBeInTheDocument();
+    const modal = screen.getByText('New Curriculum Mapping').closest('.curriculum-mapping-modal');
+    expect(modal).toHaveStyle({ display: 'flex', overflow: 'hidden' });
+    expect(modal.querySelector('.curriculum-mapping-modal__fields')).toHaveStyle({ overflowY: 'auto', minHeight: '0' });
+    expect(modal.querySelector('[data-testid="curriculum-form-submit"]')).toBeInTheDocument();
     expect(screen.getByTestId('curriculum-form-curriculum')).toBeInTheDocument();
     expect(screen.getByTestId('curriculum-form-grade')).toBeInTheDocument();
     expect(screen.getByTestId('curriculum-form-subject')).toBeInTheDocument();

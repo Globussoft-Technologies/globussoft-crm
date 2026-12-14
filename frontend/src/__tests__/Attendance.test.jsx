@@ -836,7 +836,7 @@ describe('<Attendance /> — wellness regularisation', () => {
     expect(JSON.parse(patchCall[1].body)).toMatchObject({ decision: 'APPROVE', reviewNote: 'Verified against the clinic register' });
   });
 
-  it('does not show the request approval inbox to managers', async () => {
+  it('does not show team attendance or the approval inbox without an attendance manage grant', async () => {
     fetchApiMock.mockImplementation((url) => {
       if (url.startsWith('/api/attendance/me')) return Promise.resolve([makeMyRow()]);
       if (url.startsWith('/api/attendance/summary')) return Promise.resolve({ byUser: {} });
@@ -844,14 +844,12 @@ describe('<Attendance /> — wellness regularisation', () => {
       return Promise.resolve(null);
     });
 
-    const user = userEvent.setup();
     renderAttendance({ user: {
       ...adminUser, role: 'MANAGER', isOwner: false,
       permissions: ['attendance.read', 'reports.read'],
     } });
     expect(screen.queryByRole('tab', { name: /Attendance Regularisation/i })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: /All Staff/i }));
-    expect(await screen.findByText(/All Staff — Selected Period/i)).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: /All Staff/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Attendance Regularization Requests/i })).not.toBeInTheDocument();
     expect(fetchApiMock.mock.calls.some(([url]) => url === '/api/attendance/regularization-requests?status=PENDING')).toBe(false);
   });

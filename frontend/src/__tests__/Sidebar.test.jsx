@@ -740,8 +740,17 @@ describe('Sidebar — load-bearing render surface', () => {
         vertical: 'wellness',
         role: 'ADMIN',
         path: '/settings/roles',
+        permissions: [
+          'wellness_whatsapp_chatbox.read',
+          'wellness_whatsapp_campaigns.read',
+          'wellness_whatsapp_templates.read',
+          'wellness_whatsapp_automations.read',
+        ],
         accessiblePages: [
-          { category: 'Leads & Revenue', path: '/wellness/whatsapp', label: 'WhatsApp Threads', requiredPermissions: [{ module: 'whatsapp', action: 'read' }] },
+          { category: 'Leads & Revenue', path: '/wellness/whatsapp', label: 'WhatsApp Threads', requiredPermissions: [{ module: 'wellness_whatsapp_chatbox', action: 'read' }] },
+          { category: 'Leads & Revenue', path: '/wellness/whatsapp/campaigns', label: 'WhatsApp Campaigns', requiredPermissions: [{ module: 'wellness_whatsapp_campaigns', action: 'read' }] },
+          { category: 'Leads & Revenue', path: '/wellness/whatsapp/templates', label: 'WhatsApp Templates', requiredPermissions: [{ module: 'wellness_whatsapp_templates', action: 'read' }] },
+          { category: 'Leads & Revenue', path: '/wellness/whatsapp/automation', label: 'WhatsApp Automation', requiredPermissions: [{ module: 'wellness_whatsapp_automations', action: 'read' }] },
         ],
         hiddenPagePaths: ['/marketing'],
       });
@@ -758,7 +767,7 @@ describe('Sidebar — load-bearing render surface', () => {
         vertical: 'wellness',
         role: 'ADMIN',
         accessiblePages: [
-          { category: 'Leads & Revenue', path: '/wellness/whatsapp', label: 'WhatsApp', requiredPermissions: [{ module: 'whatsapp', action: 'read' }] },
+          { category: 'Leads & Revenue', path: '/wellness/whatsapp', label: 'WhatsApp', requiredPermissions: [{ module: 'wellness_whatsapp_chatbox', action: 'read' }] },
         ],
         hiddenPagePaths: ['/wellness/whatsapp'],
       });

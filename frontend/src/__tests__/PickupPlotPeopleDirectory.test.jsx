@@ -66,7 +66,7 @@ describe('<TransportPersons />', () => {
     expect(screen.getByTestId('transport-directory-page')).toHaveStyle({ overflow: 'hidden', minHeight: '0' });
     expect(screen.getByTestId('transport-directory-table-scroll')).toHaveClass('pickup-plot-table-scroll', 'pickup-plot-table-body-scroll');
     expect(screen.getByTestId('transport-directory-table-scroll')).toHaveStyle({
-      flex: '0 0 auto', maxHeight: 'calc(100vh - 260px)', overflowY: 'auto', minHeight: '0',
+      flex: '0 0 auto', maxHeight: 'calc(100vh - 260px)', overflowY: 'hidden', minHeight: '0',
     });
     expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveStyle({
       position: 'sticky', top: '0px', color: 'var(--text-primary)',
@@ -211,6 +211,11 @@ describe('<TransportPersons />', () => {
     expect(screen.getAllByRole('separator', { name: /Resize .+ column/ })).toHaveLength(9);
     expect(screen.getByText(/KA 01 AB 1234/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add Transport Person' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add Transport Person' });
+    expect(dialog).toHaveClass('pickup-person-modal--generic');
+    expect(dialog.querySelector('.pickup-person-modal__header')).toBeInTheDocument();
+    expect(dialog.querySelector('.pickup-person-modal__body')).toBeInTheDocument();
+    expect(dialog.querySelector('.pickup-person-modal__footer')).toBeInTheDocument();
     const workEmail = screen.getByLabelText('Work email *');
     const loginSetup = screen.getByRole('combobox', { name: 'Transport login setup' });
     const nameInput = screen.getByLabelText('Name *');
@@ -520,7 +525,7 @@ describe('<PlotBrokers />', () => {
     expect(screen.getByTestId('broker-directory-page')).toHaveStyle({ overflow: 'hidden', minHeight: '0' });
     expect(screen.getByTestId('broker-directory-table-scroll')).toHaveClass('pickup-plot-table-scroll', 'pickup-plot-table-body-scroll');
     expect(screen.getByTestId('broker-directory-table-scroll')).toHaveStyle({
-      flex: '0 0 auto', maxHeight: 'calc(100vh - 260px)', overflowY: 'auto', minHeight: '0',
+      flex: '0 0 auto', maxHeight: 'calc(100vh - 260px)', overflowY: 'hidden', minHeight: '0',
     });
     expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveStyle({
       position: 'sticky', top: '0px', color: 'var(--text-primary)',

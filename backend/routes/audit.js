@@ -1,6 +1,7 @@
 const router = require("express").Router();
 const prisma = require("../lib/prisma");
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const {
   resolveAuditTenantScope,
   auditTenantWhere,
@@ -10,7 +11,11 @@ const {
 
 // GET / — tenant-scoped audit history. Admin-only because details can contain
 // sensitive change data and personal information.
-router.get("/", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.get(
+  "/",
+  verifyToken,
+  roleOrWellnessPermissionForSharedRoute(["ADMIN"], [{ module: "audit", action: "read" }]),
+  async (req, res) => {
   try {
     const scope = await resolveAuditTenantScope(req.user.tenantId);
     if (!scope) {

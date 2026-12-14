@@ -304,13 +304,12 @@ test.describe('Wellness Dashboard API — tenant vertical gate (#325)', () => {
 });
 
 // =====================================================================
-// 3. /dashboard — wellness-role gate (#207/#216)
+// 3. /dashboard — dedicated permission gate (#207/#216)
 // =====================================================================
-// The /dashboard endpoint is gated by verifyWellnessRole(["admin", "manager"]).
-// Clinical roles (doctor / professional / helper / telecaller) must NOT see
-// org-wide P&L. This is the regression class that #207/#216 originally fixed.
+// The /dashboard endpoint requires the dedicated owner-dashboard permission.
+// Broad reports.read grants must not expose org-wide P&L.
 
-test.describe('Wellness Dashboard API — wellnessRole gate (#207/#216)', () => {
+test.describe('Wellness Dashboard API — dedicated permission gate (#207/#216)', () => {
   test('doctor → 403 WELLNESS_ROLE_FORBIDDEN on /dashboard', async ({ request }) => {
     const res = await authGet(request, '/api/wellness/dashboard', 'doctor');
     expect(res.status()).toBe(403);

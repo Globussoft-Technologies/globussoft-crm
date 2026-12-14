@@ -184,7 +184,7 @@ describe('UserSettings (Notification Settings)', () => {
         return Promise.resolve({});
       });
       const user = userEvent.setup();
-      render(<NotificationEmailCcSettings isAdmin />);
+      render(<NotificationEmailCcSettings canManage />);
 
       const addPerson = await screen.findByRole('button', { name: 'Add person' });
       expect(screen.queryByRole('textbox', { name: 'Search staff by name or email' })).toBeNull();
@@ -237,7 +237,7 @@ describe('UserSettings (Notification Settings)', () => {
         defaultReceiverEmail: 'admin@example.com',
       });
       const user = userEvent.setup();
-      render(<NotificationEmailCcSettings isAdmin />);
+      render(<NotificationEmailCcSettings canManage />);
 
       const emailInput = await screen.findByLabelText('Add an email address');
       await user.type(emailInput, 'draft@example.com');
@@ -272,7 +272,7 @@ describe('UserSettings (Notification Settings)', () => {
         return Promise.resolve({});
       });
       const user = userEvent.setup();
-      render(<NotificationEmailCcSettings isAdmin />);
+      render(<NotificationEmailCcSettings canManage />);
 
       await user.type(await screen.findByLabelText('Add an email address'), 'copy@example.com');
       await user.click(screen.getByRole('button', { name: 'Add', exact: true }));
@@ -292,7 +292,7 @@ describe('UserSettings (Notification Settings)', () => {
     });
 
     it('does not render recipient management for non-admins', () => {
-      const { container } = render(<NotificationEmailCcSettings isAdmin={false} />);
+      const { container } = render(<NotificationEmailCcSettings canManage={false} />);
       expect(container).toBeEmptyDOMElement();
       expect(fetchApiMock).not.toHaveBeenCalled();
     });

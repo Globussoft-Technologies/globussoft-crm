@@ -55,7 +55,10 @@ const mocks = vi.hoisted(() => {
     service: { findUnique: vi.fn(), findFirst: vi.fn() },
     // user.findFirst is hit by assignDoctor to validate the new doctor's
     // tenant + role + active status.
-    user: { findFirst: vi.fn() },
+    user: { findFirst: vi.fn(), update: vi.fn() },
+    patient: { update: vi.fn() },
+    contact: { updateMany: vi.fn() },
+    $transaction: async work => work(prismaMock),
   };
   const auditMock = { writeAudit: vi.fn().mockResolvedValue(undefined) };
   const eventBusMock = { emitEvent: vi.fn().mockResolvedValue(undefined) };
@@ -137,11 +140,24 @@ describe('appointmentService.bookAppointment', () => {
     };
     mocks.prisma.visit.create.mockResolvedValue(fakeVisit);
 
-    const { visit } = await svc.bookAppointment(baseBookingInput());
+    mocks.prisma.patient.update.mockResolvedValue({ id: 100, contactId: 82 });
+    const { visit } = await svc.bookAppointment(baseBookingInput({ bookingPhone: '+919876543210' }));
 
     expect(visit).toEqual(fakeVisit);
     expect(mocks.prisma.visit.create).toHaveBeenCalledTimes(1);
     const createArgs = mocks.prisma.visit.create.mock.calls[0][0];
+    expect(mocks.prisma.user.update).toHaveBeenCalledWith({
+      where: { id: 999, tenantId: 1 }, data: { phone: '+919876543210' },
+    });
+    expect(mocks.prisma.patient.update).toHaveBeenCalledWith({
+      where: { id: 100, tenantId: 1, userId: 999, deletedAt: null },
+      data: { phone: '+919876543210', normalizedPhone: expect.any(String) },
+    });
+    expect(mocks.prisma.contact.updateMany).toHaveBeenCalledWith({
+      where: { id: 82, tenantId: 1, deletedAt: null },
+      data: { phone: '+919876543210' },
+    });
+    expect(createArgs.data.bookingPhone).toBe('+919876543210');
     expect(createArgs.data.status).toBe('booked');
     expect(createArgs.data.bookingType).toBe('CLINIC_VISIT');
     expect(createArgs.data.reason).toBe('Routine consult');

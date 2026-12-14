@@ -589,7 +589,8 @@ describe('Layout', () => {
     renderTravelLayout();
     const btn = screen.getByRole('button', { name: /Show travel keyboard shortcuts/i });
     expect(btn).toBeInTheDocument();
-    expect(btn).toHaveAttribute('title', expect.stringMatching(/Ctrl\+\//));
+    expect(btn).toHaveAttribute('data-icon-tip', expect.stringMatching(/Ctrl\+\//));
+    expect(btn).toHaveAttribute('data-tip-position', 'below');
   });
 
   it('opens the travel keyboard-shortcuts dialog when the info button is clicked', () => {
@@ -597,6 +598,10 @@ describe('Layout', () => {
     fireEvent.click(screen.getByRole('button', { name: /Show travel keyboard shortcuts/i }));
     expect(screen.getByRole('dialog', { name: /Travel keyboard shortcuts/i })).toBeInTheDocument();
     expect(screen.getByText(/Show keyboard shortcuts/i)).toBeInTheDocument();
+    expect(screen.queryByText('Travel pipeline')).not.toBeInTheDocument();
+    expect(screen.queryByText('G then P')).not.toBeInTheDocument();
+    expect(screen.queryByText('WhatsApp')).not.toBeInTheDocument();
+    expect(screen.queryByText('G then W')).not.toBeInTheDocument();
   });
 
   it('renders travel shortcuts on shared top-level pages inside the travel sidepanel', () => {

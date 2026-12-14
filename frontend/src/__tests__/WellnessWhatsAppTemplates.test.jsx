@@ -71,6 +71,34 @@ beforeEach(() => {
 });
 
 describe('Wellness WhatsApp template library', () => {
+  it('offers a matching file picker for each media header', async () => {
+    setupApi();
+    renderWellnessPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Create template' }));
+    for (const [format, accept] of [['IMAGE', 'image/jpeg,image/png'], ['VIDEO', 'video/mp4'], ['DOCUMENT', 'application/pdf']]) {
+      fireEvent.change(screen.getByLabelText('Header format'), { target: { value: format } });
+      const picker = screen.getByLabelText(/Upload sample/i);
+      expect(picker).toHaveAttribute('type', 'file');
+      expect(picker).toHaveAttribute('accept', accept);
+    }
+  });
+  it('expands the saved message including the full body, header, footer and buttons', async () => {
+    const body = 'A long reminder for {{1}}. '.repeat(6).trim();
+    fetchApiMock.mockImplementation(async url => url === '/api/whatsapp/templates' ? [{
+      ...TEMPLATES[0], body, headerType: 'TEXT', headerContent: 'Visit reminder',
+      footer: 'See you soon', buttons: JSON.stringify([{ type: 'QUICK_REPLY', text: 'Confirm' }]),
+    }] : CAMPAIGNS);
+    renderWellnessPage();
+    const toggle = await screen.findByRole('button', { name: 'Preview service_follow_up' });
+    fireEvent.click(toggle);
+    const preview = within(screen.getByLabelText('Template preview'));
+    for (const text of ['Visit reminder', body, 'See you soon', 'Confirm']) {
+      expect(preview.getByText(text)).toBeVisible();
+    }
+    fireEvent.click(toggle);
+    expect(screen.queryByLabelText('Template preview')).toBeNull();
+  });
+
   it('marks saved approvals that need verification against the active Meta account', async () => {
     fetchApiMock.mockImplementation(async (url) => {
       if (url === '/api/whatsapp/templates') return [{

@@ -69,7 +69,7 @@ vi.mock('../utils/api', () => ({
 
 import { fetchApi } from '../utils/api';
 
-const PLACEHOLDER = /Search (?:pages, contacts|Travel CRM)/i;
+const PLACEHOLDER = /Search (?:pages, contacts|trips, contacts, leads)/i;
 
 function pressKey(key, { ctrl = false, meta = false } = {}) {
   fireEvent.keyDown(window, { key, ctrlKey: ctrl, metaKey: meta });
@@ -132,7 +132,6 @@ describe('Omnibar (inline top-bar)', () => {
   it.each([
     ['generic', 'Search pages, contacts, deals, invoices, campaigns, sequences, surveys…'],
     ['wellness', 'Search pages, contacts, deals, invoices, campaigns, sequences, surveys…'],
-    ['travel', 'Search Travel CRM…'],
   ])('marquees the empty %s CRM search hint without changing the input', async (vertical, hint) => {
     await renderOmnibarWithAuth({
       user: { userId: 1, role: 'ADMIN' },
@@ -155,6 +154,19 @@ describe('Omnibar (inline top-bar)', () => {
       expect(screen.queryByTestId('omnibar-placeholder-marquee')).not.toBeInTheDocument();
     });
     expect(input).toHaveFocus();
+  });
+
+  it('shows a static search hint without a marquee in Travel', async () => {
+    await renderOmnibarWithAuth({
+      user: { userId: 1, role: 'ADMIN' },
+      token: 'tk',
+      tenant: { vertical: 'travel' },
+      loading: false,
+    });
+
+    const input = screen.getByPlaceholderText('Search trips, contacts, leads, and more...');
+    expect(input).toHaveClass('omnibar-search-input--travel');
+    expect(screen.queryByTestId('omnibar-placeholder-marquee')).not.toBeInTheDocument();
   });
 
   it('Ctrl+K focuses the search input', async () => {

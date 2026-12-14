@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Edit2, Eye, Handshake, MapPin, Phone, Plus, Power, Truck, X } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
@@ -9,6 +9,7 @@ import ResizableTableHeader from './ResizableTableHeader';
 import useResizableColumnWidths from '../utils/useResizableColumnWidths';
 import { serviceAreasForPlots } from '../utils/plotServiceAreas';
 import PageHeaderInfo from './PageHeaderInfo';
+import { AuthContext } from '../App';
 import {
   expandPlotGroupKeys,
   groupPlotsByName,
@@ -228,16 +229,16 @@ function Field({ label, children, error, errorId, full = false }) {
   );
 }
 
-function Modal({ title, saving, onClose, onSave, children }) {
+function Modal({ title, saving, onClose, onSave, children, isGeneric = false }) {
   return (
     <div role="presentation" style={{ position: 'fixed', inset: 0, zIndex: 300, padding: '1rem', background: 'rgba(15,23,42,.62)', display: 'grid', placeItems: 'center' }}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="card" style={{ width: 'min(680px, 100%)', maxHeight: '90vh', overflowY: 'auto', padding: '1.5rem', opacity: 1, background: 'var(--popover-bg, #fff)', backdropFilter: 'none', color: 'var(--text-primary)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: '1.25rem' }}>
+      <div role="dialog" aria-modal="true" aria-label={title} className={`card${isGeneric ? ' pickup-person-modal--generic' : ''}`} style={{ width: 'min(680px, 100%)', maxHeight: '90vh', overflowY: 'auto', padding: '1.5rem', opacity: 1, background: 'var(--popover-bg, #fff)', backdropFilter: 'none', color: 'var(--text-primary)' }}>
+        <div className="pickup-person-modal__header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: '1.25rem' }}>
           <h2 style={{ margin: 0, fontSize: '1.25rem' }}>{title}</h2>
           <button type="button" aria-label="Close dialog" onClick={onClose} style={{ border: 0, background: 'transparent', color: 'var(--text-secondary)', cursor: 'pointer' }}><X size={21} /></button>
         </div>
-        {children}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: '1.4rem' }}>
+        <div className="pickup-person-modal__body">{children}</div>
+        <div className="pickup-person-modal__footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: '1.4rem' }}>
           <button type="button" className="btn-secondary" onClick={onClose} disabled={saving}>Cancel</button>
           <button type="button" className="btn-primary" onClick={onSave} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
         </div>
@@ -327,6 +328,8 @@ function CustomerSelector({ customerOptions, selectedIds, onChange, onView }) {
 }
 
 export default function PickupPlotPeopleDirectory({ type }) {
+  const { tenant } = useContext(AuthContext);
+  const isGeneric = (tenant?.vertical || 'generic') === 'generic';
   const config = CONFIG[type];
   const columns = PEOPLE_TABLE_COLUMNS[type];
   const notify = useNotify();
@@ -631,7 +634,7 @@ export default function PickupPlotPeopleDirectory({ type }) {
           data-testid={`${type}-directory-table-scroll`}
           style={{
             flex: '0 0 auto', minHeight: 0, maxHeight: 'calc(100vh - 260px)', width: '100%', maxWidth: '100%',
-            overflowX: 'auto', overflowY: 'auto', padding: 0, boxSizing: 'border-box',
+            overflowX: 'auto', overflowY: isGeneric ? 'hidden' : 'auto', padding: 0, boxSizing: 'border-box',
             scrollbarGutter: 'stable', overscrollBehavior: 'contain',
           }}
         >
@@ -683,7 +686,7 @@ export default function PickupPlotPeopleDirectory({ type }) {
           </div>
         </div>
 
-      {editing && <Modal title={`${editing.id ? 'Edit' : 'Add'} ${type === 'transport' ? 'Transport Person' : 'Sales Executive'}`} saving={saving} onClose={() => { setEditing(null); setServiceAreasOpen(false); setSelectedCustomersOpen(false); }} onSave={save}>
+      {editing && <Modal title={`${editing.id ? 'Edit' : 'Add'} ${type === 'transport' ? 'Transport Person' : 'Sales Executive'}`} saving={saving} onClose={() => { setEditing(null); setServiceAreasOpen(false); setSelectedCustomersOpen(false); }} onSave={save} isGeneric={isGeneric}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 14 }}>
           {!editing.id && <Field label="Login account">
             <select

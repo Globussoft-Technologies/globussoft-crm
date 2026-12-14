@@ -127,11 +127,12 @@ import express from 'express';
 import request from 'supertest';
 const calendarOutlookRouter = requireCJS('../../routes/calendar_outlook');
 
-function makeApp({ tenantId = 1, userId = 7 } = {}) {
+function makeApp({ tenantId = 1, userId = 7, role = 'USER', vertical = 'generic' } = {}) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    req.user = { userId, tenantId };
+    req.user = { userId, tenantId, role, vertical };
+    req.permissionTenant = { id: tenantId, vertical };
     next();
   });
   app.use('/api/calendar/outlook', calendarOutlookRouter);

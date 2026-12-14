@@ -6,7 +6,7 @@ import { useNotify } from '../utils/notify';
 const ENDPOINT = '/api/notifications/email-cc-recipients';
 const EMAIL_PATTERN = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/;
 
-export default function NotificationEmailCcSettings({ isAdmin, onClose }) {
+export default function NotificationEmailCcSettings({ canManage, onClose }) {
   const notify = useNotify();
   const [staff, setStaff] = useState([]);
   const [staffSearch, setStaffSearch] = useState('');
@@ -24,7 +24,7 @@ export default function NotificationEmailCcSettings({ isAdmin, onClose }) {
   const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!canManage) return;
     let active = true;
     fetchApi(ENDPOINT)
       .then((data) => {
@@ -52,13 +52,13 @@ export default function NotificationEmailCcSettings({ isAdmin, onClose }) {
     return () => {
       active = false;
     };
-  }, [isAdmin, notify]);
+  }, [canManage, notify]);
 
   useEffect(() => {
     if (staffPickerOpen) staffSearchInput.current?.focus();
   }, [staffPickerOpen]);
 
-  if (!isAdmin) return null;
+  if (!canManage) return null;
 
   const toggleStaffRecipient = (userId) => {
     setStaffUserIds((current) => current.includes(userId)

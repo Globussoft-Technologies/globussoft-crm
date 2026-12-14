@@ -215,6 +215,10 @@ body[data-vertical="generic"] .quotes-stat-grid { display: flex; align-items: ce
 .quotes-dialog-header .quotes-kicker { color: rgba(255,255,255,0.7); }
 .quotes-dialog-header > .quotes-icon-button { color: rgba(255,255,255,0.9); border-color: rgba(255,255,255,0.22); background: rgba(255,255,255,0.1); }
 .quotes-form { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 1.25rem; }
+.quotes-dialog--generic { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.quotes-form--generic { min-height: 0; height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; padding: 0; scrollbar-gutter: auto; }
+.quotes-form-body--generic { min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 1.25rem; }
+.quotes-dialog--generic .quotes-form-footer { position: relative; z-index: 2; flex: 0 0 auto; margin: 0; padding: 0.9rem 1.25rem; background: var(--surface-color); }
 .quotes-import-dialog { width: min(620px, 100%); max-height: min(90vh, 620px); max-height: min(90dvh, 620px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border-color); border-radius: 1rem; background: var(--bg-color); box-shadow: 0 2rem 5rem rgba(15, 23, 42, 0.28); }
 .quotes-import-dialog-header { flex: 0 0 auto; display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: 1.3rem 1.4rem; color: #fff; background: linear-gradient(125deg, color-mix(in srgb, var(--quotes-accent) 92%, #0f172a), color-mix(in srgb, var(--quotes-accent) 65%, #0f172a)); }
 .quotes-import-dialog-header h2 { margin: 0.22rem 0 0; font-size: 1.2rem; letter-spacing: -0.03em; }

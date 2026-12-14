@@ -1549,6 +1549,7 @@ export default function Trips() {
         <button
           ref={filtersButtonRef}
           type="button"
+          className="travel-trips-page__filter-action"
           onClick={() => {
             if (filtersOpen) {
               setFiltersOpen(false);
@@ -1586,6 +1587,7 @@ export default function Trips() {
         </button>
         <button
           type="button"
+          className="travel-trips-page__refresh-action"
           onClick={() => load({ reset: true })}
           style={refreshBtn}
           aria-label="Reload list"

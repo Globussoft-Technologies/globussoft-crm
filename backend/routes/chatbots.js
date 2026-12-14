@@ -1,11 +1,27 @@
 const router = require("express").Router();
 const prisma = require("../lib/prisma");
-const { verifyToken, verifyRole } = require("../middleware/auth");
-// #527 (CRIT-02 hardening): chatbot CRUD + activate/deactivate are admin-only.
-// GET stays open (USERs may need to see the bot list). POST /chat/:botId is
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
+// Wellness chatbot management follows the role matrix. Other verticals keep
+// the existing ADMIN mutation policy. POST /chat/:botId is
 // the actual chat-usage endpoint and stays open to all auth users — that's
 // what bots are FOR.
-const adminOnly = [verifyToken, verifyRole(["ADMIN"])];
+const chatbotReadGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER", "USER"],
+  [{ module: "chatbots", action: "read" }],
+);
+const chatbotWriteGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "chatbots", action: "write" }],
+);
+const chatbotDeleteGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "chatbots", action: "delete" }],
+);
+const chatbotManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "chatbots", action: "manage" }],
+);
 
 // ── Helpers ────────────────────────────────────────────────────────
 function parseJSON(s, fallback) {
@@ -121,7 +137,7 @@ function runEngine(flow, currentNodeId, userMessage) {
 // ── Authenticated routes ───────────────────────────────────────────
 
 // GET /api/chatbots
-router.get("/", async (req, res) => {
+router.get("/", verifyToken, chatbotReadGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     // #920 slice 19 — payload reduction via opt-in slim shape. When the
@@ -177,7 +193,7 @@ router.get("/", async (req, res) => {
 });
 
 // POST /api/chatbots
-router.post("/", ...adminOnly, async (req, res) => {
+router.post("/", verifyToken, chatbotWriteGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const { name, flow } = req.body || {};
@@ -232,7 +248,7 @@ router.post("/", ...adminOnly, async (req, res) => {
 // the /:id family or `:id="stats"` would 404 (NaN parseInt) before
 // reaching this handler.
 // ============================================================================
-router.get("/stats", verifyToken, async (req, res) => {
+router.get("/stats", verifyToken, chatbotReadGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
 
@@ -326,7 +342,7 @@ router.get("/stats", verifyToken, async (req, res) => {
 });
 
 // GET /api/chatbots/:id
-router.get("/:id", async (req, res) => {
+router.get("/:id", verifyToken, chatbotReadGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const id = parseInt(req.params.id, 10);
@@ -340,7 +356,7 @@ router.get("/:id", async (req, res) => {
 });
 
 // PUT /api/chatbots/:id
-router.put("/:id", ...adminOnly, async (req, res) => {
+router.put("/:id", verifyToken, chatbotWriteGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const id = parseInt(req.params.id, 10);
@@ -360,7 +376,7 @@ router.put("/:id", ...adminOnly, async (req, res) => {
 });
 
 // DELETE /api/chatbots/:id
-router.delete("/:id", ...adminOnly, async (req, res) => {
+router.delete("/:id", verifyToken, chatbotDeleteGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const id = parseInt(req.params.id, 10);
@@ -376,7 +392,7 @@ router.delete("/:id", ...adminOnly, async (req, res) => {
 });
 
 // POST /api/chatbots/:id/activate
-router.post("/:id/activate", ...adminOnly, async (req, res) => {
+router.post("/:id/activate", verifyToken, chatbotManageGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const id = parseInt(req.params.id, 10);
@@ -391,7 +407,7 @@ router.post("/:id/activate", ...adminOnly, async (req, res) => {
 });
 
 // POST /api/chatbots/:id/deactivate
-router.post("/:id/deactivate", ...adminOnly, async (req, res) => {
+router.post("/:id/deactivate", verifyToken, chatbotManageGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const id = parseInt(req.params.id, 10);
@@ -406,7 +422,7 @@ router.post("/:id/deactivate", ...adminOnly, async (req, res) => {
 });
 
 // GET /api/chatbots/:id/conversations
-router.get("/:id/conversations", async (req, res) => {
+router.get("/:id/conversations", verifyToken, chatbotReadGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const id = parseInt(req.params.id, 10);

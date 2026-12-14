@@ -193,7 +193,7 @@ describe('<SessionRequestsPanel />', () => {
       if (url === '/api/wellness/packages/session-requests') return Promise.resolve({ requests });
       return Promise.resolve({});
     });
-    return render(<SessionRequestsPanel doctors={doctors} onHandled={vi.fn()} />);
+    return render(<SessionRequestsPanel doctors={doctors} canUpdate onHandled={vi.fn()} />);
   };
 
   it('shows who is waiting, for what, and how much of their package is left', async () => {

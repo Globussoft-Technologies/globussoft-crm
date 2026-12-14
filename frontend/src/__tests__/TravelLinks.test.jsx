@@ -22,9 +22,9 @@ const linkStyles = readFileSync(
 vi.mock("../utils/api", () => ({ fetchApi: vi.fn() }));
 vi.mock("../utils/notify", () => ({ useNotify: () => notify }));
 
-function renderPage() {
+function renderPage(initialEntry = "/travel/links") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <AuthContext.Provider
         value={{
           tenant: { slug: "travelstall", vertical: "travel" },
@@ -86,6 +86,23 @@ beforeEach(() => {
 });
 
 describe("TravelLinks", () => {
+  it("shows the dashboard back link only for dashboard-origin navigation", async () => {
+    const { unmount } = renderPage({
+      pathname: "/travel/links",
+      state: { fromTravelDashboard: true },
+    });
+
+    expect(
+      await screen.findByRole("link", { name: "Back to dashboard" }),
+    ).toHaveAttribute("href", "/travel");
+
+    unmount();
+    renderPage();
+    expect(
+      screen.queryByRole("link", { name: "Back to dashboard" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows reusable public forms and published travel pages with current-origin URLs", async () => {
     renderPage();
 

@@ -41,6 +41,19 @@ const subBrandThemesRouter = requireCJS('../../routes/sub_brand_themes');
 function makeApp() {
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => {
+    const authorization = req.headers.authorization || '';
+    const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : null;
+    if (token) {
+      try {
+        const decoded = jwt.verify(token, JWT_SECRET);
+        req.permissionTenant = { id: decoded.tenantId, vertical: 'travel' };
+      } catch (_error) {
+        // verifyToken below owns invalid-token handling.
+      }
+    }
+    next();
+  });
   app.use('/api/tenant/sub-brand-themes', subBrandThemesRouter);
   return app;
 }

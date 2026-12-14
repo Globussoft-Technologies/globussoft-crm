@@ -285,7 +285,7 @@ describe("Leads split-table surface contract", () => {
     document.body.removeAttribute("data-vertical");
     style.remove();
     baseline.remove();
-  });
+  }, 20000); // CSS style recalculation can exceed the default timeout in full CI shards.
 
   it("keeps large-screen density across the Generic CRM 150% desktop range", () => {
     expect(css).toMatch(
@@ -452,7 +452,7 @@ describe("Generic CRM Leads filter drawer density contract", () => {
       /\.generic-import-wizard--step-4\s*\{[^}]*font-size:\s*0\.8125rem/s,
     );
     expect(pageCss).toMatch(
-      /\.generic-import-wizard--step-4\s+\[data-testid="generic-import-preview-scroll"\]\s+table\s*\{[^}]*width:\s*max-content\s*!important[^}]*min-width:\s*max\(100%,\s*80rem\)[^}]*font-size:\s*0\.8125rem\s*!important/s,
+      /\.generic-import-wizard--step-4\s+\[data-testid="generic-import-preview-scroll"\]\s+table\s*\{[^}]*width:\s*var\(--generic-import-preview-table-width,\s*max-content\)\s*!important[^}]*min-width:\s*100%[^}]*font-size:\s*0\.8125rem\s*!important/s,
     );
   });
 

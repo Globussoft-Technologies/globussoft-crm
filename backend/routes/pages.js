@@ -94,12 +94,6 @@ router.get('/me', verifyToken, async (req, res) => {
       });
     }
     const perms = await getUserPermissions(req.user.tenantId, req.user.userId);
-    // Admins and managers book walk-ins on behalf of patients. Keep this
-    // operational page visible to them even when their broader appointment
-    // permissions are tailored to oversight.
-    if (req.user.role === 'ADMIN' || req.user.role === 'MANAGER') {
-      perms.add('book_appointment.write');
-    }
     const pages = filterPagesByTenantVisibility(
       vertical === 'wellness'
         ? getAccessibleTenantSidebarPages(vertical, perms)

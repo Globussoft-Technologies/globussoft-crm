@@ -78,7 +78,10 @@ const ALLOWED_TASK_OUTCOMES = new Set([
   "no_show",
 ]);
 const VALID_EXTENSION_SOURCES = new Set(["gmail", "whatsapp"]);
-function canViewAllTasks(req) {
+async function canViewAllTasks(req) {
+  if (req.user?.vertical === "wellness") {
+    return userHasPermission(req.user, "tasks", "read");
+  }
   return ["ADMIN", "MANAGER", "OWNER"].includes(String(req.user?.role || "").toUpperCase());
 }
 
@@ -564,8 +567,8 @@ router.get("/", verifyToken, async (req, res) => {
         where.userId = req.user.userId;
       }
     } else if (travelTenant) {
-      if (!canViewAllTasks(req)) where.userId = req.user.userId;
-    } else if (!canViewAllTasks(req)) {
+      if (!await canViewAllTasks(req)) where.userId = req.user.userId;
+    } else if (!await canViewAllTasks(req)) {
       where.userId = req.user.userId;
     }
     if (overdue === "true") {
@@ -585,7 +588,9 @@ router.get("/", verifyToken, async (req, res) => {
       if (genericTenant && ["ADMIN", "MANAGER"].includes(genericTaskRole(req))) {
         where.OR = [{ userId: me }, { createdById: me }];
       } else {
-        const isOrgRole = req.user.role === "ADMIN" || req.user.role === "MANAGER";
+        const isOrgRole = req.user.vertical === "wellness"
+          ? false
+          : req.user.role === "ADMIN" || req.user.role === "MANAGER";
         where.OR = isOrgRole
           ? [{ userId: me }, { userId: null }]
           : [{ userId: me }];
@@ -985,7 +990,9 @@ router.put("/:id/complete", verifyToken, async (req, res) => {
     }
 
     const isAssignedUser = existing.userId === req.user.userId;
-    const canCompleteAny = canViewAllTasks(req) || await userHasPermission(req.user, "tasks", "update");
+    const canCompleteAny = req.user.vertical === "wellness"
+      ? await userHasPermission(req.user, "tasks", "update")
+      : await canViewAllTasks(req) || await userHasPermission(req.user, "tasks", "update");
     if (!isAssignedUser && !canCompleteAny) {
       return res.status(403).json({ error: "Only the assignee or a task manager can resolve this task" });
     }

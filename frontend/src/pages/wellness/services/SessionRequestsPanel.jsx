@@ -31,7 +31,7 @@ function toLocalDateTimeInput(value) {
  * Accepting spends nothing. The session comes off the package only when the
  * visit is completed.
  */
-export default function SessionRequestsPanel({ doctors = [], onHandled }) {
+export default function SessionRequestsPanel({ doctors = [], canUpdate = false, onHandled }) {
   const notify = useNotify();
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -146,7 +146,7 @@ export default function SessionRequestsPanel({ doctors = [], onHandled }) {
                 </div>
               )}
 
-              <div style={{ display: 'grid', gap: '0.4rem', marginTop: '0.25rem' }}>
+              {canUpdate && <div style={{ display: 'grid', gap: '0.4rem', marginTop: '0.25rem' }}>
                 <div data-testid={`session-request-doctor-${req.id}`}>
   <SearchableSingleSelect
     value={draft.doctorId}
@@ -173,9 +173,9 @@ export default function SessionRequestsPanel({ doctors = [], onHandled }) {
                     boxSizing: 'border-box',
                   }}
                 />
-              </div>
+              </div>}
 
-              <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.25rem' }}>
+              {canUpdate && <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.25rem' }}>
                 <button
                   type="button"
                   disabled={busy}
@@ -220,7 +220,7 @@ export default function SessionRequestsPanel({ doctors = [], onHandled }) {
                 >
                   <X size={13} /> Decline
                 </button>
-              </div>
+              </div>}
             </div>
           );
         })}

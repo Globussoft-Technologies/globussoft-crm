@@ -89,7 +89,9 @@ function CampaignOverview() {
       {error ? <p className="wac-state" role="alert">{error}</p> : loading ? <p className="wac-state" role="status">Loading campaigns…</p> :
         !visible.length ? <p className="wac-state">{items.length ? 'No campaigns match your filters.' : 'No WhatsApp campaigns yet.'}</p> :
         <div className="wac-scroll"><table><thead><tr>{['Campaign', 'Recipients', 'Channel', 'Created', 'Scheduled', ...milestones.map(label), 'Status'].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
-          <tbody>{visible.map(item => <tr key={item.id}>
+          <tbody>{visible.map(item => <tr key={item.id} className="wac-campaign-row" onClick={event => {
+            if (!event.target.closest('a')) navigate(base + '/' + item.id);
+          }}>
             <Cell title="Campaign"><Link to={base + '/' + item.id}>{item.name}</Link><small>{categoryName(item.categoryKey)}</small></Cell>
             <Cell title="Recipients">{item.counts.all}</Cell><Cell title="Channel">WhatsApp</Cell><Cell title="Created">{dateText(item.createdAt)}</Cell><Cell title="Scheduled">{dateText(item.scheduledAt)}</Cell>
             {milestones.map(key => <Cell key={key} title={label(key)}><Count count={item.counts[key]} total={item.counts.all} /></Cell>)}

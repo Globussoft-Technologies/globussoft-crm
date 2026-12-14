@@ -10,11 +10,9 @@ export const CRM_KEYBOARD_SHORTCUTS_EVENT = TRAVEL_KEYBOARD_SHORTCUTS_EVENT;
 const NAV_SHORTCUTS = [
   { key: "G then D", label: "Travel dashboard", path: "/travel" },
   { key: "G then L", label: "Leads", path: "/leads" },
-  { key: "G then P", label: "Travel pipeline", path: "/travel/pipeline" },
   { key: "G then I", label: "Itineraries", path: "/travel/itineraries" },
   { key: "G then Q", label: "Quotes", path: "/travel/quotes-admin" },
   { key: "G then T", label: "Trips", path: "/travel/trips" },
-  { key: "G then W", label: "WhatsApp", path: "/travel/whatsapp" },
   { key: "G then R", label: "Reports", path: "/travel/reports" },
   { key: "G then S", label: "Suppliers", path: "/travel/suppliers-admin" },
 ];

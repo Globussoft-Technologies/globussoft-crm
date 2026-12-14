@@ -72,4 +72,26 @@ describe('Generic CRM Territories and Pickup module spacing', () => {
     expect(css).toMatch(/body\[data-vertical="generic"\] \[data-testid="embed-allowlist-page"\] > \.card,[\s\S]*?\[data-testid="embed-allowlist-page"\] > \.card:hover\s*\{[^}]*transform:\s*none\s*!important[^}]*transition:\s*none\s*!important[^}]*box-shadow:\s*0 4px 15px rgba\(0, 0, 0, 0\.2\)[^}]*border-color:\s*var\(--border-color\)/s);
     expect(css).toMatch(/body\[data-vertical="generic"\] \[data-testid="embed-allowlist-page"\] > \.card::before,[\s\S]*?\[data-testid="embed-allowlist-page"\] > \.card:hover::before\s*\{[^}]*display:\s*none\s*!important[^}]*content:\s*none\s*!important/s);
   });
+
+  it('keeps the Generic Embed Allowlist page from creating a bottom scrollbar', () => {
+    expect(declarationsFor(
+      'body[data-vertical="generic"] [data-testid="embed-allowlist-page"]',
+    )).toMatchObject({
+      'box-sizing': 'border-box',
+      width: '100%',
+      'max-width': '100%',
+      'overflow-x': 'hidden !important',
+    });
+  });
+
+  it('keeps the Generic Sandbox snapshots card stationary on hover', () => {
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.sandbox-snapshots-card\.card,[\s\S]*?\.sandbox-snapshots-card\.card:hover\s*\{[^}]*transform:\s*none\s*!important[^}]*transition:\s*none\s*!important[^}]*box-shadow:\s*0 4px 15px rgba\(0, 0, 0, 0\.2\)[^}]*border-color:\s*var\(--border-color\)/s);
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.sandbox-snapshots-card\.card::before,[\s\S]*?\.sandbox-snapshots-card\.card:hover::before\s*\{[^}]*display:\s*none\s*!important[^}]*content:\s*none\s*!important/s);
+  });
+
+  it('keeps Generic Sandbox modals opaque and stationary', () => {
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.sandbox-modal-backdrop,[\s\S]*?\.sandbox-modal-backdrop:hover\s*\{[^}]*opacity:\s*1\s*!important[^}]*backdrop-filter:\s*none\s*!important[^}]*transition:\s*none\s*!important/s);
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.sandbox-modal-card\.card,[\s\S]*?\.sandbox-modal-card\.card:hover\s*\{[^}]*opacity:\s*1\s*!important[^}]*transform:\s*none\s*!important[^}]*transition:\s*none\s*!important[^}]*background:\s*var\(--modal-bg, #fff\)\s*!important/s);
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.sandbox-modal-card\.card::before,[\s\S]*?\.sandbox-modal-card\.card:hover::before\s*\{[^}]*display:\s*none\s*!important[^}]*content:\s*none\s*!important/s);
+  });
 });

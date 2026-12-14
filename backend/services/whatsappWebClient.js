@@ -323,12 +323,12 @@ function restoreOnBootEnabled() {
   return !/^(0|false|no)$/i.test(process.env.WHATSAPP_WEB_RESTORE_ON_BOOT || "1");
 }
 
-// Reconnect every previously-linked tenant from its saved LocalAuth session on
-// boot. Reads the .wwebjs_auth dir for `session-travel-<tenantId>` folders and
-// connect()s each (no reset -> resumes from disk, no QR). Launches are staggered
-// so N tenants don't spawn N headless Chromes at once. No-op under the
-// test/kill-switch guard. Best-effort per tenant  a stale session surfaces via
-// the existing restore watchdog as an actionable "Reset & reconnect".
+// Reconnect previously-linked Travel tenants from their saved LocalAuth
+// sessions on boot. Reads the .wwebjs_auth dir for `session-travel-<tenantId>`
+// folders and filters against Tenant.vertical before connecting. Launches are
+// staggered so N tenants don't spawn N headless Chromes at once. No-op under
+// the test/kill-switch guard. Best-effort per tenant — a stale session surfaces
+// via the existing restore watchdog as an actionable "Reset & reconnect".
 async function restoreSessions() {
   if (!canLaunch()) return { restored: 0, reason: "disabled" };
   if (!module.exports.restoreOnBootEnabled()) {
@@ -356,6 +356,18 @@ async function restoreSessions() {
     const m = /^session-travel-(\d+)$/.exec(e.name);
     if (m) tenantIds.push(Number(m[1]));
   }
+  if (!tenantIds.length) return { restored: 0 };
+  // The former vertical-agnostic /api/whatsapp-web route used this same
+  // LocalAuth naming scheme for Wellness tenants. Restore only Travel sessions
+  // so removing that legacy QR flow cannot silently reconnect a Wellness
+  // number on backend startup. Fail closed if the vertical lookup is down.
+  const prisma = require("../lib/prisma");
+  const travelTenants = await prisma.tenant.findMany({
+    where: { id: { in: tenantIds }, vertical: "travel" },
+    select: { id: true },
+  });
+  const travelTenantIds = new Set(travelTenants.map((tenant) => Number(tenant.id)));
+  tenantIds = tenantIds.filter((tenantId) => travelTenantIds.has(tenantId));
   if (!tenantIds.length) return { restored: 0 };
   // Cap concurrent Chrome launches on boot to avoid memory spikes / OOM on live.
   // Restore the most-recently-active tenants first; the rest reconnect on demand.

@@ -242,13 +242,11 @@ export default function Diagnostics() {
         currentIds.forEach((id) => seenDiagnosticIdsRef.current.add(id));
         initialLoadDoneRef.current = true;
         setDiagnostics(rows);
-        setSelectedIds(new Set());
         setTotal(Number(res?.total) || 0);
       } catch (e) {
         if (myReqId !== reqIdRef.current) return;
         notify.error(e?.body?.error || "Failed to load diagnostics");
         setDiagnostics([]);
-        setSelectedIds(new Set());
         setTotal(null);
       } finally {
         if (myReqId === reqIdRef.current) {
@@ -299,6 +297,7 @@ export default function Diagnostics() {
   }, []);
 
   const resetFilters = useCallback(() => {
+    setSelectedIds(new Set());
     const nextSubBrand = activeSubBrand || "";
     setSubBrand(nextSubBrand);
     setClassification("");
@@ -379,6 +378,7 @@ export default function Diagnostics() {
   }, [diagnostics, sortDirection, sortKey]);
 
   const toggleSort = useCallback((key) => {
+    setSelectedIds(new Set());
     if (sortKey !== key) {
       setSortKey(key);
       setSortDirection("asc");
@@ -590,8 +590,10 @@ export default function Diagnostics() {
             style={{ color: "var(--text-secondary)" }}
           />
           <select
+            className="diagnostics-page__select"
             value={subBrand}
             onChange={(e) => {
+              setSelectedIds(new Set());
               setSubBrand(e.target.value);
               updateParams({ subBrand: e.target.value || "all", page: 1 });
             }}
@@ -605,8 +607,10 @@ export default function Diagnostics() {
             ))}
           </select>
           <select
+            className="diagnostics-page__select"
             value={classification}
             onChange={(e) => {
+              setSelectedIds(new Set());
               setClassification(e.target.value);
               updateParams({ classification: e.target.value, page: 1 });
             }}
@@ -622,6 +626,7 @@ export default function Diagnostics() {
           <CalendarRangePicker
             value={{ from: fromDate, to: toDate }}
             onChange={(next) => {
+              setSelectedIds(new Set());
               const nextFrom = next?.from || "";
               const nextTo = next?.to || "";
               setFromDate(nextFrom);
@@ -636,6 +641,7 @@ export default function Diagnostics() {
           <button
             type="button"
             onClick={resetFilters}
+            className="diagnostics-filter-action"
             style={resetBtn}
             aria-label="Reset filters"
           >
@@ -644,6 +650,7 @@ export default function Diagnostics() {
           <button
             type="button"
             onClick={reload}
+            className="diagnostics-filter-action"
             style={resetBtn}
             aria-label="Reload list"
           >

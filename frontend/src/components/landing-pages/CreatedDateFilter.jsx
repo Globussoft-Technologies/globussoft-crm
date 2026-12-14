@@ -7,7 +7,7 @@ const dateKey = date => [date.getFullYear(), String(date.getMonth() + 1).padStar
 const formatKey = key => formatLandingPageDate(key + 'T12:00:00');
 const label = option => option.value === 'custom' ? 'Custom range' : option.label[0] + option.label.slice(1).toLowerCase();
 
-export default function CreatedDateFilter({ value, onChange }) {
+export default function CreatedDateFilter({ value, onChange, fieldLabel = 'Created', inputId }) {
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState(false);
   const [range, setRange] = useState(['', '']);
@@ -47,8 +47,12 @@ export default function CreatedDateFilter({ value, onChange }) {
 
   return <div className="lp-date" ref={root} onKeyDown={e => { if (open && e.key === 'Escape') close(); }}
     onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
-    <button className="lp-pill" ref={trigger} aria-expanded={open} onClick={toggle}><Calendar size={16} /> Created <strong>{selected}</strong><ChevronDown size={16} /></button>
-    {open && <div className="lp-popover" data-expanded={custom} ref={panel} role="group" aria-label="Created date filter">
+    {inputId ? <button id={inputId} type="button" className="input-field" ref={trigger}
+      style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', textAlign: 'left' }}
+      aria-label={fieldLabel + ' ' + selected} aria-expanded={open} onClick={toggle}>
+      {selected}<ChevronDown size={14} aria-hidden="true" />
+    </button> : <button className="lp-pill" ref={trigger} aria-expanded={open} onClick={toggle}><Calendar size={16} /> {fieldLabel} <strong>{selected}</strong><ChevronDown size={16} /></button>}
+    {open && <div className={inputId ? 'lp-manager' : undefined} style={inputId ? { minHeight: 0, padding: 0 } : undefined}><div className="lp-popover" data-expanded={custom} ref={panel} role="group" aria-label={fieldLabel + (fieldLabel.endsWith('date') ? ' filter' : ' date filter')}>
       <div className="lp-range-options">
         <div className="lp-caption">Quick ranges</div>
         <div className="lp-presets" role="group" aria-label="Quick ranges">
@@ -78,6 +82,6 @@ export default function CreatedDateFilter({ value, onChange }) {
         <p aria-live="polite">{!start ? 'Select a start date' : end ? formatKey(start)+' to '+formatKey(end) : 'From '+formatKey(start)+'. Now pick an end date.'}</p>
         <div className="lp-actions"><button onClick={() => apply(EMPTY_DATE_FILTER)}>Clear</button><button className="lp-primary" disabled={!end} onClick={() => apply({preset:'custom',start,end})}>Apply</button></div>
       </div>}
-    </div>}
+    </div></div>}
   </div>;
 }

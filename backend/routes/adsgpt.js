@@ -19,9 +19,14 @@
 
 const express = require("express");
 const router = express.Router();
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const adsGptClient = require("../services/adsGptClient");
 const { writeAudit } = require("../lib/audit");
+const adsGptReadGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "integrations", action: "read" }],
+);
 
 // Valid platforms accepted by the provider (per PRD §3.4).
 const VALID_PLATFORMS = ["all", "meta", "google", "linkedin", "youtube"];
@@ -123,7 +128,7 @@ router.get("/reports/ads", verifyToken, async (req, res) => {
 router.get(
   "/cap-status",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  adsGptReadGate,
   async (req, res) => {
     try {
       const status = await adsGptClient.checkBudgetCap(req.user.tenantId);

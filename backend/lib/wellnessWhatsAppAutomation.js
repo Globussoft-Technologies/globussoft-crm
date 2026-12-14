@@ -355,9 +355,11 @@ async function enqueueTemplateMessage({ tenantId, patient, phone, templateId, co
   return prisma.$transaction(async (tx) => {
     // Claim the annual send and enqueue it atomically so overlapping cron runs
     // share one message and an enqueue failure leaves the occurrence retryable.
-    if (annualOccasion) {
+    const claimScope = annualOccasion ? "wellness-whatsapp-occasion"
+      : dedupeKey.startsWith("booking-completed:visit:") ? "wellness-booking-completed" : null;
+    if (claimScope) {
       const claim = await tx.idempotencyRecord.createMany({
-        data: { tenantId, scope: "wellness-whatsapp-occasion", key: dedupeKey, statusCode: 202, responseJson: "{}" },
+        data: { tenantId, scope: claimScope, key: dedupeKey, statusCode: 202, responseJson: "{}" },
         skipDuplicates: true,
       });
       if (!claim.count) return { queued: false, reason: "already_sent" };

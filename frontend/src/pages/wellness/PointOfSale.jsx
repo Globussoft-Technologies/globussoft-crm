@@ -31,7 +31,7 @@
 //     reason; reason is logged into Sale.notes and AuditLog (server-side
 //     audit row written by routes/pos.js → writeAudit).
 
-import { useEffect, useMemo, useState, useContext, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   Calculator,
   Plus,
@@ -51,7 +51,7 @@ import {
 import { fetchApi } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
 import { formatMoney } from '../../utils/money';
-import { AuthContext } from '../../App';
+import { usePermissions } from '../../hooks/usePermissions';
 // Embedded admin-only "Manage registers" panel. Renders without its
 // outer page chrome when given `embedded`. Previously lived at its own
 // /wellness/cash-registers route but that route was never mounted in
@@ -72,8 +72,8 @@ const PAYMENT_METHODS = ['CASH', 'CARD', 'UPI', 'WALLET', 'GIFTCARD', 'COMBINED'
 const PAYMENT_PAGE_SIZE = 5;
 
 export default function PointOfSale() {
-  const { user } = useContext(AuthContext) || {};
-  const isAdminOrManager = user && (user.role === 'ADMIN' || user.role === 'MANAGER');
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const isAdminOrManager = permissionsReady && hasPermission('wellness_pos', 'manage');
 
   const [registers, setRegisters] = useState([]);
   const [locations, setLocations] = useState([]);

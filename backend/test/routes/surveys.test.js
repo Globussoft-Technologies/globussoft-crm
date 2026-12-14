@@ -88,6 +88,7 @@ function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
   app.use(express.json());
   app.use((req, _res, next) => {
     req.user = { userId, tenantId, role };
+    req.permissionTenant = { id: tenantId, vertical: 'generic' };
     next();
   });
   app.use('/api/surveys', surveysRouter);
@@ -282,7 +283,7 @@ describe('POST /api/surveys — multi-question types', () => {
       name: 'svc-1', type: 'SERVICE', title: 'X',
     });
     expect(res.status).toBe(403);
-    expect(res.body.error).toMatch(/ADMIN or MANAGER/);
+    expect(res.body.code).toBe('RBAC_DENIED');
   });
 });
 

@@ -2,7 +2,7 @@ const router = require("express").Router();
 const prisma = require("../lib/prisma");
 const { notify, notifyTenant, resolve } = require("../lib/notificationService");
 const { writeAudit } = require("../lib/audit");
-const { verifyRole } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const { validateDateRange } = require("../lib/validateDateRange");
 const {
   SETTING_KEY: EMAIL_CC_SETTING_KEY,
@@ -11,6 +11,14 @@ const {
   normalizeEmail,
   parseRecipients,
 } = require("../lib/notificationEmailCc");
+
+// Tenant-wide email recipients are a settings action in Wellness, where the
+// org's RBAC grant is authoritative. Preserve the legacy admin-only policy in
+// Generic and Travel tenants.
+const emailCcRecipientsGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "settings", action: "manage" }],
+);
 
 function normalizeEmailCcBody(body) {
   if (!body || !Array.isArray(body.staffUserIds) || !Array.isArray(body.externalEmails)) {
@@ -431,7 +439,7 @@ const DEFAULT_PREFERENCES = {
 };
 
 // GET /email-cc-recipients — tenant-admin recipient list for notification emails.
-router.get("/email-cc-recipients", verifyRole(["ADMIN"]), async (req, res) => {
+router.get("/email-cc-recipients", emailCcRecipientsGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const [row, staff, admin] = await Promise.all([
@@ -480,7 +488,7 @@ router.get("/email-cc-recipients", verifyRole(["ADMIN"]), async (req, res) => {
 });
 
 // PUT /email-cc-recipients — full replace, restricted to active users in this tenant.
-router.put("/email-cc-recipients", verifyRole(["ADMIN"]), async (req, res) => {
+router.put("/email-cc-recipients", emailCcRecipientsGate, async (req, res) => {
   try {
     const validation = normalizeEmailCcBody(req.body);
     if (validation.error) return res.status(400).json(validation);

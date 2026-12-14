@@ -56,7 +56,8 @@
 
 const express = require("express");
 const router = express.Router();
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const prisma = require("../lib/prisma");
 const { sanitizeJson } = require("../lib/sanitizeJson");
 
@@ -151,7 +152,7 @@ router.get("/", verifyToken, async (req, res) => {
 router.put(
   "/",
   verifyToken,
-  verifyRole(["ADMIN"]),
+  roleOrWellnessPermissionForSharedRoute(["ADMIN"], [{ module: "settings", action: "manage" }]),
   async (req, res) => {
     try {
       const incoming = validateThemesPayload(req.body);

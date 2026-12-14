@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useContext, useMemo } from 'react';
 import { fetchApi } from '../utils/api';
 import { AuthContext } from '../App';
+import { usePermissions } from '../hooks/usePermissions';
 import { useNotify } from '../utils/notify';
 import TopScrollSync from '../components/TopScrollSync';
 import { CheckSquare, Check, X, Clock, Plus, Eye, Filter } from 'lucide-react';
@@ -31,7 +32,8 @@ const EMPTY_NEW = { entity: 'Deal', entityId: '', reason: '' };
 
 export default function Approvals() {
   const notify = useNotify();
-  const { user: ctxUser } = useContext(AuthContext) || {};
+  const { user: ctxUser, tenant } = useContext(AuthContext) || {};
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
   const [me, setMe] = useState(ctxUser || null);
   const [tab, setTab] = useState('my'); // my | toApprove | all
   const [requests, setRequests] = useState([]);
@@ -55,14 +57,18 @@ export default function Approvals() {
   }, [me]);
 
   const role = me?.role || ctxUser?.role || 'USER';
-  const canApprove = role === 'ADMIN' || role === 'MANAGER';
+  const isWellness = (tenant?.vertical || ctxUser?.tenant?.vertical) === 'wellness';
+  const canApprove = isWellness
+    ? permissionsReady && hasPermission('staff', 'manage')
+    : role === 'ADMIN' || role === 'MANAGER';
   const isAdmin = role === 'ADMIN';
+  const canViewAll = isWellness ? canApprove : isAdmin;
 
   // Default tab for non-managers must be "my"
   useEffect(() => {
     if (!canApprove && tab !== 'my') setTab('my');
-    if (!isAdmin && tab === 'all') setTab(canApprove ? 'toApprove' : 'my');
-  }, [canApprove, isAdmin, tab]);
+    if (!canViewAll && tab === 'all') setTab(canApprove ? 'toApprove' : 'my');
+  }, [canApprove, canViewAll, tab]);
 
   const endpointForTab = (t) => {
     if (t === 'toApprove') return '/api/approvals/to-approve';
@@ -204,7 +210,7 @@ export default function Approvals() {
             To Approve
           </button>
         )}
-        {isAdmin && (
+        {canViewAll && (
           <button onClick={() => setTab('all')} style={tabBtnStyle(tab === 'all')}>All</button>
         )}
       </div>

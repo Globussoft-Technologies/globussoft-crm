@@ -20,13 +20,24 @@
 
 const express = require("express");
 const router = express.Router();
-const { verifyToken, verifyRole } = require("../middleware/auth");
+const { verifyToken } = require("../middleware/auth");
 const { requirePermission } = require("../middleware/requirePermission");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const prisma = require("../lib/prisma");
 const { KEYS, DEFAULTS, setSetting } = require("../lib/tenantSettings");
 const { writeAudit } = require("../lib/audit");
+const tenantSettingsManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "settings", action: "manage" }],
+);
 
 const ALLOWED_KEYS = Object.values(KEYS);
+const GENERIC_BILLING_KEYS = new Set([
+  KEYS.GENERIC_BILLING_EDITING_ENABLED,
+  KEYS.GENERIC_BILLING_DEFAULT_GST_RATE,
+  KEYS.GENERIC_BILLING_INCLUDE_GST_IN_PDF,
+  KEYS.GENERIC_BILLING_FIELD_CONFIG,
+]);
 const SENSITIVE_KEYS = new Set([
   KEYS.GENERIC_RECAPTCHA_SECRET_KEY,
   KEYS.TRAVEL_RECAPTCHA_SECRET_KEY,
@@ -286,13 +297,14 @@ router.get("/", verifyToken, async (req, res) => {
       }),
       defaultForTenant(tenantId, KEYS.ATTENDANCE_TIMEZONE),
     ]);
+    const isGeneric = (await prisma.tenant.findUnique({ where: { id: tenantId }, select: { vertical: true } }))?.vertical === "generic";
     res.json({
       settings: rows.map((row) => isSensitiveKey(row.key)
         ? { ...row, value: "", hasValue: Boolean(row.value) }
         : row),
       defaults: publicDefaults({ [KEYS.ATTENDANCE_TIMEZONE]: attendanceTimezoneDefault }),
       sensitiveDefaults: sensitiveDefaultState(),
-      allowedKeys: ALLOWED_KEYS,
+      allowedKeys: isGeneric ? ALLOWED_KEYS : ALLOWED_KEYS.filter((key) => !GENERIC_BILLING_KEYS.has(key)),
     });
   } catch (e) {
     console.error("[tenant-settings] list error:", e.message);
@@ -473,7 +485,7 @@ router.get("/:key", verifyToken, async (req, res) => {
 // Body: { value, category? }. Validates `key` against the helper's KEYS
 // allowlist. Audit writes capture { key, oldValue, newValue } for history
 // reader can see exactly what changed.
-router.put("/:key", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.put("/:key", verifyToken, tenantSettingsManageGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const key = String(req.params.key);
@@ -486,7 +498,7 @@ router.put("/:key", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
       });
     }
 
-    if ([KEYS.GENERIC_CONTACT_LIFECYCLE_STAGES, KEYS.GENERIC_FIELD_CONFIG, KEYS.GENERIC_TASK_ASSIGNMENT_RULES].includes(key)) {
+    if ([KEYS.GENERIC_CONTACT_LIFECYCLE_STAGES, KEYS.GENERIC_FIELD_CONFIG, KEYS.GENERIC_TASK_ASSIGNMENT_RULES].includes(key) || GENERIC_BILLING_KEYS.has(key)) {
       const tenant = await prisma.tenant.findUnique({
         where: { id: tenantId },
         select: { vertical: true },
@@ -497,6 +509,26 @@ router.put("/:key", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
           code: "GENERIC_ONLY",
         });
       }
+    }
+
+    if (key === KEYS.GENERIC_BILLING_DEFAULT_GST_RATE) {
+      const gst = Number(req.body?.value);
+      if (!Number.isFinite(gst) || gst < 0 || gst > 100 || Math.round(gst * 100) !== gst * 100) {
+        return res.status(400).json({ error: "Default GST rate must be between 0 and 100 with up to 2 decimals", code: "INVALID_GST_RATE" });
+      }
+    }
+    if (key === KEYS.GENERIC_BILLING_FIELD_CONFIG) {
+      let config;
+      try { config = JSON.parse(String(req.body?.value)); } catch { config = null; }
+      const validPage = (page) => page && typeof page === "object"
+        && ["billingNumber", "billDate", "gstTax", "uploadPdf"].every((field) => typeof page[field] === "boolean");
+      if (!config || !validPage(config.invoices) || !validPage(config.expenses)) {
+        return res.status(400).json({ error: "Billing field configuration is invalid", code: "INVALID_BILLING_FIELD_CONFIG" });
+      }
+    }
+    if ([KEYS.GENERIC_BILLING_EDITING_ENABLED, KEYS.GENERIC_BILLING_INCLUDE_GST_IN_PDF].includes(key)
+      && !["true", "false"].includes(String(req.body?.value))) {
+      return res.status(400).json({ error: "Setting value must be true or false", code: "INVALID_BOOLEAN_SETTING" });
     }
 
     const body = req.body || {};
@@ -584,7 +616,7 @@ router.put("/:key", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
 // 204 on success — the value reverts to the env-var default on next read.
 // 404 if no row exists to delete (idempotent semantics — callers can
 // distinguish "no-op" from "removed" via the status code).
-router.delete("/:key", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.delete("/:key", verifyToken, tenantSettingsManageGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const key = String(req.params.key);

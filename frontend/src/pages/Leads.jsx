@@ -65,7 +65,7 @@ import {
 } from "../utils/travelSubBrand";
 import { useActiveSubBrand } from "../utils/subBrand";
 import { copyToClipboard } from "../utils/clipboard";
-import { validateGenericCrmInlinePhone } from "../utils/genericCrmPhoneValidation";
+import { validateGenericCrmInlinePhone } from "../utils/genericCrmInlinePhoneValidation";
 import { fallbackTagColor, tagTextColor } from "../utils/genericTagColors";
 import CallifiedLeadCallDialog from "../components/CallifiedLeadCallDialog";
 import { useLeadCalling } from "../hooks/useLeadCalling";
@@ -1790,7 +1790,10 @@ function getGenericInlineEmailError(rawValue) {
   const [localPart, domain] = parts;
   const unsupportedLocalCharacter = localPart.match(/[^A-Z0-9._]/i)?.[0];
   if (unsupportedLocalCharacter) {
-    return `The character "${unsupportedLocalCharacter}" is not allowed before @. Only letters, numbers, dots, and underscores are allowed (e.g. first_name@gmail.com).`;
+    if (/\s/.test(unsupportedLocalCharacter)) {
+      return "Spaces are not allowed in an email address. Enter an address like name@example.com.";
+    }
+    return "Please enter a valid email address (e.g. name@example.com).";
   }
   if (localPart.startsWith(".") || localPart.endsWith(".") || localPart.includes("..")) {
     return "A dot before @ cannot be first, last, or repeated. Enter an address like first.last@gmail.com.";
@@ -16447,7 +16450,7 @@ const Leads = ({ initialListState = null } = {}) => {
             above), and clicking on the dark overlay outside the drawer body.
             The form fields + submit handler are unchanged from the previous
             inline form  only the trigger surface moved. */}
-      {creating && (
+      {creating && createPortal(
         <div
           className={`create-lead-backdrop${isGeneric ? " create-lead-backdrop--generic" : ""}`}
           onClick={(e) => {
@@ -16555,6 +16558,10 @@ const Leads = ({ initialListState = null } = {}) => {
                 gap: "0.875rem",
               }}
             >
+              <div
+                className="create-lead-form__body"
+                style={isGeneric ? undefined : { display: "contents" }}
+              >
               <div>
                 <label
                   htmlFor="create-lead-name"
@@ -17050,6 +17057,7 @@ const Leads = ({ initialListState = null } = {}) => {
                 isGeneric ? createLeadVisibleFieldSet : null,
                 isGeneric ? createLeadRequiredFieldSet : null,
               )}
+              </div>
 
               <div
                 className={isGeneric ? "create-lead-form__actions" : undefined}
@@ -17085,7 +17093,8 @@ const Leads = ({ initialListState = null } = {}) => {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {leadDuplicate && (

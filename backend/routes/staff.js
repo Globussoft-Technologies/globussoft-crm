@@ -1,9 +1,11 @@
 const express = require("express");
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
-const { verifyRole } = require("../middleware/auth");
-const { requirePermission } = require("../middleware/requirePermission");
-const { roleOrWellnessPermission } = require("../middleware/wellnessPermissionGate");
+const { requirePermission, userHasPermission } = require("../middleware/requirePermission");
+const {
+  roleOrWellnessPermission,
+  roleOrWellnessPermissionForSharedRoute,
+} = require("../middleware/wellnessPermissionGate");
 const commissionProfileGate = (action) => roleOrWellnessPermission(
   ["ADMIN"],
   [{ module: "wellness_commission_profiles", action }],
@@ -384,6 +386,7 @@ router.get("/", async (req, res) => {
     const isTravel = vertical === "travel";
     const isGeneric = vertical === "generic";
     const isWellness = vertical === "wellness";
+    const canManageStaffData = await userHasPermission(req.user, "staff", "manage");
     // #920 slice 15 — PII reduction via opt-in slim shape. When the caller
     // passes ?fields=summary, GET /api/staff returns only the minimal set
     // needed by dropdown / picker UIs (id, name, email, role, wellnessRole,
@@ -434,7 +437,7 @@ router.get("/", async (req, res) => {
         defaultPipelineId: true,
         teamMemberships: { select: { team: { select: { id: true, name: true } } } },
       } : {}),
-      ...(isWellness && ["ADMIN", "MANAGER"].includes(req.user.role) ? {
+      ...(isWellness && canManageStaffData ? {
         phone: true,
         monthlySalary: true,
         dateOfJoining: true,
@@ -524,7 +527,9 @@ router.get("/", async (req, res) => {
       if (isTravel) delete u.wellnessRole;
     }
     // #682: apply PII masking + audit emission.
-    const mustMask = shouldMaskForViewer(req);
+    const mustMask = isWellness
+      ? !canManageStaffData
+      : shouldMaskForViewer(req);
     let out;
     if (mustMask) {
       // Replace numeric ids with a 3-digit hashed token so the UI can still
@@ -2119,11 +2124,31 @@ async function computeCommissionDataForPeriod(
   };
 }
 
-// GET /revenue-goals — admin sees all, USER sees only their own goals.
-router.get("/revenue-goals", async (req, res) => {
+const revenueGoalReadGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER", "USER"],
+  [{ module: "wellness_revenue_goals", action: "read" }],
+);
+const revenueGoalWriteGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "wellness_revenue_goals", action: "write" }],
+);
+const revenueGoalUpdateGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "wellness_revenue_goals", action: "update" }],
+);
+const revenueGoalDeleteGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "wellness_revenue_goals", action: "delete" }],
+);
+
+// A Wellness role with goals.read can review all staff goals. Other roles
+// keep the legacy self-only view outside Wellness.
+router.get("/revenue-goals", revenueGoalReadGate, async (req, res) => {
   try {
-    const isPrivileged =
-      req.user.role === "ADMIN" || req.user.role === "MANAGER";
+    const vertical = await getCallerVertical(req);
+    const isPrivileged = vertical === "wellness"
+      ? await userHasPermission(req.user, "wellness_revenue_goals", "read")
+      : req.user.role === "ADMIN" || req.user.role === "MANAGER";
     const where = { tenantId: req.user.tenantId };
     if (!isPrivileged) where.userId = req.user.userId;
     if (req.query.userId) {
@@ -2173,8 +2198,8 @@ router.get("/revenue-goals", async (req, res) => {
   }
 });
 
-// POST /revenue-goals — create (admin only)
-router.post("/revenue-goals", verifyRole(["ADMIN"]), async (req, res) => {
+// POST /revenue-goals — create (permission controlled in Wellness).
+router.post("/revenue-goals", revenueGoalWriteGate, async (req, res) => {
   try {
     const errors = validateGoalBody(req.body || {}, { partial: false });
     if (errors.length)
@@ -2240,8 +2265,8 @@ router.post("/revenue-goals", verifyRole(["ADMIN"]), async (req, res) => {
   }
 });
 
-// PUT /revenue-goals/:id — update (admin only)
-router.put("/revenue-goals/:id", verifyRole(["ADMIN"]), async (req, res) => {
+// PUT /revenue-goals/:id — update (permission controlled in Wellness).
+router.put("/revenue-goals/:id", revenueGoalUpdateGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (!Number.isInteger(id) || id <= 0)
@@ -2292,8 +2317,8 @@ router.put("/revenue-goals/:id", verifyRole(["ADMIN"]), async (req, res) => {
   }
 });
 
-// DELETE /revenue-goals/:id — delete (admin only)
-router.delete("/revenue-goals/:id", verifyRole(["ADMIN"]), async (req, res) => {
+// DELETE /revenue-goals/:id — delete (permission controlled in Wellness).
+router.delete("/revenue-goals/:id", revenueGoalDeleteGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (!Number.isInteger(id) || id <= 0)

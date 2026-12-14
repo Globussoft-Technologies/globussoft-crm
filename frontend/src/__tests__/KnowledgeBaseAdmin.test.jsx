@@ -93,6 +93,42 @@ afterEach(() => {
 });
 
 describe('KnowledgeBaseAdmin', () => {
+  it('keeps brochure selections across pages and clears only the visible page', async () => {
+    const allFiles = Array.from({ length: 23 }, (_, index) => ({
+      ...INDEXED_FILE,
+      id: index + 1,
+      fileName: `Brochure ${index + 1}.pdf`,
+    }));
+    const defaultFetch = fetchApiMock.getMockImplementation();
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (typeof url === 'string' && url.startsWith('/api/travel/knowledge-base/files?')) {
+        const params = new URL(url, 'http://localhost').searchParams;
+        const offset = Number(params.get('offset'));
+        const limit = Number(params.get('limit'));
+        return Promise.resolve({ files: allFiles.slice(offset, offset + limit), total: allFiles.length });
+      }
+      return defaultFetch(url, opts);
+    });
+    renderPage();
+
+    await screen.findByRole('checkbox', { name: 'Select file Brochure 1.pdf' });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all files' }));
+    expect(screen.getByRole('button', { name: 'Remove selected (20)' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await screen.findByRole('checkbox', { name: 'Select file Brochure 21.pdf' });
+    expect(screen.getByRole('button', { name: 'Remove selected (20)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all files' }));
+    expect(screen.getByRole('button', { name: 'Remove selected (23)' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all files' }));
+    expect(screen.getByRole('button', { name: 'Remove selected (20)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    await screen.findByRole('checkbox', { name: 'Select file Brochure 1.pdf' });
+    expect(screen.getByRole('checkbox', { name: 'Select all files' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select file Brochure 1.pdf' })).toBeChecked();
+  });
+
   it('labels the brochure classification column Tour type', async () => {
     renderPage();
     expect(await screen.findByRole('columnheader', { name: 'Tour type' })).toBeVisible();

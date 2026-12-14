@@ -231,16 +231,22 @@ describe('<Tasks /> — page surface', () => {
     expect(
       screen.getByRole('button', { name: /Create a new task/i }),
     ).toBeInTheDocument();
-    // Summary card: 4 total pending (sampleTasks has 4 non-Completed).
+    // Compact summary chip: 4 total pending (sampleTasks has 4 non-Completed).
     expect(await screen.findByText('TOTAL PENDING')).toBeInTheDocument();
     expect(screen.queryByText('Active Priority Queue')).not.toBeInTheDocument();
     expect(document.querySelector('.tasks-active-queue-list')).toBeTruthy();
-    // Summary cards render the priority and overdue totals.
-    expect(screen.getByText('CRITICAL').closest('.tasks-summary-card')).toHaveTextContent('1');
-    expect(screen.getByText('HIGH PRIORITY').closest('.tasks-summary-card')).toHaveTextContent('1');
-    expect(document.querySelector('.tasks-summary-card--overdue')).toHaveTextContent('1');
-    expect(screen.getByText('HIGH PRIORITY').closest('.tasks-summary-card')).toHaveTextContent('1');
-    expect(document.querySelector('.tasks-summary-card--overdue')).toHaveTextContent('1');
+    // Generic CRM uses the same compact stat treatment as Support Tickets.
+    const summary = screen.getByRole('group', { name: 'Task summary' });
+    expect(summary).toHaveClass('tasks-summary-chips--generic');
+    expect(summary.parentElement).toHaveClass('tasks-controls-row--generic');
+    expect(screen.getByLabelText('Search tasks').closest('header')).toBeTruthy();
+    expect(screen.getByLabelText('Search tasks').parentElement).toHaveClass('tasks-header-search--generic');
+    expect(summary.parentElement.querySelector('.tasks-filterbar__search')).toBeNull();
+    expect(within(summary).getAllByRole('button')).toHaveLength(7);
+    expect(within(summary).getByText('CRITICAL').closest('.compact-stat-chip')).toHaveTextContent('1');
+    expect(within(summary).getByText('HIGH PRIORITY').closest('.compact-stat-chip')).toHaveTextContent('1');
+    expect(within(summary).getByText('OVERDUE').closest('.compact-stat-chip')).toHaveTextContent('1');
+    expect(document.querySelector('.tasks-summary-card')).toBeNull();
   });
 
   it('shows the Generic CRM task-queue description from an info tooltip instead of inline copy', async () => {
@@ -341,6 +347,24 @@ describe('<Tasks /> — page surface', () => {
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
   });
 
+  it('keeps the Generic CRM task details header and footer fixed without horizontal scrolling', async () => {
+    renderTasks();
+    await screen.findByText('Q3 Renewal Call');
+    fireEvent.click(screen.getAllByRole('button', { name: /Details/i })[0]);
+
+    const dialog = screen.getByRole('dialog', { name: 'Task details' });
+    expect(dialog).toHaveClass('generic-task-details-dialog');
+    expect(dialog).toHaveStyle({ overflow: 'hidden', padding: '0px' });
+    expect(dialog.querySelector('.generic-task-details-header')).toHaveStyle({ flex: '0 0 auto' });
+    expect(dialog.querySelector('.generic-task-details-body')).toHaveStyle({
+      overflowX: 'hidden',
+      overflowY: 'auto',
+      scrollbarWidth: 'none',
+      scrollbarGutter: 'auto',
+    });
+    expect(dialog.querySelector('.generic-task-details-footer')).toHaveStyle({ flex: '0 0 auto' });
+  });
+
   it('Active queue renders only non-Completed tasks, sorted by priority order', async () => {
     renderTasks();
     await waitFor(() => {
@@ -399,7 +423,7 @@ describe('<Tasks /> — page surface', () => {
     // all-caps match — distinct from the "1 Overdue" counter chip).
     expect((await screen.findAllByText('OVERDUE')).length).toBeGreaterThanOrEqual(2);
     // The summary card reports exactly 1 overdue.
-    expect(document.querySelector('.tasks-summary-card--overdue')).toHaveTextContent('1');
+    expect(within(screen.getByRole('group', { name: 'Task summary' })).getByText('OVERDUE').closest('.compact-stat-chip')).toHaveTextContent('1');
   });
 
   it('clicking Resolve fires PUT /api/tasks/<id>/complete and dispatches sidebar:counts-changed', async () => {
@@ -438,8 +462,12 @@ describe('<Tasks /> — page surface', () => {
 
     // Click header CTA → modal opens with title input present.
     fireEvent.click(screen.getByRole('button', { name: /Create a new task/i }));
-    expect(screen.getByText(/Add Todo/i)).toBeInTheDocument();
+    const addTodoHeading = screen.getByText(/Add Todo/i);
+    expect(addTodoHeading).toBeInTheDocument();
     expect(document.getElementById('task-title-input')).toBeInTheDocument();
+    expect(addTodoHeading.closest('form').parentElement).toHaveStyle({
+      background: 'rgba(15, 23, 42, 0.55)',
+    });
 
     // Close via the X button (aria-label="Close").
     fireEvent.click(screen.getByRole('button', { name: /^Close$/i }));
@@ -812,23 +840,23 @@ describe('<Tasks /> — queue filters', () => {
     expect(screen.getByText('High priority follow-up')).toBeInTheDocument();
   });
 
-  it('summary cards stay unfiltered while a filter is applied', async () => {
+  it('summary chips stay unfiltered while a filter is applied', async () => {
     renderTasks();
     await screen.findByText('Q3 Renewal Call');
     fireEvent.change(screen.getByLabelText('Filter by priority'), { target: { value: 'Critical' } });
     // Still reports the whole queue, not the filtered slice on screen.
-    expect(screen.getByText('HIGH PRIORITY').closest('.tasks-summary-card')).toHaveTextContent('1');
-    expect(screen.getByText('TOTAL PENDING').closest('.tasks-summary-card')).toHaveTextContent('4');
-    expect(screen.getByText('ALL TASKS').closest('.tasks-summary-card')).toHaveTextContent('4');
-    expect(screen.getByText('IN PROGRESS').closest('.tasks-summary-card')).toHaveTextContent('0');
-    expect(screen.getByText('COMPLETED TASKS').closest('.tasks-summary-card')).toHaveTextContent('1');
+    expect(screen.getByText('HIGH PRIORITY').closest('.compact-stat-chip')).toHaveTextContent('1');
+    expect(screen.getByText('TOTAL PENDING').closest('.compact-stat-chip')).toHaveTextContent('4');
+    expect(screen.getByText('ALL TASKS').closest('.compact-stat-chip')).toHaveTextContent('4');
+    expect(screen.getByText('IN PROGRESS').closest('.compact-stat-chip')).toHaveTextContent('0');
+    expect(screen.getByText('COMPLETED TASKS').closest('.compact-stat-chip')).toHaveTextContent('1');
     expect(screen.getByRole('button', { name: 'Task History' })).toBeInTheDocument();
   });
 
   it('the overdue summary card reports past-due tasks', async () => {
     renderTasks();
     await screen.findByText('Q3 Renewal Call');
-    expect(document.querySelector('.tasks-summary-card--overdue')).toHaveTextContent('1');
+    expect(within(screen.getByRole('group', { name: 'Task summary' })).getByText('OVERDUE').closest('.compact-stat-chip')).toHaveTextContent('1');
     expect(screen.getByText('Overdue check-in')).toBeInTheDocument();
   });
 
@@ -884,12 +912,12 @@ describe('<Tasks /> — queue filters', () => {
     expect(document.getElementById('empty-queue-msg')).toBeNull();
   });
 
-  it('shows an "N of M shown" readout and a Clear control while filtering', async () => {
+  it('does not add a result-count row above filtered Generic CRM tasks', async () => {
     renderTasks();
     await screen.findByText('Q3 Renewal Call');
     expect(screen.queryByText(/of 4 shown/)).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Filter by priority'), { target: { value: 'Critical' } });
-    expect(screen.getByText('1 of 4 shown')).toBeInTheDocument();
+    expect(screen.queryByText('1 of 4 shown')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(screen.getByText('Low priority cleanup')).toBeInTheDocument();
   });

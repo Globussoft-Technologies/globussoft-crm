@@ -27,6 +27,7 @@ const {
   reconcileTripInstalmentPayment,
 } = require("../lib/tripPaymentReconciliation");
 const { enqueueTransaction } = require("../lib/travelTallyMasters");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 
 const router = express.Router();
 
@@ -330,14 +331,7 @@ async function markInvoicePaid(invoiceId, tenantId, options = {}) {
     }
     // If this invoice is linked to a wellness visit, mirror the payment onto
     // the Visit row so the Log Visit UI can disable the copy-link action.
-    if (inv?.visitId) {
-      await prisma.visit.update({
-        where: { id: inv.visitId },
-        data: { paymentStatus: "paid" },
-      }).catch((err) => {
-        console.error("[Payments] markVisitPaid error:", err.message);
-      });
-    }
+    await require("../lib/settleWellnessVisit").settleWellnessVisit(inv);
     return inv;
   } catch (err) {
     console.error("[Payments] markInvoicePaid error:", err.message);
@@ -2271,11 +2265,14 @@ router.post("/confirm-stripe-session", paymentLimiter, async (req, res) => {
 // through the booking's CANCELLATION flow so the retention policy applies — the
 // Payments page only allows an ADMIN override on them, and a reason is required.
 // ─────────────────────────────────────────────────────────────────
-const { verifyRole } = require("../middleware/auth");
 const refundService = require("../lib/refundService");
+const paymentRefundGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [{ module: "payments", action: "refund" }],
+);
 
 // POST /api/payments/:id/refund — { amount?, reason? }. Full refund by default.
-router.post("/:id/refund", verifyToken, verifyRole(["ADMIN", "MANAGER"]), async (req, res) => {
+router.post("/:id/refund", verifyToken, paymentRefundGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (!Number.isFinite(id)) {

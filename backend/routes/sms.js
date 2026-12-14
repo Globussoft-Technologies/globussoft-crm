@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const prisma = require("../lib/prisma");
 const { verifyToken, verifyRole } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const { smsSendLimiter, webhookLimiter } = require("../middleware/apiRateLimiters");
 const { normalizePhone, substituteVars, sendSms, resolveProviderConfig } = require("../services/smsProvider");
 const {
@@ -612,7 +613,11 @@ router.delete("/templates/:id", verifyToken, async (req, res) => {
 // `last4` is computed against the DECRYPTED value (lib/credentialMasking
 // transparently decrypts when WELLNESS_FIELD_KEY is set), so encryption-at-
 // rest is invisible to the UI contract.
-router.get("/config", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.get(
+  "/config",
+  verifyToken,
+  roleOrWellnessPermissionForSharedRoute(["ADMIN"], [{ module: "settings", action: "manage" }]),
+  async (req, res) => {
   try {
     const configs = await prisma.smsConfig.findMany({
       where: { tenantId: req.user.tenantId },
@@ -642,7 +647,11 @@ router.get("/config", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
 // rotated (never the values themselves). The audit row is the load-bearing
 // rotation-history record — frontends should read it for "rotated by
 // alice@... on 2026-05-12" displays.
-router.put("/config/:provider", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
+router.put(
+  "/config/:provider",
+  verifyToken,
+  roleOrWellnessPermissionForSharedRoute(["ADMIN"], [{ module: "settings", action: "manage" }]),
+  async (req, res) => {
   try {
     const { provider } = req.params;
     const { apiKey, authToken, senderId, dltEntityId, isActive, settings } = req.body;

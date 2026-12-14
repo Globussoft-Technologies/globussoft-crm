@@ -389,11 +389,11 @@ function getTripPersonSummary(trip, detail) {
       ? [
           {
             id: contact.id || "contact",
-            name: contact.name || "Primary traveler",
-            role: "Primary traveler",
+            name: contact.name || "Contact",
+            role: "Primary contact",
             email: contact.email || "",
             phone: contact.phone || "",
-            status: count > 1 ? `${count} travelers on itinerary` : "Primary contact",
+            status: "",
           },
         ]
       : [],
@@ -576,8 +576,8 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
     tenantVertical === "travel" ? p.key === "google" : true,
   );
   const [status, setStatus] = useState({
-    google: { connected: false, lastSyncAt: null },
-    outlook: { connected: false, lastSyncAt: null },
+    google: { connected: false, lastSyncAt: null, emailAddress: null },
+    outlook: { connected: false, lastSyncAt: null, emailAddress: null },
   });
   const [events, setEvents] = useState([]);
   const [highlightedEventKey, setHighlightedEventKey] = useState(requestedEventKey);
@@ -680,8 +680,8 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
   const loadAll = async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
     const next = {
-      google: { connected: false, lastSyncAt: null },
-      outlook: { connected: false, lastSyncAt: null },
+      google: { connected: false, lastSyncAt: null, emailAddress: null },
+      outlook: { connected: false, lastSyncAt: null, emailAddress: null },
     };
     const collected = [];
     const nextTrips = [];
@@ -699,6 +699,15 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
           const evs = await fetchApi(`/api/calendar/${p.key}/events`);
           if (Array.isArray(evs)) {
             next[p.key].connected = true;
+            if (p.key === "google") {
+              try {
+                const account = await fetchApi("/api/calendar/google/account", { silent: true });
+                next.google.emailAddress = account?.emailAddress || null;
+              } catch {
+                // Account metadata is additive; connection state still works
+                // against older backends without this endpoint.
+              }
+            }
             // Find most recent event's update for "last sync" fallback
             evs.forEach((e) => collected.push({ ...e, _provider: p.key }));
             // Try to fetch integration metadata if route exposes it later, fallback: most recent event time
@@ -2212,7 +2221,7 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
                           )}
                         </div>
                         <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)", marginTop: 4 }}>
-                          Traveler: {trip._who}
+                          {trip._source === "tmcTrip" ? "School" : "Contact"}: {trip._who}
                         </div>
                       </div>
                       <div
@@ -2254,10 +2263,12 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
     const detailFields = [
       ["Destination", detailRecord?.destination || selectedTrip._title],
       ["Trip reference", detailRecord?.tripCode || detailRecord?.reference || detailRecord?.id],
-      ["Primary traveler", detailContact?.name || selectedTrip._who],
-      ["Email", detailContact?.email],
-      ["Phone", detailContact?.phone],
-      ["Passengers", detailRecord?.pax ?? detailRecord?.passengerCount],
+      ...(selectedTrip._source === "itinerary" ? [] : [
+        ["Primary contact", detailContact?.name || selectedTrip._who],
+        ["Email", detailContact?.email],
+        ["Phone", detailContact?.phone],
+        ["Passengers", detailRecord?.pax ?? detailRecord?.passengerCount],
+      ]),
     ].filter(([, value]) => value !== undefined && value !== null && value !== "");
 
     return createPortal(
@@ -2344,7 +2355,7 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
               </div>
             </div>
             <div style={{ borderRadius: 10, padding: "0.9rem", ...CALENDAR_SYNC_ITEM_STYLE }}>
-              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: 4 }}>Persons</div>
+              <div style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginBottom: 4 }}>{selectedTrip._source === "tmcTrip" ? "Participants" : "Passengers"}</div>
               <div style={{ fontWeight: 800, fontSize: "1.1rem" }}>
                 {tripDetailLoading ? "Loading..." : `${totalPeople} person${totalPeople === 1 ? "" : "s"}`}
               </div>
@@ -2394,14 +2405,14 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
           </div>
 
           <div style={{ marginBottom: "1rem" }}>
-            <div style={{ fontWeight: 800, marginBottom: "0.75rem" }}>Person details</div>
+            <div style={{ fontWeight: 800, marginBottom: "0.75rem" }}>{selectedTrip._source === "tmcTrip" ? "Participant details" : "Contact details"}</div>
             {tripDetailLoading ? (
               <div style={{ color: "var(--text-secondary)", padding: "0.5rem 0" }}>
                 Loading trip details...
               </div>
             ) : selectedTripPeople.people.length === 0 ? (
               <div style={{ color: "var(--text-secondary)", padding: "0.5rem 0" }}>
-                No person details were returned for this trip.
+                No contact or participant details were returned for this trip.
               </div>
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
@@ -2420,11 +2431,11 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
                         <div style={{ fontWeight: 700 }}>{person.name}</div>
                         <div style={{ fontSize: "0.8rem", color: "var(--text-secondary)", marginTop: 4 }}>
                           {person.role}
-                          {person.email ? ` · ${person.email}` : ""}
-                          {person.phone ? ` · ${person.phone}` : ""}
+                          {person.email ? <div>Email: {person.email}</div> : null}
+                          {person.phone ? <div>Phone: {person.phone}</div> : null}
                         </div>
                       </div>
-                      <div
+                      {person.status && <div
                         style={{
                           padding: "0.3rem 0.6rem",
                           borderRadius: 999,
@@ -2436,7 +2447,7 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
                         }}
                       >
                         {person.status}
-                      </div>
+                      </div>}
                     </div>
                     {(person.parentName || person.parentPhone || person.consent || person.note) && (
                       <div style={{ marginTop: "0.75rem", fontSize: "0.82rem", color: "var(--text-secondary)", lineHeight: 1.5 }}>
@@ -2452,7 +2463,7 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
             )}
           </div>
 
-          {selectedTrip._source === "itinerary" && (
+          {selectedTrip._source === "itinerary" && totalPeople > 1 && (
             <div
               style={{
                 marginBottom: "1rem",
@@ -2465,7 +2476,7 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
                 lineHeight: 1.5,
               }}
             >
-              Itineraries show the primary contact and passenger count here. If additional passenger names are stored elsewhere in the trip record, they are not exposed by the current detail payload.
+              This itinerary has {totalPeople} passengers. Only the linked contact is shown here.
             </div>
           )}
         </div>
@@ -2716,6 +2727,23 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
                       />
                       {s.connected ? "Connected" : "Not connected"}
                     </div>
+                    {s.connected && s.emailAddress && (
+                      <div
+                        data-testid={`${p.key}-connected-account`}
+                        title={s.emailAddress}
+                        style={{
+                          marginTop: "0.25rem",
+                          maxWidth: "min(280px, 100%)",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                          color: "var(--text-secondary)",
+                          fontSize: "0.75rem",
+                        }}
+                      >
+                        {s.emailAddress}
+                      </div>
+                    )}
                   </div>
                 </div>
 

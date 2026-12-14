@@ -8,7 +8,7 @@ import {
 import { formatMoney } from '../../../utils/money';
 import { durationLabel } from './utils';
 
-export function PlanDetailModal({ plan, services, isAdmin, isOwned, onClose, onEdit, onBuy }) {
+export function PlanDetailModal({ plan, services, isAdmin, canUpdate = false, isOwned, onClose, onEdit, onBuy }) {
   // Refs for focus management — initialFocus captures the close button so
   // the modal opens with focus on a known element (screen readers announce
   // the dialog correctly), and dialogRef + the keydown handler below
@@ -218,7 +218,7 @@ export function PlanDetailModal({ plan, services, isAdmin, isOwned, onClose, onE
               buy it (Razorpay handshake). The primary button uses theme
               accent colors instead of hardcoded #111/#fff so it renders
               correctly in both light + dark mode. */}
-          {isAdmin ? (
+          {isAdmin ? canUpdate ? (
             <button
               onClick={onEdit}
               style={{
@@ -237,7 +237,7 @@ export function PlanDetailModal({ plan, services, isAdmin, isOwned, onClose, onE
             >
               <Pencil size={14} /> Edit plan
             </button>
-          ) : isOwned ? (
+          ) : null : isOwned ? (
             <span
               title="You own this plan"
               style={{

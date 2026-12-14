@@ -672,6 +672,13 @@ function AuditLog({ cacheScope, isGeneric }) {
 
   const [expanded, setExpanded] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [exportStatus, setExportStatus] = useState('idle');
+
+  useEffect(() => {
+    if (exportStatus !== 'downloaded') return undefined;
+    const timeoutId = window.setTimeout(() => setExportStatus('idle'), 3000);
+    return () => window.clearTimeout(timeoutId);
+  }, [exportStatus]);
 
   useEffect(() => {
     if (!filterMenuOpen) return undefined;
@@ -752,31 +759,35 @@ function AuditLog({ cacheScope, isGeneric }) {
     return () => { cancelled = true; };
   }, [page, entity, action, from, to, limit]);
 
-  const handleExport = () => {
+  const handleExport = async () => {
+    if (exportStatus === 'exporting') return;
+    setExportStatus('exporting');
     const params = new URLSearchParams();
     if (entity) params.set('entity', entity);
     if (action) params.set('action', action);
     if (from) params.set('from', toApiDateTime(from, viewerTimezone));
     if (to) params.set('to', toApiDateTime(to, viewerTimezone, true));
     const token = getAuthToken();
-    fetch(`/api/audit-viewer/export.csv?${params.toString()}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
-      .then(r => r.blob())
-      .then(blob => {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'audit-log.csv';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-      })
-      .catch(err => {
-        console.error('[AuditLog] export failed', err);
-        notify.error('Failed to export CSV');
+    try {
+      const response = await fetch(`/api/audit-viewer/export.csv?${params.toString()}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
+      if (!response.ok) throw new Error(`Export request failed (${response.status})`);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'audit-log.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setExportStatus('downloaded');
+    } catch (err) {
+      console.error('[AuditLog] export failed', err);
+      setExportStatus('idle');
+      notify.error('Failed to export CSV');
+    }
   };
 
   // Client-side search across user name/email + entity + details
@@ -804,6 +815,71 @@ function AuditLog({ cacheScope, isGeneric }) {
     padding: '0.5rem 0.75rem',
     fontSize: '0.85rem',
   };
+
+  const activeFilterControls = activeFilters.length > 0 ? (
+    <div className="audit-filter-controls" aria-label="Active filters">
+      {activeFilters.includes('entity') && (
+        <div className="audit-filter-control">
+          {!isGeneric && <label htmlFor="audit-entity-filter">Entity</label>}
+          <select id="audit-entity-filter" aria-label={isGeneric ? 'Entity' : undefined} value={entity} onChange={e => setEntity(e.target.value)} style={inputStyle}>
+            <option value="">All entities</option>
+            {ENTITY_OPTIONS.map(e => <option key={e} value={e}>{e}</option>)}
+          </select>
+          <button type="button" onClick={() => removeFilter('entity')} aria-label="Remove entity filter">
+            <X size={15} />
+          </button>
+        </div>
+      )}
+      {activeFilters.includes('action') && (
+        <div className="audit-filter-control">
+          {!isGeneric && <label htmlFor="audit-action-filter">Action</label>}
+          <select id="audit-action-filter" aria-label={isGeneric ? 'Action' : undefined} value={action} onChange={e => setAction(e.target.value)} style={inputStyle}>
+            <option value="">All actions</option>
+            <option value="CREATE">Created</option>
+            <option value="UPDATE">Updated</option>
+            <option value="DELETE">Deleted</option>
+            <option value="HARD_DELETE">Permanently deleted</option>
+            <option value="SOFT_DELETE">Archived</option>
+          </select>
+          <button type="button" onClick={() => removeFilter('action')} aria-label="Remove action filter">
+            <X size={15} />
+          </button>
+        </div>
+      )}
+      {activeFilters.includes('dateTime') && (
+        <div className="audit-filter-control audit-filter-control--range">
+          {!isGeneric && <div className="audit-filter-timezone">Time zone: <strong>{viewerTimezone}</strong></div>}
+          <div className="audit-filter-range-field">
+            <label htmlFor="audit-from-filter">From</label>
+            <input
+              id="audit-from-filter"
+              type="datetime-local"
+              value={from}
+              max={to || undefined}
+              onChange={e => setFrom(e.target.value)}
+              style={inputStyle}
+              aria-label="From date and time"
+            />
+          </div>
+          <div className="audit-filter-range-field">
+            <label htmlFor="audit-to-filter">To</label>
+            <input
+              id="audit-to-filter"
+              type="datetime-local"
+              value={to}
+              min={from || undefined}
+              onChange={e => setTo(e.target.value)}
+              style={inputStyle}
+              aria-label="To date and time"
+            />
+          </div>
+          <button type="button" onClick={() => removeFilter('dateTime')} aria-label="Remove date and time filter">
+            <X size={15} />
+          </button>
+        </div>
+      )}
+    </div>
+  ) : null;
 
   return (
     <div className="travel-admin-page travel-audit-page" style={{ padding: '2rem', animation: 'fadeIn 0.5s ease-out' }}>
@@ -879,22 +955,27 @@ function AuditLog({ cacheScope, isGeneric }) {
                   </div>
                 )}
               </div>
+              {activeFilterControls}
             </div>
           )}
           <button
             className="btn-primary"
             onClick={handleExport}
+            disabled={isGeneric && exportStatus === 'exporting'}
+            aria-live={isGeneric ? 'polite' : undefined}
             style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
           >
-            <Upload size={16} /> Export CSV
+            {isGeneric && exportStatus === 'downloaded' ? <Check size={16} /> : <Upload size={16} />}
+            {isGeneric && exportStatus === 'exporting' ? 'Exporting…' :
+              isGeneric && exportStatus === 'downloaded' ? 'Downloaded' : 'Export CSV'}
           </button>
         </div>
       </header>
 
       {/* Keep search at the left; optional filters are added on demand. */}
-      {(!isGeneric || activeFilters.length > 0) && (
-      <div className={isGeneric ? 'card audit-log-active-filters' : 'card audit-log-toolbar'}>
-        {!isGeneric && <div className="audit-log-toolbar__main">
+      {!isGeneric && (
+      <div className="card audit-log-toolbar">
+        <div className="audit-log-toolbar__main">
           <label className="audit-log-search">
             <Search size={17} aria-hidden="true" />
             <input
@@ -947,72 +1028,9 @@ function AuditLog({ cacheScope, isGeneric }) {
               </div>
             )}
           </div>
-        </div>}
+        </div>
 
-        {activeFilters.length > 0 && (
-          <div className="audit-filter-controls" aria-label="Active filters">
-            {activeFilters.includes('entity') && (
-              <div className="audit-filter-control">
-                <label htmlFor="audit-entity-filter">Entity</label>
-                <select id="audit-entity-filter" value={entity} onChange={e => setEntity(e.target.value)} style={inputStyle}>
-                  <option value="">All entities</option>
-                  {ENTITY_OPTIONS.map(e => <option key={e} value={e}>{e}</option>)}
-                </select>
-                <button type="button" onClick={() => removeFilter('entity')} aria-label="Remove entity filter">
-                  <X size={15} />
-                </button>
-              </div>
-            )}
-            {activeFilters.includes('action') && (
-              <div className="audit-filter-control">
-                <label htmlFor="audit-action-filter">Action</label>
-                <select id="audit-action-filter" value={action} onChange={e => setAction(e.target.value)} style={inputStyle}>
-                  <option value="">All actions</option>
-                  <option value="CREATE">Created</option>
-                  <option value="UPDATE">Updated</option>
-                  <option value="DELETE">Deleted</option>
-                  <option value="HARD_DELETE">Permanently deleted</option>
-                  <option value="SOFT_DELETE">Archived</option>
-                </select>
-                <button type="button" onClick={() => removeFilter('action')} aria-label="Remove action filter">
-                  <X size={15} />
-                </button>
-              </div>
-            )}
-            {activeFilters.includes('dateTime') && (
-              <div className="audit-filter-control audit-filter-control--range">
-                <div className="audit-filter-timezone">Time zone: <strong>{viewerTimezone}</strong></div>
-                <div className="audit-filter-range-field">
-                  <label htmlFor="audit-from-filter">From</label>
-                  <input
-                    id="audit-from-filter"
-                    type="datetime-local"
-                    value={from}
-                    max={to || undefined}
-                    onChange={e => setFrom(e.target.value)}
-                    style={inputStyle}
-                    aria-label="From date and time"
-                  />
-                </div>
-                <div className="audit-filter-range-field">
-                  <label htmlFor="audit-to-filter">To</label>
-                  <input
-                    id="audit-to-filter"
-                    type="datetime-local"
-                    value={to}
-                    min={from || undefined}
-                    onChange={e => setTo(e.target.value)}
-                    style={inputStyle}
-                    aria-label="To date and time"
-                  />
-                </div>
-                <button type="button" onClick={() => removeFilter('dateTime')} aria-label="Remove date and time filter">
-                  <X size={15} />
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+        {activeFilterControls}
       </div>
       )}
 

@@ -11,7 +11,7 @@
 const express = require("express");
 const router = express.Router();
 const prisma = require("../lib/prisma");
-const { verifyRole } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const { runForTenant: runLeadSlaForTenant } = require("../cron/leadSlaEngine");
 
 const tenantId = (req) => req.user?.tenantId || 1;
@@ -20,7 +20,10 @@ const tenantId = (req) => req.user?.tenantId || 1;
 // dashboard cluster (lead breaches, escalation queue) is a coaching surface
 // for line managers and the owner; line USERs see their own assigned leads
 // elsewhere.
-router.use(verifyRole(["ADMIN", "MANAGER"]));
+router.use(roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [{ module: "leads", action: "read" }],
+));
 
 // GET /api/lead-sla/breaches — leads currently breaching first-response SLA
 //
@@ -126,7 +129,10 @@ router.get("/stats", async (req, res) => {
 // POST /api/lead-sla/check-breaches — admin-only manual trigger for tests/ops.
 // Idempotent (the engine's slaBreached=false gate keeps already-fired leads
 // from re-emitting).
-router.post("/check-breaches", verifyRole(["ADMIN"]), async (req, res) => {
+router.post(
+  "/check-breaches",
+  roleOrWellnessPermissionForSharedRoute(["ADMIN"], [{ module: "leads", action: "update" }]),
+  async (req, res) => {
   try {
     const result = await runLeadSlaForTenant(tenantId(req));
     res.json(result);

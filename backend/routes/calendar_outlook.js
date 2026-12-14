@@ -1,10 +1,15 @@
 const express = require("express");
 const router = express.Router();
 const { verifyToken } = require("../middleware/auth");
+const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 
 const prisma = require("../lib/prisma");
 const { parseSlotWindow, freeSlots } = require("../lib/calendarSlots");
 const zoomClient = require("../services/zoomClient");
+const calendarWriteGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER", "USER"],
+  [{ module: "calendar", action: "write" }],
+);
 
 // Read at request time so server.js dotenv.config() always wins
 const getMS = () => ({
@@ -320,7 +325,7 @@ router.get("/events", verifyToken, async (req, res) => {
 });
 
 // POST /events — create new event in Outlook + DB
-router.post("/events", verifyToken, async (req, res) => {
+router.post("/events", verifyToken, calendarWriteGate, async (req, res) => {
   try {
     const { title, description, startTime, endTime, attendees, contactId, dealId, createMeet, createZoom, conferencing } = req.body;
     if (!title || !startTime || !endTime) {

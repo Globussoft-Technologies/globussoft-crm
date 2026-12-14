@@ -77,6 +77,36 @@ function isLocalUrl(url) {
   return typeof url === 'string' && url.startsWith(LOCAL_URL_PREFIX);
 }
 
+function localUploadFallbackEnabled() {
+  return process.env.ALLOW_LOCAL_UPLOAD_FALLBACK === '1'
+    || (process.env.NODE_ENV !== 'production' && process.env.NODE_ENV !== 'test');
+}
+
+function isCredentialFailure(error) {
+  const message = String(error?.message || error || '').toLowerCase();
+  return /invalidaccesskeyid|invalid access key|does not exist in our records|signaturedoesnotmatch|security token/i.test(message);
+}
+
+async function uploadFileToLocal(fileBody, fileName, mimeType, subfolder) {
+  if (!Buffer.isBuffer(fileBody) && !(fileBody instanceof Uint8Array)) {
+    throw new Error('Local upload fallback requires a buffered file body.');
+  }
+  const timestamp = Date.now();
+  let sanitizedName = fileName
+    .toLowerCase()
+    .replace(/[^a-z0-9.-]/g, "_")
+    .substring(0, 50);
+  const safeExt = SAFE_LOCAL_EXTENSIONS[mimeType] || '.bin';
+  const stem = path.basename(sanitizedName, path.extname(sanitizedName)).slice(0, 50 - safeExt.length) || 'file';
+  sanitizedName = `${stem}${safeExt}`;
+  const fileKey = `${subfolder}/${timestamp}-${sanitizedName}`;
+  const localPath = resolveLocalPath(fileKey);
+  if (!localPath) throw new Error('Invalid local upload path.');
+  await fs.promises.mkdir(path.dirname(localPath), { recursive: true });
+  await fs.promises.writeFile(localPath, fileBody);
+  return `${LOCAL_URL_PREFIX}${fileKey}`;
+}
+
 // The local-disk counterpart of extractKeyFromUrl(), kept separate so the
 // cloud-vs-disk distinction stays explicit at every call site.
 function localKeyFromUrl(url) {
@@ -125,6 +155,9 @@ async function uploadFile(
   subfolder = "uploads",
   opts = {},
 ) {
+  if (String(subfolder).startsWith('generic-crm/') && !ociService.isConfigured()) {
+    throw new Error('OCI Object Storage is required for Generic CRM uploads. Configure OCI_* environment variables.');
+  }
   if (ociService.isConfigured()) {
     return ociService.uploadFile(fileBody, fileName, mimeType, subfolder, opts);
   }
@@ -135,9 +168,7 @@ async function uploadFile(
     .replace(/[^a-z0-9.-]/g, "_")
     .substring(0, 50);
   if (!BUCKET_NAME) {
-    const safeExt = SAFE_LOCAL_EXTENSIONS[mimeType] || '.bin';
-    const stem = path.basename(sanitizedName, path.extname(sanitizedName)).slice(0, 50 - safeExt.length) || 'file';
-    sanitizedName = `${stem}${safeExt}`;
+    return uploadFileToLocal(fileBody, fileName, mimeType, subfolder);
   }
   // Ensure subfolder path includes all segments (e.g., "brochures/123" not just "brochures")
   const fileKey = `${subfolder}/${timestamp}-${sanitizedName}`;
@@ -172,6 +203,10 @@ async function uploadFile(
     const fileUrl = `${S3_BASE_URL}/${fileKey}`;
     return fileUrl;
   } catch (error) {
+    if (localUploadFallbackEnabled() && isCredentialFailure(error)) {
+      console.warn("⚠️ Cloud storage credentials were rejected; using local upload fallback outside production.");
+      return uploadFileToLocal(fileBody, fileName, mimeType, subfolder);
+    }
     console.error("❌ S3 upload error:", error.message);
     throw new Error(`Failed to upload file to S3: ${error.message}`);
   }

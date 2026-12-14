@@ -5,6 +5,7 @@ import { useNotify } from '../utils/notify';
 import { AuthContext } from '../App';
 import TopScrollSync from '../components/TopScrollSync';
 import PageHeaderInfo from '../components/PageHeaderInfo';
+import { usePermissions } from '../hooks/usePermissions';
 
 // CRM messaging entities — visible to every tenant.
 const CRM_RETENTION_ENTITIES = [
@@ -32,9 +33,12 @@ const CLINICAL_RETENTION_ENTITIES = [
 export default function Privacy() {
   const notify = useNotify();
   const { user, tenant } = useContext(AuthContext) || {};
-  const isAdmin = user?.role === 'ADMIN';
   const isWellness = tenant?.vertical === 'wellness';
   const isGeneric = !isWellness && tenant?.vertical !== 'travel';
+  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const canManagePolicies = isWellness
+    ? permissionsReady && hasPermission('settings', 'manage')
+    : user?.role === 'ADMIN';
   // #576 — wellness tenants append the Clinical/Medical Records sub-section
   // to the editable RETENTION_ENTITIES list.
   const VISIBLE_RETENTION_ENTITIES = isWellness
@@ -52,9 +56,9 @@ export default function Privacy() {
   const [savedFlash, setSavedFlash] = useState(false);
 
   useEffect(() => {
-    if (!isAdmin) { setPoliciesLoading(false); return; }
+    if (!canManagePolicies) { setPoliciesLoading(false); return; }
     loadPolicies();
-  }, [isAdmin]);
+  }, [canManagePolicies]);
 
   const loadPolicies = async () => {
     try {
@@ -234,7 +238,7 @@ export default function Privacy() {
       </section>
 
       {/* Section 2 — Retention Policies (admin) */}
-      {isAdmin && (
+      {canManagePolicies && (
         <section style={card}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>

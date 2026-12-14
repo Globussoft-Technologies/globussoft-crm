@@ -11,6 +11,7 @@ import { io } from "socket.io-client";
 import { fetchApi } from "../utils/api";
 import { resolveNotificationLink } from "../utils/notificationLinks";
 import { AuthContext } from "../App";
+import IconTooltipScope from "./ui/IconTooltipScope";
 
 const getNotificationTime = (notification) => {
   const value =
@@ -259,12 +260,14 @@ const NotificationBell = () => {
   };
 
   return (
+    <IconTooltipScope style={{ display: "contents" }}>
     <div ref={ref} data-tour="welcome-notifications" style={{ position: "relative" }}>
       <button
         onClick={() => setOpen(!open)}
         aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ""}`}
         aria-expanded={open}
-        title="Open notifications"
+        data-icon-tip="Open notifications"
+        data-tip-position="below"
         style={{
           background: "none",
           border: "none",
@@ -403,7 +406,10 @@ const NotificationBell = () => {
                 <div
                   className="travel-notification-row"
                   key={n.id}
-                  title={`${n.title}\n${n.message}`}
+                  data-icon-tip={n.message}
+                  data-tip-position="below"
+                  data-tip-gap="8"
+                  data-tip-wrap="true"
                   onClick={() => {
                     if (!n.isRead) markAsRead(n.id);
                     setNotifications((prev) => prev.filter((item) => item.id !== n.id));
@@ -443,7 +449,6 @@ const NotificationBell = () => {
                       background: getPriorityColor(n.priority),
                       opacity: n.isRead ? 0.5 : 1,
                     }}
-                    title={`Priority: ${n.priority || 'normal'}`}
                   />
                 </div>
 
@@ -465,7 +470,6 @@ const NotificationBell = () => {
                         borderLeft: `3px solid ${typeColor(n.type)}`,
                         paddingLeft: 6,
                       }}
-                      title={n.title}
                     >
                       {n.title}
                     </span>
@@ -492,7 +496,6 @@ const NotificationBell = () => {
                       WebkitLineClamp: 4,
                       whiteSpace: "normal",
                     }}
-                    title={n.message}
                   >
                     {n.message}
                   </p>
@@ -521,7 +524,8 @@ const NotificationBell = () => {
                         markAsRead(n.id);
                       }}
                       aria-label={`Mark "${n.title}" as read`}
-                      title="Mark as read"
+                      data-icon-tip="Mark as read"
+                      data-tip-position="below"
                       style={{
                         background: "none",
                         border: "none",
@@ -540,7 +544,8 @@ const NotificationBell = () => {
                   <button
                     onClick={(e) => deleteNotification(e, n.id)}
                     aria-label={`Resolve "${n.title}"`}
-                    title="Resolve / dismiss"
+                    data-icon-tip="Resolve / dismiss"
+                    data-tip-position="below"
                     style={{
                       background: "none",
                       border: "none",
@@ -614,6 +619,7 @@ const NotificationBell = () => {
         </div>
       )}
     </div>
+    </IconTooltipScope>
   );
 };
 

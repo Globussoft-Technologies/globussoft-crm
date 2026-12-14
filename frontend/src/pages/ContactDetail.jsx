@@ -1199,8 +1199,9 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
     closeMore();
     try {
       const data = await fetchApi(`/api/gdpr/export/contact/${contact.id}`, { method: 'POST' });
-      downloadJson(`contact-${contact.id}-export.json`, data);
-      notify.success('Contact data exported.');
+      const exportLabel = isGeneric ? 'lead' : 'contact';
+      downloadJson(`${exportLabel}-${contact.id}-export.json`, data);
+      notify.success(`${isGeneric ? 'Lead' : 'Contact'} data exported.`);
     } catch { /* fetchApi surfaces the error toast (Admin/Manager only) */ }
   };
 

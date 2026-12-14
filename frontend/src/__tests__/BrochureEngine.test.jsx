@@ -239,6 +239,16 @@ describe('BrochureEngine page (wizard)', () => {
     expect(notifyError).toHaveBeenCalledWith(expect.stringMatching(/required field/));
   });
 
+  it('marks every required Brand & School control when it is empty', async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId('input-schoolName')).toBeInTheDocument());
+
+    expect(screen.getByTestId('input-schoolName')).toHaveStyle({ borderColor: '#e06a5a' });
+    expect(screen.getByTestId('brand-kit-select')).toHaveStyle({ borderColor: '#e06a5a' });
+    expect(screen.getByTestId('school-logo-input')).toHaveStyle({ border: '1px solid #e06a5a' });
+    expect(screen.getByTestId('tmc-brand-kit-id')).toHaveStyle({ borderColor: '#e06a5a' });
+  });
+
   it('Generate posts /runs with tripInput, brand and models.reasoning', async () => {
     renderPage();
     await fillStep1();

@@ -13,6 +13,8 @@ export default function MessageContextMenu() {
     forwardMessage,
     reactToMessage,
     deleteMessage,
+    canWriteWhatsApp,
+    canDeleteWhatsApp,
   } = useWhatsAppThreads();
 
   if (!ctxMenu) return null;
@@ -59,22 +61,22 @@ export default function MessageContextMenu() {
         color: 'var(--text-primary)',
       }}
     >
-      <CtxMenuItem
+      {canWriteWhatsApp && <CtxMenuItem
         icon={<Reply size={14} />}
         label="Reply"
         onClick={() => { replyToMessage(ctxMenu.message); setCtxMenu(null); }}
-      />
-      <CtxMenuItem
+      />}
+      {canWriteWhatsApp && <CtxMenuItem
         icon={<Forward size={14} />}
         label="Forward"
         onClick={() => { forwardMessage(ctxMenu.message); setCtxMenu(null); }}
-      />
-      <CtxMenuItem
+      />}
+      {canWriteWhatsApp && <CtxMenuItem
         icon={<Smile size={14} />}
         label={reactPanelOpen ? 'React →' : 'React'}
         onClick={() => setReactPanelOpen((v) => !v)}
-      />
-      {reactPanelOpen && (
+      />}
+      {canWriteWhatsApp && reactPanelOpen && (
         <div style={{
           display: 'flex', gap: 4, padding: '4px 8px',
           borderTop: '1px solid var(--border-color)',
@@ -98,12 +100,12 @@ export default function MessageContextMenu() {
           ))}
         </div>
       )}
-      <CtxMenuItem
+      {canDeleteWhatsApp && <CtxMenuItem
         icon={<Trash2 size={14} />}
         label="Delete for me"
         color="#dc2626"
         onClick={() => { deleteMessage(ctxMenu.message.id); setCtxMenu(null); }}
-      />
+      />}
     </div>
   );
 }

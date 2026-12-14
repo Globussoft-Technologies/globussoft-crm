@@ -210,6 +210,18 @@ describe('Deals and Pipelines page', () => {
       expect(urls.some((url) => url.startsWith('/api/deals/stats?') && hasRange(url, range))).toBe(true);
     });
     expect(screen.getByRole('combobox', { name: 'Date range' })).toHaveValue('last30');
+    expect(screen.getByRole('status')).toHaveTextContent(/^Created .+ to .+$/);
+  });
+
+  it('hides the duplicate calculated date summary in Generic CRM', async () => {
+    renderGenericPipeline();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Date range' }), { target: { value: 'last7' } });
+
+    await waitFor(() => expect(fetchApi.mock.calls.some(([url]) =>
+      url.startsWith('/api/deals?') && hasRange(url, expectedRange(7)),
+    )).toBe(true));
+    expect(screen.getByRole('combobox', { name: 'Date range' })).toHaveValue('last7');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('opens an empty custom range after switching from a preset', async () => {

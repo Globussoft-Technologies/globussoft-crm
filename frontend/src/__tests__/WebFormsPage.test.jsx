@@ -549,7 +549,7 @@ describe('WebForms builder page', () => {
       expect(body.settings.whatsappEnabled).toBe(false);
       expect(body.fields[0].stepId).toBe(body.settings.steps[1].id);
     });
-  });
+  }, 20000); // Form builder setup can exceed Vitest's default timeout in full CI shards.
 
   test('renders conditional children in an indented branch card beneath their parent', async () => {
     const conditionalForm = {
@@ -940,7 +940,7 @@ describe('WebForms builder page', () => {
     fireEvent.click(await picker.findByRole('button', { name: /Business type.*custom/i }));
 
     expect(await screen.findByDisplayValue('SaaS, E-Commerce, Freelancer')).toBeInTheDocument();
-  });
+  }, 20000); // Picker setup can exceed Vitest's default timeout in full CI shards.
 
   test('keeps edited lead custom choice options isolated to the current web form', async () => {
     const leadFields = [
@@ -1039,7 +1039,7 @@ describe('WebForms builder page', () => {
     const addedItem = within(reopenedPicker).getByText('Referral Source').closest('.wf-field-picker-item');
     expect(addedItem).toHaveAttribute('title', 'Already added to form');
     expect(within(addedItem).getByText('Added')).toBeInTheDocument();
-  }, 10000); // Multi-dialog integration flow needs headroom on loaded CI runners.
+  }, 20000); // Multi-dialog integration flow needs headroom on loaded CI runners.
 
   test('shows duplicate field API errors below the Generic lead-field label', async () => {
     renderPage(FORM_FIXTURE, [], undefined, (baseFetch) => {
@@ -1086,7 +1086,7 @@ describe('WebForms builder page', () => {
     expect(within(picker).getByRole('button', { name: /^Phonephone$/i })).toBeInTheDocument();
     expect(within(picker).queryByRole('button', { name: /^Phonecustom$/i })).toBeNull();
     expect(within(picker).getByRole('button', { name: /^Company phonecustom$/i })).toBeInTheDocument();
-  }, 10000); // Builder setup and picker rendering need CI runner headroom.
+  }, 20000); // Builder setup and picker rendering need CI runner headroom.
 
   test('hides redundant Generic fields and shows the pickup field key', async () => {
     renderPage(FORM_FIXTURE, [
@@ -1895,7 +1895,7 @@ test('matches the Generic Leads page outer gap while using the available space a
   }
 });
 
-test('marquees an overflowing web-form title while keeping the card actions usable', async () => {
+test('marquees an overflowing web-form title fully from right to left on a shared readable cycle', async () => {
   renderPage({
     ...FORM_FIXTURE,
     name: 'Untitled form - 24 Nov 2026 customer enquiry campaign',
@@ -1915,7 +1915,22 @@ test('marquees an overflowing web-form title while keeping the card actions usab
   fireEvent(window, new Event('resize'));
 
   await waitFor(() => expect(title).toHaveClass('is-overflowing'));
-  expect(title).toHaveStyle({ '--wf-title-marquee-distance': '200px' });
+  expect(title).toHaveStyle({
+    '--wf-title-marquee-distance': '200px',
+    '--wf-title-marquee-start': '160px',
+    '--wf-title-marquee-duration': '24s',
+  });
+  const componentCss = Array.from(document.querySelectorAll('style'))
+    .map((style) => style.textContent)
+    .join('\n');
+  const marqueeAnimation = componentCss.match(
+    /\.wf-library-card-title\.is-overflowing \.wf-library-card-title-text\s*\{[^}]*animation:\s*([^;]+);/,
+  );
+  expect(marqueeAnimation).not.toBeNull();
+  expect(marqueeAnimation[1]).not.toMatch(/\balternate\b/);
+  expect(componentCss).toMatch(
+    /@keyframes wf-library-title-marquee\s*\{\s*from\s*\{\s*transform:\s*translateX\(var\(--wf-title-marquee-start\)\);\s*\}\s*to\s*\{\s*transform:\s*translateX\(-100%\);\s*\}\s*\}/,
+  );
   expect(within(title.closest('.wf-library-card')).getByRole('button', { name: 'Open builder' })).toBeEnabled();
 });
 

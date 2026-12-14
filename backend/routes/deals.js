@@ -417,7 +417,7 @@ router.get("/stats", async (req, res) => {
     const deals = await prisma.deal.findMany({
       where,
       ...(tenant?.vertical === "generic"
-        ? { include: { contact: { select: { name: true } } } }
+        ? { include: { contact: { select: { name: true } }, owner: { select: dealUserSelect } } }
         : {}),
     });
     const reportingCurrency = String(req.query.currency || tenant?.defaultCurrency || 'USD').toUpperCase();
@@ -482,6 +482,21 @@ router.get("/stats", async (req, res) => {
     });
     const byStage = Object.values(stageMap);
 
+    const byOwner = tenant?.vertical === "generic" ? (() => {
+      const ownerMap = new Map();
+      for (const deal of deals) {
+        const ownerId = deal.owner?.id ?? null;
+        const key = ownerId === null ? 'unassigned' : String(ownerId);
+        const existing = ownerMap.get(key) || { ownerId, name: deal.owner?.name || 'Unassigned', count: 0, totalAmount: 0 };
+        existing.count += 1;
+        const amount = convertedAmount(deal);
+        if (amount !== null) existing.totalAmount += amount;
+        ownerMap.set(key, existing);
+      }
+      return Array.from(ownerMap.values())
+        .sort((a, b) => b.count - a.count || b.totalAmount - a.totalAmount || a.name.localeCompare(b.name));
+    })() : undefined;
+
     const topCustomers = tenant?.vertical === "generic" ? (() => {
       const customerRevenue = new Map();
       for (const deal of deals) {
@@ -509,6 +524,7 @@ router.get("/stats", async (req, res) => {
       winRate,
       byStage,
       ...(topCustomers ? { topCustomers } : {}),
+      ...(byOwner ? { byOwner } : {}),
       closedThisMonth,
       wonCount,
       wonValue,

@@ -1553,13 +1553,18 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
               assigneeResolutionCache,
             );
             if (!auditUserResolution.id) {
-              recordImportError(
-                auditMapping.target,
-                auditUserResolution.ambiguous
-                  ? `${auditMapping.label} user is ambiguous after normalizing spaces and letter case: ${String(raw).trim()}`
-                  : `${auditMapping.label} user not found: ${String(raw).trim()}`,
-                raw,
-              );
+              if (auditUserResolution.ambiguous) {
+                recordImportError(
+                  auditMapping.target,
+                  `${auditMapping.label} user is ambiguous after normalizing spaces and letter case: ${String(raw).trim()}`,
+                  raw,
+                );
+              } else {
+              // Historical CSVs can reference users that no longer exist in
+              // this tenant. Keep the import usable and attribute those rows
+              // to the authenticated importer instead of rejecting them.
+                nativeImportData[auditMapping.target] = req.user.userId;
+              }
               continue;
             }
             nativeImportData[auditMapping.target] = auditUserResolution.id;

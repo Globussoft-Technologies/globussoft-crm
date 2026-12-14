@@ -326,6 +326,14 @@ html[data-theme="dark"] .generic-import-wizard {
   display: none;
 }
 
+/* Generic CRM import dialogs use a theme-aware glass backdrop so the page
+   stays visible but recedes behind the active result or wizard surface. */
+.generic-import-modal-backdrop {
+  background: rgba(0, 0, 0, 0.45) !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 [data-theme="dark"] .generic-import-wizard > div[style*="position: absolute"],
 html[data-theme="dark"]
   .generic-import-wizard

@@ -4,11 +4,17 @@ import { Briefcase, ChevronDown, Filter, GripVertical, List, Plus, RefreshCw, Se
 import { fetchApi, getAuthToken } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { formatMoney } from '../utils/money';
+import { formatDateTime, formatGenericCrmDateTime } from '../utils/date';
 import { scopedStorageKey } from '../utils/scopedStorage';
 import { SEARCH_DEBOUNCE_MS } from '../utils/timing';
 import { readDateRange, setDateRangeParams, readSavedDashboardDateRange } from '../utils/dateRangeNavigation';
 import { generatedDealName } from '../utils/dealDisplay';
 import { AuthContext } from '../appContexts';
+
+function dealCreatedLabel(deal, isGeneric, locale) {
+  if (!deal?.createdAt) return 'Ã¢â‚¬â€';
+  return formatGenericCrmDateTime(deal.createdAt);
+}
 import { io } from 'socket.io-client';
 import DealModal from '../components/DealModal';
 import { DealModal as ContactDealModal } from '../components/contact/ActionModals';
@@ -186,7 +192,8 @@ export default function Pipeline() {
   const [dealTypeMenuOpen, setDealTypeMenuOpen] = useState(false);
   const dealTypeMenuRef = useRef(null);
   const requestIdRef = useRef(0); const firstLoadRef = useRef(true); const pipelineSelectionResolvedRef = useRef(false); const invalidAmountRangeRef = useRef('');
-  const [stageFilter, setStageFilter] = useState(''); const [ownerFilter, setOwnerFilter] = useState(''); const [amountMin, setAmountMin] = useState(''); const [amountMax, setAmountMax] = useState(''); const [leadFilter, setLeadFilter] = useState(''); const [pipelineId, setPipelineId] = useState(() => searchParams.get('pipelineId') || ''); const [dealType, setDealType] = useState(() => searchParams.get('dealType') || ''); const [dealKind, setDealKind] = useState(() => searchParams.get('dealKind') || ''); const [showFilters, setShowFilters] = useState(false); const [settingsOpen, setSettingsOpen] = useState(false); const [showCardCustomizer, setShowCardCustomizer] = useState(false); const [cardFields, setCardFields] = useState(() => { try { return JSON.parse(localStorage.getItem(cardFieldsKey)) || { contact: true, amount: true, probability: true, owner: true, expectedClose: true }; } catch { return { contact: true, amount: true, probability: true, owner: true, expectedClose: true }; } });
+  const hasAdvancedFilterParams = isGeneric && ['stage', 'ownerId', 'leadId', 'minAmount', 'maxAmount'].some((key) => Boolean(searchParams.get(key)));
+  const [stageFilter, setStageFilter] = useState(''); const [ownerFilter, setOwnerFilter] = useState(() => searchParams.get('ownerId') || ''); const [amountMin, setAmountMin] = useState(''); const [amountMax, setAmountMax] = useState(''); const [leadFilter, setLeadFilter] = useState(''); const [pipelineId, setPipelineId] = useState(() => searchParams.get('pipelineId') || ''); const [dealType, setDealType] = useState(() => searchParams.get('dealType') || ''); const [dealKind, setDealKind] = useState(() => searchParams.get('dealKind') || ''); const [showFilters, setShowFilters] = useState(() => hasAdvancedFilterParams); const [settingsOpen, setSettingsOpen] = useState(false); const [showCardCustomizer, setShowCardCustomizer] = useState(false); const [cardFields, setCardFields] = useState(() => { try { return JSON.parse(localStorage.getItem(cardFieldsKey)) || { contact: true, amount: true, probability: true, owner: true, expectedClose: true }; } catch { return { contact: true, amount: true, probability: true, owner: true, expectedClose: true }; } });
   const [expandedStageIds, setExpandedStageIds] = useState([]);
   const [showCreate, setShowCreate] = useState(false); const [createDealDefaults, setCreateDealDefaults] = useState({}); const [selectedDeal, setSelectedDeal] = useState(null); const [dragged, setDragged] = useState(null);
   const genericBoardRef = useRef(null);
@@ -237,7 +244,7 @@ export default function Pipeline() {
       button.className = `deals-pipeline-scroll-arrow ${direction < 0 ? 'deals-pipeline-scroll-arrow--left' : 'deals-pipeline-scroll-arrow--right'}`;
       button.setAttribute('aria-label', `Scroll pipeline ${direction < 0 ? 'left' : 'right'}`);
       button.title = `Scroll pipeline ${direction < 0 ? 'left' : 'right'}`;
-      button.textContent = direction < 0 ? '‹' : '›';
+      button.textContent = direction < 0 ? 'Ã¢â‚¬Â¹' : 'Ã¢â‚¬Âº';
       button.addEventListener('click', () => scrollGenericBoard(direction));
       host.appendChild(button);
       return button;
@@ -263,6 +270,10 @@ export default function Pipeline() {
     if (!dateFrom && !dateTo) return;
     setDatePreset(dateFrom || dateTo ? pipelinePresetForRange({ from: dateFrom, to: dateTo }) : 'all');
   }, [dateFrom, dateTo]);
+
+  useEffect(() => {
+    if (hasAdvancedFilterParams) setShowFilters(true);
+  }, [hasAdvancedFilterParams]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search.trim()), SEARCH_DEBOUNCE_MS);
@@ -499,7 +510,7 @@ export default function Pipeline() {
   }, [effectiveStages, visibleDeals, stats, isGeneric, debouncedSearch]);
   const reportingCurrency = stats?.currency || tenant?.defaultCurrency || 'USD';
   const kanbanHeight = isGeneric ? 'calc(100vh - 390px)' : 'calc(100vh - 430px)';
-  const stageMoney = (amount) => amount == null ? '—' : formatMoney(amount, { currency: reportingCurrency, maximumFractionDigits: 0 });
+  const stageMoney = (amount) => amount == null ? 'Ã¢â‚¬â€' : formatMoney(amount, { currency: reportingCurrency, maximumFractionDigits: 0 });
   const fxWarning = stats?.fx?.missingRateCount
     ? `${stats.fx.missingRateCount} deal(s) have no exchange rate. Affected totals are unavailable.`
     : '';
@@ -605,7 +616,7 @@ export default function Pipeline() {
     {selectedDeal && <DealModal deal={selectedDeal} onClose={() => setSelectedDeal(null)} />}
     {showCreate && <ContactDealModal deal={createDealDefaults} onClose={() => setShowCreate(false)} onDone={async () => { if (isGeneric) await refreshGenericDealTypes(); await load(); }} />}
 
-  </div>;
+   </div>;
 }
 
 const heading = { margin: 0, fontSize: 24, fontWeight: 700, color: 'var(--text-primary)' };
@@ -645,3 +656,4 @@ const addDealButton = { width: '100%', display: 'flex', alignItems: 'center', ju
 const dropHint = { padding: '30px 8px', border: '1px dashed var(--border-color)', borderRadius: 8, textAlign: 'center', color: 'var(--text-secondary)', fontSize: 12 };
 const th = { padding: '12px 14px', textAlign: 'left', fontSize: 11, color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color)', background: 'var(--subtle-bg)' };
 const td = { padding: '13px 14px', borderBottom: '1px solid var(--border-color)', color: 'var(--text-primary)', fontSize: 13 };
+

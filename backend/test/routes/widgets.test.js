@@ -39,7 +39,6 @@ describe('GET /api/widgets/me', () => {
         key: 'USER',
         name: 'User',
         widgets: [
-          { widgetKey: 'generic-closed-revenue', position: 10, isEnabled: true },
           { widgetKey: 'generic-expected-revenue', position: 20, isEnabled: true },
           { widgetKey: 'generic-total-contacts', position: 30, isEnabled: true },
           { widgetKey: 'generic-conversion-rate', position: 40, isEnabled: true },
@@ -55,7 +54,6 @@ describe('GET /api/widgets/me', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.widgets.map((widget) => widget.widgetKey)).toEqual([
-      'generic-closed-revenue',
       'generic-expected-revenue',
       'generic-total-contacts',
       'generic-conversion-rate',
@@ -80,13 +78,23 @@ describe('GET /api/widgets/me', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.widgets.map((widget) => widget.widgetKey)).toEqual([
-      'generic-closed-revenue',
+      'generic-total-leads',
+      'generic-missed-callified-leads',
       'generic-expected-revenue',
       'generic-total-contacts',
       'generic-conversion-rate',
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',
+      'generic-leads-by-medium',
+      'generic-leads-by-form',
+      'generic-recent-leads',
+      'generic-new-leads-not-contacted',
+      'generic-won-deals',
+      'generic-lost-deals',
+      'generic-deals-by-owner',
+      'generic-leads-by-status',
+      'generic-top-customer-revenue',
     ]);
   });
 

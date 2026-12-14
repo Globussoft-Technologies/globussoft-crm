@@ -392,6 +392,20 @@ function followUpState(task, now = new Date()) {
   return "upcoming";
 }
 
+function groupLeadsBySalesOwner(contacts = []) {
+  const rows = new Map();
+  for (const contact of contacts) {
+    const ownerId = contact?.assignedToId ?? null;
+    const key = ownerId === null ? "unassigned" : String(ownerId);
+    if (!rows.has(key)) rows.set(key, { ownerId, total: 0, connected: 0, left: 0 });
+    const row = rows.get(key);
+    row.total += 1;
+    if (["lead", "new"].includes(String(contact?.status || "").trim().toLowerCase())) row.left += 1;
+    else row.connected += 1;
+  }
+  return Array.from(rows.values()).sort((a, b) => b.total - a.total || (a.ownerId ?? Number.MAX_SAFE_INTEGER) - (b.ownerId ?? Number.MAX_SAFE_INTEGER));
+}
+
 module.exports = {
   CALL_STATUS,
   DEFAULT_LEAD_STAGES,
@@ -403,6 +417,7 @@ module.exports = {
   buildBuckets,
   daysBetween,
   followUpState,
+  groupLeadsBySalesOwner,
   isBookedOutcome,
   isVisitTask,
   matchesStage,

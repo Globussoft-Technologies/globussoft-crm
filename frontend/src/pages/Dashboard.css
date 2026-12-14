@@ -3,7 +3,53 @@
   container: dashboard / inline-size;
 }
 
-/* AreaChart uses a fixed internal drawing width for reliable rendering. Make
+.dashboard-page > header {
+  padding: 0.75rem 0 1rem;
+  box-sizing: border-box;
+}
+
+/* Generic CRM widget headers must show the complete title. Keep the title
+   flexible and let the date move to a second right-aligned line when the
+   resized card cannot fit both pieces on one row. */
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card] > div:has(> h3 + .dashboard-time-label),
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] .card > div:has(> h3 + .dashboard-time-label) {
+  flex-wrap: wrap !important;
+  align-items: baseline;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card] > div:has(> h3 + .dashboard-time-label) > h3,
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] .card > div:has(> h3 + .dashboard-time-label) > h3 {
+  flex: 1 1 220px !important;
+  min-width: min(100%, 160px);
+  max-width: 100%;
+  overflow: visible !important;
+  overflow-wrap: anywhere;
+  text-overflow: clip !important;
+  white-space: normal !important;
+  line-height: 1.2;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card] > div:has(> h3 + .dashboard-time-label) > .dashboard-time-label,
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] .card > div:has(> h3 + .dashboard-time-label) > .dashboard-time-label {
+  flex: 0 1 auto;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+@container dashboard (max-width: 360px) {
+  .dashboard-page .dashboard-masonry-grid > [data-dashboard-card] > div:has(> h3 + .dashboard-time-label) > h3,
+  .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] .card > div:has(> h3 + .dashboard-time-label) > h3,
+  .dashboard-page .dashboard-masonry-grid > [data-dashboard-card] > div:has(> h3 + .dashboard-time-label) > .dashboard-time-label,
+  .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] .card > div:has(> h3 + .dashboard-time-label) > .dashboard-time-label {
+    flex-basis: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+/* LineChart uses a fixed internal drawing width for reliable rendering. Make
    its wrapper and SVG occupy the card instead of shrinking the whole chart
    (including axis labels) down to that internal width. */
 .dashboard-pipeline-chart .recharts-wrapper,
@@ -18,6 +64,416 @@
 
 .dashboard-pipeline-card {
   overflow: hidden;
+}
+
+.dashboard-pipeline-card-header {
+  min-width: 0;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.dashboard-pipeline-card-header > h3 {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow: visible !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-pipeline-card-header > div {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dashboard-pipeline-card-header .dashboard-time-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dashboard-pipeline-card-header .dashboard-pipeline-select--compact {
+  flex: 0 0 auto;
+  z-index: 2;
+}
+
+/* Generic CRM chart bodies follow the available height of their resized card
+   so the plot, values, labels, and baseline remain inside the card. */
+.dashboard-page .dashboard-status-card > .dashboard-bar-list-columns {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: stretch !important;
+  flex: 1 1 auto !important;
+  height: auto;
+  min-height: 120px !important;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.dashboard-page .dashboard-status-card > .dashboard-bar-list-columns > div {
+  flex: 1 1 0 !important;
+  min-height: 0;
+}
+
+.dashboard-page .dashboard-status-card > .dashboard-bar-list-columns {
+  overflow: visible !important;
+}
+
+.dashboard-page .dashboard-status-card .dashboard-bar-column {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: flex-end !important;
+  position: relative !important;
+  height: 100% !important;
+  flex: 1 1 0 !important;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dashboard-page .dashboard-status-card .dashboard-bar-column-plot {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end !important;
+  position: static !important;
+  height: 100% !important;
+  flex: 1 1 auto !important;
+  min-width: 0;
+  min-height: 0;
+  overflow: visible;
+}
+
+.dashboard-page .dashboard-status-card .dashboard-bar-column-bar {
+  flex: 0 0 auto !important;
+  margin-top: 0 !important;
+  max-height: none !important;
+  align-self: center;
+}
+
+.dashboard-page .dashboard-status-card .dashboard-bar-column-value {
+  position: static !important;
+  transform: none !important;
+  max-width: 100%;
+  margin-bottom: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.dashboard-page .dashboard-status-card .dashboard-bar-list-label {
+  position: static !important;
+  display: flex !important;
+  align-items: flex-end !important;
+  justify-content: center !important;
+  min-width: 0 !important;
+  min-height: 24px !important;
+  max-height: none !important;
+  height: auto !important;
+  flex: 0 1 clamp(24px, 18%, 36px) !important;
+  box-sizing: border-box;
+  padding-top: 2px;
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-page .dashboard-status-card .dashboard-bar-column-plot .dashboard-bar-list-label {
+  min-height: 12px !important;
+  flex: 0 0 auto !important;
+}
+
+.dashboard-page .dashboard-bar-list-label {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+}
+
+.dashboard-page .dashboard-status-donut {
+  min-height: 150px;
+  flex-wrap: wrap !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 12px !important;
+}
+
+.dashboard-page .dashboard-status-donut-legend {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center !important;
+  width: 100%;
+  max-width: 100% !important;
+  gap: 6px 12px !important;
+}
+
+.dashboard-page .dashboard-status-donut-legend > div {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  flex: 0 1 auto;
+  justify-content: center !important;
+}
+
+.dashboard-page .dashboard-status-donut-legend > div > span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal !important;
+  text-align: center;
+}
+
+@media (max-width: 520px) {
+  .dashboard-page .dashboard-status-donut {
+    gap: 12px !important;
+  }
+
+  .dashboard-page .dashboard-status-donut-chart {
+    width: 160px !important;
+    height: 160px !important;
+  }
+
+  .dashboard-page .dashboard-status-donut-chart > div {
+    inset: 36px !important;
+  }
+
+  .dashboard-page .dashboard-status-donut-legend {
+    gap: 6px 10px !important;
+  }
+}
+
+/* Keep Generic CRM widget titles compact when a card is narrowed. */
+.dashboard-page .dashboard-masonry-grid h3 {
+  min-width: 0;
+  flex: 1 1 0%;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-page .dashboard-masonry-grid h3 + span {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* KPI values stay prominent while their date range sits below in compact,
+   normal-weight text on every card size. */
+.dashboard-page .dashboard-kpi-card .dashboard-kpi-date {
+  position: static !important;
+  display: block;
+  width: 100%;
+  margin-top: 0.2rem;
+  color: var(--text-secondary);
+  font-size: 10px !important;
+  font-weight: 400 !important;
+  line-height: 1.2;
+  white-space: normal !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Date-based widget headers use the title on the first line and the range on
+   the second line so both remain readable in narrow cards. */
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card] > div:has(> h3 + span),
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] .card > div:has(> h3 + span) {
+  flex-wrap: wrap !important;
+  align-items: baseline;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card] > div:has(> h3 + span) > h3,
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] .card > div:has(> h3 + span) > h3 {
+  flex: 1 1 100%;
+  max-width: 100%;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card] > div:has(> h3 + span) > span,
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] .card > div:has(> h3 + span) > span {
+  flex: 0 1 100%;
+  max-width: 100%;
+  font-size: 10px !important;
+  font-weight: 400 !important;
+  line-height: 1.2;
+  text-align: left;
+}
+
+/* Split a widget's time context into a prominent period and a compact date
+   range without changing the card's content order. */
+.dashboard-page .dashboard-time-label {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  max-width: 62%;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.dashboard-page .dashboard-time-period {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dashboard-page .dashboard-time-range {
+  position: relative;
+  min-width: 0;
+  overflow: visible;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  font-weight: 400;
+  cursor: help;
+}
+
+.dashboard-page .dashboard-time-range[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  z-index: 2147483647;
+  width: max-content;
+  max-width: min(280px, 45vw);
+  padding: 7px 10px;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  border-radius: 7px;
+  background: #1f2937;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: normal;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 4px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.dashboard-page .dashboard-time-range[data-tooltip]:hover::after,
+.dashboard-page .dashboard-time-range[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card]:has(.dashboard-time-range:hover),
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card]:has(.dashboard-time-range:hover),
+.dashboard-page .dashboard-default-panel:has(.dashboard-time-range:hover) {
+  position: relative;
+  z-index: 1000 !important;
+  overflow: visible !important;
+}
+
+/* Custom dashboard cards use regular card wrappers instead of the default
+   panel marker. Lift whichever card contains the hovered date so its full
+   tooltip is not clipped or painted behind the neighboring cards. */
+.dashboard-page .card:has(.dashboard-time-range:hover),
+.dashboard-page .dashboard-masonry-grid > :has(.dashboard-time-range:hover) {
+  position: relative;
+  z-index: 1000 !important;
+  overflow: visible !important;
+}
+
+.dashboard-page .dashboard-time-range[data-tooltip]:hover {
+  z-index: 1001;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card] > div:has(> h3 + .dashboard-time-label),
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] .card > div:has(> h3 + .dashboard-time-label) {
+  flex-wrap: nowrap !important;
+  align-items: baseline;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card] > div:has(> h3 + .dashboard-time-label) > h3,
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] .card > div:has(> h3 + .dashboard-time-label) > h3 {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dashboard-page .dashboard-kpi-card {
+  position: relative;
+  container-type: inline-size;
+}
+
+.dashboard-page .dashboard-kpi-heading {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.dashboard-page .dashboard-kpi-heading {
+  color: var(--text-primary) !important;
+  font-size: clamp(0.9rem, 1.1cqw, 1.1rem) !important;
+  font-weight: 600 !important;
+  line-height: 1.2;
+}
+
+.dashboard-page .dashboard-kpi-period {
+  grid-column: 3;
+  margin-left: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.dashboard-page .dashboard-kpi-date-range {
+  display: block;
+  position: absolute;
+  top: 2.8rem;
+  right: 1.5rem;
+  max-width: 58%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+
+@container (max-width: 320px) {
+  .dashboard-page .dashboard-kpi-date-range {
+    top: 3.05rem;
+    right: 1rem;
+    max-width: calc(100% - 2rem);
+    text-align: right;
+  }
+}
+
+.dashboard-page .dashboard-kpi-icon {
+  flex: 0 0 24px;
+  width: 24px !important;
+  height: 24px !important;
+  margin-right: 0 !important;
+}
+
+.dashboard-page .dashboard-kpi-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.dashboard-pipeline-chart-empty {
+  height: 32px !important;
+  min-height: 32px !important;
 }
 
 @media (min-width: 900px) {
@@ -103,13 +559,13 @@
     box-sizing: border-box;
   }
 
-  .dashboard-page .dashboard-kpi-card > div:first-child {
+  .dashboard-page .dashboard-kpi-card .dashboard-kpi-icon {
     width: clamp(24px, 2.8cqw, 48px) !important;
     height: clamp(24px, 2.8cqw, 48px) !important;
     flex: 0 0 clamp(24px, 2.8cqw, 48px);
   }
 
-  .dashboard-page .dashboard-kpi-card > div:first-child :is(svg, span) {
+  .dashboard-page .dashboard-kpi-card .dashboard-kpi-icon :is(svg, span) {
     width: clamp(16px, 1.6cqw, 24px);
     height: clamp(16px, 1.6cqw, 24px);
     font-size: clamp(1rem, 1.6cqw, 1.5rem) !important;
@@ -188,11 +644,4332 @@
   }
 }
 
+/* Generic dashboard cards share one auto-flowing grid. Dragging a card gives
+   the browser a new order and the remaining cards reflow around it. */
+.dashboard-widget-grid {
+  container-type: inline-size;
+  grid-auto-flow: dense;
+  grid-auto-rows: minmax(0, auto);
+  align-content: start;
+  align-items: start !important;
+}
+
+/* Generic dashboard masonry fallback: cards flow by their own height instead
+   of reserving the height of a taller neighbouring card. The React wrapper
+   sorts items by the saved widget order before they enter these columns. */
+.dashboard-masonry-grid {
+  display: block !important;
+  column-count: 3;
+  column-gap: 1.5rem;
+  column-fill: balance;
+}
+
+.dashboard-masonry-grid > a,
+.dashboard-masonry-grid > .card {
+  display: block !important;
+  width: 100% !important;
+  margin: 0 0 1.5rem;
+  break-inside: avoid;
+  grid-column: auto !important;
+  order: initial !important;
+}
+
+/* Generic CRM card sizing is controlled from Customize Dashboard. Keep the
+   content intact while making compact KPI cards visibly smaller and giving
+   larger cards room for tables and charts. */
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-size="small"],
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-size="small"] > .card {
+  padding: 0.85rem !important;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-size="medium"],
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-size="medium"] > .card {
+  padding: 1.25rem !important;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-size="large"],
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-size="large"] > .card {
+  padding: 1.75rem !important;
+}
+
+.dashboard-size-select {
+  min-width: 86px;
+  padding: 0.35rem 1.6rem 0.35rem 0.55rem;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: var(--card-bg, #fff);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+/* Generic CRM cards use the available dashboard width: one column when the
+   content area is narrow, two at medium width, and three on wide screens.
+   Cards are not assigned fixed positions or fixed spans. */
+.dashboard-page .dashboard-masonry-grid {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: dense;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.dashboard-page .dashboard-masonry-grid > a,
+.dashboard-page .dashboard-masonry-grid > .card {
+  width: var(--dashboard-card-width, auto) !important;
+  margin: 0 !important;
+  grid-column: var(--dashboard-grid-span, auto) !important;
+}
+
+.dashboard-page .dashboard-masonry-grid > a > .card {
+  width: var(--dashboard-card-width, 100%) !important;
+}
+
+/* Customized cards are also draggable/resizable. The global card shimmer and
+   transform transition can fight those layout updates and appear as flicker
+   when the pointer crosses a card boundary (especially Leads by Form). Keep
+   the card shell stable; controls and rows retain their own hover states. */
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card],
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card],
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] > .card {
+  transition: none !important;
+  transform: none !important;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card]::before,
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] > .card::before {
+  display: none !important;
+  transition: none !important;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card]:hover,
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card]:hover,
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] > .card:hover {
+  transform: none !important;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card] {
+  max-width: none !important;
+  min-width: min(320px, 100%) !important;
+  box-sizing: border-box;
+  overflow: visible;
+}
+
+.dashboard-card-resize-handle {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  z-index: 5;
+  touch-action: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.dashboard-card-resize-handle::before,
+.dashboard-card-resize-handle::after {
+  content: '';
+  position: absolute;
+  right: 2px;
+  bottom: 5px;
+  width: 7px;
+  border-top: 1px solid rgba(79, 70, 229, 0.55);
+  transform: rotate(-45deg);
+  transform-origin: right center;
+}
+
+.dashboard-card-resize-handle::after {
+  right: 5px;
+  bottom: 2px;
+}
+
+@container (min-width: 700px) {
+  .dashboard-page .dashboard-masonry-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 1100px) {
+  .dashboard-page .dashboard-masonry-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Let the available dashboard width decide the number of columns. This is
+   intentionally auto-fit rather than fixed breakpoints, so cards expand into
+   unused horizontal space and collapse only when their minimum usable width
+   no longer fits. */
+.dashboard-page .dashboard-masonry-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  grid-auto-rows: 1px !important;
+  width: 100%;
+  min-width: 0;
+}
+
+/* The editable generic grid owns its placement rules. These final selectors
+   intentionally override the legacy dashboard-widget-grid breakpoint rules,
+   so a card's measured width is allowed to occupy the matching number of
+   tracks instead of being forced back to a preset span. */
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card],
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] {
+  display: block !important;
+  width: var(--dashboard-card-width, auto) !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  grid-column: var(--dashboard-grid-column, var(--dashboard-grid-span, auto)) !important;
+  break-inside: avoid !important;
+  grid-row: var(--dashboard-row-span, span 1) !important;
+}
+
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] > .card {
+  width: var(--dashboard-card-width, 100%) !important;
+  max-width: 100% !important;
+}
+
+.dashboard-widget-grid > a,
+.dashboard-widget-grid .dashboard-kpis > a,
+.dashboard-widget-grid > .card {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  align-self: start;
+}
+
+.dashboard-widget-grid > a,
+.dashboard-widget-grid .dashboard-kpis > a {
+  height: fit-content;
+}
+
+.dashboard-widget-grid > .card {
+  height: fit-content;
+}
+
+.dashboard-widget-grid .recharts-responsive-container,
+.dashboard-widget-grid .recharts-wrapper,
+.dashboard-widget-grid .recharts-surface {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Recharts needs a concrete parent size inside a CSS grid item. Without it,
+   the responsive status/customer charts can calculate a zero-size viewport
+   even though the card itself has room. */
+.dashboard-widget-grid .recharts-responsive-container {
+  display: block !important;
+  width: 100% !important;
+  height: 260px !important;
+  min-width: 1px;
+  min-height: 260px;
+}
+
+/* Recharts can measure a zero-height parent when a card is inside the
+   CSS-column masonry flow. Reserve the comparison chart viewport explicitly
+   so the lines and axes remain visible while cards are being reflowed. */
+.dashboard-page .dashboard-comparison-chart,
+.dashboard-page .dashboard-comparison-chart .recharts-wrapper {
+  width: 100% !important;
+  min-width: 1px !important;
+  height: 190px !important;
+  min-height: 190px !important;
+  display: block !important;
+}
+
+
+.dashboard-widget-grid .card h3 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Use native masonry rows where supported so mixed-height widgets do not
+   create vertical holes beside taller cards. */
+@supports (grid-template-rows: masonry) {
+  .dashboard-widget-grid {
+    grid-template-rows: masonry !important;
+    align-items: start !important;
+  }
+}
+
+@container (max-width: 1200px) {
+  .dashboard-widget-grid > a,
+  .dashboard-widget-grid .dashboard-kpis > a {
+    grid-column: span 4 !important;
+  }
+
+  .dashboard-widget-grid > .dashboard-insight-panels > .card,
+  .dashboard-widget-grid > .card:not(.dashboard-pipeline-card):not(.dashboard-recent-card) {
+    grid-column: span 6 !important;
+  }
+
+  .dashboard-widget-grid > .dashboard-pipeline-card {
+    grid-column: span 8 !important;
+  }
+
+  .dashboard-widget-grid > .dashboard-recent-card {
+    grid-column: span 4 !important;
+  }
+}
+
+/* Wide displays can fit six compact KPI cards without leaving large unused
+   areas inside each metric card. Chart panels keep their existing spans. */
+@container (min-width: 1400px) {
+  .dashboard-widget-grid > a,
+  .dashboard-widget-grid .dashboard-kpis > a {
+    grid-column: span 2 !important;
+  }
+}
+
+@container (max-width: 900px) {
+  .dashboard-masonry-grid {
+    column-count: 2;
+    column-gap: 1rem;
+  }
+
+  .dashboard-widget-grid > a,
+  .dashboard-widget-grid .dashboard-kpis > a,
+  .dashboard-widget-grid > .card {
+    grid-column: span 6 !important;
+  }
+
+  .dashboard-widget-grid {
+    gap: 1rem !important;
+  }
+
+  .dashboard-widget-grid .dashboard-pipeline-chart:not(.dashboard-pipeline-chart-empty) {
+    height: 220px !important;
+    min-height: 220px !important;
+  }
+}
+
+@container (max-width: 560px) {
+  .dashboard-masonry-grid {
+    column-count: 1;
+    column-gap: 0.75rem;
+  }
+
+  .dashboard-widget-grid > a,
+  .dashboard-widget-grid .dashboard-kpis > a,
+  .dashboard-widget-grid > .card {
+    grid-column: 1 / -1 !important;
+  }
+
+  .dashboard-widget-grid {
+    gap: 0.75rem !important;
+  }
+
+  .dashboard-widget-grid .dashboard-pipeline-chart:not(.dashboard-pipeline-chart-empty) {
+    height: 190px !important;
+    min-height: 190px !important;
+  }
+}
+
+/* Keep user-resized generic cards independent from the legacy responsive
+   spans above. This must remain last so resize placement wins at every
+   container width. */
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card],
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] {
+  display: block !important;
+  width: var(--dashboard-card-width, auto) !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  grid-column: var(--dashboard-grid-column, var(--dashboard-grid-span, auto)) !important;
+  break-inside: avoid !important;
+}
+
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] > .card {
+  width: var(--dashboard-card-width, 100%) !important;
+  max-width: 100% !important;
+}
+
+/* Generic CRM responsive behavior: saved desktop dimensions must never force
+   horizontal overflow or squeeze widget content on smaller containers. */
+@container (max-width: 1199px) {
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)) !important;
+  }
+
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > [data-dashboard-card],
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > a[data-dashboard-card] {
+    --dashboard-card-width: 100% !important;
+    --dashboard-grid-column: auto !important;
+    --dashboard-grid-span: auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > a[data-dashboard-card] > .card {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+}
+
+@container (max-width: 700px) {
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 0.75rem !important;
+  }
+
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > [data-dashboard-card],
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > a[data-dashboard-card] {
+    --dashboard-grid-column: 1 / -1 !important;
+    grid-column: 1 / -1 !important;
+  }
+}
+
 /* A very narrow content area can occur when the sidebar is expanded at 1024px. */
 @media (min-width: 900px) {
-  @container dashboard (max-width: 660px) {
+  @container (max-width: 660px) {
     .dashboard-kpis {
       grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     }
   }
 }
+
+/* Final narrow-screen guard for the generic CRM grid. The legacy dashboard
+   spans are twelve-column rules; below laptop width they can otherwise reduce
+   KPI cards to unusable slivers. Stack each widget at its readable width. */
+@media (max-width: 1100px) {
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 1rem !important;
+  }
+
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > [data-dashboard-card],
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > a[data-dashboard-card] {
+    --dashboard-card-width: 100% !important;
+    --dashboard-grid-column: 1 / -1 !important;
+    --dashboard-grid-span: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    grid-column: 1 / -1 !important;
+  }
+
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > a[data-dashboard-card] > .card {
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+}
+
+/* Embedded/tablet viewports can be wider than the inner dashboard area while
+   still being too narrow for the desktop card spans. Use the direct widget
+   children here so no legacy span rule can leave a card partially visible. */
+@media (max-width: 1200px) {
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-auto-flow: row !important;
+    /* Saved desktop row spans are measured against the 1px masonry grid.
+       Once the layout collapses to a single readable column, those cached
+       spans can place the next card inside the previous card's content. Let
+       the browser size each row from its actual card height instead. */
+    grid-auto-rows: max-content !important;
+    gap: 1rem !important;
+  }
+
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > a,
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > .card {
+    --dashboard-card-width: 100% !important;
+    --dashboard-grid-column: 1 / -1 !important;
+    --dashboard-grid-span: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    grid-column: 1 / -1 !important;
+    grid-row: auto !important;
+  }
+
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > a > .card {
+    width: 100% !important;
+    height: auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+}
+
+/* Keep empty pipeline widgets compact after the desktop chart sizing rules. */
+.dashboard-page .dashboard-pipeline-chart-empty {
+  height: 32px !important;
+  min-height: 32px !important;
+}
+
+.dashboard-page .dashboard-comparison-chart {
+  height: 190px !important;
+  flex: 0 0 190px !important;
+  min-height: 190px;
+  max-height: 190px !important;
+  overflow: hidden;
+}
+
+.dashboard-page .dashboard-comparison-empty {
+  flex: 0 0 190px;
+  min-height: 190px;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 1rem;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+/* Comparison cards should size to their header, selector, and chart instead
+   of stretching to the height of a neighbouring masonry item. */
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card]:has(> .dashboard-comparison-card),
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card]:has(> .dashboard-comparison-card),
+.dashboard-page .dashboard-comparison-card {
+  align-self: start !important;
+  min-height: 0 !important;
+  height: auto !important;
+}
+
+.dashboard-page .dashboard-comparison-chart .recharts-wrapper {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.dashboard-page .dashboard-comparison-chart .recharts-legend-wrapper {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  overflow: hidden;
+}
+
+.dashboard-page .dashboard-comparison-chart .recharts-default-legend {
+  display: flex !important;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 12px;
+  padding: 0 !important;
+}
+
+.dashboard-page .dashboard-comparison-chart .recharts-legend-item-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-page .dashboard-pipeline-chart:not(.dashboard-pipeline-chart-empty) {
+  height: auto !important;
+  flex: 1 1 auto;
+  min-height: 220px;
+  overflow: hidden;
+}
+
+.dashboard-page .dashboard-pipeline-chart:not(.dashboard-pipeline-chart-empty) .recharts-wrapper {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Every Generic CRM widget owns its chart viewport. Keep table columns inside
+   the card when a user narrows an individual widget. */
+.dashboard-page .dashboard-recent-deals-table table {
+  width: 100% !important;
+  min-width: 0 !important;
+  table-layout: fixed;
+}
+
+.dashboard-page .dashboard-recent-deals-table th,
+.dashboard-page .dashboard-recent-deals-table td {
+  min-width: 0;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Generic CRM Recent Deals cells use a branded tooltip instead of the
+   browser's opaque default title popup. Scope this to Dashboard.css so other
+   verticals and tables keep their existing tooltip behavior. */
+.dashboard-page [data-tooltip] {
+  position: relative;
+  overflow: visible !important;
+}
+
+.dashboard-page [data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  z-index: 100;
+  width: max-content;
+  max-width: min(280px, 40vw);
+  padding: 7px 10px;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  border-radius: 8px;
+  background: linear-gradient(135deg, #312e81, #4f46e5);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(49, 46, 129, 0.28);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 4px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.dashboard-page [data-tooltip]:hover::after,
+.dashboard-page [data-tooltip]:focus-within::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Action-button tooltips need to open into the card content area. Opening
+   upward puts them underneath the dashboard row above. */
+.dashboard-page button[data-tooltip]::after {
+  display: block !important;
+  top: auto;
+  bottom: calc(100% + 8px);
+  right: auto;
+  bottom: auto;
+  left: 50%;
+  z-index: 999999 !important;
+  transform: translate(-50%, -4px);
+}
+
+.dashboard-page button[data-tooltip]:hover::after,
+.dashboard-page button[data-tooltip]:focus-visible::after {
+  z-index: 999999 !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  transform: translate(-50%, 0);
+}
+
+.dashboard-page:has(button[data-tooltip]:hover),
+.dashboard-page:has(button[data-tooltip]:focus-visible),
+.dashboard-page .dashboard-masonry-grid:has(button[data-tooltip]:hover),
+.dashboard-page .dashboard-masonry-grid:has(button[data-tooltip]:focus-visible) {
+  overflow: visible !important;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card]:has([data-tooltip]:hover),
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card]:has([data-tooltip]:hover),
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card]:has([data-tooltip]:hover) > .card {
+  position: relative;
+  z-index: 50 !important;
+  overflow: visible !important;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card]:has(button[data-tooltip]:focus-visible),
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card]:has(button[data-tooltip]:focus-visible),
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card]:has(button[data-tooltip]:focus-visible) > .card {
+  position: relative;
+  z-index: 50 !important;
+  overflow: visible !important;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card]:has(button[data-tooltip]:hover),
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card]:has(button[data-tooltip]:hover) {
+  isolation: isolate;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card]:has(button[data-tooltip]:hover) *,
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card]:has(button[data-tooltip]:hover) * {
+  overflow: visible !important;
+}
+
+.dashboard-page [data-tooltip="?"]::after {
+  display: none;
+}
+
+/* Dashboard cards remain visually stationary on hover. */
+.dashboard-page .card:hover {
+  transform: none !important;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2) !important;
+  border-color: var(--border-color) !important;
+}
+
+.dashboard-page .card:hover::before {
+  left: -100% !important;
+  transition: none !important;
+}
+
+/* Generic CRM dashboard cards should not cast the gray corner/edge shadow
+   visible beneath the masonry cards. */
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > [data-dashboard-card],
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] > .card {
+  box-shadow: none !important;
+}
+
+/* Keep every Generic CRM widget's content inside its resized card. The
+   masonry renderer uses visible overflow for drag feedback, but dashboard
+   content must be clipped to the card boundary so charts, labels, tables,
+   and values cannot spill into neighboring widgets or past the viewport. */
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card],
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card],
+.dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] > .card {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  box-sizing: border-box;
+}
+
+/* Editing may retain a saved desktop width, but that width must not push the
+   Generic CRM page beyond the inspected viewport. Keep the card resizable up
+   to the available width and contain the grid itself. */
+.dashboard-page .dashboard-masonry-grid-editing {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  overflow-x: hidden;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)) !important;
+  grid-auto-flow: row !important;
+  gap: 1rem !important;
+}
+
+.dashboard-page .dashboard-masonry-grid-editing > [data-dashboard-card],
+.dashboard-page .dashboard-masonry-grid-editing > a[data-dashboard-card] {
+  width: min(max(var(--dashboard-card-width, 100%), 260px), 100%) !important;
+  max-width: 100% !important;
+  min-width: min(260px, 100%) !important;
+}
+
+.dashboard-page .dashboard-masonry-grid-editing > a[data-dashboard-card] > .card {
+  width: min(max(var(--dashboard-card-width, 100%), 260px), 100%) !important;
+  max-width: 100% !important;
+  min-width: min(260px, 100%) !important;
+}
+
+/* Make Generic CRM layout editing unmistakable without changing the saved
+   dashboard appearance. The grid class is applied only while cards are
+   movable, so these cues never appear in normal viewing mode. */
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing {
+  padding: 0.5rem !important;
+  border: 2px dashed rgba(79, 70, 229, 0.38);
+  border-radius: 14px;
+  background: rgba(238, 242, 255, 0.42);
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > [data-dashboard-card],
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > a[data-dashboard-card] {
+  outline: 2px solid rgba(99, 102, 241, 0.18);
+  outline-offset: 2px;
+  cursor: grab !important;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > [data-dashboard-card],
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > a[data-dashboard-card] > .card {
+  position: relative !important;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > [data-dashboard-card]:active,
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > a[data-dashboard-card]:active {
+  cursor: grabbing !important;
+}
+
+.dashboard-card-drag-handle {
+  position: absolute !important;
+  top: 5px !important;
+  right: 5px !important;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid rgba(79, 70, 229, 0.28);
+  border-radius: 7px;
+  background: rgba(238, 242, 255, 0.92);
+  color: #4f46e5;
+  margin: 0 !important;
+  line-height: 0;
+  pointer-events: none;
+}
+
+/* A saved layout keeps the same track count after refresh. Without this,
+   auto-fit can choose a different number of columns when the dashboard's
+   available width changes by a few pixels, which moves cards to new rows. */
+.dashboard-page .dashboard-masonry-grid[data-saved-columns] {
+  grid-template-columns: repeat(var(--dashboard-saved-columns), minmax(0, 1fr)) !important;
+}
+
+/* Keep Generic CRM resize feedback on the compositor while pointer events
+   are being coalesced by the layout renderer. This affects only editable
+   dashboard cards and does not alter their saved layout or content sizing. */
+.dashboard-page .dashboard-masonry-grid:has(.dashboard-card-resize-handle) > [data-dashboard-card],
+.dashboard-page .dashboard-masonry-grid:has(.dashboard-card-resize-handle) > a[data-dashboard-card],
+.dashboard-page .dashboard-masonry-grid:has(.dashboard-card-resize-handle) .dashboard-card-resize-handle {
+  will-change: width, height, transform;
+}
+
+.dashboard-page .dashboard-masonry-grid:has(.dashboard-card-resize-handle) > [data-dashboard-card],
+.dashboard-page .dashboard-masonry-grid:has(.dashboard-card-resize-handle) > a[data-dashboard-card] {
+  user-select: none;
+}
+
+/* The Generic CRM dashboard does not need a visible nested sidebar scrollbar;
+   navigation remains scrollable without adding a second scrollbar beside the
+   dashboard viewport. */
+body:has(.dashboard-page) .app-sidebar > nav {
+  scrollbar-width: none;
+}
+
+body:has(.dashboard-page) .app-sidebar > nav::-webkit-scrollbar {
+  display: none;
+  width: 0;
+}
+
+/* Keep the Generic CRM dashboard scrollable without showing a second
+   scrollbar beside the page content. */
+body:has(.dashboard-page) .app-main > main.generic-page-content {
+  scrollbar-width: none;
+}
+
+body:has(.dashboard-page) .app-main > main.generic-page-content::-webkit-scrollbar {
+  display: none;
+  width: 0;
+}
+
+/* Hide the outer document scrollbar for the Generic CRM dashboard while
+   leaving the document itself scrollable. */
+body:has(.dashboard-page) {
+  scrollbar-width: none;
+}
+
+body:has(.dashboard-page)::-webkit-scrollbar {
+  display: none;
+  width: 0;
+}
+
+html:has(.dashboard-page),
+body:has(.dashboard-page),
+body:has(.dashboard-page) .app-main {
+  scrollbar-width: none;
+}
+
+html:has(.dashboard-page)::-webkit-scrollbar,
+body:has(.dashboard-page)::-webkit-scrollbar,
+body:has(.dashboard-page) .app-main::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
+
+html:has(.dashboard-page),
+body:has(.dashboard-page),
+body:has(.dashboard-page) .app-main,
+body:has(.dashboard-page) .app-main > main.generic-page-content {
+  scrollbar-color: transparent transparent !important;
+  scrollbar-width: none !important;
+}
+
+/* Keep all dashboard widget scrollbars visually transparent while preserving
+   their scrollable areas and existing widths. */
+.dashboard-page,
+.dashboard-page * {
+  scrollbar-color: transparent transparent !important;
+}
+
+.dashboard-page *::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+
+.dashboard-page *::-webkit-scrollbar-thumb {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+.dashboard-scroll-hint {
+  position: relative;
+}
+
+.dashboard-scroll-hint--more::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 34px;
+  display: grid;
+  place-items: end center;
+  padding-bottom: 5px;
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--surface-color, #fff) 96%, transparent) 58%);
+  color: var(--accent-color);
+  content: 'Scroll for more  ↓';
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  pointer-events: none;
+}
+
+/* Laptop fallback: keep the same mixed-grid behavior as the wide layout while
+   reducing the minimum track size so cards remain readable in the smaller
+   dashboard viewport. */
+@media (max-width: 1200px) {
+  .dashboard-page .dashboard-masonry-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)) !important;
+    grid-auto-rows: 1px !important;
+    grid-auto-flow: dense !important;
+    row-gap: 1rem !important;
+    column-gap: 1rem !important;
+  }
+
+  .dashboard-page .dashboard-masonry-grid > [data-dashboard-card],
+  .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    grid-column: var(--dashboard-grid-column, var(--dashboard-grid-span, auto)) !important;
+  }
+
+  .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] > .card {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  /* Override the older narrow saved-layout fallback above. It used a
+     single-column track and forced every card to span the full row. */
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)) !important;
+    /* Cached 1px masonry spans are only safe while the desktop column
+       geometry is stable. At laptop widths cards reflow and their content
+       height can change, so let normal grid rows prevent card overlap. */
+    grid-auto-rows: max-content !important;
+    grid-auto-flow: row !important;
+  }
+
+  .dashboard-page .dashboard-masonry-grid.dashboard-masonry-grid-editing {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)) !important;
+    grid-auto-rows: 1px !important;
+    grid-auto-flow: dense !important;
+  }
+
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > [data-dashboard-card],
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > a[data-dashboard-card],
+  .dashboard-page .dashboard-masonry-grid-editing > [data-dashboard-card],
+  .dashboard-page .dashboard-masonry-grid-editing > a[data-dashboard-card] {
+    --dashboard-grid-column: auto !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    grid-column: var(--dashboard-grid-span, auto) !important;
+  }
+
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > [data-dashboard-card],
+  .dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > a[data-dashboard-card] {
+    grid-row: auto !important;
+  }
+
+  .dashboard-page .dashboard-masonry-grid-editing > a[data-dashboard-card] > .card {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+}
+
+/* Keep KPI headings at the same visual scale as the other Generic CRM card
+   headings after the responsive typography rules have been applied. */
+.dashboard-page .dashboard-kpi-heading {
+  font-size: 1.1rem !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  color: var(--text-primary) !important;
+}
+
+@container dashboard (max-width: 360px) {
+  .dashboard-page .dashboard-kpi-heading {
+    font-size: 1rem !important;
+  }
+}
+
+/* KPI period text belongs to the heading row so it stays visible with the
+   card title at every saved card size. */
+.dashboard-page .dashboard-kpi-heading {
+  display: flex !important;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  position: relative !important;
+  width: 100%;
+  max-width: 100% !important;
+  min-width: 0;
+  min-height: 24px;
+  padding-right: 0 !important;
+  overflow: visible !important;
+  white-space: normal !important;
+  text-overflow: clip !important;
+}
+
+/* The responsive card rules size the first child of a KPI card as an icon.
+   The KPI markup uses a content wrapper as that first child, so that legacy
+   selector can collapse the entire title/value area to icon width. Keep the
+   wrapper flexible and size only the nested icon. */
+.dashboard-page .dashboard-kpi-card > .dashboard-kpi-copy {
+  width: auto !important;
+  height: auto !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+
+.dashboard-page .dashboard-kpi-card > .dashboard-kpi-copy > .dashboard-kpi-heading,
+.dashboard-page .dashboard-kpi-card > .dashboard-kpi-copy > h2 {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+
+/* Keep the KPI value visually distinct from its label and centered within
+   the available card content without changing the surrounding layout. */
+.dashboard-page .dashboard-kpi-card > .dashboard-kpi-copy > h2 {
+  margin: 0.45rem 0 0 !important;
+  text-align: center;
+  font-size: clamp(1.4rem, 2.4cqw, 1.8rem) !important;
+  font-weight: 750 !important;
+  line-height: 1.1 !important;
+  letter-spacing: -0.02em;
+  color: var(--text-primary) !important;
+}
+
+.dashboard-page .dashboard-kpi-heading .dashboard-kpi-period,
+.dashboard-page .dashboard-kpi-heading .dashboard-kpi-date-range {
+  position: static !important;
+  flex: 0 1 auto;
+  max-width: 42%;
+  min-width: 0;
+  margin: 0;
+  text-align: right;
+}
+
+.dashboard-page .dashboard-kpi-heading .dashboard-kpi-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dashboard-page .dashboard-kpi-heading .dashboard-kpi-title {
+  display: block !important;
+  flex: 1 1 auto;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: 100%;
+  margin: 0;
+  padding-right: 4px;
+  box-sizing: border-box;
+  color: var(--text-primary) !important;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.dashboard-page .dashboard-kpi-heading .dashboard-kpi-period {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.dashboard-page .dashboard-kpi-heading .dashboard-kpi-date-range {
+  display: block;
+  overflow: visible;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: normal;
+  text-overflow: clip;
+  text-align: right;
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--text-secondary);
+}
+
+.dashboard-page .dashboard-kpi-heading:has(.dashboard-kpi-date-range) {
+  flex-wrap: wrap;
+}
+
+@container dashboard (max-width: 360px) {
+  .dashboard-page .dashboard-kpi-heading {
+    min-height: 24px;
+    flex-wrap: wrap;
+  }
+
+  .dashboard-page .dashboard-kpi-heading .dashboard-kpi-title-row {
+    flex: 1 1 100%;
+  }
+
+  .dashboard-page .dashboard-kpi-heading .dashboard-kpi-title {
+    width: auto !important;
+  }
+
+  .dashboard-page .dashboard-kpi-heading .dashboard-kpi-period {
+    max-width: 40%;
+  }
+
+  .dashboard-page .dashboard-kpi-heading .dashboard-kpi-date-range {
+    flex: 0 1 100%;
+    margin-left: auto;
+    max-width: 100%;
+  }
+}
+
+/* Keep KPI dates on the same header row, aligned to the upper-right of the
+   card. The title remains flexible and wraps inside the space left beside the
+   date instead of pushing the date beneath the heading. */
+.dashboard-page .dashboard-kpi-heading:has(.dashboard-kpi-date-range) {
+  flex-wrap: nowrap !important;
+  align-items: flex-start;
+}
+
+.dashboard-page .dashboard-kpi-heading:has(.dashboard-kpi-date-range) .dashboard-kpi-title-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: flex-start;
+}
+
+.dashboard-page .dashboard-kpi-heading:has(.dashboard-kpi-date-range) .dashboard-kpi-title {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-page .dashboard-kpi-heading:has(.dashboard-kpi-date-range) .dashboard-kpi-date-range {
+  flex: 0 1 45%;
+  max-width: 45%;
+  min-width: 0;
+  margin-left: auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+  align-self: flex-start;
+}
+
+.dashboard-page .dashboard-kpi-card:has(.dashboard-kpi-date-range:hover),
+.dashboard-page .dashboard-kpi-heading:has(.dashboard-kpi-date-range:hover) {
+  position: relative;
+  z-index: 1000 !important;
+  overflow: visible !important;
+}
+
+/* Generic CRM customization drawer: compact, colorful, and anchored to the
+   right edge without changing its controls or editing behavior. */
+.dashboard-page .dashboard-customize-overlay {
+  display: flex !important;
+  justify-content: flex-end !important;
+  align-items: stretch !important;
+  padding: 0 !important;
+  background: rgba(15, 23, 42, 0.38) !important;
+}
+
+.dashboard-page .dashboard-customize-modal {
+  width: min(440px, 100%) !important;
+  height: 100% !important;
+  max-height: 100vh !important;
+  padding: 1rem !important;
+  border: 0 !important;
+  border-left: 4px solid var(--accent-color) !important;
+  border-radius: 18px 0 0 18px !important;
+  box-shadow: -14px 0 34px rgba(30, 41, 59, 0.22) !important;
+}
+
+.dashboard-page .dashboard-customize-modal-header {
+  margin-bottom: 0.75rem !important;
+  padding: 0.25rem 0.25rem 0.75rem;
+  border-bottom: 2px solid var(--border-color);
+}
+
+.dashboard-page .dashboard-customize-modal-header h2 {
+  color: var(--text-primary);
+  font-size: 1.2rem;
+}
+
+.dashboard-page .dashboard-customize-autosave-note {
+  margin: 0.3rem 0 0;
+  color: var(--accent-color);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dashboard-page .dashboard-customize-modal [aria-label="Customize dashboard comparison"] {
+  padding: 0.7rem !important;
+  margin-bottom: 0.7rem !important;
+  border-color: var(--border-color) !important;
+  background: var(--subtle-bg) !important;
+}
+
+.dashboard-page .dashboard-customize-modal [aria-label="Customize dashboard comparison"] strong {
+  color: var(--text-primary);
+}
+
+.dashboard-page .dashboard-customize-modal div[draggable="true"] {
+  padding: 0.65rem !important;
+  border-color: var(--border-color) !important;
+  border-left: 4px solid var(--accent-color) !important;
+  border-radius: 10px !important;
+  background: var(--surface-color) !important;
+}
+
+.dashboard-page .dashboard-customize-modal div[draggable="true"]:nth-child(even) {
+  border-left-color: var(--primary-color, var(--accent-color)) !important;
+}
+
+/* Match the dashboard surfaces in the Customize modal: blue for lead
+   widgets and orange for deal widgets. */
+.dashboard-page .dashboard-customize-modal div.dashboard-customize-widget-card--lead {
+  --dashboard-tone-color: var(--accent-color);
+  border-color: color-mix(in srgb, var(--dashboard-tone-color) 52%, var(--border-color)) !important;
+  border-left: 4px solid var(--accent-color) !important;
+  background: color-mix(in srgb, var(--dashboard-tone-color) 20%, var(--surface-color)) !important;
+}
+
+.dashboard-page .dashboard-customize-modal div.dashboard-customize-widget-card--deal {
+  --dashboard-tone-color: var(--warning-color);
+  border-color: color-mix(in srgb, var(--dashboard-tone-color) 52%, var(--border-color)) !important;
+  border-left: 4px solid var(--warning-color) !important;
+  background: color-mix(in srgb, var(--dashboard-tone-color) 20%, var(--surface-color)) !important;
+}
+
+.dashboard-layout-mode-toggle {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0;
+  width: 300px !important;
+  max-width: 100%;
+  min-width: 0;
+  flex: 0 0 auto;
+  padding: 3px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-color);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--shadow-sm);
+}
+
+.dashboard-layout-mode-toggle > button {
+  width: 50% !important;
+  min-width: 0 !important;
+  flex: 1 1 0 !important;
+}
+
+.dashboard-layout-mode-toggle > button[aria-pressed="true"] {
+  background: var(--primary-color, var(--accent-color));
+  border-color: var(--primary-color, var(--accent-color));
+  color: var(--accent-text, #fff);
+  box-shadow: var(--shadow-sm);
+}
+
+.dashboard-page .dashboard-header-actions > button,
+.dashboard-page .dashboard-header-actions > .dashboard-layout-mode-toggle,
+.dashboard-page .dashboard-header-actions > .dashboard-layout-mode-toggle > button {
+  height: 32px !important;
+  min-height: 32px !important;
+  box-sizing: border-box;
+}
+
+.dashboard-layout-mode-toggle .btn-secondary {
+  border: 0;
+  border-radius: 999px;
+  padding: 0 0.4rem;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: visible;
+}
+
+.dashboard-layout-mode-toggle .btn-secondary + .btn-secondary {
+  border-left: 0;
+}
+
+.dashboard-layout-mode-toggle > button:nth-child(2)::after {
+  content: none !important;
+  display: none;
+}
+
+.dashboard-layout-mode-toggle > button:nth-child(2) {
+  font-size: 12px;
+}
+
+.dashboard-layout-mode-toggle > button:nth-child(2)::after {
+  content: '▦';
+  font-size: 17px;
+  line-height: 1;
+}
+
+.dashboard-layout-mode-toggle > button:nth-child(2)::after {
+  content: none !important;
+  display: none !important;
+}
+
+/* Keep standalone edit controls on real Lucide icons so they remain visible
+   after the text is compacted for the dashboard header. */
+.dashboard-page .dashboard-header-actions > button.btn-secondary[aria-pressed] {
+  color: var(--accent-color) !important;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-secondary[aria-pressed]::before,
+.dashboard-page .dashboard-header-actions > button.btn-primary::before,
+.dashboard-page .dashboard-header-actions > button.btn-danger::before {
+  content: none !important;
+  display: none !important;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-secondary[aria-pressed] > svg,
+.dashboard-page .dashboard-header-actions > button.btn-primary > svg,
+.dashboard-page .dashboard-header-actions > button.btn-danger > svg {
+  display: block;
+  flex: 0 0 auto;
+  margin: 0 auto;
+  color: currentColor;
+}
+
+/* The medium filter menu must be able to extend below its card instead of
+   being clipped by the masonry card's content boundary. */
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card].dashboard-medium-card {
+  overflow: hidden !important;
+  position: relative;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card].dashboard-medium-card:has(.dashboard-medium-filter-menu),
+.dashboard-page .dashboard-default-medium-panel:has(.dashboard-medium-filter-menu) {
+  z-index: 1000 !important;
+  overflow: visible !important;
+}
+
+.dashboard-page .dashboard-default-medium-panel {
+  position: relative;
+  z-index: 2;
+}
+
+/* The standalone Customize widgets action stays compact in edit mode. */
+.dashboard-page .dashboard-header-actions > button.btn-secondary[aria-pressed] {
+  width: 34px !important;
+  min-width: 34px !important;
+  max-width: 34px !important;
+  padding: 0 !important;
+  font-size: 0 !important;
+  color: transparent !important;
+  overflow: hidden !important;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-secondary[aria-pressed]::before {
+  content: '';
+  display: block;
+  width: 19px;
+  height: 19px;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' d='M4 7h16M4 17h16M8 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM16 13a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' d='M4 7h16M4 17h16M8 7a2 2 0 1 0 0 4 2 2 0 0 0-4 0 2 2 0 0 0 4 0ZM16 13a2 2 0 1 0 0 4 2 2 0 0 0-4 0 2 2 0 0 0 4 0Z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-secondary:not([aria-pressed]) {
+  width: 34px !important;
+  min-width: 34px !important;
+  max-width: 34px !important;
+  padding: 0 !important;
+  font-size: 0 !important;
+  overflow: hidden !important;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-secondary:not([aria-pressed]) > svg {
+  display: block;
+  margin: 0 auto;
+  flex: 0 0 auto;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-primary,
+.dashboard-page .dashboard-header-actions > button.btn-danger {
+  width: 38px !important;
+  min-width: 38px !important;
+  max-width: 38px !important;
+  padding: 0 !important;
+  font-size: 0 !important;
+  overflow: hidden !important;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-primary::before,
+.dashboard-page .dashboard-header-actions > button.btn-danger::before {
+  content: '';
+  display: block;
+  width: 19px;
+  height: 19px;
+  margin: 0 auto;
+  background-color: currentColor;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-primary::before {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v6h6 M8 13h8 M8 17h8 M8 9h2'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v6h6 M8 13h8 M8 17h8 M8 9h2'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-danger::before {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Keep every dashboard edit control icon-only; labels remain available to
+   assistive technology through the button's accessible name. */
+.dashboard-layout-mode-toggle > button {
+  font-size: 0 !important;
+  color: transparent !important;
+  text-indent: -9999px;
+}
+
+.dashboard-layout-mode-toggle > button > svg {
+  color: var(--text-primary);
+  text-indent: 0;
+}
+
+.dashboard-layout-mode-toggle > button[aria-pressed="true"] > svg {
+  color: #fff;
+}
+
+.dashboard-layout-mode-toggle > button:nth-child(2)::after {
+  content: '' !important;
+  display: block !important;
+  width: 19px;
+  height: 19px;
+  margin: 0 auto;
+  background-color: var(--text-primary);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='3' y='3' width='7' height='7' fill='none' stroke='black' stroke-width='2'/%3E%3Crect x='14' y='3' width='7' height='7' fill='none' stroke='black' stroke-width='2'/%3E%3Crect x='3' y='14' width='7' height='7' fill='none' stroke='black' stroke-width='2'/%3E%3Crect x='14' y='14' width='7' height='7' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='3' y='3' width='7' height='7' fill='none' stroke='black' stroke-width='2'/%3E%3Crect x='14' y='3' width='7' height='7' fill='none' stroke='black' stroke-width='2'/%3E%3Crect x='3' y='14' width='7' height='7' fill='none' stroke='black' stroke-width='2'/%3E%3Crect x='14' y='14' width='7' height='7' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.dashboard-layout-mode-toggle > button[aria-pressed="true"]:nth-child(2)::after {
+  background-color: #fff;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-primary,
+.dashboard-page .dashboard-header-actions > button.btn-danger {
+  color: transparent !important;
+  text-indent: -9999px !important;
+  line-height: 0 !important;
+  white-space: nowrap;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-primary::before,
+.dashboard-page .dashboard-header-actions > button.btn-danger::before {
+  background-color: #fff !important;
+  text-indent: 0;
+}
+
+/* The mode switch keeps text labels; only the adjacent edit actions are icon-only. */
+.dashboard-layout-mode-toggle > button {
+  font-size: 12px !important;
+  color: var(--text-primary) !important;
+  text-indent: 0 !important;
+  white-space: nowrap;
+}
+
+.dashboard-layout-mode-toggle > button[aria-pressed="true"] {
+  color: #fff !important;
+}
+
+.dashboard-layout-mode-toggle > button:nth-child(2)::after {
+  content: none !important;
+  display: none !important;
+}
+
+@media (max-width: 520px) {
+  .dashboard-page .dashboard-customize-modal {
+    width: 100% !important;
+    border-radius: 0 !important;
+  }
+}
+
+/* Use the actual Lucide icons for the compact edit controls. */
+.dashboard-page .dashboard-header-actions > button.btn-secondary[aria-pressed] {
+  color: var(--accent-color) !important;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-secondary[aria-pressed]::before,
+.dashboard-page .dashboard-header-actions > button.btn-primary::before,
+.dashboard-page .dashboard-header-actions > button.btn-danger::before {
+  content: none !important;
+  display: none !important;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-primary,
+.dashboard-page .dashboard-header-actions > button.btn-danger {
+  color: #fff !important;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-secondary[aria-pressed] > svg,
+.dashboard-page .dashboard-header-actions > button.btn-primary > svg,
+.dashboard-page .dashboard-header-actions > button.btn-danger > svg {
+  display: block;
+  flex: 0 0 auto;
+  margin: 0 auto;
+  color: currentColor;
+}
+
+/* Fixed Generic CRM default dashboard layout. Custom mode keeps the existing
+   masonry/widget editor styles above and does not use these selectors. */
+.dashboard-default-layout {
+  display: grid;
+  grid-template-rows: auto auto;
+  gap: 0.75rem;
+  width: 100%;
+  height: auto;
+  min-width: 0;
+  overflow: visible;
+}
+
+.dashboard-page:has(.dashboard-default-layout) > header {
+  margin-bottom: 0.75rem !important;
+}
+
+.dashboard-default-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+body[data-vertical="generic"] .dashboard-default-kpi-groups {
+  display: grid;
+  gap: 0.75rem;
+}
+
+body[data-vertical="generic"] .dashboard-default-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 360px));
+  justify-content: start;
+  gap: 0.75rem;
+}
+
+body[data-vertical="generic"] .dashboard-default-summary-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.75rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.dashboard-default-kpi {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: 1fr auto;
+  align-items: start;
+  min-width: 0;
+  min-height: 82px;
+  padding: 0.7rem;
+  color: inherit;
+  text-decoration: none;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  box-shadow: 0 8px 20px rgba(30, 41, 59, 0.06);
+}
+
+.dashboard-default-kpi-icon {
+  display: grid;
+  grid-column: 1;
+  grid-row: 1;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 10px;
+  background: rgba(99, 102, 241, 0.1);
+}
+
+.dashboard-default-kpi-copy {
+  display: contents;
+  min-width: 0;
+}
+
+.dashboard-default-kpi-view {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.dashboard-default-kpi-label {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: start;
+  min-width: 0;
+  padding: 0.45rem 0 0 3.2rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dashboard-default-kpi-label {
+  color: var(--text-primary);
+  font-size: clamp(1rem, 1.1vw, 1.1rem);
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.dashboard-marquee-text {
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.dashboard-marquee-track {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.dashboard-marquee-text.is-overflowing:hover .dashboard-marquee-track,
+.dashboard-marquee-text.is-overflowing:focus-visible .dashboard-marquee-track {
+  animation: dashboard-marquee-scroll var(--dashboard-marquee-duration) ease-in-out infinite alternate;
+}
+
+.dashboard-marquee-text.is-always-scrolling.is-overflowing {
+  text-overflow: clip;
+}
+
+.dashboard-marquee-text.is-always-scrolling.is-overflowing .dashboard-marquee-track {
+  animation: dashboard-marquee-scroll var(--dashboard-marquee-duration) linear infinite;
+}
+
+.dashboard-page h3 > .dashboard-marquee-text {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dashboard-page .dashboard-kpi-title > .dashboard-marquee-text {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dashboard-page h3 > .dashboard-marquee-text,
+.dashboard-page .dashboard-kpi-title > .dashboard-marquee-text {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden !important;
+  clip-path: inset(0);
+}
+
+
+/* Header controls occupy the upper-right corner of custom cards. Reserve that
+   space so a moving header title never slides underneath a filter or drag
+   button. */
+.dashboard-page .dashboard-medium-card > div:first-child > h3,
+.dashboard-page .dashboard-status-card > div:first-child > h3,
+.dashboard-page .dashboard-customer-card > div:first-child > h3,
+.dashboard-page .dashboard-recent-card > div:first-child > h3,
+.dashboard-page .dashboard-recent-leads-card > div:first-child > h3,
+.dashboard-page .dashboard-pipeline-card-header > h3 {
+  min-width: 0;
+  max-width: calc(100% - 2.75rem);
+  box-sizing: border-box;
+}
+
+/* Medium/form cards place their filter button at the card's upper-right
+   corner. Reserve that button's width in the header so the date stays beside
+   the title and never occupies the same space. */
+.dashboard-page .dashboard-medium-card:has(.dashboard-medium-filter) > div:first-child > .dashboard-time-label {
+  flex: 0 1 auto;
+  max-width: calc(100% - 2.75rem);
+  margin-right: 2.75rem;
+  white-space: nowrap;
+}
+
+/* Pipeline forecast headers contain both a date and a compact filter. Keep
+   them in separate columns so the date cannot flow underneath the filter. */
+.dashboard-page .dashboard-pipeline-card-header > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  justify-content: normal;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dashboard-page .dashboard-pipeline-card-header .dashboard-time-label {
+  grid-column: 1;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.dashboard-page .dashboard-pipeline-card-header .dashboard-pipeline-select--compact {
+  grid-column: 2;
+  flex: 0 0 auto;
+}
+
+/* Keep the visible date range readable inside narrow cards; the full value is
+   still available in the portal tooltip on hover. */
+.dashboard-page .dashboard-time-range,
+.dashboard-page .dashboard-kpi-date-range,
+.dashboard-page .dashboard-pipeline-card-header .dashboard-time-label {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  text-overflow: clip;
+}
+
+
+
+@keyframes dashboard-marquee-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(calc(-1 * var(--dashboard-marquee-distance))); }
+}
+
+.dashboard-default-kpi-copy strong {
+  grid-column: 1;
+  grid-row: 2;
+  justify-self: start;
+  align-self: end;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: clamp(1.15rem, 1.8vw, 1.65rem);
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-default-kpi-period {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.8rem;
+  color: var(--text-secondary);
+  font-size: 0.65rem;
+  font-weight: 600;
+}
+
+.dashboard-default-main-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  overflow: visible;
+}
+
+.dashboard-default-top-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
+  gap: 0.75rem;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.dashboard-default-top-grid--single,
+.dashboard-default-lower-grid--single {
+  grid-template-columns: 1fr;
+}
+
+.dashboard-default-lower-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr);
+  gap: 0.75rem;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.dashboard-default-lower-grid > .dashboard-default-column:first-child {
+  justify-content: flex-start;
+}
+
+.dashboard-default-column {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.dashboard-default-deals-panel,
+.dashboard-default-status-panel,
+.dashboard-default-medium-panel,
+.dashboard-default-top-customer-panel,
+.dashboard-default-recent-deals-panel {
+  width: 100%;
+}
+
+.dashboard-deal-outcome-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+/* Generic CRM groups dashboard cards by subject instead of date range. */
+body[data-vertical="generic"] .dashboard-lead-widget,
+body[data-vertical="generic"] .dashboard-default-status-panel,
+body[data-vertical="generic"] .dashboard-default-medium-panel,
+body[data-vertical="generic"] .dashboard-default-recent-leads-panel,
+body[data-vertical="generic"] .dashboard-leads-by-owner-card {
+  --dashboard-tone-color: var(--accent-color);
+  background: color-mix(in srgb, var(--dashboard-tone-color) 12%, var(--surface-color)) !important;
+  border-color: color-mix(in srgb, var(--dashboard-tone-color) 42%, var(--border-color)) !important;
+}
+
+.dashboard-leads-by-owner-table th,
+.dashboard-leads-by-owner-table td {
+  padding: 0.55rem 0.45rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-leads-by-owner-scroll {
+  min-height: 16rem;
+  max-height: 16rem;
+  overflow-y: scroll !important;
+  scrollbar-gutter: stable;
+  scrollbar-width: auto;
+  scrollbar-color: #6366f1 rgba(148, 163, 184, 0.25);
+}
+
+.dashboard-leads-by-owner-scroll::-webkit-scrollbar {
+  width: 10px;
+}
+
+.dashboard-leads-by-owner-scroll::-webkit-scrollbar-track {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+}
+
+.dashboard-leads-by-owner-scroll::-webkit-scrollbar-thumb {
+  background: #6366f1;
+  border: 2px solid rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+}
+
+.dashboard-leads-by-owner-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-muted, var(--surface-color)) !important;
+  color: var(--text-primary);
+}
+
+.dashboard-leads-by-owner-card > .dashboard-default-panel-head > .dashboard-time-label {
+  margin-top: 0;
+  margin-left: auto;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dashboard-leads-by-owner-table th {
+  text-align: left !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dashboard-leads-by-owner-table td {
+  text-align: left !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+
+.dashboard-leads-by-owner-table thead th {
+  border-bottom: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.dashboard-leads-by-owner-table tbody tr:not(:last-child) td {
+  border-bottom: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.dashboard-leads-by-owner-table th:not(:first-child),
+.dashboard-leads-by-owner-table td:not(:first-child) {
+  text-align: right;
+}
+
+.dashboard-leads-by-owner-table th:nth-child(2),
+.dashboard-leads-by-owner-table td:nth-child(2) {
+  text-align: left;
+}
+
+.dashboard-leads-by-owner-table th:nth-child(1) { width: 22%; }
+.dashboard-leads-by-owner-table th:nth-child(2) { width: 30%; }
+.dashboard-leads-by-owner-table th:nth-child(3),
+.dashboard-leads-by-owner-table th:nth-child(4),
+.dashboard-leads-by-owner-table th:nth-child(5) { width: 13%; }
+.dashboard-leads-by-owner-table th:nth-child(6) { width: 9%; }
+
+.dashboard-leads-by-owner-table th:last-child,
+.dashboard-leads-by-owner-table td:last-child {
+  padding-left: 0.2rem;
+  padding-right: 0.2rem;
+  text-align: center !important;
+}
+
+.dashboard-leads-by-owner-view {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.25rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.4rem;
+  background: var(--surface-color);
+  color: var(--accent-color);
+  cursor: pointer;
+}
+
+.dashboard-leads-by-owner-view:hover,
+.dashboard-leads-by-owner-view:focus-visible {
+  background: var(--surface-hover, var(--surface-color));
+  border-color: var(--accent-color);
+  outline: 2px solid var(--accent-glow);
+  outline-offset: 1px;
+}
+
+.dashboard-leads-by-owner-tooltip-target {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body[data-vertical="generic"] .dashboard-deal-widget,
+body[data-vertical="generic"] .dashboard-default-deals-panel,
+body[data-vertical="generic"] .dashboard-default-top-customer-panel,
+body[data-vertical="generic"] .dashboard-default-recent-deals-panel,
+body[data-vertical="generic"] .dashboard-deal-outcome-card,
+body[data-vertical="generic"] .dashboard-deals-by-owner-card {
+  --dashboard-tone-color: var(--warning-color);
+  background: color-mix(in srgb, var(--dashboard-tone-color) 12%, var(--surface-color)) !important;
+  border-color: color-mix(in srgb, var(--dashboard-tone-color) 42%, var(--border-color)) !important;
+}
+
+/* Dashboard cards inherit the active light/dark/vertical theme tokens. */
+html[data-theme="dark"] body[data-vertical="generic"] .dashboard-page .card {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] body[data-vertical="generic"] .dashboard-page .card :is(h1, h2, h3, h4, p, span, label, th, td, button) {
+  color: var(--text-primary) !important;
+}
+
+html[data-theme="dark"] body[data-vertical="generic"] .dashboard-page .card :is(.dashboard-default-panel-head > span, .dashboard-kpi-period, .dashboard-kpi-date-range, .dashboard-recent-leads-toolbar, .dashboard-empty-copy) {
+  color: var(--text-secondary) !important;
+}
+
+html[data-theme="dark"] body[data-vertical="generic"] .dashboard-page .card :is(select, .dashboard-medium-filter-button, .dashboard-recent-lead-view, .dashboard-deal-outcome-filter-button) {
+  background: var(--surface-color) !important;
+  border-color: var(--border-color) !important;
+  color: var(--text-primary) !important;
+}
+
+/* Keep the fixed Generic CRM layout grouped by subject while allowing each
+   card to use only the height its content needs. */
+body[data-vertical="generic"] .dashboard-default-main-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 0.75rem;
+  align-items: start;
+  grid-auto-flow: dense;
+}
+
+body[data-vertical="generic"] .dashboard-default-top-grid,
+body[data-vertical="generic"] .dashboard-default-lower-grid,
+body[data-vertical="generic"] .dashboard-default-column {
+  display: contents;
+}
+
+body[data-vertical="generic"] .dashboard-default-main-grid > .dashboard-default-top-grid > .dashboard-default-column > *,
+body[data-vertical="generic"] .dashboard-default-main-grid > .dashboard-default-lower-grid > .dashboard-default-column > * {
+  margin: 0;
+  min-height: 0;
+  height: auto;
+}
+
+body[data-vertical="generic"] .dashboard-default-status-panel,
+body[data-vertical="generic"] .dashboard-default-medium-panel,
+body[data-vertical="generic"] .dashboard-default-recent-leads-panel {
+  order: 1;
+}
+
+body[data-vertical="generic"] .dashboard-default-status-panel,
+body[data-vertical="generic"] .dashboard-default-medium-panel,
+body[data-vertical="generic"] .dashboard-default-recent-leads-panel {
+  grid-column: span 1;
+}
+
+body[data-vertical="generic"] .dashboard-default-status-panel {
+  grid-column: span 4;
+  grid-column-start: 1;
+  grid-row: 1;
+}
+
+body[data-vertical="generic"] .dashboard-default-recent-leads-panel[aria-labelledby="dashboard-default-recent-leads-title"] {
+  grid-column: span 4;
+  grid-column-start: 5;
+  grid-row: 1;
+}
+
+body[data-vertical="generic"] .dashboard-default-recent-leads-panel[aria-labelledby="dashboard-default-new-leads-title"] {
+  grid-column: span 4;
+  grid-column-start: 9;
+  grid-row: 1;
+}
+
+body[data-vertical="generic"] .dashboard-default-summary-row > .dashboard-default-kpi,
+body[data-vertical="generic"] .dashboard-default-summary-row > .dashboard-deal-outcome-card {
+  width: 100%;
+  min-width: 0;
+  min-height: 110px;
+  position: relative;
+}
+
+body[data-vertical="generic"] .dashboard-default-summary-row > .dashboard-deal-outcome-card {
+  padding: 1rem;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 0 0 auto;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-card {
+  position: relative;
+  overflow: visible !important;
+}
+
+body[data-vertical="generic"] .dashboard-default-recent-leads-panel[aria-labelledby="dashboard-default-new-leads-title"],
+body[data-vertical="generic"] .dashboard-recent-leads-card:has(.dashboard-deal-outcome-info) {
+  position: relative;
+  overflow: visible !important;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-card .dashboard-default-panel-head {
+  align-items: flex-start;
+  text-align: left;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-card .dashboard-deal-outcome-count {
+  align-self: flex-start;
+  text-align: left;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-info {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--text-secondary);
+  vertical-align: middle;
+  cursor: help;
+  z-index: 1001;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-card:has(.dashboard-deal-outcome-info:hover),
+body[data-vertical="generic"] .dashboard-deal-outcome-card:has(.dashboard-deal-outcome-info:focus-visible) {
+  position: relative;
+  z-index: 1000;
+  overflow: visible !important;
+}
+
+/* Info bubbles sit above the heading. Dashboard widget cards normally clip
+   their contents, so let the active tooltip escape its card. */
+body[data-vertical="generic"] .dashboard-page .card:has(.dashboard-deal-outcome-info:hover),
+body[data-vertical="generic"] .dashboard-page .card:has(.dashboard-deal-outcome-info:focus-visible) {
+  position: relative;
+  z-index: 1000;
+  overflow: visible !important;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-info::after {
+  position: absolute;
+  z-index: 1002;
+  top: auto;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  width: max-content;
+  max-width: 220px;
+  padding: 0.45rem 0.6rem;
+  border-radius: 7px;
+  background: #1f2937;
+  color: #fff;
+  content: attr(data-info-tooltip);
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -3px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  visibility: hidden;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-info:hover::after,
+body[data-vertical="generic"] .dashboard-deal-outcome-info:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  visibility: visible;
+}
+
+body[data-vertical="generic"] .dashboard-info-tooltip-inline {
+  position: absolute;
+  z-index: 2147483647;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  width: max-content;
+  max-width: min(240px, 40vw);
+  padding: 0.45rem 0.6rem;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  border-radius: 7px;
+  background: #1f2937;
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(30, 41, 59, 0.28);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -3px);
+  visibility: hidden;
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s ease;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-info:hover .dashboard-info-tooltip-inline,
+body[data-vertical="generic"] .dashboard-deal-outcome-info:focus-visible .dashboard-info-tooltip-inline {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  visibility: visible;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-filter-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: var(--surface-color);
+  color: var(--primary-color, var(--accent-color));
+  cursor: pointer;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-filter-popover {
+  position: absolute;
+  z-index: 10;
+  top: 4.25rem;
+  right: 1rem;
+  display: grid;
+  gap: 0.3rem;
+  min-width: 190px;
+  padding: 0.65rem;
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  background: var(--surface-color);
+  box-shadow: 0 10px 24px rgba(30, 41, 59, 0.16);
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-filter-popover span {
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-filter-popover select {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: var(--surface-color);
+  color: var(--text-primary);
+  appearance: auto;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-filter-popover select:focus {
+  outline: 2px solid rgba(79, 70, 229, 0.28);
+  outline-offset: 1px;
+  border-color: var(--primary-color, var(--accent-color));
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-filter-popover select option {
+  padding: 0.45rem 0.6rem;
+  background: var(--surface-color, #fff);
+  color: var(--text-primary, #172033);
+  font-weight: 500;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-filter-popover select option:checked {
+  background: var(--primary-color, var(--accent-color));
+  color: #fff;
+}
+
+body[data-vertical="generic"] .dashboard-default-deals-panel,
+body[data-vertical="generic"] .dashboard-default-top-customer-panel,
+body[data-vertical="generic"] .dashboard-default-recent-deals-panel,
+body[data-vertical="generic"] .dashboard-deal-outcome-grid,
+body[data-vertical="generic"] .dashboard-deals-by-owner-card {
+  order: 2;
+}
+
+body[data-vertical="generic"] .dashboard-default-deals-panel,
+body[data-vertical="generic"] .dashboard-default-recent-deals-panel,
+body[data-vertical="generic"] .dashboard-deal-outcome-grid,
+body[data-vertical="generic"] .dashboard-deals-by-owner-card {
+  grid-column: span 2;
+}
+
+body[data-vertical="generic"] .dashboard-default-top-customer-panel {
+  grid-column: span 1;
+}
+
+@media (min-width: 901px) and (max-width: 1200px) {
+  body[data-vertical="generic"] .dashboard-default-summary-row {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  body[data-vertical="generic"] .dashboard-default-main-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  body[data-vertical="generic"] .dashboard-default-summary-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  body[data-vertical="generic"] .dashboard-default-main-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  body[data-vertical="generic"] .dashboard-default-main-grid .dashboard-default-status-panel,
+  body[data-vertical="generic"] .dashboard-default-main-grid .dashboard-default-recent-leads-panel[aria-labelledby="dashboard-default-recent-leads-title"],
+  body[data-vertical="generic"] .dashboard-default-main-grid .dashboard-default-recent-leads-panel[aria-labelledby="dashboard-default-new-leads-title"] {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-main-grid .dashboard-default-deals-panel,
+  body[data-vertical="generic"] .dashboard-default-main-grid .dashboard-default-recent-deals-panel,
+  body[data-vertical="generic"] .dashboard-default-main-grid .dashboard-deal-outcome-grid,
+  body[data-vertical="generic"] .dashboard-default-main-grid .dashboard-deals-by-owner-card {
+    grid-column: auto;
+  }
+}
+
+.dashboard-default-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  flex: 1 1 auto;
+  align-self: start;
+  padding: 0.55rem;
+  overflow: visible;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  box-shadow: 0 8px 20px rgba(30, 41, 59, 0.06);
+}
+
+.dashboard-default-top-customer-panel > :last-child {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+}
+
+.dashboard-default-panel-head,
+.dashboard-default-actions-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.6rem;
+}
+
+.dashboard-default-panel-head h2,
+.dashboard-default-actions-head h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.dashboard-default-panel-head span {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
+
+.dashboard-default-panel-head > svg {
+  flex: 0 0 auto;
+  color: var(--accent-color);
+}
+
+body[data-vertical="generic"] .dashboard-default-status-panel,
+body[data-vertical="generic"] .dashboard-default-medium-panel,
+body[data-vertical="generic"] .dashboard-default-recent-leads-panel {
+  position: relative;
+}
+
+body[data-vertical="generic"] .dashboard-default-status-panel > .dashboard-default-panel-head > svg,
+body[data-vertical="generic"] .dashboard-default-medium-panel > .dashboard-default-panel-head > svg,
+body[data-vertical="generic"] .dashboard-default-recent-leads-panel > .dashboard-default-panel-head > svg {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  margin: 0;
+  z-index: 1;
+}
+
+body[data-vertical="generic"] .dashboard-default-status-panel > .dashboard-default-panel-head,
+body[data-vertical="generic"] .dashboard-default-medium-panel > .dashboard-default-panel-head,
+body[data-vertical="generic"] .dashboard-default-recent-leads-panel > .dashboard-default-panel-head {
+  padding-right: 2rem;
+}
+
+body[data-vertical="generic"] .dashboard-default-recent-leads-panel > .dashboard-default-panel-head > .dashboard-recent-lead-view {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  margin: 0;
+  z-index: 1;
+}
+
+.dashboard-new-leads-card-head {
+  position: relative;
+}
+
+.dashboard-new-leads-card-head .dashboard-recent-lead-view {
+  margin-left: auto;
+}
+
+.dashboard-action-tooltip {
+  position: fixed;
+  display: block !important;
+  visibility: visible !important;
+  z-index: 2147483647;
+  max-width: min(280px, 40vw);
+  padding: 7px 10px;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  border-radius: 8px;
+  background: linear-gradient(135deg, #312e81, #4f46e5);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(49, 46, 129, 0.28);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.dashboard-info-tooltip {
+  position: fixed;
+  z-index: 2147483647;
+  max-width: min(240px, 40vw);
+  padding: 0.45rem 0.6rem;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  border-radius: 7px;
+  background: #1f2937;
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(30, 41, 59, 0.28);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.dashboard-date-tooltip {
+  position: fixed;
+  z-index: 2147483647;
+  max-width: min(280px, 40vw);
+  padding: 7px 10px;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  border-radius: 8px;
+  background: linear-gradient(135deg, #312e81, #4f46e5);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(49, 46, 129, 0.28);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.dashboard-header-tooltip {
+  position: fixed;
+  z-index: 2147483647;
+  max-width: min(320px, 45vw);
+  padding: 7px 10px;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  border-radius: 8px;
+  background: linear-gradient(135deg, #312e81, #4f46e5);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(49, 46, 129, 0.28);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  text-align: center;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.dashboard-medium-list-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.dashboard-medium-filter {
+  position: absolute;
+  top: -4.1rem;
+  right: 0;
+  z-index: 100;
+  display: flex;
+  justify-content: flex-end;
+  margin: 0;
+}
+
+.dashboard-medium-filter-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgba(79, 70, 229, 0.25);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--accent-color);
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dashboard-medium-filter-chevron-open {
+  transform: rotate(180deg);
+}
+
+.dashboard-recent-lead-view {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid rgba(79, 70, 229, 0.25);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--accent-color);
+  cursor: pointer;
+}
+
+.dashboard-recent-lead-view:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.dashboard-recent-leads-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  margin: -0.1rem 0 0.45rem;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
+
+.dashboard-recent-leads-toolbar select {
+  min-width: 54px;
+  padding: 0.25rem 0.35rem;
+  border: 1px solid rgba(79, 70, 229, 0.25);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.dashboard-recent-lead-cell {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.dashboard-portal-tooltip-target {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.dashboard-new-leads-header-cell {
+  position: relative;
+  cursor: help;
+  overflow: visible;
+}
+
+.dashboard-new-leads-header-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-new-leads-header-cell[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 7px);
+  z-index: 200;
+  width: max-content;
+  max-width: min(260px, 50vw);
+  padding: 7px 10px;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  border-radius: 8px;
+  background: linear-gradient(135deg, #312e81, #4f46e5);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(49, 46, 129, 0.28);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.dashboard-new-leads-header-cell[data-tooltip]:hover::after,
+.dashboard-new-leads-header-cell[data-tooltip]:focus::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.dashboard-new-leads-not-contacted-table .dashboard-recent-lead-cell[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 7px);
+  z-index: 200;
+  width: max-content;
+  max-width: min(360px, 50vw);
+  padding: 7px 10px;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  border-radius: 8px;
+  background: linear-gradient(135deg, #312e81, #4f46e5);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(49, 46, 129, 0.28);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.dashboard-new-leads-not-contacted-table .dashboard-recent-lead-cell[data-tooltip]:hover::after,
+.dashboard-new-leads-not-contacted-table .dashboard-recent-lead-cell[data-tooltip]:focus::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.dashboard-new-leads-tooltip-cell {
+  position: relative;
+  overflow: visible;
+  cursor: help;
+}
+
+.dashboard-new-leads-tooltip-cell[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 7px);
+  z-index: 200;
+  width: max-content;
+  max-width: min(360px, 50vw);
+  padding: 7px 10px;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  border-radius: 8px;
+  background: linear-gradient(135deg, #312e81, #4f46e5);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(49, 46, 129, 0.28);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.dashboard-new-leads-tooltip-cell[data-tooltip]:hover::after,
+.dashboard-new-leads-tooltip-cell[data-tooltip]:focus::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.dashboard-page .dashboard-recent-lead-cell[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 7px);
+  z-index: 200;
+  width: max-content;
+  max-width: min(360px, 50vw);
+  padding: 7px 10px;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  border-radius: 8px;
+  background: linear-gradient(135deg, #312e81, #4f46e5);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(49, 46, 129, 0.28);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.dashboard-page .dashboard-recent-lead-cell[data-tooltip]:hover::after,
+.dashboard-page .dashboard-recent-lead-cell[data-tooltip]:focus::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.dashboard-recent-lead-tooltip {
+  position: fixed;
+  z-index: 1200;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 16px));
+  padding: 7px 10px;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  border-radius: 8px;
+  background: linear-gradient(135deg, #312e81, #4f46e5);
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(49, 46, 129, 0.28);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  transform: translateY(-100%);
+}
+
+.dashboard-medium-filter-menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  z-index: 100;
+  width: min(250px, calc(100vw - 2rem));
+  padding: 0.55rem;
+  border: 1px solid rgba(79, 70, 229, 0.25);
+  border-radius: 9px;
+  background: #fff !important;
+  opacity: 1 !important;
+  isolation: isolate;
+  backdrop-filter: none;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+}
+
+.dashboard-medium-filter-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.dashboard-medium-filter-actions button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-color);
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dashboard-medium-filter-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  max-height: 180px;
+  margin-top: 0.45rem;
+  overflow-y: auto;
+}
+
+.dashboard-medium-filter-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.15rem 0;
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.dashboard-medium-filter-option input {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+
+.dashboard-medium-filter-option span {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
+}
+
+.dashboard-medium-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.dashboard-medium-list-scroll {
+  min-height: 20rem;
+  max-height: 20rem;
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  scrollbar-width: auto;
+  scrollbar-color: #6366f1 rgba(148, 163, 184, 0.25);
+}
+
+.dashboard-medium-list-scroll::-webkit-scrollbar {
+  width: 10px;
+}
+
+.dashboard-medium-list-scroll::-webkit-scrollbar-track {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+}
+
+.dashboard-medium-list-scroll::-webkit-scrollbar-thumb {
+  background: #6366f1;
+  border: 2px solid rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+}
+
+.dashboard-medium-row {
+  display: grid;
+  padding: 0.55rem 0.65rem;
+  min-width: 0;
+  border: 1px solid rgba(139, 92, 246, 0.12);
+  border-radius: 8px;
+  background: rgba(139, 92, 246, 0.08);
+}
+
+.dashboard-medium-row-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.dashboard-medium-row-label {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: none !important;
+}
+
+/* Keep web-form/medium rows visually stable while the pointer moves across
+   the label. The previous color + underline transition looked like flicker
+   inside customized dashboard cards. */
+.dashboard-medium-row-label:hover,
+.dashboard-medium-row-label:focus-visible {
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.dashboard-medium-row-count {
+  flex-shrink: 0;
+  color: var(--accent-color);
+  font-weight: 700;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+/* Generic CRM: keep Leads by Form scrolling inside its own list and prevent
+   the global card shimmer from repainting the card while labels are hovered. */
+body[data-vertical="generic"] .dashboard-page .dashboard-web-form-card .dashboard-medium-list-scroll {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-web-form-card::before,
+body[data-vertical="generic"] .dashboard-page .dashboard-web-form-card:hover::before {
+  display: none !important;
+  transition: none !important;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-web-form-card:hover {
+  transform: none !important;
+  box-shadow: none !important;
+  transition: none !important;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-web-form-card .dashboard-medium-row-label {
+  transition: none !important;
+}
+
+/* The default dashboard can render without the vertical body marker. Keep
+   the card shimmer from covering the first web-form row in that case too. */
+.dashboard-page .dashboard-web-form-card::before,
+.dashboard-page .dashboard-web-form-card:hover::before {
+  content: none !important;
+  display: none !important;
+  left: 0 !important;
+  animation: none !important;
+  transition: none !important;
+}
+
+.dashboard-page .dashboard-web-form-card,
+.dashboard-page .dashboard-web-form-card:hover {
+  transform: none !important;
+  box-shadow: none !important;
+  transition: none !important;
+}
+
+.dashboard-medium-filter-empty {
+  margin-top: 0.9rem;
+}
+
+/* In the custom dashboard, keep medium/form filters inside their card instead
+   of positioning them above the list wrapper. */
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card].dashboard-medium-card {
+  position: relative !important;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card].dashboard-medium-card .dashboard-medium-list-wrap {
+  position: static;
+}
+
+.dashboard-page .dashboard-masonry-grid > [data-dashboard-card].dashboard-medium-card .dashboard-medium-filter {
+  top: 8px;
+  right: 12px;
+}
+
+.dashboard-default-pipeline-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text-secondary, #64748b);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dashboard-pipeline-select {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+
+body[data-vertical="generic"] .dashboard-default-panel:has(.dashboard-pipeline-select-list),
+body[data-vertical="generic"] .dashboard-deal-outcome-card:has(.dashboard-pipeline-select-list) {
+  position: relative;
+  z-index: 1000;
+  overflow: visible !important;
+}
+
+.dashboard-pipeline-select:has(.dashboard-pipeline-select-list) {
+  z-index: 1001;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > [data-dashboard-card]:has(.dashboard-pipeline-select-list),
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card]:has(.dashboard-pipeline-select-list),
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card]:has(.dashboard-pipeline-select-list) > .card {
+  position: relative !important;
+  z-index: 1000 !important;
+  overflow: visible !important;
+}
+
+.dashboard-pipeline-select-button {
+  width: 10rem;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border-color, #d8dee8);
+  border-radius: 0.45rem;
+  background: var(--surface-color, #fff);
+  opacity: 1;
+  color: var(--text-primary, #172033);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+  text-align: left;
+}
+
+.dashboard-pipeline-select--compact .dashboard-pipeline-select-button {
+  width: 34px;
+  min-width: 34px;
+  justify-content: center;
+  gap: 0;
+  padding: 0.35rem;
+}
+
+.dashboard-pipeline-select--compact .dashboard-pipeline-select-button > svg:first-child {
+  flex: 0 0 auto;
+  color: var(--primary-color, var(--accent-color));
+}
+
+.dashboard-pipeline-select-button:focus-visible {
+  outline: 2px solid rgba(79, 70, 229, 0.28);
+  outline-offset: 1px;
+  border-color: var(--primary-color, var(--accent-color));
+}
+
+body[data-vertical="generic"] .dashboard-pipeline-select-button > span {
+  display: inline-block;
+  min-width: 0;
+  margin-top: 0;
+  overflow: hidden;
+  color: var(--text-primary, #172033);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-pipeline-select-list {
+  position: absolute;
+  z-index: 1002;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 10rem;
+  max-height: 132px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--border-color, #d8dee8);
+  border-radius: 0.45rem;
+  background: var(--surface-color, #fff);
+  opacity: 1 !important;
+  box-shadow: 0 10px 24px rgba(30, 41, 59, 0.18);
+}
+
+.dashboard-pipeline-select-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.dashboard-pipeline-select-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(79, 70, 229, 0.45);
+}
+
+.dashboard-pipeline-select-option {
+  display: block;
+  width: 100%;
+  padding: 0.55rem 0.65rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  opacity: 1;
+  color: var(--text-primary, #172033);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dashboard-pipeline-select-option:hover,
+.dashboard-pipeline-select-option[aria-selected="true"] {
+  background: var(--primary-color, var(--accent-color));
+  color: #fff;
+}
+
+.dashboard-default-pipeline-select select {
+  width: 10rem;
+  max-width: min(10rem, 100%);
+  min-height: 34px;
+  border: 1px solid var(--border-color, #d8dee8);
+  border-radius: 0.45rem;
+  padding: 0.35rem 0.5rem;
+  background: var(--surface-color, #fff);
+  color: var(--text-primary, #172033);
+  font-size: 0.75rem;
+  appearance: auto;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.dashboard-default-pipeline-select select:focus {
+  outline: 2px solid rgba(79, 70, 229, 0.28);
+  outline-offset: 1px;
+  border-color: var(--primary-color, var(--accent-color));
+}
+
+.dashboard-default-pipeline-select select option {
+  padding: 0.45rem 0.6rem;
+  background: var(--surface-color, #fff);
+  color: var(--text-primary, #172033);
+  font-weight: 500;
+}
+
+.dashboard-default-pipeline-select select option:checked {
+  background: var(--primary-color, var(--accent-color));
+  color: #fff;
+}
+
+/* Keep the Generic CRM Won/Lost pipeline filter consistent with the
+   dashboard controls while allowing the native option list to remain
+   keyboard-accessible. */
+body[data-vertical="generic"] .dashboard-deal-outcome-card .dashboard-default-pipeline-select {
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-card .dashboard-default-pipeline-select select {
+  width: 10rem;
+  max-width: min(10rem, 100%);
+  min-height: 34px;
+  appearance: auto;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-card .dashboard-default-pipeline-select select:focus {
+  outline: 2px solid rgba(79, 70, 229, 0.28);
+  outline-offset: 1px;
+  border-color: var(--primary-color, var(--accent-color));
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-card .dashboard-default-pipeline-select select option {
+  padding: 0.45rem 0.6rem;
+  background: var(--surface-color, #fff);
+  color: var(--text-primary, #172033);
+  font-weight: 500;
+}
+
+body[data-vertical="generic"] .dashboard-deal-outcome-card .dashboard-default-pipeline-select select option:checked {
+  background: var(--primary-color, var(--accent-color));
+  color: #fff;
+}
+
+.dashboard-default-panel .dashboard-pipeline-chart {
+  min-height: 120px !important;
+}
+
+.dashboard-deal-outcome-count {
+  display: block;
+  margin-top: auto;
+  color: var(--text-primary);
+  font-size: 1.65rem;
+  line-height: 1.1;
+}
+
+.dashboard-deals-by-owner-card {
+  min-width: 0;
+}
+
+.dashboard-deals-by-owner-scroll {
+  min-height: 16rem;
+  max-height: 16rem;
+  overflow-y: scroll !important;
+  scrollbar-gutter: stable;
+  scrollbar-width: auto;
+  scrollbar-color: #f97316 rgba(148, 163, 184, 0.25);
+}
+
+.dashboard-deals-by-owner-scroll::-webkit-scrollbar {
+  width: 10px;
+}
+
+.dashboard-deals-by-owner-scroll::-webkit-scrollbar-track {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+}
+
+.dashboard-deals-by-owner-scroll::-webkit-scrollbar-thumb {
+  background: #f97316;
+  border: 2px solid rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+}
+
+.dashboard-deals-by-owner-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-muted, var(--surface-color)) !important;
+  color: var(--text-primary) !important;
+}
+
+.dashboard-deals-by-owner-table th,
+.dashboard-deals-by-owner-table td {
+  padding: 0.45rem 0.3rem;
+  border-bottom: 1px solid var(--border-color);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-deals-by-owner-table th {
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+.dashboard-deals-by-owner-table td:nth-child(2),
+.dashboard-deals-by-owner-table th:nth-child(2) {
+  text-align: left;
+}
+
+.dashboard-deals-by-owner-table td:last-child,
+.dashboard-deals-by-owner-table th:last-child {
+  text-align: right;
+}
+
+@media (max-width: 720px) {
+  .dashboard-deal-outcome-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.dashboard-default-actions {
+  min-width: 0;
+  padding: 1.15rem;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  box-shadow: 0 8px 20px rgba(30, 41, 59, 0.06);
+}
+
+.dashboard-default-customers {
+  overflow: visible;
+  padding: 0.55rem;
+  min-height: 0;
+  max-height: none;
+}
+
+.dashboard-default-customer-table-wrap {
+  overflow-x: auto;
+}
+
+.dashboard-default-customer-table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.dashboard-default-customer-table th,
+.dashboard-default-customer-table td {
+  padding: 0.75rem 0.65rem;
+  border-top: 1px solid var(--border-color, #e5e7eb);
+  text-align: left;
+}
+
+.dashboard-default-customer-table th:last-child,
+.dashboard-default-customer-table td:last-child {
+  text-align: right;
+}
+
+.dashboard-default-customer-table th {
+  color: var(--text-secondary, #64748b);
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.dashboard-default-customer-table td:last-child {
+  color: var(--text-primary, #172033);
+  font-weight: 700;
+}
+
+.dashboard-default-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-color);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dashboard-default-task-list {
+  display: grid;
+}
+
+.dashboard-default-task {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(110px, 0.55fr) minmax(90px, 0.35fr);
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.72rem 0;
+  border: 0;
+  border-top: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.dashboard-default-task-check {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--text-secondary);
+  border-radius: 4px;
+}
+
+.dashboard-default-task-title,
+.dashboard-default-task-due,
+.dashboard-default-task-owner {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-default-task-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.dashboard-default-task-due,
+.dashboard-default-task-owner {
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.dashboard-default-empty {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.dashboard-page .dashboard-empty-copy {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+/* Empty cards use the full available card body so their message is centered
+   instead of sitting at the default top-left position. */
+.dashboard-page .card > .dashboard-default-empty {
+  display: grid;
+  place-items: center;
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  text-align: center;
+}
+
+.dashboard-page .dashboard-medium-list-wrap:has(> .dashboard-default-empty) {
+  display: grid;
+  place-items: center;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+}
+
+@media (max-width: 900px) {
+  .dashboard-default-layout {
+    height: auto;
+    overflow: visible;
+  }
+
+  .dashboard-default-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-default-main-grid {
+    overflow: visible;
+  }
+
+  .dashboard-default-column {
+    display: flex;
+  }
+
+  .dashboard-default-top-grid,
+  .dashboard-default-lower-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-default-lower-grid > .dashboard-default-column:first-child {
+    justify-content: flex-start;
+  }
+
+  .dashboard-default-deals-panel,
+  .dashboard-default-status-panel,
+  .dashboard-default-medium-panel,
+  .dashboard-default-top-customer-panel,
+  .dashboard-default-recent-deals-panel {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .dashboard-default-pipeline-select {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+}
+
+/* Short desktop/tablet viewports must not clip the lower rows. Let the
+   dashboard flow naturally so every customer and recent-deal row remains
+   readable instead of being hidden by the viewport height. */
+@media (max-height: 900px), (max-width: 1100px) {
+  .dashboard-default-layout {
+    height: auto;
+    overflow: visible;
+  }
+
+  .dashboard-default-main-grid {
+    height: auto;
+    overflow: visible;
+  }
+
+  .dashboard-default-panel {
+    height: auto;
+    overflow: visible;
+  }
+
+  .dashboard-default-customers {
+    max-height: none;
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1100px) {
+  .dashboard-default-top-grid {
+    grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr);
+  }
+  .dashboard-default-lower-grid {
+    grid-template-columns: minmax(220px, 1fr) minmax(0, 1.65fr);
+  }
+}
+
+@media (max-width: 620px) {
+  body[data-vertical="generic"] .dashboard-default-summary-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-default-kpis {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-default-task {
+    grid-template-columns: 20px minmax(0, 1fr) minmax(90px, 0.6fr);
+  }
+
+  .dashboard-default-task-owner {
+    display: none;
+  }
+  .dashboard-default-panel-head {
+    align-items: flex-start;
+  }
+  .dashboard-default-pipeline-select {
+    max-width: 45%;
+    white-space: normal;
+    text-align: right;
+  }
+  .dashboard-default-pipeline-select select {
+    max-width: 100%;
+  }
+}
+
+/* Keep the edit-mode header controls icon-only at every responsive width. */
+.dashboard-page .dashboard-header-actions > button.btn-secondary:not([aria-pressed]),
+.dashboard-page .dashboard-header-actions > button.btn-primary,
+.dashboard-page .dashboard-header-actions > button.btn-danger {
+  font-size: 0 !important;
+  text-indent: -9999px !important;
+  line-height: 0 !important;
+  white-space: nowrap;
+  position: relative !important;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-secondary:not([aria-pressed]) > svg,
+.dashboard-page .dashboard-header-actions > button.btn-primary > svg,
+.dashboard-page .dashboard-header-actions > button.btn-danger > svg {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: 0 !important;
+  transform: translate(-50%, -50%);
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-secondary:not([aria-pressed]) > svg {
+  color: var(--accent-color) !important;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-primary > svg,
+.dashboard-page .dashboard-header-actions > button.btn-danger > svg {
+  color: #fff !important;
+}
+
+/* Use one rendered black tooltip for every dashboard info icon. */
+.dashboard-page .dashboard-deal-outcome-info::after {
+  content: none !important;
+  display: none !important;
+}
+
+.dashboard-page .dashboard-deal-outcome-info .dashboard-info-tooltip-inline {
+  position: absolute;
+  display: block !important;
+  z-index: 2147483647;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  width: max-content;
+  max-width: min(280px, 40vw);
+  padding: 0.45rem 0.6rem;
+  border: 1px solid #374151;
+  border-radius: 7px;
+  background: #1f2937;
+  color: #fff;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
+  pointer-events: none;
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: translate(-50%, 0) !important;
+}
+
+/* Final card-color override: keep lead and deal cards distinct in the
+   customization layout after all responsive dashboard rules. */
+.dashboard-page .dashboard-lead-widget,
+.dashboard-page .dashboard-default-status-panel,
+.dashboard-page .dashboard-default-medium-panel,
+.dashboard-page .dashboard-default-recent-leads-panel,
+.dashboard-page .dashboard-leads-by-owner-card {
+  --dashboard-tone-color: var(--accent-color, #2563eb);
+  background: color-mix(in srgb, var(--dashboard-tone-color) 20%, var(--surface-color, #fff)) !important;
+  border-color: color-mix(in srgb, var(--dashboard-tone-color) 52%, var(--border-color, #d8dee8)) !important;
+}
+
+.dashboard-page .dashboard-deal-widget,
+.dashboard-page .dashboard-default-deals-panel,
+.dashboard-page .dashboard-default-top-customer-panel,
+.dashboard-page .dashboard-default-recent-deals-panel,
+.dashboard-page .dashboard-deal-outcome-card,
+.dashboard-page .dashboard-deals-by-owner-card {
+  --dashboard-tone-color: var(--warning-color, #f59e0b) !important;
+  background: color-mix(in srgb, var(--dashboard-tone-color) 20%, var(--surface-color, #fff)) !important;
+  border-color: color-mix(in srgb, var(--dashboard-tone-color) 52%, var(--border-color, #d8dee8)) !important;
+}
+
+/* Keep customization-mode lead and deal cards visibly distinct after all
+   dashboard layout overrides have been applied. */
+.dashboard-page .dashboard-lead-widget,
+.dashboard-page .dashboard-default-status-panel,
+.dashboard-page .dashboard-default-medium-panel,
+.dashboard-page .dashboard-default-recent-leads-panel,
+.dashboard-page .dashboard-leads-by-owner-card {
+  --dashboard-tone-color: var(--accent-color, #2563eb);
+  background: color-mix(in srgb, var(--dashboard-tone-color) 20%, var(--surface-color, #fff)) !important;
+  border-color: color-mix(in srgb, var(--dashboard-tone-color) 52%, var(--border-color, #d8dee8)) !important;
+}
+
+.dashboard-page .dashboard-deal-widget,
+.dashboard-page .dashboard-default-deals-panel,
+.dashboard-page .dashboard-default-top-customer-panel,
+.dashboard-page .dashboard-default-recent-deals-panel,
+.dashboard-page .dashboard-deal-outcome-card,
+.dashboard-page .dashboard-deals-by-owner-card {
+  --dashboard-tone-color: var(--warning-color, #f59e0b) !important;
+  background: color-mix(in srgb, var(--dashboard-tone-color) 20%, var(--surface-color, #fff)) !important;
+  border-color: color-mix(in srgb, var(--dashboard-tone-color) 52%, var(--border-color, #d8dee8)) !important;
+}
+
+/* Final editor override: draggable cards must size to their content. The
+   saved-layout masonry rules use 1px tracks and measured row spans, but those
+   measurements are paused while editing. */
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing {
+  grid-auto-rows: max-content !important;
+  grid-auto-flow: row !important;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > [data-dashboard-card],
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > a[data-dashboard-card] {
+  grid-row: auto !important;
+}
+
+/* Final customization-mode stability override. Keep this after all responsive
+   masonry rules so the editor cannot re-enable dense 1px placement. */
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing {
+  grid-auto-flow: row !important;
+  grid-auto-rows: max-content !important;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > [data-dashboard-card],
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > a[data-dashboard-card] {
+  grid-row: auto !important;
+}
+
+/* Keep saved cards in a stable row order while their measured masonry spans
+   settle. Dense placement can repack following cards on each measurement,
+   which makes the dashboard visibly jump when a widget's content changes. */
+.dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) {
+  grid-auto-flow: row !important;
+  grid-auto-rows: max-content !important;
+}
+
+.dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > [data-dashboard-card],
+.dashboard-page .dashboard-masonry-grid:not(.dashboard-masonry-grid-editing) > a[data-dashboard-card] {
+  grid-row: auto !important;
+}
+
+/* Form/medium rows must stay inside their card; the list itself remains
+   scrollable so additional rows are still available without covering the
+   widgets below. */
+body[data-vertical="generic"] .dashboard-page .dashboard-medium-card {
+  overflow: hidden !important;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-medium-card:has(.dashboard-medium-filter-menu) {
+  overflow: visible !important;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-medium-card .dashboard-medium-list-scroll {
+  max-height: 20rem;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+
+/* A later custom-card hover rule may intentionally expose date tooltips.
+   Keep the form/medium data itself clipped to the card in both saved and
+   customization modes; native row tooltips are unaffected. */
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid .dashboard-medium-card:not(:has(.dashboard-medium-filter-menu)) {
+  clip-path: inset(0 round 12px);
+}
+
+/* Customization mode must not re-pack cards while drag/resize state is being
+   measured. Use natural rows so the editor stays visually stable. */
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing {
+  grid-auto-flow: row !important;
+  grid-auto-rows: max-content !important;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > [data-dashboard-card],
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > a[data-dashboard-card] {
+  grid-row: auto !important;
+}
+
+/* The fixed/default dashboard uses a different wrapper for Leads by Form. */
+body[data-vertical="generic"] .dashboard-page .dashboard-default-medium-panel:has(#dashboard-default-form-title) {
+  overflow: hidden !important;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-default-medium-panel:has(#dashboard-default-form-title) .dashboard-medium-list-scroll {
+  max-height: 20rem;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+
+/* Date tooltips must escape the custom masonry/card stacking contexts. Keep
+   this at the end so it wins over the card overflow rules above. */
+.dashboard-page .dashboard-masonry-grid:has(.dashboard-time-range:hover),
+.dashboard-page .dashboard-masonry-grid:has(.dashboard-time-range:focus-visible),
+.dashboard-page .dashboard-masonry-grid > :has(.dashboard-time-range:hover),
+.dashboard-page .dashboard-masonry-grid > :has(.dashboard-time-range:focus-visible),
+.dashboard-page .card:has(.dashboard-time-range:hover),
+.dashboard-page .card:has(.dashboard-time-range:focus-visible) {
+  position: relative;
+  z-index: 2147483000 !important;
+  overflow: visible !important;
+}
+
+.dashboard-page .dashboard-time-range[data-tooltip] {
+  position: relative;
+  z-index: 2147483001 !important;
+  overflow: visible !important;
+}
+
+.dashboard-page .dashboard-time-range[data-tooltip]::after {
+  z-index: 2147483647 !important;
+}
+
+/* The layout mode toggle is a static segmented control; hovering must not
+   lift, recolor, or add a shadow to either option. */
+.dashboard-page .dashboard-layout-mode-toggle > button:hover,
+.dashboard-page .dashboard-layout-mode-toggle > button:focus-visible {
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+.dashboard-page .dashboard-layout-mode-toggle > button:not([aria-pressed="true"]):hover,
+.dashboard-page .dashboard-layout-mode-toggle > button:not([aria-pressed="true"]):focus-visible {
+  background: var(--surface-color) !important;
+  border-color: transparent !important;
+  color: var(--text-primary) !important;
+}
+
+.dashboard-page .dashboard-layout-mode-toggle > button[aria-pressed="true"]:hover,
+.dashboard-page .dashboard-layout-mode-toggle > button[aria-pressed="true"]:focus-visible {
+  background: var(--primary-color, var(--accent-color)) !important;
+  border-color: var(--primary-color, var(--accent-color)) !important;
+  color: #fff !important;
+}
+
+/* Generic dashboard customization cards keep distinct lead/deal surfaces
+   even when the vertical marker is not mounted on body during a theme swap. */
+.dashboard-page .dashboard-lead-widget,
+.dashboard-page .dashboard-default-status-panel,
+.dashboard-page .dashboard-default-medium-panel,
+.dashboard-page .dashboard-default-recent-leads-panel,
+.dashboard-page .dashboard-leads-by-owner-card {
+  --dashboard-tone-color: var(--accent-color);
+  background: color-mix(in srgb, var(--dashboard-tone-color) 20%, var(--surface-color)) !important;
+  border-color: color-mix(in srgb, var(--dashboard-tone-color) 52%, var(--border-color)) !important;
+}
+
+.dashboard-page .dashboard-deal-widget,
+.dashboard-page .dashboard-default-deals-panel,
+.dashboard-page .dashboard-default-top-customer-panel,
+.dashboard-page .dashboard-default-recent-deals-panel,
+.dashboard-page .dashboard-deal-outcome-card,
+.dashboard-page .dashboard-deals-by-owner-card {
+  --dashboard-tone-color: var(--warning-color);
+  background: color-mix(in srgb, var(--dashboard-tone-color) 20%, var(--surface-color)) !important;
+  border-color: color-mix(in srgb, var(--dashboard-tone-color) 52%, var(--border-color)) !important;
+}
+
+/* Use a normal segmented toggle for layout mode; do not inherit the
+   neuromorphic clipping, inset shadows, or lifted button treatment. */
+.dashboard-page .dashboard-layout-mode-toggle {
+  padding: 2px !important;
+  border: 1px solid var(--border-color) !important;
+  border-radius: 10px !important;
+  background: var(--surface-color) !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+
+.dashboard-page .dashboard-layout-mode-toggle > button {
+  border: 0 !important;
+  border-radius: 8px !important;
+  clip-path: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+  transition: background-color 0.15s ease, color 0.15s ease !important;
+}
+
+.dashboard-page .dashboard-layout-mode-toggle > button:not([aria-pressed="true"]) {
+  background: transparent !important;
+  color: var(--text-primary) !important;
+}
+
+.dashboard-page .dashboard-layout-mode-toggle > button[aria-pressed="true"] {
+  background: var(--primary-color, var(--accent-color)) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+  box-shadow: none !important;
+}
+
+.dashboard-page .dashboard-layout-mode-toggle {
+  width: 300px !important;
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  align-items: stretch !important;
+  box-sizing: border-box !important;
+  column-gap: 0 !important;
+}
+
+.dashboard-page .dashboard-layout-mode-toggle > button {
+  width: 100% !important;
+  min-width: 0 !important;
+  flex: none !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  margin: 0 !important;
+  padding: 0 8px !important;
+  box-sizing: border-box !important;
+  line-height: 1 !important;
+  vertical-align: middle;
+}
+
+/* The responsive header rule above also targets buttons nested in any header
+   div. Keep the two layout choices inside their own equal grid tracks. */
+.dashboard-page .dashboard-header-actions > .dashboard-layout-mode-toggle > button {
+  width: 100% !important;
+  min-width: 0 !important;
+  flex: none !important;
+  box-sizing: border-box !important;
+  height: 38px !important;
+  min-height: 38px !important;
+}
+
+/* Final sizing rule: both layout choices occupy exactly half of the same
+   control, independent of their label length or inherited button styles. */
+.dashboard-page .dashboard-header-actions > .dashboard-layout-mode-toggle {
+  display: flex !important;
+  width: 300px !important;
+  max-width: 100% !important;
+  padding: 2px !important;
+  gap: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.dashboard-page .dashboard-header-actions > .dashboard-layout-mode-toggle > button {
+  flex: 1 1 0 !important;
+  width: 50% !important;
+  max-width: 50% !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 8px !important;
+  box-sizing: border-box !important;
+}
+
+/* Clear pill-style layout switch for the default/custom dashboard modes. */
+.dashboard-page .dashboard-header-actions > .dashboard-layout-mode-toggle {
+  width: 328px !important;
+  height: 46px !important;
+  padding: 3px !important;
+  border: 1px solid #c7d2fe !important;
+  border-radius: 999px !important;
+  background: #eef2ff !important;
+  box-shadow: inset 0 1px 2px rgba(79, 70, 229, 0.08) !important;
+}
+
+.dashboard-page .dashboard-header-actions > .dashboard-layout-mode-toggle > button {
+  height: 38px !important;
+  min-height: 38px !important;
+  border-radius: 999px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.dashboard-page .dashboard-header-actions > .dashboard-layout-mode-toggle > button:not([aria-pressed="true"]) {
+  background: transparent !important;
+  color: #3730a3 !important;
+}
+
+.dashboard-page .dashboard-header-actions > .dashboard-layout-mode-toggle > button[aria-pressed="true"] {
+  background: #4f46e5 !important;
+  color: #fff !important;
+  box-shadow: 0 3px 8px rgba(79, 70, 229, 0.28) !important;
+}
+
+/* Generic CRM tablet/small-desktop layout: keep the same multi-column shape
+   as desktop while reducing each track to the available container width. */
+@media (min-width: 901px) and (max-width: 1400px) {
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    grid-auto-flow: dense !important;
+    grid-auto-rows: 1px !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > [data-dashboard-card],
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] {
+    grid-column: auto !important;
+    grid-row: var(--dashboard-row-span, span 1) !important;
+    width: min(var(--dashboard-card-width, 100%), 100%) !important;
+    min-width: 0 !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a.dashboard-kpi-tile[data-dashboard-card] {
+    grid-column: span 1 !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > .dashboard-pipeline-card[data-dashboard-card],
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card]:has(> .dashboard-pipeline-card) {
+    grid-column: span 2 !important;
+  }
+
+}
+
+/* Use the dashboard's real available width, which can be much smaller than
+   the browser viewport when navigation or a responsive shell is present. */
+@container dashboard (max-width: 1500px) {
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid {
+    grid-auto-flow: dense !important;
+    grid-auto-rows: minmax(0, auto) !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > [data-dashboard-card],
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] {
+    grid-column: auto !important;
+    grid-row: auto !important;
+    width: min(var(--dashboard-card-width, 100%), 100%) !important;
+    height: auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] > .card {
+    height: auto !important;
+  }
+}
+
+@container dashboard (max-width: 1200px) {
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    grid-auto-flow: dense !important;
+    grid-auto-rows: 1px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: hidden !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > [data-dashboard-card],
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] {
+    --dashboard-grid-column: auto !important;
+    --dashboard-grid-span: auto !important;
+    grid-column: auto !important;
+    grid-row: var(--dashboard-row-span, span 1) !important;
+    width: min(var(--dashboard-card-width, 100%), 100%) !important;
+    height: auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] > .card {
+    height: auto !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a.dashboard-kpi-tile[data-dashboard-card] {
+    grid-column: span 1 !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > .dashboard-pipeline-card[data-dashboard-card],
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card]:has(> .dashboard-pipeline-card) {
+    grid-column: span 2 !important;
+  }
+}
+
+@container dashboard (max-width: 900px) {
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a.dashboard-kpi-tile[data-dashboard-card] {
+    grid-column: 1 / -1 !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > [data-dashboard-card],
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] {
+    min-width: 0 !important;
+  }
+}
+
+/* Large Generic CRM layouts use the same dense row-span placement in edit and
+   saved modes, removing empty gaps beside taller widgets. */
+@media (min-width: 1401px) {
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid {
+    grid-auto-flow: dense !important;
+    grid-auto-rows: 1px !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > [data-dashboard-card],
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] {
+    grid-row: var(--dashboard-row-span, span 1) !important;
+  }
+}
+
+/* Keep every Generic CRM customized screen aligned with the compact spacing
+   used by the fixed reference dashboard. The scoped rule applies in both
+   editing and saved custom modes without changing other verticals. */
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid {
+  gap: 0.75rem !important;
+}
+
+/* Content-aware fixed default layout: use finer tracks so short cards do not
+   reserve oversized areas, while wide tables and charts retain readable space. */
+@media (min-width: 1201px) {
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-main-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-auto-flow: dense;
+    grid-auto-rows: max-content;
+    gap: 0.75rem;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-main-grid > * {
+    align-self: start;
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel,
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-medium-panel,
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-recent-leads-panel,
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-top-customer-panel {
+    grid-column: span 3;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-deals-panel,
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-recent-deals-panel,
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-deals-by-owner-card {
+    grid-column: span 6;
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1200px) {
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-main-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-auto-flow: dense;
+    grid-auto-rows: max-content;
+    gap: 0.75rem;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-main-grid > * {
+    align-self: start;
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel,
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-medium-panel,
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-recent-leads-panel,
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-top-customer-panel {
+    grid-column: span 3;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-deals-panel,
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-recent-deals-panel,
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-deals-by-owner-card {
+    grid-column: span 6;
+  }
+}
+
+@media (max-width: 900px) {
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-main-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    gap: 0.75rem;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-main-grid > * {
+    grid-column: 1 / -1 !important;
+    align-self: start;
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+  }
+}
+
+/* These two default widgets have bounded row counts, so reserve their full
+   readable height and keep them aligned to the top of their grid tracks. */
+@media (min-width: 901px) {
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-leads-by-owner-card,
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-deals-panel:has(#dashboard-default-revenue-title) {
+    align-self: stretch;
+    height: 100%;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title),
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-recent-leads-panel:has(#dashboard-default-recent-leads-title),
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-recent-leads-panel:has(#dashboard-default-new-leads-title),
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-top-customer-panel {
+    align-self: stretch;
+    height: auto;
+    min-height: 0;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-medium-panel:has(#dashboard-default-medium-title),
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-medium-panel:has(#dashboard-default-form-title) {
+    order: 3;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-recent-leads-panel:has(#dashboard-default-recent-leads-title) {
+    height: 350px;
+    min-height: 350px;
+    align-self: start;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-top-customer-panel {
+    height: 250px;
+    min-height: 250px;
+    align-self: start;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-recent-deals-panel {
+    height: 250px;
+    min-height: 250px;
+    align-self: start;
+  }
+
+  /* Keep the four bounded lead-summary cards on the same baseline. The grid
+     row supplies the tallest natural height; the other cards stretch to it. */
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title),
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-recent-leads-panel:has(#dashboard-default-recent-leads-title),
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-recent-leads-panel:has(#dashboard-default-new-leads-title),
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-top-customer-panel {
+    align-self: stretch;
+    height: auto;
+    min-height: 0;
+  }
+
+  /* Recent 5 Deals keeps the same five-row footprint even when the API
+     returns fewer rows or no rows, so the default layout does not jump. */
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-recent-deals-panel:has(#dashboard-default-customers-title) {
+    height: 250px;
+    min-height: 250px;
+    align-self: start;
+  }
+
+  /* Match the fixed Recent 5 Deals footprint so both deal panels finish on
+     the same baseline in the default Generic CRM layout. */
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-deals-panel:has(#dashboard-default-revenue-title) {
+    height: auto;
+    min-height: 0;
+    align-self: stretch;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-recent-deals-panel:has(#dashboard-default-customers-title) {
+    height: auto;
+    min-height: 0;
+    align-self: stretch;
+  }
+}
+
+/* Keep the Generic CRM default status card readable at browser zoom levels
+   such as 125% and 150%, where the effective desktop viewport is narrower. */
+@media (min-width: 901px) and (max-width: 1400px) {
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut {
+    gap: 12px !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut-chart {
+    width: clamp(136px, 13vw, 180px) !important;
+    height: clamp(136px, 13vw, 180px) !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut-chart > div {
+    inset: clamp(30px, 3vw, 40px) !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut-legend {
+    max-width: 52% !important;
+    gap: 7px !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut-legend > div > span:last-of-type,
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut-legend > div > strong {
+    font-size: 11px !important;
+  }
+}
+
+/* Use the card's real width as the responsive boundary. This also works when
+   browser zoom changes the physical size without matching a viewport query. */
+body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) {
+  container-type: inline-size;
+}
+
+/* The default status card must remain self-contained even when browser zoom
+   scales the rendered card without changing CSS viewport measurements. */
+body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut {
+  gap: 8px !important;
+}
+
+body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut-chart {
+  width: 145px !important;
+  height: 145px !important;
+}
+
+body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut-chart > div {
+  inset: 32px !important;
+}
+
+body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut-legend {
+  max-width: 50% !important;
+  gap: 6px !important;
+}
+
+@container (max-width: 600px) {
+  body[data-vertical="generic"] .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut {
+    flex-direction: column !important;
+    align-items: center !important;
+    gap: 8px !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut-chart {
+    width: 128px !important;
+    height: 128px !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut-chart > div {
+    inset: 28px !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut-legend {
+    width: 100% !important;
+    max-width: 100% !important;
+    justify-items: start !important;
+    gap: 6px !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut-legend > div {
+    justify-content: flex-start !important;
+  }
+}
+
+/* Restore the larger chart when the dashboard has enough room at normal
+   100–110% desktop scaling. */
+@media (min-width: 1401px) {
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut {
+    gap: 14px !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut-chart {
+    width: 180px !important;
+    height: 180px !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut-chart > div {
+    inset: 40px !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-default-layout .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) .dashboard-status-donut-legend {
+    max-width: 52% !important;
+    gap: 9px !important;
+  }
+}
+
+/* Reserve a real action column so the eye button never gets squeezed or
+   clipped when the Recent 5 Leads card becomes narrow. */
+body[data-vertical="generic"] .dashboard-default-layout .dashboard-recent-leads-table table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+body[data-vertical="generic"] .dashboard-default-layout .dashboard-recent-leads-table :is(th, td):last-child {
+  width: 42px;
+  min-width: 42px;
+  padding-left: 2px !important;
+  padding-right: 2px !important;
+  text-align: center !important;
+}
+
+body[data-vertical="generic"] .dashboard-default-layout .dashboard-recent-leads-table .dashboard-recent-lead-view {
+  flex: 0 0 28px;
+  width: 28px;
+  max-width: 28px;
+}
+
+.dashboard-new-leads-info {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-secondary);
+  cursor: help;
+}
+
+.dashboard-default-panel-head .dashboard-new-leads-info {
+  display: inline-flex;
+  margin-top: 0;
+  color: var(--text-secondary);
+}
+
+.dashboard-default-panel-head:has(.dashboard-new-leads-info) {
+  position: relative;
+  z-index: 5;
+}
+
+.dashboard-new-leads-info-tooltip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 30;
+  display: none;
+  width: max-content;
+  max-width: min(280px, 70vw);
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--tooltip-bg, #1f2937);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: normal;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.2);
+  pointer-events: none;
+}
+
+.dashboard-new-leads-info-tooltip--visible {
+  display: block;
+}
+
+/* Theme-aware tooltip for the New Leads info icon. */
+body[data-vertical="generic"] .dashboard-deal-outcome-info--native::after {
+  background: var(--tooltip-bg, #1f2937);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-md, 0 8px 20px rgba(0, 0, 0, 0.28));
+}
+
+/* Dashboard tooltip fallback for the default layout, where the vertical
+   marker may not be present on body. */
+.dashboard-page .dashboard-deal-outcome-info {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  cursor: help;
+  z-index: 1001;
+}
+
+.dashboard-page .dashboard-deal-outcome-info::after {
+  position: absolute;
+  z-index: 1002;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  width: max-content;
+  max-width: 220px;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border-color);
+  border-radius: 7px;
+  background: var(--tooltip-bg, #1f2937);
+  color: var(--text-primary, #fff);
+  content: attr(data-info-tooltip);
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+  white-space: normal;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -3px);
+  visibility: hidden;
+  box-shadow: var(--shadow-md, 0 8px 20px rgba(0, 0, 0, 0.28));
+}
+
+.dashboard-page .dashboard-deal-outcome-info:hover::after,
+.dashboard-page .dashboard-deal-outcome-info:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  visibility: visible;
+}
+
+.dashboard-page .card:has(.dashboard-deal-outcome-info:hover),
+.dashboard-page .card:has(.dashboard-deal-outcome-info:focus-visible) {
+  position: relative;
+  z-index: 1000;
+  overflow: visible !important;
+}
+
+/* Final card-color override: keep lead and deal cards distinct in the
+   customization layout after all responsive dashboard rules. */
+.dashboard-page .dashboard-lead-widget,
+.dashboard-page .dashboard-default-status-panel,
+.dashboard-page .dashboard-default-medium-panel,
+.dashboard-page .dashboard-default-recent-leads-panel,
+.dashboard-page .dashboard-leads-by-owner-card {
+  --dashboard-tone-color: var(--accent-color, #2563eb);
+  background: color-mix(in srgb, var(--dashboard-tone-color) 20%, var(--surface-color, #fff)) !important;
+  border-color: color-mix(in srgb, var(--dashboard-tone-color) 52%, var(--border-color, #d8dee8)) !important;
+}
+
+.dashboard-page .dashboard-deal-widget,
+.dashboard-page .dashboard-default-deals-panel,
+.dashboard-page .dashboard-default-top-customer-panel,
+.dashboard-page .dashboard-default-recent-deals-panel,
+.dashboard-page .dashboard-deal-outcome-card,
+.dashboard-page .dashboard-deals-by-owner-card {
+  --dashboard-tone-color: var(--warning-color, #f59e0b);
+  background: color-mix(in srgb, var(--dashboard-tone-color) 20%, var(--surface-color, #fff)) !important;
+  border-color: color-mix(in srgb, var(--dashboard-tone-color) 52%, var(--border-color, #d8dee8)) !important;
+}
+
+/* Final override: edit controls remain icon-only after all responsive rules. */
+.dashboard-page .dashboard-header-actions > button.btn-secondary:not([aria-pressed]),
+.dashboard-page .dashboard-header-actions > button.btn-primary,
+.dashboard-page .dashboard-header-actions > button.btn-danger {
+  font-size: 0 !important;
+  text-indent: -9999px !important;
+  line-height: 0 !important;
+  white-space: nowrap;
+  position: relative !important;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-secondary:not([aria-pressed]) > svg,
+.dashboard-page .dashboard-header-actions > button.btn-primary > svg,
+.dashboard-page .dashboard-header-actions > button.btn-danger > svg {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: 0 !important;
+  transform: translate(-50%, -50%);
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-secondary:not([aria-pressed]) > svg {
+  color: var(--accent-color) !important;
+}
+
+.dashboard-page .dashboard-header-actions > button.btn-primary > svg,
+.dashboard-page .dashboard-header-actions > button.btn-danger > svg {
+  color: #fff !important;
+}
+
+
+
+
+

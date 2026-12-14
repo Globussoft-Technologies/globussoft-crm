@@ -500,6 +500,7 @@ const DEFAULT_CREATE_LEAD_VISIBLE_FIELDS = [
   "title",
   "phone",
   "source",
+    "medium",
 ];
 const loadCreateLeadFieldPrefs = (storageKey) => {
   if (typeof window === "undefined")
@@ -603,16 +604,18 @@ const LEADS_TABLE_QUERY_KEYS = [
   "subBrand",
   "stage",
   "campaign",
+  "callStatus",
   "leadStatus",
   "assignee",
   "scoreMin",
   "scoreMax",
+  "medium",
   "filters",
   "sortBy",
   "sortDirection",
 ];
 
-const readLeadsTableStateFromQuery = (search) => {
+const readLeadsTableStateFromQuery = (search, { includeMedium = true } = {}) => {
   if (typeof search !== "string") return null;
   const params = new URLSearchParams(search);
   if (
@@ -637,16 +640,35 @@ const readLeadsTableStateFromQuery = (search) => {
   } catch {
     advancedFilters = [];
   }
+  const medium = includeMedium ? params.get("medium") || "" : "";
+  const mediumFilter = advancedFilters.find((filter) => filter.field === "medium");
+  if (medium && !mediumFilter) {
+    advancedFilters.push({
+      field: "medium",
+      label: "Medium",
+      kind: "text",
+      operator: "contains",
+      values: [medium],
+      valueLabels: [medium],
+    });
+  } else if (mediumFilter) {
+    mediumFilter.label ||= "Medium";
+    mediumFilter.kind ||= "text";
+    mediumFilter.valueLabels ||= mediumFilter.values;
+  }
   const sortDirection = params.get("sortDirection");
   const sortBy = params.get("sortBy");
   return {
     searchTerm: params.get("q") || "",
     nameStartsWith: params.get("nameStartsWith") || "",
     sourceFilter: params.get("source") || "",
+    mediumFilter: medium,
     subBrandFilter: params.get("subBrand") || "",
     stageFilter: params.get("stage") || "",
     campaignFilter: params.get("campaign") || "",
-    leadStatusFilter: params.get("leadStatus") || "",
+    leadStatusFilter: params.has("callStatus")
+      ? normalizeCallStatus(params.get("callStatus"))
+      : params.get("leadStatus") || "",
     assigneeFilter: params.get("assignee") || "",
     scoreMin: params.get("scoreMin") || "",
     scoreMax: params.get("scoreMax") || "",
@@ -3284,9 +3306,9 @@ const Leads = ({ initialListState = null } = {}) => {
     ? String(drillParams.get("leadSearch") || "").trim()
     : "";
   const leadsPaginationStorageKey = `${LEADS_PAGINATION_STORAGE_PREFIX}.${auth?.tenant?.id || "tenant"}.${auth?.user?.userId || auth?.user?.id || "user"}`;
-  const queryLeadsTableState = isTravel
-    ? readLeadsTableStateFromQuery(location.search)
-    : null;
+  const queryLeadsTableState = readLeadsTableStateFromQuery(location.search, {
+    includeMedium: isGeneric,
+  });
   const restoredLeadsTableState = (() => {
     try {
       return queryLeadsTableState
@@ -3816,6 +3838,22 @@ const Leads = ({ initialListState = null } = {}) => {
     }
   });
 
+  // Dashboard drill-downs can mount this page before the initial filter state
+  // has been hydrated. Reapply serialized URL filters so the drawer and the
+  // first server request use the same state as a manual Filter by selection.
+  useEffect(() => {
+    if (!isGeneric || !supportsLeadCustomFields) return;
+    const urlState = readLeadsTableStateFromQuery(location.search, {
+      includeMedium: true,
+    });
+    if (!urlState?.advancedFilters?.length) return;
+    setAdvancedFilters((current) =>
+      JSON.stringify(current) === JSON.stringify(urlState.advancedFilters)
+        ? current
+        : urlState.advancedFilters,
+    );
+  }, [isGeneric, location.search, supportsLeadCustomFields]);
+
   useEffect(() => {
     if (!isGeneric) return;
     setAdvancedFilters((current) => {
@@ -4155,8 +4193,10 @@ const Leads = ({ initialListState = null } = {}) => {
   // Query parameters are the canonical list state. Rehydrate these controls
   // when browser Back/Forward changes the current /leads history entry.
   useEffect(() => {
-    if (!isTravel || location.pathname !== "/leads") return;
-    const next = readLeadsTableStateFromQuery(location.search);
+    if ((!isTravel && !isGeneric) || location.pathname !== "/leads") return;
+    const next = readLeadsTableStateFromQuery(location.search, {
+      includeMedium: isGeneric,
+    });
     if (!next) return;
     applyingLeadsUrlStateRef.current = true;
     setSearchTerm(next.searchTerm);
@@ -4180,13 +4220,13 @@ const Leads = ({ initialListState = null } = {}) => {
         ? current
         : next.sortConfig,
     );
-  }, [isTravel, location.pathname, location.search]);
+  }, [isGeneric, isTravel, location.pathname, location.search]);
 
   // Keep pagination, rows-per-page, search, filters, and sorting together in
   // one URL update. replace avoids a history entry for every search keystroke;
   // explicit page navigation below uses push semantics.
   useEffect(() => {
-    if (!isTravel || location.pathname !== "/leads") return;
+    if ((!isTravel && !isGeneric) || location.pathname !== "/leads") return;
     if (applyingLeadsUrlStateRef.current) {
       applyingLeadsUrlStateRef.current = false;
       return;
@@ -4288,9 +4328,23 @@ const Leads = ({ initialListState = null } = {}) => {
     const source = drillParams.get("source");
     const assignee = drillParams.get("assignee");
     const webForm = drillParams.get("webForm");
+    const medium = isGeneric ? String(drillParams.get("medium") || "").trim() : "";
     if (callStatus) setLeadStatusFilter(normalizeCallStatus(callStatus));
     if (source) setSourceFilter(source);
     if (assignee) setAssigneeFilter(assignee);
+    if (medium) {
+      setAdvancedFilters((prev) => [
+        ...prev.filter((filter) => filter?.field !== "medium"),
+        {
+          field: "medium",
+          label: "Medium",
+          kind: "text",
+          operator: "contains",
+          values: [medium],
+          valueLabels: [medium],
+        },
+      ]);
+    }
     if (webForm) {
       // A Web Forms modal opens Leads as a deep link. Replace a previously
       // persisted web-form filter so the link always represents the form the
@@ -4315,7 +4369,7 @@ const Leads = ({ initialListState = null } = {}) => {
     }
     // Read once per URL — re-running on every render would fight the user's
     // own changes to the dropdowns.
-  }, [drillParams]);
+  }, [drillParams, isGeneric]);
 
   useEffect(() => {
     if (columnLayoutStorageOwnerKey !== columnLayoutStorageKey) return;
@@ -4694,6 +4748,17 @@ const Leads = ({ initialListState = null } = {}) => {
       filterOverrides?.nameStartsWith ?? nameStartsWith;
     const effectiveSourceFilter =
       filterOverrides?.sourceFilter ?? sourceFilter;
+    const effectiveMediumFilter =
+      filterOverrides?.mediumFilter ?? restoredLeadsTableState.mediumFilter ?? "";
+    const selectedMediumFilter = effectiveAdvancedFilters.find(
+      (filter) => filter.field === "medium",
+    );
+    const shouldUseDirectMediumFilter = Boolean(
+      effectiveMediumFilter &&
+        (!selectedMediumFilter ||
+          (selectedMediumFilter.values?.length === 1 &&
+            String(selectedMediumFilter.values[0]) === effectiveMediumFilter)),
+    );
     const effectiveCampaignFilter =
       filterOverrides?.campaignFilter ?? campaignFilter;
     const effectiveLeadStatusFilter =
@@ -4728,7 +4793,7 @@ const Leads = ({ initialListState = null } = {}) => {
       ? `&callifiedCampaignIds=${matchingCampaignIds.join(",")}`
       : "";
     const genericFilterQs = isGeneric
-      ? `${effectiveNameStartsWith ? `&nameStartsWith=${encodeURIComponent(effectiveNameStartsWith)}` : ""}${effectiveSourceFilter ? `&leadSource=${encodeURIComponent(effectiveSourceFilter)}` : ""}${effectiveCampaignFilter ? `&callifiedCampaignId=${encodeURIComponent(effectiveCampaignFilter)}` : ""}${effectiveLeadStatusFilter ? `&callifiedLeadStatus=${encodeURIComponent(effectiveLeadStatusFilter)}` : ""}${effectiveAssigneeFilter === "unassigned" ? "&unassigned=true" : effectiveAssigneeFilter ? `&assignedToId=${encodeURIComponent(effectiveAssigneeFilter)}` : ""}${effectiveScoreMin !== "" ? `&scoreMin=${encodeURIComponent(effectiveScoreMin)}` : ""}${effectiveScoreMax !== "" ? `&scoreMax=${encodeURIComponent(effectiveScoreMax)}` : ""}`
+      ? `${effectiveNameStartsWith ? `&nameStartsWith=${encodeURIComponent(effectiveNameStartsWith)}` : ""}${effectiveSourceFilter ? `&leadSource=${encodeURIComponent(effectiveSourceFilter)}` : ""}${shouldUseDirectMediumFilter ? `&medium=${encodeURIComponent(effectiveMediumFilter)}` : ""}${effectiveCampaignFilter ? `&callifiedCampaignId=${encodeURIComponent(effectiveCampaignFilter)}` : ""}${effectiveLeadStatusFilter ? `&callifiedLeadStatus=${encodeURIComponent(effectiveLeadStatusFilter)}` : ""}${effectiveAssigneeFilter === "unassigned" ? "&unassigned=true" : effectiveAssigneeFilter ? `&assignedToId=${encodeURIComponent(effectiveAssigneeFilter)}` : ""}${effectiveScoreMin !== "" ? `&scoreMin=${encodeURIComponent(effectiveScoreMin)}` : ""}${effectiveScoreMax !== "" ? `&scoreMax=${encodeURIComponent(effectiveScoreMax)}` : ""}`
       : "";
     // Keep converted contacts visible in Generic and Wellness Leads views.
     const crmStatusQs = includesAllCrmStatuses
@@ -5808,7 +5873,7 @@ const Leads = ({ initialListState = null } = {}) => {
       isFirstFiltersRender.current = false;
       return;
     }
-    if (!isGeneric) fetchLeads();
+    fetchLeads();
   }, [advancedFilters]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Generic CRM page changes fetch only the requested API page. The
@@ -7402,7 +7467,7 @@ const Leads = ({ initialListState = null } = {}) => {
     setDrillParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        ["callStatus", "source", "assignee", "webForm"].forEach((key) =>
+        ["callStatus", "source", "assignee", "webForm", ...(isGeneric ? ["medium", "filters"] : [])].forEach((key) =>
           next.delete(key),
         );
         return next;
@@ -7453,6 +7518,35 @@ const Leads = ({ initialListState = null } = {}) => {
     scoreMax ||
     advancedFilters.length > 0,
   );
+  const mediumDrilldownFilter = isGeneric && restoredLeadsTableState.mediumFilter
+    ? {
+        field: "medium",
+        label: "Medium",
+        kind: "text",
+        operator: "contains",
+        values: [restoredLeadsTableState.mediumFilter],
+        valueLabels: [restoredLeadsTableState.mediumFilter],
+      }
+    : null;
+  const ownerDrilldownFilter = isGeneric && assigneeFilter
+    ? {
+        field: "assignedToId",
+        label: "Sales Owner",
+        kind: "id",
+        operator: "contains",
+        values: [assigneeFilter],
+        valueLabels: [assigneeFilter],
+      }
+    : null;
+  const filterPanelFilters = [
+    ...advancedFilters,
+    ...(mediumDrilldownFilter && !advancedFilters.some((filter) => filter.field === "medium")
+      ? [mediumDrilldownFilter]
+      : []),
+    ...(ownerDrilldownFilter && !advancedFilters.some((filter) => filter.field === "assignedToId")
+      ? [ownerDrilldownFilter]
+      : []),
+  ];
 
   const toggleSelect = (id) => {
     setSelectedLeads((prev) =>
@@ -7879,11 +7973,17 @@ const Leads = ({ initialListState = null } = {}) => {
       "createdAt",
       "webForm",
     ]);
+    if (isGeneric) {
+      catalogFields.add("callifiedLeadStatus");
+      // Generic dashboard drill-downs use the CRM status field directly.
+      // Keep it active even when the corresponding table column is hidden.
+      catalogFields.add("status");
+    }
     setAdvancedFilters((current) => {
       const next = current.filter((filter) => catalogFields.has(filter.field));
       return next.length === current.length ? current : next;
     });
-  }, [leadFilterFieldCatalog, visibleLeadFilterFieldKeys]);
+  }, [leadFilterFieldCatalog, visibleLeadFilterFieldKeys, isGeneric]);
   const leadUserColumnDefs = preferredVisibleColumns
     .filter((key) => key !== "name")
     .filter(
@@ -12230,9 +12330,63 @@ const Leads = ({ initialListState = null } = {}) => {
                   ? `/api/contacts/filter-values/${field}?includeCrmStatuses=true`
                   : `/api/contacts/filter-values/${field}?status=Lead`
               }
-              filters={advancedFilters}
+              filters={filterPanelFilters}
               onChange={(filters) => {
                 setAdvancedFilters(filters);
+                if (
+                  isGeneric &&
+                  assigneeFilter &&
+                  !filters.some((filter) => filter.field === "assignedToId")
+                ) {
+                  setAssigneeFilter("");
+                }
+                const currentCallStatusFilter = advancedFilters.find(
+                  (filter) => filter.field === "callifiedLeadStatus",
+                );
+                const nextCallStatusFilter = filters.find(
+                  (filter) => filter.field === "callifiedLeadStatus",
+                );
+                const changedDashboardCallStatus =
+                  isGeneric &&
+                  drillParams.has("callStatus") &&
+                  JSON.stringify(currentCallStatusFilter || null) !==
+                    JSON.stringify(nextCallStatusFilter || null);
+                if (changedDashboardCallStatus) {
+                  setLeadStatusFilter("");
+                  setDrillParams(
+                    (previous) => {
+                      const next = new URLSearchParams(previous);
+                      next.delete("callStatus");
+                      if (filters.length) {
+                        next.set(
+                          "filters",
+                          JSON.stringify(
+                            filters.map(({ field, operator, values }) => ({
+                              field,
+                              operator,
+                              values,
+                            })),
+                          ),
+                        );
+                      } else {
+                        next.delete("filters");
+                      }
+                      return next;
+                    },
+                    { replace: true },
+                  );
+                }
+                if (isGeneric && filters.length === 0 && drillParams.has("medium")) {
+                  setDrillParams(
+                    (previous) => {
+                      const next = new URLSearchParams(previous);
+                      next.delete("medium");
+                      next.delete("filters");
+                      return next;
+                    },
+                    { replace: true },
+                  );
+                }
                 if (isTravel) setLeadsPage(0);
               }}
               triggerLabel="Filter by"

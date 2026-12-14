@@ -165,7 +165,7 @@ export function ContactDetailsGroup({ label, open, onToggle, children, showHeade
   );
 }
 
-export default function ContactDetailsDrawer({ contact, latestNote, onClose, onAction, onFieldSave, onOwnerChange, staff = [], locations = [], inline = false, hideSms = false, hideAppointmentActions = false, wellnessLeadView = false, genericTagsEnabled = false }) {
+export default function ContactDetailsDrawer({ contact, latestNote, onClose, onAction, onFieldSave, onOwnerChange, staff = [], locations = [], inline = false, hideSms = false, hideAppointmentActions = false, wellnessLeadView = false, genericTagsEnabled = false, hideSeeAllDetails = false, hideActions = false, readOnly = false }) {
   const { tenant } = useContext(AuthContext);
   const notify = useNotify();
   const isWellness = tenant?.vertical === 'wellness';
@@ -174,6 +174,15 @@ export default function ContactDetailsDrawer({ contact, latestNote, onClose, onA
   const genericWorkspaceTimezone = tenantTimezone(tenant) || 'UTC';
   const isGenericTagManager = genericTagsEnabled && isGeneric;
   const isWellnessLeadTagManager = wellnessLeadView && isWellness;
+
+  useEffect(() => {
+    if (inline) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [inline, onClose]);
   const [openGroups, setOpenGroups] = useState(() => (
     Object.fromEntries(GROUPS.map((group) => [group.key, Boolean(group.openByDefault)]))
   ));
@@ -604,11 +613,13 @@ export default function ContactDetailsDrawer({ contact, latestNote, onClose, onA
       {tags.map((tag) => {
         const nameValue = String(tag);
         const color = tagColorMap.get(tagKey(nameValue)) || fallbackTagColor(nameValue);
-        return <span className="cd-tag-chip" key={nameValue} style={{ background: color, borderColor: color, color: tagTextColor(color) }}>{nameValue}<button type="button" aria-label={`Remove tag ${nameValue}`} onClick={() => removeGenericTag(nameValue)} disabled={tagRemoving === nameValue}>×</button></span>;
+        return <span className="cd-tag-chip" key={nameValue} style={{ background: color, borderColor: color, color: tagTextColor(color) }}>{nameValue}{!readOnly && <button type="button" aria-label={`Remove tag ${nameValue}`} onClick={() => removeGenericTag(nameValue)} disabled={tagRemoving === nameValue}>×</button>}</span>;
       })}
     </div>
   ) : isGeneric && field.key === 'note' ? (
     field.value ? <RichTextNotePreview value={field.value} /> : displayValue(field.value)
+  ) : readOnly ? (
+    displayValue(field.display ?? field.value)
   ) : field.owner ? (
     <InlineField
       value={contact?.assignedToId ?? ''}
@@ -655,8 +666,8 @@ export default function ContactDetailsDrawer({ contact, latestNote, onClose, onA
       {open && telephone && (filteredMobileVisible || workPhoneVisible) && <div className="cd-telephone-group">
         <div className="cd-telephone-label">Telephone numbers</div>
         <div className="cd-basic-grid">
-          {filteredMobileVisible && <div className="cd-basic-field"><span>Mobile</span><InlineField value={contact?.phone ?? ''} display={displayValue(contact?.phone)} onSave={(value) => onFieldSave?.({ key: 'phone' }, value)} /></div>}
-          {workPhoneVisible && <div className="cd-basic-field"><span>Work phone</span><InlineField value={workPhoneValue ?? ''} display={displayValue(workPhoneValue)} onSave={(value) => onFieldSave?.({ key: customKey(['workPhone', 'work_phone']) || 'workPhone', custom: true }, value)} /></div>}
+          {filteredMobileVisible && <div className="cd-basic-field"><span>Mobile</span>{readOnly ? displayValue(contact?.phone) : <InlineField value={contact?.phone ?? ''} display={displayValue(contact?.phone)} onSave={(value) => onFieldSave?.({ key: 'phone' }, value)} />}</div>}
+          {workPhoneVisible && <div className="cd-basic-field"><span>Work phone</span>{readOnly ? displayValue(workPhoneValue) : <InlineField value={workPhoneValue ?? ''} display={displayValue(workPhoneValue)} onSave={(value) => onFieldSave?.({ key: customKey(['workPhone', 'work_phone']) || 'workPhone', custom: true }, value)} />}</div>}
         </div>
       </div>}
     </section>;
@@ -681,29 +692,28 @@ export default function ContactDetailsDrawer({ contact, latestNote, onClose, onA
                 </div>
               </div>
             </div>
+            <div className="cd-header-summary" aria-label="Lead score summary">
+              <div><span>Score</span><strong>{Number(contact?.aiScore) || 0}</strong></div>
+              <div><span>Customer fit</span><div className="cd-stars" aria-label="Customer fit rating">★ ★ ★ ☆ ☆</div></div>
+            </div>
             <div className="cd-header-actions">
-              <button type="button" className="cd-secondary-btn" onClick={() => onAction?.('see-all-details')}>
+              {!hideSeeAllDetails && <button type="button" className="cd-secondary-btn" onClick={() => onAction?.('see-all-details')}>
                 <ExternalLink size={13} /> See all details
-              </button>
+              </button>}
               <button type="button" className="cd-icon-btn" onClick={onClose} aria-label="Close contact details" title="Close">
                 <X size={18} />
               </button>
             </div>
           </div>
 
-          <div className="cd-score-row">
-            <div><span>Score</span><strong>{Number(contact?.aiScore) || 0}</strong></div>
-            <div><span>Customer fit</span><div className="cd-stars" aria-label="Customer fit rating">★ ★ ★ ☆ ☆</div></div>
-          </div>
-
-          <div className="cd-actions" aria-label="Contact actions">
-            {ACTIONS.filter(({ key }) => !(hideSms && key === 'sms') && !(hideAppointmentActions && (key === 'meeting' || key === 'deal'))).map(({ key, label, Icon, primary }) => (
-              <button key={key} type="button" className={`cd-action-btn${primary ? ' is-primary' : ''}`} onClick={() => runAction(key)}>
-                <Icon size={13} /> {label}
-              </button>
-            ))}
-            <button type="button" className="cd-action-btn" onClick={() => runAction('more')} aria-label="More actions" title="More actions"><MoreHorizontal size={14} /></button>
-          </div>
+          {!hideActions && <div className="cd-actions" aria-label="Contact actions">
+              {ACTIONS.filter(({ key }) => !(hideSms && key === 'sms') && !(hideAppointmentActions && (key === 'meeting' || key === 'deal'))).map(({ key, label, Icon, primary }) => (
+                <button key={key} type="button" className={`cd-action-btn${primary ? ' is-primary' : ''}`} onClick={() => runAction(key)}>
+                  <Icon size={13} /> {label}
+                </button>
+              ))}
+              <button type="button" className="cd-action-btn" onClick={() => runAction('more')} aria-label="More actions" title="More actions"><MoreHorizontal size={14} /></button>
+            </div>}
         </header>
 
         <div className="cd-content">
@@ -786,7 +796,7 @@ export default function ContactDetailsDrawer({ contact, latestNote, onClose, onA
                   </div>
                 </div>
               </div>
-            ) : isGenericTagManager ? (
+            ) : isGenericTagManager && !readOnly ? (
               <div className="cd-tags cd-tag-manager cd-generic-tags-card">
                 <Tag size={13} />
                 <span>Tags</span>
@@ -837,6 +847,8 @@ export default function ContactDetailsDrawer({ contact, latestNote, onClose, onA
                   )}
                 </div>
               </div>
+            ) : readOnly ? (
+              <div className="cd-tags"><Tag size={13} /><span>Tags</span><div className="cd-tag-values">{tags.map((tag) => <span className="cd-tag-chip" key={String(tag)}>{String(tag)}</span>)}</div></div>
             ) : (
               <div className="cd-tags"><Tag size={13} /><span>Tags</span><div className="cd-tag-values">{tags.map((tag) => <button type="button" className="cd-tag-value" key={String(tag)} onClick={() => onFieldSave?.({ key: 'tags' }, tags.filter((item) => String(item) !== String(tag)))} title={`Remove ${String(tag)}`}>{String(tag)} ×</button>)}<form className="cd-tag-form" onSubmit={(event) => { event.preventDefault(); const next = tagDraft.trim(); if (!next || tags.some((tag) => String(tag).toLowerCase() === next.toLowerCase())) return; onFieldSave?.({ key: 'tags' }, [...tags, next]); setTagDraft(''); }}><input className={wellnessLeadView ? 'wellness-lead-tag-input' : undefined} value={tagDraft} onChange={(event) => setTagDraft(event.target.value)} placeholder="Add tag" aria-label="Add tag" /></form></div></div>
             )}
@@ -861,6 +873,8 @@ export default function ContactDetailsDrawer({ contact, latestNote, onClose, onA
                             return <span className="cd-tag-chip" key={nameValue} style={{ background: color, borderColor: color, color: tagTextColor(color) }}>{nameValue}<button type="button" aria-label={`Remove tag ${nameValue}`} onClick={() => removeGenericTag(nameValue)} disabled={tagRemoving === nameValue}>×</button></span>;
                           })}
                         </div>
+                      ) : readOnly ? (
+                        displayValue(field.value || 'Unassigned')
                       ) : field.owner ? (
                         onOwnerChange ? <InlineField
                           value={contact?.assignedToId ?? ''}
@@ -878,8 +892,8 @@ export default function ContactDetailsDrawer({ contact, latestNote, onClose, onA
                     <div className="cd-telephone-group">
                       <div className="cd-telephone-label">Telephone numbers</div>
                       <div className="cd-basic-grid">
-                        {(!normalizedQuery || 'mobile'.includes(normalizedQuery)) && <div className="cd-basic-field"><span>Mobile</span><InlineField value={contact?.phone ?? ''} display={displayValue(contact?.phone)} onSave={(value) => onFieldSave?.({ key: 'phone' }, value)} /></div>}
-                        {!wellnessLeadView && (!normalizedQuery || 'work phone'.includes(normalizedQuery)) && <div className="cd-basic-field"><span>Work phone</span><InlineField value={contact?.workPhone ?? customFields.workPhone ?? ''} display={displayValue(contact?.workPhone ?? customFields.workPhone)} onSave={(value) => onFieldSave?.({ key: customKey(['workPhone', 'work_phone']) || 'workPhone', custom: true }, value)} /></div>}
+                        {(!normalizedQuery || 'mobile'.includes(normalizedQuery)) && <div className="cd-basic-field"><span>Mobile</span>{readOnly ? displayValue(contact?.phone) : <InlineField value={contact?.phone ?? ''} display={displayValue(contact?.phone)} onSave={(value) => onFieldSave?.({ key: 'phone' }, value)} />}</div>}
+                        {!wellnessLeadView && (!normalizedQuery || 'work phone'.includes(normalizedQuery)) && <div className="cd-basic-field"><span>Work phone</span>{readOnly ? displayValue(contact?.workPhone ?? customFields.workPhone) : <InlineField value={contact?.workPhone ?? customFields.workPhone ?? ''} display={displayValue(contact?.workPhone ?? customFields.workPhone)} onSave={(value) => onFieldSave?.({ key: customKey(['workPhone', 'work_phone']) || 'workPhone', custom: true }, value)} />}</div>}
                       </div>
                     </div>
                   </div>

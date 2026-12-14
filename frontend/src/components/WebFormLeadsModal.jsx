@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import Modal from './ui/Modal';
 import Pagination from './ui/Pagination';
 import { fetchApi, getActiveTenantId, getAuthToken } from '../utils/api';
-import { formatDateTime } from '../utils/date';
+import { formatDateTime, formatGenericCrmDateTime } from '../utils/date';
 
 const displayValue = (value) => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
 const cellStyle = {
@@ -17,7 +17,7 @@ const cellStyle = {
   verticalAlign: 'top',
 };
 
-export default function WebFormLeadsModal({ form, onClose, onOpenLead }) {
+export default function WebFormLeadsModal({ form, onClose, onOpenLead, isGenericCrm = true }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [data, setData] = useState(null);
@@ -289,7 +289,7 @@ export default function WebFormLeadsModal({ form, onClose, onOpenLead }) {
                       : { display: 'table-row', cursor: canOpenLead ? 'pointer' : undefined }}
                 >
                   {fields.map((field, index) => <td key={`${field.id}-${index}`} style={rowCellStyle}>{displayValue(lead.values[index])}</td>)}
-                  <td style={rowCellStyle}>{formatDateTime(lead.createdAt)}</td><td style={rowCellStyle}>{formatDateTime(lead.updatedAt)}</td>
+                  <td style={rowCellStyle}>{isGenericCrm ? formatGenericCrmDateTime(lead.createdAt) : formatDateTime(lead.createdAt)}</td><td style={rowCellStyle}>{isGenericCrm ? formatGenericCrmDateTime(lead.updatedAt) : formatDateTime(lead.updatedAt)}</td>
                 </tr>
                 );
               })}</tbody>

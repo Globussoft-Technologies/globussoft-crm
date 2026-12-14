@@ -1354,6 +1354,26 @@ describe('ContactDetail — current profile contract', () => {
 });
 
 describe('Generic CRM contact details', () => {
+  it('closes the overlay drawer when Escape is pressed', async () => {
+    fetchApiMock.mockImplementation((url) => {
+      if (url === '/api/lead-custom-fields') return Promise.resolve([]);
+      if (url === '/api/contacts/tags') return Promise.resolve({ tags: [] });
+      return Promise.resolve({});
+    });
+    const onClose = vi.fn();
+
+    render(
+      <AuthContext.Provider value={{ tenant: { vertical: 'generic' } }}>
+        <ContactDetailsDrawer contact={BASE_CONTACT} onClose={onClose} />
+      </AuthContext.Provider>,
+    );
+
+    await screen.findByRole('dialog', { name: 'Contact details' });
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('formats Created and Last Updated in the Generic workspace timezone', async () => {
     fetchApiMock.mockImplementation((url) => {
       if (url === '/api/lead-custom-fields') return Promise.resolve([]);

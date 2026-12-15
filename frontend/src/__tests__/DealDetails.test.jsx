@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { formatDateTime } from '../utils/date';
 
 const fetchApiMock = vi.fn();
 vi.mock('../utils/api', () => ({ fetchApi: (...args) => fetchApiMock(...args) }));
@@ -53,6 +54,12 @@ describe('<DealDetails />', () => {
     expect(screen.getAllByText('Ravi Owner').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Follow up after the proposal.').length).toBeGreaterThan(0);
     expect(fetchApiMock).toHaveBeenCalledWith('/api/deals/42');
+  });
+
+  it('shows the deal creation timestamp in Deal details', async () => {
+    renderPage();
+    expect(await screen.findByText('Created date')).toBeInTheDocument();
+    expect(screen.getByText(formatDateTime(deal.createdAt))).toBeInTheDocument();
   });
 
   it('edits Generic CRM deal type using the deal kind options', async () => {

@@ -265,6 +265,81 @@ describe("<Inbox />", () => {
 
     expect(await screen.findByRole('heading', { name: 'New Message' })).toBeInTheDocument();
     expect(screen.getByLabelText('To:')).toHaveValue('rishu@x.in');
+    expect(screen.getByText('To:')).toHaveClass('inbox-required-label');
+    expect(screen.getByText('Message:')).toHaveClass('inbox-required-label');
+    expect(screen.getByText('Subject:')).toHaveClass('inbox-required-label');
+    expect(screen.getByLabelText('Subject:')).toBeRequired();
+  });
+
+  it('requires a typed subject only for Generic CRM email', async () => {
+    renderInbox();
+    fireEvent.click(await screen.findByText('Compose Email'));
+    const subject = screen.getByLabelText('Subject:');
+    fireEvent.change(screen.getByLabelText('To:'), { target: { value: 'client@x.com' } });
+    fireEvent.change(screen.getByLabelText('Message:'), { target: { value: 'Hello' } });
+    fireEvent.change(subject, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send Email' }));
+    expect(notifyError).toHaveBeenCalledWith('Subject is required.');
+    expect(fetchApiMock).not.toHaveBeenCalledWith('/api/communications/send-email', expect.anything());
+  });
+
+  it('refreshes Generic CRM inbox messages with a fresh request', async () => {
+    renderInbox();
+    await screen.findByText(sampleInboxEmail.subject);
+    const newEmail = { ...sampleInboxEmail, id: 777, subject: 'New reply after refresh' };
+    fetchApiMock.mockImplementation((url, options) =>
+      url.startsWith('/api/communications/inbox?') && options?.cache === 'no-store'
+        ? Promise.resolve([newEmail])
+        : defaultFetch(url, options));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh inbox' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Refreshing inbox');
+    expect(await screen.findByText('New reply after refresh')).toBeInTheDocument();
+    expect(fetchApiMock).toHaveBeenCalledWith(expect.stringMatching(/^\/api\/communications\/inbox\?/), expect.objectContaining({ cache: 'no-store' }));
+    expect(notifySuccess).not.toHaveBeenCalledWith('Inbox refreshed');
+  });
+
+  it('marks Generic CRM mail in both folders and on every page read and unread', async () => {
+    const mail = Array.from({ length: 62 }, (_, index) => ({
+      ...sampleInboxEmail,
+      id: 1000 + index,
+      subject: `Paged mail ${index + 1}`,
+      direction: index < 52 ? 'INBOUND' : 'OUTBOUND',
+      read: false,
+    }));
+    fetchApiMock.mockImplementation((url, options) => {
+      if (url === '/api/communications/inbox/mark-all-read') {
+        mail.forEach((email) => { email.read = true; });
+        return Promise.resolve({ updated: 62, read: true });
+      }
+      if (url === '/api/communications/inbox/mark-all-unread') {
+        mail.forEach((email) => { email.read = false; });
+        return Promise.resolve({ updated: 62, read: false });
+      }
+      if (url.startsWith('/api/communications/inbox?')) {
+        const params = new URLSearchParams(url.split('?')[1]);
+        const page = Number(params.get('page'));
+        const limit = Number(params.get('limit'));
+        return Promise.resolve({
+          emails: mail.slice((page - 1) * limit, page * limit).map((email) => ({ ...email })),
+          pagination: { total: mail.length, page, limit, pages: 2, hasMore: page < 2 },
+        });
+      }
+      return defaultFetch(url, options);
+    });
+    renderInbox();
+    await screen.findByText('Paged mail 1');
+    fireEvent.click(screen.getByRole('button', { name: 'More inbox actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark all as read' }));
+    await waitFor(() => expect(mail.every((email) => email.read)).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    const lastPageMail = await screen.findByText('Paged mail 51');
+    expect(lastPageMail.closest('.inbox-email-row')).toHaveClass('is-read');
+    fireEvent.click(screen.getByRole('button', { name: 'More inbox actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Mark all as unread' }));
+    await waitFor(() => expect(mail.every((email) => !email.read)).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+    const firstPageMail = await screen.findByText('Paged mail 1');
+    expect(firstPageMail.closest('.inbox-email-row')).not.toHaveClass('is-read');
   });
 
   it("persists an opened unread email as read", async () => {
@@ -489,6 +564,21 @@ describe("<Inbox />", () => {
     });
     expect(notifySuccess).not.toHaveBeenCalledWith("Email sent successfully.");
   }, 15_000);
+
+  it("explains when Generic CRM email cannot send without SendGrid configuration", async () => {
+    fetchApiMock.mockImplementation((url, opts) =>
+      opts?.method === "POST" && url === "/api/communications/send-email"
+        ? Promise.resolve({ success: true, delivered: false, reason: "no_api_key" })
+        : defaultFetch(url, opts));
+    renderInbox();
+    fireEvent.click(await screen.findByText("Compose Email"));
+    fireEvent.change(screen.getByLabelText("To:"), { target: { value: "client@example.com" } });
+    fireEvent.change(screen.getByLabelText("Subject:"), { target: { value: "Follow up" } });
+    fireEvent.change(screen.getByLabelText("Message:"), { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send Email" }));
+    await waitFor(() => expect(notifyError).toHaveBeenCalledWith(expect.stringContaining("SendGrid is not configured")));
+    expect(notifySuccess).not.toHaveBeenCalled();
+  });
 
   it("loads subject ideas and sends the restored AI draft flow with the selected subject", async () => {
     const user = userEvent.setup();
@@ -854,6 +944,22 @@ describe("<Inbox />", () => {
     expect(screen.queryByText(/<div style=/)).not.toBeInTheDocument();
   });
 
+  it('shows AM/PM for previously stored Generic CRM meeting emails', async () => {
+    const meetingEmail = {
+      ...sampleInboxEmail,
+      id: 808,
+      subject: 'Meeting assigned — 2026-12-16 at 12:24',
+      body: 'You have been assigned to a meeting on 2026-12-16 at 12:24.\nPlease join on time.',
+    };
+    fetchApiMock.mockImplementation((url, options) =>
+      url.startsWith('/api/communications/inbox?') ? Promise.resolve([meetingEmail]) : defaultFetch(url, options));
+    renderInbox();
+    expect(await screen.findByText(/Meeting assigned — 2026-12-16 at 12:24 PM/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/Meeting assigned — 2026-12-16 at 12:24 PM/));
+    expect(screen.getByRole('heading', { name: 'Meeting assigned — 2026-12-16 at 12:24 PM' })).toBeInTheDocument();
+    expect(document.querySelector('.inbox-email-body')).toHaveTextContent('meeting on 2026-12-16 at 12:24 PM');
+  });
+
   it("submitting Schedule Meeting logs an activity for the selected contact", async () => {
     const user = userEvent.setup();
     renderInbox();
@@ -866,6 +972,10 @@ describe("<Inbox />", () => {
     expect(screen.getByText("Meeting Date:")).toBeInTheDocument();
     expect(screen.getByText("Meeting Time:")).toBeInTheDocument();
     expect(screen.getByText("Meeting Agenda & Conferencing Links:")).toBeInTheDocument();
+    for (const label of ["Select Contact:", "Meeting Date:", "Meeting Time:", "Meeting Agenda & Conferencing Links:"]) {
+      expect(screen.getByText(label)).toHaveClass('inbox-required-label');
+    }
+    expect(screen.getByText(/Assign Staff Members:/i)).not.toHaveClass('inbox-required-label');
     expect(screen.getByText(/Assign Staff Members:/i)).toBeInTheDocument();
     expect(screen.getByText(/Selected staff will receive the invite/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveClass("btn-secondary", "inbox-modal__cancel");
@@ -898,9 +1008,9 @@ describe("<Inbox />", () => {
 
     const start = new Date(Date.now() + 24 * 60 * 60 * 1000);
     setNativeInputValue(dateInput, formatLocalDateKey(start));
-    setNativeInputValue(timeInput, formatLocalTimeKey(start));
+    setNativeInputValue(timeInput, '14:30');
     expect(dateInput).toHaveValue(formatLocalDateKey(start));
-    expect(timeInput).toHaveValue(formatLocalTimeKey(start));
+    expect(timeInput).toHaveValue('14:30');
     await user.type(screen.getByPlaceholderText(/Zoom\/Google Meet links/i), "product demo agenda");
 
     await user.click(screen.getByRole("button", { name: /send invites/i }));
@@ -913,6 +1023,7 @@ describe("<Inbox />", () => {
       const body = JSON.parse(call[1].body);
       expect(body.type).toBe("Meeting");
       expect(body.description).toMatch(/product demo agenda/);
+      expect(body.description).toContain('2:30 PM');
       expect(body.description).toMatch(/Assigned staff: Travel Telecaller, RFU Advisor\./);
 
       const calendarCall = fetchApiMock.mock.calls.find(
@@ -924,11 +1035,14 @@ describe("<Inbox />", () => {
       expect(calendarBody.attendees).toEqual(
         expect.arrayContaining([sampleContact.email, "telecaller@travelstall.demo", "rfu-advisor@travelstall.demo"]),
       );
+      expect(calendarBody.description).toContain('2:30 PM');
 
       const contactEmailCall = fetchApiMock.mock.calls.find(
         ([url, opts]) => url === "/api/communications/send-email" && opts?.method === "POST" && JSON.parse(opts.body).to === sampleContact.email,
       );
       expect(contactEmailCall).toBeTruthy();
+      expect(JSON.parse(contactEmailCall[1].body).subject).toContain('2:30 PM');
+      expect(JSON.parse(contactEmailCall[1].body).body).toContain('2:30 PM');
 
       const staffEmailCall = fetchApiMock.mock.calls.find(
         ([url, opts]) =>
@@ -937,11 +1051,15 @@ describe("<Inbox />", () => {
           JSON.parse(opts.body).to === "telecaller@travelstall.demo, rfu-advisor@travelstall.demo",
       );
       expect(staffEmailCall).toBeTruthy();
+      expect(JSON.parse(staffEmailCall[1].body).subject).toContain('2:30 PM');
+      expect(JSON.parse(staffEmailCall[1].body).body).toContain('2:30 PM');
 
       const notificationCalls = fetchApiMock.mock.calls.filter(
         ([url, opts]) => url === "/api/notifications" && opts?.method === "POST",
       );
       expect(notificationCalls).toHaveLength(2);
+      expect(JSON.parse(notificationCalls[0][1].body).title).toContain('2:30 PM');
+      expect(JSON.parse(notificationCalls[0][1].body).message).toContain('2:30 PM');
       expect(
         notificationCalls.map(([, opts]) => JSON.parse(opts.body).targetUserId).sort(),
       ).toEqual(["staff-1", "staff-2"]);

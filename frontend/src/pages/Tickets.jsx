@@ -438,12 +438,13 @@ export default function Tickets() {
               <select
                 className="input-field" value={form.priority}
                 onChange={e => updateField('priority', e.target.value)}
-                style={{ width: '100%', background: 'var(--input-bg)' }}
+                style={{ width: '100%', background: 'var(--input-bg)', color: PRIORITY_CONFIG[form.priority].color, fontWeight: 600 }}
               >
-                <option value="Low">Low</option>
-                <option value="Medium">Medium</option>
-                <option value="High">High</option>
-                <option value="Urgent">Urgent</option>
+                {['Low', 'Medium', 'High', 'Urgent'].map(priority => (
+                  <option key={priority} value={priority} style={{ color: PRIORITY_CONFIG[priority].color, fontWeight: 600 }}>
+                    {priority}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -527,7 +528,7 @@ export default function Tickets() {
         <div className="tickets-modal-backdrop tickets-detail-backdrop" role="presentation" onMouseDown={(e) => {
           if (e.target === e.currentTarget) setIsTicketDetailOpen(false);
         }}>
-          <div className="card tickets-detail-modal" role="dialog" aria-modal="true" aria-labelledby="ticket-detail-title">
+          <div className={`card tickets-detail-modal${ticketDetail && !ticketDetail.sourceConversationId && !ticketDetail.conversation?.unresolvedQuestions?.length ? ' tickets-detail-modal--compact' : ''}`} role="dialog" aria-modal="true" aria-labelledby="ticket-detail-title">
             <div className="tickets-modal-header">
               <h2 id="ticket-detail-title">
                 <Ticket size={20} color="var(--accent-color)" /> Ticket details
@@ -545,7 +546,7 @@ export default function Tickets() {
             {ticketDetailLoading ? (
               <p className="tickets-detail-empty">Loading ticket details...</p>
             ) : ticketDetail ? (
-              <div className="tickets-detail-content">
+              <div className={`tickets-detail-content${!ticketDetail.sourceConversationId && !ticketDetail.conversation?.unresolvedQuestions?.length ? ' tickets-detail-content--compact' : ''}`}>
                 <div className="tickets-detail-summary">
                   <h3>Ticket #{ticketDetail.id}</h3>
                   <div className="tickets-detail-row"><span>Subject</span><strong>{ticketDetail.subject}</strong></div>

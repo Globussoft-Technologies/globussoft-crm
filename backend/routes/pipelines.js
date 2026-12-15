@@ -233,6 +233,9 @@ router.post("/", ...genericPipelineWriteOrAdmin, async (req, res) => {
     if (!name || !name.trim()) {
       return res.status(400).json({ error: "Pipeline name is required" });
     }
+    if (isGenericCrm(req) && !/\p{L}/u.test(name)) {
+      return res.status(400).json({ error: "Pipeline name must contain at least one letter.", code: "PIPELINE_NAME_LETTER_REQUIRED" });
+    }
     if (rawStages !== undefined && !isGenericCrm(req)) {
       return res.status(400).json({
         error: "Pipeline-specific stages are available only in Generic CRM",
@@ -491,6 +494,9 @@ router.put("/:id", ...genericPipelineWriteOrAdmin, async (req, res) => {
 
     const { name, description } = req.body || {};
     const data = {};
+    if (isGenericCrm(req) && typeof name === "string" && name.trim() && !/\p{L}/u.test(name)) {
+      return res.status(400).json({ error: "Pipeline name must contain at least one letter.", code: "PIPELINE_NAME_LETTER_REQUIRED" });
+    }
     if (isGenericCrm(req) && existing.isDefault && existing.name === "Default Pipeline" && name != null && String(name).trim() !== "Default Pipeline") {
       return res.status(400).json({
         error: "The default pipeline must be named Default Pipeline",

@@ -955,6 +955,21 @@ describe('GET /api/deals/stats — aggregate envelope (#567 #588)', () => {
     expect(wonGroup.value).toBe(10000);
   });
 
+  test('returns Generic CRM deal aggregates grouped by sales owner', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic', defaultCurrency: 'USD' });
+    prisma.deal.findMany.mockResolvedValue([
+      { id: 1, stage: 'lead', amount: 1000, owner: { id: 11, name: 'Alex Sales', email: 'alex@example.com' }, createdAt: new Date('2025-01-01') },
+      { id: 2, stage: 'won', amount: 5000, owner: { id: 11, name: 'Alex Sales', email: 'alex@example.com' }, createdAt: new Date('2025-01-01') },
+      { id: 3, stage: 'lost', amount: 2500, owner: { id: 12, name: 'Sam Sales', email: 'sam@example.com' }, createdAt: new Date('2025-01-01') },
+    ]);
+    const res = await request(makeApp()).get('/api/deals/stats');
+    expect(res.status).toBe(200);
+    expect(res.body.byOwner).toEqual([
+      { ownerId: 11, name: 'Alex Sales', count: 2, totalAmount: 6000 },
+      { ownerId: 12, name: 'Sam Sales', count: 1, totalAmount: 2500 },
+    ]);
+  });
+
   test('excludes closed-won deals from expected revenue', async () => {
     prisma.deal.findMany.mockResolvedValue([
       { id: 1, stage: 'closed-won', amount: 10000, createdAt: new Date('2025-01-01') },

@@ -972,6 +972,13 @@ describe("GET /api/contacts?filters=<JSON> — generic where-clause builder", ()
     expect(call.where).toEqual(expect.objectContaining({ status: "Lead", name: { startsWith: "D" } }));
   });
 
+  test("generic Leads supports a medium drill-down query", async () => {
+    const res = await request(makeApp()).get("/api/contacts?status=Lead&medium=Google%20Ads");
+    expect(res.status).toBe(200);
+    const call = prisma.contact.findMany.mock.calls[0][0];
+    expect(call.where).toEqual(expect.objectContaining({ status: "Lead", medium: { contains: "Google Ads" } }));
+  });
+
   test.each(ADDED_TRACKING_FIELDS)('new tracking field %s supports lookup and filtering with tenant/owner scoping', async (field) => {
     const app = makeApp({ tenantId: 14, userId: 7, role: 'USER' });
     const catalog = await request(app).get('/api/contacts/filter-fields?status=Lead');

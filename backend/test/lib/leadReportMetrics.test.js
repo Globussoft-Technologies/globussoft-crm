@@ -50,6 +50,22 @@ describe('rate', () => {
   });
 });
 
+describe('groupLeadsBySalesOwner', () => {
+  test('counts Lead/New as left and all other statuses as connected, including unassigned', () => {
+    expect(M.groupLeadsBySalesOwner([
+      { assignedToId: 7, status: 'Lead' },
+      { assignedToId: 7, status: 'NEW' },
+      { assignedToId: 7, status: 'Contacted' },
+      { assignedToId: 7, status: 'Customer' },
+      { assignedToId: null, status: 'lead' },
+      { assignedToId: null, status: 'Qualified' },
+    ])).toEqual([
+      { ownerId: 7, total: 4, connected: 2, left: 2 },
+      { ownerId: null, total: 2, connected: 1, left: 1 },
+    ]);
+  });
+});
+
 describe('bucketKey', () => {
   test('daily key is the UTC calendar date', () => {
     expect(M.bucketKey('2026-08-17T22:15:00.000Z', 'daily')).toBe('2026-08-17');

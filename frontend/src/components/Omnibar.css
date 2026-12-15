@@ -47,6 +47,15 @@
   display: block;
 }
 
+.omnibar-placeholder-marquee--generic .omnibar-placeholder-marquee__track {
+  animation: omnibar-placeholder-marquee-generic 24s 1s ease-in-out infinite;
+}
+
+@keyframes omnibar-placeholder-marquee-generic {
+  from { transform: translateX(100cqw); }
+  to { transform: translateX(-100%); }
+}
+
 @keyframes omnibar-placeholder-marquee {
   0%,
   15% {
@@ -60,7 +69,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .omnibar-placeholder-marquee__track {
+  .omnibar-placeholder-marquee__track,
+  .omnibar-placeholder-marquee--generic .omnibar-placeholder-marquee__track {
     max-width: 100%;
     animation: none;
   }

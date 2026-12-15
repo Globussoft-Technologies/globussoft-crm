@@ -36,6 +36,7 @@ beforeEach(() => {
   geocodeSuggestMock.mockResolvedValue([]);
   googleAddressSuggestMock.mockReset();
   googleAddressSuggestMock.mockResolvedValue([]);
+  window.localStorage.setItem('tenant', JSON.stringify({ vertical: 'generic', timezone: 'Asia/Kolkata', locale: 'en-US' }));
   window.localStorage.removeItem('pickup-inventory-column-widths');
 });
 
@@ -144,14 +145,19 @@ describe('<PickupInventory />', () => {
     expect(screen.getByTestId('pickup-inventory-table-scroll')).toHaveStyle({
       flex: '0 0 auto', maxHeight: 'calc(100vh - 260px)', overflowX: 'auto', overflowY: 'auto', minHeight: '0',
     });
-    expect(screen.getByTestId('pickup-inventory-table-width')).toHaveStyle({ width: '1265px', minWidth: '100%' });
+    expect(screen.getByTestId('pickup-inventory-table-width')).toHaveStyle({ width: '1365px', minWidth: '100%' });
     expect(screen.getByRole('table')).toHaveStyle({ display: 'block', width: '100%', tableLayout: 'fixed', borderCollapse: 'separate', borderSpacing: '0px' });
     expect(screen.getByRole('columnheader', { name: 'S.No.' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Pickup location' })).toHaveStyle({ position: 'sticky', top: '0px', color: 'var(--text-primary)', background: 'var(--popover-bg, var(--modal-bg, var(--surface-color)))' });
+    expect(screen.getByRole('columnheader', { name: 'Status' })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open North Gate in Google Maps' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open pickup address for North Gate in Google Maps' })).toHaveClass('pickup-inventory-address-link');
-    expect(screen.getByText('Active', { selector: '.pickup-inventory-status-badge' })).toHaveClass('is-active');
+    expect(screen.getByText('01 Oct 2026, 3:30 PM')).toBeInTheDocument();
+    expect(screen.getByText('08 Oct 2026, 3:30 PM')).toBeInTheDocument();
+    const statusBadge = screen.getByText('Active', { selector: '.pickup-inventory-status-badge' });
+    expect(statusBadge).toHaveClass('is-active');
+    expect(statusBadge.closest('.pickup-inventory-status-cell')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Edit North Gate' })).toHaveClass('pickup-inventory-action--edit');
     expect(screen.getByRole('button', { name: 'Edit North Gate' })).toHaveTextContent('Edit');
     expect(screen.getByRole('button', { name: 'Disable North Gate' })).toHaveClass('pickup-inventory-action--disable');

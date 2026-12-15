@@ -14232,6 +14232,11 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           padding-inline: 10px;
           border-radius: 10px;
         }
+        body[data-vertical="generic"] .wf-library-page-header .wf-page-actions .wf-search-wrap:hover,
+        body[data-vertical="generic"] .wf-library-page-header .wf-page-actions .wf-search-wrap:focus-within {
+          border-color: var(--primary-color, var(--accent-color));
+          box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+        }
         .wf-library-page-header .wf-page-actions > .btn-secondary {
           display: inline-flex;
           align-items: center;
@@ -21656,6 +21661,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
       {canViewFormLeads && leadsForm && <WebFormLeadsModal
         key={leadsForm.id}
         form={leadsForm}
+        isGenericCrm={scope !== 'travel'}
         onClose={() => setLeadsForm(null)}
         onOpenLead={navigateForm ? (contactId) => {
           setLeadsForm(null);

@@ -31,6 +31,7 @@ function standaloneEmailDocument(body) {
 function editableEmailDocument(body, eventTemplate) {
   const source = String(body || "");
   if (/<html\b/i.test(source)) return source;
+  if (/<(?:div|p|table|section|article|header|main|footer|h[1-6]|ul|ol)\b/i.test(source)) return standaloneEmailDocument(source);
   return /<html\b/i.test(String(eventTemplate || ""))
     ? updateVisualEmailContent(eventTemplate, source)
     : standaloneEmailDocument(source);
@@ -239,11 +240,37 @@ function aiDraftToHtml(value) {
     .replace(/\r?\n/g, "<br />");
 }
 
+// Older visual-editor saves can leave a copy of the signature table and
+// contact block immediately after the email card. Compare both the text and
+// destinations so a distinct footer or unsubscribe link stays visible.
+function removeRepeatedPreviewSignature(doc) {
+  const compact = value => value.replace(/\s+/g, '').toLowerCase();
+  const assets = node => [node, ...(node.querySelectorAll?.('a[href],img[src]') || [])]
+    .map(el => el.getAttribute?.('href') || el.getAttribute?.('src')).filter(Boolean);
+  for (const card of doc.querySelectorAll('table, div')) {
+    if (!card.isConnected || !card.querySelector('table') || !card.nextElementSibling) continue;
+    const inside = compact(card.textContent);
+    const destinations = new Set(assets(card));
+    const trailing = [];
+    let repeated = '';
+    for (let node = card.nextSibling; node; node = node.nextSibling) {
+      if (assets(node).some(url => !destinations.has(url))) break;
+      repeated += compact(node.textContent || '');
+      if (!inside.includes(repeated)) break;
+      trailing.push(node);
+      if (repeated.length >= 20 && trailing.some(el => el.matches?.('table') || el.querySelector?.('img,table')) &&
+          inside.endsWith(repeated)) {
+        trailing.forEach(el => el.remove());
+        break;
+      }
+    }
+  }
+}
+
 function visualEmailContent(html, sampleLogoUrl = "") {
   const source = String(html || "");
-  const documentBody = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(source)?.[1] ?? source;
-  const messageCell = /<td\b[^>]*(?:data-editor-message=["']true["']|font-size:\s*16px;line-height:\s*1\.7)[^>]*>([\s\S]*?)<\/td>/i.exec(documentBody);
-  const content = messageCell?.[1] ?? documentBody;
+  const doc = new DOMParser().parseFromString(source, "text/html");
+  const content = (editableMessageCell(doc) || doc.body).innerHTML;
   if (!sampleLogoUrl) return content;
   const container = document.createElement("div");
   container.innerHTML = content;
@@ -277,15 +304,20 @@ function visualEmailBodyStyle(html) {
   };
 }
 
+function editableMessageCell(doc) {
+  return doc.querySelector('td[data-editor-message="true"]') ||
+    Array.from(doc.querySelectorAll("td")).find(cell => cell.style.fontSize === "16px" && cell.style.lineHeight === "1.7");
+}
+
 function updateVisualEmailContent(html, content) {
   const source = String(html || "");
-  const markedMessageCell = /(<td\b[^>]*(?:data-editor-message=["']true["']|font-size:\s*16px;line-height:\s*1\.7)[^>]*>)[\s\S]*?(<\/td>)/i;
-  const recipientMessageCell = /(<td\b[^>]*>)(?:(?!<\/td>)[\s\S])*?{{\s*recipient\.name\s*}}(?:(?!<\/td>)[\s\S])*?(<\/td>)/i;
-  const messageCell = markedMessageCell.test(source) ? markedMessageCell : recipientMessageCell;
-  if (messageCell.test(source)) return source.replace(messageCell, (_match, open, close) => `${open}${content}${close}`);
-  return /<body\b[^>]*>[\s\S]*?<\/body>/i.test(source)
-    ? source.replace(/(<body\b[^>]*>)[\s\S]*?(<\/body>)/i, (_match, open, close) => `${open}${content}${close}`)
-    : content;
+  if (!/<html\b/i.test(source)) return content;
+  const doc = new DOMParser().parseFromString(source, "text/html");
+  const target = editableMessageCell(doc) || Array.from(doc.querySelectorAll("td")).find(cell =>
+    Array.from(cell.childNodes).some(node => node.nodeType === 3 && /{{\s*recipient\.name\s*}}/.test(node.textContent)));
+  if (!target) return source.replace(/(<body\b[^>]*>)[\s\S]*?(<\/body>)/i, (_match, open, close) => open + content + close);
+  target.innerHTML = content;
+  return doc.documentElement.outerHTML;
 }
 
 function HtmlTravelTemplateEditor({ draft, savedTemplate, setDraft, catalog, existingTemplates, onSave, onClear, onDiscard, onClose }) {
@@ -322,20 +354,37 @@ function HtmlTravelTemplateEditor({ draft, savedTemplate, setDraft, catalog, exi
         if (!cancelled) {
           const previewLogoUrl = String(result.sampleLogoUrl || "").trim();
           let previewBody = String(result.body || "");
-          if (!/<html\b/i.test(previewBody)) {
-            const eventTemplate = catalog.essential.concat(catalog.optional).find(item => item.value === draft.eventKey)?.body;
-            if (/<html\b/i.test(String(eventTemplate || ""))) previewBody = updateVisualEmailContent(eventTemplate, previewBody);
-          }
           previewBody = previewLogoUrl
             ? previewBody
               .replaceAll("{{branding.logoUrl}}", previewLogoUrl)
               .replaceAll("Sample logoUrl", previewLogoUrl)
             : previewBody;
-          const previewBodyWithLogoFallback = previewBody.replace(
-            /<img\b(?![^>]*\bonerror=)/gi,
-            '<img onerror="this.onerror=null;this.style.display=\'none\';"',
-          );
-          setLivePreview({ ...result, body: previewBodyWithLogoFallback });
+          if (/<(?:img|table)\b/i.test(previewBody)) {
+            const doc = new DOMParser().parseFromString(previewBody, "text/html");
+            removeRepeatedPreviewSignature(doc);
+            const style = doc.createElement("style");
+            style.textContent = "body{min-width:0!important;max-width:100%!important;overflow-wrap:anywhere}table,img{max-width:100%!important}table{box-sizing:border-box}img{height:auto}";
+            doc.head.appendChild(style);
+            const logos = Array.from(doc.images).filter(img => {
+              const src = img.getAttribute("src");
+              return !src || src === "Sample logoUrl" || src === "{{branding.logoUrl}}" || src === previewLogoUrl;
+            });
+            const showLogoText = () => {
+              for (const img of logos) img.replaceWith(doc.createTextNode(img.alt));
+            };
+            if (!previewLogoUrl) showLogoText();
+            else if (logos.length) {
+              const logo = new Image();
+              logo.onerror = () => {
+                if (cancelled) return;
+                showLogoText();
+                setLivePreview({ ...result, body: doc.documentElement.outerHTML });
+              };
+              logo.src = previewLogoUrl;
+            }
+            previewBody = doc.documentElement.outerHTML;
+          }
+          setLivePreview({ ...result, body: previewBody });
           setVisualContent(current => current.source === draft.body
             ? current
             : { source: draft.body, html: visualEmailContent(result.templateBody, result.sampleLogoUrl), bodyStyle: visualEmailBodyStyle(result.templateBody), sampleLogoUrl: result.sampleLogoUrl || "" });
@@ -462,17 +511,10 @@ function HtmlTravelTemplateEditor({ draft, savedTemplate, setDraft, catalog, exi
           <div className="travel-editor-mode-tabs"><button type="button" className={mode === "visual" ? "active" : ""} onClick={() => setMode("visual")}>Visual Editor</button><button type="button" className={mode === "html" ? "active" : ""} onClick={enterHtmlMode}>HTML Editor</button></div>
           <div className="travel-editor-toolbar"><button type="button" className="btn-secondary travel-ai-write" onClick={writeWithAi} disabled={generating}><Sparkles size={14} /> {generating ? "Writing..." : "Write with AI"}</button>{[["bold", <Bold key="bold-icon" size={14} />], ["italic", <Italic key="italic-icon" size={14} />], ["underline", <Underline key="underline-icon" size={14} />], ["justifyLeft", <AlignLeft key="left-icon" size={14} />], ["justifyCenter", <AlignCenter key="center-icon" size={14} />], ["justifyRight", <AlignRight key="right-icon" size={14} />]].map(([name, icon]) => <button key={name} type="button" className="btn-secondary" onClick={() => command(name)}>{icon}</button>)}</div>
           {mode === "visual" ? <div ref={visualRef} style={{ height: editorHeight, ...visualContent.bodyStyle }} className="travel-rich-editor" contentEditable suppressContentEditableWarning role="textbox" aria-label="Email message" onInput={e => updateVisualBody(e.currentTarget.innerHTML)} onKeyUp={rememberVisualSelection} onMouseUp={rememberVisualSelection} /> : <HtmlCodeEditor ref={htmlRef} value={draft.body || ""} height={editorHeight} onSelection={() => rememberTextSelection("html")} onChange={body => { updateBody(body); rememberTextSelection("html"); }} />}
-          <p className="travel-editor-note">HTML is sanitized before saving. The preview is isolated and merge tags are replaced with sample values only in the preview.</p>
         </section>
-        <aside className={`travel-template-preview ${mobileTab === "editor" ? "mobile-hidden" : ""}`}><div className="travel-preview-heading"><div><strong>Live preview</strong><small>{livePreview.subject || "Email subject"}</small></div><div className="travel-preview-controls"><button type="button" className={previewMode === "desktop" ? "active" : ""} onClick={() => setPreviewMode("desktop")}>Desktop</button><button type="button" className={previewMode === "mobile" ? "active" : ""} onClick={() => setPreviewMode("mobile")}>Mobile</button></div></div><div className={`travel-preview-canvas ${previewMode}`}><iframe title="Email live preview" sandbox="" srcDoc={livePreview.body || ""} onLoad={event => {
-          const document = event.currentTarget.contentDocument;
-          if (!document || document.getElementById("travel-preview-responsive-style")) return;
-          const style = document.createElement("style");
-          style.id = "travel-preview-responsive-style";
-          style.textContent = "html{width:100%!important;max-width:100%!important;overflow-x:hidden!important}body{width:auto!important;min-width:0!important;max-width:100%!important;margin:0!important;box-sizing:border-box!important;overflow-x:hidden!important}table{width:100%!important;max-width:100%!important;table-layout:fixed!important}td,th{max-width:100%!important;overflow-wrap:anywhere!important;word-break:break-word!important}img{max-width:100%!important;height:auto!important}p,div{max-width:100%!important;overflow-wrap:anywhere!important;word-break:break-word!important}";
-          (document.head || document.documentElement).appendChild(style);
-        }} /></div></aside>
+        <aside className={`travel-template-preview ${mobileTab === "editor" ? "mobile-hidden" : ""}`}><div className="travel-preview-heading"><div><strong>Live preview</strong><small>{livePreview.subject || "Email subject"}</small></div><div className="travel-preview-controls"><button type="button" className={previewMode === "desktop" ? "active" : ""} onClick={() => setPreviewMode("desktop")}>Desktop</button><button type="button" className={previewMode === "mobile" ? "active" : ""} onClick={() => setPreviewMode("mobile")}>Mobile</button></div></div><div className={`travel-preview-canvas ${previewMode}`}><iframe title="Email live preview" sandbox="" srcDoc={livePreview.body || ""} /></div></aside>
       </div>
+      <p className="travel-editor-note">HTML is sanitized before saving. The preview is isolated and merge tags are replaced with sample values only in the preview.</p>
     </div>
     <div className="travel-editor-mobile-tabs"><button type="button" className={mobileTab === "editor" ? "active" : ""} onClick={() => setMobileTab("editor")}>Editor</button><button type="button" className={mobileTab === "preview" ? "active" : ""} onClick={() => setMobileTab("preview")}>Preview</button></div><footer className="travel-template-editor-footer"><button type="button" className="btn-secondary" onClick={onClose}>Cancel</button><button type="submit" className="btn-primary" disabled={!isEditing && availableEvents.length === 0}><Save size={14} /> {isEditing ? "Save changes" : "Save"}</button></footer></form></div>;
 }

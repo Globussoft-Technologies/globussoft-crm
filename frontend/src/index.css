@@ -326,6 +326,14 @@ html[data-theme="dark"] .generic-import-wizard {
   display: none;
 }
 
+/* Generic CRM import dialogs use a theme-aware glass backdrop so the page
+   stays visible but recedes behind the active result or wizard surface. */
+.generic-import-modal-backdrop {
+  background: rgba(0, 0, 0, 0.45) !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 [data-theme="dark"] .generic-import-wizard > div[style*="position: absolute"],
 html[data-theme="dark"]
   .generic-import-wizard
@@ -1442,6 +1450,9 @@ body[data-vertical="generic"]
   min-height: 28px !important;
   padding: 0 0.6rem !important;
   line-height: normal !important;
+  border: 1px solid var(--primary-color, var(--accent-color)) !important;
+  background: color-mix(in srgb, var(--primary-color, var(--accent-color)) 7%, var(--surface-color)) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color, var(--accent-color)) 14%, transparent) !important;
 }
 
 /* Match the Generic Leads workspace inset on all four sides. Marketing owns
@@ -4389,6 +4400,13 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
   border-color: rgba(255, 255, 255, 0.15);
 }
 
+/* The CSV dialog is shared by Leads and Import / Export Data and portals to body. */
+.generic-import-template-download:hover,
+.generic-import-template-download:focus-visible {
+  border-color: var(--primary-color, var(--accent-color)) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color, var(--accent-color)) 18%, transparent);
+}
+
 /* Generic CRM Landing Sites uses stationary management cards. */
 .landing-sites-page--generic .card:hover {
   transform: none;
@@ -4924,6 +4942,15 @@ body[data-vertical="generic"]
   margin-left: 0.2rem;
   font-weight: 600;
 }
+.inbox-modal--generic .inbox-required-label::after {
+  content: "*";
+  color: var(--danger-color);
+  margin-left: 0.2rem;
+  font-weight: 600;
+}
+.inbox-refresh-spin { animation: inbox-refresh-spin 0.8s linear infinite; }
+.inbox-refresh-status { color: var(--text-secondary); font-size: 0.75rem; white-space: nowrap; }
+@keyframes inbox-refresh-spin { to { transform: rotate(360deg); } }
 
 .input-field {
   width: 100%;
@@ -6336,6 +6363,9 @@ body[data-vertical="generic"] .territories-table-card table.stable-table tbody t
   border-color: var(--border-color);
   transform: none;
   box-shadow: none;
+}
+.currencies-page .currencies-header-action:hover {
+  border-color: var(--accent-color);
 }
 
 .currency-rates-overlay {
@@ -15996,6 +16026,17 @@ body[data-vertical="generic"] .developer-api-data-scroll {
   border-radius: 8px !important;
 }
 
+/* Give every interactive toolbar control the same pointer feedback in Generic CRM. */
+body[data-vertical="generic"] .generic-deals-pipeline .generic-deals-toolbar > div:first-child > button:hover,
+body[data-vertical="generic"] .generic-deals-pipeline .generic-deals-toolbar button[aria-label="Pipeline"]:hover,
+body[data-vertical="generic"] .generic-deals-pipeline .generic-deals-toolbar > button:hover,
+body[data-vertical="generic"] .generic-deals-pipeline .generic-deals-toolbar select[aria-label="Date range"]:hover,
+body[data-vertical="generic"] .generic-deals-pipeline .generic-deals-toolbar input[aria-label="Search deals"]:hover:not(:focus),
+body[data-vertical="generic"] .generic-deals-pipeline > section:has(> label button[aria-label="Stage selector"]) button:hover,
+body[data-vertical="generic"] .generic-deals-pipeline > section:has(> label button[aria-label="Stage selector"]) input:hover:not(:focus) {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color, var(--accent-color)) 65%, transparent) !important;
+}
+
 /* Generic Lead Routing is a fixed workspace: the page and column headings
    stay in place while only the API-backed rule rows scroll. Other verticals
    retain the shared page/card behavior. */
@@ -17698,6 +17739,25 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__generic-s
 .invoice-create-form-scroll--generic > .invoice-date-fields,
 .invoice-create-form-scroll--generic > .invoice-generic-extra-fields {
   grid-column: 1 / -1;
+}
+
+/* Match the Generic CRM invoice Lead picker to the height of its sibling fields. */
+.invoice-create-form-scroll--generic input[role="combobox"][aria-label="Lead"] {
+  height: 44px !important;
+}
+
+.invoice-create-form-scroll--generic div:has(> input[role="combobox"][aria-label="Lead"]) > button {
+  box-sizing: border-box;
+  width: 24px !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  right: 0 !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
 }
 .public-expense-form input, .public-expense-form select { width: 100%; box-sizing: border-box; padding: 11px 12px; border: 1px solid var(--border-color, #d1d5db); border-radius: 8px; background: var(--input-bg, #fff); color: inherit; font: inherit; }
 .public-expense-form fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px; border: 1px solid var(--border-color, #e5e7eb); border-radius: 8px; }

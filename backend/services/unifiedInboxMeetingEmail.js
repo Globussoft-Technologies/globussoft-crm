@@ -21,7 +21,7 @@ function templateValues(form, booking) {
   return {
     name: booking.contactName,
     date: formatInTenantTZ(booking.scheduledAt, booking.timezone, "EEEE, d MMMM yyyy"),
-    time: formatInTenantTZ(booking.scheduledAt, booking.timezone, "h:mm a zzz"),
+    time: formatInTenantTZ(booking.scheduledAt, booking.timezone, "h:mm a"),
     timezone: booking.timezone,
     duration: String(Math.round((new Date(booking.endsAt).getTime() - new Date(booking.scheduledAt).getTime()) / 60_000) || form.durationMins),
     meeting_url: booking.meetingUrl || "",

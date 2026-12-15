@@ -184,6 +184,7 @@ router.post("/", ...adminOnly, async (req, res) => {
     const isGeneric = req.user.vertical === "generic";
     const { name, regions, assignedUserIds } = req.body || {};
     if (!name) return res.status(400).json({ error: "Name is required" });
+    if (isGeneric && (String(name).trim().length < 2 || !/^\p{L}/u.test(String(name).trim()))) return res.status(400).json({ error: "Territory name must be at least 2 characters and start with a letter", code: "TERRITORY_NAME_INVALID" });
     if (isGeneric && !String(req.body?.country || "").trim()) return res.status(400).json({ error: "Country is required", code: "TERRITORY_COUNTRY_REQUIRED" });
 
     const assignedIds = Array.isArray(assignedUserIds) ? assignedUserIds.map(Number).filter(n => Number.isInteger(n) && n > 0) : [];
@@ -217,6 +218,7 @@ router.put("/:id", ...adminOnly, async (req, res) => {
 
     const { name, regions, assignedUserIds } = req.body || {};
     const isGeneric = req.user.vertical === "generic";
+    if (isGeneric && name !== undefined && (String(name).trim().length < 2 || !/^\p{L}/u.test(String(name).trim()))) return res.status(400).json({ error: "Territory name must be at least 2 characters and start with a letter", code: "TERRITORY_NAME_INVALID" });
     if (isGeneric && req.body?.country !== undefined && !String(req.body.country || "").trim()) return res.status(400).json({ error: "Country is required", code: "TERRITORY_COUNTRY_REQUIRED" });
     const assignedIds = Array.isArray(assignedUserIds) ? assignedUserIds.map(Number).filter(n => Number.isInteger(n) && n > 0) : [];
     if (isGeneric && assignedUserIds !== undefined) {

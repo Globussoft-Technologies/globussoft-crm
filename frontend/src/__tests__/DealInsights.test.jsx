@@ -419,7 +419,7 @@ describe('<DealInsights /> — loaded insights list', () => {
     renderPage();
 
     const summary = await screen.findByText(/Showing 1-2 of 2 insights/i);
-    expect(summary.parentElement).toHaveStyle({ background: 'var(--surface-color, #fff)' });
+    expect(summary.parentElement).toHaveStyle({ background: 'var(--surface-muted, var(--surface-color))' });
   });
 
   it('preserves the shared pagination surface outside Generic CRM', async () => {
@@ -856,7 +856,9 @@ describe('<DealInsights /> — backend-synced pagination wiring', () => {
     });
 
     // Footer total comes from the backend count (2 open fixture rows).
-    expect(await screen.findByText(/Showing 1-2 of 2 insights/i)).toBeInTheDocument();
+    const paginationSummary = await screen.findByText(/Showing 1-2 of 2 insights/i);
+    expect(paginationSummary).toBeInTheDocument();
+    expect(paginationSummary.parentElement).toHaveStyle({ background: 'var(--surface-muted, var(--surface-color))' });
   });
 
   it('type tabs pull a capped limit=500 window (no per-tab backend filter exists)', async () => {

@@ -142,6 +142,8 @@ describe('<Currencies /> — page surface', () => {
     expect(await screen.findByRole('heading', { name: /Currencies/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Check Currency Rates/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Refresh/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Check Currency Rates/i })).toHaveClass('currencies-header-action');
+    expect(screen.getByRole('button', { name: /Refresh/i })).toHaveClass('currencies-header-action');
     expect(screen.getByRole('button', { name: /Add Currency/i })).toBeInTheDocument();
   });
 

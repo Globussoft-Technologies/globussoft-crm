@@ -260,13 +260,13 @@ export default function Currencies() {
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           <button
-            className="btn-secondary"
+            className="btn-secondary currencies-header-action"
             onClick={() => { setRateBaseCode(''); setRateSearch(''); setShowRates(true); }}
             style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', padding: '0.5rem 1rem', fontSize: '0.85rem' }}
           >
             <LineChart size={14} /> Check Currency Rates
           </button>
-          <button className="btn-secondary" onClick={load} style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', padding: '0.5rem 1rem', fontSize: '0.85rem' }}>
+          <button className="btn-secondary currencies-header-action" onClick={load} style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', padding: '0.5rem 1rem', fontSize: '0.85rem' }}>
             <RefreshCw size={14} /> Refresh
           </button>
           <button className="btn-primary" onClick={() => setShowAdd(true)} style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', padding: '0.5rem 1rem', fontSize: '0.85rem' }}>

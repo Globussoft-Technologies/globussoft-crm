@@ -317,6 +317,19 @@ button.field-config-drag:disabled {
   opacity: 0.8;
 }
 
+.field-config-check.is-saving-required input {
+  animation: field-config-required-pulse 350ms ease-out;
+}
+
+@keyframes field-config-required-pulse {
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent-color, #5054ce) 25%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .field-config-check.is-saving-required input { animation: none; }
+}
+
 .field-config-meta {
   display: flex;
   align-items: center;

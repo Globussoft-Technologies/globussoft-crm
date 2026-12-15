@@ -54,6 +54,12 @@
     min-width: 0;
   }
 
+  body[data-vertical="generic"] main.generic-page-content
+    > :not(.dashboard-page):not(.leads-page-root--generic):not(.contacts-page)
+    input.generic-template-modal__search {
+    padding-left: 38px !important;
+  }
+
   /* The Clients search icon is positioned inside its field; preserve the
      intended text inset when the general laptop input padding is reduced. */
   body[data-vertical="generic"] main.generic-page-content

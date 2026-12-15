@@ -54,6 +54,7 @@ export default function FilterPanel({
   valuesUrl,
   filters,
   onChange,
+  onReset,
   fieldKey = null,
   fieldLabel = "",
   fieldKind = "text",
@@ -802,6 +803,11 @@ export default function FilterPanel({
 
   const resetSummary = () => {
     if (clearSectionsOnReset) {
+      // Reset is an applied action in the Freshsales-style panel. Notify the
+      // parent immediately so URL-backed filters (dashboard drill-downs) are
+      // cleared even when the user does not press Apply afterward.
+      onChange([]);
+      onReset?.();
       setSummaryDrafts({});
       setFieldPickerOpen(true);
       freshsalesFieldPickerRequestedRef.current = true;

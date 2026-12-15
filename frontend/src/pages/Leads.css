@@ -293,6 +293,10 @@ body:has(.leads-page-root--generic) .crm-select-popover [aria-selected="true"] {
   content: none !important;
 }
 
+.create-lead-modal--generic .create-lead-cancel:hover {
+  border-color: var(--primary-color, var(--accent-color)) !important;
+}
+
 .create-lead-modal--travel {
   box-sizing: border-box;
   width: min(480px, calc(100vw - 2rem)) !important;
@@ -951,3 +955,8 @@ body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-popover-act
   }
 }
 
+.leads-page-root--generic .generic-leads-search-field:hover,
+.leads-page-root--generic .generic-leads-search-field:focus-within {
+  border-color: var(--primary-color, var(--accent-color)) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color, var(--accent-color)) 18%, transparent);
+}

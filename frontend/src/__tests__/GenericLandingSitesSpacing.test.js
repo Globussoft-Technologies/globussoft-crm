@@ -53,6 +53,8 @@ describe('Generic CRM Landing Sites spacing', () => {
     )).toMatchObject({
       height: '28px !important',
       'min-height': '28px !important',
+      border: '1px solid var(--primary-color, var(--accent-color)) !important',
+      'box-shadow': '0 0 0 3px color-mix(in srgb, var(--primary-color, var(--accent-color)) 14%, transparent) !important',
     });
   });
 });

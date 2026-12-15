@@ -93,6 +93,18 @@ body[data-vertical="generic"] .pickup-inventory-location-modal--generic .pickup-
   background: #f1f5f9;
 }
 
+body[data-vertical="generic"] .pickup-inventory-status-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  width: 100%;
+}
+
+body[data-vertical="generic"] .pickup-inventory-status-cell .pickup-inventory-status-badge {
+  margin-top: 0;
+}
+
 .pickup-inventory-address-link {
   display: inline-flex;
   align-items: flex-start;

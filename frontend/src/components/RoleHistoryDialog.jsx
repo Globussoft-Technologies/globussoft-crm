@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 
@@ -26,8 +25,7 @@ import { useNotify } from '../utils/notify';
  *   • Body: position: absolute, top: <header height>, bottom:
  *     <footer height>, overflow-y: auto. The body fills the space
  *     between header and footer exactly. No flex math.
- *   • Close buttons styled to be visually unmissable — solid
- *     primary-color backgrounds, generous padding, high contrast.
+ *   • One prominent Close button stays visible in the footer.
  *
  * Same APIs and same testids preserved.
  */
@@ -145,58 +143,6 @@ export default function RoleHistoryDialog({ role, canManage, open, onClose, onRe
         padding: '1rem',
       }}
     >
-      {/* FLOATING CLOSE BUTTON — pinned to the top-right corner of
-          the VIEWPORT (not the dialog). z-index above the dialog +
-          its overlay, so it's the topmost element on screen and can
-          never be cropped, scrolled past, or hidden by other UI
-          (the Callified telephony widget, Activate Windows
-          watermark, etc.). Styled to match the dialog chrome —
-          dark elevated surface with a subtle border and refined
-          drop shadow — instead of a loud accent color, so it reads
-          as a polished icon button consistent with the rest of the
-          app's iconography. */}
-      <button
-        type="button"
-        className="role-history-floating-close"
-        onClick={(e) => {
-          e.stopPropagation();
-          onClose();
-        }}
-        aria-label="Close dialog"
-        data-testid="role-history-floating-close"
-        style={{
-          position: 'fixed',
-          top: '1.25rem',
-          right: '1.25rem',
-          zIndex: 10001,
-          background: 'var(--bg-color, #14171c)',
-          color: 'var(--text-primary)',
-          border: '1px solid var(--border-color, rgba(255,255,255,0.18))',
-          borderRadius: 10,
-          width: 38,
-          height: 38,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: 'pointer',
-          boxShadow: '0 6px 20px rgba(0, 0, 0, 0.4)',
-          padding: 0,
-          transition: 'background 0.15s ease, border-color 0.15s ease, transform 0.1s ease',
-        }}
-        onMouseEnter={(e) => {
-          // Subtle hover lift — fades the border to the accent
-          // color so it feels interactive without being noisy.
-          e.currentTarget.style.borderColor =
-            'var(--primary-color, var(--accent-color, rgba(255,255,255,0.4)))';
-        }}
-        onMouseLeave={(e) => {
-          e.currentTarget.style.borderColor =
-            'var(--border-color, rgba(255,255,255,0.18))';
-        }}
-        title="Close (Esc)"
-      >
-        <X size={18} strokeWidth={2} />
-      </button>
       <div
         className="role-history-dialog-card"
         role="dialog"
@@ -225,9 +171,7 @@ export default function RoleHistoryDialog({ role, canManage, open, onClose, onRe
           overflow: 'hidden',
         }}
       >
-        {/* HEADER — absolutely positioned at the top. CANNOT be
-            pushed off-screen by any body content, regardless of
-            version count. Solid background, prominent close button. */}
+        {/* Keep the title above the scrolling history. */}
         <div
           className="role-history-dialog-header"
           style={{
@@ -260,30 +204,6 @@ export default function RoleHistoryDialog({ role, canManage, open, onClose, onRe
           >
             Role history: {role.name}
           </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close dialog"
-            data-testid="role-history-header-close"
-            style={{
-              // Unmissable Close button — bordered + bold so it stands
-              // out against the dialog chrome regardless of theme.
-              background: 'var(--subtle-bg-3, rgba(255,255,255,0.08))',
-              border: '1px solid var(--border-color)',
-              color: 'var(--text-primary)',
-              cursor: 'pointer',
-              padding: '0.4rem 0.7rem',
-              borderRadius: 6,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.35rem',
-              fontSize: '0.85rem',
-              fontWeight: 600,
-              flexShrink: 0,
-            }}
-          >
-            <X size={16} /> Close
-          </button>
         </div>
 
         {/* BODY — absolutely positioned to fill the space between
@@ -439,9 +359,7 @@ export default function RoleHistoryDialog({ role, canManage, open, onClose, onRe
           )}
         </div>
 
-        {/* FOOTER — absolutely positioned at the bottom. CANNOT be
-            pushed off-screen. Visible Close button with prominent
-            background. */}
+        {/* The footer keeps the single Close button visible. */}
         <div
           className="role-history-dialog-footer"
           style={{

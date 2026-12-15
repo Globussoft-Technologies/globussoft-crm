@@ -93,6 +93,7 @@ router.post("/", writeTeam, async (req, res) => {
   const name = String(req.body?.name || "").trim();
   const memberIds = Array.isArray(req.body?.memberIds) ? [...new Set(req.body.memberIds.map(Number).filter(Number.isInteger))] : [];
   if (!name) return res.status(400).json({ error: "Team name is required", code: "TEAM_NAME_REQUIRED" });
+  if (req.user.vertical === "generic" && (name.length < 2 || !/^\p{L}/u.test(name))) return res.status(400).json({ error: "Team name must be at least 2 characters and start with a letter", code: "TEAM_NAME_INVALID" });
   try {
     const managerId = req.body?.managerId === undefined ? null : await resolveManagerId(req, res);
     if (managerId === undefined) return;
@@ -109,6 +110,7 @@ router.put("/:id", updateTeam, async (req, res) => {
   const name = String(req.body?.name || "").trim();
   const memberIds = Array.isArray(req.body?.memberIds) ? [...new Set(req.body.memberIds.map(Number).filter(Number.isInteger))] : null;
   if (!name) return res.status(400).json({ error: "Team name is required", code: "TEAM_NAME_REQUIRED" });
+  if (req.user.vertical === "generic" && (name.length < 2 || !/^\p{L}/u.test(name))) return res.status(400).json({ error: "Team name must be at least 2 characters and start with a letter", code: "TEAM_NAME_INVALID" });
   try {
     const existing = await prisma.salesTeam.findFirst({ where: tenantWhere(req, id) });
     if (!existing) return res.status(404).json({ error: "Team not found", code: "TEAM_NOT_FOUND" });

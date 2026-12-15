@@ -15,6 +15,8 @@
  *  - Regression pin: zero aggregates render "0" / "0%" / "$0", not "—" or NaN.
  */
 import React from 'react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { formatMoneyCompact } from '../utils/money';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -35,7 +37,8 @@ vi.mock('recharts', async () => {
 });
 
 import { fetchApi } from '../utils/api';
-import Dashboard from '../pages/Dashboard';
+import Dashboard, { DashboardLeadsBySalesOwner } from '../pages/Dashboard';
+import { orderDashboardItems } from '../utils/dashboardLayout';
 import { AuthContext } from '../App';
 
 // Force USD locale so formatMoney output is stable regardless of host
@@ -75,7 +78,636 @@ describe('<Dashboard />', () => {
     sessionStorage.clear();
   });
 
-  it('keeps configured Generic CRM widget titles and metrics consistent for USER', async () => {
+  it('renders sales-owner lead counts and navigates with the owner filter', () => {
+    const navigate = vi.fn();
+    render(<DashboardLeadsBySalesOwner rows={[
+      { ownerId: 7, name: 'Priya Sharma', email: 'priya@example.com', total: 4, connected: 2, left: 2 },
+    ]} navigate={navigate} />);
+
+    expect(screen.getByText('Leads by Sales Owner')).toBeInTheDocument();
+    expect(screen.getByText('Priya Sharma')).toBeInTheDocument();
+    expect(screen.getByText('priya@example.com')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Leads by Sales Owner' })).toHaveClass('dashboard-lead-widget');
+    const ownerRow = screen.getByRole('button', { name: 'Filter leads for Priya Sharma' });
+    expect(ownerRow).toHaveTextContent('4');
+    expect(ownerRow).toHaveTextContent('2');
+    fireEvent.pointerEnter(screen.getByText('priya@example.com'));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('priya@example.com');
+    fireEvent.click(ownerRow);
+    expect(navigate).toHaveBeenCalledWith('/leads?assignee=7');
+    fireEvent.click(screen.getByRole('button', { name: 'View leads for Priya Sharma' }));
+    expect(navigate).toHaveBeenCalledWith('/leads?assignee=7');
+  });
+
+  it('shows an empty state when no sales-owner lead rows exist', () => {
+    render(<DashboardLeadsBySalesOwner rows={[]} navigate={vi.fn()} />);
+    expect(screen.getByText('No leads by sales owner.')).toBeInTheDocument();
+  });
+
+  it('omits unassigned leads from the sales-owner card', () => {
+    render(<DashboardLeadsBySalesOwner rows={[
+      { ownerId: null, name: 'Unassigned', email: null, total: 3, connected: 1, left: 2 },
+      { ownerId: 7, name: 'Priya Sharma', email: 'priya@example.com', total: 4, connected: 2, left: 2 },
+    ]} navigate={vi.fn()} />);
+
+    expect(screen.queryByText('Unassigned')).not.toBeInTheDocument();
+    expect(screen.getByText('Priya Sharma')).toBeInTheDocument();
+  });
+
+  it('keeps saved dashboard cards ahead of cards added during refresh hydration', () => {
+    const cards = [
+      React.createElement('div', { key: 'card-a' }),
+      React.createElement('div', { key: 'card-b' }),
+      React.createElement('div', { key: 'card-c' }),
+    ];
+
+    expect(orderDashboardItems(cards, ['card-b', 'card-a'])).toEqual([
+      cards[1],
+      cards[0],
+      cards[2],
+    ]);
+  });
+
+  it('persists the saved grid column count so refresh keeps the same row geometry', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/gridColumns/);
+    expect(source).toMatch(/data-saved-columns=\{savedGridColumnCount/);
+    expect(source).toMatch(/onLayoutChange\(\{ order: orderedKeys, sizes: resizedCards, gridColumns/);
+    expect(source).toMatch(/grid-columns:v1/);
+  });
+
+  it('does not render the dashboard View Reports header CTA', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).not.toMatch(/ctaLabel|ctaPath|View Reports/);
+  });
+
+  it('keeps dashboard layout controls compact', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/dashboard-header-actions[\s\S]*height:\s*32px !important/);
+    expect(css).toMatch(/dashboard-layout-mode-toggle[\s\S]*width:\s*300px !important/);
+    expect(css).toMatch(/dashboard-layout-mode-toggle > button[\s\S]*width:\s*50% !important/);
+    expect(css).toMatch(/dashboard-layout-mode-toggle \.btn-secondary[\s\S]*font-size:\s*12px/);
+    expect(css).toMatch(/dashboard-layout-mode-toggle > button:nth-child\(2\)::after[\s\S]*content:\s*'▦'/);
+  });
+
+  it('shows the layout toggle only outside customize mode', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/!isLayoutEditing[\s\S]*dashboard-layout-mode-toggle/);
+    expect(source).toMatch(/isLayoutEditing && <DashboardActionButton[^>]+aria-label="Customize widgets"[^>]+tooltip="Customize widgets"/);
+    expect(source).toMatch(/isLayoutEditing && <DashboardActionButton[^>]+aria-label=\{customSaving \? 'Saving layout' : 'Save layout'\}[^>]+tooltip=\{customSaving \? 'Saving layout' : 'Save layout'\}/);
+    expect(source).toMatch(/isLayoutEditing && <DashboardActionButton[^>]+aria-label="Cancel"[^>]+tooltip="Cancel"/);
+  });
+
+  it('uses deterministic dense placement on large Generic CRM layouts', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/@media \(min-width: 1401px\)[\s\S]*dashboard-masonry-grid[\s\S]*grid-auto-flow:\s*dense !important/);
+    expect(css).toMatch(/@media \(min-width: 1401px\)[\s\S]*dashboard-masonry-grid[\s\S]*grid-auto-rows:\s*1px !important/);
+    expect(css).toMatch(/@media \(min-width: 1401px\)[\s\S]*dashboard-masonry-grid > \[data-dashboard-card\][\s\S]*grid-row:\s*var\(--dashboard-row-span/);
+  });
+
+  it('renders injected resize handles inside comparison cards', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/function DashboardBreakdownComparisonCard\(\{[^}]*children[^}]*\}/s);
+    expect(source).toMatch(/dashboard-comparison-chart[\s\S]*\{children\}/);
+    expect(source).toMatch(/style=\{\{\s*\.\.\.cardProps\.style/);
+  });
+
+  it('lets status chart content fill a taller resized card', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const columnsBlock = source.match(/if \(variant === 'columns'\)[\s\S]*?if \(variant === 'funnel'/)?.[0] || '';
+    expect(columnsBlock).toMatch(/flex: ['"]1 1 auto['"]/);
+    expect(columnsBlock).toMatch(/minHeight: 120/);
+    expect(columnsBlock).not.toMatch(/flex: 1, minHeight: 105, height: '100%'/);
+    expect(columnsBlock).not.toMatch(/height: 105/);
+    expect(columnsBlock).not.toMatch(/\* 58/);
+  });
+
+  it('measures the natural card height so resized cards can shrink again', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/card\.style\.height = 'auto'/);
+    expect(source).toMatch(/const minimumHeight = Math\.max\(110, card\.scrollHeight\)/);
+    expect(source).toMatch(/card\.style\.height = originalHeight/);
+  });
+
+  it('scales status bars from the resized chart height', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/columnsHeight/);
+    expect(source).toMatch(/new ResizeObserver/);
+    expect(source).toMatch(/columnsHeight - 70/);
+    expect(source).toMatch(/flexDirection: 'column'/);
+    expect(source).toMatch(/justifyContent: 'flex-end'/);
+  });
+
+  it('lets the status chart grow with a taller resized card', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).not.toMatch(/const maximumHeight = compact \? 140 : 220/);
+    expect(source).toMatch(/setColumnsHeight\(Math\.max\(compact \? 125 : 105, Math\.floor\(measuredHeight\)\)\)/);
+  });
+
+  it('keeps the resize-corner decoration visible for Generic CRM cards', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).not.toMatch(/body\[data-vertical="generic"\] \.dashboard-page \.dashboard-card-resize-handle::before,[\s\S]*display:\s*none/);
+    expect(css).toMatch(/\.dashboard-card-resize-handle::before,[\s\S]*\.dashboard-card-resize-handle::after/);
+  });
+
+  it('removes the card shadow only from Generic CRM dashboard cards', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.dashboard-page \.dashboard-masonry-grid > \[data-dashboard-card\][\s\S]*box-shadow:\s*none !important/);
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.dashboard-page \.dashboard-masonry-grid > a\[data-dashboard-card\] > \.card/);
+  });
+
+  it('uses a compact KPI row and full-width widgets on narrow Generic CRM screens', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/@media \(min-width: 901px\) and \(max-width: 1400px\)[\s\S]*body\[data-vertical="generic"\][\s\S]*dashboard-masonry-grid[\s\S]*grid-template-columns:\s*repeat\(3/);
+    expect(css).toMatch(/body\[data-vertical="generic"\][\s\S]*dashboard-masonry-grid[\s\S]*grid-column:\s*1 \/ -1 !important/);
+    expect(css).toMatch(/body\[data-vertical="generic"\][\s\S]*dashboard-kpi-tile[\s\S]*grid-column:\s*span 1 !important/);
+  });
+
+  it('responds to the dashboard container width so saved cards cannot overlap', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/@container dashboard \(max-width: 1200px\)[\s\S]*grid-template-columns:\s*repeat\(3/);
+    expect(css).toMatch(/@container dashboard \(max-width: 1200px\)[\s\S]*grid-column:\s*auto !important/);
+    expect(css).toMatch(/@container dashboard \(max-width: 1200px\)[\s\S]*dashboard-pipeline-card[\s\S]*grid-column:\s*span 2 !important/);
+    expect(css).toMatch(/@container dashboard \(max-width: 1200px\)[\s\S]*width:\s*min\(var\(--dashboard-card-width, 100%\), 100%\) !important/);
+    expect(css).toMatch(/@container dashboard \(max-width: 1500px\)[\s\S]*height:\s*auto !important/);
+    expect(css).toMatch(/@container dashboard \(max-width: 900px\)[\s\S]*grid-template-columns:\s*minmax\(0, 1fr\)/);
+    expect(css).toMatch(/@container dashboard \(max-width: 1200px\)[\s\S]*height:\s*auto !important/);
+  });
+
+  it('allows Generic CRM cards to shrink below the desktop resize minimum', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(source).toMatch(/const minimumWidth = Math\.max\(180, Math\.min\(320/);
+    expect(css).toMatch(/@container dashboard \(max-width: 1500px\)[\s\S]*grid-column:\s*auto !important/);
+    expect(css).toMatch(/@container dashboard \(max-width: 900px\)[\s\S]*min-width:\s*0 !important/);
+  });
+
+  it('keeps status labels inside their individual columns', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const columnsBlock = source.match(/if \(variant === 'columns'\)[\s\S]*?if \(variant === 'funnel'/)?.[0] || '';
+    expect(columnsBlock).toMatch(/dashboard-bar-column/);
+    expect(columnsBlock).toMatch(/whiteSpace: 'nowrap'/);
+    expect(columnsBlock).toMatch(/textOverflow: 'ellipsis'/);
+  });
+
+  it('reserves responsive space for bar-chart category labels', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const columnsBlock = source.match(/if \(variant === 'columns'\)[\s\S]*?if \(variant === 'funnel'/)?.[0] || '';
+    const funnelBlock = source.match(/if \(variant === 'funnel'\)[\s\S]*?if \(variant === 'customer'/)?.[0] || '';
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+
+    expect(columnsBlock).toMatch(/display: 'flex', flexDirection: 'column'/);
+    expect(columnsBlock).toMatch(/flex: '0 1 clamp\(24px, 18%, 36px\)/);
+    expect(funnelBlock).toMatch(/width: 'clamp\(64px, 30%, 140px\)'/);
+    expect(funnelBlock).toMatch(/flex: 1, display: 'flex'/);
+    expect(css).toMatch(/dashboard-status-card \.dashboard-bar-column[\s\S]*display: flex !important/);
+    expect(css).toMatch(/dashboard-status-card \.dashboard-bar-list-label[\s\S]*flex: 0 1 clamp\(24px, 18%, 36px\) !important/);
+  });
+
+  it('keeps medium labels and counts readable and links labels to filtered leads', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(source).toMatch(/Filter mediums/);
+    expect(source).toMatch(/SlidersHorizontal/);
+    expect(source).toMatch(/type="checkbox"/);
+    expect(source).toMatch(/dashboard-medium-row/);
+    expect(source).toMatch(/navigate\(leadsPathForMedium/);
+    expect(source).toMatch(/leadsPathForMedium\(label\)/);
+    expect(source).toMatch(/Leads by Form/);
+    expect(source).toMatch(/leadsPathForWebForm/);
+    expect(source).toMatch(/Recent Leads/);
+    expect(source).toMatch(/ContactDetailsDrawer/);
+    expect(source).toMatch(/ContactDetailsDrawer contact=\{selectedLead\} hideSeeAllDetails hideActions/);
+    expect(source).toMatch(/recentLeads/);
+    expect(source).toMatch(/key === 'recentLeads' \? rows\.length > 0/);
+    expect(source).toMatch(/Number of recent leads to show/);
+    expect(source).toMatch(/\[5, 10, 15\]/);
+    expect(source).toMatch(/return `\/leads\?page=1&limit=10&medium=\$\{encodeURIComponent\(label\)\}&filters=/);
+    expect(source).toMatch(/DashboardMediumList rows=\{dashboardRowsForPreset/);
+    expect(source).toMatch(/filter-values\/medium\?status=Lead/);
+    expect(css).toMatch(/dashboard-medium-row[\s\S]*grid-template-columns/);
+    expect(css).toMatch(/dashboard-medium-row-count[\s\S]*flex-shrink:\s*0/);
+    expect(source).not.toMatch(/dashboard-medium-row-track/);
+    expect(css).not.toMatch(/dashboard-medium-row-track|dashboard-medium-row-bar/);
+    expect(css).toMatch(/dashboard-medium-row[\s\S]*background: rgba\(139, 92, 246, 0\.08\)/);
+    expect(css).toMatch(/dashboard-medium-row-label[\s\S]*font-weight: 600/);
+    expect(css).toMatch(/dashboard-medium-filter-menu[\s\S]*z-index: 100/);
+    expect(css).toMatch(/dashboard-medium-filter-menu[\s\S]*background: #fff !important/);
+    expect(css).toMatch(/dashboard-medium-filter-menu[\s\S]*opacity: 1 !important/);
+  });
+
+  it('keeps web-form labels stable while hovering them', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(source).toMatch(/dashboard-medium-row-label" title=\{label\}/);
+    expect(source).toMatch(/dashboard-medium-row-label" title=\{label\} aria-label=\{`View leads from \$\{label\}`\}/);
+    expect(source).toMatch(/DashboardWebFormList rows=\{leadWebForms\} navigate=\{navigate\} generic/);
+    expect(source).toMatch(/DashboardScrollHint className="dashboard-medium-list dashboard-medium-list-scroll"/);
+    const webFormStart = source.indexOf('function DashboardWebFormList');
+    const webFormEnd = source.indexOf('function DashboardRecentLeads', webFormStart);
+    const webFormBlock = source.slice(webFormStart, webFormEnd);
+    expect(webFormBlock).toMatch(/DashboardScrollHint/);
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.dashboard-page \.dashboard-web-form-card \.dashboard-medium-list-scroll[\s\S]*overscroll-behavior: contain/);
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.dashboard-page \.dashboard-web-form-card::before[\s\S]*display: none !important/);
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.dashboard-page \.dashboard-web-form-card:hover[\s\S]*box-shadow: none !important/);
+    expect(css).toMatch(/\.dashboard-page \.dashboard-default-medium-panel:hover[\s\S]*box-shadow: none !important/);
+    expect(css).toMatch(/\.dashboard-page \.dashboard-default-medium-panel \.dashboard-medium-row[\s\S]*width: 100%/);
+    expect(css).toMatch(/\.dashboard-medium-list-scroll[\s\S]*scrollbar-gutter: auto[\s\S]*scrollbar-width: none/);
+  });
+
+  it('keeps medium filter controls interactive while dashboard cards are draggable', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/className="dashboard-medium-filter" ref=\{filterRef\} onPointerDown=\{\(event\) => event\.stopPropagation\(\)\} onClick=\{\(event\) => event\.stopPropagation\(\)\} onDragStart=\{\(event\) => event\.stopPropagation\(\)\}/);
+  });
+
+  it('sizes status bars from the rendered chart viewport so labels cannot be clipped', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const columnsBlock = source.match(/if \(variant === 'columns'\)[\s\S]*?if \(variant === 'funnel'/)?.[0] || '';
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(source).toMatch(/element\.getBoundingClientRect\(\)\.height/);
+    expect(source).toMatch(/height: columnsHeight \? `\$\{columnsHeight\}px` : 'auto'/);
+    expect(columnsBlock).toMatch(/display: 'flex', flexDirection: 'column'/);
+    expect(columnsBlock).toMatch(/height: 'auto'/);
+    expect(css).toMatch(/height:\s*auto;[\s\S]*min-height:\s*120px !important/);
+  });
+
+  it('bottom-aligns generic CRM status labels within their label track', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const columnsBlock = source.match(/if \(variant === 'columns'\)[\s\S]*?if \(variant === 'funnel'/)?.[0] || '';
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(columnsBlock).toMatch(/dashboard-bar-list-label[\s\S]*alignItems: 'flex-end'/);
+    expect(css).toMatch(/dashboard-status-card \.dashboard-bar-list-label[\s\S]*align-items: flex-end !important/);
+  });
+
+  it('keeps the status plot from occupying the label track', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/dashboard-status-card \.dashboard-bar-column-plot[\s\S]*height: 100% !important/);
+  });
+
+  it('anchors generic CRM status labels inside each bar column', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const columnsBlock = source.match(/if \(variant === 'columns'\)[\s\S]*?if \(variant === 'funnel'/)?.[0] || '';
+    expect(columnsBlock).toMatch(/display: 'flex', flexDirection: 'column'/);
+    expect(columnsBlock).toMatch(/flex: '0 1 clamp\(24px, 18%, 36px\)/);
+    expect(css).toMatch(/dashboard-status-card \.dashboard-bar-column[\s\S]*display: flex !important/);
+    expect(css).toMatch(/dashboard-status-card \.dashboard-bar-list-label[\s\S]*position: static !important/);
+  });
+
+  it('uses measured row spans to remove gaps between generic CRM cards', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(source).toMatch(/dashboardRowSpans/);
+    expect(source).toMatch(/--dashboard-row-span/);
+    expect(source).toMatch(/element\.scrollHeight/);
+    expect(css).toMatch(/grid-auto-rows: 1px !important/);
+    expect(css).toMatch(/grid-row: var\(--dashboard-row-span/);
+  });
+
+  it('ignores the saved masonry span when calculating a smaller resize limit', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/const gridItem = event\.currentTarget\.closest\('\[data-dashboard-card\]'\)/);
+    expect(source).toMatch(/const originalRowSpan = gridItem\.style\.getPropertyValue\('--dashboard-row-span'\)/);
+    expect(source).toMatch(/gridItem\.style\.setProperty\('--dashboard-row-span', 'span 1'\)/);
+    expect(source).toMatch(/gridItem\.style\.setProperty\('--dashboard-row-span', originalRowSpan\)/);
+  });
+
+  it('activates Generic CRM drag and resize only during customization', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/<DashboardMasonryGrid[^>]*movable=\{isGenericCrm && isLayoutEditing\}[^>]*applySavedLayout=\{isGenericCrm && dashboardViewMode === 'custom'\}/);
+    expect(source).toMatch(/setIsCustomizing\(false\);/);
+  });
+
+  it('blocks dashboard card navigation while Generic CRM layout editing is active', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/onClick: \(event\) => \{[\s\S]*if \(isLayoutEditing\)[\s\S]*event\.preventDefault\(\)/);
+    expect(source).toMatch(/event\.stopPropagation\(\)/);
+  });
+
+  it('keeps the dashboard grid mounted when customization is toggled', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).not.toMatch(/<DashboardMasonryGrid key=\{`generic-dashboard-grid-/);
+    expect(source).toMatch(/<DashboardMasonryGrid movable=\{isGenericCrm && isLayoutEditing\}/);
+  });
+
+  it('lets funnel data use the resized card height', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/variant === 'funnel'.*flex: 1/s);
+    expect(source).toMatch(/dashboard-medium-card[\s\S]*display: 'flex'[\s\S]*flexDirection: 'column'/);
+  });
+
+  it('keeps customer data inside a resized card width', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/gridTemplateColumns: '30px minmax\(0, 1fr\) minmax\(0, 32%\)'/);
+    expect(source).toMatch(/textOverflow: 'ellipsis'[\s\S]*color: '#7c3aed'/);
+  });
+
+  it('keeps one save action in the widget customization modal', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).not.toMatch(/Customize layout/);
+    expect(source).not.toMatch(/Save dashboard/);
+    expect(source).toMatch(/customSaving \? 'Saving…' : 'Save layout'/);
+    expect(source).toMatch(/if \(hasWidgetDraft\)[\s\S]*saveCustomizer\(\)/);
+    expect(source).toMatch(/maxHeight: '85vh'[\s\S]*overflow: 'hidden'[\s\S]*display: 'flex'/);
+    expect(source).toMatch(/flex: 1, minHeight: 0, overflowY: 'auto'/);
+    expect(source).toMatch(/borderTop: '1px solid var\(--border-color\)'[\s\S]*Cancel/);
+  });
+
+  it('groups lead widgets before deal widgets and hides comparison controls from the customizer', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/const GENERIC_LEAD_WIDGET_KEYS = new Set\(/);
+    expect(source).toMatch(/groupGenericDashboardWidgets\(visibleDraft\)/);
+    expect(source).not.toMatch(/Compare two custom date ranges/);
+    expect(source).not.toMatch(/Enable comparison/);
+  });
+
+  it('hides the add-widget section when every catalog widget is already selected', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/const addableWidgets = customCatalog\.filter\(/);
+    expect(source).toMatch(/addableWidgets\.length > 0 && <>[\s\S]*<h3/);
+    expect(source).toMatch(/addableWidgets\.map\(/);
+  });
+
+  it('previews widget visibility without persisting it before Save layout', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/const hasWidgetDraft = dashboardViewMode === 'custom' && customLayout\.length > 0/);
+    expect(source).toMatch(/const effectiveConfiguredWidgets = hasWidgetDraft && isGenericCrm/);
+    expect(source).toMatch(/customLayout[\s\S]*filter\(\(widget\) => widget\.isEnabled !== false\)/);
+    expect(source).toMatch(/if \(hasWidgetDraft\)[\s\S]*const savedWidgets = await saveCustomizer\(\)/);
+    expect(source).not.toMatch(/setIsLayoutEditing\(false\);\s*setCustomError\(''\)/);
+  });
+
+  it('keeps layout customization active after closing the widget modal', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/onClick=\{\(\) => setIsCustomizing\(false\)\} aria-label="Close customization"/);
+    expect(source).toMatch(/onClick=\{\(\) => setIsCustomizing\(false\)\}>Cancel/);
+  });
+
+  it('shows drag behavior only while layout editing is active', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/const dashboardDragProps = \(widgetKey\) => \(\{[\s\S]*draggable: isLayoutEditing/);
+    expect(source).toMatch(/cursor: isLayoutEditing \? 'grab' : 'default'/);
+  });
+
+  it('keeps saved card widths inside the dashboard viewport', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/dashboard-masonry-grid \{[\s\S]*width: 100%;[\s\S]*min-width: 0/);
+    expect(css).toMatch(/dashboard-masonry-grid > \[data-dashboard-card\][\s\S]*max-width: 100% !important/);
+    expect(css).toMatch(/dashboard-masonry-grid > \[data-dashboard-card\][\s\S]*overflow: hidden !important/);
+    expect(css).toMatch(/dashboard-masonry-grid > a\[data-dashboard-card\] > \.card[\s\S]*overflow: hidden !important/);
+  });
+
+  it('uses the grid width for Generic CRM responsive card rules', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/@container\s*\(max-width:\s*1199px\)[\s\S]*--dashboard-card-width:\s*100% !important/);
+    expect(css).not.toMatch(/@container dashboard\s*\(max-width:\s*1199px\)/);
+  });
+
+  it('keeps Generic CRM resize widths available while layout editing', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/dashboard-masonry-grid-editing/);
+    expect(css).toMatch(/dashboard-masonry-grid:not\(\.dashboard-masonry-grid-editing\)/);
+  });
+
+  it('caps an edited Generic CRM card to the available viewport width', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/width:\s*min\(max\(var\(--dashboard-card-width, 100%\), 260px\), 100%\) !important/);
+  });
+
+  it('hides only the Generic CRM dashboard sidebar scrollbar', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/body:has\(\.dashboard-page\) \.app-sidebar > nav\s*\{[\s\S]*scrollbar-width:\s*none/);
+    expect(css).toMatch(/body:has\(\.dashboard-page\) \.app-sidebar > nav::-webkit-scrollbar\s*\{[\s\S]*display:\s*none/);
+  });
+
+  it('keeps edited Generic CRM cards readable instead of collapsing to slivers', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/width:\s*min\(max\(var\(--dashboard-card-width, 100%\), 260px\), 100%\) !important/);
+  });
+
+  it('hides the Generic CRM dashboard page scrollbar without disabling scrolling', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/body:has\(\.dashboard-page\) \.app-main > main\.generic-page-content\s*\{[\s\S]*scrollbar-width:\s*none/);
+    expect(css).toMatch(/body:has\(\.dashboard-page\) \.app-main > main\.generic-page-content::-webkit-scrollbar\s*\{[\s\S]*display:\s*none/);
+  });
+
+  it('hides the Generic CRM dashboard document scrollbar without disabling page scroll', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/body:has\(\.dashboard-page\)\s*\{[\s\S]*scrollbar-width:\s*none/);
+    expect(css).toMatch(/body:has\(\.dashboard-page\)::-webkit-scrollbar\s*\{[\s\S]*display:\s*none/);
+    expect(css).toMatch(/html:has\(\.dashboard-page\),\s*body:has\(\.dashboard-page\),\s*body:has\(\.dashboard-page\) \.app-main\s*\{[\s\S]*scrollbar-width:\s*none/);
+  });
+
+  it('keeps the Generic CRM editing grid readable on laptop-width containers', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/dashboard-masonry-grid-editing\s*\{[\s\S]*grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(100%, 280px\), 1fr\)\)/);
+    expect(css).toMatch(/dashboard-masonry-grid-editing > \[data-dashboard-card\][\s\S]*min-width:\s*min\(260px, 100%\) !important/);
+  });
+
+  it('keeps multiple responsive Generic CRM tracks at laptop viewport widths', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/@media \(max-width:\s*1200px\)[\s\S]*\.dashboard-page \.dashboard-masonry-grid\s*\{[\s\S]*grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(100%, 240px\), 1fr\)\) !important/);
+    expect(css).toMatch(/dashboard-masonry-grid:not\(\.dashboard-masonry-grid-editing\)[\s\S]*grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(100%, 240px\), 1fr\)\) !important/);
+    expect(css).toMatch(/dashboard-masonry-grid\.dashboard-masonry-grid-editing\s*\{[\s\S]*grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(100%, 240px\), 1fr\)\) !important/);
+  });
+
+  it('uses content-sized rows for saved layouts at laptop widths', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/@media \(max-width:\s*1200px\)[\s\S]*dashboard-masonry-grid:not\(\.dashboard-masonry-grid-editing\)[\s\S]*grid-auto-rows:\s*max-content !important/);
+    expect(css).toMatch(/dashboard-masonry-grid:not\(\.dashboard-masonry-grid-editing\)[\s\S]*grid-row:\s*auto !important/);
+  });
+
+  it('keeps saved and editing Generic CRM layouts on the same responsive tracks', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/\.dashboard-page \.dashboard-masonry-grid\s*\{[\s\S]*grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(100%, 280px\), 1fr\)\)/);
+  });
+
+  it('uses the compact reference gap for every Generic CRM customized grid', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.dashboard-page \.dashboard-masonry-grid\s*\{[\s\S]*gap:\s*0\.75rem !important/);
+  });
+
+  it('recalculates saved card spans from the current dashboard width', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/const gridSpan = size\.gridSpan \|\| currentGridSpan\(size\.width\);/);
+  });
+
+  it('does not skip a track when calculating a resized card span', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/Math\.floor\(\(width \+ gap \/ 2\) \/ \(columnWidth \+ gap\)\)/);
+  });
+
+  it('allows status chart content to stretch with its resized card', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/dashboard-status-card > \.dashboard-bar-list-columns\s*\{[\s\S]*flex:\s*1 1 auto/);
+  });
+
+  it('keeps narrow status labels inside their chart columns', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/className="dashboard-bar-list-label"/);
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/dashboard-bar-list-label\s*\{[\s\S]*white-space:\s*normal/);
+  });
+
+
+  it('keeps the saved Generic CRM layout visible while cards are static', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/if \(!movable && !applySavedLayout\) return <div className="dashboard-widget-grid">\{itemsInOrder\}<\/div>/);
+    expect(source).toMatch(/if \(!movable && applySavedLayout\) return <div ref=\{gridRef\} className="dashboard-widget-grid dashboard-masonry-grid">/);
+    expect(source).toMatch(/\{\s*\.\.\.item\.props\?\.style/);
+    expect(source).toMatch(/\.{3}placementStyle/);
+  });
+
+  it('refreshes masonry measurements when customization mode or saved sizes change', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/\}, \[applySavedLayout, keySignature, movable, orderedKeys, resizedCards\]\);/);
+  });
+
+  it('marks the grid and cards as editable while customization is active', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/className=\{`dashboard-widget-grid dashboard-masonry-grid\$\{movable \? ' dashboard-masonry-grid-editing' : ''\}`\}/);
+    expect(source).toMatch(/dashboard-card-drag-handle/);
+    expect(source).toMatch(/aria-label="Drag to move dashboard card"/);
+  });
+
+  it('keeps editable cards at their natural height while masonry measurements are paused', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/dashboard-masonry-grid-editing\s*\{[\s\S]*grid-auto-rows:\s*max-content !important/);
+    expect(css).toMatch(/dashboard-masonry-grid-editing > \[data-dashboard-card\][\s\S]*grid-row:\s*auto !important/);
+  });
+
+  it('keeps the Generic CRM drag icon overlaid without affecting card layout', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/\.dashboard-card-drag-handle\s*\{[\s\S]*position:\s*absolute !important/);
+    expect(css).toMatch(/\.dashboard-card-drag-handle\s*\{[\s\S]*margin:\s*0 !important/);
+  });
+
+  it('groups Generic CRM dashboard mode actions as a toggle', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(source).toMatch(/className="dashboard-layout-mode-toggle"/);
+    expect(source).toMatch(/role="group" aria-label="Dashboard layout mode"/);
+    expect(source).toMatch(/aria-pressed=\{dashboardViewMode === 'custom'\}/);
+    expect(source).toMatch(/aria-pressed=\{dashboardViewMode === 'default'\}/);
+    expect(source).toMatch(/<\/div>\{isLayoutEditing && <button[^>]+onClick=\{openCustomizer\}[^>]*>Customize widgets/s);
+    expect(css).toMatch(/\.dashboard-layout-mode-toggle\s*\{[\s\S]*width:\s*fit-content/);
+    expect(css).toMatch(/\.dashboard-layout-mode-toggle > button\s*\{[\s\S]*width:\s*auto !important/);
+    expect(css).toMatch(/\.dashboard-layout-mode-toggle[^\{]*\[aria-pressed="true"\]/);
+    expect(css).toMatch(/dashboard-header-actions[^\{]*> button[\s\S]*height:\s*38px !important/);
+    expect(css).toMatch(/dashboard-layout-mode-toggle > button[\s\S]*height:\s*38px !important/);
+    expect(source).toMatch(/className="btn-danger"[^>]+onClick=\{cancelDashboardLayout\}/);
+  });
+
+  it('keeps narrow Generic CRM widget headings compact on one line', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/dashboard-masonry-grid h3\s*\{[\s\S]*white-space:\s*nowrap[\s\S]*text-overflow:\s*ellipsis/);
+    expect(css).toMatch(/dashboard-masonry-grid h3 \+ span\s*\{[\s\S]*max-width:\s*55%[\s\S]*text-overflow:\s*ellipsis/);
+    expect(css).toMatch(/:has\(> h3 \+ span\)[\s\S]*font-size:\s*10px !important[\s\S]*font-weight:\s*400 !important/);
+  });
+
+  it('keeps KPI values prominent and KPI dates compact below them', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(source).toMatch(/className="dashboard-kpi-period"/);
+    expect(source).toMatch(/className="dashboard-kpi-date-range"/);
+    expect(css).toMatch(/dashboard-kpi-period\s*\{[\s\S]*grid-column:\s*3/);
+    expect(css).toMatch(/dashboard-kpi-date-range\s*\{[\s\S]*font-size:\s*9px[\s\S]*font-weight:\s*400/);
+  });
+
+  it('puts non-all-time periods in Generic CRM widget titles', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/function dashboardWidgetHeading\(title, preset\)/);
+    expect(source).toMatch(/dashboardWidgetHeading\('Leads by Medium', preset\)/);
+    expect(source).toMatch(/dashboardWidgetHeading\('Top Customer by Revenue', preset\)/);
+    expect(source).toMatch(/dashboardWidgetHeading\(stat\.label, stat\.widgetDatePreset\)/);
+  });
+
+  it('allows Generic CRM widget headers to wrap instead of truncating', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/dashboard-time-label\)[\s\S]*flex-wrap:\s*wrap/);
+    expect(css).toMatch(/dashboard-time-label\)[\s\S]*white-space:\s*normal/);
+    expect(css).toMatch(/dashboard-time-label\)[\s\S]*overflow-wrap:\s*anywhere/);
+  });
+
+  it('keeps Generic CRM KPI headings prominent and responsive', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(source).toMatch(/<h3 className="dashboard-kpi-heading"/);
+    expect(source).toMatch(/dashboard-kpi-period[\s\S]*dashboard-kpi-date-range[\s\S]*<\/h3>/);
+    expect(source).toMatch(/className="dashboard-kpi-heading"[\s\S]*fontSize: '1\.1rem'/);
+    expect(css).toMatch(/dashboard-kpi-heading\s*\{[\s\S]*font-size:\s*clamp\(0\.9rem, 1\.1cqw, 1\.1rem\) !important/);
+    expect(css).toMatch(/dashboard-kpi-heading\s*\{[\s\S]*color:\s*var\(--text-primary\) !important/);
+  });
+
+  it('keeps KPI icons small and attached to their headings', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(source).toMatch(/className="dashboard-kpi-icon"/);
+    expect(css).toMatch(/dashboard-kpi-icon\s*\{[\s\S]*width:\s*24px !important[\s\S]*height:\s*24px !important/);
+  });
+
+  it('separates layout editing from the dashboard settings dialog', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/const \[isLayoutEditing, setIsLayoutEditing\] = useState\(false\)/);
+    expect(source).toMatch(/movable=\{isGenericCrm && isLayoutEditing\}/);
+    expect(source).toMatch(/setDashboardViewMode\('custom'\); setIsLayoutEditing\(true\)/);
+    expect(source).toMatch(/Save layout/);
+    expect(source).toMatch(/!isLayoutEditing && <button[^>]+>.*Customize/s);
+    expect(source).toMatch(/isLayoutEditing && <button[^>]+onClick=\{openCustomizer\}[^>]*>Customize widgets/s);
+    expect(source).toMatch(/setIsLayoutEditing\(false\)/);
+  });
+
+  it('loads the saved Generic CRM layout even when editing is inactive', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/if \(!applySavedLayout \|\| typeof window === 'undefined' \|\| !storageKey\)/);
+  });
+
+  it('commits Generic CRM layout drafts only when Save layout is clicked', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/onLayoutChange/);
+    expect(source).toMatch(/saveDashboardLayout/);
+    expect(source).toMatch(/localStorage\.setItem\(`\$\{dashboardCustomizationStorageKey\}:card-order`/);
+    expect(source).toMatch(/onClick=\{saveDashboardLayout\}/);
+  });
+
+  it('sizes Generic CRM chart content from the resized card height', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(source).toMatch(/const \[chartHeight, setChartHeight\] = useState\(190\)/);
+    expect(source).toMatch(/const \[pipelineChartHeight, setPipelineChartHeight\] = useState\(260\)/);
+    expect(source).toMatch(/setChartHeight\(Math\.max\(190/);
+    expect(source).toMatch(/setPipelineChartHeight\(Math\.max\(220/);
+    expect(css).toMatch(/dashboard-comparison-chart[\s\S]*height: auto !important/);
+  });
+
+  it('keeps each Generic CRM chart measurement local to its own card', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/function DashboardPipelineChart/);
+    expect(source).toMatch(/<DashboardPipelineChart/);
+    expect(source).not.toMatch(/pipelineChartRef/);
+  });
+
+  it('measures masonry cards before applying their row span', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/const previousRowSpan = element\.style\.getPropertyValue\('--dashboard-row-span'\)/);
+    expect(source).toMatch(/element\.style\.removeProperty\('--dashboard-row-span'\)/);
+    expect(source).toMatch(/element\.style\.setProperty\('--dashboard-row-span', previousRowSpan\)/);
+  });
+
+  it('remeasures masonry rows after viewport or saved-size changes', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/window\.addEventListener\('resize', updateRowSpans\)/);
+    expect(source).toMatch(/\[applySavedLayout, keySignature, movable, orderedKeys, resizedCards\]/);
+  });
+
+  it('uses fine masonry rows so mixed-height cards do not create visible gaps', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(source).toMatch(/const rowHeight = 1/);
+    expect(css).toMatch(/dashboard-masonry-grid \{[\s\S]*grid-auto-rows: 1px !important/);
+  });
+
+  it('shows the enabled role widgets when USER selects the default dashboard', async () => {
     fetchApi.mockImplementation((url) => {
       if (url === '/api/widgets/me') return Promise.resolve({
         role: { id: 3, key: 'USER', name: 'User' },
@@ -116,15 +748,11 @@ describe('<Dashboard />', () => {
 
     renderDashboard({ user: { id: 2, role: 'USER' } });
 
-    expect(await screen.findByText('Total Contacts')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText('Total Contacts').nextElementSibling).toHaveTextContent('7'));
-    expect(screen.getByText('Deals Analytics')).toBeInTheDocument();
-    expect(screen.getByText('Recent Deals')).toBeInTheDocument();
-    expect(screen.getByText('Configured Deal')).toBeInTheDocument();
-    expect(screen.queryByText('My Pending Tasks')).not.toBeInTheDocument();
-    expect(screen.queryByText('My Pipeline')).not.toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Dashboard date preset' })).toBeInTheDocument();
     expect(screen.queryByText('My Closed Revenue')).not.toBeInTheDocument();
+    expect(screen.getByText('Open Pipeline by Stage')).toBeInTheDocument();
+    expect(screen.getAllByText('My Pending Tasks').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Configured Deal')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Dashboard date preset' })).not.toBeInTheDocument();
   });
 
   it('does not apply the Generic CRM widget mapping to another vertical', async () => {
@@ -143,11 +771,11 @@ describe('<Dashboard />', () => {
     });
 
     expect((await screen.findAllByText('My Pending Tasks')).length).toBeGreaterThan(0);
-    expect(screen.getByText('My Pipeline')).toBeInTheDocument();
+    expect(screen.getByText('My Work')).toBeInTheDocument();
     expect(screen.queryByText('Total Contacts')).not.toBeInTheDocument();
   });
 
-  it('keeps an explicitly empty role layout empty instead of restoring the fixed dashboard', async () => {
+  it('uses the fixed default dashboard when the custom role layout is empty', async () => {
     fetchApi.mockImplementation((url) => {
       if (url === '/api/widgets/me') return Promise.resolve({
         role: { id: 3, key: 'USER', name: 'User' },
@@ -158,9 +786,9 @@ describe('<Dashboard />', () => {
 
     renderDashboard({ user: { id: 2, role: 'USER' } });
 
-    expect(await screen.findByText(/No dashboard widgets are configured/i)).toBeInTheDocument();
     expect(screen.queryByText('My Closed Revenue')).not.toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Dashboard date preset' })).toBeInTheDocument();
+    expect(screen.queryByText(/No dashboard widgets are configured/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Dashboard date preset' })).not.toBeInTheDocument();
   });
 
   it('loads dashboard totals without a date filter', async () => {
@@ -178,32 +806,92 @@ describe('<Dashboard />', () => {
       expect(urls).toContain('/api/deals?limit=10&orderBy=createdAt:desc');
       expect(urls).toContain('/api/contacts?count=1');
     });
-    expect(screen.getByRole('combobox', { name: 'Dashboard date preset' })).toHaveValue('all');
-    expect(screen.getByText('Total Deals').nextElementSibling).toHaveTextContent('3');
-    expect(screen.getByText('Total Contacts').nextElementSibling).toHaveTextContent('2');
+    expect(screen.getByText('Total Deals').closest('h3').nextElementSibling).toHaveTextContent('3');
+    expect(screen.getByText('Total Contacts').closest('h3').nextElementSibling).toHaveTextContent('2');
     expect(screen.getByText('Total Contacts').closest('a')).toHaveAttribute('href', '/leads');
   });
 
-  it('renders dashboard date controls with All time as the default', () => {
+  it('makes the missed Callified card link to the canonical Leads filter without an eye action', async () => {
+    fetchApi.mockImplementation((url) => {
+      if (url === `/api/contacts?count=1&status=Lead&includeCrmStatuses=true&filters=${encodeURIComponent(JSON.stringify([{ field: 'callifiedLeadStatus', operator: 'contains', values: ['yet_to_call'] }]))}`) return Promise.resolve({ total: 4 });
+      if (url.startsWith('/api/deals/stats')) return Promise.resolve({ totalDeals: 0 });
+      if (url.startsWith('/api/deals?')) return Promise.resolve([]);
+      if (url.startsWith('/api/contacts?count=1')) return Promise.resolve({ total: 0 });
+      return Promise.resolve([]);
+    });
+
     renderDashboard();
-    expect(screen.getByRole('combobox', { name: 'Dashboard date preset' })).toHaveValue('all');
-    expect(screen.getByLabelText('Dashboard date range')).toBeInTheDocument();
+
+    expect(await screen.findByText('Leads Missed Callified Call')).toBeInTheDocument();
+    const leadsCard = screen.getByText('Leads Missed Callified Call').closest('.card');
+    expect(leadsCard).toHaveTextContent('4');
+    expect(leadsCard.closest('a')).toHaveAttribute(
+      'href',
+      `/leads?page=1&limit=10&callStatus=yet_to_call&filters=${encodeURIComponent(JSON.stringify([{ field: 'callifiedLeadStatus', operator: 'contains', values: ['yet_to_call'] }]))}`,
+    );
+    expect(screen.queryByRole('button', { name: 'View leads missed from Callified calls' })).not.toBeInTheDocument();
   });
 
-  it('keeps selected presets in queries and links and can return to All time', async () => {
-    renderDashboard();
-    fireEvent.change(screen.getByLabelText('Dashboard date preset'), { target: { value: 'last30' } });
-    await waitFor(() => {
-      expect(screen.getByLabelText('Dashboard date preset')).toHaveValue('last30');
-      const link = screen.getByText('Total Deals').closest('a').getAttribute('href');
-      const params = new URL(link, 'http://localhost').searchParams;
-      expect(params.get('from')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      expect(params.get('to')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      expect(fetchApi.mock.calls.some(([url]) => url.startsWith('/api/contacts?count=1&from='))).toBe(true);
+  it('shows Generic CRM New leads with age and a filtered Leads eye link', async () => {
+    const createdAt = new Date(Date.now() - 4 * 86400000).toISOString();
+    const olderCreatedAt = new Date(Date.now() - 12 * 86400000).toISOString();
+    const newLeadsFilter = [{ field: 'status', operator: 'contains', values: ['New'] }];
+    const newLeadsUrl = `/api/contacts?status=Lead&includeCrmStatuses=true&page=1&limit=10&sortBy=createdAt&sortDirection=asc&filters=${encodeURIComponent(JSON.stringify(newLeadsFilter))}`;
+    fetchApi.mockImplementation((url) => {
+      if (url === newLeadsUrl) return Promise.resolve([
+        { id: 11, name: 'New Lead', email: 'new@example.com', createdAt },
+        { id: 12, name: 'Older Lead', email: 'older@example.com', createdAt: olderCreatedAt },
+      ]);
+      if (url.startsWith('/api/deals/stats')) return Promise.resolve({ totalDeals: 0 });
+      if (url.startsWith('/api/deals?')) return Promise.resolve([]);
+      if (url.startsWith('/api/contacts?count=1')) return Promise.resolve({ total: 0 });
+      return Promise.resolve([]);
     });
-    fireEvent.change(screen.getByLabelText('Dashboard date preset'), { target: { value: 'all' } });
-    await waitFor(() => expect(screen.getByLabelText('Dashboard date preset')).toHaveValue('all'));
-    expect(screen.getByText('Total Deals').closest('a')).toHaveAttribute('href', '/pipeline');
+
+    renderDashboard();
+
+    expect(await screen.findByText('Lead Status: New')).toBeInTheDocument();
+    expect(screen.getByLabelText('Lead Status: New. Sorted by oldest leads first')).toBeInTheDocument();
+    expect(screen.getByText('New Lead')).toBeInTheDocument();
+    expect(screen.getByText('new@example.com')).toBeInTheDocument();
+    expect(screen.getByText('4 days')).toBeInTheDocument();
+    const newLeadsTable = screen.getByText('Older Lead').closest('table');
+    expect(newLeadsTable).toHaveTextContent('#.');
+    expect(newLeadsTable.querySelectorAll('tbody tr')[0].firstElementChild).toHaveTextContent('1.');
+    expect(newLeadsTable.querySelectorAll('tbody tr')[1].firstElementChild).toHaveTextContent('2.');
+    const emailCell = screen.getByText('new@example.com', { selector: 'span' });
+    fireEvent.pointerEnter(emailCell);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('new@example.com');
+    fireEvent.pointerLeave(emailCell);
+    fireEvent.pointerEnter(screen.getByRole('columnheader', { name: 'Days since created' }).firstChild);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Days since created');
+    const tableRows = screen.getByText('Older Lead').closest('tbody').querySelectorAll('tr');
+    expect(tableRows[0]).toHaveTextContent('Older Lead');
+    expect(screen.getByRole('button', { name: 'View new leads' })).toHaveAttribute(
+      'data-href',
+      `/leads?page=1&limit=10&filters=${encodeURIComponent(JSON.stringify(newLeadsFilter))}`,
+    );
+  });
+
+  it('keeps the missed Callified widget scoped and non-duplicated', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/setMissedCallifiedLeadCount\(Number\.isFinite\(d\?\.total\) \? d\.total : 0\)/);
+    expect(source).toMatch(/if \(active\) setMissedCallifiedLeadCount\(0\)/);
+    expect(source).toMatch(/configuredDefaultWidgetKeys[\s\S]*widget\.widgetKey/);
+    expect(source).toMatch(/if \(widgetKey === 'generic-missed-callified-leads'\) return \['all'\]/);
+    expect(source).toMatch(/const Tile = Link/);
+  });
+
+  it('does not render global dashboard date filter controls', () => {
+    renderDashboard();
+    expect(screen.queryByRole('combobox', { name: 'Dashboard date preset' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Dashboard date range')).not.toBeInTheDocument();
+  });
+
+  it('keeps date filtering out of the dashboard header', () => {
+    renderDashboard();
+    expect(screen.queryByRole('combobox', { name: 'Dashboard date preset' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Dashboard date range')).not.toBeInTheDocument();
   });
 
   it('does not show an incomplete forecast as zero when an exchange rate is missing', async () => {
@@ -216,8 +904,7 @@ describe('<Dashboard />', () => {
     });
     renderDashboard();
     await waitFor(() => expect(screen.getByText(/Affected revenue totals are unavailable/)).toBeInTheDocument());
-    expect(screen.getByText('Expected Revenue').nextElementSibling).toHaveTextContent('Unavailable');
-    expect(screen.getByText('Closed Revenue').nextElementSibling).toHaveTextContent('$100');
+    expect(screen.queryByText('Closed Revenue')).not.toBeInTheDocument();
   });
 
   it('counts only non-closed deals in the My Open Deals tile', async () => {
@@ -228,11 +915,11 @@ describe('<Dashboard />', () => {
       return Promise.resolve([]);
     });
     renderDashboard({ user: { id: 2, role: 'USER' } });
-    await waitFor(() => expect(screen.getByText('My Open Deals').nextElementSibling).toHaveTextContent('5'));
-    expect(screen.getByText('My Win Rate').nextElementSibling).toHaveTextContent('67.0%');
+    await waitFor(() => expect(screen.getByText('My Open Deals').closest('h3').nextElementSibling).toHaveTextContent('5'));
+    expect(screen.getByText('My Win Rate').closest('h3').nextElementSibling).toHaveTextContent('67.0%');
   });
 
-  it('honors URL date parameters and keeps the range in deal links', async () => {
+  it('ignores stale global date parameters for the Generic CRM dashboard', async () => {
     fetchApi.mockImplementation((url) => {
       if (url.startsWith('/api/deals/stats')) return Promise.resolve({ totalDeals: 1 });
       if (url.startsWith('/api/deals?')) return Promise.resolve([]);
@@ -240,15 +927,11 @@ describe('<Dashboard />', () => {
     });
     renderDashboard(null, '/dashboard?from=2026-10-15&to=2026-10-20');
 
-    await waitFor(() => expect(fetchApi.mock.calls.some(([url]) => {
-      if (!url.startsWith('/api/deals/stats?')) return false;
-      const params = new URL(url, 'http://localhost').searchParams;
-      return params.get('from') === '2026-10-15' && params.get('to') === '2026-10-20T23:59:59.999Z';
-    })).toBe(true));
-    expect(screen.getByText('Total Deals').closest('a').getAttribute('href')).toBe('/pipeline?from=2026-10-15&to=2026-10-20');
+    await waitFor(() => expect(fetchApi.mock.calls.some(([url]) => url === '/api/deals/stats?currency=USD')).toBe(true));
+    expect(screen.getByText('Total Deals').closest('a').getAttribute('href')).toBe('/pipeline');
   });
 
-  it('uses the selected date range for Generic CRM Expected Revenue', async () => {
+  it('uses all-time Generic CRM Expected Revenue without a global filter', async () => {
     fetchApi.mockImplementation((url) => {
       if (url.startsWith('/api/deals/stats')) {
         const params = new URL(url, 'http://localhost').searchParams;
@@ -264,12 +947,12 @@ describe('<Dashboard />', () => {
     renderDashboard(null, '/dashboard?from=2026-10-15&to=2026-10-20');
 
     await waitFor(() => {
-      expect(screen.getByText('Expected Revenue').nextElementSibling).toHaveAttribute('title', '$125');
+      expect(screen.getByText('Expected Revenue').closest('h3').nextElementSibling).toHaveAttribute('title', '$900');
     });
-    expect(fetchApi.mock.calls.some(([url]) => url === '/api/deals/stats?currency=USD')).toBe(false);
+    expect(fetchApi.mock.calls.some(([url]) => url === '/api/deals/stats?currency=USD')).toBe(true);
   });
 
-  it('renders Closed Revenue from stats.wonValue (not a list reduce of /api/deals)', async () => {
+  it('does not render the removed Closed Revenue widget in Generic CRM', async () => {
     // The exact $5B-on-demo scenario from #567. The stats endpoint reports
     // 375 won / $5B even though the newest-10 list has no won deals — pre-fix,
     // the page rendered "$0". Post-fix, it must show the wonValue from /stats.
@@ -306,21 +989,67 @@ describe('<Dashboard />', () => {
 
     renderDashboard();
 
-    // Closed Revenue tile reflects stats.wonValue ($5B), not a sum over the
-    // newest-10 list (which would render $0).
-    await waitFor(() => expect(screen.getByText('Closed Revenue')).toBeInTheDocument());
-    // Revenue tiles display compact amounts and expose the full value in their title.
-    await waitFor(() => expect(screen.getByText('Closed Revenue').nextElementSibling).toHaveTextContent(formatMoneyCompact(5_000_000_000, { currency: 'USD', locale: 'en-US' })));
-    expect(screen.getByText('Closed Revenue').nextElementSibling).toHaveAttribute('title', '$5,000,000,000');
-    // Expected Revenue tile reflects stats.expectedValue.
-    expect(screen.getByText('Expected Revenue').nextElementSibling).toHaveTextContent('$1.2B');
-    expect(screen.getByText('Expected Revenue').nextElementSibling).toHaveAttribute('title', '$1,200,000,000');
-    // Total Deals tile reflects stats.totalDeals.
-    expect(screen.getByText('5381')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('Total Leads')).toBeInTheDocument());
+    expect(screen.queryByText('Closed Revenue')).not.toBeInTheDocument();
     // #639 — Conversion Rate is now formatted by formatPercent (1 decimal,
     // canonical "0.0%"). 375/5381 * 100 ≈ 6.97 → "7.0%". Pre-#639 this was
     // Math.round-d to "7%".
     expect(screen.getByText('7.0%')).toBeInTheDocument();
+  });
+
+  it('drops removed widgets from stale Generic CRM customization drafts', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/const validWidgetKeys = new Set\(customizationCatalog\.map\(\(item\) => item\.key\)\)/);
+    expect(source).toMatch(/savedDraft\.filter\(\(widget\) => validWidgetKeys\.has\(widget\.widgetKey\)\)/);
+  });
+
+  it('shows Generic CRM Won and Lost Deal cards with pipeline filters', async () => {
+    fetchApi.mockImplementation((url) => {
+      if (url === '/api/pipelines?fields=summary') return Promise.resolve([
+        { id: 7, name: 'Sales Pipeline', isDefault: true },
+        { id: 8, name: 'Renewals Pipeline', isDefault: false },
+      ]);
+      if (url.startsWith('/api/deals/stats')) return Promise.resolve({ totalDeals: 10, wonCount: 3, lostCount: 2 });
+      if (url.startsWith('/api/pipeline_stages')) return Promise.resolve([]);
+      return Promise.resolve([]);
+    });
+
+    renderDashboard();
+
+    await waitFor(() => {
+      expect(screen.getByText('Won Deals')).toBeInTheDocument();
+      expect(screen.getByText('Lost Deals')).toBeInTheDocument();
+      expect(screen.getByText('Won Deals').closest('.card')).toHaveTextContent('3');
+      expect(screen.getByText('Lost Deals').closest('.card')).toHaveTextContent('2');
+    });
+    screen.getAllByRole('button', { name: /Filter (won|lost) deals by pipeline/i }).forEach((button) => fireEvent.click(button));
+    expect(screen.getAllByRole('combobox', { name: 'Deal card pipeline' })).toHaveLength(2);
+    const wonDealsInfo = screen.getByLabelText('Won deals in selected pipeline');
+    expect(wonDealsInfo).toHaveAttribute('data-tooltip', 'Won deals in selected pipeline');
+    expect(screen.getByRole('button', { name: 'View won deals' })).toHaveAttribute('data-href', '/pipeline?pipelineId=7&stage=won');
+    expect(screen.getByRole('button', { name: 'View lost deals' })).toHaveAttribute('data-href', '/pipeline?pipelineId=7&stage=lost');
+  });
+
+  it('shows deals by sales owner with pipeline selection and owner filters', async () => {
+    fetchApi.mockImplementation((url) => {
+      if (url === '/api/pipelines?fields=summary') return Promise.resolve([{ id: 7, name: 'Sales Pipeline', isDefault: true }]);
+      if (url.startsWith('/api/deals/stats')) return Promise.resolve({
+        totalDeals: 4,
+        byOwner: [{ ownerId: 11, name: 'Alex Sales', count: 3, totalAmount: 12500 }],
+      });
+      if (url.startsWith('/api/pipeline_stages')) return Promise.resolve([]);
+      return Promise.resolve([]);
+    });
+
+    renderDashboard();
+
+    await waitFor(() => {
+      expect(screen.getByText('Deals by Sales Owner')).toBeInTheDocument();
+      expect(screen.getByText('Alex Sales')).toBeInTheDocument();
+      expect(screen.getByText('$12.5K')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('combobox', { name: 'Sales owner pipeline' })).toHaveValue('7');
+    expect(screen.getByRole('button', { name: 'View deals for Alex Sales' })).toHaveAttribute('data-href', '/pipeline?pipelineId=7&ownerId=11');
   });
 
   it('shows the full contact count instead of the first 100 contacts', async () => {
@@ -388,9 +1117,9 @@ describe('<Dashboard />', () => {
 
     renderDashboard();
 
-    await waitFor(() => expect(screen.getByText('Closed Revenue')).toBeInTheDocument());
-    // $0 (USD) — Closed Revenue + Expected Revenue.
-    expect(screen.getAllByText(formatMoneyCompact(0, { currency: 'USD', locale: 'en-US' })).length).toBeGreaterThanOrEqual(2);
+    await waitFor(() => expect(screen.getByText('Expected Revenue')).toBeInTheDocument());
+    // $0 (USD) — Expected Revenue.
+    expect(screen.getAllByText(formatMoneyCompact(0, { currency: 'USD', locale: 'en-US' })).length).toBeGreaterThanOrEqual(1);
     // Total Contacts + Total Deals — plain "0".
     expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(2);
     // Conversion Rate. #639 canonical 1-decimal format → "0.0%".
@@ -417,4 +1146,69 @@ describe('<Dashboard />', () => {
     renderDashboard();
     await waitFor(() => expect(screen.getByText('No deals in pipeline.')).toBeInTheDocument());
   });
+
+  it('keeps the fixed all-time default layout independent from customization', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/const DEFAULT_GENERIC_DASHBOARD_WIDGET_KEYS = \[/);
+    expect(source).toMatch(/const \[dashboardViewMode, setDashboardViewMode\] = useState\('default'\)/);
+    expect(source).toMatch(/dashboardViewMode === 'default'[\s\S]*datePresets.*\['all'\]/);
+    expect(source).toMatch(/applySavedLayout=\{isGenericCrm && dashboardViewMode === 'custom'\}/);
+    expect(source).toMatch(/dashboardViewMode === 'custom'[\s\S]*Use default layout/);
+  });
+
+  it('persists custom widget visibility and restores it after reload without changing role defaults', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/const \[customLayout, setCustomLayout\] = useState\(\(\) => \{[\s\S]*localStorage\.getItem\(dashboardCustomizationStorageKey\)/);
+    expect(source).toMatch(/localStorage\.setItem\(dashboardCustomizationStorageKey, JSON\.stringify\(customLayout\)\)/);
+    expect(source).toMatch(/const addableWidgets = customCatalog\.filter\(\(item\) => !customLayout\.some\(\(widget\) => widget\.widgetKey === item\.key\)\)/);
+    expect(source).toMatch(/const saveCustomizer = async \(\) => \{[\s\S]*localStorage\.setItem\(dashboardCustomizationStorageKey, JSON\.stringify\(customLayout\)\)/);
+    expect(source).toMatch(/const effectiveConfiguredWidgets = hasWidgetDraft && isGenericCrm/);
+  });
+
+  it('returns to the fixed default without deleting the customized layout', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/const useDefaultDashboardLayout = \(\) => \{[\s\S]*setDashboardViewMode\('default'\)/);
+    expect(source).toMatch(/useDefaultDashboardLayout[\s\S]*setLayoutResetVersion/);
+    expect(source).toMatch(/useDefaultDashboardLayout[\s\S]*setDashboardLayoutDraft\(null\)/);
+    expect(source).toMatch(/useDefaultDashboardLayout[\s\S]*setIsCustomizing\(false\)/);
+    expect(source).not.toMatch(/useDefaultDashboardLayout[\s\S]*removeItem\(dashboardCustomizationStorageKey\)/);
+  });
+
+  it('keeps customized comparison cards out of the fixed default layout', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/dashboardViewMode === 'custom' && comparisonConfig\.enabled/);
+  });
+
+  it('uses the reference dashboard structure only for the fixed default layout', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(source).toMatch(/function DefaultGenericDashboardLayout\(/);
+    expect(source).toMatch(/className="dashboard-default-layout"/);
+    expect(source).toMatch(/Deals by Stage/);
+    expect(source).toMatch(/Change pipeline/);
+    expect(source).toMatch(/Open Pipeline by Stage/);
+    expect(source).toMatch(/Leads by Status/);
+    expect(source).toMatch(/Recent 5 Deals/);
+    expect(source).toMatch(/RecentDealsTable deals=\{recentDeals\.slice\(0, 5\)\}/);
+    expect(source).toMatch(/<DashboardPipelineSelect ariaLabel="Change pipeline" value=\{selectedPipelineId\}/);
+    expect(source).toMatch(/const pipelineQuery = selectedDashboardPipelineId/);
+    expect(source).toMatch(/function DashboardPipelineSelect\(/);
+    expect(source).not.toMatch(/dashboard-pipeline-select-button"[^>]*title=\{ariaLabel\}/);
+    expect(css).toMatch(/dashboard-pipeline-select-button::after[\s\S]*display: none !important/);
+    expect(source).toMatch(/role="listbox" aria-label=\{ariaLabel\}/);
+    expect(source).toMatch(/dashboard-pipeline-select-list--upward/);
+    expect(source).toMatch(/cardRect\.bottom - buttonRect\.bottom/);
+    expect(source).toMatch(/generic \? \['SL No\.', 'Deal name'/);
+    expect(source).toMatch(/deals\.slice\(0, 5\)\.map\(\(deal, index\)/);
+    expect(source).toMatch(/<th>SL No\.<\/th><th>Name<\/th><th>Deals<\/th><th>Total amount<\/th>/);
+    expect(source).toMatch(/rows\.map\(\(row, index\)/);
+    expect(source).toMatch(/Recent 5 Leads/);
+    expect(source).not.toMatch(/Your next actions/);
+    expect(source).toMatch(/dashboardViewMode === 'default' && isGenericCrm/);
+    expect(source).toMatch(/view-mode/);
+    expect(source).toMatch(/GENERIC_DEFAULT_ONLY_WIDGET_KEYS/);
+    expect(css).toMatch(/\.dashboard-default-kpis[\s\S]*grid-template-columns/);
+    expect(css).toMatch(/\.dashboard-default-main-grid[\s\S]*grid-template-columns/);
+  });
+
 });

@@ -39,6 +39,7 @@ const TEAM = {
 
 describe("<SalesTeams />", () => {
   beforeEach(() => {
+    localStorage.clear();
     fetchApiMock.mockReset();
     notifyMock.confirm.mockReset();
     notifyMock.confirm.mockResolvedValue(true);
@@ -49,6 +50,23 @@ describe("<SalesTeams />", () => {
 
   afterEach(() => {
     delete document.body.dataset.vertical;
+  });
+
+  it("validates generic names while typing and clears the automatic draft", async () => {
+    document.body.dataset.vertical = "generic";
+    fetchApiMock.mockImplementation((url) => Promise.resolve(url === "/api/staff?fields=summary" ? STAFF : []));
+    render(<SalesTeams />);
+    fireEvent.click(await screen.findByRole("button", { name: "Create team" }));
+    const dialog = await screen.findByRole("dialog", { name: "Create team" });
+    const input = within(dialog).getByRole("textbox", { name: /Team name/ });
+    fireEvent.change(input, { target: { value: "123Team" } });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("start with a letter");
+    fireEvent.change(input, { target: { value: "North Team" } });
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(localStorage.getItem("sales-team-draft:tenant:user")).toContain("North Team");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear" }));
+    expect(input).toHaveValue("");
+    expect(localStorage.getItem("sales-team-draft:tenant:user")).toBeNull();
   });
 
   it("loads teams and renders the directory columns and team details", async () => {
@@ -176,8 +194,10 @@ describe("<SalesTeams />", () => {
     expect(managerSelect).toBeInTheDocument();
     expect(memberSelect).toBeInTheDocument();
     expect(memberSelect).toHaveAttribute("aria-required", "true");
-    const memberLabel = within(dialog).getByText("Team members *");
+    const memberLabel = dialog.querySelector('label[for="sales-team-member-select"]');
     expect(memberLabel.tagName).toBe("LABEL");
+    expect(memberLabel).toHaveTextContent("Team members *");
+    expect(memberLabel.querySelector("span")).toHaveStyle({ color: "var(--danger-color, #dc2626)" });
     expect(memberLabel).toHaveAttribute("for", "sales-team-member-select");
     expect(memberLabel).toHaveStyle({ fontWeight: "600" });
     expect(within(managerSelect).getByRole("option", { name: "Jordan Manager (MANAGER)" })).toBeInTheDocument();
@@ -255,7 +275,9 @@ describe("<SalesTeams />", () => {
     fireEvent.click(await screen.findByRole("button", { name: `Edit ${TEAM.name}` }));
     const details = await screen.findByRole("dialog", { name: "Edit team" });
     expect(within(details).getByRole("heading", { name: "Edit team" })).toBeInTheDocument();
-    expect(within(details).getByText("Team name *")).toBeInTheDocument();
+    const nameLabel = within(details).getByRole("textbox", { name: "Team name" }).closest("label");
+    expect(nameLabel).toHaveTextContent("Team name *");
+    expect(nameLabel.querySelector("span span")).toHaveStyle({ color: "var(--danger-color, #dc2626)" });
     const body = details.querySelector(".sales-team-details-body--editing");
     const description = within(details).getByRole("textbox", { name: "Description" });
     const territory = within(details).getByRole("combobox", { name: "Territory assignment mode" });

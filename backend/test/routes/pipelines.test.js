@@ -703,6 +703,16 @@ describe('POST / — create pipeline', () => {
     expect(writeAuditMock).not.toHaveBeenCalled();
   });
 
+  test('rejects a numbers-only Generic CRM pipeline name', async () => {
+    const res = await request(makeApp())
+      .post('/api/pipelines')
+      .set('Authorization', makeBearer())
+      .send({ name: '12345', stages: [{ name: 'New' }] });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('PIPELINE_NAME_LETTER_REQUIRED');
+    expect(prisma.pipeline.create).not.toHaveBeenCalled();
+  });
+
   test('non-ADMIN role is rejected with 403 (#527 admin-only writes)', async () => {
     const res = await request(makeApp())
       .post('/api/pipelines')

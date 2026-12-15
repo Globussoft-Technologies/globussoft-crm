@@ -2047,6 +2047,12 @@ router.post(
       const tenantCurrency = requestedCurrency || (await prisma.tenant.findUnique({
         where: { id: req.user.tenantId }, select: { defaultCurrency: true },
       }))?.defaultCurrency || "USD";
+      const genericStatus = req.user.vertical === "generic"
+        ? String(req.body.status || "UNPAID").trim().toUpperCase()
+        : null;
+      if (genericStatus && !["UNPAID", "PAID", "OVERDUE"].includes(genericStatus)) {
+        return res.status(400).json({ error: "Invalid invoice status", code: "INVALID_STATUS" });
+      }
       const invoiceAmountToSave = Math.round((resolvedInvoiceAmount ?? amt) * 100) / 100;
       const wellnessBalance = Math.round(
         (invoiceAmountToSave - wellnessPaymentTotal + Number.EPSILON) * 100,
@@ -2070,6 +2076,8 @@ router.post(
         ...wellnessData,
         ...(req.user.vertical === "generic"
           ? {
+              status: genericStatus,
+              paidAt: genericStatus === "PAID" ? new Date() : null,
               gstRate: req.body.gstRate === undefined || req.body.gstRate === "" || req.body.gstRate === null ? null : Number(req.body.gstRate),
               includeGstInPdf: true,
             }

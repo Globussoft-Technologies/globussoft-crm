@@ -101,6 +101,8 @@ describe("CsvImportExportToolbar", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Import Leads from CSV" });
     expect(dialog.querySelector(".glass")).toHaveStyle({ background: "var(--modal-bg, #ffffff)", opacity: "1" });
+    const template = screen.getByRole('button', { name: 'Download CSV template' });
+    expect(template).toHaveClass('generic-import-template-download');
   });
 
   it("uses the Leads base name for the downloadable import template", async () => {

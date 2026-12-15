@@ -32,6 +32,31 @@ function declarationsFor(selector) {
 }
 
 describe('Generic CRM Support Tickets layout', () => {
+  it('fits ticket details to their content and keeps the modal still on hover', () => {
+    expect(declarationsFor('body[data-vertical="generic"] .tickets-detail-modal')).toMatchObject({
+      height: 'auto !important',
+      'block-size': 'fit-content !important',
+      'max-height': 'calc(100dvh - 2rem)',
+    });
+    expect(declarationsFor('.tickets-detail-content')).toMatchObject({ flex: 'none' });
+    expect(declarationsFor('body[data-vertical="generic"] .tickets-detail-modal--compact')).toMatchObject({
+      display: 'block !important',
+      height: 'fit-content !important',
+    });
+    expect(declarationsFor('body[data-vertical="generic"] .tickets-detail-content--compact')).toMatchObject({
+      display: 'block',
+      height: 'fit-content !important',
+      flex: '0 0 auto !important',
+      overflow: 'visible',
+    });
+    expect(declarationsFor('body[data-vertical="generic"] .tickets-detail-backdrop')).toMatchObject({ 'overflow-y': 'auto' });
+    expect(declarationsFor('body[data-vertical="generic"] .tickets-detail-modal.card:hover')).toMatchObject({
+      transform: 'none !important',
+      'border-color': 'var(--border-color) !important',
+    });
+    expect(declarationsFor('body[data-vertical="generic"] .tickets-detail-modal.card::before')).toMatchObject({ display: 'none !important' });
+  });
+
   it('matches the Leads page with one equal shell inset on every side', () => {
     expect(declarationsFor(
       'body[data-vertical="generic"] .app-main > main.generic-page-content:has(.tickets-page)',

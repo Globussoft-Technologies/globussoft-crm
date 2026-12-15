@@ -112,11 +112,11 @@ const emailRouter = requireCJS('../../routes/email');
  * router sees req.user populated. Default role is ADMIN; override to USER
  * to exercise the verifyRole(['ADMIN']) denial path.
  */
-function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN' } = {}) {
+function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN', vertical = 'generic' } = {}) {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
-    req.user = { userId, tenantId, role };
+    req.user = { userId, tenantId, role, vertical };
     next();
   });
   app.use('/api/email', emailRouter);
@@ -174,7 +174,12 @@ describe('GET / — inbox counter (#402)', () => {
     expect(res.body).toEqual({ total: 3 });
     const args = prisma.emailMessage.count.mock.calls[0][0];
     expect(args.where.read).toBe(false);
-    expect(args.where.direction).toBe('INBOUND');
+    expect(args.where.direction).toBeUndefined();
+  });
+
+  test('?unread=1 keeps the inbound-only badge for travel and wellness', async () => {
+    await request(makeApp({ vertical: 'travel' })).get('/api/email?unread=1');
+    expect(prisma.emailMessage.count).toHaveBeenCalledWith({ where: { tenantId: 1, read: false, direction: 'INBOUND' } });
   });
 
   test('?folder=inbox adds direction:INBOUND', async () => {

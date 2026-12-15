@@ -95,6 +95,36 @@ beforeEach(() => {
 });
 
 describe('DealModal — add deal drawer', () => {
+  it('shows required errors on blur and omits the generic pipeline placeholder', async () => {
+    mockLists();
+    renderModal({ contact: null });
+    const pipeline = await screen.findByLabelText('Pipeline');
+    expect(within(pipeline).queryByRole('option', { name: 'Select pipeline' })).toBeNull();
+    const search = screen.getByLabelText('Search related customer');
+    const user = userEvent.setup();
+    await user.click(search);
+    await user.tab();
+    expect(screen.getByText('Select a related lead.')).toBeTruthy();
+    await user.click(screen.getByLabelText('Deal name'));
+    await user.tab();
+    expect(screen.getByText('Enter a deal name.')).toBeTruthy();
+    await user.click(screen.getByLabelText('Deal value'));
+    await user.tab();
+    expect(screen.getByText('Enter a deal value greater than zero.')).toBeTruthy();
+  });
+  it('accepts ordinary decimal deal values without exponent notation in Generic CRM', async () => {
+    mockLists();
+    const user = userEvent.setup();
+    renderModal();
+    const value = screen.getByLabelText('Deal value');
+    expect(value).toHaveAttribute('type', 'text');
+    await user.type(value, '2243e5');
+    expect(value).toHaveValue('22435');
+    await user.clear(value);
+    await user.type(value, '2243.50');
+    expect(value).toHaveValue('2243.50');
+  });
+
   it('shows Generic CRM contact and deal details and loads dynamic stages', async () => {
     mockLists();
     const user = userEvent.setup();
@@ -158,6 +188,8 @@ describe('DealModal — add deal drawer', () => {
     await user.selectOptions(await screen.findByLabelText('Pipeline'), '__create_pipeline__');
 
     const dialog = await screen.findByRole('dialog', { name: 'Create Pipeline' });
+    expect(within(dialog).getByText('Pipeline Name', { exact: false }).querySelector('span')).toHaveStyle({ color: '#dc2626' });
+    expect(within(dialog).getByText('Stages', { exact: false }).querySelector('span')).toHaveStyle({ color: '#dc2626' });
     expect(within(dialog).getByText('Add at least one stage.')).toBeTruthy();
     expect(within(dialog).queryByText('Required')).toBeNull();
     await user.type(within(dialog).getByPlaceholderText('e.g. Enterprise Sales'), 'Custom Pipeline');
@@ -301,8 +333,21 @@ describe('DealModal — add deal drawer', () => {
     await selectPipeline(user);
     await user.clear(screen.getByLabelText('Deal value'));
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    expect(notifyObj.error).toHaveBeenCalledWith('Enter a deal value greater than zero.');
+    expect(screen.getByText('Enter a deal value greater than zero.')).toBeTruthy();
+    expect(notifyObj.error).not.toHaveBeenCalled();
     expect(fetchApiMock.mock.calls.some((c) => c[0] === '/api/deals' && c[1]?.method === 'POST')).toBe(false);
+  });
+
+  it('flags an oversized deal value while typing and blocks Save without a toast', async () => {
+    mockLists();
+    const user = userEvent.setup();
+    renderModal();
+    const value = screen.getByLabelText('Deal value');
+    await user.type(value, '4545666666777889898989');
+    expect(screen.getByText('Deal value cannot exceed 1,000,000,000,000.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(fetchApiMock.mock.calls.some((c) => c[0] === '/api/deals' && c[1]?.method === 'POST')).toBe(false);
+    expect(notifyObj.error).not.toHaveBeenCalled();
   });
 
   it('does not render product controls for generic CRM', async () => {

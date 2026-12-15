@@ -23,6 +23,7 @@ test('shows dynamic fields, separate source and medium, dates and backend pagina
   expect(await screen.findByText('Google')).toBeInTheDocument();
   expect(screen.getByText('Blue rows are exact duplicate submissions.').closest('[title]')).toHaveAttribute('title', 'Blue rows have exactly matching submitted field and file values. Red rows have a deleted, missing, or inaccessible related record.');
   for (const name of ['Source', 'Medium', 'Created', 'Last Updated']) expect(screen.getByRole('columnheader', { name })).toBeInTheDocument();
+  expect(screen.getByText('01 Jan 2026, 12:00 AM')).toBeInTheDocument();
   const presentRow = screen.getByText('Website').closest('tr');
   expect(presentRow).not.toHaveStyle({ color: '#1d4ed8' });
   const duplicateRows = screen.getAllByText('Duplicate Website').map((cell) => cell.closest('tr'));

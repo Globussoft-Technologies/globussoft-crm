@@ -121,3 +121,7 @@
   font-weight: 600;
   white-space: nowrap;
 }
+.lead-dial-runs{position:relative}
+.dial-run-refresh-overlay{position:absolute;inset:0;z-index:2;display:grid;place-items:center;background:color-mix(in srgb,var(--bg-color) 65%,transparent);border-radius:inherit}
+.dial-run-refresh-spinner{width:24px;height:24px;border:3px solid var(--border-color);border-top-color:var(--primary-color,var(--accent-color));border-radius:50%;animation:dial-run-refresh-spin .7s linear infinite}
+@keyframes dial-run-refresh-spin{to{transform:rotate(360deg)}}

@@ -698,7 +698,7 @@ describe('<Invoices /> — page surface', () => {
     fetchApiMock.mockClear();
     fetchApiMock.mockImplementation((url, opts) => {
       if (url === '/api/billing' && opts?.method === 'POST') {
-        return Promise.resolve({ id: 4, invoiceNum: 'INV-004', status: 'UNPAID' });
+        return Promise.resolve({ id: 4, invoiceNum: 'INV-004', status: 'PAID' });
       }
       return defaultFetchMock(url, opts);
     });
@@ -717,6 +717,7 @@ describe('<Invoices /> — page surface', () => {
     fireEvent.change(screen.getByLabelText(/^Issue date$/i), { target: { value: new Date().toISOString().slice(0, 10) } });
     const dateInput = screen.getByLabelText(/^Due date$/i);
     fireEvent.change(dateInput, { target: { value: '2099-07-01' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Invoice status' }), { target: { value: 'PAID' } });
 
     fireEvent.click(screen.getByRole('button', { name: /Issue Invoice/i }));
 
@@ -729,6 +730,7 @@ describe('<Invoices /> — page surface', () => {
       expect(body.contactId).toBe('1');
       expect(body.amount).toBe('999.99');
       expect(body.currency).toBe('USD');
+      expect(body.status).toBe('PAID');
       expect(body.issuedDate).toMatch(/T/);
       expect(body.dueDate).toBe('2099-07-01');
       expect(body.includeGstInPdf).toBe(true);

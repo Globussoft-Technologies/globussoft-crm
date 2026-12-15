@@ -146,13 +146,24 @@ describe('getCatalogForVertical (vertical-aware filtering)', () => {
     const list = getCatalogForVertical('generic');
     const keys = list.map((w) => w.key);
     expect(keys).toEqual([
-      'generic-closed-revenue',
+      'generic-total-leads',
+      'generic-missed-callified-leads',
       'generic-expected-revenue',
       'generic-total-contacts',
       'generic-conversion-rate',
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',
+      'generic-leads-by-medium',
+      'generic-leads-by-form',
+      'generic-recent-leads',
+      'generic-new-leads-not-contacted',
+      'generic-won-deals',
+      'generic-lost-deals',
+      'generic-deals-by-owner',
+      'generic-leads-by-owner',
+      'generic-leads-by-status',
+      'generic-top-customer-revenue',
     ]);
     expect(keys).not.toContain('quick-links');
     expect(list.find((widget) => widget.key === 'generic-total-contacts')?.requiredPermissions)

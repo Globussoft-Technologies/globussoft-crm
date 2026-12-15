@@ -169,11 +169,12 @@ beforeEach(() => {
 
 describe('POST /send-email linked-contact activity', () => {
   test('keeps the email send successful when the best-effort activity write throws synchronously', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ emailRetention: true, vertical: 'travel' });
     prisma.activity.create.mockImplementationOnce(() => {
       throw new Error('Activity model unavailable');
     });
 
-    const response = await request(makeApp())
+    const response = await request(makeApp({ vertical: 'travel' }))
       .post('/api/communications/send-email')
       .send({
         to: 'contact-linked@example.com',
@@ -467,6 +468,19 @@ describe('POST /send-email — Travel SendGrid BYOK identity', () => {
     });
     expect(prisma.emailMessage.delete).toHaveBeenCalledWith({ where: { id: 1001 } });
   });
+
+  test('keeps a Generic CRM email for local tracking when SendGrid is unconfigured', async () => {
+    const res = await request(makeApp())
+      .post('/api/communications/send-email')
+      .send({ to: 'client@example.com', subject: 'Follow up', body: 'Hello' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.delivered).toBe(false);
+    expect(res.body.reason).toBe('no_api_key');
+    expect(res.body.email.id).toBe(1001);
+    expect(prisma.emailTracking.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.emailMessage.delete).not.toHaveBeenCalled();
+  });
 });
 
 // ─── GET /inbox?folder=… — Sent folder query (#624) ────────────────
@@ -590,7 +604,7 @@ describe('GET /inbox — #624 folder filter', () => {
 });
 
 describe('POST /inbox/mark-all-* — Generic bulk inbox actions', () => {
-  test('marks only unread inbound messages as read for the current tenant', async () => {
+  test('marks all unread Generic CRM messages across folders and pages as read for the current tenant', async () => {
     prisma.emailMessage.updateMany.mockResolvedValue({ count: 4 });
 
     const res = await request(makeApp()).post('/api/communications/inbox/mark-all-read');
@@ -598,19 +612,19 @@ describe('POST /inbox/mark-all-* — Generic bulk inbox actions', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ updated: 4, read: true });
     expect(prisma.emailMessage.updateMany).toHaveBeenCalledWith({
-      where: { tenantId: 1, direction: 'INBOUND', read: false },
+      where: { tenantId: 1, read: false },
       data: { read: true },
     });
   });
 
-  test('marks only inbound messages as unread and leaves sent mail unchanged', async () => {
+  test('marks all Generic CRM messages across folders and pages as unread', async () => {
     prisma.emailMessage.updateMany.mockResolvedValue({ count: 2 });
 
     const res = await request(makeApp()).post('/api/communications/inbox/mark-all-unread');
 
     expect(res.status).toBe(200);
     expect(prisma.emailMessage.updateMany).toHaveBeenCalledWith({
-      where: { tenantId: 1, direction: 'INBOUND' },
+      where: { tenantId: 1 },
       data: { read: false },
     });
   });
@@ -625,6 +639,12 @@ describe('POST /inbox/mark-all-* — Generic bulk inbox actions', () => {
     expect(prisma.emailMessage.updateMany).toHaveBeenCalledWith({
       where: { tenantId: 1, direction: 'INBOUND', read: false },
       data: { read: true },
+    });
+    await request(makeApp({ vertical: 'wellness' }))
+      .post('/api/communications/inbox/mark-all-unread');
+    expect(prisma.emailMessage.updateMany).toHaveBeenLastCalledWith({
+      where: { tenantId: 1, direction: 'INBOUND' },
+      data: { read: false },
     });
   });
 });

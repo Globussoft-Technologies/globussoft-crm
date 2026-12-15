@@ -689,6 +689,8 @@ export default function LeadFields({
   const [fieldConfig, setFieldConfig] = useState(DEFAULT_FIELD_CONFIG);
   const [tableColumnCatalog, setTableColumnCatalog] = useState([]);
   const [configSaving, setConfigSaving] = useState(false);
+  const [savingRequiredIds, setSavingRequiredIds] = useState(() => new Set());
+  const savingRequiredIdsRef = useRef(new Set());
   const [configDialog, setConfigDialog] = useState(null);
   const [configDialogSaving, setConfigDialogSaving] = useState(false);
   const [draggedConfigField, setDraggedConfigField] = useState(null);
@@ -883,14 +885,29 @@ export default function LeadFields({
   };
 
   const handleToggleRequired = async (field) => {
+    if (savingRequiredIdsRef.current.has(field.id)) return;
+    savingRequiredIdsRef.current.add(field.id);
+    setSavingRequiredIds(new Set(savingRequiredIdsRef.current));
+    const nextRequired = !field.isRequired;
+    setFields((current) => current.map((item) => item.id === field.id
+      ? { ...item, isRequired: nextRequired }
+      : item));
     try {
-      await fetchApi(`/api/lead-custom-fields/${field.id}`, {
+      const updated = await fetchApi(`/api/lead-custom-fields/${field.id}`, {
         method: "PUT",
-        body: JSON.stringify({ isRequired: !field.isRequired }),
+        body: JSON.stringify({ isRequired: nextRequired }),
       });
-      await load({ silent: true });
+      setFields((current) => current.map((item) => item.id === field.id
+        ? { ...item, isRequired: Boolean(updated.isRequired) }
+        : item));
     } catch (err) {
+      setFields((current) => current.map((item) => item.id === field.id
+        ? { ...item, isRequired: Boolean(field.isRequired) }
+        : item));
       notify.error(err?.message || "Failed to update field");
+    } finally {
+      savingRequiredIdsRef.current.delete(field.id);
+      setSavingRequiredIds(new Set(savingRequiredIdsRef.current));
     }
   };
 
@@ -1173,11 +1190,11 @@ export default function LeadFields({
             ><GripVertical size={18} /></button>
             <span className="field-config-type-icon" aria-hidden="true"><FieldTypeGlyph fieldType={configuredField.fieldType} /></span>
             <button type="button" className="field-config-name" onClick={() => setExpandedConfigRow(isExpanded ? null : rowId)}>{configuredField.label}</button>
-            <label className="field-config-check">
+            <label className={`field-config-check${custom && savingRequiredIds.has(field.id) ? " is-saving-required" : ""}`}>
               <input
                 type="checkbox"
-                checked={Boolean(configuredField.isRequired ?? configuredField.required)}
-                disabled={configSaving || configuredField.readOnly}
+                checked={custom ? Boolean(field.isRequired) : Boolean(configuredField.isRequired ?? configuredField.required)}
+                disabled={configSaving || configuredField.readOnly || (custom && savingRequiredIds.has(field.id))}
                 onChange={() => custom
                   ? handleToggleRequired(field)
                   : updateFieldOverride(overrideId, { required: !configuredField.required })}

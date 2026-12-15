@@ -201,7 +201,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(allGrants).toContain('settings_sections.notification_settings');
     expect(allGrants).toContain('notification_settings.read');
     expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(4);
-    expect(mockPrisma.roleWidget.create).toHaveBeenCalledTimes(7);
+    expect(mockPrisma.roleWidget.create).toHaveBeenCalledTimes(18);
   });
 
   test('generic widget migration fills missing widgets once and preserves existing rows', async () => {
@@ -218,12 +218,24 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
       .map((call) => call[0].data.widgetKey);
     expect(createdKeys).not.toContain('generic-closed-revenue');
     expect(createdKeys).toEqual([
+      'generic-total-leads',
+      'generic-missed-callified-leads',
       'generic-expected-revenue',
       'generic-total-contacts',
       'generic-conversion-rate',
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',
+      'generic-leads-by-medium',
+      'generic-leads-by-form',
+      'generic-recent-leads',
+      'generic-new-leads-not-contacted',
+      'generic-won-deals',
+      'generic-lost-deals',
+      'generic-deals-by-owner',
+      'generic-leads-by-owner',
+      'generic-leads-by-status',
+      'generic-top-customer-revenue',
     ]);
     expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(4);
   });

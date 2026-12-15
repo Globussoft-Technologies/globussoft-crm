@@ -316,10 +316,10 @@ const WELLNESS_SOURCE_OPTIONS = [
 // Preserve the established Wellness contract: bare Indian mobile or an
 // optional +91/91-prefixed value. Generic CRM uses the country rules below.
 const INDIAN_MOBILE_RE = /^(?:\+?91)?[6-9]\d{9}$/;
-const LEAD_NAME_RE = /^\p{L}+(?: +\p{L}+)*$/u;
+const LEAD_NAME_RE = /^[A-Za-z]+(?: +[A-Za-z]+)*$/;
 const sanitizeLeadNameInput = (value) =>
   String(value || "")
-    .replace(/[^\p{L} ]/gu, "")
+    .replace(/[^A-Za-z ]/g, "")
     .replace(/ {2,}/g, " ");
 const FIELD_LIMITS = {
   name: 191,
@@ -483,6 +483,15 @@ const LEADS_DIAL_CAMPAIGNS_STORAGE_PREFIX =
   "globuscrm.leads.selectedDialCampaigns.v1";
 const LEADS_FILTERS_STORAGE_PREFIX = "globuscrm.leads.filters.v1";
 const CREATE_LEAD_FIELDS_STORAGE_PREFIX = "globuscrm.leads.createFields.v3";
+const CREATE_LEAD_DRAFT_STORAGE_PREFIX = "globuscrm.leads.createDraft.v1";
+const readCreateLeadDraft = (storageKey) => {
+  try {
+    const saved = JSON.parse(window.sessionStorage.getItem(storageKey) || "null");
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : null;
+  } catch {
+    return null;
+  }
+};
 const GENERIC_FIELD_CONFIG_SETTING_KEY = "generic.fieldConfig";
 const DEFAULT_CREATE_LEAD_VISIBLE_FIELDS = [
   "name",
@@ -491,6 +500,7 @@ const DEFAULT_CREATE_LEAD_VISIBLE_FIELDS = [
   "title",
   "phone",
   "source",
+    "medium",
 ];
 const loadCreateLeadFieldPrefs = (storageKey) => {
   if (typeof window === "undefined")
@@ -594,16 +604,18 @@ const LEADS_TABLE_QUERY_KEYS = [
   "subBrand",
   "stage",
   "campaign",
+  "callStatus",
   "leadStatus",
   "assignee",
   "scoreMin",
   "scoreMax",
+  "medium",
   "filters",
   "sortBy",
   "sortDirection",
 ];
 
-const readLeadsTableStateFromQuery = (search) => {
+const readLeadsTableStateFromQuery = (search, { includeMedium = true } = {}) => {
   if (typeof search !== "string") return null;
   const params = new URLSearchParams(search);
   if (
@@ -628,16 +640,35 @@ const readLeadsTableStateFromQuery = (search) => {
   } catch {
     advancedFilters = [];
   }
+  const medium = includeMedium ? params.get("medium") || "" : "";
+  const mediumFilter = advancedFilters.find((filter) => filter.field === "medium");
+  if (medium && !mediumFilter) {
+    advancedFilters.push({
+      field: "medium",
+      label: "Medium",
+      kind: "text",
+      operator: "contains",
+      values: [medium],
+      valueLabels: [medium],
+    });
+  } else if (mediumFilter) {
+    mediumFilter.label ||= "Medium";
+    mediumFilter.kind ||= "text";
+    mediumFilter.valueLabels ||= mediumFilter.values;
+  }
   const sortDirection = params.get("sortDirection");
   const sortBy = params.get("sortBy");
   return {
     searchTerm: params.get("q") || "",
     nameStartsWith: params.get("nameStartsWith") || "",
     sourceFilter: params.get("source") || "",
+    mediumFilter: medium,
     subBrandFilter: params.get("subBrand") || "",
     stageFilter: params.get("stage") || "",
     campaignFilter: params.get("campaign") || "",
-    leadStatusFilter: params.get("leadStatus") || "",
+    leadStatusFilter: params.has("callStatus")
+      ? normalizeCallStatus(params.get("callStatus"))
+      : params.get("leadStatus") || "",
     assigneeFilter: params.get("assignee") || "",
     scoreMin: params.get("scoreMin") || "",
     scoreMax: params.get("scoreMax") || "",
@@ -2331,12 +2362,15 @@ function BuiltInInlineCellEditor({
   disableTruncation = false,
   alwaysSelect = false,
   onEdit = null,
+  validateName = false,
+  onValidationError,
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value ?? "");
   const [saving, setSaving] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [copied, setCopied] = useState(false);
+  const lastRejectedNameRef = useRef(null);
   const inputRef = useRef(null);
 
   useEffect(() => {
@@ -2367,6 +2401,14 @@ function BuiltInInlineCellEditor({
       setEditing(false);
       return;
     }
+    if (validateName && !LEAD_NAME_RE.test(normalized)) {
+      if (lastRejectedNameRef.current !== normalized) {
+        onValidationError?.("Use letters A–Z and spaces only. Remove numbers and symbols such as hyphens (-) or apostrophes (').");
+        lastRejectedNameRef.current = normalized;
+      }
+      return;
+    }
+    lastRejectedNameRef.current = null;
     setSaving(true);
     try {
       const saved = await onSave(lead, field, normalized);
@@ -2506,7 +2548,10 @@ function BuiltInInlineCellEditor({
       type={type}
       value={draft}
       disabled={saving}
-      onChange={(e) => setDraft(e.target.value)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        lastRejectedNameRef.current = null;
+      }}
       onBlur={() => save()}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
@@ -3261,9 +3306,11 @@ const Leads = ({ initialListState = null } = {}) => {
     ? String(drillParams.get("leadSearch") || "").trim()
     : "";
   const leadsPaginationStorageKey = `${LEADS_PAGINATION_STORAGE_PREFIX}.${auth?.tenant?.id || "tenant"}.${auth?.user?.userId || auth?.user?.id || "user"}`;
-  const queryLeadsTableState = isTravel
-    ? readLeadsTableStateFromQuery(location.search)
-    : null;
+  const queryLeadsTableState = readLeadsTableStateFromQuery(location.search, {
+    includeMedium: isGeneric,
+  });
+  const hasInitialQueryFilters = Boolean(queryLeadsTableState?.advancedFilters?.length);
+  const initialQueryFiltersJson = JSON.stringify(queryLeadsTableState?.advancedFilters || []);
   const restoredLeadsTableState = (() => {
     try {
       return queryLeadsTableState
@@ -3698,6 +3745,7 @@ const Leads = ({ initialListState = null } = {}) => {
     useState(false);
   const [leadFieldModalOpen, setLeadFieldModalOpen] = useState(false);
   const createLeadFieldsStorageKey = `${CREATE_LEAD_FIELDS_STORAGE_PREFIX}.${auth?.tenant?.id || "tenant"}.${auth?.user?.userId || auth?.user?.id || "user"}`;
+  const createLeadDraftStorageKey = `${CREATE_LEAD_DRAFT_STORAGE_PREFIX}.${auth?.tenant?.id || "tenant"}.${auth?.user?.userId || auth?.user?.id || "user"}`;
   const [savedCreateLeadFieldPrefs, setSavedCreateLeadFieldPrefs] = useState(
     () =>
       isGeneric
@@ -3760,8 +3808,9 @@ const Leads = ({ initialListState = null } = {}) => {
     ? String(drillParams.get("webForm") || "").trim()
     : "";
   const [advancedFilters, setAdvancedFilters] = useState(() => {
-    if (!supportsLeadCustomFields || typeof window === "undefined") return [];
+    if (typeof window === "undefined") return [];
     if (Array.isArray(restoredLeadsTableState.advancedFilters)) return restoredLeadsTableState.advancedFilters;
+    if (!supportsLeadCustomFields) return [];
     try {
       const saved = JSON.parse(
         window.sessionStorage.getItem(leadFiltersStorageKey) || "[]",
@@ -3791,6 +3840,22 @@ const Leads = ({ initialListState = null } = {}) => {
         : [];
     }
   });
+
+  // Dashboard drill-downs can mount this page before the initial filter state
+  // has been hydrated. Reapply serialized URL filters so the drawer and the
+  // first server request use the same state as a manual Filter by selection.
+  useEffect(() => {
+    if (!isGeneric || !supportsLeadCustomFields) return;
+    const urlState = readLeadsTableStateFromQuery(location.search, {
+      includeMedium: true,
+    });
+    if (!urlState?.advancedFilters?.length) return;
+    setAdvancedFilters((current) =>
+      JSON.stringify(current) === JSON.stringify(urlState.advancedFilters)
+        ? current
+        : urlState.advancedFilters,
+    );
+  }, [isGeneric, location.search, supportsLeadCustomFields]);
 
   useEffect(() => {
     if (!isGeneric) return;
@@ -3841,6 +3906,7 @@ const Leads = ({ initialListState = null } = {}) => {
   const automationDirtyRef = useRef(false);
   const automationSaveRef = useRef(null);
   const [callSettingsSaving, setCallSettingsSaving] = useState(false);
+  const closeAfterAutomationSaveRef = useRef(false);
   // Generic CRM Leads page — DNP retry settings (max retries + interval).
   const [dnpRetryEnabled, setDnpRetryEnabled] = useState(true);
   const [dnpMaxRetries, setDnpMaxRetries] = useState(3);
@@ -4125,13 +4191,16 @@ const Leads = ({ initialListState = null } = {}) => {
   // const [draggedLeadColumnKey, setDraggedLeadColumnKey] = useState(null);
   // const [dropLeadColumnKey, setDropLeadColumnKey] = useState(null);
   const [sortConfig, setSortConfig] = useState(restoredLeadsTableState.sortConfig || { key: null, direction: null });
-  const applyingLeadsUrlStateRef = useRef(false);
+  const applyingLeadsUrlStateRef = useRef(hasInitialQueryFilters);
+  const pendingInitialQueryHydrationRef = useRef(hasInitialQueryFilters);
 
   // Query parameters are the canonical list state. Rehydrate these controls
   // when browser Back/Forward changes the current /leads history entry.
   useEffect(() => {
-    if (!isTravel || location.pathname !== "/leads") return;
-    const next = readLeadsTableStateFromQuery(location.search);
+    if ((!isTravel && !isGeneric) || location.pathname !== "/leads") return;
+    const next = readLeadsTableStateFromQuery(location.search, {
+      includeMedium: isGeneric,
+    });
     if (!next) return;
     applyingLeadsUrlStateRef.current = true;
     setSearchTerm(next.searchTerm);
@@ -4155,16 +4224,20 @@ const Leads = ({ initialListState = null } = {}) => {
         ? current
         : next.sortConfig,
     );
-  }, [isTravel, location.pathname, location.search]);
+  }, [isGeneric, isTravel, location.pathname, location.search]);
 
   // Keep pagination, rows-per-page, search, filters, and sorting together in
   // one URL update. replace avoids a history entry for every search keystroke;
   // explicit page navigation below uses push semantics.
   useEffect(() => {
-    if (!isTravel || location.pathname !== "/leads") return;
+    if ((!isTravel && !isGeneric) || location.pathname !== "/leads") return;
     if (applyingLeadsUrlStateRef.current) {
       applyingLeadsUrlStateRef.current = false;
       return;
+    }
+    if (pendingInitialQueryHydrationRef.current) {
+      if (JSON.stringify(advancedFilters) !== initialQueryFiltersJson) return;
+      pendingInitialQueryHydrationRef.current = false;
     }
     setDrillParams(
       (previous) => {
@@ -4211,6 +4284,7 @@ const Leads = ({ initialListState = null } = {}) => {
     genericLeadsPageSize,
     isGeneric,
     isTravel,
+    initialQueryFiltersJson,
     leadStatusFilter,
     leadsPage,
     leadsPageSize,
@@ -4259,13 +4333,45 @@ const Leads = ({ initialListState = null } = {}) => {
   // path) means the dropdowns visibly reflect what's applied and the user can
   // widen or clear it from the normal controls.
   useEffect(() => {
+    const urlState = readLeadsTableStateFromQuery(location.search, {
+      includeMedium: isGeneric,
+    });
+    const urlMediumFilter = urlState?.advancedFilters?.find(
+      (filter) => filter?.field === "medium",
+    );
+    const urlCallStatusFilter = urlState?.advancedFilters?.find(
+      (filter) => filter?.field === "callifiedLeadStatus",
+    );
+    const hasSerializedFilters = new URLSearchParams(location.search).has("filters");
     const callStatus = drillParams.get("callStatus");
     const source = drillParams.get("source");
     const assignee = drillParams.get("assignee");
     const webForm = drillParams.get("webForm");
-    if (callStatus) setLeadStatusFilter(normalizeCallStatus(callStatus));
+    const medium = isGeneric ? String(drillParams.get("medium") || "").trim() : "";
+    const hasCallStatusFilter = advancedFilters.some(
+      (filter) => filter?.field === "callifiedLeadStatus",
+    );
+    const hasMediumFilter = advancedFilters.some(
+      (filter) => filter?.field === "medium",
+    );
+    if (callStatus && !urlCallStatusFilter && !hasCallStatusFilter && !hasSerializedFilters && !drillParams.has("filters") && !hasInitialQueryFilters) {
+      setLeadStatusFilter(normalizeCallStatus(callStatus));
+    }
     if (source) setSourceFilter(source);
     if (assignee) setAssigneeFilter(assignee);
+    if (medium && !urlMediumFilter && !hasMediumFilter && !hasSerializedFilters && !drillParams.has("filters") && !hasInitialQueryFilters) {
+      setAdvancedFilters((prev) => [
+        ...prev.filter((filter) => filter?.field !== "medium"),
+        {
+          field: "medium",
+          label: "Medium",
+          kind: "text",
+          operator: "contains",
+          values: [medium],
+          valueLabels: [medium],
+        },
+      ]);
+    }
     if (webForm) {
       // A Web Forms modal opens Leads as a deep link. Replace a previously
       // persisted web-form filter so the link always represents the form the
@@ -4290,7 +4396,7 @@ const Leads = ({ initialListState = null } = {}) => {
     }
     // Read once per URL — re-running on every render would fight the user's
     // own changes to the dropdowns.
-  }, [drillParams]);
+  }, [advancedFilters, drillParams, hasInitialQueryFilters, initialQueryFiltersJson, isGeneric, location.search]);
 
   useEffect(() => {
     if (columnLayoutStorageOwnerKey !== columnLayoutStorageKey) return;
@@ -4549,7 +4655,7 @@ const Leads = ({ initialListState = null } = {}) => {
   };
   // #600  Initial source defaults differ per vertical: wellness leads
   // typically arrive walk-in/WhatsApp; generic CRM leads default to Organic.
-  const [newLead, setNewLead] = useState({
+  const emptyNewLead = {
     name: "",
     email: "",
     phone: "",
@@ -4563,7 +4669,25 @@ const Leads = ({ initialListState = null } = {}) => {
     preferredLocationId: "",
     preferredPractitionerId: "",
     customFields: {},
-  });
+  };
+  const [newLead, setNewLead] = useState(() =>
+    isGeneric
+      ? { ...emptyNewLead, ...readCreateLeadDraft(createLeadDraftStorageKey) }
+      : emptyNewLead,
+  );
+  useEffect(() => {
+    if (!isGeneric) return;
+    try {
+      window.sessionStorage.setItem(createLeadDraftStorageKey, JSON.stringify(newLead));
+    } catch {
+      // The form remains usable when browser storage is unavailable.
+    }
+  }, [createLeadDraftStorageKey, isGeneric, newLead]);
+  const clearCreateLeadDraft = () => {
+    setNewLead({ ...emptyNewLead });
+    setCreateFieldErrors({ name: "", phone: "" });
+    setLeadDuplicate(null);
+  };
   const [travelPhoneValid, setTravelPhoneValid] = useState(false);
   const travelPhoneInputRef = useRef(null);
   const createLeadModalRef = useRef(null);
@@ -4644,24 +4768,72 @@ const Leads = ({ initialListState = null } = {}) => {
   });
 
   const getLeadFiltersQuery = (filterOverrides) => {
+    const urlAdvancedFilters = readLeadsTableStateFromQuery(location.search, {
+      includeMedium: isGeneric,
+    })?.advancedFilters || [];
+    const serializedMediumFilter = urlAdvancedFilters.find(
+      (filter) => filter.field === "medium",
+    );
     const effectiveAdvancedFilters =
-      filterOverrides?.advancedFilters ?? advancedFilters;
+      filterOverrides?.advancedFilters ??
+      (serializedMediumFilter?.values?.length > 1
+        ? urlAdvancedFilters
+        : advancedFilters);
     const effectiveSearchTerm = filterOverrides?.searchTerm ?? searchTerm;
     const effectiveNameStartsWith =
       filterOverrides?.nameStartsWith ?? nameStartsWith;
     const effectiveSourceFilter =
       filterOverrides?.sourceFilter ?? sourceFilter;
-    const effectiveCampaignFilter =
-      filterOverrides?.campaignFilter ?? campaignFilter;
+    // Read drill-down parameters from the current URL, not the snapshot used
+    // during the initial mount. Otherwise Reset leaves the old dashboard
+    // medium filter in subsequent requests.
+    const effectiveMediumFilter =
+      filterOverrides?.mediumFilter ?? (isGeneric ? drillParams.get("medium") || "" : restoredLeadsTableState.mediumFilter || "");
+    const queryAdvancedFilters =
+      effectiveMediumFilter &&
+      !effectiveAdvancedFilters.some((filter) => filter?.field === "medium")
+        ? [
+            ...effectiveAdvancedFilters,
+            {
+              field: "medium",
+              operator: "contains",
+              values: [effectiveMediumFilter],
+            },
+          ]
+        : effectiveAdvancedFilters;
     const effectiveLeadStatusFilter =
       filterOverrides?.leadStatusFilter ?? leadStatusFilter;
+    // Prefer the serialized URL filter when state is still hydrating; the
+    // single-value dashboard drill-down must not mask a newer multi-select.
+    const selectedMediumFilter = [...urlAdvancedFilters, ...queryAdvancedFilters].find(
+      (filter) => filter.field === "medium",
+    );
+    const shouldUseDirectMediumFilter = Boolean(
+      effectiveMediumFilter &&
+        !drillParams.has("filters") &&
+        !(serializedMediumFilter?.values?.length > 1) &&
+        (!selectedMediumFilter ||
+          (selectedMediumFilter.values?.length === 1 &&
+            String(selectedMediumFilter.values[0]) === effectiveMediumFilter)),
+    );
+    const selectedCallStatusFilter = effectiveAdvancedFilters.find(
+      (filter) => filter.field === "callifiedLeadStatus",
+    );
+    const shouldUseDirectCallStatusFilter = Boolean(
+      effectiveLeadStatusFilter &&
+        (!selectedCallStatusFilter ||
+          (selectedCallStatusFilter.values?.length === 1 &&
+            String(selectedCallStatusFilter.values[0]) === effectiveLeadStatusFilter)),
+    );
+    const effectiveCampaignFilter =
+      filterOverrides?.campaignFilter ?? campaignFilter;
     const effectiveAssigneeFilter =
       filterOverrides?.assigneeFilter ?? assigneeFilter;
     const effectiveScoreMin = filterOverrides?.scoreMin ?? scoreMin;
     const effectiveScoreMax = filterOverrides?.scoreMax ?? scoreMax;
     const filtersQs =
-      effectiveAdvancedFilters.length > 0
-        ? `&filters=${encodeURIComponent(JSON.stringify(effectiveAdvancedFilters.map(({ field, operator, values }) => ({ field, operator, values }))))}`
+      queryAdvancedFilters.length > 0
+        ? `&filters=${encodeURIComponent(JSON.stringify(queryAdvancedFilters.map(({ field, operator, values }) => ({ field, operator, values }))))}`
         : "";
     const genericSearchQs =
       isGeneric && effectiveSearchTerm.trim()
@@ -4685,7 +4857,7 @@ const Leads = ({ initialListState = null } = {}) => {
       ? `&callifiedCampaignIds=${matchingCampaignIds.join(",")}`
       : "";
     const genericFilterQs = isGeneric
-      ? `${effectiveNameStartsWith ? `&nameStartsWith=${encodeURIComponent(effectiveNameStartsWith)}` : ""}${effectiveSourceFilter ? `&leadSource=${encodeURIComponent(effectiveSourceFilter)}` : ""}${effectiveCampaignFilter ? `&callifiedCampaignId=${encodeURIComponent(effectiveCampaignFilter)}` : ""}${effectiveLeadStatusFilter ? `&callifiedLeadStatus=${encodeURIComponent(effectiveLeadStatusFilter)}` : ""}${effectiveAssigneeFilter === "unassigned" ? "&unassigned=true" : effectiveAssigneeFilter ? `&assignedToId=${encodeURIComponent(effectiveAssigneeFilter)}` : ""}${effectiveScoreMin !== "" ? `&scoreMin=${encodeURIComponent(effectiveScoreMin)}` : ""}${effectiveScoreMax !== "" ? `&scoreMax=${encodeURIComponent(effectiveScoreMax)}` : ""}`
+      ? `${effectiveNameStartsWith ? `&nameStartsWith=${encodeURIComponent(effectiveNameStartsWith)}` : ""}${effectiveSourceFilter ? `&leadSource=${encodeURIComponent(effectiveSourceFilter)}` : ""}${shouldUseDirectMediumFilter ? `&medium=${encodeURIComponent(effectiveMediumFilter)}` : ""}${effectiveCampaignFilter ? `&callifiedCampaignId=${encodeURIComponent(effectiveCampaignFilter)}` : ""}${shouldUseDirectCallStatusFilter ? `&callifiedLeadStatus=${encodeURIComponent(effectiveLeadStatusFilter)}` : ""}${effectiveAssigneeFilter === "unassigned" ? "&unassigned=true" : effectiveAssigneeFilter ? `&assignedToId=${encodeURIComponent(effectiveAssigneeFilter)}` : ""}${effectiveScoreMin !== "" ? `&scoreMin=${encodeURIComponent(effectiveScoreMin)}` : ""}${effectiveScoreMax !== "" ? `&scoreMax=${encodeURIComponent(effectiveScoreMax)}` : ""}`
       : "";
     // Keep converted contacts visible in Generic and Wellness Leads views.
     const crmStatusQs = includesAllCrmStatuses
@@ -5765,7 +5937,7 @@ const Leads = ({ initialListState = null } = {}) => {
       isFirstFiltersRender.current = false;
       return;
     }
-    if (!isGeneric) fetchLeads();
+    fetchLeads();
   }, [advancedFilters]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Generic CRM page changes fetch only the requested API page. The
@@ -6117,11 +6289,12 @@ const Leads = ({ initialListState = null } = {}) => {
   ]);
 
   const closeCallSettings = useCallback(() => {
+    if (callSettingsSaving) { closeAfterAutomationSaveRef.current = true; return; }
     if (automationDirtyRef.current) { void automationSaveRef.current?.({ close: true }); return; }
     setAiSettingsOpen(false);
     // Discard unsaved draft values and restore the last server state.
     loadCallSettings();
-  }, [loadCallSettings]);
+  }, [callSettingsSaving, loadCallSettings]);
 
   const saveAllCallSettings = async ({ close = true, quiet = false } = {}) => {
     if (!canManageCallSettings || callSettingsSaving) return;
@@ -6210,13 +6383,15 @@ const Leads = ({ initialListState = null } = {}) => {
       setSavedAutoRefreshEnabled(autoRefreshEnabled);
       setSavedPendingRetryEnabled(pendingRetryEnabled);
       setAutomationSaveStatus('All changes saved.');
-      if (close) setAiSettingsOpen(false);
+      if (close || closeAfterAutomationSaveRef.current) setAiSettingsOpen(false);
+      closeAfterAutomationSaveRef.current = false;
       if (!quiet) notify.success(
         !savedPendingRetryEnabled && pendingRetryEnabled
           ? "Call settings saved. Existing eligible Pending leads will be scheduled within one minute using this retry interval."
           : "Call settings saved",
       );
     } catch (e) {
+      closeAfterAutomationSaveRef.current = false;
       notify.error(e?.body?.error || "Failed to save call settings");
       automationDirtyRef.current = true;
       setAutomationSaveStatus('Could not save. Use Done to try again.');
@@ -7356,7 +7531,7 @@ const Leads = ({ initialListState = null } = {}) => {
     setDrillParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        ["callStatus", "source", "assignee", "webForm"].forEach((key) =>
+        ["callStatus", "source", "assignee", "webForm", ...(isGeneric ? ["medium", "filters"] : [])].forEach((key) =>
           next.delete(key),
         );
         return next;
@@ -7407,6 +7582,35 @@ const Leads = ({ initialListState = null } = {}) => {
     scoreMax ||
     advancedFilters.length > 0,
   );
+  const mediumDrilldownFilter = isGeneric && restoredLeadsTableState.mediumFilter
+    ? {
+        field: "medium",
+        label: "Medium",
+        kind: "text",
+        operator: "contains",
+        values: [restoredLeadsTableState.mediumFilter],
+        valueLabels: [restoredLeadsTableState.mediumFilter],
+      }
+    : null;
+  const ownerDrilldownFilter = isGeneric && assigneeFilter
+    ? {
+        field: "assignedToId",
+        label: "Sales Owner",
+        kind: "id",
+        operator: "contains",
+        values: [assigneeFilter],
+        valueLabels: [assigneeFilter],
+      }
+    : null;
+  const filterPanelFilters = [
+    ...advancedFilters,
+    ...(mediumDrilldownFilter && !advancedFilters.some((filter) => filter.field === "medium")
+      ? [mediumDrilldownFilter]
+      : []),
+    ...(ownerDrilldownFilter && !advancedFilters.some((filter) => filter.field === "assignedToId")
+      ? [ownerDrilldownFilter]
+      : []),
+  ];
 
   const toggleSelect = (id) => {
     setSelectedLeads((prev) =>
@@ -7833,11 +8037,17 @@ const Leads = ({ initialListState = null } = {}) => {
       "createdAt",
       "webForm",
     ]);
+    if (isGeneric) {
+      catalogFields.add("callifiedLeadStatus");
+      // Generic dashboard drill-downs use the CRM status field directly.
+      // Keep it active even when the corresponding table column is hidden.
+      catalogFields.add("status");
+    }
     setAdvancedFilters((current) => {
       const next = current.filter((filter) => catalogFields.has(filter.field));
       return next.length === current.length ? current : next;
     });
-  }, [leadFilterFieldCatalog, visibleLeadFilterFieldKeys]);
+  }, [leadFilterFieldCatalog, visibleLeadFilterFieldKeys, isGeneric]);
   const leadUserColumnDefs = preferredVisibleColumns
     .filter((key) => key !== "name")
     .filter(
@@ -12133,7 +12343,7 @@ const Leads = ({ initialListState = null } = {}) => {
             }}
           >
             <div
-              className={isWellness ? "wellness-leads-search-field" : undefined}
+              className={isGeneric ? "generic-leads-search-field" : isWellness ? "wellness-leads-search-field" : undefined}
               style={{
                 width: "min(100%, 300px)",
                 display: "flex",
@@ -12184,9 +12394,75 @@ const Leads = ({ initialListState = null } = {}) => {
                   ? `/api/contacts/filter-values/${field}?includeCrmStatuses=true`
                   : `/api/contacts/filter-values/${field}?status=Lead`
               }
-              filters={advancedFilters}
+              filters={filterPanelFilters}
+              onReset={isGeneric ? () => {
+                // Block the URL-hydration effect from restoring the old
+                // dashboard drill-down during this same render cycle.
+                applyingLeadsUrlStateRef.current = true;
+                setAdvancedFilters([]);
+                setLeadStatusFilter("");
+                setDrillParams((previous) => {
+                  const next = new URLSearchParams(previous);
+                  ["medium", "filters", "callStatus", "leadStatus"].forEach((key) => next.delete(key));
+                  return next;
+                }, { replace: true });
+              } : undefined}
               onChange={(filters) => {
                 setAdvancedFilters(filters);
+                if (
+                  isGeneric &&
+                  assigneeFilter &&
+                  !filters.some((filter) => filter.field === "assignedToId")
+                ) {
+                  setAssigneeFilter("");
+                }
+                const currentCallStatusFilter = advancedFilters.find(
+                  (filter) => filter.field === "callifiedLeadStatus",
+                );
+                const nextCallStatusFilter = filters.find(
+                  (filter) => filter.field === "callifiedLeadStatus",
+                );
+                const changedDashboardCallStatus =
+                  isGeneric &&
+                  drillParams.has("callStatus") &&
+                  JSON.stringify(currentCallStatusFilter || null) !==
+                    JSON.stringify(nextCallStatusFilter || null);
+                if (changedDashboardCallStatus) {
+                  setLeadStatusFilter("");
+                  setDrillParams(
+                    (previous) => {
+                      const next = new URLSearchParams(previous);
+                      next.delete("callStatus");
+                      if (filters.length) {
+                        next.set(
+                          "filters",
+                          JSON.stringify(
+                            filters.map(({ field, operator, values }) => ({
+                              field,
+                              operator,
+                              values,
+                            })),
+                          ),
+                        );
+                      } else {
+                        next.delete("filters");
+                      }
+                      return next;
+                    },
+                    { replace: true },
+                  );
+                }
+                if (isGeneric && filters.length === 0 && drillParams.has("medium")) {
+                  setDrillParams(
+                    (previous) => {
+                      const next = new URLSearchParams(previous);
+                      next.delete("medium");
+                      next.delete("filters");
+                      return next;
+                    },
+                    { replace: true },
+                  );
+                }
                 if (isTravel) setLeadsPage(0);
               }}
               triggerLabel="Filter by"
@@ -13165,11 +13441,8 @@ const Leads = ({ initialListState = null } = {}) => {
                             type="button"
                             className="btn-primary"
                             onClick={closeCallSettings}
-                            disabled={
-                              callSettingsSaving
-                            }
                           >
-                            {callSettingsSaving ? "Saving…" : "Done"}
+                            Done
                           </button>
                         </div>
                       </div>
@@ -13544,6 +13817,8 @@ const Leads = ({ initialListState = null } = {}) => {
                                 label="Name"
                                 value={lead.name}
                                 onSave={updateLeadInlineValue}
+                                validateName={isGeneric}
+                                onValidationError={notify.error}
                                 required
                                 editOnDisplayClick={false}
                                 showEditButton={canLeadUpdate}
@@ -13724,6 +13999,8 @@ const Leads = ({ initialListState = null } = {}) => {
                                   label="Name"
                                   value={lead.name}
                                   onSave={updateLeadInlineValue}
+                                  validateName={isGeneric}
+                                  onValidationError={notify.error}
                                   required
                                   editOnDisplayClick={false}
                                   showEditButton={canLeadUpdate}
@@ -16459,9 +16736,9 @@ const Leads = ({ initialListState = null } = {}) => {
           style={{
             position: "fixed",
             inset: 0,
-            background: "var(--catalogue-modal-backdrop)",
-            backdropFilter: "blur(4px)",
-            WebkitBackdropFilter: "blur(4px)",
+            background: isGeneric ? "rgba(240, 242, 245, 0.12)" : "var(--catalogue-modal-backdrop)",
+            backdropFilter: isGeneric ? "blur(1px)" : "blur(4px)",
+            WebkitBackdropFilter: isGeneric ? "blur(1px)" : "blur(4px)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -16526,6 +16803,7 @@ const Leads = ({ initialListState = null } = {}) => {
                   type="button"
                   onClick={closeCreate}
                   aria-label="Close"
+                  title="Close Create Lead"
                   style={{
                     background: "transparent",
                     border: "none",
@@ -17068,8 +17346,14 @@ const Leads = ({ initialListState = null } = {}) => {
                   marginTop: "0.5rem",
                 }}
               >
+                {isGeneric && (
+                  <button type="button" className="btn-secondary" onClick={clearCreateLeadDraft}>
+                    Clear
+                  </button>
+                )}
                 <button
                   type="button"
+                  className={isGeneric ? "create-lead-cancel" : undefined}
                   onClick={closeCreate}
                   style={{
                     padding: "0.5rem 1rem",

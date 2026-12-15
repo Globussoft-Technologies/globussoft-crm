@@ -1745,6 +1745,7 @@ export default function Invoices() {
             ? new Date().toISOString()
             : newInvoice.issuedDate,
           dueDate: newInvoice.dueDate,
+          ...(isGeneric ? { status: newInvoice.status } : {}),
           contactId: newInvoice.contactId || undefined,
           dealId: newInvoice.dealId || undefined,
           subBrand: isTravel ? newInvoice.subBrand : undefined,

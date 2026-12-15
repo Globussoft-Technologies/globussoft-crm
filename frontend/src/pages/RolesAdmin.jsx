@@ -3731,10 +3731,14 @@ function WidgetsModal({ role, onClose, onSaved }) {
       .then(([catRes, lRes]) => {
         if (cancelled) return;
         const cat = Array.isArray(catRes?.catalog) ? catRes.catalog : [];
-        setCatalog(cat);
+        const dashboardDefaultOnlyKeys = new Set(['generic-expected-revenue', 'generic-total-contacts', 'generic-conversion-rate']);
+        const visibleCatalog = tenant?.vertical === 'generic'
+          ? cat.filter((widget) => !dashboardDefaultOnlyKeys.has(widget.key))
+          : cat;
+        setCatalog(visibleCatalog);
         const existing = Array.isArray(lRes?.widgets) ? lRes.widgets : [];
         const effectiveLayout = tenant?.vertical === 'generic' && existing.length === 0
-          ? cat.map((widget, index) => ({
+          ? visibleCatalog.map((widget, index) => ({
               widgetKey: widget.key,
               position: (index + 1) * 10,
               isEnabled: true,
@@ -3742,7 +3746,7 @@ function WidgetsModal({ role, onClose, onSaved }) {
           : existing;
         // Map existing layout, preserve order. Any unknown widget keys (not in
         // catalog) are dropped — they were removed from the registry.
-        const known = new Set(cat.map((c) => c.key));
+        const known = new Set(visibleCatalog.map((c) => c.key));
         const filtered = effectiveLayout
           .filter((w) => known.has(w.widgetKey))
           .sort((a, b) => a.position - b.position)

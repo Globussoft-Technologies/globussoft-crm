@@ -30,6 +30,7 @@ const Pipelines = () => {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [nameError, setNameError] = useState('');
   const [stages, setStages] = useState([]);
   const [availableStages, setAvailableStages] = useState([]);
   const [loadingStages, setLoadingStages] = useState(false);
@@ -81,6 +82,7 @@ const Pipelines = () => {
     fetchApi('/api/pipeline_stages?reusable=true').then((data) => setAvailableStages(filterDefaultPipelineStages(data, isGeneric && pipelines.length === 1))).catch(() => setAvailableStages([])).finally(() => setLoadingStages(false));
     setForm(emptyForm);
     setError('');
+    setNameError('');
     setShowModal(true);
   };
 
@@ -105,6 +107,7 @@ const Pipelines = () => {
     }).finally(() => setLoadingStages(false));
     setForm({ name: p.name || '', description: p.description || '', isDefault: !!p.isDefault });
     setError('');
+    setNameError('');
     setShowModal(true);
   };
 
@@ -113,6 +116,7 @@ const Pipelines = () => {
     setEditing(null);
     setForm(emptyForm);
     setError('');
+    setNameError('');
     setStages([]);
     setAvailableStages([]);
     setOriginalStages([]);
@@ -166,6 +170,7 @@ const Pipelines = () => {
 
   const handleSave = async () => {
     if (!form.name.trim()) { setError('Pipeline name is required'); return; }
+    if (isGeneric && !/\p{L}/u.test(form.name)) { setError('Pipeline name must contain at least one letter.'); return; }
     const normalizedPipelineName = form.name.trim().toLowerCase();
     if (pipelines.some((pipeline) => pipeline.id !== editing?.id && String(pipeline.name || '').trim().toLowerCase() === normalizedPipelineName)) {
       setError('A pipeline with this name already exists. Please choose a different name.');
@@ -496,17 +501,23 @@ const Pipelines = () => {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', minHeight: 0, overflowY: 'auto' }}>
               <div>
-                <label style={labelStyle}>Pipeline Name *</label>
+                <label style={labelStyle}>Pipeline Name {isGeneric ? <span style={{ color: '#dc2626' }}>*</span> : '*'}</label>
                 <input
                   className="input-field"
                   style={inputStyle}
                   type="text"
                   placeholder="e.g. Enterprise Sales"
                   value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  onChange={(e) => { setForm({ ...form, name: e.target.value }); if (isGeneric) setNameError(''); }}
+                  onBlur={(e) => {
+                    if (!isGeneric) return;
+                    const value = e.target.value.trim();
+                    setNameError(!value ? 'Pipeline name is required' : !/\p{L}/u.test(value) ? 'Pipeline name must contain at least one letter.' : '');
+                  }}
                   disabled={Boolean(editing?.isDefault && isGeneric)}
                   autoFocus
                 />
+                {isGeneric && nameError && <div role="alert" style={{ color: '#dc2626', fontSize: inputStyle.fontSize, marginTop: '0.375rem' }}>{nameError}</div>}
               </div>
 
               <div>
@@ -522,7 +533,7 @@ const Pipelines = () => {
 
               <div>
                 <div className="pipelines-stage-heading" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                  <label style={labelStyle}>Stages *</label>
+                  <label style={labelStyle}>Stages {isGeneric ? <span style={{ color: '#dc2626' }}>*</span> : '*'}</label>
                   <div className="pipelines-stage-controls" style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                     <div ref={existingStagePickerRef} style={{ position: 'relative' }}>
                       <button
@@ -594,14 +605,14 @@ const Pipelines = () => {
                           <button type="button" onClick={() => setEditingStageId(stage.id)} style={iconBtn}>Edit</button>
                         )}
                         <span style={{ display: 'inline-flex', gap: '0.25rem', alignItems: 'center' }}>
-                          <button type="button" onClick={() => moveStage(index, -1)} disabled={index === 0} style={iconBtn} aria-label={`Move ${stage.name} up`} title="Move stage up"><ArrowUp size={13} /></button>
-                          <button type="button" onClick={() => moveStage(index, 1)} disabled={index === stages.length - 1} style={iconBtn} aria-label={`Move ${stage.name} down`} title="Move stage down"><ArrowDown size={13} /></button>
+                          <button type="button" onClick={() => moveStage(index, -1)} disabled={index === 0} style={isGeneric && index === 0 ? { ...iconBtn, opacity: 0.4, cursor: 'not-allowed' } : iconBtn} aria-label={`Move ${stage.name} up`} title="Move stage up"><ArrowUp size={13} /></button>
+                          <button type="button" onClick={() => moveStage(index, 1)} disabled={index === stages.length - 1} style={isGeneric && index === stages.length - 1 ? { ...iconBtn, opacity: 0.4, cursor: 'not-allowed' } : iconBtn} aria-label={`Move ${stage.name} down`} title="Move stage down"><ArrowDown size={13} /></button>
                           {required ? <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>Required</span> : <button type="button" onClick={() => removeStage(stage, index)} style={{ ...iconBtn, color: '#ef4444' }} aria-label="Remove stage"><X size={13} /></button>}
                         </span>
                       </div>
                     );
                   })}
-                  {!loadingStages && stages.length === 0 && <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Add at least one stage.</div>}
+                  {!loadingStages && stages.length === 0 && <div style={{ fontSize: isGeneric ? inputStyle.fontSize : '0.8rem', color: 'var(--text-secondary)' }}>Add at least one stage.</div>}
                 </div>
               </div>
 

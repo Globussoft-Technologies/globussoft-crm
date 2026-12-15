@@ -353,7 +353,7 @@ export default function Privacy() {
           <div>
             <strong style={{ display: 'block', marginBottom: '0.25rem' }}>DPO Contact</strong>
             <p style={{ color: 'var(--text-secondary, #6b7280)', fontSize: '0.85rem', margin: 0 }}>
-              For privacy enquiries, email <a href="mailto:privacy@globussoft.com" style={{ color: 'var(--accent-color, #3b82f6)' }}>privacy@globussoft.com</a>.
+              For privacy enquiries, email <a href="mailto:privacy@globussoft.com" style={{ color: 'var(--accent-color, #3b82f6)', textDecoration: 'underline', textUnderlineOffset: '2px' }}>privacy@globussoft.com</a>.
             </p>
           </div>
         </div>

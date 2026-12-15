@@ -51,6 +51,7 @@ import GoogleMapsSettingsCard from "../components/GoogleMapsSettingsCard";
 import TwilioSettingsCard from "../components/TwilioSettingsCard";
 import { buildGenericTrackingCookieSetupCode, normalizeTrackingCookieDomain } from "../utils/webForms";
 import SettingsWorkspace, { SettingsSection } from "../components/settings/SettingsWorkspace";
+import MySubscription from "../components/settings/MySubscription";
 import SettingsHelp from "../components/settings/SettingsHelp";
 import PageHeaderInfo from '../components/PageHeaderInfo';
 import TravelIntegrationTiles from "../components/settings/TravelIntegrationTiles";
@@ -153,6 +154,7 @@ export default function Settings() {
     ));
   const allowedSettingsSurfaces = hasFullSettingsWorkspace ? null : [
     ...configuredSettingsSurfaces,
+    ...(ctxUser?.role === "ADMIN" ? ["my_subscription"] : []),
     ...(isGenericVertical && canManageSettings ? ["billing"] : []),
     ...(!hasExplicitSectionConfiguration && canUseNotificationSettings ? ["notification_settings"] : []),
     ...(!hasExplicitSectionConfiguration && canSeeRecoverySection ? ["role_recovery"] : []),
@@ -1173,6 +1175,7 @@ export default function Settings() {
           },
         }}
         integrationExtras={ctxTenant?.vertical === "travel" ? <TravelIntegrationTiles /> : null}>
+          {ctxUser?.role === "ADMIN" && <SettingsSection section="subscription" surface="my_subscription"><MySubscription /></SettingsSection>}
           {isGenericVertical && <SettingsSection section="appearance" surface="product_tours"><ProductTourSettings /></SettingsSection>}
           {isGenericVertical && <SettingsSection section="billing" surface="billing"><GenericBillingSettingsCard /></SettingsSection>}
           {isGenericVertical && ctxUser?.role === "ADMIN" && hasPermission("settings", "manage") && <SettingsSection section="integrations" integration="maps"><GoogleMapsSettingsCard onConnectionStatusChange={reportMapsConnection} /></SettingsSection>}

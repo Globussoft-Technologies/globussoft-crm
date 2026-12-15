@@ -765,12 +765,9 @@ describe('POST /verify-payment - HMAC signature verify + subscription create', (
     });
 
     expect(res.status).toBe(200);
-    expect(res.body.expenseRecorded).toBe(true);
+    expect(res.body.expenseRecorded).toBe(false);
     expect(res.body.posExpenseRecorded).toBe(true);
-    // Expense Management ledger  plan amount + name, scoped to JWT user/tenant.
-    expect(posExpense.recordSubscriptionExpenseEntry).toHaveBeenCalledWith(
-      expect.objectContaining({ tenantId: 1, userId: 7, amount: 1999, planName: 'Pro' }),
-    );
+    expect(posExpense.recordSubscriptionExpenseEntry).not.toHaveBeenCalled();
     // POS drawer  "Subscription: <plan>" reason.
     expect(posExpense.recordSubscriptionExpense).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -779,7 +776,7 @@ describe('POST /verify-payment - HMAC signature verify + subscription create', (
     );
   });
 
-  test('expenseRecorded=true even when no POS shift is open (Expense ledger is not shift-scoped)', async () => {
+  test('subscription purchase does not enter Expense Management when no POS shift is open', async () => {
     razorpayService.verifySignature.mockReturnValue(true);
     prisma.subscription.findUnique.mockResolvedValue(null);
     prisma.subscriptionPlan.findUnique.mockResolvedValue({
@@ -797,7 +794,7 @@ describe('POST /verify-payment - HMAC signature verify + subscription create', (
     });
 
     expect(res.status).toBe(200);
-    expect(res.body.expenseRecorded).toBe(true);   // shows in Expense Management
+    expect(res.body.expenseRecorded).toBe(false);
     expect(res.body.posExpenseRecorded).toBe(false); // not deducted from a drawer
   });
 

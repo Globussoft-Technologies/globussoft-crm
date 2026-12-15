@@ -4112,6 +4112,22 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     });
   });
 
+  it('does not restore a cleared Generic lead search on the next visit', async () => {
+    const storageKey = 'globuscrm.leads.pagination.v1.1.1';
+    const page = renderLeads(ADMIN_AUTH, ['/leads']);
+    const searchInput = await screen.findByPlaceholderText('Search leads...');
+
+    fireEvent.change(searchInput, { target: { value: 'Roshni yadav' } });
+    await waitFor(() => expect(JSON.parse(window.sessionStorage.getItem(storageKey))?.tableState?.searchTerm).toBe('Roshni yadav'));
+
+    fireEvent.change(searchInput, { target: { value: '' } });
+    await waitFor(() => expect(JSON.parse(window.sessionStorage.getItem(storageKey))?.tableState?.searchTerm).toBe(''));
+
+    page.unmount();
+    renderLeads(ADMIN_AUTH, ['/leads']);
+    expect(await screen.findByPlaceholderText('Search leads...')).toHaveValue('');
+  });
+
   it('ignores an older Generic lead-search response that resolves after the latest query', async () => {
     let resolveAlice;
     let resolveBob;

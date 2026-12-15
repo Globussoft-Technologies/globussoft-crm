@@ -107,6 +107,7 @@ const COMMON_MODULES = {
   // Settings > Configure. `settings.read` remains the API access baseline.
   settings_sections: [
     "general",
+    "my_subscription",
     "branding",
     "billing",
     "pdf",

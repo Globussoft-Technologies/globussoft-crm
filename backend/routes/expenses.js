@@ -45,7 +45,10 @@ router.get("/", async (req, res) => {
     const limit = Math.max(1, Math.min(parseInt(req.query.limit, 10) || 100, 500));
     const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
 
-    const where = { tenantId: req.user.tenantId };
+    const where = {
+      tenantId: req.user.tenantId,
+      NOT: { description: "Auto-recorded subscription purchase.", title: { startsWith: "Subscription:" } },
+    };
     if (status) where.status = status;
     if (category) where.category = category;
 
@@ -142,7 +145,7 @@ router.post("/public-form/:token", async (req, res) => {
     const todayInTenant = new Intl.DateTimeFormat("en-CA", { timeZone: link.tenant.timezone || "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     if (String(expenseDate) > todayInTenant) return res.status(400).json({ error: "Transaction date cannot be in the future" });
     const typeId = parseInt(expenseTypeId, 10);
-    if (!Number.isInteger(typeId) || typeId <= 0) return res.status(400).json({ error: "expenseTypeId is required" });
+    if (!Number.isInteger(typeId) || typeId <= 0) return res.status(400).json({ error: "Expense type is required" });
     const type = await prisma.expenseType.findFirst({ where: { id: typeId, tenantId: link.tenantId }, select: { name: true } });
     if (!type) return res.status(400).json({ error: "Invalid expense type" });
     const pdfFields = pdfUrl ? {
@@ -289,7 +292,10 @@ router.get("/stats", verifyToken, async (req, res) => {
       createdAtClause.lte = toDate;
     }
 
-    const where = { tenantId: req.user.tenantId };
+    const where = {
+      tenantId: req.user.tenantId,
+      NOT: { description: "Auto-recorded subscription purchase.", title: { startsWith: "Subscription:" } },
+    };
     if (Object.keys(createdAtClause).length > 0) {
       where.createdAt = createdAtClause;
     }

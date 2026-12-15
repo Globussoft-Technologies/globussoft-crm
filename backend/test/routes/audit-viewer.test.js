@@ -48,6 +48,8 @@ prisma.user.findMany = vi.fn().mockResolvedValue([]);
 prisma.user.findFirst = vi.fn().mockResolvedValue(null);
 prisma.tenant = prisma.tenant || {};
 prisma.tenant.findUnique = vi.fn();
+prisma.tenantSetting = prisma.tenantSetting || {};
+prisma.tenantSetting.findUnique = vi.fn().mockResolvedValue(null);
 
 import express from 'express';
 import request from 'supertest';
@@ -90,6 +92,7 @@ beforeEach(() => {
   prisma.auditLog.findMany.mockResolvedValue([]);
   prisma.auditLog.count.mockResolvedValue(0);
   prisma.tenant.findUnique.mockReset().mockResolvedValue({ vertical: 'generic' });
+  prisma.tenantSetting.findUnique.mockReset().mockResolvedValue(null);
   prisma.user.findUnique.mockReset().mockResolvedValue({ id: 1, tenantId: 1, timezone: null });
   prisma.user.findMany.mockReset().mockResolvedValue([]);
   prisma.user.findFirst.mockReset().mockResolvedValue({
@@ -101,6 +104,24 @@ beforeEach(() => {
 });
 
 describe('audit_viewer RBAC — #621 ADMIN-only', () => {
+  test('Generic CRM PDF summarizes audit details without raw JSON or sensitive disclosure data', async () => {
+    const PDFDocument = requireCJS('pdfkit');
+    const textSpy = vi.spyOn(PDFDocument.prototype, 'text');
+    prisma.auditLog.findMany.mockResolvedValueOnce([
+      { id: 2, userId: 1, action: 'UPDATE', entity: 'Contact', entityId: 42, createdAt: new Date('2026-12-15T08:00:00Z'), details: JSON.stringify({ changedFields: ['phone'] }) },
+      { id: 1, userId: 1, action: 'PII_DISCLOSED', entity: 'User', entityId: 7, createdAt: new Date('2026-12-15T07:00:00Z'), details: JSON.stringify({ scope: 'staff_list', recordIds: [7], disclosedFields: ['email'] }) },
+    ]);
+    try {
+      const res = await request(makeApp()).get('/api/audit-viewer/export.pdf').set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+      expect(res.status).toBe(200);
+      expect(res.headers['content-type']).toMatch(/application\/pdf/);
+      const written = textSpy.mock.calls.map(([value]) => String(value));
+      expect(written).toContain('Changed fields: phone');
+      expect(written).toContain('Sensitive access recorded; details hidden.');
+      expect(written.some(value => value.includes('recordIds') || value.includes('"scope"') || value.includes('User #7'))).toBe(false);
+    } finally { textSpy.mockRestore(); }
+  });
+
   test('GET / accepts wellness_audit_log.read for a custom Wellness role', async () => {
     prisma.tenant.findUnique.mockResolvedValue({ vertical: 'wellness' });
     prisma.user.findFirst.mockResolvedValue({
@@ -352,13 +373,9 @@ describe('audit_viewer query semantics + CSV contract', () => {
         tenant: { select: { vertical: true } },
       },
     });
-    expect(prisma.user.findFirst).toHaveBeenCalledWith({
-      where: {
-        id: 1,
-        tenantId: 1,
-        tenant: { is: { vertical: 'generic' } },
-      },
-      select: { timezone: true, tenantId: true, tenant: { select: { vertical: true } } },
+    expect(prisma.tenantSetting.findUnique).toHaveBeenCalledWith({
+      where: { tenantId_key: { tenantId: 1, key: 'feature.callified.retry.timezone' } },
+      select: { value: true },
     });
     expect(res.body.logs[0].user).toEqual({ id: 7, name: 'Tenant Admin', email: 'admin@test.local' });
   });
@@ -377,6 +394,18 @@ describe('audit_viewer query semantics + CSV contract', () => {
     expect(res.status).toBe(200);
     expect(res.body.logs[0].user).toBeNull();
     expect(res.body.logs[0].userId).toBeNull();
+  });
+
+  test('Generic CRM audit timestamps use the workspace timezone', async () => {
+    prisma.tenantSetting.findUnique.mockResolvedValue({ value: 'America/New_York' });
+    prisma.auditLog.findMany.mockResolvedValueOnce([
+      { id: 1, userId: 1, action: 'LOGIN', entity: 'Auth', entityId: null, createdAt: new Date('2026-12-15T10:00:00Z'), details: null },
+    ]);
+    const res = await request(makeApp()).get('/api/audit-viewer').set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+    expect(res.status).toBe(200);
+    expect(res.body.viewerTimezone).toBe('America/New_York');
+    expect(res.body.logs[0].viewerTimezone).toBe('America/New_York');
+    expect(res.body.logs[0].createdAtFormatted).toMatch(/05:00.*EST/);
   });
 
   test('GET / always scopes prisma where.tenantId to caller (tenant isolation)', async () => {
@@ -418,8 +447,8 @@ describe('audit_viewer query semantics + CSV contract', () => {
     expect(res.headers['content-disposition']).toMatch(/attachment/);
     expect(res.headers['content-disposition']).toMatch(/filename=audit-log\.csv/);
     // CSV body has header + 1 data row.
-    expect(res.text).toMatch(/^ID,Timestamp,TimestampLocal,Action,Entity,EntityId,UserName,UserEmail,Details\r\n/);
-    expect(res.text).toMatch(/CREATE,Deal,100,Alice,alice@test\.local,created$/);
+    expect(res.text).toMatch(/^\uFEFFID,Date and Time,Performed By,Action,Record,What Happened\r\n/);
+    expect(res.text).toMatch(/Alice,Created,Deal #100,created$/);
   });
 
   test('GET /export.csv escapes commas, quotes, and newlines in cell values (csvCell contract)', async () => {
@@ -448,6 +477,19 @@ describe('audit_viewer query semantics + CSV contract', () => {
     expect(res.text).toContain('"Bob, Jr."');
     // Internal double quote → doubled ("c" → ""c""), whole field quoted.
     expect(res.text).toContain('"a,b ""c"" d\nnext line"');
+  });
+
+  test('Generic CRM CSV summarizes JSON and hides sensitive audit details', async () => {
+    prisma.auditLog.findMany.mockResolvedValueOnce([
+      { id: 2, createdAt: new Date('2026-12-15T08:00:00Z'), action: 'UPDATE', entity: 'Contact', entityId: 42, details: JSON.stringify({ changedFields: ['phone'] }) },
+      { id: 1, createdAt: new Date('2026-12-15T07:00:00Z'), action: 'PII_DISCLOSED', entity: 'User', entityId: 7, details: JSON.stringify({ recordIds: [7], disclosedFields: ['email'] }) },
+    ]);
+    const res = await request(makeApp()).get('/api/audit-viewer/export.csv').set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('Changed fields: phone');
+    expect(res.text).toContain('Sensitive access recorded; details hidden.');
+    expect(res.text).not.toContain('recordIds');
+    expect(res.text).not.toContain('User #7');
   });
 
   test('GET /export.csv?from > to → 400 INVERTED_DATE_RANGE (#665 applies to CSV too)', async () => {

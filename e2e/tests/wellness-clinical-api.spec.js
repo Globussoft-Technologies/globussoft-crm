@@ -3135,10 +3135,11 @@ test.describe('#736 hand-rolled 403 strings normalized', () => {
     const r = await authPut(request, '/api/wellness/branding/color', { brandColor: '#265855' }, 'drharsh');
     expect(r.status()).toBe(403);
     const body = await r.json();
-    expect(body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(body.code).toBe('RBAC_DENIED');
     // Neutral copy — no taxonomy leakage. Pre-fix: "Tenant ADMIN required".
     expect(body.error).not.toMatch(/Tenant ADMIN required/i);
-    expect(body.error).toMatch(/permission/i);
+    expect(body.error).toBe('Access denied: requires settings.manage');
+    expect(body.required).toBe('settings.manage');
   });
 
   test('POST /loyalty/:id/credit without loyalty.write → 403 with neutral copy', async ({ request }) => {

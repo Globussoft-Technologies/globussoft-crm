@@ -17174,7 +17174,7 @@ function saveBrandingLogoLocally(file, tenantId) {
 
 router.post(
   "/branding/logo",
-  adminOrPerm("settings", "manage"),
+  requirePermission("settings", "manage"),
   (req, res, next) => {
     brandingLogoUpload.single("logo")(req, res, (err) => {
       if (err) {
@@ -17251,7 +17251,7 @@ router.post(
 // DELETE /branding/logo (2026-07-08)  clears Tenant.logoUrl and removes the
 // underlying file from S3/disk. Companion to POST /branding/logo, whose only
 // prior path to "remove a logo" was uploading a replacement.
-router.delete("/branding/logo", adminOrPerm("settings", "manage"), async (req, res) => {
+router.delete("/branding/logo", requirePermission("settings", "manage"), async (req, res) => {
   try {
     const current = await prisma.tenant.findUnique({
       where: { id: req.user.tenantId },
@@ -17272,7 +17272,7 @@ router.delete("/branding/logo", adminOrPerm("settings", "manage"), async (req, r
   }
 });
 
-router.put("/branding/color", adminOrPerm("settings", "manage"), async (req, res) => {
+router.put("/branding/color", requirePermission("settings", "manage"), async (req, res) => {
   try {
     const { brandColor } = req.body || {};
     if (
@@ -17295,7 +17295,7 @@ router.put("/branding/color", adminOrPerm("settings", "manage"), async (req, res
   }
 });
 
-router.put("/branding/theme-color", adminOrPerm("settings", "manage"), async (req, res) => {
+router.put("/branding/theme-color", requirePermission("settings", "manage"), async (req, res) => {
   try {
     const { themeColor } = req.body || {};
     if (

@@ -4191,7 +4191,7 @@ function FieldCard({ field, index, leadFields, scope, onChange, onMove, onRemove
 
 
 
-            <input className="input-field" value={field.label} onChange={(e) => onChange(index, { label: e.target.value })} placeholder="Upload your file" />
+            <input className="input-field" value={field.label} maxLength={50} onChange={(e) => onChange(index, { label: e.target.value })} placeholder="Upload your file" />
 
 
 
@@ -4287,7 +4287,7 @@ function FieldCard({ field, index, leadFields, scope, onChange, onMove, onRemove
 
 
 
-          <button type="button" className="btn-secondary" onClick={() => onRemove(index)} title="Delete field" style={{ padding: "0.55rem 0.65rem", justifySelf: "end" }}>
+          <button type="button" onClick={() => onRemove(index)} title="Delete field" aria-label="Delete file attachment field" style={{ padding: "0.55rem 0.65rem", justifySelf: "end", border: 0, background: "transparent", color: "var(--text-secondary)", cursor: "pointer" }}>
 
 
 
@@ -5503,7 +5503,7 @@ function FieldCard({ field, index, leadFields, scope, onChange, onMove, onRemove
 
 
 
-            <div style={{ fontWeight: 700, color: "var(--text-primary)", lineHeight: 1.3, wordBreak: "break-word" }}>{field.label || `Field ${index + 1}`}</div>
+            <div style={{ fontWeight: 700, color: "var(--text-primary)", lineHeight: 1.3, overflowWrap: "anywhere" }}>{field.label || `Field ${index + 1}`}</div>
 
 
 
@@ -5615,7 +5615,7 @@ function FieldCard({ field, index, leadFields, scope, onChange, onMove, onRemove
 
 
 
-            <input className="input-field" value={field.label} onChange={(e) => onChange(index, { label: e.target.value })} placeholder="Field label" />
+            <input className="input-field" value={field.label} maxLength={50} onFocus={(e) => e.target.select()} onChange={(e) => onChange(index, { label: e.target.value })} placeholder="Field label" />
 
 
 
@@ -5765,7 +5765,7 @@ function FieldCard({ field, index, leadFields, scope, onChange, onMove, onRemove
 
                   <span style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>Placeholder</span>
 
-                  <input className="input-field" value={field.placeholder} onChange={(e) => onChange(index, { placeholder: e.target.value })} placeholder={fieldPlaceholderHint(field)} />
+                  <input className="input-field" value={field.placeholder} maxLength={50} onChange={(e) => onChange(index, { placeholder: e.target.value })} placeholder={fieldPlaceholderHint(field)} />
 
                 </label>
 
@@ -5964,7 +5964,7 @@ function FieldCard({ field, index, leadFields, scope, onChange, onMove, onRemove
             {supportsAdvancedFeatures && field.sourceKind === "contact" && field.sourceKey === "email" && formSettings && onFormSettingsChange ? (
                 <div className="wf-email-validation-controls" style={{ display: "inline-flex", alignItems: "center", justifyContent: "flex-end", gap: 8, flexWrap: "wrap", flexBasis: "100%", order: 2, color: "var(--text-primary)", fontSize: 13, whiteSpace: "nowrap" }}>
                 <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><span className="wf-email-validation-label">Email validation</span>
-                  <select className="input-field" style={{ width: 150, padding: "0.35rem 0.45rem" }} value={formSettings.emailValidationType || "all"} onChange={(e) => onFormSettingsChange({ ...formSettings, emailValidationType: e.target.value })}>
+                  <select className="input-field" style={{ width: 185, padding: "0.25rem 0.3rem" }} value={formSettings.emailValidationType || "all"} onChange={(e) => onFormSettingsChange({ ...formSettings, emailValidationType: e.target.value })}>
                     <option value="all">Allow all email addresses</option><option value="company">Company email only</option>
                   </select>
                 </label>
@@ -7453,6 +7453,7 @@ function UnsavedChangesGuard({ active, notifyRef, onDiscard, bypassRef }) {
 }
 
 function WebFormsContent({ scope = "generic", formLocation = null, navigateForm = null }) {
+  const [activeBuilderStep, setActiveBuilderStep] = useState("wf-fields");
   const auth = useContext(AuthContext);
   const inRouterContext = useInRouterContext();
   const [leadsForm, setLeadsForm] = useState(null);
@@ -10604,6 +10605,17 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
       return;
     }
 
+    const invalidLabelFields = (formSnapshot.fields || []).flatMap((field, index) =>
+      /\p{L}/u.test(String(field.label || "")) ? [] : [index + 1]
+    );
+    if (invalidLabelFields.length) {
+      setSaveStatus("error");
+      if (mode === "manual") notify.error(invalidLabelFields.length === 1
+        ? `Field ${invalidLabelFields[0]} label must contain at least one letter`
+        : `Labels for fields ${invalidLabelFields.join(", ")} must contain at least one letter`);
+      return;
+    }
+
     if (activeSaveRef.current) {
       queuedSaveRef.current = true;
       if (mode === "manual") {
@@ -12419,10 +12431,6 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           opacity: 0.55;
         }
 
-        .web-form-builder-generic .wf-custom-css-toggle {
-          border-color: var(--accent-color, #6366f1) !important;
-        }
-
         .web-form-builder-generic .wf-custom-css-editor small {
           color: var(--text-secondary);
           font-size: 0.72rem;
@@ -12593,7 +12601,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
     }
 
     .web-form-builder-generic .wf-field-grid {
-      grid-template-columns: max-content minmax(0, 1fr) !important;
+      grid-template-columns: minmax(180px, 260px) minmax(0, 1fr) !important;
       gap: 16px !important;
       align-items: start !important;
     }
@@ -12718,7 +12726,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
     .web-form-builder-generic .wf-email-validation-controls select {
       font-size: 12px !important;
-      padding: 3px 5px !important;
+      padding: 3px 4px !important;
       border-radius: 6px !important;
       box-sizing: border-box;
     }
@@ -13073,12 +13081,12 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
     .web-form-builder-generic .wf-country-picker,
     .web-form-builder-travel .wf-country-picker {
       position: relative;
-      min-width: 145px;
+      min-width: 96px;
     }
 
     .web-form-builder-generic .wf-country-picker-trigger,
     .web-form-builder-travel .wf-country-picker-trigger {
-      width: 145px;
+      width: 96px;
       min-height: 26px;
       display: inline-flex;
       align-items: center;
@@ -15942,6 +15950,12 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
           box-shadow: none;
 
+        }
+
+        .wf-step-button.is-active,
+        .wf-step-button.is-active:hover {
+          border-color: var(--primary-color, var(--accent-color));
+          box-shadow: 0 0 0 2px var(--primary-color, var(--accent-color));
         }
 
 
@@ -21455,6 +21469,9 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           min-width: 104px; justify-content: center;
           box-shadow: 0 14px 34px rgba(46, 56, 170, 0.3);
         }
+        body:has(.wf-country-picker-panel) .wf-floating-save {
+          visibility: hidden;
+        }
         .wf-page-actions:has(.wf-floating-save) {
           padding-right: 116px;
         }
@@ -21697,9 +21714,9 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
        ) : (
           <div className="wf-builder-grid" style={{ gridTemplateColumns: "minmax(240px, 260px) minmax(0, 1fr)", height: "auto", overflow: "visible" }}>
            <aside className="wf-step-rail" style={{ position: "sticky", top: 16, display: "grid" }}>
-          <button type="button" className="wf-step-button" onClick={() => document.getElementById("wf-fields")?.scrollIntoView({ behavior: "smooth", block: "start" })}><span style={{ width: 24, height: 24, borderRadius: 999, display: "inline-grid", placeItems: "center", background: "var(--wf-step-bg)", color: "var(--wf-step-text)", marginRight: 8 }}>1</span>Add fields</button>
-          <button type="button" className="wf-step-button" onClick={() => document.getElementById("wf-style")?.scrollIntoView({ behavior: "smooth", block: "start" })}><span style={{ width: 24, height: 24, borderRadius: 999, display: "inline-grid", placeItems: "center", background: "var(--wf-step-bg)", color: "var(--wf-step-text)", marginRight: 8 }}>2</span>Customize text and colors</button>
-             <button type="button" className="wf-step-button" onClick={() => document.getElementById("wf-settings")?.scrollIntoView({ behavior: "smooth", block: "start" })}><span style={{ width: 24, height: 24, borderRadius: 999, display: "inline-grid", placeItems: "center", background: "var(--wf-step-bg)", color: "var(--wf-step-text)", marginRight: 8 }}>3</span>Settings</button>
+          <button type="button" className={`wf-step-button${activeBuilderStep === "wf-fields" ? " is-active" : ""}`} aria-pressed={activeBuilderStep === "wf-fields"} onClick={() => { setActiveBuilderStep("wf-fields"); document.getElementById("wf-fields")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}><span style={{ width: 24, height: 24, borderRadius: 999, display: "inline-grid", placeItems: "center", background: "var(--wf-step-bg)", color: "var(--wf-step-text)", marginRight: 8 }}>1</span>Add fields</button>
+          <button type="button" className={`wf-step-button${activeBuilderStep === "wf-style" ? " is-active" : ""}`} aria-pressed={activeBuilderStep === "wf-style"} onClick={() => { setActiveBuilderStep("wf-style"); document.getElementById("wf-style")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}><span style={{ width: 24, height: 24, borderRadius: 999, display: "inline-grid", placeItems: "center", background: "var(--wf-step-bg)", color: "var(--wf-step-text)", marginRight: 8 }}>2</span>Customize text and colors</button>
+             <button type="button" className={`wf-step-button${activeBuilderStep === "wf-settings" ? " is-active" : ""}`} aria-pressed={activeBuilderStep === "wf-settings"} onClick={() => { setActiveBuilderStep("wf-settings"); document.getElementById("wf-settings")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}><span style={{ width: 24, height: 24, borderRadius: 999, display: "inline-grid", placeItems: "center", background: "var(--wf-step-bg)", color: "var(--wf-step-text)", marginRight: 8 }}>3</span>Settings</button>
           </aside>
            <div className="wf-builder-workspace" style={{ minWidth: 0, display: "grid", gap: 16, height: "auto", overflow: "visible" }}>
                <div className="wf-builder-title-sticky" style={{ position: "static", display: "flex", alignItems: "center", gap: 10, padding: "12px 16px 14px", marginBottom: 4, borderRadius: 16, background: "var(--surface-color)", border: "1px solid var(--border-color)", boxShadow: "var(--wf-shadow)" }}>
@@ -22074,8 +22091,8 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
             </div>
             <div style={{ display: "grid", gap: 14, padding: 18 }}>
               <label style={{ display: "grid", gap: 6 }}>
-                <span>Page title *</span>
-                <input autoFocus className="input-field" value={pageDialog.title} onChange={(e) => setPageDialog((current) => ({ ...current, title: e.target.value }))} placeholder="Enter page title" />
+                <span>Page title <span aria-hidden="true" style={{ color: "#dc2626" }}>*</span></span>
+                <input autoFocus required className="input-field" value={pageDialog.title} onChange={(e) => setPageDialog((current) => ({ ...current, title: e.target.value }))} placeholder="Enter page title" />
               </label>
               <label style={{ display: "grid", gap: 6 }}>
                 <span>Page description (optional)</span>

@@ -29,6 +29,10 @@
 .telegram-alerts-page input[type=checkbox] { accent-color: var(--primary-color, var(--accent-color)); }
 .telegram-alerts-page .btn-secondary { background: var(--surface-muted); color: var(--text-primary); border: 1px solid var(--border-color); }
 .telegram-alerts-page .btn-secondary:hover { background: var(--surface-hover); }
+.telegram-alerts-page .ta-channel-card__header .ta-actions .btn-secondary:hover:not(:disabled),
+.telegram-alerts-page .ta-channel-card__header .ta-actions .btn-secondary:focus-visible {
+  border-color: var(--primary-color, var(--accent-color));
+}
 .telegram-alerts-page select { color-scheme: dark; }
 [data-theme="light"] .telegram-alerts-page select { color-scheme: light; }
 .telegram-bot-settings .card { background: var(--surface-color); color: var(--text-primary); border-color: var(--border-color); }

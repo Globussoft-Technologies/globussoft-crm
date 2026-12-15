@@ -1,12 +1,13 @@
 ﻿import React, { useState, useEffect, useContext, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, Mail, Phone, Key, Save, Pencil, Stethoscope, Download, FileText, Camera, Trash2, AlertTriangle } from 'lucide-react';
+import { User, Mail, Phone, Key, Save, Pencil, Stethoscope, Camera, Trash2, AlertTriangle, CreditCard } from 'lucide-react';
 import { fetchApi, getAuthToken } from '../utils/api';
 import { AuthContext } from '../App';
 import { useNotify } from '../utils/notify';
 import { formatDateLong } from '../utils/date';
 import PasswordInput from '../components/PasswordInput';
 import SelfWorkProfile from '../components/SelfWorkProfile';
+import './Profile.css';
 
 // #641  practitioner-specific profile sections (specialty, license, etc.)
 // must ONLY render for users whose wellnessRole identifies them as a
@@ -27,7 +28,7 @@ function profileRoleLabel(profile) {
 }
 
 const Profile = () => {
-  const { user: authUser, setUser: setAuthUser, setToken, subscription } = useContext(AuthContext);
+  const { user: authUser, setUser: setAuthUser, setToken } = useContext(AuthContext);
   const notify = useNotify();
   const navigate = useNavigate();
   const [profile, setProfile] = useState(null);
@@ -43,12 +44,6 @@ const Profile = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
-  // Billing history  paid subscriptions tied to this admin. ADMIN-only on
-  // the backend; we still call it from any role's Profile page and just
-  // render nothing on 403 so the page itself doesn't error.
-  const [invoices, setInvoices] = useState([]);
-  const [invoicesLoaded, setInvoicesLoaded] = useState(false);
-  const [downloadingId, setDownloadingId] = useState(null);
   const [uploadingPicture, setUploadingPicture] = useState(false);
   const fileInputRef = useRef(null);
   // Danger zone  two-stage: "Delete account" arms the confirm area
@@ -63,7 +58,6 @@ const Profile = () => {
 
   useEffect(() => {
     loadProfile();
-    loadInvoices();
   }, []);
 
   useEffect(() => {
@@ -88,42 +82,6 @@ const Profile = () => {
     return () => { active = false; };
   }, [deleteArmed, profile?.id, profile?.role]);
 
-  const loadInvoices = async () => {
-    try {
-      const data = await fetchApi('/api/subscriptions/invoices', { silent: true });
-      setInvoices(Array.isArray(data) ? data : []);
-    } catch {
-      // Non-admin role gets 403  just leave invoices empty, hide the
-      // section. Network errors also silently no-op.
-      setInvoices([]);
-    } finally {
-      setInvoicesLoaded(true);
-    }
-  };
-
-  const downloadInvoicePdf = async (subId, invoiceNum) => {
-    setDownloadingId(subId);
-    try {
-      const token = getAuthToken();
-      // Relative path  same-origin via Vite's /api proxy. A VITE_API_URL
-      // prefix would make this cross-origin (CORS preflight 401 + mixed-content
-      // over HTTPS). See Invoices.jsx downloadPdf for the canonical note.
-      const url = `/api/subscriptions/${subId}/invoice.pdf`;
-      const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-      if (!res.ok) throw new Error(`Download failed (${res.status})`);
-      const blob = await res.blob();
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = `${invoiceNum || `subscription-${subId}`}.pdf`;
-      link.click();
-      URL.revokeObjectURL(link.href);
-    } catch (err) {
-      notify.error(`Could not download invoice: ${err.message || 'unknown error'}`);
-    } finally {
-      setDownloadingId(null);
-    }
-  };
-
   const loadProfile = async () => {
     try {
       const data = await fetchApi('/api/auth/me');
@@ -137,22 +95,6 @@ const Profile = () => {
     setLoading(false);
   };
 
-
-  const describeBillingCycle = (days) => {
-    if (days === 365) return 'Annual';
-    if (days === 30) return 'Monthly';
-    if (days === 90) return 'Quarterly';
-    if (days) return `${days}-day cycle`;
-    return 'One-time';
-  };
-  const formatDate = (date) => {
-    if (!date) return '';
-    return new Date(date).toLocaleDateString('en-IN', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    });
-  };
 
   const handleUpdateProfile = async (e) => {
     e.preventDefault();
@@ -400,157 +342,22 @@ const Profile = () => {
   }
 
   return (
-    <div style={{ padding: '2rem', maxWidth: '720px', margin: '0 auto' }}>
-      <h1 style={{ fontSize: '1.75rem', fontWeight: 'bold', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
-        My Profile
-      </h1>
-      <p style={{ color: 'var(--text-secondary)', marginBottom: '2rem', fontSize: '0.9rem' }}>
-        Manage your account settings and change your password.
-      </p>
-
-      {/* Subscription Info Badge */}
-      {subscription?.subscriptionStatus === 'TRIAL' ? (
-        <div style={{
-          background: 'rgba(255, 193, 7, 0.1)',
-          border: '1px solid #ffc107',
-          borderRadius: '8px',
-          padding: '12px 16px',
-          marginBottom: '1.5rem'
-        }}>
-          <div style={{ fontSize: '12px', color: '#ffc107', fontWeight: 'bold', marginBottom: '6px' }}>
-            ⏱ FREE TRIAL
-          </div>
-          <div style={{ fontSize: '14px', color: 'var(--text-primary)', fontWeight: '500', marginBottom: '4px' }}>
-            {subscription.trialDaysRemaining || 0} days remaining
-          </div>
-          {subscription.trialEndsAt && (
-            <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '8px' }}>
-              Trial ends {formatDate(subscription.trialEndsAt)}
-            </div>
-          )}
-          <a href="/pricing" style={{
-            color: '#ffc107',
-            fontSize: '12px',
-            textDecoration: 'none',
-            fontWeight: '600',
-            display: 'inline-block'
-          }}>
-            Upgrade Now →
-          </a>
+    <div className="profile-page" style={{ padding: '0.5rem 2rem 2rem', maxWidth: '1200px', margin: '0 auto' }}>
+      <div className="profile-page-header">
+        <div>
+          <h1 style={{ fontSize: '1.75rem', fontWeight: 'bold', marginBottom: '0.5rem', color: 'var(--text-primary)' }}>
+            My Profile
+          </h1>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+            Manage your account settings and change your password.
+          </p>
         </div>
-      ) : subscription?.subscriptionStatus === 'ACTIVE' && subscription?.subscription ? (
-        <div style={{
-          background: 'rgba(34, 197, 94, 0.1)',
-          border: '1px solid #22c55e',
-          borderRadius: '8px',
-          padding: '12px 16px',
-          marginBottom: '1.5rem',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 12,
-          flexWrap: 'wrap',
-        }}>
-          <div>
-            <div style={{ fontSize: '12px', color: '#888' }}>Current Plan</div>
-            <div style={{ fontSize: '16px', fontWeight: 'bold', color: 'var(--text-primary)' }}>
-              {subscription.subscription.planName}
-            </div>
-            <div style={{ fontSize: '12px', color: '#6b7280', marginTop: 4 }}>
-              {describeBillingCycle(subscription.subscription.billingIntervalDays)} billing
-            </div>
-          </div>
-          <div style={{ textAlign: 'right', display: 'flex', alignItems: 'center', gap: 16 }}>
-            <div>
-              <div style={{ fontSize: '12px', color: '#888' }}>Expires</div>
-              <div style={{ fontSize: '16px', color: '#22c55e', fontWeight: '600' }}>
-                {formatDate(subscription.subscription.endDate)}
-              </div>
-            </div>
-            {/* Download the most recent paid invoice. Invoices list is
-                pre-sorted newest-first so [0] is always the latest payment
-                that produced the current ACTIVE subscription. Hidden for
-                non-admin roles (the invoices fetch silently 403s for them
-                and `invoices` stays empty). */}
-            {invoices.length > 0 && (
-              <button
-                onClick={() => downloadInvoicePdf(invoices[0].id, invoices[0].invoiceNum)}
-                disabled={downloadingId === invoices[0].id}
-                title="Download the latest invoice as PDF"
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: 6,
-                  padding: '8px 14px', fontSize: '13px', fontWeight: 600,
-                  background: '#22c55e', color: '#fff', border: 'none',
-                  borderRadius: 6, cursor: downloadingId === invoices[0].id ? 'wait' : 'pointer',
-                  opacity: downloadingId === invoices[0].id ? 0.7 : 1,
-                  fontFamily: 'inherit',
-                }}
-              >
-                <Download size={14} />
-                {downloadingId === invoices[0].id ? 'Generating...' : 'Invoice PDF'}
-              </button>
-            )}
-          </div>
-        </div>
-      ) : null}
-
-      {/* Billing history - full list of past subscription payments, each
-          with its own PDF download. Hidden when invoices list is empty
-          (anonymous + non-admin roles + brand-new users on TRIAL). */}
-      {invoicesLoaded && invoices.length > 0 && (
-        <div className="card glass" style={{ padding: '1.5rem', marginBottom: '1.5rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: '1rem' }}>
-            <FileText size={18} color="var(--accent-color)" />
-            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 600 }}>Billing History</h3>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {invoices.map((inv) => (
-              <div
-                key={inv.id}
-                style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                  padding: '12px 14px', borderRadius: 8,
-                  border: '1px solid var(--border-color)',
-                  background: 'var(--subtle-bg-1, transparent)',
-                  gap: 12, flexWrap: 'wrap',
-                }}
-              >
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    {inv.invoiceNum} - {inv.planName} - {describeBillingCycle(inv.billingIntervalDays)}
-                  </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                    {formatDate(inv.startDate)}
-                    {inv.endDate ? ` → ${formatDate(inv.endDate)}` : ''} · {inv.status}
-                  </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    {inv.currency === 'INR' ? '₹' : (inv.currency === 'USD' ? '$' : '')}
-                    {Number(inv.amount).toLocaleString()}
-                  </div>
-                  <button
-                    onClick={() => downloadInvoicePdf(inv.id, inv.invoiceNum)}
-                    disabled={downloadingId === inv.id}
-                    style={{
-                      display: 'inline-flex', alignItems: 'center', gap: 6,
-                      padding: '6px 12px', fontSize: '0.78rem', fontWeight: 600,
-                      background: 'transparent', color: 'var(--accent-color)',
-                      border: '1px solid var(--accent-color)', borderRadius: 6,
-                      cursor: downloadingId === inv.id ? 'wait' : 'pointer',
-                      opacity: downloadingId === inv.id ? 0.7 : 1,
-                      fontFamily: 'inherit',
-                    }}
-                  >
-                    <Download size={12} />
-                    {downloadingId === inv.id ? 'Generating...' : 'PDF'}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+        {profile?.role === 'ADMIN' && (
+          <button type="button" className="btn-primary profile-plan-button" onClick={() => navigate('/settings?section=subscription')}>
+            <CreditCard size={17} aria-hidden="true" /> My Plan
+          </button>
+        )}
+      </div>
 
       {/* Profile Info Card */}
       <div className="card glass" style={{ padding: '1.5rem', marginBottom: '1.5rem' }}>
@@ -684,6 +491,7 @@ const Profile = () => {
       )}
 
       {/* Profile Details */}
+      <div className="profile-settings-grid">
       <div className="card glass" style={{ padding: '1.5rem', marginBottom: '1.5rem' }}>
         <div style={{ marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>
           <h3 style={{ fontSize: '1rem', fontWeight: '600', color: 'var(--text-primary)', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -808,8 +616,6 @@ const Profile = () => {
         </form>
       </div>
 
-      <SelfWorkProfile />
-
       {/* Change Password */}
       <div className="card glass" style={{ padding: '1.5rem' }}>
         <h3 style={{ fontSize: '1rem', fontWeight: '600', color: 'var(--text-primary)', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -865,6 +671,9 @@ const Profile = () => {
           </button>
         </form>
       </div>
+      </div>
+
+      <SelfWorkProfile />
 
       {/* Danger Zone - self-service account deletion (privacy policy section 10.1).
           Renders identically for all three verticals (generic / wellness /

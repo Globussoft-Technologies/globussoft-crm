@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act, within } from "@testing-library/react";
-import CsvImportExportToolbar from "../components/wellness/CsvImportExportToolbar";
+import CsvImportExportToolbar, { formatImportedLeadTimestamp, importReportBaseName } from "../components/wellness/CsvImportExportToolbar";
 import * as XLSX from "xlsx";
 
 const { fetchApiMock } = vi.hoisted(() => ({
@@ -15,6 +15,45 @@ const notify = {
 };
 
 const fetchMock = vi.fn();
+
+it('shows imported lead timestamps in the Leads table timezone and format', () => {
+  expect(formatImportedLeadTimestamp('Created at', '2026-03-04 23:59:05 UTC', 'Asia/Kolkata'))
+    .toBe('05 Mar 2026, 5:29 AM');
+  expect(formatImportedLeadTimestamp('Last Updated', '2026-03-04 23:59:05 UTC', 'Asia/Kolkata'))
+    .toBe('05 Mar 2026, 5:29 AM');
+  expect(formatImportedLeadTimestamp('Status', 'New', 'Asia/Kolkata')).toBe('New');
+  expect(formatImportedLeadTimestamp('Created at', '2026-03-04 23:59:05 UTC', 'Asia/Kolkata', {
+    currentCreatedAt: '2026-03-05T06:00:00.000Z',
+  })).toBe('05 Mar 2026, 11:30 AM');
+});
+
+it('uses Leads in downloaded Generic CRM import report names', () => {
+  expect(importReportBaseName('Contacts12_random_500.csv', true)).toBe('leads12_random_500');
+  expect(importReportBaseName('prospects.csv', true)).toBe('leads-prospects');
+  expect(importReportBaseName('contacts.csv', false)).toBe('contacts');
+});
+
+it('renders an imported lead with the saved CRM timestamp in the supplied workspace timezone', async () => {
+  fetchApiMock.mockImplementation((url) => {
+    if (url === '/api/csv/contacts/import-history') return Promise.resolve([{
+      id: 1, fileName: 'leads.csv', inserted: 1, updated: 0, skipped: 0, errors: 0,
+      contacts: [{ id: 1 }],
+    }]);
+    if (url === '/api/csv/contacts/import-history/1/report?format=json&scope=leads') return Promise.resolve({
+      columns: ['Name', 'Created at'],
+      rows: [{ values: { Name: 'Roshni', 'Created at': '2026-03-04 23:59:05 UTC' },
+        leadState: 'active', duplicate: false, currentCreatedAt: '2026-03-04T23:59:05.000Z' }],
+    });
+    return Promise.resolve({});
+  });
+  render(<CsvImportExportToolbar entity="contacts" label="Leads" combinedMenu genericLeadWizard genericCrm genericLeadTimeZone="Asia/Kolkata" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Import & export' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'View import history' }));
+  const history = await screen.findByRole('dialog', { name: 'Past imports' });
+  fireEvent.click(within(history).getByRole('button', { name: 'View leads' }));
+  const details = await screen.findByRole('dialog', { name: 'Leads from leads.csv' });
+  expect(within(details).getByText('05 Mar 2026, 5:29 AM')).toBeInTheDocument();
+});
 
 vi.mock("../utils/api", () => ({
   fetchApi: fetchApiMock,
@@ -374,12 +413,13 @@ describe("CsvImportExportToolbar", () => {
           updated: 1,
           skipped: 1,
           errors: 1,
+          columns: ["Name", "Email", "Created at"],
           completedAt: "2026-11-30T10:00:00.000Z",
           contacts: [
-            { id: "lead-1", action: "created", importData: { Name: "Asha Patel", Email: "asha@example.com" } },
-            { id: "lead-2", action: "updated", importData: { Name: "Arjun Mehta", Email: "arjun@example.com" } },
+            { id: "lead-1", action: "created", importData: { Name: "Asha Patel", Email: "asha@example.com", "Created at": "2026-03-04 23:59:05 UTC" } },
+            { id: "lead-2", action: "updated", importData: { Name: "Arjun Mehta", Email: "arjun@example.com", "Created at": "2026-03-04 23:59:05 UTC" } },
           ],
-          errorRows: [{ rowNumber: 2, field: "Email", reason: "Invalid email", data: { Name: "Rejected Lead", Email: "invalid" } }],
+          errorRows: [{ rowNumber: 2, field: "Email", reason: "Invalid email", data: { Name: "Rejected Lead", Email: "invalid", "Created at": "2026-03-04 23:59:05 UTC" } }],
         }]);
       }
       if (url === "/api/csv/contacts/import-history/1/report?format=json&scope=leads") {
@@ -394,7 +434,7 @@ describe("CsvImportExportToolbar", () => {
       }
       return Promise.resolve({});
     });
-    render(<CsvImportExportToolbar entity="contacts" label="Leads" combinedMenu genericLeadWizard genericCrm />);
+    render(<CsvImportExportToolbar entity="contacts" label="Leads" combinedMenu genericLeadWizard genericCrm genericLeadTimeZone="Asia/Kolkata" />);
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith("/api/csv/contacts/import-history", { silent: true }));
     fireEvent.click(screen.getByRole("button", { name: "Import & export" }));
@@ -409,7 +449,7 @@ describe("CsvImportExportToolbar", () => {
     });
     expect(historyPanel.style.height).toBe("");
     const leadsHeader = await screen.findByRole("columnheader", { name: "Leads" });
-    expect(leadsHeader).toHaveStyle({ position: "sticky", top: "0px", background: "var(--modal-bg, #ffffff)", color: "var(--text-primary)", opacity: "1" });
+    expect(leadsHeader).toHaveStyle({ position: "sticky", top: "0px", background: "color-mix(in srgb, var(--modal-bg, #fff) 94%, var(--text-primary) 6%)", color: "var(--text-primary)", opacity: "1" });
     expect(leadsHeader.style.right).toBe("");
     const historyTableScroll = screen.getByTestId("generic-import-history-table-scroll");
     const historyTable = screen.getByTestId("generic-import-history-table");
@@ -430,6 +470,8 @@ describe("CsvImportExportToolbar", () => {
     fireEvent.click(screen.getByRole("button", { name: "View created import data" }));
     const createdLeadsDialog = screen.getByRole("dialog", { name: "Created leads from leads.csv" });
     expect(within(createdLeadsDialog).getByText("Asha Patel")).toBeInTheDocument();
+    expect(within(createdLeadsDialog).getByText("05 Mar 2026, 5:29 AM")).toBeInTheDocument();
+    expect(within(createdLeadsDialog).getAllByRole("columnheader").slice(0, 3).map((header) => header.getAttribute("aria-label"))).toEqual(["Name", "Email", "Created at"]);
     expect(within(createdLeadsDialog).queryByText("Arjun Mehta")).not.toBeInTheDocument();
     const actionTableScroll = within(createdLeadsDialog).getByTestId("generic-import-action-table-scroll");
     const actionTable = within(createdLeadsDialog).getByTestId("generic-import-action-table");
@@ -448,6 +490,8 @@ describe("CsvImportExportToolbar", () => {
     fireEvent.click(screen.getByRole("button", { name: "View updated import data" }));
     const updatedLeadsDialog = screen.getByRole("dialog", { name: "Updated leads from leads.csv" });
     expect(within(updatedLeadsDialog).getByText("Arjun Mehta")).toBeInTheDocument();
+    expect(within(updatedLeadsDialog).getByText("05 Mar 2026, 5:29 AM")).toBeInTheDocument();
+    expect(within(updatedLeadsDialog).getAllByRole("columnheader").slice(0, 3).map((header) => header.getAttribute("aria-label"))).toEqual(["Name", "Email", "Created at"]);
     expect(within(updatedLeadsDialog).queryByText("Asha Patel")).not.toBeInTheDocument();
     fireEvent.click(within(updatedLeadsDialog).getByRole("button", { name: "Close import action data" }));
 
@@ -455,12 +499,16 @@ describe("CsvImportExportToolbar", () => {
     const skippedDialog = screen.getByRole("dialog", { name: "Skipped records from leads.csv" });
     expect(within(skippedDialog).getByRole("columnheader", { name: "Name" })).toHaveStyle({ position: "sticky", background: "#eef2ff" });
     expect(within(skippedDialog).getByText("Rejected Lead")).toBeInTheDocument();
+    expect(within(skippedDialog).getByText("05 Mar 2026, 5:29 AM")).toBeInTheDocument();
+    expect(within(skippedDialog).getAllByRole("columnheader").slice(0, 3).map((header) => header.getAttribute("aria-label"))).toEqual(["Name", "Email", "Created at"]);
     fireEvent.click(within(skippedDialog).getByRole("button", { name: "Close import action data" }));
 
     fireEvent.click(screen.getByRole("button", { name: "View error import data" }));
     const errorsDialog = screen.getByRole("dialog", { name: "Errors from leads.csv" });
     expect(within(errorsDialog).getByRole("columnheader", { name: "reason" })).toHaveStyle({ position: "sticky", background: "#eef2ff" });
     expect(within(errorsDialog).getByText("Invalid email")).toBeInTheDocument();
+    expect(within(errorsDialog).getByText("05 Mar 2026, 5:29 AM")).toBeInTheDocument();
+    expect(within(errorsDialog).getAllByRole("columnheader").slice(0, 3).map((header) => header.getAttribute("aria-label"))).toEqual(["Name", "Email", "Created at"]);
     fireEvent.click(within(errorsDialog).getByRole("button", { name: "Close import action data" }));
 
     const downloadFormatButton = screen.getByRole("button", { name: "Choose download format for leads.csv" });

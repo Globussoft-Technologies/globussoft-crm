@@ -67,7 +67,7 @@ vi.mock('../utils/notify', () => ({
 }));
 
 vi.mock('../utils/money', () => ({
-  formatMoney: (n) => `$${Number(n).toFixed(2)}`,
+  formatMoney: (n, options) => `${options?.currency === 'INR' ? '₹' : '$'}${Number(n).toFixed(2)}`,
   currencySymbol: () => '$',
 }));
 
@@ -144,7 +144,7 @@ function renderExpenses() {
   return render(
     <AuthContext.Provider value={{
       user: { userId: 7, role: 'ADMIN' },
-      tenant: { id: 1, vertical: 'generic' },
+      tenant: { id: 1, vertical: 'generic', defaultCurrency: 'USD' },
     }}>
       <Expenses />
     </AuthContext.Provider>,
@@ -422,6 +422,23 @@ describe('<Expenses /> — page surface', () => {
     const detailsDialog = screen.getByRole('dialog', { name: /Expense details for/i });
     expect(detailsDialog).toHaveClass('expense-details-backdrop--generic');
     expect(detailsDialog.querySelector('.expense-details-modal--generic')).toBeInTheDocument();
+  });
+
+  it('uses the Generic tenant currency for payment amounts in expense details', async () => {
+    render(
+      <AuthContext.Provider value={{
+        user: { userId: 7, role: 'ADMIN' },
+        tenant: { id: 1, vertical: 'generic', defaultCurrency: 'INR' },
+      }}>
+        <Expenses />
+      </AuthContext.Provider>,
+    );
+
+    const buttons = await screen.findAllByRole('button', { name: 'View details for Office stationery' });
+    fireEvent.click(buttons[buttons.length - 1]);
+    const dialog = screen.getByRole('dialog', { name: /Expense details for Office stationery/i });
+    expect(within(dialog).getByText('₹120.50')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Cash \(₹60\.00\)/)).toBeInTheDocument();
   });
 
   it('shows the generic created timestamp with time and previews an uploaded PDF', async () => {

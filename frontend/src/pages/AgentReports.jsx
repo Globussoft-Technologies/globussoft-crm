@@ -134,7 +134,7 @@ export default function AgentReports() {
   };
 
   const handleExportCSV = () => {
-    downloadExport(`/api/reports/export-csv?type=agent-performance${dateParams()}`, 'agent-performance.csv', 'csv');
+    downloadExport(`/api/reports/export-csv?type=agent-performance${dateParams()}&agentIds=${visibleAgentRows.map(({ agent }) => agent.id).join(',')}`, 'agent-performance.csv', 'csv');
   };
 
   const escapeHtml = (v) => String(v == null ? '' : v)
@@ -149,8 +149,8 @@ export default function AgentReports() {
   const printAgentsFallback = () => {
     try {
       const period = [startDate, endDate].filter(Boolean).join(' to ') || 'All time';
-      const rows = agents.map((a, i) => (
-        `<tr><td>${i + 1}</td><td>${escapeHtml(a.name)}<br/><small>${escapeHtml(a.role || '')}</small></td>` +
+      const rows = visibleAgentRows.map(({ agent: a, originalIndex }) => (
+        `<tr><td>${originalIndex + 1}</td><td>${escapeHtml(a.name)}<br/><small>${escapeHtml(a.role || '')}</small></td>` +
         `<td>${escapeHtml(formatMoney(a.revenue, { maximumFractionDigits: 0 }))}</td>` +
         `<td>${escapeHtml(a.dealsWon)}/${escapeHtml(a.dealsTotal)}</td><td>${escapeHtml(a.winRate)}%</td>` +
         `<td>${escapeHtml(a.tasksCompleted)}</td><td>${escapeHtml(a.callsMade)}</td>` +
@@ -161,7 +161,7 @@ export default function AgentReports() {
         `table{border-collapse:collapse;width:100%;margin-top:16px;font-size:12px;}th,td{border:1px solid #ccc;padding:6px 8px;text-align:left;}` +
         `th{background:#f0f0f0;}@media print{@page{size:A4 landscape;}}</style></head><body>` +
         `<h1>Agent Performance Report</h1><p>Period: ${escapeHtml(period)} &nbsp;•&nbsp; Generated: ${escapeHtml(new Date().toLocaleString())}</p>` +
-        `<table><thead><tr><th>#</th><th>Agent</th><th>Revenue</th><th>Deals</th><th>Win %</th><th>Tasks</th><th>Calls</th><th>Emails</th><th>Contacts</th></tr></thead>` +
+        `<table><thead><tr><th>#</th><th>Agent</th><th>Revenue</th><th>Deals</th><th>Win %</th><th>Tasks</th><th>Calls</th><th>Emails</th><th>Leads</th></tr></thead>` +
         `<tbody>${rows || '<tr><td colspan="9">No agent data.</td></tr>'}</tbody></table>` +
         `<script>window.onload = function () { window.focus(); window.print(); };</script></body></html>`;
       const iframe = document.createElement('iframe');
@@ -219,7 +219,7 @@ export default function AgentReports() {
       const token = getAuthToken();
       const fetchOpts = { headers: { Authorization: `Bearer ${token}` } };
       if (controller) fetchOpts.signal = controller.signal;
-      const res = await fetch(`/api/reports/export-pdf?type=agent-performance${dateParams()}`, fetchOpts);
+      const res = await fetch(`/api/reports/export-pdf?type=agent-performance${dateParams()}&agentIds=${visibleAgentRows.map(({ agent }) => agent.id).join(',')}`, fetchOpts);
       // NOTE: `res.ok === false` (not `!res.ok`) — unit-test fetch stubs
       // resolve with a bare { blob } object where `ok` is undefined.
       if (res.ok === false) throw new Error(`Export failed (${res.status || 'server error'})`);
@@ -335,7 +335,7 @@ export default function AgentReports() {
                 <th style={thNumStyle}>Tasks</th>
                 <th style={thNumStyle}>Calls</th>
                 <th style={thNumStyle}>Emails</th>
-                <th style={thNumStyle}>Contacts</th>
+                <th style={thNumStyle}>Leads</th>
               </tr>
             </thead>
             <tbody>

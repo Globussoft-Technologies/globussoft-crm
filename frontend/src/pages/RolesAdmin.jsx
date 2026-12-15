@@ -3281,6 +3281,7 @@ function PermissionsModal({ role, modules, domains, readOnly, vertical, draftMod
 // 409 LOCKOUT_PREVENTED regardless of what the admin clicked here.
 const SHARED_SETTINGS_SECTION_OPTIONS = [
   { key: 'general', label: 'General', description: 'Organization details, regional defaults, and email storage.' },
+  { key: 'my_subscription', label: 'My Subscription', description: 'View the current plan, trial, invoices, and billing history.' },
   { key: 'branding', label: 'Branding', description: 'Organization logo, colors, and brand assets.' },
   { key: 'appearance', label: 'Appearance', description: 'Light, dark, and system display preferences.' },
   { key: 'notification_settings', label: 'Notification Settings', description: 'Personal channels, categories, timezone, and quiet hours.', legacyKey: 'notification_settings.read' },

@@ -3,11 +3,11 @@
  * Unit tests for the wellness theme-color endpoints in backend/routes/wellness.js.
  *
  * Pins the contract for:
- *   PUT /api/wellness/branding/theme-color  (tenant admin only, 6-digit hex)
+ *   PUT /api/wellness/branding/theme-color  (settings.manage permission, 6-digit hex)
  *   GET  /api/wellness/branding               (returns themeColor alongside logoUrl/brandColor)
  *
  * Critical behaviours covered:
- *   - 403 TENANT_ADMIN_REQUIRED for non-admin role
+ *   - 403 RBAC_DENIED without settings.manage permission
  *   - 400 when themeColor is not a 6-digit hex (or null/empty)
  *   - 200 PUT persists the themeColor on Tenant.themeColor
  *   - 200 GET returns the tenant's themeColor (and tolerates a stale Prisma client)
@@ -68,12 +68,12 @@ beforeEach(() => {
 });
 
 describe('PUT /api/wellness/branding/theme-color', () => {
-  test('403 TENANT_ADMIN_REQUIRED for a non-admin role', async () => {
+  test('403 RBAC_DENIED without settings.manage permission', async () => {
     const res = await request(makeApp({ role: 'MANAGER', permissions: [] }))
       .put('/api/wellness/branding/theme-color')
       .send({ themeColor: '#C9A063' });
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(res.body.code).toBe('RBAC_DENIED');
     expect(prisma.tenant.update).not.toHaveBeenCalled();
   });
 

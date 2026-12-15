@@ -4395,7 +4395,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
 
     fireEvent.click(await screen.findByRole('button', { name: 'Filter by' }));
     const dialog = await screen.findByRole('dialog', { name: /^Filters$/i });
-    const callStatusSection = within(dialog).getByText('callifiedLeadStatus').closest('.filter-panel-section');
+    const callStatusSection = within(dialog).getByText('Call Status').closest('.filter-panel-section');
     fireEvent.click(await within(callStatusSection).findByRole('checkbox', { name: 'Junk' }));
     fireEvent.click(within(dialog).getByRole('button', { name: /^Apply$/i }));
 

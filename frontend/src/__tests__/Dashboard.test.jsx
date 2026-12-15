@@ -405,12 +405,12 @@ describe('<Dashboard />', () => {
   it('keeps customer data inside a resized card width', () => {
     const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
     expect(source).toMatch(/gridTemplateColumns: '30px minmax\(0, 1fr\) minmax\(0, 32%\)'/);
-    expect(source).toMatch(/textOverflow: 'ellipsis'[\s\S]*color: '#7c3aed'/);
+    expect(source).toMatch(/textOverflow: 'ellipsis'[\s\S]*color: 'var\(--primary-color, var\(--accent-color, #7c3aed\)\)'/);
   });
 
   it('keeps one save action in the widget customization modal', () => {
     const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
-    expect(source).not.toMatch(/Customize layout/);
+    expect(source).toMatch(/dashboard-layout-mode-toggle[\s\S]*Customize layout/);
     expect(source).not.toMatch(/Save dashboard/);
     expect(source).toMatch(/customSaving \? 'Saving…' : 'Save layout'/);
     expect(source).toMatch(/if \(hasWidgetDraft\)[\s\S]*saveCustomizer\(\)/);
@@ -656,7 +656,7 @@ describe('<Dashboard />', () => {
     const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
     expect(source).toMatch(/const \[isLayoutEditing, setIsLayoutEditing\] = useState\(false\)/);
     expect(source).toMatch(/movable=\{isGenericCrm && isLayoutEditing\}/);
-    expect(source).toMatch(/setDashboardViewMode\('custom'\); setIsLayoutEditing\(true\)/);
+    expect(source).toMatch(/dashboardViewMode === 'custom' && <div className="dashboard-edit-layout-action">[\s\S]*onClick=\{\(\) => setIsLayoutEditing\(true\)\}/);
     expect(source).toMatch(/Save layout/);
     expect(source).toMatch(/!isLayoutEditing && <button[^>]+>.*Customize/s);
     expect(source).toMatch(/isLayoutEditing && <button[^>]+onClick=\{openCustomizer\}[^>]*>Customize widgets/s);
@@ -1249,7 +1249,7 @@ describe('<Dashboard />', () => {
     expect(source).toMatch(/const \[dashboardViewMode, setDashboardViewMode\] = useState\('default'\)/);
     expect(source).toMatch(/dashboardViewMode === 'default'[\s\S]*datePresets.*\['all'\]/);
     expect(source).toMatch(/applySavedLayout=\{isGenericCrm && dashboardViewMode === 'custom'\}/);
-    expect(source).toMatch(/dashboardViewMode === 'custom'[\s\S]*Use default layout/);
+    expect(source).toMatch(/dashboardViewMode === 'custom'[\s\S]*Default layout/);
   });
 
   it('persists custom widget visibility and restores it after reload without changing role defaults', () => {

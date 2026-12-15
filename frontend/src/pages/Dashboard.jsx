@@ -1110,7 +1110,7 @@ function DashboardDealOutcomeCard({ title, stage, count, pipelines, selectedPipe
   const { className: injectedClassName = '', style: injectedStyle = {}, ...injectedProps } = itemProps;
   return <section {...restContainerProps} {...injectedProps} className={`dashboard-default-panel dashboard-deal-outcome-card card ${className} ${injectedClassName}`} style={{ ...style, ...injectedStyle }}>
     <div className="dashboard-default-panel-head">
-      <div><h2>{title} <DashboardInfoTooltip text={stage === 'won' ? 'Won deals in selected pipeline' : 'Lost deals in selected pipeline'} cssOnly={infoTooltipMode === 'css'} /></h2><span>{selectedPipelineName}</span></div>
+      <div><h2>{title} {!(infoTooltipMode === 'css' && stage === 'won') && <DashboardInfoTooltip text={stage === 'won' ? 'Won deals in selected pipeline' : 'Lost deals in selected pipeline'} cssOnly={infoTooltipMode === 'css'} />}</h2><span>{selectedPipelineName}</span></div>
       <div className="dashboard-deal-outcome-actions">
         <DashboardActionButton type="button" className="dashboard-deal-outcome-filter-button" aria-label={`Filter ${stage} deals by pipeline`} tooltip="Choose which pipeline to display" aria-expanded={showPipelineFilter} onClick={() => setShowPipelineFilter((visible) => !visible)}><SlidersHorizontal size={16} aria-hidden="true" /></DashboardActionButton>
         <DashboardActionButton type="button" data-href={path} aria-label={`View ${stage} deals`} tooltip={`Open all ${stage} deals in the selected pipeline`} onClick={() => navigate(path)} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 6, border: '1px solid var(--border-color)', borderRadius: 7, background: 'var(--surface-color)', color: 'var(--primary-color, var(--accent-color))', cursor: 'pointer' }}><Eye size={16} aria-hidden="true" /></DashboardActionButton>
@@ -1300,7 +1300,7 @@ function DefaultGenericDashboardLayout({ enabledWidgetKeys, kpis, pipelineRows, 
         <DashboardRecentLeads rows={recentLeads} fixedVisibleLeadCount={5} />
       </section>}
         {hasNewLeadsNotContacted && <section className="dashboard-default-panel dashboard-default-recent-leads-panel card" aria-labelledby="dashboard-default-new-leads-title">
-        <div className="dashboard-default-panel-head"><div><h2 id="dashboard-default-new-leads-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span>Lead Status: New</span> {Math.min(newLeadsNotContacted.length, 10)} <DashboardInfoTooltip text="Lead Status: New. Sorted by oldest leads first" cssOnly /></h2></div><DashboardActionButton type="button" className="dashboard-recent-lead-view" data-href={NEW_LEADS_NOT_CONTACTED_PATH} aria-label="View new leads" tooltip="View all new leads" onClick={() => navigate(NEW_LEADS_NOT_CONTACTED_PATH)}><Eye size={16} aria-hidden="true" /></DashboardActionButton></div>
+        <div className="dashboard-default-panel-head"><div><h2 id="dashboard-default-new-leads-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span>Lead Status: New</span> {Math.min(newLeadsNotContacted.length, 10)}</h2></div><DashboardActionButton type="button" className="dashboard-recent-lead-view" data-href={NEW_LEADS_NOT_CONTACTED_PATH} aria-label="View new leads" tooltip="View all new leads" onClick={() => navigate(NEW_LEADS_NOT_CONTACTED_PATH)}><Eye size={16} aria-hidden="true" /></DashboardActionButton></div>
         <DashboardNewLeadsNotContactedTable leads={newLeadsNotContacted} />
       </section>}
 

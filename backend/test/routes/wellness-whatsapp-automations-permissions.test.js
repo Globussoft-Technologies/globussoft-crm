@@ -129,6 +129,20 @@ describe('Wellness WhatsApp automation authorization', () => {
     expect(prisma.tenantSetting.upsert).not.toHaveBeenCalled();
   });
 
+  test('requires a birthday template to resolve its variables using birthday data or configured text', async () => {
+    permissionModule.getUserPermissions = vi.fn(async () => new Set(['wellness_whatsapp_automations.write']));
+    const syncedAt = '2030-01-01T00:00:00Z';
+    prisma.whatsAppConfig.findFirst.mockResolvedValue({ businessAccountId: 'clinic',
+      settings: JSON.stringify({ templateSync: { businessAccountId: 'clinic', syncedAt } }) });
+    prisma.whatsAppTemplate.findMany.mockResolvedValue([{ id: 7, name: 'greeting', body: 'Hi {{1}}, {{2}}',
+      purposeCategoryKey: 'birthday', status: 'APPROVED', lastSyncedAt: new Date(syncedAt) }]);
+    const save = bindings => request(makeApp()).put('/api/wellness/whatsapp-automations').set('Authorization', bearer())
+      .send({ settings: { birthday: { enabled: true, templateId: 7, bindings } } });
+    expect((await save({})).body).toMatchObject({ code: 'INVALID_TEMPLATE_VALUES', error: expect.stringContaining('{{2}}') });
+    const bindings = { body2: { source: 'text', value: 'Happy birthday!' } };
+    expect((await save(bindings)).body.settings.birthday.bindings).toEqual(bindings);
+  });
+
   test('a custom role with the exact automation read grant can view settings', async () => {
     permissionModule.getUserPermissions = vi.fn(async () => new Set(['wellness_whatsapp_automations.read']));
 

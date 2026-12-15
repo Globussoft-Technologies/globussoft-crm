@@ -1247,9 +1247,9 @@ describe("<Settings /> — page shell + representative card pin", () => {
   });
 
   // 4 — Organization save PUTs name + ownerEmail (not slug)
-  it("saves Generic workspace timezone with the Organization settings", async () => {
+  it.each(["generic", "wellness"])("saves %s timezone with the Organization settings", async (vertical) => {
     const user = userEvent.setup();
-    renderSettings();
+    renderSettings({ authValue: { tenant: { ...baseTenant, vertical }, user: { role: "ADMIN" }, setTenant: vi.fn() } });
     await waitFor(() =>
       expect(screen.getByDisplayValue("Acme Corp")).toBeInTheDocument(),
     );
@@ -1257,9 +1257,18 @@ describe("<Settings /> — page shell + representative card pin", () => {
     const nameInput = screen.getByDisplayValue("Acme Corp");
     await user.clear(nameInput);
     await user.type(nameInput, "Acme Wellness Ltd");
-    const timezone = screen.getByLabelText("Workspace timezone");
-    expect(timezone).toHaveValue("Asia/Kolkata");
-    await user.selectOptions(timezone, "UTC");
+    const timezone = screen.getByLabelText(vertical === "generic" ? "Workspace timezone" : "Organization timezone");
+    if (vertical === "wellness") {
+      expect(timezone).toHaveValue("India (IST)");
+      await user.type(timezone, "UTC");
+      expect(screen.getByRole("listbox")).toHaveTextContent("UTC");
+      await user.keyboard("{Enter}");
+      expect(timezone).toHaveValue("UTC");
+      expect(screen.queryByRole("listbox")).toBeNull();
+    } else {
+      expect(timezone).toHaveValue("Asia/Kolkata");
+      await user.selectOptions(timezone, "UTC");
+    }
 
     const saveBtn = screen.getByRole("button", {
       name: /Save Organization Details/i,

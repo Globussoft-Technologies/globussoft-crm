@@ -175,6 +175,24 @@ describe('GET /api/tenants/current', () => {
 // ── PUT /current ──────────────────────────────────────────────────────
 
 describe('PUT /api/tenants/current', () => {
+  test('Wellness defaults to IST and reloads the saved organization timezone', async () => {
+    const tenant = { id: 42, vertical: 'wellness' };
+    const app = makeApp({ tenantId: 42 });
+    prisma.tenant.findUnique.mockResolvedValue(tenant);
+    prisma.tenant.update.mockResolvedValue(tenant);
+    prisma.tenantSetting.findUnique.mockResolvedValue(null);
+    prisma.$transaction = vi.fn(work => work(prisma));
+    prisma.tenantSetting.upsert = vi.fn(async ({ update }) => {
+      prisma.tenantSetting.findUnique.mockResolvedValue(update);
+    });
+    expect((await request(app).get('/api/tenants/current')).body.timezone).toBe('Asia/Kolkata');
+    const saved = await request(app).put('/api/tenants/current').send({ timezone: 'Europe/London' });
+    expect(saved.status).toBe(200);
+    expect(prisma.tenantSetting.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId_key: { tenantId: 42, key: 'wellness.organization.timezone' } },
+    }));
+    expect((await request(app).get('/api/tenants/current')).body.timezone).toBe('Europe/London');
+  });
   test('saves the Generic workspace timezone and only recalculates local-time retries', async () => {
     const timezoneKey = 'feature.callified.retry.timezone';
     prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic' });

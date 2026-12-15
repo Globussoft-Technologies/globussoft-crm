@@ -32,6 +32,18 @@ beforeEach(() => {
 });
 
 describe('syncTemplatesForTenant', () => {
+  test('keeps the media, body and button requirements for each approved carousel card', async () => {
+    prisma.whatsAppConfig.findFirst.mockResolvedValue({ businessAccountId: 'W', accessToken: 'tok' });
+    const buttons = [{ type: 'URL', text: 'Details', url: 'https://example.org/{{1}}' }];
+    provider.listTemplates.mockResolvedValue({ ok: true, data: { data: [{ name: 'services', status: 'APPROVED',
+      components: [{ type: 'CAROUSEL', cards: [{ components: [
+        { type: 'HEADER', format: 'IMAGE' }, { type: 'BODY', text: 'Hi {{1}}' }, { type: 'BUTTONS', buttons },
+      ] }] }] }] } });
+    expect((await syncTemplatesForTenant(1)).ok).toBe(true);
+    const [{ create, update }] = prisma.whatsAppTemplate.upsert.mock.calls[0];
+    expect(JSON.parse(create.carouselCards)).toEqual([{ headerType: 'IMAGE', body: 'Hi {{1}}', buttons }]);
+    expect(update.carouselCards).toBe(create.carouselCards);
+  });
   test('NOT_CONNECTED when no active config', async () => {
     prisma.whatsAppConfig.findFirst.mockResolvedValue(null);
     const r = await syncTemplatesForTenant(1);

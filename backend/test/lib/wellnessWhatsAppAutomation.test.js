@@ -113,13 +113,11 @@ describe('Wellness WhatsApp automation settings', () => {
     expect(renderTemplateBody(template.body, parameters)).toBe('Hello Asha, your Skin care is on 12/10/2026.');
   });
 
-  it('uses clinic-local day boundaries for service and purchase reminder windows', () => {
-    const now = new Date('2026-11-30T07:30:00.000Z'); // 13:00 IST
-    const window = dateWindowForDaysAgo(now, 3);
-    expect(window.gte.toISOString()).toBe('2026-11-26T18:30:00.000Z');
-    expect(window.lt.toISOString()).toBe('2026-11-27T18:30:00.000Z');
-    expect(daysUntil(new Date('2026-12-07T20:00:00.000Z'), now)).toBe(8);
-    expect(dateWindowForDaysAgo(now, -1).gte.toISOString()).toBe('2026-11-30T18:30:00.000Z');
+  it('uses server-local midnight boundaries for reminder dates', () => {
+    const now = new Date(2026, 10, 30, 23, 45);
+    expect(dateWindowForDaysAgo(now, 3)).toEqual({ gte: new Date(2026, 10, 27), lt: new Date(2026, 10, 28) });
+    expect(daysUntil(new Date(2026, 11, 8), now)).toBe(8);
+    expect(dateWindowForDaysAgo(now, -1).gte).toEqual(new Date(2026, 11, 1));
   });
 
   it('routes cancellations only to the opposite party', () => {
@@ -146,10 +144,10 @@ describe.each(['serviceReminder', 'productReminder', 'packageExpiry', 'membershi
 });
 
 it.each([
-  ['birthday', 'before', 2, '2029-12-30T19:00:00Z', '2000-01-02', 2030],
-  ['anniversary', 'after', 2, '2030-01-01T20:00:00Z', '2015-12-31', 2029],
-  ['birthday', 'on', 0, '2029-02-28T12:00:00Z', '2000-02-29', 2029],
-  ['birthday', 'on', 0, '2028-02-28T12:00:00Z', '2000-02-29', null],
+  ['birthday', 'before', 2, '2029-12-31T09:00:00', '2000-01-02', 2030],
+  ['anniversary', 'after', 2, '2030-01-02T09:00:00', '2015-12-31', 2029],
+  ['birthday', 'on', 0, '2029-02-28T09:00:00', '2000-02-29', 2029],
+  ['birthday', 'on', 0, '2028-02-28T09:00:00', '2000-02-29', null],
 ])('schedules %s %s by clinic date and identifies the occasion year (%s days, %s)', async (kind, timing, days, now, date, occurrenceYear) => {
   const originals = { tenant: prisma.tenant, tenantSetting: prisma.tenantSetting, patient: prisma.patient, whatsAppOptOut: prisma.whatsAppOptOut, consentRecord: prisma.consentRecord };
   const patient = { id: 8, name: 'Asha', phone: '+919876543210', dob: new Date(date), anniversary: new Date(date) };
@@ -173,7 +171,7 @@ it.each([
 });
 
 it.each([['birthday:patient:8:2030', true], ['booking-completed:visit:8:customer', false]])('queues %s only once across overlapping events', async (dedupeKey, annualOccasion) => {
-  const claim = vi.fn().mockResolvedValueOnce({ count: 1 }).mockResolvedValue({ count: 0 });
+  const claim = vi.fn().mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 1 }).mockResolvedValue({ count: 0 });
   const create = vi.fn().mockResolvedValue({ id: 17 });
   const createJob = vi.fn().mockResolvedValue({ id: 61, status: 'PENDING' });
   const tx = {
@@ -194,28 +192,34 @@ it.each([['birthday:patient:8:2030', true], ['booking-completed:visit:8:customer
       tenantId: 9, patient: { id: 8 }, phone: '+919876543210', templateId: 3,
       context: {}, dedupeKey, annualOccasion,
     };
+    mocks.whatsAppTemplate.findFirst.mockResolvedValueOnce({ body: 'Order number {{1}}', variableMapping: { 1: 'order.number' } });
+    expect(await automationModule.enqueueTemplateMessage({ ...message, dedupeKey: dedupeKey + ':invalid' })).toMatchObject({
+      queued: false, reason: expect.stringContaining('{{1}}'),
+    });
+    expect(create).toHaveBeenCalledWith({ data: expect.objectContaining({ status: 'FAILED', errorMessage: expect.stringContaining('{{1}}') }) });
+    expect(createJob).not.toHaveBeenCalled();
     expect(await automationModule.enqueueTemplateMessage(message)).toEqual({ queued: true, messageId: 17, threadId: 12 });
     expect(await automationModule.enqueueTemplateMessage(message)).toEqual({ queued: false, reason: 'already_sent' });
     expect(claim).toHaveBeenCalledWith({
       data: expect.objectContaining({ tenantId: 9, key: dedupeKey }), skipDuplicates: true,
     });
-    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledTimes(2);
     expect(createJob).toHaveBeenCalledTimes(1);
     expect(createJob).toHaveBeenCalledWith({ data: expect.objectContaining({ messageId: 17, tenantId: 9 }) });
   } finally { Object.assign(prisma, originals); }
 });
 
 it('schedules independent templates only for matching tenant events and expiry dates', async () => {
-  const now = new Date('2030-07-05T12:00:00Z');
-  const rule = (id, itemId, templateId) => ({ id, name: id, days: 2, templateId, enabled: true, itemIds: [itemId] });
+  const now = new Date('2030-07-05T17:42:00');
+  const rule = (id, itemId, templateId) => ({ id, name: id, sendTime: '17:42', days: 2, templateId, enabled: true, itemIds: [itemId] });
   const settings = {
     serviceReminder: { rules: [rule('cut', 10, 51), rule('colour', 11, 52)] },
     productReminder: { rules: [rule('shampoo', 20, 53)] },
     packageExpiry: { rules: [rule('hair', 30, 54)] },
     membershipExpiry: { rules: [rule('monthly', 40, 55)] },
   };
-  const patient = { id: 1, phone: '919876543210' };
-  const expiry = new Date('2030-07-07T12:00:00Z');
+  const patient = { id: 1, name: 'Test patient', phone: '919876543210' };
+  const expiry = new Date('2030-07-07T12:00:00');
   const originals = {};
   for (const [model, method] of Object.entries({
     tenant: 'findUnique', tenantSetting: 'findUnique', visit: 'findMany', sale: 'findMany', treatmentPlan: 'findMany', membership: 'findMany',
@@ -227,14 +231,18 @@ it('schedules independent templates only for matching tenant events and expiry d
     vi.spyOn(prisma.tenant, 'findUnique').mockResolvedValue({ id: 9, vertical: 'wellness' });
     vi.spyOn(prisma.tenantSetting, 'findUnique').mockResolvedValue({ value: JSON.stringify(settings) });
     vi.spyOn(prisma.visit, 'findMany').mockResolvedValue([{ id: 1, serviceId: 10, patient }]);
-    vi.spyOn(prisma.sale, 'findMany').mockResolvedValue([{ id: 2, patient, lineItems: [{ refId: 20, name: 'Shampoo', quantity: 1 }] }]);
+    vi.spyOn(prisma.sale, 'findMany').mockResolvedValue([{ id: 2, invoiceNumber: 'POS-002', patient, lineItems: [{ refId: 20, name: 'Shampoo', quantity: 1 }] }]);
     vi.spyOn(prisma.treatmentPlan, 'findMany').mockResolvedValue([{ id: 3, patient, servicePackageId: 30, nextDueAt: expiry }]);
     vi.spyOn(prisma.membership, 'findMany').mockResolvedValue([
       { id: 4, patient, planId: 40, endDate: expiry }, { id: 5, patient, planId: 40, endDate: now },
     ]);
     const enqueue = vi.spyOn(automationModule, 'enqueueTemplateMessage').mockResolvedValue({ queued: true });
+    expect(await automationModule.runScheduledReminders(9, new Date(now.getTime() - 60000))).toEqual({ sent: 0 });
     expect(await automationModule.runScheduledReminders(9, now)).toEqual({ sent: 4 });
     expect(enqueue.mock.calls.map(([message]) => message.templateId)).toEqual([51, 53, 54, 55]);
+    const purchase = { name: 'jaspers_market_order_confirmation_v1', body: 'Hi {{1}}, order {{2}}, estimated delivery: {{3}}.' };
+    expect(renderTemplateBody(purchase.body, templateParameters(purchase, enqueue.mock.calls[1][0].context)))
+      .toBe('Hi Test patient, order POS-002, estimated delivery: To be confirmed.');
     expect(enqueue.mock.calls[0][0].dedupeKey).toBe('service-reminder:visit:1:rule:cut');
   } finally { vi.restoreAllMocks(); Object.assign(prisma, originals); }
 });

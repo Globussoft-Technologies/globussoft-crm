@@ -1,3 +1,5 @@
+import ReminderTime from './whatsapp/ReminderTime';
+import AutomationTemplateFields from './whatsapp/AutomationTemplateFields';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -221,6 +223,7 @@ export default function WhatsAppAutomation() {
   const canWriteAutomation = permissionsReady && hasPermission('wellness_whatsapp_automations', 'write');
   const canManageTemplates = permissionsReady && hasPermission('wellness_whatsapp_templates', 'read');
   const [settings, setSettings] = useState(EMPTY_SETTINGS);
+  const [serverTimezone, setServerTimezone] = useState('');
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -231,7 +234,7 @@ export default function WhatsAppAutomation() {
   const [draft, setDraft] = useState(null);
 
   const approvedTemplates = useMemo(
-    () => templates.filter((template) => template.purpose === 'AUTOMATION' && String(template.status).toUpperCase() === 'APPROVED'),
+    () => templates.filter((template) => template.isAvailableForCurrentAccount !== false && template.purpose === 'AUTOMATION' && String(template.status).toUpperCase() === 'APPROVED'),
     [templates],
   );
   const templatesFor = key => approvedTemplates.filter(template => template.purposeCategoryKey === key);
@@ -245,6 +248,7 @@ export default function WhatsAppAutomation() {
         fetchApi('/api/wellness/whatsapp-automations', { silent: true }),
         fetchApi('/api/whatsapp/templates', { silent: true }),
       ]);
+      setServerTimezone(automationResult?.serverTimezone);
       setSettings(normalizeSettings(automationResult?.settings));
       setTemplates(Array.isArray(templateResult) ? templateResult : []);
     } catch (error) {
@@ -418,7 +422,7 @@ export default function WhatsAppAutomation() {
       <footer className="wa-auto-footer"><UserRound size={15} /> Patient opt-outs are respected automatically. Template messages are sent through your connected Meta WhatsApp Business account.</footer>
 
       {patientList && <OccasionPatients automation={patientList} close={() => setPatientList(null)} />}
-      {retention && <RetentionReminders automation={retention.automation} startAdding={retention.adding}
+      {retention && <RetentionReminders timezone={serverTimezone} automation={retention.automation} startAdding={retention.adding}
         value={settings[retention.automation.id]} templates={templatesFor(retention.automation.id)} saving={saving} close={() => setRetention(null)}
         save={rules => saveSettings({ [retention.automation.id]: { ...settings[retention.automation.id], rules,
           templateId: null, enabled: rules.some(rule => rule.enabled) } }, 'Reminders saved.', { [retention.automation.id]: settings[retention.automation.id] })} />}
@@ -431,6 +435,8 @@ export default function WhatsAppAutomation() {
             </div>
             <p className="wa-auto-dialog-intro">{currentAutomation.description}</p>
             <form onSubmit={saveDraft}>
+              {['occasion', 'days'].includes(currentAutomation.kind) &&
+                <ReminderTime value={draft.sendTime} timezone={serverTimezone} onChange={sendTime => updateDraft({ sendTime })} />}
               {currentAutomation.kind === 'occasion' && <>
                 <Toggle label="Send to patient" checked={draft.enabled} onChange={enabled => updateDraft({ enabled })} />
                 <label className="wa-auto-field"><span>Send message</span>
@@ -445,14 +451,16 @@ export default function WhatsAppAutomation() {
                 {draft.timing !== 'on' && <label className="wa-auto-field"><span>Number of days</span>
                   <input type="number" min="1" max="365" required value={draft.days} onChange={event => updateDraft({ days: event.target.value === '' ? '' : Number(event.target.value) })} />
                 </label>}
-                <TemplateSelect templates={editorTemplates} value={draft.templateId} onChange={templateId => updateDraft({ templateId })} label="WhatsApp template" />
+                <TemplateSelect templates={editorTemplates} value={draft.templateId} onChange={templateId => updateDraft({ templateId, bindings: undefined })} label="WhatsApp template" />
+                <AutomationTemplateFields template={editorTemplates.find(t => Number(t.id) === Number(draft.templateId))} enabled={draft.enabled} bindings={draft.bindings} onChange={bindings => updateDraft({ bindings })} />
               </>}
               {currentAutomation.kind === 'days' && (
                 <>
                   <Toggle checked={draft.enabled} onChange={(enabled) => updateDraft({ enabled })} label="Enable this reminder" />
-                  <div className="wa-auto-rule-note"><Clock3 size={17} /><span>{currentAutomation.trigger}. The daily reminder job checks this schedule and avoids sending the same reminder twice.</span></div>
+                  <div className="wa-auto-rule-note"><Clock3 size={17} /><span>{currentAutomation.trigger}. The reminder is queued at the selected server time.</span></div>
                   <label className="wa-auto-field wa-auto-number-field"><span>{currentAutomation.daysLabel}</span><div><input type="number" min="1" max="3650" required value={draft[currentAutomation.daysField]} onChange={(event) => updateDraft({ [currentAutomation.daysField]: event.target.value === '' ? '' : Number(event.target.value) })} /><small>days</small></div></label>
-                  <TemplateSelect templates={editorTemplates} value={draft.templateId} onChange={(templateId) => updateDraft({ templateId })} label="WhatsApp template" />
+                  <TemplateSelect templates={editorTemplates} value={draft.templateId} onChange={(templateId) => updateDraft({ templateId, bindings: undefined })} label="WhatsApp template" />
+                  <AutomationTemplateFields template={editorTemplates.find(t => Number(t.id) === Number(draft.templateId))} enabled={draft.enabled} bindings={draft.bindings} onChange={bindings => updateDraft({ bindings })} />
                 </>
               )}
 
@@ -461,13 +469,15 @@ export default function WhatsAppAutomation() {
                   <div className="wa-auto-branch">
                     <div className="wa-auto-branch-heading"><span><UserRound size={16} /></span><div><strong>Patient notification</strong><small>Send to the phone number on the patient record.</small></div></div>
                     <Toggle checked={draft.customer.enabled} onChange={(enabled) => updateBranch('customer', { enabled })} label="Send to patient" />
-                    <TemplateSelect templates={editorTemplates} value={draft.customer.templateId} onChange={(templateId) => updateBranch('customer', { templateId })} label="Patient message template" />
+                    <TemplateSelect templates={editorTemplates} value={draft.customer.templateId} onChange={(templateId) => updateBranch('customer', { templateId, bindings: undefined })} label="Patient message template" />
+                    <AutomationTemplateFields template={editorTemplates.find(t => Number(t.id) === Number(draft.customer.templateId))} enabled={draft.customer.enabled} bindings={draft.customer.bindings} onChange={bindings => updateBranch('customer', { bindings })} />
                   </div>
                   <div className="wa-auto-branch">
                     <div className="wa-auto-branch-heading"><span><UsersRound size={16} /></span><div><strong>Clinic owner notification</strong><small>Send a separate notification to the owner’s mobile.</small></div></div>
                     <Toggle checked={draft.owner.enabled} onChange={(enabled) => updateBranch('owner', { enabled })} label="Send to clinic owner" />
                     <label className="wa-auto-field"><span>Owner recipient number</span><input type="tel" aria-label="Owner recipient number" inputMode="tel" autoComplete="tel" placeholder="e.g. +91 98765 43210" value={draft.owner.recipientPhone || ''} onChange={(event) => updateBranch('owner', { recipientPhone: event.target.value })} /><small>This must be different from your WhatsApp Business number.</small></label>
-                    <TemplateSelect templates={editorTemplates} value={draft.owner.templateId} onChange={(templateId) => updateBranch('owner', { templateId })} label="Owner message template" />
+                    <TemplateSelect templates={editorTemplates} value={draft.owner.templateId} onChange={(templateId) => updateBranch('owner', { templateId, bindings: undefined })} label="Owner message template" />
+                    <AutomationTemplateFields template={editorTemplates.find(t => Number(t.id) === Number(draft.owner.templateId))} enabled={draft.owner.enabled} bindings={draft.owner.bindings} onChange={bindings => updateBranch('owner', { bindings })} />
                   </div>
                   <div className="wa-auto-rule-note"><CalendarCheck2 size={17} /><span>{currentAutomation.id === 'bookingConfirmation'
                     ? 'Triggered by online bookings and when a new patient is added manually, including walk-ins.'

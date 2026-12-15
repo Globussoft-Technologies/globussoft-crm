@@ -43,6 +43,15 @@ afterAll(() => {
 });
 
 describe('Wellness campaign dispatch', () => {
+  it('delivers configured automation components using the approved language without loading a campaign audience', async () => {
+    const components = [{ type: 'header', parameters: [{ type: 'text', text: 'Reminder' }] }];
+    const message = { ...job.message, wellnessCampaignId: null, interactiveJson: JSON.stringify({
+      wellnessAutomationKey: 'birthday:patient:7:2030', components, parameters: ['Maya'], businessAccountId: 'account',
+    }) };
+    expect((await processJob({ ...job, message }, config)).ok).toBe(true);
+    expect(load).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ parameters: ['Maya'], templateComponents: components, language: 'en' }));
+  });
   it('resolves the selected image when dispatching and keeps the approved button parameters', async () => {
     const storage = requireCJS('../../services/s3Service');
     const key = 'whatsapp/1/campaigns/test/image.jpg';

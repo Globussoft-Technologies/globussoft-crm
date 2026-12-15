@@ -35,17 +35,41 @@ function safeUrl(value, { allowMailto = false } = {}) {
   }
 }
 
-function safeStyle(value, tag) {
+const EMAIL_TAGS = new Set(['TABLE', 'TBODY', 'THEAD', 'TFOOT', 'TR', 'TD', 'TH', 'H1', 'H2', 'H3', 'H4', 'HR', 'CENTER']);
+const EMAIL_TAG_PATTERN = /(?:<|&lt;)\/?(?:table|tr|td|th|h[1-4]|center|hr)(?:\s|>|&gt;)/i;
+const EMAIL_LENGTH = /^(?:0|\d{1,4}(?:\.\d+)?(?:px|em|rem|%))$/i;
+
+function allowedEmailStyle(property, value) {
+  if (/^(?:width|max-width|font-size|padding(?:-(?:left|right|top|bottom))?|margin(?:-(?:left|right|top|bottom))?)$/.test(property)) {
+    const sizes = value.split(/\s+/);
+    return sizes.length <= 4 && sizes.every(v => EMAIL_LENGTH.test(v) || (property.startsWith('margin') && v === 'auto'));
+  }
+  if (property === 'line-height') return EMAIL_LENGTH.test(value) || /^\d(?:\.\d+)?$/.test(value);
+  if (property === 'color' || property === 'background-color') return /^(?:#[a-f0-9]{3,8}|[a-z]+|rgba?\([\d.,%\s]+\))$/i.test(value);
+  if (property === 'font-family') return /^[a-z0-9 ,"'-]+$/i.test(value);
+  if (property === 'border-collapse') return value === 'collapse' || value === 'separate';
+  return false;
+}
+
+function safeStyle(value, tag, emailLayout) {
   const declarations = [];
   for (const declaration of String(value || '').split(';')) {
     const separator = declaration.indexOf(':');
     if (separator < 0) continue;
     const property = declaration.slice(0, separator).trim().toLowerCase();
     const styleValue = declaration.slice(separator + 1).trim().toLowerCase();
+    if (emailLayout && tag === 'IMG' && property === 'display' && styleValue === 'block') {
+      declarations.push('display: block');
+      continue;
+    }
     if (tag === 'IMG' && ['width', 'height', 'max-width', 'max-height'].includes(property)) {
       if (/^(?:\d{1,4}(?:\.\d{1,2})?px|100%)$/.test(styleValue)) {
         declarations.push(`${property}: ${styleValue}`);
       }
+      continue;
+    }
+    if (emailLayout && allowedEmailStyle(property, styleValue)) {
+      declarations.push(`${property}: ${styleValue}`);
       continue;
     }
     if (!ALLOWED_STYLE_PROPERTIES.has(property)) continue;
@@ -61,7 +85,7 @@ function safeStyle(value, tag) {
   return declarations.join('; ');
 }
 
-function copySafeNodes(source, target) {
+function copySafeNodes(source, target, emailLayout) {
   for (const node of Array.from(source.childNodes || [])) {
     if (node.nodeType === Node.TEXT_NODE) {
       target.appendChild(document.createTextNode(node.nodeValue || ''));
@@ -70,8 +94,8 @@ function copySafeNodes(source, target) {
     if (node.nodeType !== Node.ELEMENT_NODE) continue;
     const tag = node.tagName.toUpperCase();
     if (DROP_CONTENT_TAGS.has(tag)) continue;
-    if (!ALLOWED_TAGS.has(tag)) {
-      copySafeNodes(node, target);
+    if (!ALLOWED_TAGS.has(tag) && !(emailLayout && EMAIL_TAGS.has(tag))) {
+      copySafeNodes(node, target, emailLayout);
       continue;
     }
 
@@ -95,27 +119,38 @@ function copySafeNodes(source, target) {
       const size = node.getAttribute('size');
       if (/^[1-7]$/.test(size || '')) element.setAttribute('size', size);
     }
-    const style = safeStyle(node.getAttribute('style'), tag);
+    if (emailLayout) {
+      const align = node.getAttribute('align');
+      if (/^(left|right|center)$/i.test(align || '')) element.setAttribute('align', align);
+      for (const key of ['width', 'cellpadding', 'cellspacing', 'colspan', 'rowspan']) {
+        const attribute = node.getAttribute(key);
+        if (/^\d{1,4}%?$/.test(attribute || '')) element.setAttribute(key, attribute);
+      }
+    }
+    const style = safeStyle(node.getAttribute('style'), tag, emailLayout);
     if (style) element.setAttribute('style', style);
-    copySafeNodes(node, element);
+    copySafeNodes(node, element, emailLayout);
     target.appendChild(element);
   }
 }
 
-function sanitizeHtmlSource(value) {
+function sanitizeHtmlSource(value, emailLayout = false) {
   const input = String(value ?? '');
   if (!input) return '';
   if (typeof DOMParser === 'undefined' || typeof document === 'undefined') return plainTextHtml(input);
 
   let html = input;
-  if (ESCAPED_FORMATTING_TAG_PATTERN.test(input)) {
+  const escaped = emailLayout
+    ? !input.includes('<') && isRichTextMarkup(input, true)
+    : ESCAPED_FORMATTING_TAG_PATTERN.test(input);
+  if (escaped) {
     const decoded = new DOMParser().parseFromString(input, 'text/html').body.textContent || '';
-    if (FORMATTING_TAG_PATTERN.test(decoded)) html = decoded;
+    if (FORMATTING_TAG_PATTERN.test(decoded) || (emailLayout && EMAIL_TAG_PATTERN.test(decoded))) html = decoded;
   }
   const parsed = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
   const source = parsed.body.firstElementChild;
   const output = document.createElement('div');
-  if (source) copySafeNodes(source, output);
+  if (source) copySafeNodes(source, output, emailLayout);
   return output.innerHTML;
 }
 
@@ -158,9 +193,9 @@ export function encodeRichTextHtml(value) {
   return btoa(binary);
 }
 
-export function isRichTextMarkup(value) {
+export function isRichTextMarkup(value, emailLayout = false) {
   const input = String(value ?? '');
-  return FORMATTING_TAG_PATTERN.test(input) || ESCAPED_FORMATTING_TAG_PATTERN.test(input);
+  return FORMATTING_TAG_PATTERN.test(input) || ESCAPED_FORMATTING_TAG_PATTERN.test(input) || (emailLayout && EMAIL_TAG_PATTERN.test(input));
 }
 
 export function richTextToPlainText(value) {
@@ -243,9 +278,9 @@ export function truncateRichTextHtml(value, maxWords = 50, { genericHtml = false
   return { html: source.innerHTML, wordCount, truncated: true };
 }
 
-export function RichText({ value, as: Element = 'div', className, style, genericHtml = false }) {
+export function RichText({ value, as: Element = 'div', className, style, genericHtml = false, emailLayout = false }) {
   const safeHtml = genericHtml
     ? sanitizeGenericRichTextHtml(value)
-    : sanitizeRichTextHtml(value);
+    : emailLayout ? sanitizeHtmlSource(value, true) : sanitizeRichTextHtml(value);
   return <Element className={className} style={style} dangerouslySetInnerHTML={{ __html: safeHtml }} />;
 }

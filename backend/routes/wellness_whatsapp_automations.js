@@ -14,7 +14,10 @@ const {
   getAutomationConfig,
   validateAndNormalizeConfig,
   findOwnerPhoneConflict,
+  templateParameters,
 } = require("../lib/wellnessWhatsAppAutomation");
+const { templateFields, buildAutomationPayload } = require("../lib/wellnessAutomationTemplate");
+const { isTemplateApprovedForCurrentAccount } = require("../lib/whatsappTemplateSyncState");
 
 const router = express.Router();
 const automationRead = roleOrWellnessPermission(
@@ -98,7 +101,7 @@ router.get("/whatsapp-automations", verifyToken, automationRead, async (req, res
         orderBy: { createdAt: "desc" },
       }),
     ]);
-    res.json({ settings, templates });
+    res.json({ settings, templates, serverTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
   } catch (error) {
     console.error("[wellness whatsapp automations] load failed:", error.message);
     res.status(500).json({ error: "Failed to load WhatsApp automations", code: "AUTOMATIONS_LOAD_FAILED" });
@@ -142,12 +145,15 @@ router.put("/whatsapp-automations", verifyToken, automationUpdate, async (req, r
       const branch = config[key];
       const nodes = branch.rules || (branch.customer ? [branch.customer, branch.owner] : [branch]);
       return nodes.filter(node => node?.enabled && node.templateId)
-        .map(node => ({ key, id: Number(node.templateId) }));
+        .map(node => ({ key, id: Number(node.templateId), bindings: node.bindings }));
+    });
+    const whatsAppConfig = await prisma.whatsAppConfig.findFirst({
+      where: { tenantId: req.user.tenantId, provider: "meta_cloud", isActive: true, disconnectedAt: null },
+      select: { settings: true, businessAccountId: true },
     });
     if (selections.length) {
       const approved = await prisma.whatsAppTemplate.findMany({
         where: { tenantId: req.user.tenantId, id: { in: [...new Set(selections.map(item => item.id))] }, status: "APPROVED", purpose: "AUTOMATION" },
-        select: { id: true, purposeCategoryKey: true },
       });
       const categories = new Map(approved.map(template => [template.id, template.purposeCategoryKey]));
       const missing = selections.filter(item => categories.get(item.id) !== item.key);
@@ -158,12 +164,28 @@ router.put("/whatsapp-automations", verifyToken, automationUpdate, async (req, r
           templateIds: [...new Set(missing.map(item => item.id))],
         });
       }
+      for (const selection of selections) {
+        const template = approved.find(t => t.id === selection.id);
+        if (!whatsAppConfig || !isTemplateApprovedForCurrentAccount(template, whatsAppConfig)) {
+          return res.status(400).json({ error: "Sync the template library for the connected WhatsApp account before activation.", code: "TEMPLATE_SYNC_REQUIRED" });
+        }
+        try {
+          // Validate the configuration here. Actual recipient values are checked
+          // again when the event fires (for example, a visit may lack a doctor).
+          const { sources } = templateFields(template);
+          const sample = {};
+          for (const { key } of sources) {
+            const [group, field] = key.split(".");
+            if (field) (sample[group] ||= {})[field] = "sample";
+            else sample[group] = "sample";
+          }
+          buildAutomationPayload(template, selection.bindings, sample, templateParameters(template, sample));
+        } catch (error) {
+          return res.status(400).json({ error: template.name + ": " + error.message, code: "INVALID_TEMPLATE_VALUES" });
+        }
+      }
     }
 
-    const whatsAppConfig = await prisma.whatsAppConfig.findFirst({
-      where: { tenantId: req.user.tenantId, provider: "meta_cloud" },
-      select: { settings: true },
-    });
     let businessNumber = null;
     try {
       businessNumber = JSON.parse(whatsAppConfig?.settings || "{}").displayPhoneNumber || null;

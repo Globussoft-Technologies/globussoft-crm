@@ -45,7 +45,7 @@ const TEMPLATES = [
 
 function prepareApi(settings = SETTINGS, category = 'bookingConfirmation') {
   fetchApiMock.mockImplementation(async (url, options = {}) => {
-    if (url === '/api/wellness/whatsapp-automations' && !options.method) return { settings };
+    if (url === '/api/wellness/whatsapp-automations' && !options.method) return { settings, serverTimezone: "Asia/Kolkata" };
     if (url === '/api/wellness/whatsapp-automations/catalogue/serviceReminder') return [
       { id: 11, name: 'Haircut', serviceCategory: { name: 'Hair' } },
       { id: 12, name: 'Facial', category: 'Skin' },
@@ -66,6 +66,32 @@ function renderPage() {
   return render(<MemoryRouter><WellnessWhatsAppAutomation /></MemoryRouter>);
 }
 
+it('saves patient and fixed values for the selected birthday template', async () => {
+  prepareApi(SETTINGS, 'birthday');
+  const api = fetchApiMock.getMockImplementation();
+  fetchApiMock.mockImplementation(async (url, options) => {
+    const result = await api(url, options);
+    if (url === '/api/whatsapp/templates') result[0].automationFields = {
+      inputs: [{ key: 'body1', label: 'Body {{1}}', type: 'text' }, { key: 'body2', label: 'Body {{2}}', type: 'text' }],
+      sources: [{ key: 'patient.name', label: 'Patient name' }],
+    };
+    return result;
+  });
+  renderPage();
+  fireEvent.click(await screen.findByRole('switch', { name: 'Enable Birthday' }));
+  const editor = within(screen.getByRole('dialog'));
+  fireEvent.change(editor.getByLabelText('WhatsApp template'), { target: { value: '51' } });
+  fireEvent.change(editor.getByLabelText('Body {{1}}'), { target: { value: 'patient.name' } });
+  fireEvent.change(editor.getByLabelText('Body {{2}}'), { target: { value: 'text' } });
+  fireEvent.change(editor.getByLabelText('Body {{2}} value'), { target: { value: 'Happy birthday!' } });
+  fireEvent.click(editor.getByRole('button', { name: /save settings/i }));
+  await screen.findByRole('switch', { name: 'Pause Birthday' });
+  const [, request] = fetchApiMock.mock.calls.find(([, options]) => options?.method === 'PUT');
+  expect(JSON.parse(request.body).settings.birthday.bindings).toEqual({
+    body1: { source: 'patient.name', value: '' }, body2: { source: 'text', value: 'Happy birthday!' },
+  });
+});
+
 it.each([
   ['Birthday', 'before', 5],
   ['Anniversary', 'after', 2],
@@ -80,13 +106,14 @@ it.each([
   expect(editor.getByRole('button', { name: /save settings/i })).toBeDisabled();
   expect(editor.queryByRole('option', { name: /still_pending/ })).toBeNull();
   fireEvent.change(editor.getByLabelText('WhatsApp template'), { target: { value: '52' } });
+  fireEvent.change(editor.getByLabelText('Send time (Asia/Kolkata)'), { target: { value: '17:15' } });
   fireEvent.change(editor.getByLabelText('Send message'), { target: { value: timing } });
   if (days) fireEvent.change(editor.getByLabelText('Number of days'), { target: { value: String(days) } });
   fireEvent.click(editor.getByRole('button', { name: /save settings/i }));
   expect(await screen.findByRole('switch', { name: 'Pause ' + title })).toBeChecked();
   const [, options] = fetchApiMock.mock.calls.find(([, opts]) => opts?.method === 'PUT');
   expect(JSON.parse(options.body).settings).toEqual({
-    [title.toLowerCase()]: { enabled: true, templateId: 52, timing, days },
+    [title.toLowerCase()]: { enabled: true, templateId: 52, timing, days, sendTime: '17:15' },
   });
 });
 

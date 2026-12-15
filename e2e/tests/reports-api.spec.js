@@ -306,7 +306,7 @@ test.describe('Reports API — /export-csv', () => {
     const res = await authGet(request, '/api/reports/export-csv?type=agent-performance');
     expect(res.status()).toBe(200);
     const text = await res.text();
-    expect(text.split('\n')[0]).toContain('Agent,Email,Deals Won,Revenue');
+    expect(text.split('\n')[0].replace(/^\uFEFF/, '')).toBe('#,Agent,Revenue,Deals,Win %,Tasks,Calls,Emails,Leads');
   });
 
   test('unknown type → 400', async ({ request }) => {

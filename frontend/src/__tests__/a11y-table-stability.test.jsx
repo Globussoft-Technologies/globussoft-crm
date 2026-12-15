@@ -350,7 +350,7 @@ describe("Leads split-table surface contract", () => {
 
   it("does not clip Generic CRM Leads toolbar button highlights", () => {
     expect(css).toMatch(
-      /\.leads-page-root--generic\s+\.leads-actions-toolbar\s+\.btn-secondary,\s*\.leads-page-root--generic\s+\.leads-toolbar-shell\s+\.btn-secondary\s*\{[^}]*clip-path:\s*none/s,
+      /\.leads-page-root--generic\s+\.leads-actions-toolbar\s+\.btn-secondary,\s*\.leads-page-root--generic\s+\.leads-toolbar-shell\s+\.btn-secondary,\s*\.leads-page-root--generic\s+\.leads-page-header__actions\s+\.leads-transfer-host\s+\.btn-secondary\s*\{[^}]*clip-path:\s*none/s,
     );
   });
 
@@ -428,7 +428,7 @@ describe("Generic CRM Leads filter drawer density contract", () => {
       /\.generic-import-wizard--step-4\s*\{[^}]*height:\s*min\(900px,\s*calc\(100dvh - 2rem\)\)\s*!important[^}]*padding-bottom:\s*5\.5rem\s*!important[^}]*display:\s*flex[^}]*flex-direction:\s*column[^}]*overflow:\s*hidden\s*!important/s,
     );
     expect(pageCss).toMatch(
-      /\.generic-import-wizard--step-4\s+\.generic-import-preview-section\s*\{[^}]*display:\s*flex[^}]*flex:\s*1\s+1\s+220px[^}]*min-height:\s*210px/s,
+      /\.generic-import-wizard--step-4\s+\.generic-import-preview-section\s*\{[^}]*display:\s*flex[^}]*flex:\s*1\s+1\s+220px[^}]*min-height:\s*0/s,
     );
     expect(pageCss).toMatch(
       /\.generic-import-wizard--step-4\s+\[data-testid="generic-import-preview-scroll"\]\s*\{[^}]*height:\s*auto\s*!important[^}]*flex:\s*1\s+1\s+auto[^}]*min-height:\s*0[^}]*overflow-x:\s*scroll\s*!important/s,

@@ -281,8 +281,7 @@ describe('subscription display location', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel plan' }));
     await waitFor(() => expect(notifyObj.confirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/not receive a refund.*contact customer care/i) })));
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/subscriptions/1/cancel', { method: 'PATCH' }));
-    fireEvent.click(screen.getByRole('button', { name: 'History' }));
-    expect(screen.getByRole('dialog', { name: 'Subscription History' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Subscription History' })).toBeInTheDocument();
     expect(await screen.findByText('Free trial')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/SUB-000001\s*-\s*Starter\s*-\s*Annual/i)).toBeInTheDocument());
     expect(screen.getByText(/Pending \(scheduled\)/i)).toBeInTheDocument();

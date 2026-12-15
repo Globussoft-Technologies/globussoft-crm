@@ -3138,7 +3138,8 @@ test.describe('#736 hand-rolled 403 strings normalized', () => {
     expect(body.code).toBe('RBAC_DENIED');
     // Neutral copy — no taxonomy leakage. Pre-fix: "Tenant ADMIN required".
     expect(body.error).not.toMatch(/Tenant ADMIN required/i);
-    expect(body.error).toMatch(/permission/i);
+    expect(body.error).toBe('Access denied: requires settings.manage');
+    expect(body.required).toBe('settings.manage');
   });
 
   test('POST /loyalty/:id/credit without loyalty.write → 403 with neutral copy', async ({ request }) => {

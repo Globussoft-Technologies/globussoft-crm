@@ -1,3 +1,5 @@
+import ReminderTime from './ReminderTime';
+import AutomationTemplateFields from './AutomationTemplateFields';
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import SearchableSelect from '../../../components/ui/SearchableSelect';
@@ -75,10 +77,10 @@ function ReminderSwitch({ label, enabled, disabled, onChange, showLabel }) {
   </label>;
 }
 
-export default function RetentionReminders({ automation, value, templates, startAdding, saving, save, close }) {
+export default function RetentionReminders({ timezone, automation, value, templates, startAdding, saving, save, close }) {
   const label = catalogues[automation.id];
   const rules = value.rules ?? (value.templateId ? [{ id: 'legacy', name: automation.title, enabled: value.enabled,
-    templateId: value.templateId, days: value[automation.daysField], itemIds: null }] : []);
+    sendTime: value.sendTime, templateId: value.templateId, bindings: value.bindings, days: value[automation.daysField], itemIds: null }] : []);
   const newRule = () => ({ id: crypto.randomUUID(), name: '', days: value[automation.daysField], templateId: '', enabled: false, itemIds: null });
   const [draft, setDraft] = useState(() => startAdding ? newRule() : null);
   const [deleteId, setDeleteId] = useState(null);
@@ -101,21 +103,23 @@ export default function RetentionReminders({ automation, value, templates, start
       <ReminderSwitch label="Enable reminder" showLabel enabled={draft.enabled} disabled={saving} onChange={enabled => patch({ enabled })} />
       <label className="wa-auto-field">Reminder name<input autoFocus required maxLength={120} value={draft.name} onChange={e => patch({ name: e.target.value })} /></label>
       <label className="wa-auto-field">{automation.daysLabel}<input required type="number" min="1" max="3650" value={draft.days} onChange={e => patch({ days: e.target.value })} /></label>
+      <ReminderTime value={draft.sendTime} timezone={timezone} onChange={sendTime => patch({ sendTime })} />
       <div className="wa-auto-field">
         <label htmlFor="wa-reminder-template">WhatsApp template</label>
         <SearchableSelect id="wa-reminder-template" ariaLabel="WhatsApp template" required
           placeholder="Choose an approved template" emptyLabel="No matching approved templates"
           options={templates.map(t => ({ value: t.id, label: t.name, hint: t.language, keywords: t.language }))}
-          value={draft.templateId} onChange={templateId => patch({ templateId })}
+          value={draft.templateId} onChange={templateId => patch({ templateId, bindings: undefined })}
           boundarySelector='[role="dialog"]' popoverZIndex={10000} />
       </div>
+      <AutomationTemplateFields template={templates.find(t => Number(t.id) === Number(draft.templateId))} enabled={draft.enabled} bindings={draft.bindings} onChange={bindings => patch({ bindings })} />
       <div className="wa-rule-actions"><span>{draft.itemIds === null ? 'All ' + label : draft.itemIds.length + ' ' + label + ' selected'}</span>
         <button type="button" className="wa-auto-secondary" onClick={() => setPicking(true)}>Select {label}</button></div>
       <div className="wa-rule-actions"><button type="button" disabled={saving} className="wa-auto-cancel" onClick={() => setDraft(null)}>Cancel</button>
         <button className="wa-auto-save" disabled={saving || !draft.name.trim() || !draft.templateId}>Save reminder</button></div>
     </form> : <div className="wa-rule-form">
       {rules.map(rule => <div className="wa-rule-row" key={rule.id}><div><strong>{rule.name}</strong>
-        <small>{rule.days} days {automation.trigger.toLowerCase()} · {rule.itemIds === null ? 'All ' + label : rule.itemIds.length + ' ' + label}</small></div>
+        <small>{rule.days} days {automation.trigger.toLowerCase()} at {rule.sendTime || '09:00'} ({timezone || 'server time'}) · {rule.itemIds === null ? 'All ' + label : rule.itemIds.length + ' ' + label}</small></div>
         {deleteId === rule.id ? <>
           <span>Delete this reminder?</span>
           <button type="button" className="wa-auto-secondary" disabled={saving} onClick={() => setDeleteId(null)}>Cancel</button>

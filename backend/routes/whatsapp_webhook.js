@@ -545,19 +545,25 @@ async function handleMessagesEvent(value, tenantId, req) {
   const statusMap = { sent: "SENT", delivered: "DELIVERED", read: "READ", failed: "FAILED" };
   for (const status of statuses) {
     const newStatus = statusMap[status.status];
+    const failure = status.errors?.[0];
+    const failureReason = newStatus === "FAILED" ? [
+      failure?.code != null ? `[${failure.code}]` : "",
+      failure?.error_data?.details || failure?.title || failure?.message || "Delivery failed",
+    ].filter(Boolean).join(" ").slice(0, 191) : undefined;
     if (!newStatus || !status.id) continue;
     await prisma.whatsAppMessage.updateMany({
       where: { providerMsgId: status.id, tenantId },
       data: {
         status: newStatus,
         ...(newStatus === "READ" && { read: true }),
-        ...(newStatus === "FAILED" && { errorMessage: status.errors?.[0]?.title || "Delivery failed" }),
+        ...(newStatus === "FAILED" && { errorMessage: failureReason }),
       },
     });
     if (req.io) {
       req.io.to(`tenant:${tenantId}`).emit("whatsapp:status", {
         providerMsgId: status.id,
         status: newStatus,
+        ...(newStatus === "FAILED" && { errorMessage: failureReason }),
         recipientId: status.recipient_id,
         tenantId,
       });

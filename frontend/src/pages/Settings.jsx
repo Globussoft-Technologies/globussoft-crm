@@ -1,4 +1,5 @@
 import { formatDateMedium } from '../utils/date';
+import SearchableSelect from "../components/ui/SearchableSelect";
 import React, { useState, useEffect, useContext, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
@@ -124,6 +125,7 @@ export default function Settings() {
   // mounted. This also prevents generic-only controls (including Callified)
   // from disappearing during the initial render.
   const isGenericVertical = !ctxTenant || !ctxTenant.vertical || ctxTenant.vertical === "generic";
+  const supportsOrganizationTimezone = isGenericVertical || ctxTenant?.vertical === "wellness";
   const supportsTenantSendGrid = isGenericVertical || ctxTenant?.vertical === "travel";
   const emailProviderEndpoint = isGenericVertical ? "/api/generic/email-provider" : "/api/travel/email-provider";
   const emailProviderCrmLabel = isGenericVertical ? "Generic CRM" : "Travel CRM";
@@ -771,11 +773,11 @@ export default function Settings() {
         body: JSON.stringify({
           name: tenant.name,
           ownerEmail: tenant.ownerEmail,
-          ...(isGenericVertical ? { timezone: tenant.timezone || "Asia/Kolkata" } : {}),
+          ...(supportsOrganizationTimezone ? { timezone: tenant.timezone || "Asia/Kolkata" } : {}),
         }),
       });
       // Shared date formatters read the cached tenant during render.
-      if (isGenericVertical) {
+      if (supportsOrganizationTimezone) {
         try { localStorage.setItem("tenant", JSON.stringify(updated)); } catch { /* Keep the in-memory tenant current. */ }
       }
       setTenantState(updated);
@@ -1276,14 +1278,26 @@ export default function Settings() {
                     Slug is read-only after organization creation.
                   </p>
                 </div>
-                {isGenericVertical && <div style={{ minWidth: 0 }}>
-                  <label htmlFor="workspace-timezone" style={{ display: "block", marginBottom: "0.4rem", fontSize: "0.875rem", color: "var(--text-secondary)" }}>Workspace timezone</label>
-                  <select id="workspace-timezone" className="input-field" value={tenant.timezone || "Asia/Kolkata"} onChange={(event) => setTenantState({ ...tenant, timezone: event.target.value })}>
+                {supportsOrganizationTimezone && <div style={{ minWidth: 0 }}>
+                  <label htmlFor="workspace-timezone" style={{ display: "block", marginBottom: "0.4rem", fontSize: "0.875rem", color: "var(--text-secondary)" }}>{isGenericVertical ? "Workspace timezone" : "Organization timezone"}</label>
+                  {isGenericVertical ? <select id="workspace-timezone" className="input-field" value={tenant.timezone || "Asia/Kolkata"} onChange={(event) => setTenantState({ ...tenant, timezone: event.target.value })}>
                     {[...new Set([...WORKSPACE_TIMEZONES, tenant.timezone || "Asia/Kolkata"])].map((zone) => (
                       <option key={zone} value={zone}>{zone === "Asia/Kolkata" ? "India (IST)" : zone}</option>
                     ))}
-                  </select>
-                  <p style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.4rem" }}>Used for CRM timestamps and new dialing schedules.</p>
+                  </select> : <SearchableSelect
+                    id="workspace-timezone"
+                    ariaLabel="Organization timezone"
+                    placeholder="Search timezones…"
+                    allowClear={false}
+                    value={tenant.timezone || "Asia/Kolkata"}
+                    onChange={timezone => setTenantState({ ...tenant, timezone })}
+                    options={[...new Set([...WORKSPACE_TIMEZONES, tenant.timezone || "Asia/Kolkata"])].map(zone => ({
+                      value: zone,
+                      label: zone === "Asia/Kolkata" ? "India (IST)" : zone.replaceAll("_", " "),
+                      keywords: zone,
+                    }))}
+                  />}
+                  {isGenericVertical && <p style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.4rem" }}>Used for CRM timestamps and new dialing schedules.</p>}
                 </div>}
                 {/* #441: surface the public booking URL with a one-click copy
                   button. Pre-fix the owner had to view-source / DOM-inspect

@@ -2501,7 +2501,7 @@ export default function Inbox({
                 style={{
                   borderTop: "1px solid var(--border-color)",
                   paddingTop: "1.25rem",
-                  whiteSpace: "pre-wrap",
+                  whiteSpace: isTravel && isRichTextMarkup(detail.body, true) ? "normal" : "pre-wrap",
                   wordWrap: "break-word",
                   overflowWrap: "anywhere",
                   minWidth: 0,
@@ -2510,7 +2510,7 @@ export default function Inbox({
                 }}
               >
                 {detail.body ? (
-                  isRichTextMarkup(detail.body) ? <RichText value={detail.body} /> : renderTextWithLinks(isGeneric ? displayMeetingCopy(detail, detail.body) : detail.body)
+                  isRichTextMarkup(detail.body, isTravel) ? <RichText value={detail.body} emailLayout={isTravel} /> : renderTextWithLinks(isGeneric ? displayMeetingCopy(detail, detail.body) : detail.body)
                 ) : (
                   <em style={{ color: "var(--text-secondary)" }}>(empty body)</em>
                 )}

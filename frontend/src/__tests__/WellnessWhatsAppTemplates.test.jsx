@@ -71,6 +71,29 @@ beforeEach(() => {
 });
 
 describe('Wellness WhatsApp template library', () => {
+  it('previews the selected header image and releases it when the header changes', async () => {
+    const create = vi.fn(() => 'blob:sample-header');
+    const revoke = vi.fn();
+    class PreviewURL extends URL {
+      static createObjectURL = create;
+      static revokeObjectURL = revoke;
+    }
+    vi.stubGlobal('URL', PreviewURL);
+    try {
+      setupApi();
+      renderWellnessPage();
+      fireEvent.click(await screen.findByRole('button', { name: 'Create template' }));
+      const format = screen.getByLabelText('Header format');
+      fireEvent.change(format, { target: { value: 'IMAGE' } });
+      const file = new File(['sample'], 'birthday.png', { type: 'image/png' });
+      fireEvent.change(screen.getByLabelText(/Upload sample/i), { target: { files: [file] } });
+      expect(create).toHaveBeenCalledWith(file);
+      expect(screen.getByRole('img', { name: 'Header preview: birthday.png' })).toHaveAttribute('src', 'blob:sample-header');
+      fireEvent.change(format, { target: { value: 'TEXT' } });
+      expect(screen.queryByRole('img', { name: /Header preview/ })).toBeNull();
+      expect(revoke).toHaveBeenCalledWith('blob:sample-header');
+    } finally { vi.unstubAllGlobals(); }
+  });
   it('offers a matching file picker for each media header', async () => {
     setupApi();
     renderWellnessPage();

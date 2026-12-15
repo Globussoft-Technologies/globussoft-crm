@@ -1,3 +1,4 @@
+import AutomationTemplateFields from './whatsapp/AutomationTemplateFields';
 import { useEffect, useRef, useState } from 'react';
 import { Check, MessageCircle, SlidersHorizontal, X } from 'lucide-react';
 import { fetchApi } from '../../utils/api';
@@ -244,6 +245,7 @@ export default function WellnessCampaignComposer({ onClose, onSaved }) {
   const [variables, setVariables] = useState([]);
   const [file, setFile] = useState(null);
   const [headerText, setHeaderText] = useState('');
+  const [cardBindings, setCardBindings] = useState({});
   const [buttonValues, setButtonValues] = useState({});
   const [selected, setSelected] = useState(() => new Map());
   const [later, setLater] = useState(false);
@@ -270,7 +272,14 @@ export default function WellnessCampaignComposer({ onClose, onSaved }) {
   const recipient = selected.values().next().value || { sample: true, name: 'Priya Sharma', phone: '+91 98765 43210' };
   const needsHeaderText = template?.headerType === 'TEXT' && template.headerContent?.includes('{{1}}');
   const urlButtons = template?.buttons.map((button, index) => ({ ...button, index })).filter(button => button.type === 'URL' && button.url?.endsWith('{{1}}')) || [];
-  const messageReady = name.trim() && template && (!mediaTypes[template.headerType] || file) &&
+  const cardInputs = template?.automationFields?.inputs.filter(field => field.key.startsWith('card')) || [];
+  const cardsReady = cardInputs.every(({ key, type }) => {
+    const binding = cardBindings[key];
+    if (!binding?.source) return false;
+    if (type === 'url') return /^https:\/\//i.test(binding.value || '');
+    return binding.source !== 'text' || binding.value?.trim();
+  });
+  const messageReady = cardsReady && name.trim() && template && (!mediaTypes[template.headerType] || file) &&
     (!needsHeaderText || headerText.trim()) && urlButtons.every(button => buttonValues[button.index]?.trim()) &&
     variables.every(mapping => mapping.source && (mapping.source !== 'text' || mapping.value.trim()));
   const validTime = !later || new Date(datetime).getTime() > Date.now();
@@ -278,6 +287,7 @@ export default function WellnessCampaignComposer({ onClose, onSaved }) {
     setFile(null);
     setHeaderText('');
     setButtonValues({});
+    setCardBindings({});
     setError('');
     setTemplateId(id);
     const choice = options.find(item => String(item.id) === id);
@@ -296,6 +306,7 @@ export default function WellnessCampaignComposer({ onClose, onSaved }) {
       name: name.trim(), categoryKey, templateId: template.id,
       variables: variables.map(mapping => mapping.source === 'text' ? { source: 'text', value: mapping.value.trim() } : mapping),
       phones: Array.from(selected.keys()), scheduledAt: later ? new Date(datetime).toISOString() : null,
+      ...(cardInputs.length > 0 && { cardBindings }),
       ...(needsHeaderText && { headerText: headerText.trim() }),
       ...(urlButtons.length > 0 && { buttonValues }),
     };
@@ -375,6 +386,9 @@ export default function WellnessCampaignComposer({ onClose, onSaved }) {
           {variables[index].source === 'text' && <label>Text for variable {position}<input maxLength={1024}
             value={variables[index].value} onChange={event => setMapping(index, { source: 'text', value: event.target.value })} /></label>}
         </div>)}
+        {cardInputs.length > 0 && <AutomationTemplateFields template={{ ...template, automationFields: {
+          inputs: cardInputs, sources: template.automationFields.sources.filter(field => field.key.startsWith('patient.')),
+        } }} bindings={cardBindings} onChange={setCardBindings} />}
       </div><MessagePreview template={template} variables={variables} recipient={recipient} file={file} headerText={headerText} /></div>}
       {step === 1 && <AudiencePicker selected={selected} setSelected={setSelected} />}
       {step === 2 && <div className="wc-grid"><div className="wc-stack">
@@ -386,7 +400,12 @@ export default function WellnessCampaignComposer({ onClose, onSaved }) {
           <label><input type="radio" name="wc-delivery" checked={!later} onChange={() => setLater(false)} />Send immediately</label>
           <label><input type="radio" name="wc-delivery" checked={later} onChange={() => setLater(true)} />Schedule for later</label>
           {later && <label>Delivery date and time ({Intl.DateTimeFormat().resolvedOptions().timeZone})
-            <input type="datetime-local" value={datetime} onChange={event => setDatetime(event.target.value)} /></label>}
+            <input type="datetime-local" value={datetime}
+              onClick={event => {
+                try { event.currentTarget.showPicker?.(); }
+                catch { /* The native icon and keyboard remain available if the browser restricts showPicker. */ }
+              }}
+              onChange={event => setDatetime(event.target.value)} /></label>}
           {later && datetime && !validTime && <small>Choose a future delivery time.</small>}
         </fieldset>
       </div><MessagePreview template={template} variables={variables} recipient={recipient} file={file} headerText={headerText} /></div>}

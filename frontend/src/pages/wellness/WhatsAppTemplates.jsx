@@ -203,12 +203,25 @@ function savedPreviewForm(template) {
 }
 
 function TemplatePreview({ form }) {
+  const imageFile = form.headerFormat === 'IMAGE' ? form.sampleFile : null;
+  const [imageUrl, setImageUrl] = useState('');
+  useEffect(() => {
+    if (!imageFile) {
+      setImageUrl('');
+      return;
+    }
+    const url = URL.createObjectURL(imageFile);
+    setImageUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [imageFile]);
   const hasContent = form.headerFormat !== 'TEXT' || form.buttons.length > 0 || [form.header, form.body, form.footer].some(text => text.trim());
   return (
     <aside className="wa-tpl-preview" aria-label="Template preview">
       <div className="wa-tpl-preview-heading"><strong>Template preview</strong></div>
       {hasContent ? <div className="wa-tpl-preview-content">
-        {form.headerFormat !== 'TEXT' && <strong>{form.headerFormat.toLowerCase()} header</strong>}
+        {imageFile && imageUrl
+          ? <img className="wa-tpl-preview-image" src={imageUrl} alt={`Header preview: ${imageFile.name}`} />
+          : form.headerFormat !== 'TEXT' && <strong>{form.headerFormat.toLowerCase()} header</strong>}
         {form.headerFormat === 'TEXT' && form.header.trim() && <strong className="wa-tpl-chat-header">{form.header}</strong>}
         {form.body.trim() && <p>{form.body.split(/(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/g).map((part, i) => {
           if (i % 2 === 0) return part;

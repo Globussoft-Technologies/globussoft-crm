@@ -535,6 +535,7 @@ describe('<AgentReports /> — export buttons', () => {
     });
 
     render(<AgentReports />);
+    await screen.findByText('Priya Sharma');
     const csvBtn = await screen.findByRole('button', { name: /CSV/i });
     fireEvent.click(csvBtn);
 
@@ -543,6 +544,7 @@ describe('<AgentReports /> — export buttons', () => {
       const [url, init] = fetchSpy.mock.calls[0];
       expect(url).toContain('/api/reports/export-csv');
       expect(url).toContain('type=agent-performance');
+      expect(url).toContain('agentIds=1,2,3');
       expect(init.headers.Authorization).toBe('Bearer test-bearer-token');
     });
     // Blob → object-URL pipeline triggers createObjectURL.
@@ -558,6 +560,7 @@ describe('<AgentReports /> — export buttons', () => {
     });
 
     render(<AgentReports />);
+    await screen.findByText('Priya Sharma');
     const pdfBtn = await screen.findByRole('button', { name: /PDF/i });
     fireEvent.click(pdfBtn);
 
@@ -566,6 +569,7 @@ describe('<AgentReports /> — export buttons', () => {
       const [url] = fetchSpy.mock.calls[0];
       expect(url).toContain('/api/reports/export-pdf');
       expect(url).toContain('type=agent-performance');
+      expect(url).toContain('agentIds=1,2,3');
     });
   });
 });

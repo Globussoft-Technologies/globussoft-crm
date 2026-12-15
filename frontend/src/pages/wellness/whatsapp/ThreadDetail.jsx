@@ -15,7 +15,6 @@ import {
   Smile,
   Send,
   Sparkles,
-  Plus,
 } from "lucide-react";
 import { useWhatsAppThreads } from "./WhatsAppThreadsContext";
 
@@ -108,8 +107,6 @@ export default function ThreadDetail() {
     setNewPhone,
     setUseTemplate,
     setNewBody,
-    setNewError,
-    setShowNewModal,
     isGeneric,
   } = useWhatsAppThreads();
 
@@ -169,18 +166,6 @@ export default function ThreadDetail() {
           </div>
           <h2>Your WhatsApp inbox</h2>
           <p>Select a conversation to read messages and reply.</p>
-          {canWriteWhatsApp && (
-            <button
-              type="button"
-              className="whatsapp-thread-welcome-action"
-              onClick={() => {
-                setNewError(null);
-                setShowNewModal(true);
-              }}
-            >
-              <Plus size={16} /> Start a conversation
-            </button>
-          )}
         </div>
       ) : loadingDetail || !detail?.thread ? (
         <div

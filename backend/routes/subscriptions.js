@@ -463,8 +463,8 @@ router.post('/verify-payment', verifyToken, verifyRole(['ADMIN']), async (req, r
       // True when the purchase was queued behind a still-running period rather
       // than activated immediately - lets the UI say "starts on <startDate>".
       scheduled: subscription.status === 'SCHEDULED',
-      // expenseRecorded shows in Expense Management (/expenses). posExpense-
-      // Recorded also deducted from an open POS drawer (false if no shift).
+      // Kept for existing clients; subscriptions no longer enter Expense Management.
+      // POS movements still depend on an open drawer.
       expenseRecorded,
       posExpenseRecorded,
     });
@@ -531,18 +531,16 @@ router.patch('/:id/cancel', verifyToken, verifyRole(['ADMIN']), async (req, res)
   }
 });
 
-// List billing history - every subscription record (paid + cancelled +
+// List every subscription record (including scheduled, cancelled, and
 // expired) the current admin has on this tenant, newest first. Feeds the
-// Profile page's "Download Invoice" picker and any future billing-history
-// UI. ADMIN-only because Subscription rows are owned by the buyer; a
+// Settings subscription history. ADMIN-only because rows are owned by the buyer; a
 // MANAGER/USER on the same tenant should not see their admin's payments.
 router.get('/invoices', verifyToken, verifyRole(['ADMIN']), async (req, res) => {
   try {
     const { userId, tenantId } = req.user;
     const subs = await prisma.subscription.findMany({
       where: { userId, tenantId },
-      orderBy: { startDate: 'desc' },
-      take: 200,
+      orderBy: { createdAt: 'desc' },
       select: {
         id: true, planName: true, status: true, amount: true, currency: true,
         billingIntervalDays: true, startDate: true, endDate: true,

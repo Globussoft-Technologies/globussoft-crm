@@ -450,6 +450,7 @@ describe('Settings permission popup', () => {
       });
       expect(popup).toHaveTextContent('Available sections');
       expect(screen.getByRole('button', { name: 'Add Appearance' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add My Subscription' })).toBeInTheDocument();
       const verticalOption = vertical === 'generic'
         ? 'Product Tours'
         : vertical === 'travel'
@@ -459,6 +460,7 @@ describe('Settings permission popup', () => {
       if (vertical !== 'generic') expect(screen.queryByRole('button', { name: 'Add Product Tours' })).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: 'Add Notification Settings' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Add My Subscription' }));
       fireEvent.click(screen.getByRole('button', { name: 'Add Notifications Inbox' }));
       fireEvent.click(screen.getByRole('button', { name: `Add ${verticalOption}` }));
       fireEvent.click(screen.getByRole('button', { name: 'Done' }));
@@ -471,6 +473,7 @@ describe('Settings permission popup', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Configure' }));
       expect(await screen.findByRole('dialog', { name: 'Settings options' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Remove Notification Settings' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Remove My Subscription' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: `Remove ${verticalOption}` })).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Done' }));
       fireEvent.click(screen.getByRole('button', { name: /Save permissions/i }));
@@ -485,6 +488,7 @@ describe('Settings permission popup', () => {
           { module: 'notification_settings', action: 'read' },
           { module: 'notifications', action: 'read' },
           { module: 'settings_sections', action: 'notification_settings' },
+          { module: 'settings_sections', action: 'my_subscription' },
           { module: 'settings_sections', action: 'notifications_inbox' },
           { module: 'settings_sections', action: vertical === 'generic' ? 'product_tours' : vertical === 'travel' ? 'website_hosting' : 'consent_templates' },
         ]));

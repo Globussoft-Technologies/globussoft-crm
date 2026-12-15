@@ -12,6 +12,7 @@ const WorkspaceContext = createContext(null);
 
 const SECTIONS = [
   { id: "general", group: "Workspace", label: "General", icon: Building2, description: "Your organization details, regional defaults, and email storage preferences.", keywords: "organization name slug owner email plan currency locale review retention sent" },
+  { id: "subscription", group: "Workspace", label: "My Subscription", icon: FileSignature, description: "View your plan, trial, invoices, and billing history.", keywords: "subscription plan trial billing invoice payment" },
   { id: "billing", group: "Workspace", label: "Billing & PDF", icon: FileSignature, description: "Configure invoice and expense editing, GST defaults, and PDF inclusion.", keywords: "billing invoice expense edit gst tax pdf reference bill date" },
   { id: "branding", group: "Workspace", label: "Branding", icon: Palette, description: "Make the CRM your own with your organization’s logo and colors.", keywords: "logo upload brand theme color" },
   { id: "hosting", vertical: "travel", group: "Publishing", label: "Website hosting", icon: Globe2, description: "Manage your travel landing-page website and file transfer connection.", keywords: "promotional website hosting publishing ftp ftps sftp transfer password fingerprint" },
@@ -159,7 +160,7 @@ export default function SettingsWorkspace({ enabled, vertical = "generic", integ
           <div className="gs-section-heading">
             <div className="gs-breadcrumb"><span>Settings</span><ChevronRight size={12} aria-hidden="true" /><span>{active.group}</span></div>
             {currentIntegration && <button type="button" className="gs-back" onClick={() => navigate("integrations")}><ArrowLeft size={15} /> All integrations</button>}
-            <div className="gs-heading-row">
+            <div className="gs-heading-row" id="settings-section-heading-actions">
               <span className="gs-heading-icon"><Icon size={22} aria-hidden="true" /></span>
               <div><h2 id="gs-section-title">{currentIntegration?.label || active.label}</h2><p>{currentIntegration?.description || active.description}</p></div>
             </div>

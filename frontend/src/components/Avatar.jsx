@@ -163,7 +163,6 @@ const Avatar = ({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 0 2px var(--surface-color, #fff)',
             lineHeight: 1,
           }}
         >

@@ -29,21 +29,21 @@ function declarationsFor(selector) {
 }
 
 describe('Generic CRM Agent Task Queue layout', () => {
-  it('keeps the controls contained without a horizontal scrollbar', () => {
+  it('wraps task stats and filters so none are clipped', () => {
     expect(declarationsFor(
       'body[data-vertical="generic"] .tasks-controls-row--generic',
     )).toMatchObject({
       display: 'flex',
-      'flex-wrap': 'nowrap',
-      'overflow-x': 'hidden',
+      'flex-wrap': 'wrap',
+      overflow: 'visible',
     });
 
     expect(declarationsFor(
       'body[data-vertical="generic"] .tasks-summary-chips--generic',
     )).toMatchObject({
       display: 'flex',
-      'flex-wrap': 'nowrap',
-      flex: '1 1 auto',
+      'flex-wrap': 'wrap',
+      flex: '1 1 780px',
       'min-width': '0',
     });
 
@@ -54,7 +54,7 @@ describe('Generic CRM Agent Task Queue layout', () => {
     expect(declarationsFor(
       'body[data-vertical="generic"] .tasks-filterbar--generic',
     )).toMatchObject({
-      'flex-wrap': 'nowrap',
+      'flex-wrap': 'wrap',
       'margin-left': 'auto',
       'justify-content': 'flex-end',
       gap: '0.4rem',

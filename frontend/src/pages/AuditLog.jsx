@@ -759,7 +759,7 @@ function AuditLog({ cacheScope, isGeneric }) {
     return () => { cancelled = true; };
   }, [page, entity, action, from, to, limit]);
 
-  const handleExport = async () => {
+  const handleExport = async (format = 'csv') => {
     if (exportStatus === 'exporting') return;
     setExportStatus('exporting');
     const params = new URLSearchParams();
@@ -769,7 +769,7 @@ function AuditLog({ cacheScope, isGeneric }) {
     if (to) params.set('to', toApiDateTime(to, viewerTimezone, true));
     const token = getAuthToken();
     try {
-      const response = await fetch(`/api/audit-viewer/export.csv?${params.toString()}`, {
+      const response = await fetch(`/api/audit-viewer/export.${format}?${params.toString()}`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!response.ok) throw new Error(`Export request failed (${response.status})`);
@@ -777,7 +777,7 @@ function AuditLog({ cacheScope, isGeneric }) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'audit-log.csv';
+      a.download = `audit-log.${format}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -786,7 +786,7 @@ function AuditLog({ cacheScope, isGeneric }) {
     } catch (err) {
       console.error('[AuditLog] export failed', err);
       setExportStatus('idle');
-      notify.error('Failed to export CSV');
+      notify.error(`Failed to export ${format.toUpperCase()}`);
     }
   };
 
@@ -960,7 +960,7 @@ function AuditLog({ cacheScope, isGeneric }) {
           )}
           <button
             className="btn-primary"
-            onClick={handleExport}
+            onClick={() => handleExport('csv')}
             disabled={isGeneric && exportStatus === 'exporting'}
             aria-live={isGeneric ? 'polite' : undefined}
             style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
@@ -969,6 +969,11 @@ function AuditLog({ cacheScope, isGeneric }) {
             {isGeneric && exportStatus === 'exporting' ? 'Exporting…' :
               isGeneric && exportStatus === 'downloaded' ? 'Downloaded' : 'Export CSV'}
           </button>
+          {isGeneric && (
+            <button type="button" className="btn-secondary" onClick={() => handleExport('pdf')} disabled={exportStatus === 'exporting'}>
+              <Upload size={16} /> Export PDF
+            </button>
+          )}
         </div>
       </header>
 

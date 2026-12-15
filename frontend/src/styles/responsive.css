@@ -87,9 +87,13 @@
 }
 
 .generic-imported-leads-grid th {
+  position: sticky !important;
+  top: 0;
+  z-index: 10 !important;
   color: var(--text-primary) !important;
-  background: var(--table-header-bg) !important;
+  background: var(--modal-bg, #fff) !important;
   border-color: var(--border-color) !important;
+  box-shadow: 0 1px 0 var(--border-color);
 }
 
 .generic-imported-leads-grid td {
@@ -142,36 +146,36 @@
   scrollbar-color: var(--scrollbar-thumb-hover) var(--subtle-bg-2);
 }
 
-[data-testid="generic-import-history-table"] th:first-child,
-[data-testid="generic-recent-import-table"] th:first-child {
-  left: 0;
-  z-index: 4 !important;
-  background: var(--table-header-bg, var(--accent-bg)) !important;
+body .export-column-search:hover,
+body .export-column-search:focus-within {
+  border: 1px solid #4f46e5 !important;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.16) !important;
 }
 
-[data-testid="generic-import-history-table"] th:last-child,
+.generic-import-secondary-action:hover,
+.generic-import-secondary-action:focus-visible {
+  border-color: var(--primary-color, var(--accent-color)) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color, var(--accent-color)) 18%, transparent);
+}
+
+/* Scroll every column together so cells cannot cover adjacent headings. */
+[data-testid="generic-recent-import-table"] th:first-child,
 [data-testid="generic-recent-import-table"] th:last-child {
-  right: 0;
-  z-index: 4 !important;
-  background: var(--table-header-bg, var(--accent-bg)) !important;
+  left: auto;
+  right: auto;
 }
 
-[data-testid="generic-import-history-table"] td:first-child,
-[data-testid="generic-recent-import-table"] td:first-child {
-  position: sticky !important;
-  left: 0;
-  z-index: 2;
-  background: var(--modal-bg) !important;
-  box-shadow: 8px 0 12px -12px var(--text-primary);
-}
-
-[data-testid="generic-import-history-table"] td:last-child,
+[data-testid="generic-recent-import-table"] td:first-child,
 [data-testid="generic-recent-import-table"] td:last-child {
-  position: sticky !important;
-  right: 0;
-  z-index: 2;
-  background: var(--modal-bg) !important;
-  box-shadow: -8px 0 12px -12px var(--text-primary);
+  position: static !important;
+  box-shadow: none;
+}
+
+/* History columns scroll together so headings stay aligned with their cells. */
+[data-testid="generic-import-history-table"] th:first-child,
+[data-testid="generic-import-history-table"] th:last-child {
+  left: auto;
+  right: auto;
 }
 
 /* Role permission details stay unobtrusive with a pointer and open by tap on touch devices. */

@@ -3604,6 +3604,22 @@ const Leads = ({ initialListState = null } = {}) => {
     location.search,
   ]);
 
+  // Keep the restored list search current even when the user leaves via the
+  // sidebar instead of opening a lead detail. An empty value must overwrite
+  // the previous query, or the old search reappears on the next visit.
+  useEffect(() => {
+    if (!isGeneric || location.pathname !== "/leads") return;
+    try {
+      const stored = JSON.parse(window.sessionStorage.getItem(leadsPaginationStorageKey) || "null") || {};
+      window.sessionStorage.setItem(leadsPaginationStorageKey, JSON.stringify({
+        ...stored,
+        tableState: { ...(stored.tableState || {}), searchTerm },
+      }));
+    } catch {
+      // Storage can be unavailable in privacy-restricted browser contexts.
+    }
+  }, [isGeneric, leadsPaginationStorageKey, location.pathname, searchTerm]);
+
   useEffect(() => {
     if (!isGeneric || typeof window === "undefined") return;
     try {
@@ -11756,9 +11772,11 @@ const Leads = ({ initialListState = null } = {}) => {
               combinedMenu={isGeneric}
               entity="contacts"
               label="Leads"
+              downloadBaseName={isGeneric ? "leads" : undefined}
               formats={["csv", "xlsx"]}
               genericLeadWizard={isGeneric && canLeadRead}
               genericCrm={isGeneric}
+              genericLeadTimeZone={retryTimezone}
               showExport={!isGeneric || canLeadExport}
               allowImport={!isGeneric || canLeadWrite}
               onImported={isGeneric ? refreshAll : undefined}
@@ -13411,6 +13429,8 @@ const Leads = ({ initialListState = null } = {}) => {
                           {automationSection === 'runs' && <LeadDialRuns campaigns={callifiedCampaigns} canWrite={canLeadWrite} canManage={canLeadWrite && ['ADMIN', 'MANAGER'].includes(auth?.user?.role)} refreshKey={dialRunsVersion} onChanged={() => fetchLeads({ background: true })} />}
                         </div>
                           </div>
+                          <button type="button" className="lead-automation-scroll-control lead-automation-scroll-control--up" aria-label="Scroll automation settings up" onClick={(event) => event.currentTarget.parentElement.querySelector('.lead-automation-content')?.scrollBy({ top: -160, behavior: 'smooth' })}><ChevronUp size={12} aria-hidden="true" /></button>
+                          <button type="button" className="lead-automation-scroll-control lead-automation-scroll-control--down" aria-label="Scroll automation settings down" onClick={(event) => event.currentTarget.parentElement.querySelector('.lead-automation-content')?.scrollBy({ top: 160, behavior: 'smooth' })}><ChevronDown size={12} aria-hidden="true" /></button>
                         </div>
                         {!canManageCallSettings && (
                           <div
@@ -16223,6 +16243,7 @@ const Leads = ({ initialListState = null } = {}) => {
                     </label>
                     <input
                       id="leads-custom-page-size"
+                      autoFocus
                       type="number"
                       min="1"
                       max={MAX_LEADS_PAGE_SIZE}

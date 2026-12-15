@@ -297,6 +297,21 @@ describe("<Settings /> — page shell + representative card pin", () => {
     ].includes(url))).toBe(false);
   });
 
+  it.each(["generic", "travel", "wellness"])("shows My Subscription by default to %s admins with configured Settings sections", async (vertical) => {
+    const tenant = { ...baseTenant, vertical };
+    fetchApiMock.mockImplementation(buildDefaultFetch({ tenant }));
+    renderSettings({
+      authValue: {
+        tenant,
+        user: { role: "ADMIN", permissions: ["settings.read", "settings_sections.appearance"] },
+        setTenant: vi.fn(),
+      },
+    });
+
+    const nav = await screen.findByRole("navigation", { name: "Settings sections" });
+    expect(within(nav).getByRole("button", { name: "My Subscription" })).toBeInTheDocument();
+  });
+
   it("shows API & webhooks and loads its credential for a role with that Settings section grant", async () => {
     const tenant = { ...baseTenant, vertical: "generic" };
     fetchApiMock.mockImplementation(buildDefaultFetch({ tenant }));

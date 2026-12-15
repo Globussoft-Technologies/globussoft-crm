@@ -180,7 +180,7 @@ describe('<Pricing /> -- public marketing pricing page', () => {
     // both clickable spans next to the toggle.
     expect(screen.getByText(/^Annual$/i)).toBeInTheDocument();
     expect(screen.getByText(/^Monthly$/i)).toBeInTheDocument();
-    expect(screen.getByText(/SAVE 20%/i)).toBeInTheDocument();
+    expect(screen.getByText(/ANNUAL SAVINGS/i)).toBeInTheDocument();
     // Currency buttons render both options.
     expect(screen.getByRole('button', { name: /\$ USD/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /INR/ })).toBeInTheDocument();
@@ -375,6 +375,32 @@ describe('<Pricing /> -- public marketing pricing page', () => {
       );
       expect(payNowButtons.length).toBe(3);
     });
+  });
+
+  it('shows all plans but disables plans that are not upgrades', async () => {
+    fetchApiMock.mockResolvedValue([
+      { id: 101, name: 'Starter', price: 499, currency: 'INR', features: [] },
+      { id: 102, name: 'Professional', price: 999, currency: 'INR', features: [] },
+      { id: 103, name: 'Enterprise', price: 1499, currency: 'INR', features: [] },
+    ]);
+    render(<MemoryRouter><AuthContext.Provider value={authenticatedAuth}><Pricing embedded upgradeMinRate={499} upgradeCurrency="inr" upgradeAnnual /></AuthContext.Provider></MemoryRouter>);
+    expect(await screen.findByText('Professional')).toBeInTheDocument();
+    expect(screen.getByText('Enterprise')).toBeInTheDocument();
+    expect(screen.getByText('Starter')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unavailable' })).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: /Pay Now/i })).toHaveLength(2);
+  });
+
+  it('does not offer the current tier again when monthly billing costs more', async () => {
+    fetchApiMock.mockResolvedValue([
+      { id: 102, name: 'Professional', price: 1899, currency: 'INR', features: [] },
+      { id: 103, name: 'Enterprise', price: 2999, currency: 'INR', features: [] },
+    ]);
+    render(<MemoryRouter><AuthContext.Provider value={authenticatedAuth}><Pricing embedded upgradeMinRate={1499} upgradeCurrentPlanName="Professional" upgradeCurrency="inr" upgradeAnnual={false} /></AuthContext.Provider></MemoryRouter>);
+    expect(await screen.findByText('Enterprise')).toBeInTheDocument();
+    expect(screen.getByText('Professional')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unavailable' })).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: /Pay Now/i })).toHaveLength(1);
   });
 
   it('renders the footer with the GlobusCRM copyright and the demo domain link', () => {

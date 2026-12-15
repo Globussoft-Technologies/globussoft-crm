@@ -4400,6 +4400,23 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
   border-color: rgba(255, 255, 255, 0.15);
 }
 
+.profile-page .card,
+.my-subscription-page .card {
+  transition: none;
+}
+
+.profile-page .card:not(.notifications-center-list):hover,
+.my-subscription-page .card:not(.notifications-center-list):hover {
+  transform: none;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+  border-color: var(--border-color);
+}
+
+.profile-page .card:hover::before,
+.my-subscription-page .card:hover::before {
+  left: -100%;
+}
+
 /* The CSV dialog is shared by Leads and Import / Export Data and portals to body. */
 .generic-import-template-download:hover,
 .generic-import-template-download:focus-visible {
@@ -7604,6 +7621,8 @@ body[data-vertical="generic"]
   .generic-import-wizard--step-4 {
   width: min(1000px, calc(100vw - 2rem)) !important;
   height: min(900px, calc(100dvh - 2rem)) !important;
+  max-height: calc(100dvh - 2rem) !important;
+  box-sizing: border-box;
   padding-bottom: 5.5rem !important;
   display: flex;
   flex-direction: column;
@@ -7625,7 +7644,7 @@ body[data-vertical="generic"]
   display: flex;
   flex: 1 1 220px;
   flex-direction: column;
-  min-height: 210px;
+  min-height: 0;
   margin-bottom: 0 !important;
   overflow: hidden;
 }
@@ -7975,7 +7994,8 @@ body[data-vertical="generic"]
    disconnected edge segments. Keep complete hover/focus highlights on the
    Generic CRM Leads toolbars without changing buttons on other surfaces. */
 .leads-page-root--generic .leads-actions-toolbar .btn-secondary,
-.leads-page-root--generic .leads-toolbar-shell .btn-secondary {
+.leads-page-root--generic .leads-toolbar-shell .btn-secondary,
+.leads-page-root--generic .leads-page-header__actions .leads-transfer-host .btn-secondary {
   clip-path: none;
 }
 
@@ -8005,6 +8025,11 @@ body[data-vertical="generic"]
   border-color: var(--accent-color) !important;
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.leads-page-root--generic .leads-page-header__actions .leads-transfer-host .btn-secondary:hover {
+  transform: none;
+  box-shadow: inset 0 0 0 1px var(--accent-color);
 }
 
 .leads-page-root--generic .leads-toolbar-shell .crm-search-input {
@@ -13288,22 +13313,21 @@ body[data-vertical="generic"] .tasks-filterbar__refresh:hover {
 
 body[data-vertical="generic"] .tasks-controls-row--generic {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   min-width: 0;
   width: 100%;
   margin-bottom: 1.75rem;
-  overflow-x: hidden;
-  overflow-y: hidden;
+  overflow: visible;
 }
 
 body[data-vertical="generic"] .tasks-summary-chips--generic {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
-  flex: 1 1 auto;
+  flex: 1 1 780px;
   min-width: 0;
   width: auto;
   margin-bottom: 0;
@@ -13330,9 +13354,9 @@ body[data-vertical="generic"] .tasks-summary-chips--generic > .compact-stat-chip
 }
 
 body[data-vertical="generic"] .tasks-filterbar--generic {
-  flex: 0 1 auto;
+  flex: 1 1 440px;
   min-width: 0;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.4rem;
   margin-left: auto;

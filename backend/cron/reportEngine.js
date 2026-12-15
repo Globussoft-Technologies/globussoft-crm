@@ -154,10 +154,76 @@ async function generateReportData(schedule) {
   };
 }
 
+function drawPdfTable(doc, columns, rows) {
+  const x = 50;
+  const rowHeight = 20;
+  const padding = 4;
+  const tableWidth = columns.reduce((sum, column) => sum + column.width, 0);
+  let y = doc.y;
+
+  const drawHeader = () => {
+    doc.save();
+    doc.rect(x, y, tableWidth, rowHeight).fill('#1f3a5f');
+    doc.restore();
+    doc.font('Helvetica-Bold').fontSize(9).fillColor('#fff');
+    let columnX = x;
+    for (const column of columns) {
+      doc.text(column.header, columnX + padding, y + 6, {
+        width: column.width - padding * 2,
+        align: column.align || 'left',
+        lineBreak: false,
+        ellipsis: true,
+      });
+      columnX += column.width;
+    }
+    y += rowHeight;
+  };
+
+  drawHeader();
+  doc.font('Helvetica').fontSize(8);
+  if (!rows.length) {
+    doc.fillColor('#888').text('No records.', x + padding, y + 6, { width: tableWidth - padding * 2, lineBreak: false });
+    doc.y = y + rowHeight;
+    return;
+  }
+
+  rows.forEach((row, rowIndex) => {
+    if (y + rowHeight > 790) {
+      doc.addPage();
+      y = 50;
+      drawHeader();
+      doc.font('Helvetica').fontSize(8);
+    }
+    if (rowIndex % 2 === 1) {
+      doc.save();
+      doc.rect(x, y, tableWidth, rowHeight).fill('#f4f6f9');
+      doc.restore();
+    }
+    doc.fillColor('#222');
+    let columnX = x;
+    for (let columnIndex = 0; columnIndex < columns.length; columnIndex += 1) {
+      const column = columns[columnIndex];
+      doc.text(String(row[columnIndex] ?? ''), columnX + padding, y + 6, {
+        width: column.width - padding * 2,
+        align: column.align || 'left',
+        lineBreak: false,
+        ellipsis: true,
+      });
+      columnX += column.width;
+    }
+    doc.save();
+    doc.moveTo(x, y + rowHeight).lineTo(x + tableWidth, y + rowHeight).lineWidth(0.3).strokeColor('#ddd').stroke();
+    doc.restore();
+    y += rowHeight;
+  });
+  doc.y = y;
+}
+
 function generatePDFBuffer(reportData, scheduleName, currencyOpts = {}) {
-  // #286/#330: tenant-aware currency rendering. currencyOpts is
-  // { currency, locale }. Falls back to USD/en-US if absent.
   const { currency = 'USD', locale } = currencyOpts;
+  const value = (entry) => entry == null || entry === '' ? '-' : String(entry);
+  const date = (entry) => entry ? new Date(entry).toLocaleDateString(locale) : '-';
+
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ margin: 50, size: 'A4' });
     const chunks = [];
@@ -165,75 +231,108 @@ function generatePDFBuffer(reportData, scheduleName, currencyOpts = {}) {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
 
-    // Header
     doc.fontSize(20).text('Globussoft CRM', { align: 'center' });
     doc.fontSize(13).fillColor('#666').text(scheduleName, { align: 'center' });
     doc.fontSize(9).text(`Period: ${reportData.period}`, { align: 'center' });
     doc.fontSize(9).text(`Generated: ${new Date().toLocaleString()}`, { align: 'center' });
     doc.moveDown(1.5);
 
+    let title;
+    let columns;
+    let rows;
     if (reportData.type === 'agent-performance') {
-      doc.fontSize(14).fillColor('#000').text('Agent Performance Leaderboard', { underline: true });
-      doc.moveDown(0.5);
-      reportData.data.forEach((agent, i) => {
-        doc.fontSize(11).fillColor('#333').text(`${i + 1}. ${agent.name}`);
-        doc.fontSize(9).fillColor('#666');
-        doc.text(`   Revenue: ${formatMoney(agent.revenue, currency, locale)} | Deals Won: ${agent.dealsWon}/${agent.dealsTotal} (${agent.winRate}%) | Tasks: ${agent.tasksCompleted} | Calls: ${agent.callsMade} | Emails: ${agent.emailsSent}`);
-        doc.moveDown(0.3);
-      });
+      title = 'Agent Performance Report';
+      columns = [
+        { header: 'Agent', width: 100 }, { header: 'Won', width: 40, align: 'right' },
+        { header: 'Revenue', width: 82, align: 'right' }, { header: 'Deals', width: 45, align: 'right' },
+        { header: 'Win %', width: 48, align: 'right' }, { header: 'Tasks', width: 48, align: 'right' },
+        { header: 'Calls', width: 48, align: 'right' }, { header: 'Emails', width: 84, align: 'right' },
+      ];
+      rows = reportData.data.map((agent) => [
+        value(agent.name), agent.dealsWon, formatMoney(agent.revenue, currency, locale), agent.dealsTotal,
+        `${agent.winRate}%`, agent.tasksCompleted, agent.callsMade, agent.emailsSent,
+      ]);
     } else if (reportData.type === 'deals') {
+      title = `Deals Report (${reportData.data.length} records)`;
       doc.fontSize(14).fillColor('#000').text('Deals Summary', { underline: true });
-      doc.moveDown(0.3);
-      doc.fontSize(10).fillColor('#333');
-      doc.text(`Total Deals: ${reportData.total} | Won: ${reportData.won} | Revenue: ${formatMoney(reportData.totalRevenue, currency, locale)}`);
-      doc.moveDown(0.5);
-      reportData.data.slice(0, 50).forEach(deal => {
-        if (doc.y > 720) doc.addPage();
-        doc.fontSize(8).fillColor('#444');
-        doc.text(`${deal.title} | ${formatMoney(deal.amount, deal.currency || currency, locale)} | ${deal.stage} | ${deal.owner?.name || 'N/A'}`);
-      });
+      doc.moveDown(0.4);
+      drawPdfTable(doc, [
+        { header: 'Total Deals', width: 150 }, { header: 'Won', width: 100 }, { header: 'Revenue', width: 245 },
+      ], [[reportData.total, reportData.won, formatMoney(reportData.totalRevenue, currency, locale)]]);
+      doc.moveDown(0.7);
+      columns = [
+        { header: 'Title', width: 145 }, { header: 'Amount', width: 80, align: 'right' },
+        { header: 'Stage', width: 65 }, { header: 'Owner', width: 95 }, { header: 'Contact', width: 110 },
+      ];
+      rows = reportData.data.map((deal) => [
+        value(deal.title), formatMoney(deal.amount, deal.currency || currency, locale), value(deal.stage),
+        value(deal.owner?.name), value(deal.contact?.name),
+      ]);
     } else if (reportData.type === 'contacts') {
-      doc.fontSize(14).fillColor('#000').text('Contacts Report', { underline: true });
-      doc.moveDown(0.3);
-      reportData.data.slice(0, 100).forEach(contact => {
-        if (doc.y > 720) doc.addPage();
-        doc.fontSize(8).fillColor('#444').text(`${contact.name || '—'} | ${contact.email || '—'} | ${contact.status || '—'} | ${contact.assignedTo?.name || '—'}`);
-      });
+      title = `Contacts Report (${reportData.data.length} records)`;
+      columns = [
+        { header: 'Name', width: 100 }, { header: 'Email', width: 150 }, { header: 'Status', width: 65 },
+        { header: 'Source', width: 75 }, { header: 'Assigned To', width: 105 },
+      ];
+      rows = reportData.data.map((contact) => [
+        value(contact.name), value(contact.email), value(contact.status), value(contact.source), value(contact.assignedTo?.name),
+      ]);
+    } else if (reportData.type === 'tasks') {
+      title = `Tasks Report (${reportData.data.length} records)`;
+      columns = [
+        { header: 'Title', width: 150 }, { header: 'Status', width: 70 }, { header: 'Due', width: 75 },
+        { header: 'Owner', width: 100 }, { header: 'Contact', width: 100 },
+      ];
+      rows = reportData.data.map((task) => [
+        value(task.title), value(task.status), date(task.dueDate), value(task.user?.name), value(task.contact?.name),
+      ]);
     } else if (reportData.type === 'calls') {
-      doc.fontSize(14).fillColor('#000').text('Call Logs Report', { underline: true });
-      doc.moveDown(0.3);
-      reportData.data.slice(0, 100).forEach(call => {
-        if (doc.y > 720) doc.addPage();
-        doc.fontSize(8).fillColor('#444').text(`${call.contact?.name || '—'} | ${call.duration || 0}s | ${call.direction || '—'} | ${call.user?.name || '—'}`);
-      });
+      title = `Call Logs Report (${reportData.data.length} records)`;
+      columns = [
+        { header: 'Contact', width: 150 }, { header: 'Duration (sec)', width: 85, align: 'right' },
+        { header: 'Direction', width: 100 }, { header: 'Owner', width: 160 },
+      ];
+      rows = reportData.data.map((call) => [
+        value(call.contact?.name), call.duration || 0, value(call.direction), value(call.user?.name),
+      ]);
     } else if (reportData.type === 'invoices') {
-      doc.fontSize(14).fillColor('#000').text('Invoices Report', { underline: true });
-      doc.moveDown(0.3);
-      reportData.data.slice(0, 100).forEach(invoice => {
-        if (doc.y > 720) doc.addPage();
-        doc.fontSize(8).fillColor('#444').text(`${invoice.invoiceNum || '—'} | ${formatMoney(invoice.amount, invoice.currency || currency, locale).replace(/₹/g, 'INR ')} | ${invoice.status || '—'} | ${invoice.contact?.name || '—'}`);
-      });
+      title = `Invoices Report (${reportData.data.length} records)`;
+      columns = [
+        { header: 'Invoice', width: 90 }, { header: 'Amount', width: 80, align: 'right' },
+        { header: 'Status', width: 65 }, { header: 'Contact', width: 100 },
+        { header: 'Issued', width: 80 }, { header: 'Due Date', width: 80 },
+      ];
+      rows = reportData.data.map((invoice) => [
+        value(invoice.invoiceNum), formatMoney(invoice.amount, invoice.currency || currency, locale).replace(/₹/g, 'INR '),
+        value(invoice.status), value(invoice.contact?.name), date(invoice.issuedDate), date(invoice.dueDate),
+      ]);
     } else if (reportData.type === 'expenses') {
-      doc.fontSize(14).fillColor('#000').text('Expenses Report', { underline: true });
-      doc.moveDown(0.3);
-      reportData.data.slice(0, 100).forEach(expense => {
-        if (doc.y > 720) doc.addPage();
-        doc.fontSize(8).fillColor('#444').text(`${expense.title || '—'} | ${formatMoney(expense.amount, expense.currency || currency, locale).replace(/₹/g, 'INR ')} | ${expense.category || '—'} | ${expense.status || '—'} | ${expense.user?.name || '—'}`);
-      });
-    } else if (reportData.type === 'summary') {
-      doc.fontSize(14).fillColor('#000').text('CRM Summary', { underline: true });
-      doc.moveDown(0.5);
-      doc.fontSize(11).fillColor('#333');
-      doc.text(`New Deals: ${reportData.data.dealCount}`);
-      doc.text(`Revenue: ${formatMoney(reportData.data.revenue, currency, locale)}`);
-      doc.text(`New Contacts: ${reportData.data.contactCount}`);
-      doc.text(`Tasks Created: ${reportData.data.taskCount}`);
+      title = `Expenses Report (${reportData.data.length} records)`;
+      columns = [
+        { header: 'Title', width: 120 }, { header: 'Amount', width: 80, align: 'right' },
+        { header: 'Category', width: 85 }, { header: 'Status', width: 65 }, { header: 'Submitted By', width: 145 },
+      ];
+      rows = reportData.data.map((expense) => [
+        value(expense.title), formatMoney(expense.amount, expense.currency || currency, locale).replace(/₹/g, 'INR '),
+        value(expense.category), value(expense.status), value(expense.user?.name),
+      ]);
+    } else {
+      title = 'CRM Summary';
+      columns = [{ header: 'Metric', width: 250 }, { header: 'Value', width: 245 }];
+      rows = [
+        ['New Deals', reportData.data.dealCount],
+        ['Revenue', formatMoney(reportData.data.revenue, currency, locale)],
+        ['New Contacts', reportData.data.contactCount],
+        ['Tasks Created', reportData.data.taskCount],
+      ];
     }
 
+    doc.fontSize(14).fillColor('#000').text(title, { underline: true });
+    doc.moveDown(0.5);
+    drawPdfTable(doc, columns, rows);
     doc.end();
   });
 }
-
 function generateCSV(reportData) {
   if (reportData.type === 'agent-performance') {
     let csv = 'Rank,Agent,Revenue,Deals Won,Total Deals,Win Rate %,Tasks,Calls,Emails\n';

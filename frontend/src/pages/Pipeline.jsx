@@ -119,7 +119,10 @@ function stageIdForDeal(deal, stages, isGeneric = false) {
   const raw = slugifyStageName(deal?.stage);
   if (stages.some((stage) => stage.id === raw)) return raw;
   const aliases = {
-    lead: ['new-lead', 'new'],
+    lead: ['new', 'new-lead', 'new-deal'],
+    new: isGeneric ? ['new', 'new-lead', 'new-deal'] : ['new'],
+    'new-lead': isGeneric ? ['new', 'new-lead', 'new-deal'] : ['new-lead'],
+    'new-deal': isGeneric ? ['new', 'new-lead', 'new-deal'] : ['new-deal'],
     contacted: isGeneric ? ['contacted', 'contracted'] : ['contacted'],
     contracted: ['contracted', 'contacted'],
     proposal: ['proposal-sent', 'proposal'],
@@ -244,7 +247,7 @@ export default function Pipeline() {
       button.className = `deals-pipeline-scroll-arrow ${direction < 0 ? 'deals-pipeline-scroll-arrow--left' : 'deals-pipeline-scroll-arrow--right'}`;
       button.setAttribute('aria-label', `Scroll pipeline ${direction < 0 ? 'left' : 'right'}`);
       button.title = `Scroll pipeline ${direction < 0 ? 'left' : 'right'}`;
-      button.textContent = direction < 0 ? 'Ã¢â‚¬Â¹' : 'Ã¢â‚¬Âº';
+      button.textContent = direction < 0 ? '‹' : '›';
       button.addEventListener('click', () => scrollGenericBoard(direction));
       host.appendChild(button);
       return button;

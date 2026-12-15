@@ -1016,6 +1016,25 @@ describe('<Reports /> — broad page surface', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
     expect([...dialog.querySelectorAll('input[type="checkbox"]')].every(input => input.checked)).toBe(true);
   });
+
+  it('warns and blocks a Leads PDF export when more than 8 columns are selected', async () => {
+    fetchApiMock.mockImplementation((url, opts) => url.startsWith('/api/reports/detailed/contacts')
+      ? Promise.resolve({ data: [{ id: 1, name: 'Lead' }], total: 1, totalPages: 1 })
+      : defaultFetchImpl(url, opts));
+    render(<Reports tenant={{ vertical: 'generic' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Export$/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /^Export$/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /PDF/i }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Choose export columns' });
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    expect(screen.getByText(/PDF supports up to 8 columns/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
+    expect(await screen.findByText(/PDF exports support up to 8 columns/i)).toBeInTheDocument();
+    expect(dialog).toBeInTheDocument();
+    expect(fetchSpy.mock.calls.some(([url]) => String(url).includes('/api/reports/export-pdf'))).toBe(false);
+  });
 });
 
 /**

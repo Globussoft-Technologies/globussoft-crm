@@ -62,7 +62,11 @@ describe('<DataImportExport />', () => {
     expect(screen.getByTestId('toolbar')).toHaveAttribute('data-export', '/api/csv/contacts/export.csv');
     expect(screen.getByTestId('toolbar')).toHaveAttribute('data-template', '/api/csv/contacts/template.csv');
     expect(toolbarSpy).toHaveBeenCalled();
-    expect(toolbarSpy.mock.calls.at(-1)[0].formats).toEqual(['csv']);
+    expect(toolbarSpy.mock.calls.at(-1)[0].formats).toEqual(['csv', 'xlsx']);
+    expect(toolbarSpy.mock.calls.at(-1)[0].genericLeadWizard).toBe(true);
+    expect(toolbarSpy.mock.calls.at(-1)[0].genericCrm).toBe(true);
+    expect(toolbarSpy.mock.calls.at(-1)[0].portalGenericDialogs).toBe(true);
+    expect(toolbarSpy.mock.calls.at(-1)[0].importActionLabel).toBe('Import');
     expect(toolbarSpy.mock.calls.at(-1)[0].downloadBaseName).toBe('leads');
     expect(toolbarSpy.mock.calls.at(-1)[0].opaqueModal).toBe(true);
   });
@@ -98,6 +102,8 @@ describe('<DataImportExport />', () => {
 
     const props = toolbarSpy.mock.calls.at(-1)[0];
     expect(props.formats).toEqual(['csv', 'xlsx']);
+    expect(props.portalGenericDialogs).toBe(false);
+    expect(props.importActionLabel).toBeUndefined();
   });
 
   it('does not apply generic-only Leads styling or copy to a travel tenant', () => {
@@ -113,5 +119,7 @@ describe('<DataImportExport />', () => {
     const props = toolbarSpy.mock.calls.at(-1)[0];
     expect(props.downloadBaseName).toBeUndefined();
     expect(props.opaqueModal).toBe(false);
+    expect(props.portalGenericDialogs).toBe(false);
+    expect(props.importActionLabel).toBeUndefined();
   });
 });

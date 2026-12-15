@@ -4,8 +4,12 @@
 }
 
 .dashboard-page > header {
-  padding: 0.75rem 0 1rem;
+  padding: 0 0 1rem;
   box-sizing: border-box;
+}
+
+.dashboard-page > header h1 {
+  margin-top: 0;
 }
 
 /* Generic CRM widget headers must show the complete title. Keep the title
@@ -225,6 +229,44 @@
   overflow-wrap: anywhere;
   white-space: normal !important;
   text-align: center;
+}
+
+.dashboard-page .card:has(.dashboard-status-donut-chart:hover) {
+  position: relative;
+  z-index: 1000;
+  overflow: visible !important;
+}
+
+.dashboard-page .dashboard-status-donut-chart {
+  cursor: default;
+  overflow: visible;
+}
+
+.dashboard-page .dashboard-status-donut-slices {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.dashboard-page .dashboard-status-donut-tooltip {
+  position: absolute;
+  z-index: 1002;
+  max-width: min(260px, calc(100vw - 24px));
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border-color, rgba(31, 41, 55, 0.18));
+  border-radius: 7px;
+  background: var(--tooltip-bg, var(--surface-color, #fff));
+  color: var(--text-primary, #1f2937);
+  box-shadow: var(--shadow-md, 0 8px 20px rgba(0, 0, 0, 0.22));
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 10px));
 }
 
 @media (max-width: 520px) {
@@ -2941,17 +2983,19 @@ body[data-vertical="generic"] .dashboard-default-top-customer-panel {
    headings instead of inheriting the smaller table/header scale. */
 .dashboard-default-panel-head h2#dashboard-default-new-leads-title,
 .dashboard-new-leads-card-head h3 {
-  font-size: 1.1rem !important;
+  font-size: 1.25rem !important;
+  font-weight: 700 !important;
   line-height: 1.25 !important;
 }
 
 body[data-vertical="generic"] .dashboard-page .dashboard-new-leads-card-head h3,
 body[data-vertical="generic"] .dashboard-page h2#dashboard-default-new-leads-title {
-  font-size: 1.1rem !important;
+  font-size: 1.25rem !important;
+  font-weight: 700 !important;
   line-height: 1.25 !important;
 }
 
-.dashboard-default-panel-head span {
+.dashboard-default-panel-head > div > span {
   display: block;
   margin-top: 0.25rem;
   color: var(--text-secondary);
@@ -3001,7 +3045,8 @@ body[data-vertical="generic"] .dashboard-default-recent-leads-panel > .dashboard
   margin-left: auto;
 }
 
-.dashboard-action-tooltip {
+.dashboard-action-tooltip,
+.dashboard-header-action-tooltip {
   position: fixed;
   display: block !important;
   visibility: visible !important;
@@ -4290,11 +4335,9 @@ body[data-vertical="generic"] .dashboard-deal-outcome-card .dashboard-default-pi
    at the body level as well. */
 body:has(.dashboard-masonry-grid-editing) .dashboard-recent-lead-tooltip,
 body:has(.dashboard-masonry-grid-editing) .dashboard-action-tooltip,
-body:has(.dashboard-masonry-grid-editing) .dashboard-header-action-tooltip,
 body:has(.dashboard-masonry-grid-editing) .dashboard-header-tooltip,
 body:has(.dashboard-masonry-grid-editing) .dashboard-date-tooltip,
 body:has(.dashboard-masonry-grid-editing) .dashboard-info-tooltip,
-body:has(.dashboard-masonry-grid-editing) .dashboard-info-tooltip-inline,
 body:has(.dashboard-masonry-grid-editing) .dashboard-new-leads-info-tooltip {
   display: none !important;
 }
@@ -4302,6 +4345,7 @@ body:has(.dashboard-masonry-grid-editing) .dashboard-new-leads-info-tooltip {
 /* Header edit controls are icon-only, but their hover labels must be allowed
    to escape the compact button box. */
 .dashboard-page .dashboard-header-actions > button[data-tooltip] {
+  position: relative;
   overflow: visible !important;
 }
 
@@ -4349,21 +4393,22 @@ body:has(.dashboard-masonry-grid-editing) .dashboard-new-leads-info-tooltip {
   z-index: 2147483647;
   display: block;
   width: max-content;
-  max-width: min(220px, calc(100vw - 16px));
-  padding: 6px 9px;
-  border-radius: 2px;
-  background: #202124;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 7px 10px;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  border-radius: 8px;
+  background: linear-gradient(135deg, #312e81, #4f46e5);
   color: #fff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
-  font-size: 12px !important;
-  font-weight: 400;
-  line-height: 1.25;
+  box-shadow: 0 8px 20px rgba(49, 46, 129, 0.28);
+  font-size: 11px !important;
+  font-weight: 600;
+  line-height: 1.35;
   text-indent: 0;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transform: translate(-50%, -2px);
+  transform: translate(-50%, -4px);
   transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s ease;
 }
 
@@ -4415,6 +4460,20 @@ body:has(.dashboard-masonry-grid-editing) .dashboard-new-leads-info-tooltip {
   opacity: 1 !important;
   visibility: visible !important;
   transform: translate(-50%, 0) !important;
+}
+
+.dashboard-info-tooltip-portal {
+  display: block !important;
+  position: fixed !important;
+  right: auto;
+  bottom: auto !important;
+  width: max-content !important;
+  height: auto !important;
+  max-width: min(280px, calc(100vw - 16px)) !important;
+  pointer-events: none !important;
+  z-index: 2147483647 !important;
+  opacity: 1 !important;
+  visibility: visible !important;
 }
 
 /* Final card-color override: keep lead and deal cards distinct in the
@@ -4733,6 +4792,34 @@ body[data-vertical="generic"] .dashboard-page .dashboard-default-medium-panel:ha
   background: #4f46e5 !important;
   color: #fff !important;
   box-shadow: 0 3px 8px rgba(79, 70, 229, 0.28) !important;
+}
+
+.dashboard-page .dashboard-header-actions > .dashboard-edit-layout-action {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  width: fit-content;
+}
+
+.dashboard-page .dashboard-header-actions > .dashboard-edit-layout-action > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  flex: 0 0 auto !important;
+  height: 38px;
+  min-height: 38px;
+  padding: 0 12px !important;
+  border: 1px solid var(--border-color, #d8dee8);
+  border-radius: 11px;
+  background: var(--surface-color, #fff);
+  color: var(--text-primary, #1f2937);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 /* Generic CRM tablet/small-desktop layout: keep the same multi-column shape
@@ -5290,7 +5377,66 @@ body[data-vertical="generic"] .dashboard-deal-outcome-info--native::after {
   color: #fff !important;
 }
 
+/* Primary and secondary button styles clip their contents. These header
+   controls need to let the inline tooltip extend beyond the button bounds. */
+.dashboard-page .dashboard-header-actions > button.btn-secondary[aria-pressed],
+.dashboard-page .dashboard-header-actions > button.btn-secondary:not([aria-pressed]),
+.dashboard-page .dashboard-header-actions > button.btn-primary,
+.dashboard-page .dashboard-header-actions > button.btn-danger {
+  clip-path: none !important;
+  overflow: visible !important;
+}
 
+/* The Lead Status heading clips descendants for ellipsis; allow its info
+   tooltip to extend beyond the heading while hovering the icon. */
+.dashboard-page .dashboard-new-leads-card-head h3,
+.dashboard-page .dashboard-default-panel-head h2#dashboard-default-new-leads-title {
+  overflow: visible !important;
+}
 
+/* The default dashboard's two header info icons use CSS-only bubbles. This
+   avoids the inline widget's clipped/stacked React tooltip layer. */
+.dashboard-page .dashboard-deal-outcome-info--css-tooltip::after {
+  content: attr(data-info-tooltip) !important;
+  display: block !important;
+  position: absolute !important;
+  z-index: 2147483647 !important;
+  top: auto !important;
+  bottom: calc(100% + 8px) !important;
+  left: 50% !important;
+  width: max-content !important;
+  max-width: min(280px, calc(100vw - 16px)) !important;
+  padding: 0.45rem 0.6rem !important;
+  border: 1px solid #374151 !important;
+  border-radius: 7px !important;
+  background: #1f2937 !important;
+  color: #fff !important;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28) !important;
+  font-size: 0.72rem !important;
+  font-weight: 600 !important;
+  line-height: 1.3 !important;
+  text-align: center !important;
+  white-space: normal !important;
+  pointer-events: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  transform: translate(-50%, -3px) !important;
+  transition: opacity 0.15s ease, transform 0.15s ease !important;
+}
 
+.dashboard-page .dashboard-deal-outcome-info--css-tooltip {
+  appearance: none;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  font: inherit;
+  pointer-events: auto !important;
+  cursor: help !important;
+}
 
+.dashboard-page .dashboard-deal-outcome-info--css-tooltip:hover::after,
+.dashboard-page .dashboard-deal-outcome-info--css-tooltip:focus-visible::after {
+  opacity: 1 !important;
+  visibility: visible !important;
+  transform: translate(-50%, 0) !important;
+}

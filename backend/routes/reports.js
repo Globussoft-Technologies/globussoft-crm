@@ -894,7 +894,12 @@ function drawReportTable(doc, columns, rows, opts = {}) {
   const x = opts.x || 50;
   const ROW_H = opts.rowH || 20;
   const PAD = 4;
-  const totalW = columns.reduce((s, c) => s + c.width, 0);
+  const rightEdge = doc.page.width - doc.page.margins.right;
+  const availableW = Math.max(1, rightEdge - x);
+  const requestedW = columns.reduce((s, c) => s + c.width, 0);
+  const widthScale = opts.fillWidth ? availableW / requestedW : (requestedW > availableW ? availableW / requestedW : 1);
+  const fittedColumns = columns.map(column => ({ ...column, width: column.width * widthScale }));
+  const totalW = fittedColumns.reduce((s, c) => s + c.width, 0);
   let y = opts.startY != null ? opts.startY : doc.y;
 
   const header = () => {
@@ -903,7 +908,7 @@ function drawReportTable(doc, columns, rows, opts = {}) {
     doc.restore();
     doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(9);
     let cx = x;
-    for (const c of columns) {
+    for (const c of fittedColumns) {
       doc.text(String(c.header), cx + PAD, y + 6, { width: c.width - PAD * 2, align: c.align || "left", lineBreak: false, ellipsis: true });
       cx += c.width;
     }
@@ -918,19 +923,30 @@ function drawReportTable(doc, columns, rows, opts = {}) {
     return doc.y;
   }
   rows.forEach((row, i) => {
-    if (y + ROW_H > 790) { doc.addPage(); y = 50; header(); doc.font("Helvetica").fontSize(8); }
-    if (i % 2 === 1) { doc.save(); doc.rect(x, y, totalW, ROW_H).fill("#f4f6f9"); doc.restore(); }
+    const cellValues = fittedColumns.map((_column, ci) => row[ci] == null ? '' : String(row[ci]));
+    const rowHeight = opts.wrapCells
+      ? Math.max(ROW_H, ...cellValues.map((value, ci) => doc.heightOfString(value, {
+        width: Math.max(1, fittedColumns[ci].width - PAD * 2),
+        lineGap: 0,
+      }) + PAD * 2))
+      : ROW_H;
+    const bottomEdge = doc.page.height - doc.page.margins.bottom;
+    if (y + rowHeight > bottomEdge) { doc.addPage(); y = doc.page.margins.top; header(); doc.font("Helvetica").fontSize(8); }
+    if (i % 2 === 1) { doc.save(); doc.rect(x, y, totalW, rowHeight).fill("#f4f6f9"); doc.restore(); }
     doc.fillColor("#222222");
     let cx = x;
-    for (let ci = 0; ci < columns.length; ci += 1) {
-      const c = columns[ci];
-      doc.text(row[ci] == null ? "" : String(row[ci]), cx + PAD, y + 6, { width: c.width - PAD * 2, align: c.align || "left", lineBreak: false, ellipsis: true });
+    for (let ci = 0; ci < fittedColumns.length; ci += 1) {
+      const c = fittedColumns[ci];
+      doc.text(cellValues[ci], cx + PAD, y + (opts.wrapCells ? PAD : 6), {
+        width: c.width - PAD * 2,
+        ...(opts.wrapCells ? {} : { align: c.align || "left", lineBreak: false, ellipsis: true }),
+      });
       cx += c.width;
     }
     doc.save();
-    doc.moveTo(x, y + ROW_H).lineTo(x + totalW, y + ROW_H).lineWidth(0.3).strokeColor("#dddddd").stroke();
+    doc.moveTo(x, y + rowHeight).lineTo(x + totalW, y + rowHeight).lineWidth(0.3).strokeColor("#dddddd").stroke();
     doc.restore();
-    y += ROW_H;
+    y += rowHeight;
   });
   doc.y = y;
   return y;
@@ -943,6 +959,10 @@ router.get("/export-pdf", async (req, res) => {
     const type = req.query.type || (req.query.metric ? "chart" : "deals");
     const tenantId = req.user.tenantId;
     const isGeneric = (req.user.vertical || "generic") === "generic";
+    const genericPdfColumns = type === 'contacts' && isGeneric ? parseGenericLeadExportColumns(req.query.columns) : null;
+    if (genericPdfColumns && req.query.columns && genericPdfColumns.length > 8) {
+      return res.status(400).json({ error: 'PDF exports support up to 8 columns. Select fewer columns and try again.', code: 'PDF_COLUMN_LIMIT' });
+    }
     const selectedIds = String(req.query.selectedIds || "")
       .split(",")
       .map(value => Number.parseInt(value, 10))
@@ -963,7 +983,7 @@ router.get("/export-pdf", async (req, res) => {
     const genericTimeZone = isGeneric && ['deals', 'contacts', 'calls', 'invoices', 'tasks'].includes(type) ? await getGenericCrmTimezone(tenantId) : null;
     const reportDateTime = value => isGeneric ? formatGenericReportDateTime(value, genericTimeZone) : formatExportDate(value, locale);
 
-    const doc = new PDFDocument({ margin: 50, size: 'A4' });
+    const doc = new PDFDocument({ margin: 50, size: 'A4', layout: type === 'contacts' && isGeneric ? 'landscape' : 'portrait' });
     const pdfBufferPromise = pdfStreamToBuffer(doc);
 
     doc.fontSize(20).text('Globussoft CRM', { align: 'center' });
@@ -1046,7 +1066,7 @@ router.get("/export-pdf", async (req, res) => {
       if (isGeneric) contacts = await attachGenericLeadCustomFields(contacts, tenantId);
       doc.fontSize(14).fillColor('#000').text(`${isGeneric ? 'Leads' : 'Contacts'} Report (${contacts.length} records)`, { underline: true });
       doc.moveDown(0.5);
-      const exportColumns = isGeneric ? parseGenericLeadExportColumns(req.query.columns) : null;
+      const exportColumns = genericPdfColumns;
       const rows = isGeneric
         ? contacts.map(contact => exportColumns.map(column => {
           const value = genericLeadExportValue(contact, column.key);
@@ -1069,7 +1089,7 @@ router.get("/export-pdf", async (req, res) => {
         { header: isGeneric ? 'Sales Owner' : 'Assigned To', width: isGeneric ? 90 : 95 },
         ...(isGeneric ? [{ header: 'Created', width: 75 }] : []),
       ];
-      drawReportTable(doc, contactPdfColumns, rows, { startY: doc.y });
+      drawReportTable(doc, contactPdfColumns, rows, { startY: doc.y, fillWidth: isGeneric, wrapCells: isGeneric });
     } else if (type === 'tasks') {
       const tasks = await prisma.task.findMany({
         where: baseWhere, orderBy: { createdAt: 'desc' }, take: 200,

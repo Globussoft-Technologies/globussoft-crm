@@ -37,7 +37,7 @@ vi.mock('recharts', async () => {
 });
 
 import { fetchApi } from '../utils/api';
-import Dashboard, { DashboardLeadsBySalesOwner } from '../pages/Dashboard';
+import Dashboard, { DashboardLeadsBySalesOwner, normalizeDashboardPipelineStageKey } from '../pages/Dashboard';
 import { orderDashboardItems } from '../utils/dashboardLayout';
 import { AuthContext } from '../App';
 
@@ -72,6 +72,12 @@ function renderDashboard(userOverride, initialEntry = '/dashboard') {
 }
 
 describe('<Dashboard />', () => {
+  it('normalizes New stage labels to the stats API new-lead bucket', () => {
+    expect(normalizeDashboardPipelineStageKey('New')).toBe('new-lead');
+    expect(normalizeDashboardPipelineStageKey('new-lead')).toBe('new-lead');
+    expect(normalizeDashboardPipelineStageKey('New Deal')).toBe('new-lead');
+  });
+
   beforeEach(() => {
     fetchApi.mockReset();
     fetchApi.mockResolvedValue([]);
@@ -687,6 +693,87 @@ describe('<Dashboard />', () => {
     expect(source).not.toMatch(/pipelineChartRef/);
   });
 
+  it('keeps an empty pipeline chart scoped to the selected pipeline', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/const pipelineStatsFor = \(widgetKey, preset\) => preset === 'all'\s*\? dashboardPipelineChartStats\s*:\s*\(widgetPipelineChartStats\[`\$\{selectedDashboardPipelineId\}::\$\{widgetDataKey\(widgetKey, preset\)\}`\] \|\| DEFAULT_STATS\)/);
+    expect(source).toMatch(/\[`\$\{selectedDashboardPipelineId\}::\$\{key\}`, data\.pipelineChartStats\]/);
+    expect(source).toMatch(/if \(!isGenericCrm \|\| isUser\) return undefined;\s*setWidgetPipelineChartStats\(\{\}\);/);
+    expect(source).toMatch(/const customPipelineRows = pipelineChartDataForStats\(dashboardPipelineChartStats\)/);
+    expect(source).toMatch(/rows=\{pipelineChartDataForStats\(pipelineStatsFor\('generic-deals-analytics', preset\)\)\}/);
+    expect(source).toMatch(/<div style=\{\{ gridColumn: 1, display: 'flex', flexDirection: 'column', alignItems: 'flex-start'[^}]*\}\}><h3[\s\S]*?isGenericCrm && <span style=\{\{ display: 'block', marginTop: 4, color: 'var\(--text-secondary\)', fontSize: 12 \}\}>\{selectedDashboardPipelineName\}<\/span>/);
+    expect(source).toMatch(/setDashboardPipelineChartStats\(scopedStats\)/);
+    expect(source).toMatch(/const pipelineChartStats = \{ \.\.\.DEFAULT_STATS, \.\.\.\(dealStats \|\| \{\}\) \};/);
+    expect(source).toMatch(/pipelineChartStats,\s*leads:/);
+    expect(source).not.toContain('pipelineChartStatsFor');
+    expect(source).toMatch(/if \(selectedPipeline\?\.isDefault && Number\(scopedStats\.totalDeals \|\| 0\) === 0\)/);
+  });
+
+  it('uses the same sales-person aggregates for default and customized deal-owner cards', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toMatch(/dealOwners=\{dashboardPipelineStats\.byOwner \|\| \[\]\}/);
+    expect(source).toMatch(/<DashboardDealsByOwner key="generic-deals-by-owner" rows=\{dashboardPipelineStats\.byOwner \|\| \[\]\}/);
+  });
+
+  it('sizes the custom Recent Deals widget to its content', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source.match(/key === 'generic-recent-deals' \? \{ height: 'auto' \}/g)).toHaveLength(2);
+    expect(source).not.toMatch(/data-dashboard-size-key="generic-recent-deals"[^\n]*minHeight:/);
+  });
+
+  it('labels the five-row deals widget Recent 5 Deals', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    expect(source).toContain("dashboardWidgetHeading(isUser && !appliesConfiguredLayout ? 'My Pending Tasks' : 'Recent 5 Deals', preset)");
+  });
+
+  it('uses the styled dashboard tooltip for editing actions', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(source).toMatch(/tooltip="Customize widgets" tooltipClassName="dashboard-header-action-tooltip" inlineTooltip/);
+    expect(source).toMatch(/tooltip=\{customSaving \? 'Saving layout' : 'Save layout'\} tooltipClassName="dashboard-header-action-tooltip" inlineTooltip/);
+    expect(source).toMatch(/aria-label="Cancel" tooltip="Cancel" tooltipClassName="dashboard-header-action-tooltip" inlineTooltip/);
+    expect(source).toMatch(/data-tooltip=\{inlineTooltip \? tooltip : undefined\}/);
+    expect(source).toMatch(/className=\{tooltipClassName \|\| 'dashboard-header-action-tooltip'\} role="tooltip"/);
+    expect(css).toMatch(/\.dashboard-action-tooltip,\s*\.dashboard-header-action-tooltip\s*\{[\s\S]*background: linear-gradient\(135deg, #312e81, #4f46e5\);[\s\S]*border-radius: 8px;/);
+    expect(css).toMatch(/\.dashboard-page \.dashboard-header-actions > button\[data-tooltip\]\s*\{\s*position: relative;/);
+    expect(css).toMatch(/\.dashboard-page \.dashboard-header-actions > button\.btn-secondary\[aria-pressed\],[\s\S]*?button\.btn-danger\s*\{\s*clip-path: none !important;\s*overflow: visible !important;/);
+    const editorTooltipHideRule = css.match(/body:has\(\.dashboard-masonry-grid-editing\) \.dashboard-recent-lead-tooltip,[\s\S]*?\.dashboard-new-leads-info-tooltip \{/)?.[0] || '';
+    expect(editorTooltipHideRule).not.toContain('.dashboard-header-action-tooltip');
+  });
+
+  it('positions card heading tooltips below or above the hovered heading within the viewport', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const marqueeSource = source.match(/function DashboardMarqueeText\([\s\S]*?function DashboardBarList/)?.[0] || '';
+    expect(marqueeSource).toContain('const rect = viewportRef.current?.getBoundingClientRect()');
+    expect(marqueeSource).toContain('left: rect.left');
+    expect(marqueeSource).toContain('top: rect.bottom + 8');
+    expect(marqueeSource).toContain('tooltipPosition.aboveTop - tooltipRect.height');
+    expect(marqueeSource).toContain('window.innerWidth - margin - tooltipRect.width');
+  });
+
+  it('uses CSS-only info bubbles in the default layout and preserves inline widget tooltips', () => {
+    const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(source).toMatch(/const showTooltip = \(\) => \{\s*setVisible\(true\);\s*if \(!portal\) return;\s*const rect = iconRef\.current\?\.getBoundingClientRect\(\)/);
+    expect(source).toMatch(/onPointerEnter=\{showTooltip\} onPointerLeave=\{hideTooltip\} onMouseEnter=\{showTooltip\} onMouseLeave=\{hideTooltip\}/);
+    expect(source).toMatch(/!\(infoTooltipMode === 'css' && stage === 'won'\) && <DashboardInfoTooltip text=\{stage === 'won' \? 'Won deals in selected pipeline' : 'Lost deals in selected pipeline'\} cssOnly=\{infoTooltipMode === 'css'\} \/>/);
+    expect(source).toMatch(/id="dashboard-default-new-leads-title"[\s\S]*?Math\.min\(newLeadsNotContacted\.length, 10\)\}<\/h2>/);
+    expect(source).toMatch(/className="dashboard-new-leads-card-head"[\s\S]*?Sorted by oldest leads first" \/>/);
+    expect(css).toMatch(/\.dashboard-page \.dashboard-deal-outcome-info--css-tooltip::after\s*\{\s*content: attr\(data-info-tooltip\) !important;\s*display: block !important;/);
+    expect(css).toMatch(/\.dashboard-page \.dashboard-deal-outcome-info--css-tooltip\s*\{[\s\S]*?pointer-events: auto !important;[\s\S]*?cursor: help !important;/);
+    expect(css).toMatch(/\.dashboard-page \.dashboard-deal-outcome-info--css-tooltip:hover::after,[\s\S]*?\.dashboard-deal-outcome-info--css-tooltip:focus-visible::after\s*\{[\s\S]*?opacity: 1 !important;[\s\S]*?visibility: visible !important;/);
+    const editorTooltipHideRule = css.match(/body:has\(\.dashboard-masonry-grid-editing\) \.dashboard-recent-lead-tooltip,[\s\S]*?\.dashboard-new-leads-info-tooltip \{/)?.[0] || '';
+    expect(editorTooltipHideRule).not.toContain('.dashboard-info-tooltip-inline');
+    expect(css).toMatch(/\.dashboard-page \.dashboard-new-leads-card-head h3,[\s\S]*?\.dashboard-default-panel-head h2#dashboard-default-new-leads-title\s*\{\s*overflow: visible !important;/);
+  });
+
+  it('uses the standard bold card-title size for the Lead Status header in both layouts', () => {
+    const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
+    expect(css).toMatch(/\.dashboard-default-panel-head h2#dashboard-default-new-leads-title,[\s\S]*?\.dashboard-new-leads-card-head h3\s*\{\s*font-size: 1\.25rem !important;\s*font-weight: 700 !important;/);
+    expect(css).toMatch(/body\[data-vertical="generic"\] \.dashboard-page \.dashboard-new-leads-card-head h3,[\s\S]*?h2#dashboard-default-new-leads-title\s*\{\s*font-size: 1\.25rem !important;\s*font-weight: 700 !important;/);
+    expect(css).toContain('.dashboard-default-panel-head > div > span {');
+    expect(css).not.toContain('.dashboard-default-panel-head span {');
+  });
+
   it('measures masonry cards before applying their row span', () => {
     const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
     expect(source).toMatch(/const previousRowSpan = element\.style\.getPropertyValue\('--dashboard-row-span'\)/);
@@ -822,8 +909,8 @@ describe('<Dashboard />', () => {
 
     renderDashboard();
 
-    expect(await screen.findByText('Leads Missed Callified Call')).toBeInTheDocument();
-    const leadsCard = screen.getByText('Leads Missed Callified Call').closest('.card');
+    expect(await screen.findByText('Leads Not Yet Called')).toBeInTheDocument();
+    const leadsCard = screen.getByText('Leads Not Yet Called').closest('.card');
     expect(leadsCard).toHaveTextContent('4');
     expect(leadsCard.closest('a')).toHaveAttribute(
       'href',
@@ -851,7 +938,7 @@ describe('<Dashboard />', () => {
     renderDashboard();
 
     expect(await screen.findByText('Lead Status: New')).toBeInTheDocument();
-    expect(screen.getByLabelText('Lead Status: New. Sorted by oldest leads first')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Lead Status: New. Sorted by oldest leads first')).not.toBeInTheDocument();
     expect(screen.getByText('New Lead')).toBeInTheDocument();
     expect(screen.getByText('new@example.com')).toBeInTheDocument();
     expect(screen.getByText('4 days')).toBeInTheDocument();
@@ -1024,8 +1111,13 @@ describe('<Dashboard />', () => {
     });
     screen.getAllByRole('button', { name: /Filter (won|lost) deals by pipeline/i }).forEach((button) => fireEvent.click(button));
     expect(screen.getAllByRole('combobox', { name: 'Deal card pipeline' })).toHaveLength(2);
-    const wonDealsInfo = screen.getByLabelText('Won deals in selected pipeline');
-    expect(wonDealsInfo).toHaveAttribute('data-tooltip', 'Won deals in selected pipeline');
+    expect(screen.queryByLabelText('Won deals in selected pipeline')).not.toBeInTheDocument();
+    const lostDealsInfo = screen.getByLabelText('Lost deals in selected pipeline');
+    expect(lostDealsInfo).toHaveAttribute('title', 'Lost deals in selected pipeline');
+    expect(lostDealsInfo).toHaveClass('dashboard-deal-outcome-info--css-tooltip');
+    expect(lostDealsInfo).toHaveRole('button');
+    fireEvent.pointerEnter(lostDealsInfo);
+    expect(lostDealsInfo).toHaveAttribute('data-info-tooltip', 'Lost deals in selected pipeline');
     expect(screen.getByRole('button', { name: 'View won deals' })).toHaveAttribute('data-href', '/pipeline?pipelineId=7&stage=won');
     expect(screen.getByRole('button', { name: 'View lost deals' })).toHaveAttribute('data-href', '/pipeline?pipelineId=7&stage=lost');
   });
@@ -1048,6 +1140,10 @@ describe('<Dashboard />', () => {
       expect(screen.getByText('Alex Sales')).toBeInTheDocument();
       expect(screen.getByText('$12.5K')).toBeInTheDocument();
     });
+    expect(screen.getByLabelText('Deal count and total amount by owner')).toBeInTheDocument();
+    expect(screen.queryByText('Deal count and total amount by owner')).not.toBeInTheDocument();
+    expect(document.querySelector('.dashboard-deals-by-owner-card .dashboard-default-panel-head > div > span'))
+      .toHaveTextContent('Sales Pipeline');
     expect(screen.getByRole('combobox', { name: 'Sales owner pipeline' })).toHaveValue('7');
     expect(screen.getByRole('button', { name: 'View deals for Alex Sales' })).toHaveAttribute('data-href', '/pipeline?pipelineId=7&ownerId=11');
   });

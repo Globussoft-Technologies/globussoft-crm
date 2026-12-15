@@ -1027,6 +1027,16 @@ describe('GET /export-pdf — PDF blob streaming', () => {
       where: { tenantId: 1, deletedAt: null, id: { in: [42, 43] } },
     }));
   });
+
+  test('Generic Leads PDF rejects explicitly selected exports with more than 8 columns', async () => {
+    const columns = Array.from({ length: 9 }, (_, index) => ({ key: `field${index}`, label: `Field ${index}` }));
+    const res = await request(makeApp({ vertical: 'generic' }))
+      .get(`/api/reports/export-pdf?type=contacts&columns=${encodeURIComponent(JSON.stringify(columns))}`);
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('PDF_COLUMN_LIMIT');
+    expect(prisma.contact.findMany).not.toHaveBeenCalled();
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────

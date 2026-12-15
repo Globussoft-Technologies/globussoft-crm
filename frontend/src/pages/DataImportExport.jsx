@@ -21,10 +21,29 @@ const CONTACTS_ENTITY = {
   endpoints: genericEndpoint('contacts'),
 };
 
+const GENERIC_LEAD_MAPPING_FIELDS = [
+  ['name', 'Name', 'text'], ['firstName', 'First Name', 'text'], ['lastName', 'Last Name', 'text'],
+  ['email', 'Email', 'text'], ['phone', 'Phone', 'text'], ['whatsappPhone', 'WhatsApp Number', 'text'],
+  ['company', 'Company', 'text'], ['title', 'Job Title', 'text'], ['website', 'Website URL', 'url'],
+  ['linkedin', 'LinkedIn', 'url'], ['industry', 'Service Type', 'text'], ['companySize', 'No Of Employee', 'number'],
+  ['note', 'Note', 'textarea'], ['stateCode', 'State', 'text'], ['status', 'Status', 'dropdown'],
+  ['source', 'Source', 'text'], ['medium', 'Medium', 'text'], ['firstTouchSource', 'First Touch Source', 'text'],
+  ['lastTouchSource', 'Last Touch Source', 'text'], ['tags', 'Tags', 'text'], ['aiScore', 'Lead Score', 'number'],
+  ['webForm', 'Web Form', 'text'], ['location', 'Location', 'text'], ['assignedTo', 'Sales owner', 'text'],
+  ['createdAt', 'Created', 'date'], ['lastUpdated', 'Last Updated', 'date'],
+  ['createdBy', 'Created By', 'text', 'createdById'], ['updatedBy', 'Updated By', 'text', 'updatedById'],
+  ['pickupLocation', 'Pickup Location', 'text'], ['plotAssign', 'Plot Assign', 'text'],
+  ['overallPickupStatus', 'Overall Status', 'text'], ['subBrand', 'Sub-brand', 'text'],
+  ['campaign', 'Callified Campaign', 'text'], ['callStatus', 'Call Status', 'dropdown'],
+  ['callifiedAi', 'Callified AI call', 'text'], ['callifiedScore', 'Callified Score', 'number'],
+].map(([key, label, fieldType, fieldKey]) => ({ key, label, fieldType, ...(fieldKey ? { fieldKey } : {}) }));
+
 const GENERIC_ENTITIES = [{
   ...CONTACTS_ENTITY,
   label: 'Leads',
   description: 'CRM lead directory - name, email, phone, company, title, status, source and created date.',
+  formats: ['csv', 'xlsx'],
+  mappingFields: GENERIC_LEAD_MAPPING_FIELDS,
 }];
 
 const NON_GENERIC_ENTITIES = [CONTACTS_ENTITY];
@@ -64,7 +83,7 @@ export default function DataImportExport() {
   const entities = isWellness ? WELLNESS_ENTITIES : isGeneric ? GENERIC_ENTITIES : NON_GENERIC_ENTITIES;
   const [entityKey, setEntityKey] = useState(entities[0].key);
   const entity = useMemo(() => entities.find((e) => e.key === entityKey) || entities[0], [entities, entityKey]);
-  const toolbarFormats = isWellness ? ['csv', 'xlsx'] : ['csv'];
+  const toolbarFormats = entity.formats || (isWellness ? ['csv', 'xlsx'] : ['csv']);
   const pageTitle = isWellness ? 'Template Import / Export' : 'Import / Export Data';
   const pageDescription = isWellness
     ? 'Download a CSV or Excel template, fill it in, then bulk import or export the matching wellness dataset.'
@@ -129,6 +148,11 @@ export default function DataImportExport() {
             label={entity.label}
             endpoints={entity.endpoints}
             formats={toolbarFormats}
+            importActionLabel={isGeneric ? 'Import' : undefined}
+            genericLeadWizard={isGeneric && entity.key === 'contacts'}
+            genericCrm={isGeneric && entity.key === 'contacts'}
+            mappingFields={entity.mappingFields || []}
+            portalGenericDialogs={isGeneric}
             downloadBaseName={isGeneric ? 'leads' : undefined}
             opaqueModal={isGeneric}
           />
@@ -142,11 +166,11 @@ export default function DataImportExport() {
               <ul style={{ paddingLeft: '1.1rem', margin: '0.55rem 0 0', lineHeight: 1.6 }}>
                 <li style={{ marginBottom: '0.3rem' }}>
                   <Upload size={13} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 6 }} />
-                  <strong style={{ color: 'var(--text-primary)' }}>Export CSV</strong> - streams the full filtered list as a CSV download.
+                  <strong style={{ color: 'var(--text-primary)' }}>Export {toolbarFormats.includes('xlsx') ? 'CSV / Excel (XLSX)' : 'CSV'}</strong> - downloads the selected dataset.
                 </li>
                 <li style={{ marginBottom: '0.3rem' }}>
                   <Download size={13} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 6 }} />
-                  <strong style={{ color: 'var(--text-primary)' }}>Import CSV</strong> - opens the upload modal. Get the template first, fill in the rows, preview parses client-side, then submit.
+                  <strong style={{ color: 'var(--text-primary)' }}>Import {toolbarFormats.includes('xlsx') ? 'CSV / Excel (XLSX)' : 'CSV'}</strong> - opens the upload wizard for the selected data type. Download its template, map and preview columns, then import.
                 </li>
                 <li>
                   Imports are <strong style={{ color: 'var(--text-primary)' }}>upserts</strong> - existing rows get updated, new rows are inserted. Errors surface row-by-row so you can fix and re-upload only the failing rows.

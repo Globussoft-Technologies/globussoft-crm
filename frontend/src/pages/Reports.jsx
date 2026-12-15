@@ -296,6 +296,7 @@ export default function Reports() {
   const [showExportColumnDialog, setShowExportColumnDialog] = useState(false);
   const [pendingExportFormat, setPendingExportFormat] = useState('csv');
   const [selectedExportColumnKeys, setSelectedExportColumnKeys] = useState([]);
+  const [exportColumnWarning, setExportColumnWarning] = useState('');
   const [showScheduleReportMenu, setShowScheduleReportMenu] = useState(false);
   const scheduleReportMenuRef = useRef(null);
 
@@ -729,6 +730,7 @@ export default function Reports() {
     const options = (reportLeadColumnCatalog.length ? reportLeadColumnCatalog : genericReportLeadColumns)
       .filter(column => column?.key && column.key !== 'actions');
     setPendingExportFormat(format);
+    setExportColumnWarning('');
     setSelectedExportColumnKeys(genericReportLeadColumns.map(column => column.key));
     setShowExportMenu(false);
     setShowExportColumnDialog(options.length > 0);
@@ -777,6 +779,15 @@ export default function Reports() {
     .filter(column => column.key !== 'actions');
   const exportColumnOptions = (reportLeadColumnCatalog.length ? reportLeadColumnCatalog : genericReportLeadColumns)
     .filter(column => column?.key && column.key !== 'actions');
+  const confirmColumnExport = () => {
+    if (pendingExportFormat === 'pdf' && selectedExportColumnKeys.length > 8) {
+      setExportColumnWarning('PDF exports support up to 8 columns so every column stays readable. Remove some columns and try again.');
+      return;
+    }
+    setExportColumnWarning('');
+    setShowExportColumnDialog(false);
+    exportFile(pendingExportFormat, selectedExportColumnKeys);
+  };
   const getReportLeadColumnWidth = key => Math.max(
     120,
     Number(reportLeadColumnWidths[key]) || ({ name: 240, email: 220, phone: 170, company: 190, status: 150, source: 170, assignedTo: 190, aiScore: 140, createdAt: 170 }[key] || 170),
@@ -1110,16 +1121,19 @@ export default function Reports() {
             <div style={{ padding: '12px 20px', overflowY: 'auto', display: 'grid', gap: 2 }}>
               {[...exportColumnOptions.filter(column => selectedExportColumnKeys.includes(column.key)), ...exportColumnOptions.filter(column => !selectedExportColumnKeys.includes(column.key))].map(column => (
                 <label key={column.key} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 38, cursor: 'pointer', fontSize: '0.9rem' }}>
-                  <input type="checkbox" checked={selectedExportColumnKeys.includes(column.key)} onChange={() => setSelectedExportColumnKeys(current => current.includes(column.key) ? current.filter(key => key !== column.key) : [...current, column.key])} aria-label={column.label} />
+                  <input type="checkbox" checked={selectedExportColumnKeys.includes(column.key)} onChange={() => { setExportColumnWarning(''); setSelectedExportColumnKeys(current => current.includes(column.key) ? current.filter(key => key !== column.key) : [...current, column.key]); }} aria-label={column.label} />
                   <span>{column.label}</span>
                 </label>
               ))}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '14px 20px', borderTop: '1px solid var(--border-color)' }}>
-              <span style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>{selectedExportColumnKeys.length} of {exportColumnOptions.length} columns selected</span>
+              <div>
+                <span style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>{selectedExportColumnKeys.length} of {exportColumnOptions.length} columns selected</span>
+                {pendingExportFormat === 'pdf' && <div style={{ color: exportColumnWarning ? 'var(--danger-color, #dc2626)' : 'var(--text-secondary)', fontSize: '0.78rem', marginTop: 4 }}>{exportColumnWarning || 'PDF supports up to 8 columns for clear, readable data.'}</div>}
+              </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className="btn-secondary" onClick={() => setShowExportColumnDialog(false)}>Cancel</button>
-                <button type="button" className="btn-primary" disabled={selectedExportColumnKeys.length === 0} onClick={() => { setShowExportColumnDialog(false); exportFile(pendingExportFormat, selectedExportColumnKeys); }}>Export {pendingExportFormat.toUpperCase()}</button>
+                <button type="button" className="btn-primary" disabled={selectedExportColumnKeys.length === 0} onClick={confirmColumnExport}>Export {pendingExportFormat.toUpperCase()}</button>
               </div>
             </div>
           </div>
@@ -2313,9 +2327,14 @@ export default function Reports() {
 
       {/* Schedule Modal */}
       {showScheduleModal && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'var(--overlay-bg)', backdropFilter: 'blur(5px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'var(--overlay-bg)', backdropFilter: 'blur(5px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 130 }}>
           <div className="card" style={{ padding: '2rem', width: '480px' }}>
-            <h3 style={{ marginBottom: '1.5rem', fontSize: '1.25rem', fontWeight: 'bold' }}>{editingScheduleId !== null ? 'Edit Scheduled Report' : 'Schedule Email Report'}</h3>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', marginBottom: '1.5rem' }}>
+              <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 'bold' }}>{editingScheduleId !== null ? 'Edit Scheduled Report' : 'Schedule Email Report'}</h3>
+              <button type="button" className="btn-secondary" onClick={closeScheduleModal} aria-label="Close schedule dialog" title="Close" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, padding: 0, flex: '0 0 auto' }}>
+                <X size={17} aria-hidden="true" />
+              </button>
+            </div>
             <form onSubmit={handleCreateSchedule} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
                 <label style={labelStyle}>

@@ -555,6 +555,7 @@ export default function CsvImportExportToolbar({
   skipMeta = false,
   expectedHeaders = [],
   showExport = true,
+  importActionLabel = null,
   // Set false to render an export-only toolbar. Attendance uses this: the
   // dashboard is visible to MANAGERs, but the import endpoint is ADMIN-only
   // (it can overwrite existing rows), so managers must not see a button that
@@ -570,6 +571,7 @@ export default function CsvImportExportToolbar({
   leadCountForMenu = null,
   downloadBaseName = null,
   opaqueModal = false,
+  portalGenericDialogs = false,
 }) {
   const notify = useNotify();
   const [exporting, setExporting] = useState(false);
@@ -1096,6 +1098,9 @@ export default function CsvImportExportToolbar({
   const actionImportTableWidth = actionImportHeadings.reduce((total, column) => (
     total + (actionImportColumnWidths[column] || getImportActionColumnWidth(column, actionImport?.rows || []))
   ), 0);
+  const renderGenericDialog = (dialog) => (
+    portalGenericDialogs && genericCrm ? createPortal(dialog, document.body) : dialog
+  );
 
   return (
     <>
@@ -1136,10 +1141,10 @@ export default function CsvImportExportToolbar({
         ) : null)}
         {!combinedMenu && (allowImport && genericLeadWizard ? (
           <div ref={importMenuRef} style={{ position: "relative", display: "inline-flex" }}>
-            <button type="button" onClick={() => { setImportMenuOpen(false); setImportMenuPos(null); setShowImport(true); }} aria-label={`Import ${displayLabel}`} style={{ ...toolbarButtonStyle, borderTopRightRadius: 0, borderBottomRightRadius: 0 }}>
-              <Download size={14} /> Import {displayLabel}
+            <button type="button" onClick={() => { setImportMenuOpen(false); setImportMenuPos(null); setShowImport(true); }} aria-label={importActionLabel || `Import ${displayLabel}`} style={{ ...toolbarButtonStyle, borderTopRightRadius: 0, borderBottomRightRadius: 0 }}>
+              <Download size={14} /> {importActionLabel || `Import ${displayLabel}`}
             </button>
-            <button type="button" onClick={toggleImportMenu} aria-label={`Import ${displayLabel} options`} aria-haspopup="menu" aria-expanded={importMenuOpen} style={{ ...toolbarButtonStyle, borderLeft: "1px solid var(--border-color)", borderTopLeftRadius: 0, borderBottomLeftRadius: 0, paddingLeft: "0.45rem", paddingRight: "0.45rem" }}>
+            <button type="button" onClick={toggleImportMenu} aria-label={`${importActionLabel || `Import ${displayLabel}`} options`} aria-haspopup="menu" aria-expanded={importMenuOpen} style={{ ...toolbarButtonStyle, borderLeft: "1px solid var(--border-color)", borderTopLeftRadius: 0, borderBottomLeftRadius: 0, paddingLeft: "0.45rem", paddingRight: "0.45rem" }}>
               <ChevronDown size={13} />
             </button>
           </div>
@@ -1275,7 +1280,7 @@ export default function CsvImportExportToolbar({
         document.body,
       )}
 
-      {showRecentImport && (
+      {showRecentImport && renderGenericDialog(
         <div className={genericCrm ? "generic-import-dialog-overlay" : undefined} role="dialog" aria-modal="true" aria-labelledby="recent-import-title" style={{ position: "fixed", inset: 0, zIndex: 1100, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16 }} onClick={() => { setShowRecentImport(false); setHistoryDownloadMenu(null); }}>
           <div className={`glass${genericCrm ? " generic-import-dialog-card" : ""}`} style={{ width: genericCrm ? "min(1500px, calc(100vw - 32px))" : "min(380px, 100%)", maxHeight: genericCrm ? "calc(100dvh - 32px)" : undefined, padding: genericCrm ? 20 : 16, background: "var(--modal-bg, #fff)", color: genericCrm ? "var(--text-primary)" : undefined, opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", overflow: "hidden", ...(genericCrm ? { boxSizing: "border-box", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flex: "0 0 auto" }}><h2 id="recent-import-title" style={{ margin: 0, fontSize: "1rem" }}>Your recent import</h2><button type="button" aria-label="Close recent import" title="Close recent import" onClick={() => setShowRecentImport(false)} style={{ ...modalCloseButtonStyle, ...(genericCrm ? genericModalCloseButtonStyle : {}) }}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
@@ -1307,7 +1312,7 @@ export default function CsvImportExportToolbar({
         </div>
       )}
 
-      {showImportHistory && (
+      {showImportHistory && renderGenericDialog(
         <div className={genericCrm ? "generic-import-dialog-overlay" : undefined} role="dialog" aria-modal="true" aria-labelledby="import-history-title" style={{ position: "fixed", inset: 0, zIndex: 1100, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", opacity: 1, backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden", isolation: "isolate" } : {}) }} onClick={() => { setShowImportHistory(false); setHistoryDownloadMenu(null); }}>
           <div className={`glass${genericCrm ? " generic-import-dialog-card" : ""}`} style={{ width: "min(1500px, calc(100vw - 32px))", maxHeight: genericCrm ? "calc(100dvh - 32px)" : "90vh", overflow: genericCrm ? "hidden" : "auto", padding: 20, background: "var(--modal-bg, #fff)", color: genericCrm ? "var(--text-primary)" : undefined, opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", ...(genericCrm ? { boxSizing: "border-box", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, ...(genericCrm ? { flex: "0 0 auto" } : {}) }}><h2 id="import-history-title" style={{ margin: 0, fontSize: "1.05rem" }}>Past imports</h2><button type="button" aria-label="Close import history" title="Close import history" onClick={() => { setShowImportHistory(false); setHistoryDownloadMenu(null); }} style={{ ...modalCloseButtonStyle, ...(genericCrm ? genericModalCloseButtonStyle : {}) }}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>

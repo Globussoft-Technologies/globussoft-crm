@@ -970,6 +970,36 @@ describe('GET /api/deals/stats — aggregate envelope (#567 #588)', () => {
     ]);
   });
 
+  test('groups deals by the contact salesperson shown in the Deals list, falling back to deal owner', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic', defaultCurrency: 'USD' });
+    prisma.deal.findMany.mockResolvedValue([
+      {
+        id: 1, stage: 'contacted', amount: 900, owner: { id: 11, name: 'Rajesh Sharma' },
+        contact: { assignedTo: { id: 12, name: 'Tejeshwini S' } }, createdAt: new Date('2025-01-01'),
+      },
+      {
+        id: 2, stage: 'won', amount: 700, owner: { id: 11, name: 'Rajesh Sharma' },
+        contact: { assignedTo: { id: 13, name: 'Tanmay Gurav' } }, createdAt: new Date('2025-01-01'),
+      },
+      {
+        id: 3, stage: 'lead', amount: 500, owner: { id: 11, name: 'Rajesh Sharma' },
+        contact: { assignedTo: null }, createdAt: new Date('2025-01-01'),
+      },
+    ]);
+
+    const res = await request(makeApp()).get('/api/deals/stats');
+
+    expect(res.status).toBe(200);
+    expect(res.body.byOwner).toEqual([
+      { ownerId: 12, name: 'Tejeshwini S', count: 1, totalAmount: 900 },
+      { ownerId: 13, name: 'Tanmay Gurav', count: 1, totalAmount: 700 },
+      { ownerId: 11, name: 'Rajesh Sharma', count: 1, totalAmount: 500 },
+    ]);
+    expect(prisma.deal.findMany.mock.calls.at(-1)[0].include.contact.select.assignedTo).toEqual({
+      select: { id: true, name: true, email: true },
+    });
+  });
+
   test('excludes closed-won deals from expected revenue', async () => {
     prisma.deal.findMany.mockResolvedValue([
       { id: 1, stage: 'closed-won', amount: 10000, createdAt: new Date('2025-01-01') },

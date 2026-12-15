@@ -248,6 +248,7 @@ const DEFAULTS = {
   // Generic CRM workspace default. Tenants can still explicitly select any
   // valid IANA zone (including UTC) from Organization Settings.
   [KEYS.CALLIFIED_RETRY_TIMEZONE]: "Asia/Kolkata",
+  [KEYS.WELLNESS_ORGANIZATION_TIMEZONE]: "Asia/Kolkata",
   // Generic fallback; tenant settings resolve this to Asia/Kolkata for India.
   [KEYS.ATTENDANCE_TIMEZONE]: "UTC",
   // Generic CRM Leads page — auto-campaign assignment rules default.

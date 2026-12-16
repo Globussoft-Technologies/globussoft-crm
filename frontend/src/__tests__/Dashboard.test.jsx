@@ -72,6 +72,26 @@ function renderDashboard(userOverride, initialEntry = '/dashboard') {
 }
 
 describe('<Dashboard />', () => {
+  it('shows enabled Admin KPIs previously excluded from the default layout', async () => {
+    fetchApi.mockImplementation((url) => {
+      if (url === '/api/widgets/me') return Promise.resolve({
+        role: { id: 1, key: 'ADMIN', name: 'Admin' },
+        widgets: [
+          { widgetKey: 'generic-expected-revenue', position: 10, isEnabled: true },
+          { widgetKey: 'generic-total-contacts', position: 20, isEnabled: true },
+          { widgetKey: 'generic-conversion-rate', position: 30, isEnabled: false },
+        ],
+      });
+      if (url.startsWith('/api/contacts?count=1')) return Promise.resolve({ total: 7 });
+      if (url.startsWith('/api/deals/stats')) return Promise.resolve({ totalDeals: 3, expectedValue: 1200 });
+      return Promise.resolve([]);
+    });
+    renderDashboard({ tenant: { id: 1, vertical: 'generic' } });
+    expect(await screen.findByText('Expected Revenue')).toBeInTheDocument();
+    expect(screen.getByText('Total Contacts')).toBeInTheDocument();
+    expect(screen.queryByText('Conversion Rate')).not.toBeInTheDocument();
+  });
+
   it('normalizes New stage labels to the stats API new-lead bucket', () => {
     expect(normalizeDashboardPipelineStageKey('New')).toBe('new-lead');
     expect(normalizeDashboardPipelineStageKey('new-lead')).toBe('new-lead');

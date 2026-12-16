@@ -1629,6 +1629,7 @@ export default function Dashboard() {
   // Generic CRM uses date-filtered Expected Revenue. Preserve the existing
   // forecast behavior for Wellness and Travel.
   const isGenericCrm = !tenant?.vertical || tenant.vertical === 'generic';
+  const isGenericAdmin = isGenericCrm && user?.role === 'ADMIN';
   const currency = tenant?.defaultCurrency || 'USD';
   const locale = tenant?.locale || (currency === 'INR' ? 'en-IN' : 'en-US');
   const moneyOptions = { currency, locale };
@@ -2056,7 +2057,7 @@ export default function Dashboard() {
     { key: 'generic-total-deals', widgetKey: 'generic-total-deals', label: 'Total Deals', description: 'Total deals visible to the signed-in role.', value: dealCount.toString(), icon: <Calendar size={24} />, color: '#a855f7', path: '/pipeline' },
   ];
   const configuredDefaultWidgetKeys = configuredWidgets
-    .filter((widget) => widget.isEnabled !== false && !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(widget.widgetKey))
+    .filter((widget) => widget.isEnabled !== false && (isGenericAdmin || !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(widget.widgetKey)))
     .map((widget) => widget.widgetKey);
   const configuredWidgetKeySet = new Set(configuredDefaultWidgetKeys);
   const defaultEnabledWidgetKeys = widgetLayoutResolved
@@ -2135,14 +2136,14 @@ export default function Dashboard() {
   const effectiveConfiguredWidgets = hasWidgetDraft && isGenericCrm
     ? customLayout
       .filter((widget) => widget.isEnabled !== false)
-      .filter((widget) => !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(widget.widgetKey))
+      .filter((widget) => isGenericAdmin || !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(widget.widgetKey))
       .map((widget, index) => ({
         ...widget,
         position: (index + 1) * 10,
         settings: JSON.stringify({ datePresets: widget.datePresets || ['all'], customRange: widget.customRange || { from: '', to: '' }, size: widget.size || 'medium' }),
       }))
     : dashboardViewMode === 'custom' && isGenericCrm
-      ? configuredWidgets.filter((widget) => !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(widget.widgetKey))
+      ? configuredWidgets.filter((widget) => isGenericAdmin || !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(widget.widgetKey))
       : configuredWidgets;
   const appliesConfiguredLayout = isGenericCrm && widgetLayoutResolved && dashboardViewMode === 'custom';
   const configuredOrder = new Map(
@@ -2391,7 +2392,7 @@ export default function Dashboard() {
       const roleWidgetKeys = new Set((layoutResponse?.widgets || []).map((widget) => widget.widgetKey));
       const customizationCatalog = (Array.isArray(layoutResponse?.permittedWidgets) ? layoutResponse.permittedWidgets : [])
         .filter((item) => permissionAllowed.has(item.key) && roleWidgetKeys.has(item.key))
-        .filter((item) => !isGenericCrm || !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(item.key));
+        .filter((item) => !isGenericCrm || isGenericAdmin || !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(item.key));
       const existing = configuredWidgets;
       const layout = existing
         .filter((widget) => customizationCatalog.some((item) => item.key === widget.widgetKey))
@@ -2414,7 +2415,7 @@ export default function Dashboard() {
         : layout;
       const draftWithGenericCards = draftLayout;
       setCustomCatalog(customizationCatalog);
-      const visibleDraft = draftWithGenericCards.filter((widget) => !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(widget.widgetKey));
+      const visibleDraft = draftWithGenericCards.filter((widget) => isGenericAdmin || !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(widget.widgetKey));
       setCustomLayout(isGenericCrm ? groupGenericDashboardWidgets(visibleDraft) : visibleDraft);
       setIsCustomizing(true);
     } catch (error) {

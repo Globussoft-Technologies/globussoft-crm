@@ -2232,6 +2232,8 @@ body:has(.dashboard-page) .app-main > main.generic-page-content {
 .dashboard-default-layout {
   display: grid;
   grid-template-rows: auto auto;
+  container-name: dashboard-default-layout;
+  container-type: inline-size;
   gap: 0.75rem;
   width: 100%;
   height: auto;
@@ -5310,6 +5312,25 @@ body[data-vertical="generic"] .dashboard-deal-outcome-info--native::after {
   }
 }
 
+/* At tablet widths the dashboard uses six columns, so clear the desktop
+   column starts and keep the three lead widgets in a single aligned row. */
+@media (min-width: 901px) and (max-width: 1200px) {
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) {
+    grid-column: 1 / span 2 !important;
+    grid-row: 1 !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid .dashboard-default-recent-leads-panel:has(#dashboard-default-recent-leads-title) {
+    grid-column: 3 / span 2 !important;
+    grid-row: 1 !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid .dashboard-default-recent-leads-panel:has(#dashboard-default-new-leads-title) {
+    grid-column: 5 / span 2 !important;
+    grid-row: 1 !important;
+  }
+}
+
 /* Final override: edit controls remain icon-only after all responsive rules. */
 .dashboard-page .dashboard-header-actions > button.btn-secondary:not([aria-pressed]),
 .dashboard-page .dashboard-header-actions > button.btn-primary,
@@ -6051,4 +6072,43 @@ body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid :is(
   padding: 0.35rem 0.4rem !important;
   font-size: 11px !important;
   line-height: 1.25 !important;
+}
+
+/* Choose the default dashboard's compact arrangement from its available
+   content width, which may be narrower than the browser viewport beside the
+   CRM sidebar. */
+@container dashboard-default-layout (min-width: 901px) and (max-width: 1200px) {
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
+    grid-auto-flow: row !important;
+    grid-auto-rows: max-content !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) {
+    grid-column: 1 / span 2 !important;
+    grid-row: 1 !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid .dashboard-default-recent-leads-panel:has(#dashboard-default-recent-leads-title) {
+    grid-column: 3 / span 2 !important;
+    grid-row: 1 !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid .dashboard-default-recent-leads-panel:has(#dashboard-default-new-leads-title) {
+    grid-column: 5 / span 2 !important;
+    grid-row: 1 !important;
+  }
+}
+
+@container dashboard-default-layout (max-width: 900px) {
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-auto-flow: row !important;
+    grid-auto-rows: max-content !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid > * {
+    grid-column: 1 / -1 !important;
+    grid-row: auto !important;
+  }
 }

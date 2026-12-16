@@ -1893,6 +1893,7 @@ describe("<Settings /> — extended card coverage", () => {
         setTenant: vi.fn(),
       },
     });
+    await user.click(screen.getByRole("button", { name: "Members" }));
     const roleSelect = await screen.findByTestId("invite-role-select");
     await waitFor(() => expect(roleSelect).toHaveValue("21"));
     expect(

@@ -544,7 +544,7 @@ describe('<Attendance /> — manager Staff section', () => {
     await user.click(await screen.findByRole('button', { name: /View attendance details for Priya Sharma/i }));
 
     const dialog = await screen.findByRole('dialog', { name: /Attendance details/i });
-    expect(within(dialog).getByText('8h 30m')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('8h 30m')).toHaveLength(2);
     expect(within(dialog).getByText('Late')).toBeInTheDocument();
     expect(within(dialog).getAllByText('Early logout').length).toBeGreaterThan(0);
     expect(fetchApiMock).toHaveBeenCalledWith(expect.stringMatching(

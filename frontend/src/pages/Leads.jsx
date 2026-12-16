@@ -82,6 +82,7 @@ import CsvImportExportToolbar from "../components/wellness/CsvImportExportToolba
 import DuplicateContactModal from "../components/DuplicateContactModal";
 import GenericLeadsAssistant from "../components/GenericLeadsAssistant";
 import { LeadCampaignDial, LeadSelectionBar } from '../components/LeadWorkspaceControls';
+import LeadDemoCall from '../components/LeadDemoCall';
 import { CallifiedConnection, CrmDialClock, DialToolbar, LeadDialRuns } from '../components/LeadDialWorkspace';
 import { runLeadBatches } from '../utils/leadBulkWork';
 import { useLeadCheckboxDrag } from '../utils/useLeadCheckboxDrag';
@@ -11804,6 +11805,7 @@ const Leads = ({ initialListState = null } = {}) => {
 
           {isGeneric && callifiedConfigured && canLeadWrite && (
             <>
+              <LeadDemoCall campaigns={callifiedCampaigns} notify={notify} />
               <LeadCampaignDial campaigns={callifiedCampaigns} selectedIds={selectedCampaignIds} onSelection={setSelectedCampaignIds} onDial={handleDialSelectedCampaigns} disabled={callQueueActive} />
               <DialToolbar refreshKey={dialRunsVersion} canManage={['ADMIN','MANAGER'].includes(auth?.user?.role)} onChanged={() => setDialRunsVersion(version => version + 1)} onOpen={() => setCallStatusDrawerOpen(true)} onRequestStop={() => { setConfirmDrawerStop(true); setCallStatusDrawerOpen(true); }}>
               {upcomingBadge => <button

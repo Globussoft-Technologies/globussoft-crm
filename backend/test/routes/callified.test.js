@@ -130,6 +130,50 @@ beforeEach(() => {
   prisma.callLog.findFirst.mockReset().mockResolvedValue(null);
 });
 
+test('web demo requests only web-sim and never saves the media ticket', async () => {
+  callifiedClient.isEnabledForTenant.mockResolvedValue(true);
+  const prepare = vi.spyOn(callifiedClient, 'prepareContactCall');
+  const config = vi.spyOn(callifiedClient, 'getCallifiedConfig').mockResolvedValue({ hasSavedApiConnection: true, baseUrl: 'https://example.test' });
+  const token = vi.spyOn(callifiedClient, 'getCallifiedToken').mockResolvedValue('private');
+  const provider = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+    mode: 'web-sim', stream_sid: 'session', media_stream_url: '/media-stream?mode=web-sim&stream_sid=session&ticket=once',
+  })));
+  callifiedClient.listCampaigns.mockResolvedValue([{ id: 2 }]);
+  prisma.callLog.create = vi.fn().mockResolvedValue({ id: 7 });
+  try {
+    const response = await request(makeApp()).post('/api/callified/web-sim')
+      .set('Authorization', `Bearer ${tokenFor()}`).send({ campaignId: 2 });
+    expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(JSON.parse(provider.mock.calls[0][1].body)).toEqual({ mode: 'web-sim', campaign_id: 2 });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(prisma.callLog.create.mock.calls[0][0].data).not.toHaveProperty('contactId');
+    expect(JSON.stringify(prisma.callLog.create.mock.calls)).not.toContain('ticket');
+  } finally {
+    for (const spy of [prepare, config, token, provider]) spy.mockRestore();
+  }
+});
+
+test('web demo reviews require an exact session match for the current user', async () => {
+  prisma.callLog.findFirst.mockResolvedValue({ providerCallId: 'abc', notes: '{"campaignId":2}' });
+  const review = vi.spyOn(callifiedClient, 'getWebSimResults').mockResolvedValueOnce({ status: 'processing' })
+    .mockResolvedValueOnce({ stream_sid: 'wrong', summary: 'Other' })
+    .mockResolvedValue({ stream_sid: 'abc', summary: 'Confirmed', score: 4 });
+  try {
+    const load = () => request(makeApp()).get('/api/callified/web-sim/7/review').set('Authorization', `Bearer ${tokenFor()}`);
+    expect((await load()).status).toBe(202);
+    expect((await load()).status).toBe(502);
+    expect(prisma.callLog.findFirst.mock.calls[0][0].where).toMatchObject({ userId: 7, tenantId: 1, id: 7 });
+
+    prisma.callLog.updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    expect((await load()).body.summary).toBe('Confirmed');
+    expect(review).toHaveBeenCalledWith(1, 'abc');
+  } finally {
+
+    review.mockRestore();
+  }
+});
+
 describe('POST /api/callified/calls/initiate', () => {
   test('ADMIN happy path returns the client envelope and writes audit', async () => {
     const cannedEnvelope = {

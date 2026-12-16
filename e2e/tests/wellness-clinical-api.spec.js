@@ -1376,7 +1376,7 @@ test.describe('Wellness API — Prescriptions', () => {
     expect((await res.json()).error).toMatch(/visitId.*patientId|required/i);
   });
 
-  test('POST /prescriptions: 400 DRUG_NAME_REQUIRED on empty drugs array (#114)', async ({ request }) => {
+  test('POST /prescriptions: 400 PRESCRIPTION_ITEM_REQUIRED when no medicines or products are supplied', async ({ request }) => {
     const res = await authPost(
       request,
       '/api/wellness/prescriptions',
@@ -1384,10 +1384,10 @@ test.describe('Wellness API — Prescriptions', () => {
       'drharsh',
     );
     expect(res.status()).toBe(400);
-    expect((await res.json()).code).toBe('DRUG_NAME_REQUIRED');
+    expect((await res.json()).code).toBe('PRESCRIPTION_ITEM_REQUIRED');
   });
 
-  test('POST /prescriptions: 400 DRUG_NAME_REQUIRED on drugs with no name', async ({ request }) => {
+  test('POST /prescriptions: rejects unnamed medicines when no products are supplied', async ({ request }) => {
     const res = await authPost(
       request,
       '/api/wellness/prescriptions',
@@ -1399,7 +1399,7 @@ test.describe('Wellness API — Prescriptions', () => {
       'drharsh',
     );
     expect(res.status()).toBe(400);
-    expect((await res.json()).code).toBe('DRUG_NAME_REQUIRED');
+    expect((await res.json()).code).toBe('PRESCRIPTION_ITEM_REQUIRED');
   });
 
   test('PUT /prescriptions/:id: 200 amend instructions as original prescriber', async ({ request }) => {
@@ -1473,7 +1473,7 @@ test.describe('Wellness API — Prescriptions', () => {
     expect((await res.json()).code).toBe('CLINICAL_ROLE_REQUIRED');
   });
 
-  test('PUT /prescriptions/:id: 400 DRUG_NAME_REQUIRED on empty drugs amend', async ({ request }) => {
+  test('PUT /prescriptions/:id: rejects removing the last medicine when there are no products', async ({ request }) => {
     const created = await authPost(
       request,
       '/api/wellness/prescriptions',
@@ -1492,7 +1492,7 @@ test.describe('Wellness API — Prescriptions', () => {
       'drharsh',
     );
     expect(res.status()).toBe(400);
-    expect((await res.json()).code).toBe('DRUG_NAME_REQUIRED');
+    expect((await res.json()).code).toBe('PRESCRIPTION_ITEM_REQUIRED');
   });
 
   test('PUT /prescriptions/:id: 404 on unknown id', async ({ request }) => {
@@ -2370,18 +2370,12 @@ test.describe('Wellness clinical — #10 backlog extension (#114 #118 #159 #160 
 
   // ── #114 — Prescription drug-required (drift note) ────────────────
 
-  // CARD vs REALITY drift: card says drugName + dosage + frequency +
-  // duration are all required. Route only validates `name` (line 1329
-  // `d.name && typeof d.name === "string" && d.name.trim()`). Dosage,
-  // frequency, duration are silently accepted as null/undefined. The
-  // card likely conflated "the UI form has 4 fields" with "the API
-  // requires 4 fields". Lock-in shape: drugName required (already
-  // pinned), drug shape WITHOUT dosage/freq/duration → 201 (the
-  // currently-accepted contract). When/if the route tightens to require
-  // dosage etc., flip the .toBe(201) assertions in these two tests.
+  // A medicine line only requires a name; dosage, frequency and duration
+  // remain optional. A prescription can now also contain product lines,
+  // which are validated against the tenant's active product catalogue.
 
   test('#114 POST /prescriptions accepts a drug with ONLY a name (dosage/freq/duration optional today)', async ({ request }) => {
-    // Locks in the CURRENT contract — see drift note above.
+    // Locks in the medicine-line contract: name is enough to save.
     const p = await createPatient(request, { suffix: 'RxMinimal' });
     const created = await authPost(request, '/api/wellness/visits', {
       patientId: p.id,
@@ -2412,7 +2406,7 @@ test.describe('Wellness clinical — #10 backlog extension (#114 #118 #159 #160 
     expect(drugs[0].duration).toBeNull();
   });
 
-  test('#114 POST /prescriptions: drug with empty/whitespace name rejected (DRUG_NAME_REQUIRED)', async ({ request }) => {
+  test('POST /prescriptions: empty/whitespace medicine rejected when no products are supplied', async ({ request }) => {
     const p = await createPatient(request, { suffix: 'RxBlankName' });
     const created = await authPost(request, '/api/wellness/visits', {
       patientId: p.id,
@@ -2434,7 +2428,7 @@ test.describe('Wellness clinical — #10 backlog extension (#114 #118 #159 #160 
       'drharsh',
     );
     expect(res.status()).toBe(400);
-    expect((await res.json()).code).toBe('DRUG_NAME_REQUIRED');
+    expect((await res.json()).code).toBe('PRESCRIPTION_ITEM_REQUIRED');
   });
 
   // ── #118 — Consent signature truly empty / missing ────────────────

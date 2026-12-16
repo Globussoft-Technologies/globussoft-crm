@@ -379,6 +379,17 @@ function parseDrugs(drugs) {
   return [];
 }
 
+function parsePrescriptionProducts(products) {
+  if (Array.isArray(products)) return products;
+  if (typeof products !== "string" || !products.trim()) return [];
+  try {
+    const parsed = JSON.parse(products);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 // Parse Zylu-style structured `instructions` into clinical sections. Mirrors
 // frontend/src/pages/wellness/PatientDetail.jsx's parseRxInstructions so the
 // PDF and the on-screen modal render the same sections.
@@ -893,6 +904,7 @@ async function renderPrescriptionPdf(prescription, patient, clinic, doctorInput,
   const status = parsed.status || prescription?.status || "Issued";
   const drugsFromRow = parseDrugs(prescription?.drugs);
   const drugs = drugsFromRow.length ? drugsFromRow : (parsed.importedDrugs || []);
+  const products = parsePrescriptionProducts(prescription?.products);
   const doctor = parsed.sourceDoctorName
     ? { ...(doctorInput || {}), name: parsed.sourceDoctorName }
     : doctorInput;
@@ -1214,6 +1226,39 @@ async function renderPrescriptionPdf(prescription, patient, clinic, doctorInput,
     .rect(leftX, tableTop, usableW, rowY - tableTop).stroke();
   doc.x = leftX;
   doc.y = rowY + 8;
+
+  if (products.length > 0) {
+    ensureSpace(38);
+    doc.moveDown(0.25);
+    drawSectionLabelWithRule(doc, `PRODUCTS · ${products.length} RECOMMENDED`, { x: leftX, w: usableW });
+    doc.y += 14;
+    for (let i = 0; i < products.length; i++) {
+      const product = products[i];
+      const name = String(product.name || "Product");
+      const packSize = [product.volume, product.unit].filter(Boolean).join(" ");
+      const detail = [packSize, product.instructions].filter(Boolean).join(" · ");
+      const rowH = detail ? 38 : 28;
+      ensureSpace(rowH + 4);
+      const productRowY = doc.y;
+      if (i % 2 === 1) {
+        doc.save();
+        doc.rect(leftX, productRowY, usableW, rowH).fill(BRAND.panelBg);
+        doc.restore();
+      }
+      doc.font("Helvetica-Bold").fontSize(10).fillColor(BRAND.textDark)
+        .text(name, leftX + 8, productRowY + 6, { width: usableW - 90, ellipsis: true, lineBreak: false });
+      doc.font("Helvetica").fontSize(9).fillColor(BRAND.textBody)
+        .text(`Qty ${product.quantity || 1}`, pageRight - 72, productRowY + 6, { width: 64, align: "right", lineBreak: false });
+      if (detail) {
+        doc.font("Helvetica").fontSize(8.5).fillColor(BRAND.textMuted)
+          .text(detail, leftX + 8, productRowY + 20, { width: usableW - 16, ellipsis: true, lineBreak: false });
+      }
+      doc.moveTo(leftX, productRowY + rowH).lineTo(pageRight, productRowY + rowH)
+        .lineWidth(0.3).strokeColor(BRAND.borderSoft).stroke();
+      doc.y = productRowY + rowH;
+    }
+    doc.moveDown(0.3);
+  }
 
   // ── Additional Advice — rendered as a coloured callout (amber). ──
   // Keep advice and notes together in one labelled block to preserve space
@@ -1842,9 +1887,12 @@ async function renderPatientSummaryPdf({
       } else if (e.kind === "Prescription") {
         const p = e.data;
         const drugs = parseDrugs(p.drugs);
-        const summary = drugs.length
-          ? drugs.map((d) => d.name || d.drug || "").filter(Boolean).join(", ")
-          : "(no medications listed)";
+        const products = parsePrescriptionProducts(p.products);
+        const items = [
+          ...drugs.map((d) => d.name || d.drug || "").filter(Boolean),
+          ...products.map((product) => product.name ? `${product.name} (product)` : "").filter(Boolean),
+        ];
+        const summary = items.length ? items.join(", ") : "(no medicines or products listed)";
         doc.font("Helvetica-Bold").fontSize(11).fillColor(BRAND.tealDark)
           .text(`Rx #${p.id} — ${summary}`, tl.contentX, titleY, { width: bodyW, ellipsis: true, lineBreak: false });
         if (p.doctor?.name) {
@@ -2063,6 +2111,7 @@ async function renderPatientSummaryPdf({
       const status = parsed.status || "Issued";
       const drugsFromRow = parseDrugs(p.drugs);
       const drugs = drugsFromRow.length ? drugsFromRow : (parsed.importedDrugs || []);
+      const products = parsePrescriptionProducts(p.products);
       const doctor = parsed.sourceDoctorName
         ? { ...(p.doctor || {}), name: parsed.sourceDoctorName }
         : (p.doctor || null);
@@ -2080,7 +2129,7 @@ async function renderPatientSummaryPdf({
         heading: notesHeadingPre,
         body: notesBodyPre,
       });
-      const rowsH = 24 + drugs.length * 44 + 14;
+      const rowsH = 24 + drugs.length * 44 + products.length * 34 + 24 + 14;
       const blockH = 100 + 36 + rowsH + adviceH + notesH + 30;
       if (i > 0) ensureSpace(blockH);
 
@@ -2262,6 +2311,40 @@ async function renderPatientSummaryPdf({
         .rect(leftX, tableTop, usableW, rowY - tableTop).stroke();
       doc.x = leftX;
       doc.y = rowY + 14;
+
+      if (products.length > 0) {
+        ensureSpace(36);
+        drawSectionLabelWithRule(doc, `PRODUCTS · ${products.length} RECOMMENDED`, { x: leftX, w: usableW });
+        doc.y += 14;
+        for (let pi = 0; pi < products.length; pi++) {
+          const product = products[pi];
+          const lineH = product.instructions || product.volume || product.unit ? 34 : 24;
+          ensureSpace(lineH + 2);
+          const productRowY = doc.y;
+          if (pi % 2 === 1) {
+            doc.save();
+            doc.rect(leftX, productRowY, usableW, lineH).fill(BRAND.panelBg);
+            doc.restore();
+          }
+          const productName = String(product.name || "Product");
+          const productDetails = [
+            [product.volume, product.unit].filter(Boolean).join(" "),
+            product.instructions,
+          ].filter(Boolean).join(" · ");
+          doc.font("Helvetica-Bold").fontSize(9.5).fillColor(BRAND.textDark)
+            .text(productName, leftX + 8, productRowY + 5, { width: usableW - 100, ellipsis: true, lineBreak: false });
+          doc.font("Helvetica").fontSize(9).fillColor(BRAND.textBody)
+            .text(`Qty ${product.quantity || 1}`, pageRight - 82, productRowY + 5, { width: 74, align: "right", lineBreak: false });
+          if (productDetails) {
+            doc.font("Helvetica").fontSize(8).fillColor(BRAND.textMuted)
+              .text(productDetails, leftX + 8, productRowY + 19, { width: usableW - 16, ellipsis: true, lineBreak: false });
+          }
+          doc.moveTo(leftX, productRowY + lineH).lineTo(pageRight, productRowY + lineH)
+            .lineWidth(0.3).strokeColor(BRAND.borderSoft).stroke();
+          doc.y = productRowY + lineH;
+        }
+        doc.y += 8;
+      }
 
       // Post-procedure care advice — amber callout (matches the reference's
       // "Post-Procedure Care" callout under Rx #96).

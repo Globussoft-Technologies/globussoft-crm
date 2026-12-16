@@ -70,6 +70,9 @@ export function RxDetailModal({ rx, patient, onClose }) {
   let drugs = [];
   try { drugs = typeof rx.drugs === 'string' ? JSON.parse(rx.drugs) : rx.drugs; } catch { drugs = []; }
   if (!Array.isArray(drugs)) drugs = [];
+  let products = [];
+  try { products = typeof rx.products === 'string' ? JSON.parse(rx.products) : rx.products; } catch { products = []; }
+  if (!Array.isArray(products)) products = [];
 
   const parsed = parseRxInstructions(rx.instructions);
   if (!drugs.length && parsed.importedDrugs?.length) drugs = parsed.importedDrugs;
@@ -276,6 +279,34 @@ export function RxDetailModal({ rx, patient, onClose }) {
           </table>
         </TopScrollSync>
         </div>
+
+        {products.length > 0 && (
+          <>
+            <h3 style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '1rem 0 0.4rem' }}>Products</h3>
+            <div style={{ marginBottom: '1rem' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem', minWidth: 360 }}>
+                <thead>
+                  <tr style={{ background: 'rgba(255,255,255,0.04)' }}>
+                    <th style={th}>Product</th>
+                    <th style={th}>Pack size</th>
+                    <th style={th}>Qty</th>
+                    <th style={th}>How to use</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {products.map((product, i) => (
+                    <tr key={`${product.productId || product.name}-${i}`} style={{ borderTop: '1px solid var(--border-color)' }}>
+                      <td style={{ ...td, fontWeight: 600 }}>{product.name || '—'}</td>
+                      <td style={td}>{[product.volume, product.unit].filter(Boolean).join(' ') || '—'}</td>
+                      <td style={td}>{product.quantity || 1}</td>
+                      <td style={td}>{product.instructions || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
 
         <div style={{ ...headerRowStyle, whiteSpace: 'pre-wrap', lineHeight: 1.55 }}>
           <strong>Notes:</strong> {parsed.notes || '—'}

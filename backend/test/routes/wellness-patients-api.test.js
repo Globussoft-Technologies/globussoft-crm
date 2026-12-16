@@ -69,6 +69,8 @@ prisma.patient = {
   delete: vi.fn(),
   count: vi.fn(),
 };
+prisma.contact = prisma.contact || {};
+prisma.contact.updateMany = vi.fn();
 prisma.$transaction = vi.fn(async (fn) => fn(prisma));
 prisma.user = prisma.user || {};
 prisma.user.findFirst = vi.fn();
@@ -135,6 +137,8 @@ beforeEach(() => {
   prisma.patient.update.mockReset();
   prisma.patient.delete.mockReset();
   prisma.patient.count.mockReset();
+  prisma.contact.updateMany.mockReset();
+  prisma.contact.updateMany.mockResolvedValue({ count: 0 });
   prisma.user.findFirst.mockReset();
   prisma.user.findUnique.mockReset();
   prisma.user.update.mockReset();
@@ -267,6 +271,7 @@ describe('DELETE /api/wellness/patients/:id - soft delete + customer tombstone',
     prisma.patient.findFirst.mockResolvedValue({
       id: 22,
       tenantId: 1,
+      contactId: 55,
       name: 'Riya Sharma',
       email: 'riya@example.com',
       deletedAt: null,
@@ -278,6 +283,7 @@ describe('DELETE /api/wellness/patients/:id - soft delete + customer tombstone',
       },
     });
     prisma.user.update.mockResolvedValue({ id: 7 });
+    prisma.contact.updateMany.mockResolvedValue({ count: 1 });
 
     const res = await request(makeApp())
       .delete('/api/wellness/patients/22')
@@ -289,9 +295,14 @@ describe('DELETE /api/wellness/patients/:id - soft delete + customer tombstone',
       id: 22,
       hardDeleted: false,
       customerEmailAnonymized: true,
+      linkedLeadHidden: true,
     });
     expect(res.body.deletedAt).toBeTruthy();
     expect(prisma.patient.delete).not.toHaveBeenCalled();
+    expect(prisma.contact.updateMany).toHaveBeenCalledWith({
+      where: { id: 55, tenantId: 1, deletedAt: null },
+      data: { deletedAt: expect.any(Date) },
+    });
     expect(prisma.patient.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 22 },
@@ -315,6 +326,19 @@ describe('DELETE /api/wellness/patients/:id - soft delete + customer tombstone',
         }),
       }),
     );
+    const contactAuditCall = prisma.auditLog.create.mock.calls.find(
+      ([{ data }]) => data.entity === 'Contact',
+    );
+    expect(contactAuditCall?.[0].data).toMatchObject({
+      action: 'SOFT_DELETE',
+      entity: 'Contact',
+      entityId: 55,
+    });
+    expect(JSON.parse(contactAuditCall[0].data.details)).toMatchObject({
+      reason: 'PATIENT_SOFT_DELETE',
+      patientId: 22,
+      deletedAt: expect.any(String),
+    });
   });
 
   test('soft-deletes a patient without attempting a hard delete first', async () => {

@@ -9,6 +9,7 @@ import {
 function buildTransactionMock() {
   const tx = {
     contact: { deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    patient: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     tmcParentTrip: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     tmcTripTeacherAssignment: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     tmcTrip: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -61,6 +62,11 @@ describe("contactHardDelete", () => {
     expect(tx.webFormSubmission.deleteMany).toHaveBeenCalledExactlyOnceWith({
       where: { contactId: inBatch, scope: { not: "generic" } },
     });
+    expect(tx.patient.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { contactId: inBatch },
+      data: { contactId: null },
+    });
+    expect(CONTACT_ID_CHILDREN).not.toContainEqual(["patient", "contactId"]);
     for (const [model, field] of CONTACT_ID_CHILDREN) {
       expect(tx[model].deleteMany).toHaveBeenCalledExactlyOnceWith({ where: { [field]: inBatch } });
     }
@@ -82,6 +88,10 @@ describe("contactHardDelete", () => {
     await expect(hardDeleteContact(db, 91)).resolves.toBe(1);
     expect(tx.webFormSubmission.updateMany).toHaveBeenCalledWith({
       where: { contactId: 91, scope: "generic" },
+      data: { contactId: null },
+    });
+    expect(tx.patient.updateMany).toHaveBeenCalledWith({
+      where: { contactId: 91 },
       data: { contactId: null },
     });
     expect(tx.contact.deleteMany).toHaveBeenCalledWith({ where: { id: 91 } });

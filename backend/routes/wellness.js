@@ -2134,6 +2134,7 @@ router.get("/patients/:id", patientReadGate, async (req, res) => {
   select: {
     id: true,
     drugs: true,
+    products: true,
     instructions: true,
     chiefComplaint: true,
     diagnosis: true,
@@ -3117,10 +3118,10 @@ router.put("/patients/:id", patientUpdateGate, async (req, res) => {
 // #539 (PT-02): DELETE /patients/:id was missing  pen-test reported HTML 404
 // on a route the demo-monitor scrub script + GDPR DSAR flow both want. This
 // requires the explicit patients.delete grant because deleting clinical
-// records has compliance + legal weight. The patient row is soft-deleted (deletedAt tombstone) so FK-bound
-// clinical children (visits/prescriptions/consents/treatment-plans/loyalty/
-// referrals) are preserved, while any linked CUSTOMER login is anonymized so
-// the email can be reused on a fresh registration.
+// records has compliance + legal weight. The patient row is soft-deleted
+// (deletedAt tombstone) so FK-bound clinical children are preserved. Any
+// linked CRM Contact is soft-deleted in the same transaction so it no longer
+// appears as an active Lead. A linked CUSTOMER login is anonymized too.
 router.delete("/patients/:id", patientDeleteGate, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
@@ -3133,6 +3134,7 @@ router.delete("/patients/:id", patientDeleteGate, async (req, res) => {
       where: tenantWhere(req, { id }),
       select: {
         id: true,
+        contactId: true,
         name: true,
         email: true,
         deletedAt: true,
@@ -3175,12 +3177,24 @@ router.delete("/patients/:id", patientDeleteGate, async (req, res) => {
     };
 
     const deletedAt = new Date();
+    let linkedLeadHidden = false;
     await prisma.$transaction(async (tx) => {
       await anonymizeCustomerUser(tx);
       await tx.patient.update({
         where: { id },
         data: { deletedAt },
       });
+      if (existing.contactId) {
+        const hiddenContact = await tx.contact.updateMany({
+          where: {
+            id: existing.contactId,
+            tenantId: req.user.tenantId,
+            deletedAt: null,
+          },
+          data: { deletedAt },
+        });
+        linkedLeadHidden = hiddenContact.count > 0;
+      }
     });
 
     // #179 audit pattern  patient name only, no email/phone PII in the blob.
@@ -3196,8 +3210,23 @@ router.delete("/patients/:id", patientDeleteGate, async (req, res) => {
         deletedAt,
         customerUserId: linkedCustomerUser ? linkedCustomerUser.id : null,
         customerEmailAnonymized: !!linkedCustomerUser,
+        linkedLeadHidden,
       },
     );
+    if (linkedLeadHidden && existing.contactId) {
+      await writeAudit(
+        "Contact",
+        "SOFT_DELETE",
+        existing.contactId,
+        req.user.userId,
+        req.user.tenantId,
+        {
+          reason: "PATIENT_SOFT_DELETE",
+          patientId: id,
+          deletedAt,
+        },
+      );
+    }
 
     res.json({
       success: true,
@@ -3205,6 +3234,7 @@ router.delete("/patients/:id", patientDeleteGate, async (req, res) => {
       hardDeleted: false,
       deletedAt,
       customerEmailAnonymized: !!linkedCustomerUser,
+      linkedLeadHidden,
     });
   } catch (e) {
     if (e && e.code === "P2025") {
@@ -5065,6 +5095,7 @@ router.get("/prescriptions", prescriptionReadGate, async (req, res) => {
      rxFindArgs.select = {
   id: true,
   drugs: true,
+  products: true,
   instructions: true,
   chiefComplaint: true,
   diagnosis: true,
@@ -5166,6 +5197,98 @@ function readClinicalFields(body, { partial = false } = {}) {
   return { ok: true, data };
 }
 
+function parsePrescriptionList(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== "string" || !value.trim()) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Validate selected product lines against the tenant's active catalogue and
+ * store stable name/unit snapshots. Product lines are recommendations on an
+ * Rx; medicine dispensing and stock-ledger logic intentionally remains tied
+ * to the separate `drugs` field.
+ */
+async function resolvePrescriptionProducts(rows, tenantId) {
+  if (rows != null && !Array.isArray(rows)) {
+    return {
+      ok: false,
+      error: "Products must be sent as a list of catalogue items.",
+      code: "INVALID_PRODUCTS",
+    };
+  }
+  const populated = (Array.isArray(rows) ? rows : []).filter((row) =>
+    row && (String(row.productId ?? "").trim() || String(row.name ?? "").trim()),
+  );
+  if (!populated.length) return { ok: true, products: [] };
+
+  const parsedRows = [];
+  for (const row of populated) {
+    const productId = Number(row.productId);
+    if (!Number.isInteger(productId) || productId <= 0) {
+      return {
+        ok: false,
+        error: "Choose each product from the product catalogue before saving.",
+        code: "PRODUCT_SELECTION_REQUIRED",
+      };
+    }
+    const quantity = row.quantity === "" || row.quantity == null ? 1 : Number(row.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000) {
+      return {
+        ok: false,
+        error: "Product quantity must be a whole number between 1 and 1000.",
+        code: "INVALID_PRODUCT_QUANTITY",
+      };
+    }
+    const instructions = row.instructions == null ? "" : String(row.instructions).trim();
+    if (instructions.length > 1000) {
+      return {
+        ok: false,
+        error: "Product instructions must be 1000 characters or fewer.",
+        code: "PRODUCT_INSTRUCTIONS_TOO_LONG",
+      };
+    }
+    parsedRows.push({ productId, quantity, instructions: instructions || null });
+  }
+
+  const productIds = [...new Set(parsedRows.map((row) => row.productId))];
+  const catalogueProducts = await prisma.product.findMany({
+    where: { tenantId, isActive: true, id: { in: productIds } },
+    select: { id: true, name: true, unit: true, volume: true, productType: true },
+  });
+  const byId = new Map(catalogueProducts.map((product) => [product.id, product]));
+  if (productIds.some((productId) =>
+    !byId.has(productId) || String(byId.get(productId).productType || "").toLowerCase() === "consumption",
+  )) {
+    return {
+      ok: false,
+      error: "One or more selected products are no longer available. Refresh the catalogue and choose them again.",
+      code: "PRODUCT_UNAVAILABLE",
+    };
+  }
+
+  return {
+    ok: true,
+    products: parsedRows.map((row) => {
+      const product = byId.get(row.productId);
+      return {
+        productId: product.id,
+        name: product.name,
+        quantity: row.quantity,
+        unit: product.unit || null,
+        volume: product.volume ?? null,
+        productType: product.productType || null,
+        instructions: row.instructions,
+      };
+    }),
+  };
+}
+
 router.post("/prescriptions", prescriptionWriteGate, async (req, res) => {
   try {
     const { visitId, patientId, doctorId, drugs, instructions } = req.body;
@@ -5182,17 +5305,24 @@ router.post("/prescriptions", prescriptionWriteGate, async (req, res) => {
         .status(400)
         .json({ error: "visitId and patientId are required" });
     }
-    // #114: drugs must be a non-empty array with at least one named drug.
-    // Pre-fix, the UI sent `drugs: []` (filtered empty) and `!drugs` was false
-    // (empty array is truthy), so phantom prescriptions saved with no medication.
+    // Keep medicine lines and product recommendations distinct. At least one
+    // of the two lists must contain a valid item before a prescription exists.
     const drugList = Array.isArray(drugs) ? drugs : [];
     const namedDrugs = drugList.filter(
       (d) => d && typeof d.name === "string" && d.name.trim(),
     );
-    if (namedDrugs.length === 0) {
+    const resolvedProducts = await resolvePrescriptionProducts(req.body.products, req.user.tenantId);
+    if (!resolvedProducts.ok) {
       return res.status(400).json({
-        error: "At least one drug name is required",
-        code: "DRUG_NAME_REQUIRED",
+        error: resolvedProducts.error,
+        code: resolvedProducts.code,
+      });
+    }
+    const namedProducts = resolvedProducts.products;
+    if (namedDrugs.length === 0 && namedProducts.length === 0) {
+      return res.status(400).json({
+        error: "Add at least one medicine or product to the prescription.",
+        code: "PRESCRIPTION_ITEM_REQUIRED",
       });
     }
     // Anchor the lapse date to issue time. `createdAt` defaults to now() in
@@ -5209,6 +5339,7 @@ router.post("/prescriptions", prescriptionWriteGate, async (req, res) => {
         patientId: parseInt(patientId),
         doctorId: doctorId ? parseInt(doctorId) : req.user.userId,
         drugs: JSON.stringify(namedDrugs),
+        products: JSON.stringify(namedProducts),
         instructions,
         ...clinical.data,
         validityDays,
@@ -5217,8 +5348,8 @@ router.post("/prescriptions", prescriptionWriteGate, async (req, res) => {
         tenantId: req.user.tenantId,
       },
     });
-    // #179: audit Rx creation. Medico-legal: capture drug names so amendments
-    // can be diffed against the original prescription without joining tables.
+    // #179: audit Rx creation. Capture medicine and product names so amendments
+    // can be reviewed without joining catalogue tables.
     await writeAudit(
       "Prescription",
       "CREATE",
@@ -5231,6 +5362,8 @@ router.post("/prescriptions", prescriptionWriteGate, async (req, res) => {
         doctorId: rx.doctorId,
         drugNames: namedDrugs.map((d) => d.name).slice(0, 20),
         drugCount: namedDrugs.length,
+        productNames: namedProducts.map((product) => product.name).slice(0, 20),
+        productCount: namedProducts.length,
         validityDays: rx.validityDays,
         validUntil: rx.validUntil,
       },
@@ -5328,13 +5461,31 @@ router.put("/prescriptions/:id", prescriptionUpdateGate, async (req, res) => {
       const namedDrugs = drugList.filter(
         (d) => d && typeof d.name === "string" && d.name.trim(),
       );
-      if (namedDrugs.length === 0) {
+      data.drugs = JSON.stringify(namedDrugs);
+    }
+    if (req.body.products !== undefined) {
+      const resolvedProducts = await resolvePrescriptionProducts(req.body.products, req.user.tenantId);
+      if (!resolvedProducts.ok) {
         return res.status(400).json({
-          error: "At least one drug name is required",
-          code: "DRUG_NAME_REQUIRED",
+          error: resolvedProducts.error,
+          code: resolvedProducts.code,
         });
       }
-      data.drugs = JSON.stringify(namedDrugs);
+      data.products = JSON.stringify(resolvedProducts.products);
+    }
+    const nextDrugs = parsePrescriptionList(data.drugs ?? existing.drugs);
+    const nextProducts = parsePrescriptionList(data.products ?? existing.products);
+    const hasNamedDrug = nextDrugs.some((drug) =>
+      drug && typeof drug.name === "string" && drug.name.trim(),
+    );
+    const hasNamedProduct = nextProducts.some((product) =>
+      product && typeof product.name === "string" && product.name.trim(),
+    );
+    if (!hasNamedDrug && !hasNamedProduct) {
+      return res.status(400).json({
+        error: "Add at least one medicine or product to the prescription.",
+        code: "PRESCRIPTION_ITEM_REQUIRED",
+      });
     }
     if (req.body.instructions !== undefined)
       data.instructions = req.body.instructions;
@@ -5362,14 +5513,10 @@ router.put("/prescriptions/:id", prescriptionUpdateGate, async (req, res) => {
     // #179: audit Rx amendment. This row is the medico-legal trail 
     // capture before/after drug arrays so the diff is reconstructible without
     // having to read prior versions of the row.
-    let priorDrugs = null,
-      newDrugs = null;
-    try {
-      priorDrugs = JSON.parse(existing.drugs || "[]");
-    } catch (_) { }
-    try {
-      newDrugs = JSON.parse(updated.drugs || "[]");
-    } catch (_) { }
+    const priorDrugs = parsePrescriptionList(existing.drugs);
+    const newDrugs = parsePrescriptionList(updated.drugs);
+    const priorProducts = parsePrescriptionList(existing.products);
+    const newProducts = parsePrescriptionList(updated.products);
     await writeAudit(
       "Prescription",
       "UPDATE_PRESCRIPTION",
@@ -5384,6 +5531,8 @@ router.put("/prescriptions/:id", prescriptionUpdateGate, async (req, res) => {
         isOriginalPrescriber: existing.doctorId === req.user.userId,
         priorDrugs,
         newDrugs,
+        priorProducts,
+        newProducts,
         priorInstructions: existing.instructions || null,
         newInstructions: updated.instructions || null,
         priorValidityDays: existing.validityDays ?? null,
@@ -14935,6 +15084,7 @@ router.get(
   select: {
     id: true,
     drugs: true,
+    products: true,
     instructions: true,
     chiefComplaint: true,
     diagnosis: true,
@@ -16035,6 +16185,7 @@ router.get(
   select: {
     id: true,
     drugs: true,
+    products: true,
     instructions: true,
     chiefComplaint: true,
     diagnosis: true,

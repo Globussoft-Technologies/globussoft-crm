@@ -5707,6 +5707,7 @@ model VisitStaffAssignment {
 model Prescription {
   id           Int     @id @default(autoincrement())
   drugs        String  @db.Text // JSON array: [{name, dosage, frequency, duration}]
+  products     String? @db.Text // JSON array of product snapshots kept separate from medicine dosing/stock
   instructions String? @db.Text
   pdfUrl       String?
 

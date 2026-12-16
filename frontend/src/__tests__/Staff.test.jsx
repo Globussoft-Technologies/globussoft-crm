@@ -657,11 +657,13 @@ describe('<Staff /> — Invite modal (#891)', () => {
     expect(createModal.querySelector('.card')).toHaveStyle({ maxHeight: 'calc(100vh - 2rem)', borderRadius: '16px' });
     const temporaryPassword = within(createModal).getByTestId('staff-create-password');
     expect(temporaryPassword).toHaveAttribute('type', 'password');
-    expect(within(createModal).getByRole('button', { name: /show temporary password/i })).toBeInTheDocument();
-    fireEvent.click(within(createModal).getByRole('button', { name: /show temporary password/i }));
+    const showTemporaryPassword = within(createModal).getByRole('button', { name: /show temporary password/i });
+    expect(showTemporaryPassword.querySelector('svg')).toHaveClass('lucide-eye-off');
+    fireEvent.click(showTemporaryPassword);
     expect(temporaryPassword).toHaveAttribute('type', 'text');
-    expect(within(createModal).getByRole('button', { name: /hide temporary password/i })).toBeInTheDocument();
-    fireEvent.click(within(createModal).getByRole('button', { name: /hide temporary password/i }));
+    const hideTemporaryPassword = within(createModal).getByRole('button', { name: /hide temporary password/i });
+    expect(hideTemporaryPassword.querySelector('svg')).toHaveClass('lucide-eye');
+    fireEvent.click(hideTemporaryPassword);
     expect(temporaryPassword).toHaveAttribute('type', 'password');
     const tmc = within(createModal).getByText('TMC (School trips)').closest('button');
     const rfu = within(createModal).getByText('RFU (Umrah)').closest('button');
@@ -919,13 +921,15 @@ describe('<Staff /> — Reset password (POST /api/staff/:id/reset-password)', ()
     expect(input).toHaveAttribute('autocomplete', 'off');
     expect(input).toHaveAttribute('data-lpignore', 'true');
     expect(input).toHaveAttribute('data-1p-ignore', 'true');
-    expect(screen.getByRole('button', { name: /show manual password/i })).toBeInTheDocument();
+    const showManualPassword = screen.getByRole('button', { name: /show manual password/i });
+    expect(showManualPassword.querySelector('svg')).toHaveClass('lucide-eye-off');
 
-    fireEvent.click(screen.getByRole('button', { name: /show manual password/i }));
+    fireEvent.click(showManualPassword);
     expect(input).toHaveAttribute('type', 'text');
-    expect(screen.getByRole('button', { name: /hide manual password/i })).toBeInTheDocument();
+    const hideManualPassword = screen.getByRole('button', { name: /hide manual password/i });
+    expect(hideManualPassword.querySelector('svg')).toHaveClass('lucide-eye');
 
-    fireEvent.click(screen.getByRole('button', { name: /hide manual password/i }));
+    fireEvent.click(hideManualPassword);
     expect(input).toHaveAttribute('type', 'text');
     expect(screen.getByRole('button', { name: /show manual password/i })).toBeInTheDocument();
   });

@@ -783,6 +783,11 @@ function Dashboard({ token, onLogout }) {
                 try { drugs = JSON.parse(drugs || '[]'); } catch { drugs = []; }
               }
               if (!Array.isArray(drugs)) drugs = [];
+              let products = rx.products;
+              if (typeof products === 'string') {
+                try { products = JSON.parse(products || '[]'); } catch { products = []; }
+              }
+              if (!Array.isArray(products)) products = [];
               return (
                 <div key={rx.id} className="glass" style={{ padding: '1rem' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' }}>
@@ -841,6 +846,21 @@ function Dashboard({ token, onLogout }) {
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {products.length > 0 && (
+                    <div style={{ marginTop: drugs.length > 0 ? '0.5rem' : '0.75rem' }}>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>Products</div>
+                      <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: '0.35rem' }}>
+                        {products.map((product, i) => (
+                          <li key={`${product.productId || product.name}-${i}`} style={{ fontSize: '0.85rem', padding: '0.4rem 0.6rem', background: 'rgba(255,255,255,0.04)', borderRadius: 6 }}>
+                            <strong>{product.name}</strong>
+                            {product.quantity && ` — Qty ${product.quantity}`}
+                            {(product.volume || product.unit) && ` · ${[product.volume, product.unit].filter(Boolean).join(' ')}`}
+                            {product.instructions && ` · ${product.instructions}`}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   )}
                   {rx.instructions && (
                     <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.6rem', lineHeight: 1.5 }}>

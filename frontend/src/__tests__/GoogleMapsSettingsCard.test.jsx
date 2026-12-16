@@ -47,6 +47,22 @@ describe('<GoogleMapsSettingsCard />', () => {
     expect(keyInput).toHaveAttribute('placeholder', expect.stringContaining('****7890'));
   });
 
+  it('uses a closed eye while the API key is hidden and an open eye while shown', async () => {
+    fetchApiMock.mockResolvedValueOnce({ enabled: false, configured: false, source: 'none', last4: null });
+    render(<GoogleMapsSettingsCard />);
+
+    const keyInput = await screen.findByLabelText('Google Maps API key');
+    const showButton = screen.getByRole('button', { name: 'Show Google Maps API key' });
+    expect(keyInput).toHaveAttribute('type', 'password');
+    expect(showButton.querySelector('svg')).toHaveClass('lucide-eye-off');
+
+    fireEvent.click(showButton);
+
+    const hideButton = screen.getByRole('button', { name: 'Hide Google Maps API key' });
+    expect(keyInput).toHaveAttribute('type', 'text');
+    expect(hideButton.querySelector('svg')).toHaveClass('lucide-eye');
+  });
+
   it('does not allow an empty first-time save', async () => {
     fetchApiMock.mockResolvedValueOnce({ enabled: false, configured: false, source: 'none', last4: null });
     render(<GoogleMapsSettingsCard />);

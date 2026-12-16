@@ -372,6 +372,15 @@ router.get("/products", canReadProducts, async (req, res) => {
           NOT: { productType: "Consumption" },
         }
       : tenantWhere(req);
+    // Prescribers and other product pickers can request only currently
+    // available catalogue entries without changing the default inventory
+    // management list (which must continue to show inactive products).
+    if (!isCustomer && req.query.isActive === "true") where.isActive = true;
+    // The prescription composer is patient-facing: clinic-only consumption
+    // stock must not be offered as something to use at home.
+    if (!isCustomer && req.query.forPrescription === "true") {
+      where.NOT = { productType: "Consumption" };
+    }
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const wantsPaginated = req.query.paginate === "true";
     const rawCategoryId = req.query.categoryId;

@@ -39,7 +39,7 @@
  *   POST /api/notifications/preferences/reset      (resets to defaults)
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const fetchApiMock = vi.fn();
@@ -132,6 +132,21 @@ beforeEach(() => {
 });
 
 describe('UserSettings (Notification Settings)', () => {
+  it.each(['generic', 'travel', 'wellness'])('scopes branded notification checkmarks to Generic CRM (%s)', async (vertical) => {
+    setSuccessfulLoad();
+    render(
+      <AuthContext.Provider value={{ user: { role: 'ADMIN' }, tenant: { vertical } }}>
+        <UserSettings />
+      </AuthContext.Provider>,
+    );
+    await screen.findByRole('heading', { name: 'Channel Preferences' });
+    const matrix = screen.getByRole('heading', { name: 'Channel Preferences' }).parentElement;
+    const checkboxes = within(matrix).getAllByRole('checkbox');
+    for (const checkbox of checkboxes) {
+      if (vertical === 'generic') expect(checkbox).toHaveClass('notification-preference-checkbox');
+      else expect(checkbox).not.toHaveClass('notification-preference-checkbox');
+    }
+  });
   it('renders a loading state before the first fetch resolves', () => {
     // Never-resolving fetch keeps loading=true.
     fetchApiMock.mockImplementation(() => new Promise(() => {}));

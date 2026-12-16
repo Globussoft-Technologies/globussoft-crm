@@ -708,7 +708,7 @@ export default function Surveys() {
                         padding: '0.6rem 0.85rem',
                         cursor: 'pointer',
                         borderBottom: '1px solid var(--border-color)',
-                        background: checked ? 'rgba(59,130,246,0.08)' : 'transparent',
+                        background: checked ? 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 8%, transparent)' : 'transparent',
                       }}
                     >
                       <input
@@ -1185,7 +1185,7 @@ function SendSurveyModal({
                     padding: '0.6rem 0.85rem',
                     cursor: 'pointer',
                     borderBottom: '1px solid var(--border-color)',
-                    background: checked ? 'rgba(59,130,246,0.08)' : 'transparent',
+                    background: checked ? 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 8%, transparent)' : 'transparent',
                   }}
                 >
                   <input

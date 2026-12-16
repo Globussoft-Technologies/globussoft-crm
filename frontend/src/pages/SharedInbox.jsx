@@ -153,7 +153,7 @@ export default function SharedInbox() {
                     padding: '1.25rem',
                     border: '1px solid var(--border-color)',
                     borderRadius: '12px',
-                    background: t.unread > 0 ? 'rgba(59, 130, 246, 0.05)' : 'var(--table-header-bg)',
+                    background: t.unread > 0 ? 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 5%, var(--table-header-bg))' : 'var(--table-header-bg)',
                     display: 'flex',
                     gap: '1rem',
                     alignItems: 'flex-start',
@@ -454,7 +454,7 @@ export default function SharedInbox() {
                             padding: '0.5rem',
                             cursor: 'pointer',
                             borderRadius: '6px',
-                            background: checked ? 'rgba(59,130,246,0.1)' : 'transparent',
+                            background: checked ? 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 10%, transparent)' : 'transparent',
                           }}
                         >
                           <input

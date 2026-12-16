@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import {
   AlertCircle, Calendar, Check, Clock, FileText, Frown, Globe, Info, LoaderCircle,
-  Megaphone, Meh, Pause, Phone, Play, Smile, Sparkle, Star, User, X,
+  Megaphone, Meh, Pause, Phone, Play, RotateCw, Smile, Sparkle, Star, User, X,
 } from 'lucide-react';
 import { getAuthToken } from '../utils/api';
 import { crmRecordingUrl, recordingNeedsCrmAuth } from '../utils/callified';
@@ -65,34 +65,13 @@ export function Analysis({ error, retry, setPhase, id, seconds, review, hasMessa
   </section>;
 }
 
-export function Transcript({ messages, text, analysing, live }) {
-  const lines = useRef(null);
-  const follow = live || analysing;
-  useLayoutEffect(() => {
-    const list = lines.current;
-    if (!follow || !list) return;
-    // The list and the modal body scroll independently on shorter screens.
-    const body = list.closest('.lead-demo-transcript')?.parentElement;
-    const scrollToLatest = () => {
-      list.scrollTop = list.scrollHeight;
-      if (body?.parentElement?.classList.contains('lead-demo-dialog')) {
-        body.scrollTop = body.scrollHeight;
-      }
-    };
-    scrollToLatest();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(scrollToLatest);
-    observer.observe(list);
-    if (body) observer.observe(body);
-    if (list.lastElementChild) observer.observe(list.lastElementChild);
-    return () => observer.disconnect();
-  }, [follow, analysing, messages, text]);
-  if (!messages.length && !(typeof text === 'string' && text.trim())) return null;
-  return <section className="lead-demo-transcript" data-preview={follow}>
-    <header>{analysing ? 'Transcript so far' : 'Transcript'}
+export function Transcript({ messages, text, done }) {
+  if (!done || (!messages.length && !(typeof text === 'string' && text.trim()))) return null;
+  return <section className="lead-demo-transcript">
+    <header>Transcript
       {!!messages.length && <span>{messages.length} {messages.length === 1 ? 'message' : 'messages'}</span>}
     </header>
-    <div ref={lines} className="demo-lines" tabIndex={follow ? 0 : undefined}>
+    <div className="demo-lines">
       {!messages.length ? text : messages.map(({ role, text: line }, index) => {
         const user = role === 'user';
         const Avatar = user ? User : Sparkle;
@@ -157,7 +136,7 @@ export function Report({ review, seconds, started, campaign, id }) {
     {wrong != null && <article className={clean ? 'good' : 'bad'}><i>{clean ? <Check/> : '!'}</i>
       <div><strong>{clean ? 'Nothing went wrong' : 'What went wrong'}</strong>{clean ? wrong.replace(/^\s*nothing went wrong[.!]?\s*/i, '') : wrong}</div>
     </article>}
-    {review.recording_url && <Recording url={review.recording_url} seconds={seconds} waveform={review.waveform}/>}
+    {review.recording_url && <Recording key={review.recording_url} url={review.recording_url} seconds={seconds} waveform={review.waveform}/>}
   </div>;
 }
 
@@ -170,50 +149,104 @@ function Recording({ url, seconds, waveform }) {
   const [position, setPosition] = useState(0);
   const [length, setLength] = useState(seconds);
   const [playing, setPlaying] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [status, setStatus] = useState('loading');
+  const [retry, setRetry] = useState(0);
+  const loading = status === 'loading';
+  const failed = status === 'failed';
   useEffect(() => {
     const player = audio.current;
     const source = crmRecordingUrl(url);
     const controller = new AbortController();
     let blobUrl;
+    let timer;
+    let retries = 0;
+    function fail() {
+      if (!controller.signal.aborted) {
+        setPlaying(false);
+        setStatus('failed');
+      }
+    }
     async function load() {
       if (!recordingNeedsCrmAuth(source)) {
         player.src = source;
         return;
       }
-      const response = await fetch(source, { signal: controller.signal, headers: { Authorization: 'Bearer ' + getAuthToken() } });
+      const response = await fetch(source, { cache: 'no-store', signal: controller.signal, headers: { Authorization: 'Bearer ' + getAuthToken() } });
+      if (controller.signal.aborted) return;
+      // The review can arrive before the recording is available in storage.
+      if (response.status === 404 && retries < 60) {
+        retries++;
+        timer = setTimeout(() => load().catch(fail), 2000);
+        return;
+      }
       if (!response.ok) throw new Error('Recording unavailable');
       const blob = await response.blob();
       if (controller.signal.aborted) return;
       blobUrl = URL.createObjectURL(blob);
       player.src = blobUrl;
     }
-    load().catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    // The review may already contain a playable public OCI URL even when
+    // the CRM proxy cannot locate the stored recording.
+    const direct = /^https:\/\/objectstorage\.ap-mumbai-1\.oraclecloud\.com\/n\/[^/]+\/b\/callified-live-media\/o\/recordings\//i.test(url);
+    let probeTimer;
+    function stopProbe() {
+      clearTimeout(probeTimer);
+    }
+    function ready() {
+      if (!player.hasAttribute('src')) return;
+      stopProbe();
+      probing = false;
+      setStatus('ready');
+    }
+    function fallback() {
+      if (!probing) return fail();
+      probing = false;
+      stopProbe();
+      player.removeAttribute('src');
+      load().catch(fail);
+    }
+    let probing = direct;
+    player.addEventListener('canplay', ready);
+    player.addEventListener('error', fallback);
+    if (direct) {
+      probeTimer = setTimeout(fallback, 5000);
+      player.src = url;
+    } else {
+      load().catch(fail);
+    }
     return () => {
+      player.removeEventListener('canplay', ready);
+      player.removeEventListener('error', fallback);
+      stopProbe();
+      clearTimeout(timer);
       controller.abort();
       player.pause();
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
-  }, [url]);
+  }, [url, retry]);
   return <div className="demo-recording">
-    <audio ref={audio} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
+    <audio ref={audio} preload="auto" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
       onTimeUpdate={event => setPosition(event.currentTarget.currentTime)}
       onLoadedMetadata={event => { if (Number.isFinite(event.currentTarget.duration)) setLength(event.currentTarget.duration); }}
-      onEnded={() => { audio.current.currentTime = 0; setPlaying(false); setPosition(0); }}
-      onError={() => setFailed(true)}/>
-    <button aria-label={playing ? 'Pause recording' : 'Play recording'} onClick={() => {
-      if (playing) audio.current.pause();
-      else audio.current.play().catch(() => setFailed(true));
-    }}>{playing ? <Pause/> : <Play/>}</button>
+      onEnded={() => { audio.current.currentTime = 0; setPlaying(false); setPosition(0); }}/>
+    <button disabled={loading} aria-label={loading ? 'Loading recording' : failed ? 'Retry recording' : playing ? 'Pause recording' : 'Play recording'} onClick={() => {
+      if (failed) {
+        setStatus('loading');
+        setPosition(0);
+        setRetry(value => value + 1);
+      } else if (playing) audio.current.pause();
+      else audio.current.play().catch(() => { setPlaying(false); setStatus('failed'); });
+    }}>{loading ? <LoaderCircle/> : failed ? <RotateCw/> : playing ? <Pause/> : <Play/>}</button>
     <div>
       <header>Call recording <span>{clock(position)} / {clock(length)}</span></header>
-      {failed && <small role="alert">Recording unavailable</small>}
+      {loading && <small role="status">Preparing recording…</small>}
+      {failed && <small role="alert">Recording unavailable. Click to retry.</small>}
       <div className="demo-wave">
         {Array.from({ length: 48 }, (_, index) => {
           const level = waveform?.[Math.floor(index * waveform.length / 48)] ?? Math.abs(Math.sin(index * 7) * Math.cos(index / 4));
           return <i key={index} style={{ height: 6 + Math.min(1, Math.abs(level)) * 18, background: index * length < position * 48 ? '#9ba3ff' : undefined }}/>;
         })}
-        <input type="range" aria-label="Seek recording" min="0" max={length} step="0.1" value={position}
+        <input type="range" disabled={loading || failed} aria-label="Seek recording" min="0" max={length} step="0.1" value={position}
           onChange={event => { audio.current.currentTime = Number(event.target.value); setPosition(audio.current.currentTime); }}/>
       </div>
     </div>

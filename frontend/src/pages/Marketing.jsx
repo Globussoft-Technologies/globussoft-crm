@@ -1818,7 +1818,7 @@ const tabButtonStyle = (active, activeBg) => ({
   border: 'none',
   cursor: 'pointer',
   background: active ? activeBg : 'transparent',
-  color: active ? '#fff' : 'var(--text-secondary)',
+  color: active ? 'var(--accent-text, #fff)' : 'var(--text-secondary)',
   fontWeight: active ? '600' : '400',
   whiteSpace: 'nowrap',
   flexShrink: 0,

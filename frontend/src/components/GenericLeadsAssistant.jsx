@@ -498,7 +498,7 @@ export default function GenericLeadsAssistant({
                   </div>
                 )}
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ minWidth: 0, padding: "0.72rem 0.82rem", border: message.role === "user" ? "1px solid rgba(79,70,229,0.45)" : "1px solid #e1e7f0", borderRadius: message.role === "user" ? "16px 16px 5px 16px" : "16px 16px 16px 5px", background: message.role === "user" ? "linear-gradient(135deg, #4f46e5, #6366f1)" : "#ffffff", color: message.role === "user" ? "#ffffff" : "#172033", boxShadow: message.role === "user" ? "0 5px 12px rgba(79,70,229,0.18)" : "0 4px 12px rgba(15,23,42,0.05)", lineHeight: 1.52, fontSize: "0.84rem", overflowWrap: "anywhere" }}>
+                  <div style={{ minWidth: 0, padding: "0.72rem 0.82rem", border: message.role === "user" ? "1px solid color-mix(in srgb, var(--primary-color, var(--accent-color)) 45%, transparent)" : "1px solid #e1e7f0", borderRadius: message.role === "user" ? "16px 16px 5px 16px" : "16px 16px 16px 5px", background: message.role === "user" ? "var(--primary-color, var(--accent-color))" : "#ffffff", color: message.role === "user" ? "var(--accent-text, #fff)" : "#172033", boxShadow: message.role === "user" ? "0 5px 12px color-mix(in srgb, var(--primary-color, var(--accent-color)) 18%, transparent)" : "0 4px 12px rgba(15,23,42,0.05)", lineHeight: 1.52, fontSize: "0.84rem", overflowWrap: "anywhere" }}>
                     {renderMessageContent(message.content, message.role)}
                   </div>
                   {!message.directAnswer && hasReportData(message) && (message.report || message.filterSpec) && (
@@ -521,7 +521,7 @@ export default function GenericLeadsAssistant({
                           data-testid={`generic-leads-assistant-download-${format}`}
                           disabled={Boolean(downloadingFormat)}
                           onClick={() => downloadReport(message.report || { reportType: "summary", filters: message.filterSpec }, format)}
-                          style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", padding: "0.42rem 0.58rem", border: "1px solid #c7d2fe", borderRadius: 8, background: "#eef2ff", color: "#4338ca", cursor: downloadingFormat ? "not-allowed" : "pointer", fontSize: "0.72rem", fontWeight: 750 }}
+                          style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", padding: "0.42rem 0.58rem", border: "1px solid color-mix(in srgb, var(--primary-color, var(--accent-color)) 28%, transparent)", borderRadius: 8, background: "color-mix(in srgb, var(--primary-color, var(--accent-color)) 8%, transparent)", color: "var(--primary-color, var(--accent-color))", cursor: downloadingFormat ? "not-allowed" : "pointer", fontSize: "0.72rem", fontWeight: 750 }}
                         >
                           <Download size={13} /> {downloadingFormat === format ? "Preparing…" : `Download ${format.toUpperCase()}`}
                         </button>
@@ -550,7 +550,7 @@ export default function GenericLeadsAssistant({
 
           <form onSubmit={sendMessage} style={{ display: "flex", gap: "0.55rem", padding: "0.8rem 0.85rem 0.85rem", borderTop: "1px solid #e7ebf3", background: "rgba(255,255,255,0.96)" }}>
             <input data-testid="generic-leads-assistant-input" aria-label="Ask the leads assistant" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Ask about leads…" disabled={loading} style={{ flex: 1, minWidth: 0, padding: "0.7rem 0.78rem", border: "1px solid #dbe3ef", borderRadius: 11, outline: "none", background: "#f8fafc", color: "var(--text-primary)", fontSize: "0.82rem", boxShadow: "inset 0 1px 2px rgba(15,23,42,0.03)" }} />
-            <button data-testid="generic-leads-assistant-send" type="submit" aria-label="Send message" disabled={loading || !draft.trim()} className="btn-primary" style={{ flex: "0 0 44px", width: 44, minWidth: 44, height: 42, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", border: 0, borderRadius: 11, boxSizing: "border-box", background: "linear-gradient(135deg, #4f46e5, #7c3aed)", boxShadow: "0 7px 14px rgba(79,70,229,0.25)" }}><Send size={17} /></button>
+            <button data-testid="generic-leads-assistant-send" type="submit" aria-label="Send message" disabled={loading || !draft.trim()} className="btn-primary" style={{ flex: "0 0 44px", width: 44, minWidth: 44, height: 42, padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center", border: 0, borderRadius: 11, boxSizing: "border-box", background: "var(--primary-color, var(--accent-color))", boxShadow: "0 7px 14px color-mix(in srgb, var(--primary-color, var(--accent-color)) 25%, transparent)" }}><Send size={17} /></button>
           </form>
         </section>
       )}
@@ -570,7 +570,7 @@ export default function GenericLeadsAssistant({
           }
           setOpen((value) => !value);
         }}
-        style={{ position: "fixed", left: position.left, top: position.top, zIndex: 1201, width: FAB_SIZE, height: FAB_SIZE, border: "3px solid rgba(255,255,255,0.9)", borderRadius: "50%", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: dragging ? "grabbing" : "grab", color: "#fff", background: "linear-gradient(135deg, #4338ca, #7c3aed)", boxShadow: "0 12px 28px rgba(67, 56, 202, 0.38)", touchAction: "none", userSelect: "none" }}
+        style={{ position: "fixed", left: position.left, top: position.top, zIndex: 1201, width: FAB_SIZE, height: FAB_SIZE, border: "3px solid rgba(255,255,255,0.9)", borderRadius: "50%", display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: dragging ? "grabbing" : "grab", color: "var(--accent-text, #fff)", background: "var(--primary-color, var(--accent-color))", boxShadow: "0 12px 28px color-mix(in srgb, var(--primary-color, var(--accent-color)) 38%, transparent)", touchAction: "none", userSelect: "none" }}
       >
         {open ? <X size={23} /> : <MessageCircle size={23} />}
       </button>

@@ -307,8 +307,8 @@ export default function LiveChat() {
                     padding: '12px 16px',
                     borderBottom: '1px solid var(--border-color)',
                     cursor: 'pointer',
-                    background: isActive ? 'rgba(59, 130, 246, 0.08)' : 'transparent',
-                    borderLeft: isActive ? '3px solid #3b82f6' : '3px solid transparent',
+                    background: isActive ? 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 8%, transparent)' : 'transparent',
+                    borderLeft: isActive ? '3px solid var(--primary-color, var(--accent-color))' : '3px solid transparent',
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
@@ -372,7 +372,7 @@ export default function LiveChat() {
                       onClick={handleAssign}
                       style={{
                         display: 'inline-flex', alignItems: 'center', gap: 6,
-                        background: '#3b82f6', color: '#fff', border: 'none',
+                        background: 'var(--primary-color, var(--accent-color))', color: 'var(--accent-text, #fff)', border: 'none',
                         padding: '6px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 13,
                       }}
                     >
@@ -493,7 +493,7 @@ export default function LiveChat() {
                     disabled={!draft.trim()}
                     style={{
                       display: 'inline-flex', alignItems: 'center', gap: 6,
-                      background: '#3b82f6', color: '#fff', border: 'none',
+                      background: 'var(--primary-color, var(--accent-color))', color: 'var(--accent-text, #fff)', border: 'none',
                       padding: '0 16px', borderRadius: 8, cursor: 'pointer',
                       opacity: draft.trim() ? 1 : 0.5,
                     }}

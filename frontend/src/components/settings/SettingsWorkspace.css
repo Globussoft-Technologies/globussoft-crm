@@ -407,6 +407,7 @@
   .gs-page input[type="checkbox"]:checked { background: var(--settings-accent) !important; border-color: var(--settings-accent) !important; }
   .gs-page input[type="checkbox"]:checked::after { transform: rotate(-45deg) scale(1); }
   [data-theme="dark"] .gs-page[data-settings-vertical="wellness"] input[type="checkbox"]::after { border-color: var(--primary-color); }
+  .gs-page[data-settings-vertical="generic"] input[type="checkbox"].notification-preference-checkbox--workspace:checked::after { border-color: var(--accent-text, #fff); }
   .gs-page input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
   .gs-section[data-settings-section="notifications"] label:has(> input:checked) { background: color-mix(in srgb, var(--settings-accent) 7%, transparent) !important; border-color: color-mix(in srgb, var(--settings-accent) 35%, transparent) !important; }
 }

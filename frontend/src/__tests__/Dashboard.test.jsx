@@ -72,6 +72,26 @@ function renderDashboard(userOverride, initialEntry = '/dashboard') {
 }
 
 describe('<Dashboard />', () => {
+  it('shows enabled Admin KPIs previously excluded from the default layout', async () => {
+    fetchApi.mockImplementation((url) => {
+      if (url === '/api/widgets/me') return Promise.resolve({
+        role: { id: 1, key: 'ADMIN', name: 'Admin' },
+        widgets: [
+          { widgetKey: 'generic-expected-revenue', position: 10, isEnabled: true },
+          { widgetKey: 'generic-total-contacts', position: 20, isEnabled: true },
+          { widgetKey: 'generic-conversion-rate', position: 30, isEnabled: false },
+        ],
+      });
+      if (url.startsWith('/api/contacts?count=1')) return Promise.resolve({ total: 7 });
+      if (url.startsWith('/api/deals/stats')) return Promise.resolve({ totalDeals: 3, expectedValue: 1200 });
+      return Promise.resolve([]);
+    });
+    renderDashboard({ tenant: { id: 1, vertical: 'generic' } });
+    expect(await screen.findByText('Expected Revenue')).toBeInTheDocument();
+    expect(screen.getByText('Total Contacts')).toBeInTheDocument();
+    expect(screen.queryByText('Conversion Rate')).not.toBeInTheDocument();
+  });
+
   it('normalizes New stage labels to the stats API new-lead bucket', () => {
     expect(normalizeDashboardPipelineStageKey('New')).toBe('new-lead');
     expect(normalizeDashboardPipelineStageKey('new-lead')).toBe('new-lead');
@@ -566,7 +586,7 @@ describe('<Dashboard />', () => {
 
   it('refreshes masonry measurements when customization mode or saved sizes change', () => {
     const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
-    expect(source).toMatch(/\}, \[applySavedLayout, keySignature, movable, orderedKeys, resizedCards\]\);/);
+    expect(source).toMatch(/\}, \[applySavedLayout, children, keySignature, movable, orderedKeys, resizedCards\]\);/);
   });
 
   it('marks the grid and cards as editable while customization is active', () => {
@@ -635,14 +655,15 @@ describe('<Dashboard />', () => {
     expect(css).toMatch(/dashboard-time-label\)[\s\S]*overflow-wrap:\s*anywhere/);
   });
 
-  it('keeps Generic CRM KPI headings prominent and responsive', () => {
+  it('matches customized KPI heading and value placement to Won Deals', () => {
     const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
     const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
     expect(source).toMatch(/<h3 className="dashboard-kpi-heading"/);
     expect(source).toMatch(/dashboard-kpi-period[\s\S]*dashboard-kpi-date-range[\s\S]*<\/h3>/);
-    expect(source).toMatch(/className="dashboard-kpi-heading"[\s\S]*fontSize: '1\.1rem'/);
-    expect(css).toMatch(/dashboard-kpi-heading\s*\{[\s\S]*font-size:\s*clamp\(0\.9rem, 1\.1cqw, 1\.1rem\) !important/);
-    expect(css).toMatch(/dashboard-kpi-heading\s*\{[\s\S]*color:\s*var\(--text-primary\) !important/);
+    expect(css).toMatch(/\.dashboard-masonry-grid \.dashboard-kpi-copy > \.dashboard-kpi-heading\s*\{[^}]*font-size:\s*1rem !important[^}]*font-weight:\s*700 !important/);
+    expect(css).toMatch(/\.dashboard-masonry-grid \.dashboard-kpi-card > \.dashboard-kpi-copy\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column/);
+    expect(css).toMatch(/\.dashboard-masonry-grid \.dashboard-kpi-copy > h2\s*\{[^}]*margin:\s*auto 0 0 !important[^}]*text-align:\s*left !important[^}]*font-size:\s*1\.65rem !important/);
+    expect(css).toMatch(/\.dashboard-kpi-tile\[data-dashboard-card\] > \.dashboard-kpi-card,\s*[^{}]*\.dashboard-deal-outcome-card\[data-dashboard-card\]\s*\{[^}]*width:\s*100% !important[^}]*min-height:\s*7\.5rem !important/);
   });
 
   it('keeps KPI icons small and attached to their headings', () => {
@@ -784,7 +805,7 @@ describe('<Dashboard />', () => {
   it('remeasures masonry rows after viewport or saved-size changes', () => {
     const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
     expect(source).toMatch(/window\.addEventListener\('resize', updateRowSpans\)/);
-    expect(source).toMatch(/\[applySavedLayout, keySignature, movable, orderedKeys, resizedCards\]/);
+    expect(source).toMatch(/\[applySavedLayout, children, keySignature, movable, orderedKeys, resizedCards\]/);
   });
 
   it('uses fine masonry rows so mixed-height cards do not create visible gaps', () => {
@@ -836,9 +857,8 @@ describe('<Dashboard />', () => {
     renderDashboard({ user: { id: 2, role: 'USER' } });
 
     expect(screen.queryByText('My Closed Revenue')).not.toBeInTheDocument();
-    expect(screen.getByText('Open Pipeline by Stage')).toBeInTheDocument();
-    expect(screen.getAllByText('My Pending Tasks').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Configured Deal')).not.toBeInTheDocument();
+    expect(await screen.findByText('Open Pipeline by Stage')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Recent 5 Deals' })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Dashboard date preset' })).not.toBeInTheDocument();
   });
 
@@ -1246,7 +1266,7 @@ describe('<Dashboard />', () => {
   it('keeps the fixed all-time default layout independent from customization', () => {
     const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
     expect(source).toMatch(/const DEFAULT_GENERIC_DASHBOARD_WIDGET_KEYS = \[/);
-    expect(source).toMatch(/const \[dashboardViewMode, setDashboardViewMode\] = useState\('default'\)/);
+    expect(source).toMatch(/const \[dashboardViewMode, setDashboardViewMode\] = useState\(\(\) => readDashboardViewMode\(dashboardCustomizationStorageKey\)\)/);
     expect(source).toMatch(/dashboardViewMode === 'default'[\s\S]*datePresets.*\['all'\]/);
     expect(source).toMatch(/applySavedLayout=\{isGenericCrm && dashboardViewMode === 'custom'\}/);
     expect(source).toMatch(/dashboardViewMode === 'custom'[\s\S]*Default layout/);

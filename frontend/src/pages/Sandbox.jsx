@@ -186,7 +186,7 @@ export default function Sandbox() {
             onClick={() => setShowCreate(true)}
             style={{
               padding: '0.6rem 1.1rem', borderRadius: '8px', cursor: 'pointer',
-              background: 'var(--accent-color)', color: '#fff', border: 'none',
+              background: 'var(--accent-color)', color: 'var(--accent-text, #fff)', border: 'none',
               display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 600,
             }}
           >
@@ -346,7 +346,7 @@ export default function Sandbox() {
                 disabled={creating}
                 style={{
                   padding: '0.55rem 1.1rem', borderRadius: '8px', cursor: creating ? 'wait' : 'pointer',
-                  background: 'var(--accent-color)', color: '#fff', border: 'none', fontWeight: 600,
+                  background: 'var(--accent-color)', color: 'var(--accent-text, #fff)', border: 'none', fontWeight: 600,
                   display: 'flex', alignItems: 'center', gap: '0.4rem',
                 }}
               >

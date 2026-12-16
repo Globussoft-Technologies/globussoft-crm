@@ -1423,17 +1423,15 @@ export default function App() {
     document.body.setAttribute("data-vertical", v);
   }, [tenant]);
 
-  // Inject dynamic theme color from tenant.themeColor.
-  // When set, overrides the static --primary-color / --accent-color defined in
-  // the vertical CSS files (wellness.css, travel.css, index.css).  The sidebar,
-  // buttons, focus rings, active-nav indicators, and every other element that
-  // reads var(--primary-color) or var(--accent-color) will pick up the tenant's
-  // chosen color automatically  in both light and dark modes.
+  // Inject the tenant theme color into shared accent consumers. Generic CRM
+  // also mirrors it to --primary-color so selected states and focus treatments
+  // follow branding; Wellness and Travel keep their vertical primary palettes.
   // tenant.brandColor remains untouched  it drives sidebar section labels only.
   // When cleared, removes the inline custom properties so the vertical CSS
   // defaults take back over with no residual stale values.
   useEffect(() => {
     const raw = tenant?.themeColor || "";
+    const vertical = tenant?.vertical || "generic";
     const valid = /^#[0-9a-fA-F]{6}$/.test(raw);
     // Inject onto document.body  body carries data-vertical="wellness", so
     // inline styles here beat the [data-vertical="wellness"] CSS class rules
@@ -1456,6 +1454,17 @@ export default function App() {
       // --sidebar-bg / --sidebar-bg-deep / --accent-bg follow the theme color
       // so the sidebar and tenant chip update together with buttons.
       el.style.setProperty("--accent-color", raw);
+      // Generic pages also use --primary-color for selected states and focus
+      // treatments. Keep that token tied to the tenant brand instead of its
+      // static stylesheet default. Wellness and Travel retain their own
+      // vertical-specific primary palettes.
+      if (vertical === "generic") {
+        el.style.setProperty("--primary-color", raw);
+        el.style.setProperty("--primary-hover", hoverHex);
+      } else {
+        el.style.removeProperty("--primary-color");
+        el.style.removeProperty("--primary-hover");
+      }
       el.style.setProperty("--accent-hover", hoverHex);
       el.style.setProperty("--accent-glow", glowRgba);
       el.style.setProperty("--subtle-bg", subtleBg);
@@ -1493,6 +1502,8 @@ export default function App() {
       );
     } else {
       el.style.removeProperty("--accent-color");
+      el.style.removeProperty("--primary-color");
+      el.style.removeProperty("--primary-hover");
       el.style.removeProperty("--accent-hover");
       el.style.removeProperty("--accent-glow");
       el.style.removeProperty("--subtle-bg");
@@ -1504,7 +1515,7 @@ export default function App() {
       el.style.removeProperty("--accent-peach");
       el.style.removeProperty("--accent-peach-hover");
     }
-  }, [tenant?.themeColor]);
+  }, [tenant?.themeColor, tenant?.vertical]);
 
   // Theme toggle. Uses the View Transitions API in browsers that support it
   // (Chrome/Edge 111+, Safari 18+) so the swap is a GPU-composited crossfade

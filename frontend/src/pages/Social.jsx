@@ -174,7 +174,7 @@ export default function Social() {
       onClick={() => setTab(key)}
       style={{
         padding: '0.6rem 1rem',
-        background: tab === key ? 'rgba(99,102,241,0.18)' : 'transparent',
+        background: tab === key ? 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 18%, transparent)' : 'transparent',
         color: tab === key ? 'var(--accent-color)' : 'var(--text-secondary)',
         border: 'none',
         borderBottom: tab === key ? '2px solid var(--accent-color)' : '2px solid transparent',

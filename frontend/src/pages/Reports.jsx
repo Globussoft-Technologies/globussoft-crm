@@ -14,7 +14,7 @@ import { AuthContext } from '../App';
 import ColumnPicker from '../components/ColumnPicker';
 import FilterPanel from '../components/FilterPanel';
 
-import { PieChart as PieChartIcon, CircleDot, Upload, Filter, Calendar, Table, BarChart3, AreaChart as AreaChartIcon, Clock, Mail, ArrowLeft, ChevronDown, RefreshCw, X, Info } from 'lucide-react';
+import { PieChart as PieChartIcon, CircleDot, Upload, Filter, Calendar, Table, BarChart3, AreaChart as AreaChartIcon, Clock, Mail, ChevronDown, RefreshCw, X, Info } from 'lucide-react';
 
 const COLORS = ['#3b82f6', '#a855f7', '#10b981', '#f59e0b', '#ef4444', '#ec4899', '#6366f1', '#14b8a6'];
 const GENERIC_DETAIL_LIMIT_OPTIONS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
@@ -964,7 +964,6 @@ export default function Reports() {
       <header className="reports-page__header" style={{ marginBottom: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            {isGeneric && <button type="button" aria-label="Go back" onClick={() => window.history.back()} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, padding: 0, border: '1px solid var(--border-color)', borderRadius: 6, background: 'var(--surface-color)', color: 'var(--text-primary)', cursor: 'pointer' }}><ArrowLeft size={16} /></button>}
             <BarChart3 size={22} color="var(--primary-color, var(--accent-color))" aria-hidden="true" />
             <h1 style={{ fontSize: '2rem', fontWeight: 'bold', margin: 0 }}>Reports & Analytics</h1>
             {isGeneric && (

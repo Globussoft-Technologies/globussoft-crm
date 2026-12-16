@@ -63,8 +63,8 @@
     },
     {
       "pattern": "Dashboard-*.css",
-      "maxKB": 135,
-      "comment": "PR #1749 adds responsive Generic dashboard layouts, widget cards, and customization controls. The production build measures 122.0 KB; keep a dedicated cap so dashboard styling growth remains visible."
+      "maxKB": 150,
+      "comment": "Commit 7e2dace74 adds responsive Generic dashboard grid rules, edit and loading states, and tenant-aware colors. The lazy dashboard stylesheet measures 144.4 KB in production, leaving 5.6 KB under this cap."
     },
     {
       "pattern": "Territories-*.js",
@@ -146,7 +146,8 @@
     "//previous-total-bump-3": "7950→8150 on 2026-09-15: PR #1441 adds lazy-loaded contact/deal profile workflows and the standalone email composer, bringing total JS to 8027.5 KB. No new runtime dependency was added; this preserves 122.5 KB headroom while retaining per-chunk limits.",
     "//previous-total-bump-2": "7850→7950 on 2026-09-10: PR #1432 added the lazy-loaded TMC teacher and parent portal screens, bringing total JS to 7885.4 KB. The feature adds no new dependency; this restores 64.6 KB of total-budget headroom while retaining the existing per-chunk limits.",
     "//previous-total-bump": "7800→7850 on 2026-09-04: PR #1404 added the wellness patient-signature workflow and pushed total JS to 7803.4 KB. This small increase restored 46.6 KB headroom; no new dependency was introduced.",
-    "all-css-maxKB": 1495,
+    "all-css-maxKB": 1525,
+    "//generic-dashboard-responsive-css": "1495 to 1525 KB: commit 7e2dace74 adds responsive Generic dashboard styling and updates shared page controls and theme styles. The production build measures 1514.4 KB total CSS, leaving 10.6 KB of headroom.",
     "//pr1759-demo-call-css": "PR #1759 adds the Generic Leads demo call toolbar animation, call states, recording player and transcript styles. CI run 49795914942 measured 1492.2 KB of total CSS. Allow 5 KB above the previous 1490 KB budget.",
     "//pr1749-dashboard-css": "PR #1749 adds responsive Generic dashboard cards, layout controls, and widget customization styling to the lazy Dashboard route. CI and Node 24 Windows builds measure 1466.5 KB total CSS; raise the cap to 1490 KB to retain 23.5 KB headroom, with a 135 KB per-dashboard-chunk cap.",
     "//pr1747-css-ci": "2026-12-14: PR #1747 full-validation build (run 49213180278) measures 1341.9 KB of aggregate CSS after the generic expense/invoice and billing settings UI landed alongside the scoped Generic and Travel styles. Raise the total cap by 20 KB to retain 18.1 KB headroom; all JavaScript and per-chunk caps remain unchanged.",

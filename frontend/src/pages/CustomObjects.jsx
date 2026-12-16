@@ -43,7 +43,7 @@ export default function CustomObjects() {
         <div>
           <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 4 }}>Custom Objects Builder<PageHeaderInfo popover description="Visually prototype custom SQL-level CRM schema objects traversing native UI wrappers." /></h1>
         </div>
-        <button onClick={() => setShowAdd(true)} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#ec4899', color: '#fff' }}>
+        <button onClick={() => setShowAdd(true)} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'var(--primary-color, var(--accent-color))', color: 'var(--accent-text, #fff)' }}>
           <Plus size={18} /> Create Entity
         </button>
       </header>
@@ -130,7 +130,7 @@ export default function CustomObjects() {
 
               <div className="custom-object-modal-actions custom-object-create-modal__footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '1rem' }}>
                 <button type="button" className="custom-object-create-modal__cancel" onClick={()=>setShowAdd(false)} style={{ cursor: 'pointer' }}>Cancel</button>
-                <button type="submit" className="btn-primary" style={{ background: '#ec4899', border: 'none', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><CheckCircle2 size={18}/> Create Schema</button>
+                <button type="submit" className="btn-primary" style={{ background: 'var(--primary-color, var(--accent-color))', color: 'var(--accent-text, #fff)', border: 'none', display: 'flex', alignItems: 'center', gap: '0.5rem' }}><CheckCircle2 size={18}/> Create Schema</button>
               </div>
             </form>
           </div>

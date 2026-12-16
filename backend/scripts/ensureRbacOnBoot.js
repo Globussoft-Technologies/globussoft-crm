@@ -49,6 +49,12 @@ const {
 const GENERIC_SIDEBAR_PERMISSION_MIGRATION_KEY = 'rbac.genericSidebarPermissions.v1';
 const GENERIC_ROLE_BASELINES_MIGRATION_KEY = 'rbac.genericRoleBaselines.v1';
 const GENERIC_WIDGET_DEFAULTS_MIGRATION_KEY = 'rbac.genericWidgetDefaults.v1';
+const GENERIC_ADMIN_DEFAULT_WIDGETS_MIGRATION_KEY = 'rbac.genericAdminDefaultWidgets.v1';
+const GENERIC_ADMIN_DEFAULT_ONLY_WIDGET_KEYS = [
+  'generic-expected-revenue',
+  'generic-total-contacts',
+  'generic-conversion-rate',
+];
 const GENERIC_ROLE_BASELINE_PERMISSIONS = ['dashboards.read'];
 const NOTIFICATION_SETTINGS_BASELINE_PERMISSIONS = [
   'settings.read',
@@ -744,6 +750,61 @@ async function migrateGenericWidgetDefaults(stats, tenantId) {
     create: {
       tenantId,
       key: GENERIC_WIDGET_DEFAULTS_MIGRATION_KEY,
+      value: '1',
+      category: 'migration',
+    },
+  });
+}
+
+/**
+ * Add the three dashboard KPIs that were previously omitted from the Generic
+ * CRM widget picker to the Admin role once. Other roles and later Admin
+ * layout edits remain untouched.
+ */
+async function migrateGenericAdminDefaultWidgets(stats, tenantId) {
+  const marker = await prisma.tenantSetting.findUnique({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: GENERIC_ADMIN_DEFAULT_WIDGETS_MIGRATION_KEY,
+      },
+    },
+    select: { id: true },
+  });
+  if (marker) return;
+
+  const catalogKeys = new Set(
+    getWidgetCatalogForVertical('generic').map((widget) => widget.key),
+  );
+  const adminRoles = await prisma.role.findMany({
+    where: { tenantId, key: 'ADMIN' },
+    include: { widgets: true },
+  });
+
+  for (const role of adminRoles) {
+    const existing = new Set((role.widgets || []).map((widget) => widget.widgetKey));
+    let position = Math.max(0, ...(role.widgets || []).map((widget) => Number(widget.position) || 0));
+    for (const widgetKey of GENERIC_ADMIN_DEFAULT_ONLY_WIDGET_KEYS) {
+      if (!catalogKeys.has(widgetKey) || existing.has(widgetKey)) continue;
+      position += 10;
+      await prisma.roleWidget.create({
+        data: { roleId: role.id, widgetKey, position, isEnabled: true },
+      });
+      stats.widgetsCreated = (stats.widgetsCreated || 0) + 1;
+    }
+  }
+
+  await prisma.tenantSetting.upsert({
+    where: {
+      tenantId_key: {
+        tenantId,
+        key: GENERIC_ADMIN_DEFAULT_WIDGETS_MIGRATION_KEY,
+      },
+    },
+    update: { value: '1', category: 'migration' },
+    create: {
+      tenantId,
+      key: GENERIC_ADMIN_DEFAULT_WIDGETS_MIGRATION_KEY,
       value: '1',
       category: 'migration',
     },
@@ -1715,6 +1776,7 @@ async function provisionTenantRbacInternal(stats, tenantId, vertical) {
       await migrateGenericSidebarPermissions(stats, tenantId);
       await migrateGenericRoleBaselines(stats, tenantId);
       await migrateGenericWidgetDefaults(stats, tenantId);
+      await migrateGenericAdminDefaultWidgets(stats, tenantId);
     }
     if (vertical === 'travel') {
       await migrateTravelSidebarPermissions(stats, tenantId);

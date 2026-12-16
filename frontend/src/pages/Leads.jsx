@@ -2701,7 +2701,7 @@ function CreateLeadFieldsPicker({
               Choose the fields shown when you create a lead.
             </p>
             <div style={{ display: "flex", gap: "0.45rem", marginTop: "0.55rem", flexWrap: "wrap" }}>
-              <strong style={{ padding: "0.35rem 0.6rem", borderRadius: 999, background: "#eef2ff", color: "#4338ca", fontSize: "0.72rem", lineHeight: 1, whiteSpace: "nowrap" }}>Total fields: {fields.length}</strong>
+              <strong style={{ padding: "0.35rem 0.6rem", borderRadius: 999, background: "color-mix(in srgb, var(--primary-color, var(--accent-color)) 8%, transparent)", color: "var(--primary-color, var(--accent-color))", fontSize: "0.72rem", lineHeight: 1, whiteSpace: "nowrap" }}>Total fields: {fields.length}</strong>
               <strong style={{ padding: "0.35rem 0.6rem", borderRadius: 999, background: "#ecfdf5", color: "#047857", fontSize: "0.72rem", lineHeight: 1, whiteSpace: "nowrap" }}>Selected fields: {selectedFieldCount}</strong>
             </div>
           </div>
@@ -12547,7 +12547,7 @@ const Leads = ({ initialListState = null } = {}) => {
             {hasActiveLeadFilters && (
               <button
                 type="button"
-                className="btn-secondary"
+                className="btn-secondary leads-reset-filters-trigger"
                 onClick={resetFilters}
                 style={{
                   display: "inline-flex",

@@ -461,7 +461,7 @@ function SearchableMappingFieldSelect({ value, options, onChange, ariaLabel, tit
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
-        style={{ width: "100%", height: 36, minHeight: 0, padding: "0.4rem 0.65rem", border: `1px solid ${highlightEmpty && !value ? "var(--accent-color)" : "var(--border-color)"}`, borderRadius: 8, background: highlightEmpty && !value ? "var(--accent-bg, #eef2ff)" : "var(--input-bg, var(--surface-color, #fff))", color: "var(--text-primary, inherit)", font: "inherit", fontWeight: highlightEmpty && !value ? 600 : "inherit", textAlign: "left", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer" }}
+        style={{ width: "100%", height: 36, minHeight: 0, padding: "0.4rem 0.65rem", border: `1px solid ${highlightEmpty && !value ? "var(--accent-color)" : "var(--border-color)"}`, borderRadius: 8, background: highlightEmpty && !value ? "var(--accent-bg, #eef2ff)" : "var(--input-bg, var(--surface-color, #fff))", color: highlightEmpty && !value ? "var(--accent-text, #fff)" : "var(--text-primary, inherit)", font: "inherit", fontWeight: highlightEmpty && !value ? 600 : "inherit", textAlign: "left", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer" }}
       >
         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{triggerLabel || getMappingFieldLabel(selected) || emptyLabel}</span>
         <ChevronDown size={16} aria-hidden="true" />
@@ -483,13 +483,13 @@ function SearchableMappingFieldSelect({ value, options, onChange, ariaLabel, tit
             <span><span aria-hidden="true" style={{ display: "inline-block", width: 7, height: 7, marginRight: 4, borderRadius: "50%", background: "#374151" }} />Default field</span>
             <span><span aria-hidden="true" style={{ display: "inline-block", width: 7, height: 7, marginRight: 4, borderRadius: "50%", background: "#4338ca" }} />Custom field</span>
           </div>
-          <button className="generic-import-mapping-picker-add" type="button" role="option" aria-selected={value === "__add_new_field__"} onClick={() => choose("__add_new_field__")} style={{ width: "100%", padding: "0.45rem 0.35rem", border: 0, background: value === "__add_new_field__" ? "var(--accent-bg, #eef2ff)" : "transparent", color: "inherit", textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}><span style={{ whiteSpace: "nowrap" }}>＋ Add new field</span><span style={{ color: "var(--text-secondary)", fontSize: "0.7rem", fontWeight: 600, whiteSpace: "nowrap" }}>Total fields: {options.length}</span></button>
+          <button className="generic-import-mapping-picker-add" type="button" role="option" aria-selected={value === "__add_new_field__"} onClick={() => choose("__add_new_field__")} style={{ width: "100%", padding: "0.45rem 0.35rem", border: 0, background: value === "__add_new_field__" ? "var(--accent-bg, #eef2ff)" : "transparent", color: value === "__add_new_field__" ? "var(--accent-text, #fff)" : "inherit", textAlign: "left", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}><span style={{ whiteSpace: "nowrap" }}>＋ Add new field</span><span style={{ color: value === "__add_new_field__" ? "var(--accent-text, #fff)" : "var(--text-secondary)", fontSize: "0.7rem", fontWeight: 600, whiteSpace: "nowrap" }}>Total fields: {options.length}</span></button>
           </div>
           <div className="generic-import-mapping-picker-options" data-testid="generic-import-mapping-picker-options">
           {filteredOptions.map((field) => {
             const fieldValue = getMappingFieldValue(field);
             const isDefaultField = !String(field.key || "").startsWith("cf_");
-            return <button key={field.id || fieldValue} type="button" role="option" aria-selected={fieldValue === value} onClick={() => choose(fieldValue)} style={{ width: "100%", padding: "0.45rem 0.5rem", border: 0, background: fieldValue === value ? "var(--accent-bg, #eef2ff)" : "transparent", color: isDefaultField ? "inherit" : "#4338ca", fontWeight: "inherit", textAlign: "left", cursor: "pointer" }}>{getMappingFieldLabel(field)}</button>;
+            return <button key={field.id || fieldValue} type="button" role="option" aria-selected={fieldValue === value} onClick={() => choose(fieldValue)} style={{ width: "100%", padding: "0.45rem 0.5rem", border: 0, background: fieldValue === value ? "var(--accent-bg, #eef2ff)" : "transparent", color: fieldValue === value ? "var(--accent-text, #fff)" : isDefaultField ? "inherit" : "var(--primary-color, var(--accent-color))", fontWeight: "inherit", textAlign: "left", cursor: "pointer" }}>{getMappingFieldLabel(field)}</button>;
           })}
           {!filteredOptions.length && <div style={{ padding: "0.5rem", color: "var(--text-secondary)", fontSize: "0.85rem" }}>No CRM fields found</div>}
           </div>
@@ -2778,8 +2778,8 @@ function ImportModal({
             </p>
             {currentSalesOwnerIssue.staff?.deactivatedAt && (
               <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
-                <button type="button" className="btn-secondary" aria-pressed={staffResolutionDraft.action === "keep"} onClick={() => setStaffResolutionDraft((current) => ({ ...current, action: "keep" }))} style={staffResolutionDraft.action === "keep" ? { background: "var(--primary-color, var(--accent-color))", color: "#fff", borderColor: "var(--primary-color, var(--accent-color))" } : undefined}>Keep in {currentSalesOwnerIssue.value}&apos;s name</button>
-                <button type="button" className="btn-secondary" aria-pressed={staffResolutionDraft.action === "assign"} onClick={() => setStaffResolutionDraft((current) => ({ ...current, action: "assign" }))} style={staffResolutionDraft.action === "assign" ? { background: "var(--primary-color, var(--accent-color))", color: "#fff", borderColor: "var(--primary-color, var(--accent-color))" } : undefined}>Reassign to active staff</button>
+                <button type="button" className="btn-secondary" aria-pressed={staffResolutionDraft.action === "keep"} onClick={() => setStaffResolutionDraft((current) => ({ ...current, action: "keep" }))} style={staffResolutionDraft.action === "keep" ? { background: "var(--primary-color, var(--accent-color))", color: "var(--accent-text, #fff)", borderColor: "var(--primary-color, var(--accent-color))" } : undefined}>Keep in {currentSalesOwnerIssue.value}&apos;s name</button>
+                <button type="button" className="btn-secondary" aria-pressed={staffResolutionDraft.action === "assign"} onClick={() => setStaffResolutionDraft((current) => ({ ...current, action: "assign" }))} style={staffResolutionDraft.action === "assign" ? { background: "var(--primary-color, var(--accent-color))", color: "var(--accent-text, #fff)", borderColor: "var(--primary-color, var(--accent-color))" } : undefined}>Reassign to active staff</button>
               </div>
             )}
             {!currentSalesOwnerIssue.staff && currentSalesOwnerIssue.target === "assignedTo" && (
@@ -2787,7 +2787,7 @@ function ImportModal({
                 <button type="button" className="btn-secondary" onClick={() => { setStaffResolutionOpen(false); setStaffResolutionRef(""); openInlineStaffModal(); }}>
                   Add {currentSalesOwnerIssue.value} to Staff
                 </button>
-                <button type="button" className="btn-secondary" aria-pressed={staffResolutionDraft.action === "assign"} onClick={() => setStaffResolutionDraft((current) => ({ ...current, action: "assign" }))} style={staffResolutionDraft.action === "assign" ? { background: "var(--primary-color, var(--accent-color))", color: "#fff", borderColor: "var(--primary-color, var(--accent-color))" } : undefined}>
+                <button type="button" className="btn-secondary" aria-pressed={staffResolutionDraft.action === "assign"} onClick={() => setStaffResolutionDraft((current) => ({ ...current, action: "assign" }))} style={staffResolutionDraft.action === "assign" ? { background: "var(--primary-color, var(--accent-color))", color: "var(--accent-text, #fff)", borderColor: "var(--primary-color, var(--accent-color))" } : undefined}>
                   Reassign to active staff
                 </button>
               </div>
@@ -2910,7 +2910,7 @@ function ImportModal({
               const completed = wizardStep > stepNumber;
               const current = wizardStep === stepNumber;
               return <div key={step} style={{ flex: 1, display: "flex", position: "relative", zIndex: 1, flexDirection: "column", alignItems: "center", gap: 7, textAlign: "center", fontWeight: current || completed ? 700 : 500, color: current || completed ? "var(--accent-color)" : "var(--text-secondary)" }}>
-                <span style={{ display: "grid", placeItems: "center", width: 30, height: 30, borderRadius: "50%", border: `2px solid ${current || completed ? "var(--accent-color)" : "var(--border-color, #d8dee9)"}`, background: completed ? "var(--accent-color)" : "var(--modal-bg, #ffffff)", color: completed ? "#ffffff" : current ? "var(--accent-color)" : "var(--text-secondary)", fontWeight: 700 }}>{completed ? "✓" : stepNumber}</span>
+                <span style={{ display: "grid", placeItems: "center", width: 30, height: 30, borderRadius: "50%", border: `2px solid ${current || completed ? "var(--accent-color)" : "var(--border-color, #d8dee9)"}`, background: completed ? "var(--accent-color)" : "var(--modal-bg, #ffffff)", color: completed && genericLeadWizard ? "var(--accent-text, #fff)" : completed ? "#ffffff" : current ? "var(--accent-color)" : "var(--text-secondary)", fontWeight: 700 }}>{completed ? "✓" : stepNumber}</span>
                 <span>{step}</span>
               </div>;
             })}
@@ -2922,7 +2922,7 @@ function ImportModal({
             <div style={{ display: "flex", justifyContent: "center", gap: "1rem", margin: "2rem 0" }}>
               {["leads"].map((mode) => {
                 const selected = genericImportMode === mode;
-                return <button key={mode} type="button" onClick={() => setGenericImportMode(mode)} aria-pressed={selected} style={{ width: 210, minHeight: 190, padding: "2rem 1rem", border: `${selected ? 2 : 1}px solid ${selected ? "var(--accent-color)" : "var(--border-color)"}`, borderRadius: 12, background: selected ? "var(--accent-bg)" : "transparent", color: "inherit", cursor: "pointer" }}><FileText size={28} /><h3>{mode === "leads" ? "Leads" : "Leads and accounts"}</h3><p>{mode === "leads" ? "My file has information about leads" : "My file has people and their companies"}</p></button>;
+                return <button key={mode} type="button" onClick={() => setGenericImportMode(mode)} aria-pressed={selected} style={{ width: 210, minHeight: 190, padding: "2rem 1rem", border: `${selected ? 2 : 1}px solid ${selected ? "var(--accent-color)" : "var(--border-color)"}`, borderRadius: 12, background: selected ? "var(--accent-bg)" : "transparent", color: genericLeadWizard && selected ? "var(--accent-text, #fff)" : "inherit", cursor: "pointer" }}><FileText size={28} /><h3>{mode === "leads" ? "Leads" : "Leads and accounts"}</h3><p>{mode === "leads" ? "My file has information about leads" : "My file has people and their companies"}</p></button>;
               })}
             </div>
             <div style={{ display: "flex", justifyContent: "center", gap: "0.75rem" }}>

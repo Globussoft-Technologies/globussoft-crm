@@ -2118,7 +2118,7 @@ export default function Staff() {
               padding: "0.55rem 1rem",
               borderRadius: "8px",
               background: "var(--primary-color, var(--accent-color))",
-              color: "#fff",
+              color: "var(--accent-text, #fff)",
               border: "1px solid var(--primary-color, var(--accent-color))",
               fontSize: "0.875rem",
               fontWeight: 600,

@@ -1698,8 +1698,12 @@ export default function Settings() {
                       border: `2px solid ${theme === value ? "var(--accent-color)" : "var(--border-color)"}`,
                       background:
                         theme === value
-                          ? "rgba(59, 130, 246, 0.1)"
-                          : "rgba(59, 130, 246, 0.02)",
+                          ? isGenericVertical
+                            ? "color-mix(in srgb, var(--primary-color, var(--accent-color)) 10%, transparent)"
+                            : "rgba(59, 130, 246, 0.1)"
+                          : isGenericVertical
+                            ? "color-mix(in srgb, var(--primary-color, var(--accent-color)) 2%, transparent)"
+                            : "rgba(59, 130, 246, 0.02)",
                       cursor: "pointer",
                       transition: "all 0.2s ease",
                     }}
@@ -1707,9 +1711,13 @@ export default function Settings() {
                     data-selected={theme === value}
                     onMouseEnter={(e) => {
                       if (theme !== value) {
-                        e.currentTarget.style.borderColor = "#3b82f6";
+                        e.currentTarget.style.borderColor = isGenericVertical
+                          ? "var(--primary-color, var(--accent-color))"
+                          : "#3b82f6";
                         e.currentTarget.style.background =
-                          "rgba(59, 130, 246, 0.08)";
+                          isGenericVertical
+                            ? "color-mix(in srgb, var(--primary-color, var(--accent-color)) 8%, transparent)"
+                            : "rgba(59, 130, 246, 0.08)";
                       }
                     }}
                     onMouseLeave={(e) => {
@@ -1717,7 +1725,9 @@ export default function Settings() {
                         e.currentTarget.style.borderColor =
                           "var(--border-color)";
                         e.currentTarget.style.background =
-                          "rgba(59, 130, 246, 0.02)";
+                          isGenericVertical
+                            ? "color-mix(in srgb, var(--primary-color, var(--accent-color)) 2%, transparent)"
+                            : "rgba(59, 130, 246, 0.02)";
                       }
                     }}
                   >
@@ -2568,7 +2578,7 @@ export default function Settings() {
 
           {/* Notification Preferences Card */}
           {canUseNotificationSettings && (
-            <SettingsSection section="notifications" surface="notification_settings"><NotificationPreferencesCard notify={notify} isTravel={ctxTenant?.vertical === "travel"} canManageEmailRecipients={canManageEmailRecipients} /></SettingsSection>
+            <SettingsSection section="notifications" surface="notification_settings"><NotificationPreferencesCard notify={notify} isTravel={ctxTenant?.vertical === "travel"} isGeneric={ctxTenant?.vertical === "generic"} canManageEmailRecipients={canManageEmailRecipients} /></SettingsSection>
           )}
 
           {/* Branding Card */}
@@ -4717,7 +4727,7 @@ function AiProviderConfigCard({ notify }) {
 }
 
 // Notification Preferences — per-user opt-in/out of categories, channels, and quiet hours
-function NotificationPreferencesCard({ notify, isTravel = false, canManageEmailRecipients = false }) {
+function NotificationPreferencesCard({ notify, isTravel = false, isGeneric = false, canManageEmailRecipients = false }) {
   const [prefs, setPrefs] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -4962,7 +4972,7 @@ function NotificationPreferencesCard({ notify, isTravel = false, canManageEmailR
                   <span style={{ position: "relative", width: 34, height: 20, flexShrink: 0 }}>
                     <input id={`settings-notification-channel-${channel.key}`} aria-label={channel.label} type="checkbox" checked={enabled} disabled={Boolean(channelSaving)} onChange={() => handleChannelToggle(channel.key)} style={{ opacity: 0, position: "absolute", inset: 0, margin: 0, cursor: channelSaving ? "wait" : "pointer", zIndex: 1 }} />
                     <span aria-hidden="true" style={{ display: "block", width: 34, height: 20, borderRadius: 999, background: enabled ? "var(--accent-color)" : "var(--border-color)", transition: "background 0.15s ease" }}>
-                      <span style={{ display: "block", width: 14, height: 14, borderRadius: "50%", background: "#fff", transform: enabled ? "translate(17px, 3px)" : "translate(3px, 3px)", transition: "transform 0.15s ease", boxShadow: "0 1px 2px rgba(0,0,0,0.18)" }} />
+                      <span style={{ display: "block", width: 14, height: 14, borderRadius: "50%", background: enabled && isGeneric ? "var(--accent-text, #fff)" : "#fff", transform: enabled ? "translate(17px, 3px)" : "translate(3px, 3px)", transition: "transform 0.15s ease", boxShadow: "0 1px 2px rgba(0,0,0,0.18)" }} />
                     </span>
                   </span>
                 </label>
@@ -4994,8 +5004,8 @@ function NotificationPreferencesCard({ notify, isTravel = false, canManageEmailR
             {channelOptions.map((channel) => { const Icon = channel.icon; return <div key={channel.key} style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, padding: "0.35rem 0.15rem", fontSize: "0.64rem", color: "var(--text-secondary)", background: "var(--surface-color)" }}><Icon size={14} aria-hidden="true" /><span>{channel.shortLabel}</span></div>; })}
             {categoryOptions.map((category) => (
               <React.Fragment key={category.key}>
-                <label style={{ display: "flex", alignItems: "center", gap: "0.45rem", minWidth: 0, padding: "0.48rem 0.7rem", borderTop: "1px solid var(--border-color)", fontSize: "0.78rem", color: "var(--text-primary)", cursor: "pointer" }}><input aria-label={`${category.label} enabled`} type="checkbox" checked={prefs.categoryToggles[category.key] !== false} onChange={() => handleCategoryToggle(category.key)} /><span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{category.label}</span></label>
-                {channelOptions.map((channel) => { const globallyEnabled = prefs.channels[channel.key] !== false; const categoryEnabled = prefs.categoryToggles[category.key] !== false; return <label key={`${category.key}-${channel.key}`} style={{ display: "flex", alignItems: "center", justifyContent: "center", borderTop: "1px solid var(--border-color)", background: globallyEnabled && categoryEnabled ? "transparent" : "var(--surface-color)" }}><input aria-label={`${category.label} ${channel.label}`} type="checkbox" disabled={!globallyEnabled || !categoryEnabled} checked={prefs.channels.byCategory?.[category.key]?.[channel.key] !== false} onChange={() => handleCategoryChannelToggle(category.key, channel.key)} /></label>; })}
+                <label style={{ display: "flex", alignItems: "center", gap: "0.45rem", minWidth: 0, padding: "0.48rem 0.7rem", borderTop: "1px solid var(--border-color)", fontSize: "0.78rem", color: "var(--text-primary)", cursor: "pointer" }}><input className={isGeneric ? "notification-preference-checkbox notification-preference-checkbox--workspace" : undefined} aria-label={`${category.label} enabled`} type="checkbox" checked={prefs.categoryToggles[category.key] !== false} onChange={() => handleCategoryToggle(category.key)} /><span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{category.label}</span></label>
+                {channelOptions.map((channel) => { const globallyEnabled = prefs.channels[channel.key] !== false; const categoryEnabled = prefs.categoryToggles[category.key] !== false; return <label key={`${category.key}-${channel.key}`} style={{ display: "flex", alignItems: "center", justifyContent: "center", borderTop: "1px solid var(--border-color)", background: globallyEnabled && categoryEnabled ? "transparent" : "var(--surface-color)" }}><input className={isGeneric ? "notification-preference-checkbox notification-preference-checkbox--workspace" : undefined} aria-label={`${category.label} ${channel.label}`} type="checkbox" disabled={!globallyEnabled || !categoryEnabled} checked={prefs.channels.byCategory?.[category.key]?.[channel.key] !== false} onChange={() => handleCategoryChannelToggle(category.key, channel.key)} /></label>; })}
               </React.Fragment>
             ))}
           </div>

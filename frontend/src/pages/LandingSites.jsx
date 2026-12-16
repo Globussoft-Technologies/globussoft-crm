@@ -934,7 +934,7 @@ export default function LandingSites() {
 
                     <div style={{ display: 'inline-flex', gap: '0.35rem', alignItems: 'center', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
 
-                      <span style={{ padding: '0.18rem 0.55rem', borderRadius: 999, fontSize: '0.7rem', fontWeight: 700, background: 'rgba(79,70,229,0.12)', color: '#4f46e5' }}>{page.sectorLabel || 'General'}</span>
+                      <span style={{ padding: '0.18rem 0.55rem', borderRadius: 999, fontSize: '0.7rem', fontWeight: 700, background: 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 12%, transparent)', color: 'var(--primary-color, var(--accent-color))' }}>{page.sectorLabel || 'General'}</span>
 
                       {isPinned && (
                         <span style={{ padding: '0.18rem 0.55rem', borderRadius: 999, fontSize: '0.7rem', fontWeight: 700, background: 'rgba(184,137,59,0.15)', color: '#b8893b' }}>Pinned</span>

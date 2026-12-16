@@ -230,7 +230,7 @@ function DetailModal({ test, onClose, onAction }) {
           {test.status === 'DRAFT' && (
             <button
               onClick={() => onAction('start', test)}
-              style={{ padding: '0.55rem 0.9rem', background: '#3b82f6', color: '#fff', border: 'none', borderRadius: '10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 600 }}
+              style={{ padding: '0.55rem 0.9rem', background: 'var(--primary-color, var(--accent-color))', color: 'var(--accent-text, #fff)', border: 'none', borderRadius: '10px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', fontWeight: 600 }}
             >
               <Play size={14} /> Start Test
             </button>
@@ -327,7 +327,7 @@ function TestCard({ test, onClick }) {
         transition: 'transform 0.15s ease, border-color 0.15s ease',
         display: 'flex', flexDirection: 'column', gap: '0.75rem',
       }}
-      onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.borderColor = 'rgba(59,130,246,0.5)'; }}
+      onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.borderColor = 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 50%, transparent)'; }}
       onMouseLeave={(e) => { e.currentTarget.style.transform = 'translateY(0)'; e.currentTarget.style.borderColor = 'var(--border-color, rgba(255,255,255,0.1))'; }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
@@ -342,7 +342,7 @@ function TestCard({ test, onClick }) {
       )}
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-        <div style={{ padding: '0.6rem', borderRadius: '10px', background: 'rgba(59,130,246,0.1)', border: `1px solid ${stats.leader === 'A' ? 'rgba(59,130,246,0.6)' : 'rgba(59,130,246,0.2)'}` }}>
+        <div style={{ padding: '0.6rem', borderRadius: '10px', background: 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 10%, transparent)', border: `1px solid ${stats.leader === 'A' ? 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 60%, transparent)' : 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 20%, transparent)'}` }}>
           <div style={{ fontSize: '0.75rem', color: '#3b82f6', fontWeight: 700, marginBottom: '0.35rem' }}>VARIANT A</div>
           <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Sent <b style={{ color: 'var(--text-primary)' }}>{stats.variantA.sent}</b></div>
           <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Clicks <b style={{ color: 'var(--text-primary)' }}>{stats.variantA.clicked}</b></div>

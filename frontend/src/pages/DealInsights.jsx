@@ -723,7 +723,7 @@ export default function DealInsights() {
                   </div>
                   <span className="deal-insights-group-count" style={{
                     fontSize: '0.8rem', padding: '0.4rem 0.9rem', fontWeight: 600,
-                    background: 'var(--accent-color)', color: '#fff', borderRadius: '8px',
+                    background: 'var(--accent-color)', color: 'var(--accent-text, #fff)', borderRadius: '8px',
                     whiteSpace: 'nowrap',
                   }}>
                     {items.length} insight{items.length !== 1 ? 's' : ''}

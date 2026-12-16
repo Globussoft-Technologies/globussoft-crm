@@ -1080,7 +1080,7 @@ function AuditLog({ cacheScope, isGeneric }) {
                       style={{
                         cursor: 'pointer',
                         borderTop: '1px solid var(--border-color)',
-                        background: isOpen ? 'rgba(59,130,246,0.06)' : 'transparent',
+                        background: isOpen ? 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 6%, transparent)' : 'transparent',
                       }}
                     >
                       <td style={tdStyle}>

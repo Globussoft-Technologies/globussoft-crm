@@ -383,7 +383,7 @@ function ModalSlot({ modal, close }) {
               padding: '0.5rem 1rem',
               background: modal.destructive ? '#ef4444' : 'var(--primary-color, var(--accent-color, #3b82f6))',
               border: 'none',
-              color: '#fff',
+              color: modal.destructive ? '#fff' : 'var(--accent-text, #fff)',
               borderRadius: 8,
               cursor: 'pointer',
               fontSize: '0.9rem',

@@ -493,7 +493,7 @@ export default function ColumnPicker({
                         fontSize: "0.88rem",
                         cursor: isLocked ? "default" : "grab",
                         opacity: isLocked ? 0.7 : 1,
-                        background: isDropTarget ? "rgba(99, 102, 241, 0.08)" : "transparent",
+                        background: isDropTarget ? "color-mix(in srgb, var(--primary-color, var(--accent-color)) 8%, transparent)" : "transparent",
                         outline: isDropTarget ? "1px solid var(--accent-color)" : "1px solid transparent",
                         transition: "background 120ms ease, outline-color 120ms ease",
                       }}

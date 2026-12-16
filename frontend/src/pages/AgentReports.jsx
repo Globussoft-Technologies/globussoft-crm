@@ -348,7 +348,7 @@ export default function AgentReports() {
               ) : visibleAgentRows.map(({ agent, originalIndex }) => (
                 <tr
                   key={agent.id}
-                  style={{ borderBottom: '1px solid var(--border-color)', cursor: 'pointer', background: selectedAgent === agent.id ? 'rgba(59,130,246,0.06)' : undefined }}
+                  style={{ borderBottom: '1px solid var(--border-color)', cursor: 'pointer', background: selectedAgent === agent.id ? 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 6%, transparent)' : undefined }}
                   onClick={() => setSelectedAgent(selectedAgent === agent.id ? null : agent.id)}
                 >
                   <td style={{ ...tdNumStyle, fontWeight: '600', color: originalIndex < 3 ? '#f59e0b' : 'var(--text-secondary)' }}>

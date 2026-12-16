@@ -446,7 +446,7 @@ function BotTester({ bot, tenantId, onClose }) {
               maxWidth: '80%',
               padding: '0.5rem 0.75rem',
               borderRadius: 12,
-              background: m.from === 'user' ? 'linear-gradient(135deg,#6366f1,#8b5cf6)' : 'rgba(255,255,255,0.08)',
+              background: m.from === 'user' ? 'var(--primary-color, var(--accent-color))' : 'rgba(255,255,255,0.08)',
               color: m.from === 'user' ? '#fff' : 'var(--text-primary)',
               fontSize: '0.85rem',
               wordBreak: 'break-word',

@@ -313,9 +313,9 @@ export default function LeadRouting() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
           <div style={{
             width: 44, height: 44, borderRadius: 12,
-            background: 'linear-gradient(135deg, #6366f1, #ec4899)',
+            background: 'var(--primary-color, var(--accent-color))',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            boxShadow: '0 8px 20px rgba(99,102,241,0.3)',
+            boxShadow: '0 8px 20px color-mix(in srgb, var(--primary-color, var(--accent-color)) 30%, transparent)',
           }}>
             <Send size={22} color="white" />
           </div>

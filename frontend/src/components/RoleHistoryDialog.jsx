@@ -384,7 +384,7 @@ export default function RoleHistoryDialog({ role, canManage, open, onClose, onRe
             data-testid="role-history-close"
             style={{
               background: 'var(--primary-color, var(--accent-color, #3b82f6))',
-              color: '#fff',
+              color: 'var(--accent-text, #fff)',
               border: 'none',
               borderRadius: 6,
               fontSize: '0.9rem',

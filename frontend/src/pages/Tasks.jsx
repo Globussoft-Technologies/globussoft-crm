@@ -1174,7 +1174,7 @@ export default function Tasks() {
         isGeneric ? (
           <div className="tasks-summary-chips--generic" role="group" aria-label="Task summary">
             <CompactStatChip icon={Clock} label="TOTAL PENDING" value={pendingCount} color="var(--accent-color)" active={selectedStat === 'pending'} onClick={() => toggleStat('pending')} />
-            <CompactStatChip icon={Flame} label="ALL TASKS" value={allTasksCount} color="#6366f1" active={selectedStat === 'all'} onClick={() => toggleStat('all')} />
+            <CompactStatChip icon={Flame} label="ALL TASKS" value={allTasksCount} color="var(--primary-color, var(--accent-color))" active={selectedStat === 'all'} onClick={() => toggleStat('all')} />
             <CompactStatChip icon={Clock} label="IN PROGRESS" value={inProgressCount} color="#0284c7" active={selectedStat === 'progress'} onClick={() => toggleStat('progress')} />
             <CompactStatChip icon={CheckCircle2} label="COMPLETED TASKS" value={allCompletedTasks.length} color="#059669" active={selectedStat === 'completed'} onClick={() => toggleStat('completed')} />
             <CompactStatChip icon={AlertTriangle} label="CRITICAL" value={criticalCount} color="#dc2626" active={selectedStat === 'critical'} onClick={() => toggleStat('critical')} />
@@ -1846,7 +1846,7 @@ export default function Tasks() {
                   }
                   return <section style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1rem', display: 'grid', gap: '0.75rem' }}>
                     <div style={{ display: 'flex', gap: '0.7rem', alignItems: 'flex-start' }}>
-                      <span style={{ display: 'grid', placeItems: 'center', flex: '0 0 34px', width: 34, height: 34, borderRadius: 8, background: 'rgba(79,70,229,.1)', color: 'var(--primary-color, #4f46e5)' }}><Mail size={17} /></span>
+                      <span style={{ display: 'grid', placeItems: 'center', flex: '0 0 34px', width: 34, height: 34, borderRadius: 8, background: 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 10%, transparent)', color: 'var(--primary-color, var(--accent-color))' }}><Mail size={17} /></span>
                       <div style={{ minWidth: 0 }}><h3 style={{ margin: '0 0 0.25rem', fontSize: '0.95rem' }}>Email summary</h3><p style={{ margin: 0, lineHeight: 1.5, color: 'var(--text-primary)' }}>{extensionDetails.summary}</p></div>
                     </div>
                     <div style={{ padding: '0.7rem 0.8rem', borderRadius: 10, background: 'rgba(16,185,129,.1)', color: 'var(--text-primary)' }}><strong style={{ display: 'block', marginBottom: '0.2rem', color: '#047857' }}>Suggested follow-up</strong><span style={{ lineHeight: 1.5 }}>{extensionDetails.followUp}</span></div>

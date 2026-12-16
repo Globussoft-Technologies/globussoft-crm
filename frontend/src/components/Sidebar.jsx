@@ -3078,7 +3078,7 @@ const badgeStyle = {
   padding: "0.05rem 0.45rem",
   borderRadius: "999px",
   background: "var(--accent-color, #6366f1)",
-  color: "#fff",
+  color: "var(--accent-text, #fff)",
   minWidth: "20px",
   textAlign: "center",
   lineHeight: 1.4,

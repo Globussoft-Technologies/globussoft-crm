@@ -107,6 +107,7 @@ async function getCallifiedConfig(tenantId) {
 
   return {
     apiKey,
+    hasSavedApiConnection: Boolean(row?.isActive && (settings.apiKey || row.token) && settings.baseUrl),
     email,
     password,
     baseUrl: baseUrl.replace(/\/$/, ''),
@@ -1951,7 +1952,37 @@ async function resolveSubBrandPersona(tenantId, subBrand) {
 }
 
 const { guardedCall } = require('../lib/genericCallSafety');
+async function requireWebSimConfig(tenantId) {
+  const config = await module.exports.getCallifiedConfig(tenantId);
+  if (!config.hasSavedApiConnection || new URL(config.baseUrl).protocol !== 'https:') {
+    throw new Error('Connect Callified with an API key and HTTPS base URL in Settings.');
+  }
+  return config;
+}
+
+async function startWebSim(tenantId, campaignId) {
+  const config = await requireWebSimConfig(tenantId);
+  const origin = new URL(config.baseUrl);
+  const result = await callifiedJson(tenantId, '/api/manual-call', {
+    method: 'POST',
+    body: JSON.stringify({ mode: 'web-sim', campaign_id: campaignId }),
+  });
+  const media = new URL(result.media_stream_url, origin);
+  if (media.protocol === 'https:') media.protocol = 'wss:';
+  if (result.mode !== 'web-sim' || !result.stream_sid || media.protocol !== 'wss:' ||
+      media.host !== origin.host || media.pathname !== '/media-stream' ||
+      media.searchParams.get('mode') !== 'web-sim' || !media.searchParams.get('ticket') ||
+      media.searchParams.get('stream_sid') !== result.stream_sid) throw new Error('Invalid web-sim session');
+  return { stream_sid: result.stream_sid, media_stream_url: media.href };
+}
+
 module.exports = {
+  startWebSim,
+  async getWebSimResults(tenantId, streamSid) {
+    await requireWebSimConfig(tenantId);
+    if (!streamSid) throw new Error('Missing demo session');
+    return callifiedJson(tenantId, `/api/web-sim/${encodeURIComponent(streamSid)}/results`);
+  },
   // Legacy / admin surface
   initiateCall,
   fetchCallResult,

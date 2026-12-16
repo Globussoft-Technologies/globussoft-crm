@@ -76,6 +76,7 @@ const PageHeader = ({
   title,
   description,
   descriptionTooltip = false,
+  descriptionPopover = false,
   count,
   inlineBadge,
   bare = false,
@@ -141,7 +142,7 @@ const PageHeader = ({
             }}
           >
             <span>{title}</span>
-            {descriptionTooltip && description && <PageHeaderInfo description={description} />}
+            {descriptionTooltip && description && <PageHeaderInfo popover={descriptionPopover} description={description} />}
             {inlineBadge}
           </h1>
           {hasSubtitle && (

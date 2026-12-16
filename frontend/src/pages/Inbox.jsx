@@ -1268,7 +1268,7 @@ export default function Inbox({
         <div style={{ minWidth: 0, flex: "1 1 240px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <h1 style={{ fontSize: "2rem", fontWeight: "bold" }}>Unified Inbox</h1>
-            {isGeneric && <PageHeaderInfo description="Manage all client emails from one hub." />}
+            {isGeneric && <PageHeaderInfo popover description="Manage all client emails from one hub." />}
           </div>
           {!isGeneric && (
             <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>

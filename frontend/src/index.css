@@ -1450,7 +1450,18 @@ body[data-vertical="generic"]
   min-height: 28px !important;
   padding: 0 0.6rem !important;
   line-height: normal !important;
-  border: 1px solid var(--primary-color, var(--accent-color)) !important;
+  border: 1px solid var(--border-color) !important;
+  background: var(--surface-color) !important;
+  box-shadow: none !important;
+}
+
+body[data-vertical="generic"]
+  .app-main
+  > main.generic-page-content
+  > .landing-sites-page--generic.landing-sites-page--generic
+  .landing-sites-page__header-actions
+  select.landing-sites-page__date-filter:is(:hover, :focus-visible) {
+  border-color: var(--primary-color, var(--accent-color)) !important;
   background: color-mix(in srgb, var(--primary-color, var(--accent-color)) 7%, var(--surface-color)) !important;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color, var(--accent-color)) 14%, transparent) !important;
 }
@@ -7911,9 +7922,9 @@ body[data-vertical="generic"]
    height. Ten comfortable rows fill the regular viewport, while ten compact
    rows need this rule to avoid leaving an empty strip below the last row. */
 .leads-page-root--generic .leads-split-table--compact-count {
-  height: calc(100dvh - 19rem);
-  min-height: 300px;
-  max-height: none !important;
+  height: auto;
+  min-height: 0;
+  max-height: calc(100dvh - 19rem) !important;
   overflow-y: auto !important;
   overscroll-behavior: contain;
 }
@@ -8883,7 +8894,7 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__header > 
 
   body[data-vertical="generic"]
     .leads-page-root--generic
-    .leads-split-table--no-topbar {
+    .leads-split-table--no-topbar:not(.leads-split-table--compact-count) {
     height: calc(117.6471dvh - 19rem) !important;
     max-height: none !important;
   }
@@ -8908,7 +8919,7 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__header > 
 
   body[data-vertical="generic"]
     .leads-page-root--generic
-    .leads-split-table--no-topbar {
+    .leads-split-table--no-topbar:not(.leads-split-table--compact-count) {
     flex: 0 0 auto;
     height: clamp(300px, calc(100dvh - 19rem), 640px) !important;
     min-height: 300px !important;
@@ -13450,11 +13461,102 @@ body[data-vertical="generic"] .task-rules-modal__footer {
 }
 
 body[data-vertical="generic"] .tasks-filterbar--generic .input-field {
-  flex: 0 1 clamp(98px, 6.7vw, 112px);
+  flex: 0 0 clamp(98px, 6.7vw, 112px);
   width: clamp(98px, 6.7vw, 112px);
   min-width: 0;
   box-sizing: border-box;
   padding-inline: 0.45rem;
+}
+
+body[data-vertical="generic"] .tasks-filterbar--generic .tasks-filterbar__priority {
+  flex-basis: 130px;
+  width: 130px;
+}
+
+body[data-vertical="generic"] .tasks-priority-picker {
+  position: relative;
+  flex: 0 0 130px;
+  width: 130px;
+  font-size: 0.82rem;
+  z-index: 5;
+}
+
+body[data-vertical="generic"] .tasks-priority-picker summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.45rem;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--input-bg, #fff);
+  cursor: pointer;
+  list-style: none;
+}
+
+body[data-vertical="generic"] .tasks-priority-picker summary::-webkit-details-marker { display: none; }
+body[data-vertical="generic"] .tasks-priority-picker summary:focus-visible { outline: 2px solid var(--accent-color, #4f46e5); }
+
+body[data-vertical="generic"] .tasks-priority-picker__menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 100%;
+  padding: 3px 0;
+  border: 1px solid var(--border-color);
+  background: var(--input-bg, #fff);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
+}
+
+body[data-vertical="generic"] .tasks-priority-picker__option {
+  display: block;
+  width: 100%;
+  padding: 0.35rem 0.7rem;
+  border: 0;
+  background: transparent;
+  color: var(--priority-color, var(--text-primary));
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+body[data-vertical="generic"] .tasks-priority-picker__option:hover,
+body[data-vertical="generic"] .tasks-priority-picker__option:focus-visible {
+  background: var(--priority-bg, rgba(79, 70, 229, 0.08));
+  color: var(--priority-color, var(--text-primary));
+  outline: none;
+}
+
+body[data-vertical="generic"] .tasks-filterbar--generic .tasks-filterbar__due {
+  flex-basis: 145px;
+  width: 145px;
+}
+
+@media (min-width: 1150px) and (max-width: 1800px) {
+  body[data-vertical="generic"] .tasks-controls-row--generic,
+  body[data-vertical="generic"] .tasks-summary-chips--generic,
+  body[data-vertical="generic"] .tasks-filterbar--generic {
+    flex-wrap: nowrap;
+  }
+
+  body[data-vertical="generic"] .tasks-summary-chips--generic {
+    flex: 1 1 auto;
+    gap: 0.2rem;
+  }
+
+  body[data-vertical="generic"] .tasks-summary-chips--generic > .compact-stat-chip {
+    padding-inline: 0.2rem !important;
+    gap: 0.1rem !important;
+    font-size: 0.56rem !important;
+  }
+
+  body[data-vertical="generic"] .tasks-summary-chips--generic > .compact-stat-chip svg {
+    display: none;
+  }
+
+  body[data-vertical="generic"] .tasks-filterbar--generic {
+    flex: 0 0 auto;
+    gap: 0.25rem;
+  }
 }
 
 /* Keep task-details scrolling inside the fixed header/footer without showing a rail. */

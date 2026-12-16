@@ -794,7 +794,7 @@ export default function Expenses() {
         <div>
         <h1 className="finance-page__title" style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <Receipt size={26} color="var(--accent-color)" /> Expense Management
-          {isGeneric && <PageHeaderInfo description="Track, approve, and reimburse team expenses." />}
+          {isGeneric && <PageHeaderInfo popover description="Track, approve, and reimburse team expenses." />}
         </h1>
         {!isGeneric && <p className="finance-page__subtitle" style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
           Track, approve, and reimburse team expenses.
@@ -1491,7 +1491,7 @@ export default function Expenses() {
                               </button>
                             </>
                           )}
-                          {exp.status === 'Approved' && canReviewExpenses && (
+                          {!isGeneric && exp.status === 'Approved' && canReviewExpenses && (
                             <button
                               onClick={() => updateStatus(exp.id, 'Reimbursed')}
                               title="Mark Reimbursed"

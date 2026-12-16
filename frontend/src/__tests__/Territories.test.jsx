@@ -354,8 +354,8 @@ describe('<Territories /> — page surface', () => {
     vi.spyOn(infoButton, 'getBoundingClientRect').mockReturnValue({
       top: 10, left: 10, right: 36, bottom: 36, width: 26, height: 26, x: 10, y: 10, toJSON: () => {},
     });
-    fireEvent.pointerOver(infoButton, { pointerType: 'mouse' });
-    expect(screen.getByText(/Define geographic territories and assign sales teams/i)).toBeInTheDocument();
+    fireEvent.mouseEnter(infoButton);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/Define geographic territories and assign sales teams/i);
     expect(screen.queryByRole('dialog', { name: 'About Territories' })).not.toBeInTheDocument();
   });
 

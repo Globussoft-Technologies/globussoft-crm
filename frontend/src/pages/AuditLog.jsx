@@ -894,7 +894,7 @@ function AuditLog({ cacheScope, isGeneric }) {
         <div>
           <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.75rem', margin: 0 }}>
             <ScrollText size={26} color="var(--accent-color)" /> Audit Log
-            {isGeneric && <PageHeaderInfo description="Tenant-wide activity history. Admin only." />}
+            {isGeneric && <PageHeaderInfo popover description="Tenant-wide activity history. Admin only." />}
           </h1>
           {!isGeneric && <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
             Tenant-wide activity history. Admin only.

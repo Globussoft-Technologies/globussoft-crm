@@ -272,7 +272,7 @@ const requestApi = async (url, options) => {
     headers['X-Active-Tenant'] = String(activeTenantId);
   }
 
-  const { silent, readDeleteResponse, ...fetchOpts } = options;
+  const { silent, readDeleteResponse, retryTransient, ...fetchOpts } = options;
 
   let response;
   try {
@@ -282,6 +282,12 @@ const requestApi = async (url, options) => {
     // credentials by default so this also works when the SPA/API use separate
     // dev-server origins; callers can still explicitly override it.
     response = await fetch(url, { credentials: 'include', ...fetchOpts, headers });
+    if (retryTransient && (!fetchOpts.method || fetchOpts.method.toUpperCase() === 'GET') &&
+        [502, 503, 504].includes(response.status) && !fetchOpts.signal?.aborted) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (fetchOpts.signal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+      response = await fetch(url, { credentials: 'include', ...fetchOpts, headers });
+    }
   } catch (networkErr) {
     // An AbortController cancellation is an intentional lifecycle event, not
     // a connectivity failure. React Strict Mode mounts, cleans up, and mounts

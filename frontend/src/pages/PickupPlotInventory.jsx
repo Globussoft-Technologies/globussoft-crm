@@ -518,7 +518,7 @@ export default function PickupPlotInventory() {
     >
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16, marginBottom: isGeneric ? '1rem' : '1.5rem' }}>
         <div>
-          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}><MapPin size={28} /> Plot & Site Inventory{isGeneric && <PageHeaderInfo description="Track the availability, area, price, and location of plots and sites." />}</h1>
+          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}><MapPin size={28} /> Plot & Site Inventory{isGeneric && <PageHeaderInfo popover description="Track the availability, area, price, and location of plots and sites." />}</h1>
           {!isGeneric && <p style={{ color: 'var(--text-secondary)', margin: '0.4rem 0 0' }}>Track the availability, area, price, and location of plots and sites.</p>}
         </div>
         <div aria-label="Inventory filters" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flex: '1 1 520px', maxWidth: 760 }}>

@@ -782,8 +782,8 @@ router.post("/", verifyToken, requireTaskWrite, async (req, res) => {
     )) {
       return res.status(400).json({ error: "Task name, type, priority, due date, and assignee are required.", code: "REQUIRED_TASK_FIELDS_MISSING" });
     }
-    if (genericTenant && !/\p{L}/u.test(String(title))) {
-      return res.status(400).json({ error: "Task name must contain at least one letter.", code: "TASK_NAME_LETTER_REQUIRED" });
+    if (genericTenant && !/^[A-Za-z ]+$/.test(String(title).trim())) {
+      return res.status(400).json({ error: "Task name can contain only letters and spaces.", code: "TASK_NAME_LETTERS_ONLY" });
     }
     // #163: reject invalid status / priority instead of silently coercing.
     const normalizedStatus = normalizeTaskStatusForTenant(req.body.status, travelTenant);
@@ -898,6 +898,9 @@ router.put("/:id", verifyToken, requirePermission("tasks", "update"), async (req
     if (inputErr) return res.status(inputErr.status).json(inputErr);
 
     const { title, notes, dueDate, priority, status, targetUserId, type, outcome } = req.body;
+    if (genericTenant && title !== undefined && !/^[A-Za-z ]+$/.test(String(title).trim())) {
+      return res.status(400).json({ error: "Task name can contain only letters and spaces.", code: "TASK_NAME_LETTERS_ONLY" });
+    }
     const data = {};
     if (title !== undefined) data.title = title;
     if (notes !== undefined) data.notes = notes;

@@ -44,6 +44,8 @@ test.describe.configure({ mode: 'serial' });
 const BASE_URL = process.env.BASE_URL || 'https://crm.globusdemos.com';
 const REQUEST_TIMEOUT = 60000;
 const RUN_TAG = `E2E_LEADRPT_${Date.now()}`;
+const TASK_RUN_TAG = `Lead Report ${[...String(Date.now())]
+  .map((digit) => String.fromCharCode(65 + Number(digit))).join('')}`;
 
 let adminToken = null;
 let adminUserId = null;
@@ -397,13 +399,13 @@ test.describe('Lead Reports — meetings & site visits', () => {
     const dueDate = new Date(Date.now() + 2 * 3600_000).toISOString();
     const targetUserId = await getTaskAssignee(request);
     const c = await post(request, adminToken, '/api/tasks', {
-      title: `${RUN_TAG} plot walkthrough`,
+      title: `${TASK_RUN_TAG} plot walkthrough`,
       type: 'Site Visit',
       priority: 'High',
       dueDate,
       targetUserId,
     });
-    expect(c.status()).toBe(201);
+    expect(c.status(), `task create: ${await c.text()}`).toBe(201);
     const created = await c.json();
     createdTaskIds.push(created.id);
     expect(created.type).toBe('Site Visit');
@@ -421,7 +423,7 @@ test.describe('Lead Reports — meetings & site visits', () => {
   test('rejects an unknown task type rather than storing it', async ({ request }) => {
     const targetUserId = await getTaskAssignee(request);
     const r = await post(request, adminToken, '/api/tasks', {
-      title: `${RUN_TAG} bad type`,
+      title: `${TASK_RUN_TAG} bad type`,
       type: 'Teleportation',
       priority: 'Medium',
       dueDate: new Date(Date.now() + 7 * 86_400_000).toISOString(),
@@ -434,7 +436,7 @@ test.describe('Lead Reports — meetings & site visits', () => {
   test('rejects an unknown visit outcome', async ({ request }) => {
     const targetUserId = await getTaskAssignee(request);
     const r = await post(request, adminToken, '/api/tasks', {
-      title: `${RUN_TAG} bad outcome`,
+      title: `${TASK_RUN_TAG} bad outcome`,
       type: 'Site Visit',
       outcome: 'vibes',
       priority: 'Medium',
@@ -446,7 +448,7 @@ test.describe('Lead Reports — meetings & site visits', () => {
   });
 
   test('a task without the required type or assignee is rejected', async ({ request }) => {
-    const r = await post(request, adminToken, '/api/tasks', { title: `${RUN_TAG} plain task` });
+    const r = await post(request, adminToken, '/api/tasks', { title: `${TASK_RUN_TAG} plain task` });
     expect(r.status()).toBe(400);
     expect((await r.json()).code).toBe('REQUIRED_TASK_FIELDS_MISSING');
   });

@@ -951,7 +951,7 @@ export default function Invoices() {
       if (range.to) params.set("to", range.to);
       const qs = params.toString() ? `?${params.toString()}` : "";
       const [invoiceResult, contactResult, dealResult] = await Promise.allSettled([
-        fetchApi(`/api/billing${qs}`, { silent: !isInitialLoad }),
+        fetchApi(`/api/billing${qs}`, { silent: !isInitialLoad, retryTransient: true }),
         fetchApi(isGeneric ? "/api/contacts?status=Lead" : "/api/contacts", { silent: true }),
         fetchApi("/api/deals", { silent: true }),
       ]);
@@ -1981,7 +1981,7 @@ export default function Invoices() {
           }}
         >
           <Receipt size={26} color="var(--accent-color)" /> Invoices
-          {isGeneric && <PageHeaderInfo description="Create, track, and manage all invoices across your accounts." />}
+          {isGeneric && <PageHeaderInfo popover description="Create, track, and manage all invoices across your accounts." />}
         </h1>
         {!isGeneric && <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
           Create, track, and manage all invoices across your accounts.

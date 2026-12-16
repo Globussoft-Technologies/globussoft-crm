@@ -864,16 +864,13 @@ describe('WebForms builder page', () => {
     renderPage({ ...FORM_FIXTURE, scope: 'generic', fields });
     await openBuilder();
 
-    const nameType = screen.getByRole('combobox', { name: 'Field type for Name' });
-    const emailType = screen.getByRole('combobox', { name: 'Field type for Email' });
-    const phoneType = screen.getByRole('combobox', { name: 'Field type for Phone' });
-
-    expect(nameType).toBeDisabled();
-    expect(nameType).toHaveValue('text');
-    expect(emailType).toBeDisabled();
-    expect(emailType).toHaveValue('email');
-    expect(phoneType).toBeDisabled();
-    expect(phoneType).toHaveValue('tel');
+    expect(screen.getByLabelText('Field type for Name')).toHaveTextContent('Text');
+    expect(screen.getByLabelText('Field type for Email')).toHaveTextContent('Email');
+    expect(screen.getByLabelText('Field type for Phone')).toHaveTextContent('Tel');
+    expect(screen.queryByRole('combobox', { name: 'Field type for Name' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Field type for Name')).toHaveAttribute('title', 'Field type cannot be changed');
+    expect(screen.getByLabelText('Field type for Name')).toHaveStyle({ height: '34px' });
+    expect(screen.getByLabelText('Field type for Name').querySelector('svg')).not.toBeInTheDocument();
 
     const nameLabel = screen.getByDisplayValue('Name');
     expect(nameLabel).not.toBeDisabled();

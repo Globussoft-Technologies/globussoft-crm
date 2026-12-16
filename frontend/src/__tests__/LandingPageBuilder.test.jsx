@@ -147,6 +147,7 @@ function renderBuilder(initialPath = "/landing-pages/42", tenantVertical = "trav
         <Routes>
           <Route path="/landing-pages/:id" element={<LandingPageBuilder />} />
           <Route path="/landing-sites/builder/:id" element={<LandingPageBuilder />} />
+          <Route path="/landing-sites" element={<div>Landing sites list</div>} />
         </Routes>
       </MemoryRouter>
     </AuthContext.Provider>,
@@ -422,6 +423,28 @@ describe("<LandingPageBuilder /> — page surface", () => {
       // slug is included when set.
       expect(body.slug).toBe("spring-launch");
     });
+  });
+
+  it('returns to Landing Sites after an explicit Generic CRM save', async () => {
+    const user = userEvent.setup();
+    renderBuilder('/landing-sites/builder/42', 'generic');
+    await screen.findByLabelText('Page title');
+
+    await user.click(screen.getByRole('button', { name: /^Save$/ }));
+
+    expect(await screen.findByText('Landing sites list')).toBeInTheDocument();
+  });
+
+  it('keeps the Wellness editor open after saving', async () => {
+    const user = userEvent.setup();
+    renderBuilder('/landing-sites/builder/42', 'wellness');
+    await screen.findByLabelText('Page title');
+
+    await user.click(screen.getByRole('button', { name: /^Save$/ }));
+
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/landing-pages/42', expect.objectContaining({ method: 'PUT' })));
+    expect(screen.getByLabelText('Page title')).toBeInTheDocument();
+    expect(screen.queryByText('Landing sites list')).not.toBeInTheDocument();
   });
 
   it("typing an invalid slug normalizes it (uppercase → lowercase, spaces → hyphens)", async () => {

@@ -474,6 +474,12 @@ body:has(.leads-page-root--generic) .crm-select-popover [aria-selected="true"] {
   max-width: 100%;
 }
 
+.create-lead-modal--generic .create-lead-form--generic input:not([type="checkbox"]):not([type="radio"]),
+.create-lead-modal--generic .create-lead-form--generic textarea,
+.create-lead-modal--generic .create-lead-form--generic select {
+  cursor: pointer;
+}
+
 /* Keep entered values high-contrast after focus moves to another field. */
 .create-lead-modal--generic .create-lead-form--generic input:not([type="checkbox"]):not([type="radio"]):not(:placeholder-shown),
 .create-lead-modal--generic .create-lead-form--generic textarea:not(:placeholder-shown),

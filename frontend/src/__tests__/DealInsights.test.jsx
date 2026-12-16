@@ -233,9 +233,10 @@ describe('<DealInsights /> — #593 rebrand pin', () => {
       top: 12,
       bottom: 30,
     });
-    fireEvent.pointerOver(infoButton, { pointerType: 'mouse' });
+    fireEvent.mouseEnter(infoButton);
 
-    expect(screen.getByText(description)).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByRole('tooltip')).toHaveTextContent(description);
+    expect(screen.getByRole('tooltip')).toHaveClass('page-header-info-popover');
   });
 
   it('keeps the rules-based description inline outside Generic CRM', async () => {

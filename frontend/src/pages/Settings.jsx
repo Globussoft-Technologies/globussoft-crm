@@ -1121,7 +1121,7 @@ export default function Settings() {
           <div>
             <h1 style={{ fontSize: "2rem", fontWeight: "bold", display: "flex", alignItems: "center", gap: 4 }}>
               {canViewTenantSettings ? "Organization Settings" : "Settings"}
-              {isGenericVertical && <PageHeaderInfo description={canViewTenantSettings ? "Manage team members, roles, and administrative security." : "Manage your personal notification preferences and inbox."} />}
+              {isGenericVertical && <PageHeaderInfo popover description={canViewTenantSettings ? "Manage team members, roles, and administrative security." : "Manage your personal notification preferences and inbox."} />}
             </h1>
             {!isGenericVertical && <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
               {canViewTenantSettings

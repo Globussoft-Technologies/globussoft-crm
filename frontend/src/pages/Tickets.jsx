@@ -356,7 +356,7 @@ export default function Tickets() {
         <div>
           <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <Ticket size={26} color="var(--accent-color)" /> Support Tickets
-            {genericTicketLayout && <PageHeaderInfo description="Track and resolve customer support requests." />}
+            {genericTicketLayout && <PageHeaderInfo popover description="Track and resolve customer support requests." />}
           </h1>
           {!genericTicketLayout && (
             <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>

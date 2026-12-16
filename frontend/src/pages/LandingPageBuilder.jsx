@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useReducer, useRef, useCallback, useContext } from 'react';
-import { useParams, useSearchParams, useLocation, Link } from 'react-router-dom';
+import { useParams, useSearchParams, useLocation, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeft, Save, Eye, Monitor, Smartphone, Plus, Trash2, ChevronUp, ChevronDown, Type, AlignLeft, Image, MousePointerClick, FileInput, Minus, Space, Video, Upload, Undo2, Redo2, Columns, MapPin, Building2, Sparkles, ListChecks, CalendarDays, IndianRupee, HelpCircle, MessageSquare, AlertCircle, CheckCircle2, Globe, Film, Shield, FileDown, PhoneCall, History, X, RotateCcw, UserPlus, Search, Copy, ExternalLink } from 'lucide-react';
 import { fetchApi, getAuthToken } from '../utils/api';
 import { useNotify } from '../utils/notify';
@@ -181,6 +181,7 @@ function formatVersionTimestamp(iso) {
 }
 
 export default function LandingPageBuilder() {
+  const navigate = useNavigate();
   const notify = useNotify();
   const auth = useContext(AuthContext) || {};
   const { id } = useParams();
@@ -439,7 +440,7 @@ export default function LandingPageBuilder() {
       .replace(/-+/g, '-')
       .slice(0, 50);
 
-  const handleSave = async (confirmSlugChange = false) => {
+  const handleSave = async (confirmSlugChange = false, returnToList = false) => {
     if (page.slug !== undefined && page.slug !== '' && !/^[a-z0-9-]+$/.test(page.slug)) {
       notify.error('Slug must contain only lowercase letters, numbers, and hyphens.');
       return;
@@ -462,6 +463,7 @@ export default function LandingPageBuilder() {
       });
       setIsDirty(false);
       if (confirmSlugChange) notify.success(isGenericLandingSites ? 'Saved with new slug. Old links to /landing-sites/<old-slug> will 404.' : 'Saved with new slug. Old links to /p/<old-slug> will 404.');
+      if (returnToList && isGenericLandingSites && isGenericTenant) navigate('/landing-sites');
     } catch (err) {
       if (err.status === 409 && err.code === 'PUBLISHED_SLUG_CHANGE_REQUIRES_CONFIRM') {
         const cur = err.data?.currentSlug || page.slug;
@@ -472,7 +474,7 @@ export default function LandingPageBuilder() {
         );
         if (ok) {
           setSaving(false);
-          await handleSave(true);
+          await handleSave(true, returnToList);
           return;
         }
       } else if (err.status === 409 && err.existingId) {
@@ -880,7 +882,7 @@ export default function LandingPageBuilder() {
             </div>
           );
         })()}
-        <button className="btn-primary" onClick={() => handleSave(false)} disabled={saving || !slugIsValid} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.35rem 0.9rem', fontSize: '0.85rem' }}>
+        <button className="btn-primary" onClick={() => handleSave(false, true)} disabled={saving || !slugIsValid} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', padding: '0.35rem 0.9rem', fontSize: '0.85rem' }}>
           <Save size={14} /> {saving ? 'Saving...' : 'Save'}{isDirty && !saving && <span style={{ marginLeft: '0.3rem', opacity: 0.85 }}>*</span>}
         </button>
         <button

@@ -269,7 +269,7 @@ export default function AgentReports() {
     <div className="agent-reports-page" style={{ padding: '2rem', animation: 'fadeIn 0.5s ease-out' }}>
       <header className="agent-reports-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}><h1 style={{ fontSize: '2rem', fontWeight: 'bold', margin: 0 }}>Agent Reports</h1><PageHeaderInfo description="Performance analytics by sales agent — deals, calls, tasks, and more." /></div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}><h1 style={{ fontSize: '2rem', fontWeight: 'bold', margin: 0 }}>Agent Reports</h1><PageHeaderInfo popover description="Performance analytics by sales agent — deals, calls, tasks, and more." /></div>
         </div>
         <div className="agent-reports-actions" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <div className="agent-reports-dates" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>

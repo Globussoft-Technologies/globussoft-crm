@@ -31,7 +31,7 @@ function declarationsFor(selector, media) {
 describe('Generic CRM Leads responsive scrollbar', () => {
   it('keeps the records grid bounded so the bottom scrollbar remains visible on small screens', () => {
     expect(declarationsFor(
-      'body[data-vertical="generic"] .leads-page-root--generic .leads-split-table--no-topbar',
+      'body[data-vertical="generic"] .leads-page-root--generic .leads-split-table--no-topbar:not(.leads-split-table--compact-count)',
       '(max-width: 899px)',
     )).toMatchObject({
       height: 'clamp(300px, calc(100dvh - 19rem), 640px) !important',

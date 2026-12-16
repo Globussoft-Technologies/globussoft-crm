@@ -540,13 +540,11 @@ describe("<Settings /> — page shell + representative card pin", () => {
       screen.getByRole("heading", { name: /Organization Settings/i, level: 1 }),
     ).toBeInTheDocument();
     const info = screen.getByRole('button', { name: 'About this page' });
-    expect(info).toHaveAttribute(
-      'data-icon-tip',
-      'Manage team members, roles, and administrative security.',
-    );
     expect(
       screen.queryByText(/Manage team members, roles, and administrative security/i),
     ).not.toBeInTheDocument();
+    fireEvent.mouseEnter(info);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Manage team members, roles, and administrative security.');
   });
 
   // 2 — Initial fetches on mount

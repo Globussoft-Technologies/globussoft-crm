@@ -201,7 +201,7 @@ export default function Privacy() {
       <header style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: isGeneric ? '1rem' : '2rem' }}>
         <Shield size={28} style={{ color: 'var(--accent-color, #3b82f6)' }} />
         <div>
-          <h1 style={{ fontSize: '1.75rem', fontWeight: '700', margin: 0, display: 'flex', alignItems: 'center', gap: 4 }}>Privacy & Data Controls{isGeneric && <PageHeaderInfo description="Manage your personal data, exercise your GDPR rights, and configure retention policies." />}</h1>
+          <h1 style={{ fontSize: '1.75rem', fontWeight: '700', margin: 0, display: 'flex', alignItems: 'center', gap: 4 }}>Privacy & Data Controls{isGeneric && <PageHeaderInfo popover description="Manage your personal data, exercise your GDPR rights, and configure retention policies." />}</h1>
           {!isGeneric && <p style={{ color: 'var(--text-secondary, #6b7280)', fontSize: '0.9rem', margin: '0.25rem 0 0' }}>
             Manage your personal data, exercise your GDPR rights, and configure retention policies.
           </p>}

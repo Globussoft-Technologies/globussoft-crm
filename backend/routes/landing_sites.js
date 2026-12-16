@@ -102,7 +102,7 @@ router.get('/', verifyToken, async (req, res) => {
       ? { ...baseWhere, id: { not: pinnedRow.id } }
       : baseWhere;
     const skip = (page - 1) * limit;
-    const [total, pages] = await Promise.all([
+    const [total, pages, hasBlankSite] = await Promise.all([
       prisma.landingPage.count({ where: listWhere }),
       prisma.landingPage.findMany({
         where: listWhere,
@@ -111,6 +111,13 @@ router.get('/', verifyToken, async (req, res) => {
         take: limit,
         select,
       }),
+      tenantVertical === 'generic'
+        ? prisma.landingPage.count({ where: {
+          tenantId: req.user.tenantId,
+          templateType: 'generic-site-general-v2',
+          generatedByAi: false,
+        } }).then((count) => count > 0)
+        : Promise.resolve(false),
     ]);
 
     return res.json({
@@ -119,6 +126,7 @@ router.get('/', verifyToken, async (req, res) => {
       page,
       limit,
       total,
+      hasBlankSite,
       hasMore: skip + pages.length < total,
     });
   } catch (err) {

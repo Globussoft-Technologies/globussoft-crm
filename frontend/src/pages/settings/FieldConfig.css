@@ -239,6 +239,15 @@ body[data-vertical="generic"] .field-config-group-header {
   box-shadow: 0 2px 5px color-mix(in srgb, var(--text-primary, #1c2e42) 14%, transparent);
 }
 
+.field-config-page.is-refreshing-required {
+  animation: field-config-required-refresh 700ms ease-in-out;
+}
+
+@keyframes field-config-required-refresh {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
 .field-config-row-main {
   display: grid;
   grid-template-columns: 22px 28px minmax(190px, 1.35fr) 108px 130px minmax(240px, 1.45fr) 28px;
@@ -317,17 +326,8 @@ button.field-config-drag:disabled {
   opacity: 0.8;
 }
 
-.field-config-check.is-saving-required input {
-  animation: field-config-required-pulse 350ms ease-out;
-}
-
-@keyframes field-config-required-pulse {
-  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent-color, #5054ce) 25%, transparent); }
-  100% { box-shadow: 0 0 0 0 transparent; }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .field-config-check.is-saving-required input { animation: none; }
+  .field-config-page.is-refreshing-required { animation: none; }
 }
 
 .field-config-meta {

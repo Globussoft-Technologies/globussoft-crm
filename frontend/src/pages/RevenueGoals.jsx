@@ -267,7 +267,7 @@ export default function RevenueGoals() {
         <div>
           <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.75rem', margin: 0 }}>
             <Target size={28} color="var(--primary-color, var(--accent-color))" /> Revenue Goals
-            {isGeneric && <PageHeaderInfo description="Per-staff revenue targets. Achievement is computed live from completed sales." />}
+            {isGeneric && <PageHeaderInfo popover description="Per-staff revenue targets. Achievement is computed live from completed sales." />}
           </h1>
           {!isGeneric && <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
             Per-staff revenue targets. Achievement is computed live from completed sales.

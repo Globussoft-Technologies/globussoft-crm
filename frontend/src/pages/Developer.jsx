@@ -175,7 +175,7 @@ export default function Developer() {
     <div className="developer-page" style={{ padding: '2rem', width: '100%', minWidth: 0, minHeight: '100%', boxSizing: 'border-box', overflowX: 'clip', overflowY: 'visible', animation: 'fadeIn 0.5s ease-out' }}>
       <header className="developer-page__header" style={{ marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
-          <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 4 }}>Developer Ecosystem<PageHeaderInfo description="REST Extensibility, Bearer API Keys, and Outbound Webhook Streams." /></h1>
+          <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 4 }}>Developer Ecosystem<PageHeaderInfo popover description="REST Extensibility, Bearer API Keys, and Outbound Webhook Streams." /></h1>
         </div>
       </header>
 

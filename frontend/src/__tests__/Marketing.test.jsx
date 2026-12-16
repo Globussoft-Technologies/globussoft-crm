@@ -163,6 +163,7 @@ function renderMarketing(user = WELLNESS_USER) {
 }
 
 beforeEach(() => {
+  window.history.replaceState({}, '', '/marketing');
   fetchApiMock.mockReset();
   notifyObj.error.mockReset();
   notifyObj.info.mockReset();
@@ -404,6 +405,22 @@ describe('<Marketing /> — Generic campaign workflow', () => {
     expect(emailTab.style.background).toBe('var(--primary-color)');
     expect(emailTab.style.color).toBe('rgb(255, 255, 255)');
     window.history.pushState({}, '', '/marketing');
+  });
+
+  it('restores the selected marketing tab after a page refresh', async () => {
+    window.history.replaceState({}, '', '/marketing?view=cards');
+    wireFetch({ campaigns: [], sms: [], whatsapp: [] });
+    const firstRender = renderMarketing(GENERIC_USER);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'WhatsApp Sequences' }));
+    expect(new URLSearchParams(window.location.search).get('tab')).toBe('whatsapp');
+    expect(new URLSearchParams(window.location.search).get('view')).toBe('cards');
+
+    firstRender.unmount();
+    renderMarketing(GENERIC_USER);
+    expect((await screen.findByRole('button', { name: 'WhatsApp Sequences' })).style.background)
+      .toBe('var(--primary-color)');
+    window.history.replaceState({}, '', '/marketing');
   });
 
   it.each([

@@ -28,6 +28,7 @@ describe('<GenericWhatsAppTemplates />', () => {
     render(<GenericWhatsAppTemplates />);
 
     expect(await screen.findByText(/WhatsApp messages need Meta approval/)).toBeInTheDocument();
+    expect(screen.queryByText(/pickup\/plot request defaults include/)).not.toBeInTheDocument();
     expect(screen.queryByText('Default templates ready to submit')).not.toBeInTheDocument();
     expect(screen.queryByText('Submitted WhatsApp templates')).not.toBeInTheDocument();
     expect(screen.getByText('New lead — welcome & pickup/plot')).toBeInTheDocument();

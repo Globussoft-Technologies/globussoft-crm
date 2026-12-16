@@ -563,13 +563,13 @@ describe('POST / — create', () => {
     expect(args.data.tenantId).toBe(1);
   });
 
-  test('rejects a numbers-only Generic CRM task name', async () => {
+  test('rejects a Generic CRM task name containing numbers', async () => {
     const res = await request(makeApp())
       .post('/api/tasks')
       .set('Authorization', makeBearer({ tenantId: 1 }))
-      .send(genericTaskPayload({ title: '12345' }));
+      .send(genericTaskPayload({ title: 'Call 12345' }));
     expect(res.status).toBe(400);
-    expect(res.body.code).toBe('TASK_NAME_LETTER_REQUIRED');
+    expect(res.body.code).toBe('TASK_NAME_LETTERS_ONLY');
     expect(prisma.task.create).not.toHaveBeenCalled();
   });
 

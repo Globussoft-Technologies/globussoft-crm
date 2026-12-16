@@ -2069,7 +2069,7 @@ export default function Staff() {
           >
             <UsersRound size={26} color="var(--accent-color)" /> Staff Directory
             {isGeneric && (
-              <PageHeaderInfo description="Manage team members, roles, and access levels." />
+              <PageHeaderInfo popover description="Manage team members, roles, and access levels." />
             )}
           </h1>
           {!isGeneric && (

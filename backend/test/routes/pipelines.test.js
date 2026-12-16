@@ -703,13 +703,13 @@ describe('POST / — create pipeline', () => {
     expect(writeAuditMock).not.toHaveBeenCalled();
   });
 
-  test('rejects a numbers-only Generic CRM pipeline name', async () => {
+  test('rejects a Generic CRM pipeline name containing numbers', async () => {
     const res = await request(makeApp())
       .post('/api/pipelines')
       .set('Authorization', makeBearer())
-      .send({ name: '12345', stages: [{ name: 'New' }] });
+      .send({ name: 'Sales 12345', stages: [{ name: 'New' }] });
     expect(res.status).toBe(400);
-    expect(res.body.code).toBe('PIPELINE_NAME_LETTER_REQUIRED');
+    expect(res.body.code).toBe('PIPELINE_NAME_LETTERS_ONLY');
     expect(prisma.pipeline.create).not.toHaveBeenCalled();
   });
 

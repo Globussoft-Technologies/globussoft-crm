@@ -668,7 +668,7 @@ describe('<Expenses /> — page surface', () => {
     expect(amountInput).toBeRequired();
   });
 
-  it('Draft row shows Submit only; Pending shows Approve+Reject; Approved shows Reimburse; every row shows Delete', async () => {
+  it('Generic CRM hides Reimburse while keeping the other expense actions', async () => {
     renderExpenses();
     await screen.findByText('Office stationery');
     await openCreateExpenseForm();
@@ -678,8 +678,7 @@ describe('<Expenses /> — page surface', () => {
     // Approve + Reject — only Pending row (id=2).
     expect(screen.getAllByRole('button', { name: /^Approve$/i }).length).toBe(1);
     expect(screen.getAllByRole('button', { name: /^Reject$/i }).length).toBe(1);
-    // Reimburse (button label "Reimburse"; title="Mark Reimbursed") — only Approved row (id=3).
-    expect(screen.getAllByRole('button', { name: /Reimburse/i }).length).toBe(1);
+    expect(screen.queryByRole('button', { name: /^Reimburse$/i })).not.toBeInTheDocument();
     // Delete — every row (4 total).
     expect(screen.getAllByRole('button', { name: /^Delete$/i }).length).toBe(4);
   });
@@ -750,18 +749,15 @@ describe('<Expenses /> — page surface', () => {
   });
 
   it('clicking Reimburse PUTs /api/expenses/:id with { status: "Reimbursed" }', async () => {
-    renderExpenses();
-    await screen.findByText('Office stationery');
-    await openCreateExpenseForm();
-
-    fetchApiMock.mockClear();
     fetchApiMock.mockImplementation((url, opts) => {
-      if (url === '/api/expenses/3' && opts?.method === 'PUT') {
-        return Promise.resolve({ id: 3, status: 'Reimbursed' });
-      }
+      if (url.startsWith('/api/expenses?') && (!opts || opts.method === 'GET')) return Promise.resolve(sampleExpenses);
+      if (url === '/api/expenses/3' && opts?.method === 'PUT') return Promise.resolve({ id: 3, status: 'Reimbursed' });
       return defaultFetch(url, opts);
     });
+    renderTravelExpenses();
+    await screen.findByText('Electricity bill');
 
+    fetchApiMock.mockClear();
     fireEvent.click(screen.getByRole('button', { name: /Reimburse/i }));
 
     await waitFor(() => {

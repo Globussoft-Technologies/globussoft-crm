@@ -52,9 +52,6 @@ export default function IconTooltipScope({ children, ...props }) {
         setAnchor(null);
         return;
       }
-      if (tip.dataset.wrap === "true") {
-        tip.style.maxWidth = `${Math.max(0, document.documentElement.clientWidth - 16)}px`;
-      }
       const center = rect.left + rect.width / 2;
       const left = Math.max(
         4,

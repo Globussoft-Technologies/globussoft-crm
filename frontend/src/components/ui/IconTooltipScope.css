@@ -38,7 +38,7 @@
   color: var(--accent-color) !important;
   outline: none;
 }
-.icon-action-tooltip[data-wrap="true"] {max-width:min(32rem,calc(100vw - 8px));box-sizing:border-box;white-space:normal;overflow-wrap:anywhere}
+.icon-action-tooltip[data-wrap="true"] {max-width:min(22rem,calc(100vw - 16px));box-sizing:border-box;white-space:normal;overflow-wrap:anywhere}
 .icon-action-tooltip[data-position="below"] { --tip-offset: -4px; }
 .icon-action-tooltip::before {
   content: "";

@@ -475,7 +475,7 @@ export default function GeofencePicker({
                     padding: '0.5rem 0.65rem',
                     cursor: 'pointer',
                     fontSize: '0.82rem',
-                    background: i === activeIndex ? 'rgba(99,102,241,0.14)' : 'transparent',
+                    background: i === activeIndex ? 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 14%, transparent)' : 'transparent',
                     borderBottom: '1px solid var(--border-color)',
                   }}
                 >
@@ -781,8 +781,8 @@ function ghostButtonStyle(busy) {
     alignItems: 'center',
     gap: '0.35rem',
     padding: '0.5rem 0.7rem',
-    background: 'rgba(99,102,241,0.1)',
-    border: '1px solid rgba(99,102,241,0.3)',
+    background: 'color-mix(in srgb, var(--primary-color, var(--accent-color)) 10%, transparent)',
+    border: '1px solid color-mix(in srgb, var(--primary-color, var(--accent-color)) 30%, transparent)',
     color: 'var(--accent-color)',
     borderRadius: 8,
     cursor: busy ? 'wait' : 'pointer',

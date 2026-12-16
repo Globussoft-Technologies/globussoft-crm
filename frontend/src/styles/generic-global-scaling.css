@@ -1881,3 +1881,16 @@ body[data-vertical="generic"] .reports-page__generic-table-card .reports-page__g
   min-width: 0 !important;
 }
 
+/* Keep Generic CRM page titles at 25px on large screens. This file loads after
+   the base and shared density styles, so the title sizes here take precedence. */
+@media (min-width: 1200px) {
+  body[data-vertical="generic"] .app-main > main.generic-page-content header h1,
+  body[data-vertical="generic"] .app-main > main.generic-page-content header h2,
+  body[data-vertical="generic"] .live-chat-page h2,
+  body[data-vertical="generic"] .wf-page-header header h2,
+  body[data-vertical="generic"] .sales-teams-page > div:first-child strong {
+    font-size: 25px !important;
+    font-weight: 700 !important;
+  }
+}
+

@@ -1,14 +1,15 @@
+/* Share Bulk dial sizing, but keep the animated fill independent of tenant colors. */
 .lead-workspace-dial.lead-demo-trigger {
   position: relative;
   display: inline-flex; align-items: center;
   width: var(--demo-dial-width, 116px); flex: none;
   box-sizing: border-box; border: 0;
   overflow: visible;
-  background: #EEF0FF;
-  color: #3D3DC4;
+  background: #EEF0FF !important;
+  color: #3D3DC4 !important;
   white-space: nowrap; cursor: pointer;
 }
-.lead-demo-trigger .in { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 8px; transition: color .3s ease .12s; }
+.lead-demo-trigger .in { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 8px; color: #3D3DC4; transition: color .3s ease .12s; }
 .lead-demo-trigger .ph { color: #4B4BD8; transform-origin: 50% 50%; animation: demo-wiggle 2.4s ease-in-out infinite; transition: color .3s ease .12s; }
 @keyframes demo-wiggle {
   0%, 70%, 100% { transform: rotate(0); }
@@ -46,7 +47,7 @@ body[data-vertical="generic"] .app-main > main.generic-page-content .lead-demo-t
 @keyframes demo-ring-once { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-16deg); } 75% { transform: rotate(16deg); } }
 .lead-demo-trigger:hover .trk,  .lead-demo-trigger:focus-visible .trk  { stroke-opacity: 1; }                    /* ring becomes a solid indigo outline */
 .lead-demo-trigger:hover .seg,  .lead-demo-trigger:focus-visible .seg  { opacity: 0; }                           /* comet fades out */
-.lead-demo-trigger:focus-visible { outline: 2px solid #4B4BD8; outline-offset: 3px; }
+.lead-workspace-dial.lead-demo-trigger:focus-visible { outline: 2px solid #4B4BD8; outline-offset: 3px; }
 
 @media (prefers-reduced-motion: reduce) {
   .lead-demo-trigger .seg { animation-duration: 5s !important; }
@@ -80,6 +81,11 @@ body[data-vertical="generic"] .app-main > main.generic-page-content .lead-demo-t
 .lead-demo-dialog { overflow: hidden; font-size: 14px; color: #14142b; }
 .lead-demo-dialog > div:first-child, .lead-demo-dialog > div:has(> .demo-pill) { flex: none; }
 .lead-demo-dialog button[aria-label="Close dialog"] { border: 1px solid #e4e4ee !important; border-radius: 50% !important; }
+.lead-demo-dialog button[aria-label="Close dialog"]:hover {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  color: #fff !important;
+}
 .lead-demo-dialog select.input-field:focus, .lead-demo-dialog :focus-visible {
   border-color: #dcdce8 !important; outline: 2px solid #4b4bd8 !important; outline-offset: 2px; box-shadow: none !important;
 }
@@ -180,7 +186,6 @@ body[data-vertical="generic"] .app-main > main.generic-page-content .lead-demo-t
 .lead-demo-transcript header { font-size: 16px; font-weight: 700; margin-bottom: 12px; }
 .lead-demo-transcript header span { font-size: 12px; font-weight: 600; padding: 3px 10px; }
 .demo-lines { display: flex; flex-direction: column; gap: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.lead-demo-transcript[data-preview="true"] .demo-lines { overflow-y: auto; max-height: 240px; padding: 0 8px 4px 0; overflow-anchor: none; }
 .demo-lines > div { display: flex; gap: 10px; align-items: flex-start; }
 .demo-lines i { width: 34px; height: 34px; background: linear-gradient(135deg,#8b5cf6,#6d28d9); color: white; }
 .demo-lines p { margin: 0; max-width: 78%; padding: 10px 14px; background: #efe6fa; border-radius: 16px 16px 16px 4px; font-size: 15px; line-height: 1.45; }
@@ -206,6 +211,7 @@ body[data-vertical="generic"] .app-main > main.generic-page-content .lead-demo-t
   .demo-analysis strong i { animation: demo-bounce 1.2s infinite; }
   .demo-analysis strong i:nth-child(2) { animation-delay: .15s; }
   .demo-analysis strong i:nth-child(3) { animation-delay: .3s; }
+  .demo-recording button:disabled svg,
   .demo-analysis [aria-current] svg { animation: demo-spin .9s linear infinite; }
   .demo-analysis .complete svg { animation: demo-pop .25s; }
   .lead-demo-transcript { animation: demo-appear .3s; }

@@ -16976,8 +16976,7 @@ const Leads = ({ initialListState = null } = {}) => {
                   />
                 </div>
               )}
-              {!isTravel &&
-                (!isGeneric || createLeadVisibleFieldSet.has("title")) && (
+              {isGeneric && createLeadVisibleFieldSet.has("title") && (
                   <div>
                     <label
                       htmlFor="create-lead-title"

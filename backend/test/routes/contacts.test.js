@@ -1991,6 +1991,22 @@ describe('PUT /api/contacts/:id — update', () => {
 
 // ─────────────────────────────────────────────────────────────────────
 describe('DELETE /api/contacts/:id — hard-delete (ADMIN-gated)', () => {
+  test.each(['P2003', 'P2014'])(
+    'returns a clear conflict when protected linked records block deletion (%s)',
+    async (code) => {
+      prisma.contact.findFirst.mockResolvedValueOnce(SAMPLE_CONTACT);
+      hardDeleteContactMock.mockRejectedValueOnce({ code });
+
+      const res = await request(makeApp()).delete('/api/contacts/9001');
+
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({
+        code: 'CONTACT_HAS_PROTECTED_RECORDS',
+        error: expect.stringMatching(/linked to records that must be kept/i),
+      });
+    },
+  );
+
   test('ADMIN delete → permanently removes the contact, including a legacy tombstone', async () => {
     prisma.contact.findFirst.mockResolvedValueOnce(SAMPLE_CONTACT);
 

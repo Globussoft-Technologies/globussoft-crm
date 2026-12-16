@@ -45,13 +45,20 @@ const cancelledVisitBadgeStyle = {
 // dropped Instructions, which is clinically unsafe (e.g. "take after food",
 // "stop if rash appears"). We now surface instructions below the drugs and
 // truncate long bodies behind an expand/collapse toggle.
-function RxSummary({ drugs, instructions }) {
+function RxSummary({ drugs, products, instructions }) {
   const [expanded, setExpanded] = useState(false);
   let parsed = [];
   try { parsed = typeof drugs === 'string' ? JSON.parse(drugs) : drugs; } catch { parsed = []; }
   const parsedInstructions = parseRxInstructions(instructions || '');
   if (!Array.isArray(parsed)) parsed = [];
   const displayDrugs = parsed.length ? parsed : (parsedInstructions.importedDrugs || []);
+  let parsedProducts = [];
+  try { parsedProducts = typeof products === 'string' ? JSON.parse(products) : products; } catch { parsedProducts = []; }
+  if (!Array.isArray(parsedProducts)) parsedProducts = [];
+  const prescriptionItems = [
+    ...displayDrugs.map((drug) => ({ type: 'drug', value: drug })),
+    ...parsedProducts.map((product) => ({ type: 'product', value: product })),
+  ];
   const instr = [parsedInstructions.advice, parsedInstructions.notes].filter(Boolean).join('\n\n') ||
     (instructions && !parsedInstructions.isImported ? instructions.trim() : '');
   const longInstr = instr.length > 140;
@@ -60,10 +67,13 @@ function RxSummary({ drugs, instructions }) {
   return (
     <>
       <ul style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: 0, paddingLeft: '1rem' }}>
-        {displayDrugs.slice(0, 3).map((d, i) => (
-          <li key={i}>{d.name} — {d.dosage}, {d.frequency}{d.duration ? `, ${d.duration}` : ''}</li>
+        {prescriptionItems.slice(0, 3).map((item, i) => item.type === 'drug' ? (
+          <li key={`drug-${i}`}>{item.value.name} — {item.value.dosage}, {item.value.frequency}{item.value.duration ? `, ${item.value.duration}` : ''}</li>
+        ) : (
+          <li key={`product-${i}`}><strong>Product:</strong> {item.value.name}{item.value.quantity ? ` — Qty ${item.value.quantity}` : ''}</li>
         ))}
-        {displayDrugs.length > 3 && <li>+ {displayDrugs.length - 3} more</li>}
+        {prescriptionItems.length > 3 && <li>+ {prescriptionItems.length - 3} more prescription items</li>}
+        {prescriptionItems.length === 0 && <li>No medicines or products listed.</li>}
       </ul>
       {instr && (
         <div style={{ marginTop: '0.4rem', fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
@@ -223,7 +233,7 @@ export default function CaseHistoryTab({ patient }) {
                 // #278 (sub-issue 1): the timeline summary now also surfaces
                 // Instructions inline (collapsible if long). Sub-issue 2's
                 // modal still shows the full record on click.
-                <RxSummary drugs={e.data.drugs} instructions={e.data.instructions} />
+                <RxSummary drugs={e.data.drugs} products={e.data.products} instructions={e.data.instructions} />
               )}
             </div>
           </div>

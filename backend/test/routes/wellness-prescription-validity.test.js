@@ -35,6 +35,8 @@ prisma.prescription.findFirst = vi.fn();
 prisma.prescription.update = vi.fn();
 prisma.prescription.findMany = vi.fn().mockResolvedValue([]);
 prisma.prescription.count = vi.fn().mockResolvedValue(0);
+prisma.product = prisma.product || {};
+prisma.product.findMany = vi.fn().mockResolvedValue([]);
 
 prisma.auditLog = prisma.auditLog || {};
 prisma.auditLog.create = vi.fn().mockResolvedValue({ id: 1 });
@@ -91,6 +93,9 @@ beforeEach(() => {
     createdAt: new Date('2026-06-01T09:00:00.000Z'),
     ...data,
   }));
+  prisma.product.findMany.mockResolvedValue([
+    { id: 55, name: 'Clinic Serum', unit: 'ml', volume: 30, productType: 'Sale' },
+  ]);
 });
 
 describe('POST /api/wellness/prescriptions — validity', () => {
@@ -169,6 +174,65 @@ describe('POST /api/wellness/prescriptions — validity', () => {
     );
     expect(entry).toBeTruthy();
     expect(JSON.parse(entry[0].data.details).validityDays).toBe(30);
+  });
+
+  test('allows a product-only prescription and stores a tenant-verified product snapshot', async () => {
+    const res = await request(makeApp())
+      .post('/api/wellness/prescriptions')
+      .send({
+        visitId: 4,
+        patientId: 3,
+        drugs: [],
+        products: [{ productId: 55, quantity: 2, instructions: 'Apply at night' }],
+      });
+
+    expect(res.status).toBe(201);
+    const createData = prisma.prescription.create.mock.calls[0][0].data;
+    expect(JSON.parse(createData.drugs)).toEqual([]);
+    expect(JSON.parse(createData.products)).toEqual([{
+      productId: 55,
+      name: 'Clinic Serum',
+      quantity: 2,
+      unit: 'ml',
+      volume: 30,
+      productType: 'Sale',
+      instructions: 'Apply at night',
+    }]);
+    expect(res.body.products).toEqual(JSON.parse(createData.products));
+    const auditEntry = prisma.auditLog.create.mock.calls.find(
+      ([call]) => call?.data?.action === 'CREATE',
+    );
+    expect(JSON.parse(auditEntry[0].data.details)).toMatchObject({
+      productNames: ['Clinic Serum'],
+      productCount: 1,
+    });
+    expect(prisma.product.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: 1, isActive: true, id: { in: [55] } },
+    }));
+  });
+
+  test('rejects a product that is missing from the tenant active catalogue', async () => {
+    prisma.product.findMany.mockResolvedValue([]);
+    const res = await request(makeApp())
+      .post('/api/wellness/prescriptions')
+      .send({ visitId: 4, patientId: 3, products: [{ productId: 999 }] });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('PRODUCT_UNAVAILABLE');
+    expect(prisma.prescription.create).not.toHaveBeenCalled();
+  });
+
+  test('does not allow clinic-only consumption stock on a patient prescription', async () => {
+    prisma.product.findMany.mockResolvedValue([
+      { id: 55, name: 'Clinic Wipes', unit: 'piece', volume: null, productType: 'Consumption' },
+    ]);
+    const res = await request(makeApp())
+      .post('/api/wellness/prescriptions')
+      .send({ visitId: 4, patientId: 3, products: [{ productId: 55 }] });
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('PRODUCT_UNAVAILABLE');
+    expect(prisma.prescription.create).not.toHaveBeenCalled();
   });
 });
 

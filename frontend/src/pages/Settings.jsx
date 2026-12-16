@@ -1467,7 +1467,7 @@ export default function Settings() {
                       <label className="form-label" htmlFor="travel-sendgrid-api-key">SendGrid API key</label>
                       <div style={{ display: "flex", gap: "0.5rem" }}>
                         <input id="travel-sendgrid-api-key" type={showTravelEmailKey ? "text" : "password"} className="input-field" value={travelEmail.apiKey} onChange={(e) => setTravelEmail((current) => ({ ...current, apiKey: e.target.value }))} placeholder={travelEmailStatus?.configured ? `Saved (${travelEmailStatus.apiKeyLast4 || "hidden"}) — leave blank to keep it` : "SG.xxxxx.yyyyy"} autoComplete="new-password" data-1p-ignore="true" />
-                        <button type="button" className="btn-secondary" aria-label={showTravelEmailKey ? "Hide SendGrid API key" : "Show SendGrid API key"} onClick={() => setShowTravelEmailKey((shown) => !shown)} style={{ padding: "0.6rem 0.8rem" }}>{showTravelEmailKey ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+                        <button type="button" className="btn-secondary" aria-label={showTravelEmailKey ? "Hide SendGrid API key" : "Show SendGrid API key"} onClick={() => setShowTravelEmailKey((shown) => !shown)} style={{ padding: "0.6rem 0.8rem" }}>{showTravelEmailKey ? <Eye size={18} /> : <EyeOff size={18} />}</button>
                       </div>
                     </div>
                     <div style={{ minWidth: 0 }}>
@@ -2221,7 +2221,7 @@ export default function Settings() {
                       alignItems: "center",
                     }}
                   >
-                    {callifiedShowPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    {callifiedShowPassword ? <Eye size={18} /> : <EyeOff size={18} />}
                   </button>
                 </div>
               </div>
@@ -2258,7 +2258,7 @@ export default function Settings() {
                     alignItems: "center",
                   }}
                 >
-                  {callifiedShowWebhookSecret ? <EyeOff size={18} /> : <Eye size={18} />}
+                  {callifiedShowWebhookSecret ? <Eye size={18} /> : <EyeOff size={18} />}
                 </button>
               </div>
 
@@ -4641,7 +4641,7 @@ function AiProviderConfigCard({ notify }) {
               alignItems: "center",
             }}
           >
-            {showKey ? <EyeOff size={18} /> : <Eye size={18} />}
+            {showKey ? <Eye size={18} /> : <EyeOff size={18} />}
           </button>
         </div>
 

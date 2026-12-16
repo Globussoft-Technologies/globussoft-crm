@@ -225,11 +225,10 @@ async function createVisit(request, patientId, overrides = {}) {
 
 async function createPrescription(request, patientId) {
   // Rx writes need clinical role — use drharsh (wellnessRole=doctor).
-  // Backend POST /prescriptions requires BOTH visitId + patientId (validated at
-  // routes/wellness.js:3074-3076) AND a non-empty drugs[] array (validated at
-  // :3084-3091 — empty array yields 400 DRUG_NAME_REQUIRED). The 2026-05-24
-  // CI red on tick #201 surfaced this: the helper was missing both. Fix-forward
-  // creates an inline Visit to anchor the Rx + sends a single named drug.
+  // POST /prescriptions requires visitId + patientId and at least one named
+  // medicine or selected product. The 2026-05-24 CI red on tick #201 surfaced
+  // that this helper was missing both required IDs; it now creates an inline
+  // Visit and sends one named medicine to anchor the Rx.
   const visit = await createVisit(request, patientId);
   const body = {
     visitId: visit.id,

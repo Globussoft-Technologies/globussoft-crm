@@ -1182,6 +1182,14 @@ describe("CsvImportExportToolbar", () => {
       expect(control.closest("label").querySelector('span[aria-hidden="true"]')).toHaveTextContent("*");
       expect(control).toBeRequired();
     });
+    const temporaryPassword = requiredControls[2];
+    const showPassword = within(dialog).getByRole("button", { name: "Show password" });
+    expect(temporaryPassword).toHaveAttribute("type", "password");
+    expect(showPassword.querySelector("svg")).toHaveClass("lucide-eye-off");
+    fireEvent.click(showPassword);
+    expect(temporaryPassword).toHaveAttribute("type", "text");
+    expect(within(dialog).getByRole("button", { name: "Hide password" }).querySelector("svg"))
+      .toHaveClass("lucide-eye");
 
     ["Job title", "Work number", "Reporting to"].forEach((label) => {
       const control = within(dialog).getByLabelText(new RegExp(`^${label}$`, "i"));

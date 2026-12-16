@@ -677,6 +677,7 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     expect(wellnessDialog).not.toHaveClass('create-lead-backdrop--generic');
     expect(wellnessDialog.querySelector('.create-lead-modal--generic')).toBeNull();
     expect(wellnessDialog.querySelector('.create-lead-form--generic')).toBeNull();
+    expect(within(wellnessDialog).queryByPlaceholderText('Job Title')).toBeNull();
   });
 
   it('keeps a generic Create Lead draft after closing and remounting until Clear is clicked', async () => {

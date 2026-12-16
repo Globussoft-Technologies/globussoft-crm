@@ -403,7 +403,7 @@ router.get("/patients/:id", async (req, res) => {
           select: { id: true, visitDate: true, status: true, notes: true, amountCharged: true, serviceId: true, doctorId: true },
         },
         treatmentPlans: { select: { id: true, name: true, totalSessions: true, completedSessions: true, status: true, nextDueAt: true } },
-        prescriptions: { select: { id: true, createdAt: true, drugs: true }, take: 10, orderBy: { createdAt: "desc" } },
+        prescriptions: { select: { id: true, createdAt: true, drugs: true, products: true }, take: 10, orderBy: { createdAt: "desc" } },
       },
     });
     if (!patient) return res.status(404).json({ error: "Patient not found" });

@@ -148,7 +148,7 @@ describe('<PatientDetail />', () => {
     expect(screen.getByRole('heading', { name: /Find consent PDF/i })).toBeInTheDocument();
   });
 
-  it('prescription pad form fields exist (drug name, dosage, frequency, duration)', async () => {
+  it('prescription pad offers medicine and product lines', async () => {
     const user = userEvent.setup();
     renderPage();
     await waitFor(() => expect(screen.getByRole('button', { name: /New prescription/i })).toBeInTheDocument());
@@ -158,7 +158,46 @@ describe('<PatientDetail />', () => {
     expect(screen.getByPlaceholderText(/Dosage/i)).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Frequency/i)).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Duration/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add product/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Save prescription/i })).toBeInTheDocument();
+  });
+
+  it('can save a product-only prescription from the active product catalogue', async () => {
+    const user = userEvent.setup();
+    fetchApi.mockImplementation((url, options = {}) => {
+      if (url.startsWith('/api/wellness/patients/')) return Promise.resolve(patient);
+      if (url === '/api/wellness/services') return Promise.resolve(services);
+      if (url === '/api/staff') return Promise.resolve(staff);
+      if (url.startsWith('/api/wellness/products?')) {
+        return Promise.resolve({
+          items: [{ id: 77, name: 'Clinic Serum', unit: 'ml', volume: 30, productType: 'Sale' }],
+          pagination: { page: 1, pages: 1, total: 1 },
+        });
+      }
+      if (url === '/api/wellness/prescriptions' && options.method === 'POST') {
+        return Promise.resolve({ stock: { adjusted: [], unmatched: [] } });
+      }
+      return Promise.resolve([]);
+    });
+
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('button', { name: /New prescription/i })).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: /New prescription/i }));
+    await user.click(screen.getByRole('button', { name: /Add product/i }));
+    await user.type(screen.getByPlaceholderText(/Product name/i), 'Serum');
+    await user.click(await screen.findByRole('option', { name: /Clinic Serum/i }));
+    await user.click(screen.getByRole('button', { name: /Save prescription/i }));
+
+    await waitFor(() => expect(fetchApi).toHaveBeenCalledWith(
+      '/api/wellness/prescriptions',
+      expect.objectContaining({ method: 'POST' }),
+    ));
+    const [, requestOptions] = fetchApi.mock.calls.find(
+      ([url, options]) => url === '/api/wellness/prescriptions' && options?.method === 'POST',
+    );
+    const body = JSON.parse(requestOptions.body);
+    expect(body.drugs).toEqual([]);
+    expect(body.products).toEqual([expect.objectContaining({ productId: 77, name: 'Clinic Serum', quantity: '1' })]);
   });
 
   // #583 — prior-consents list above the capture surface so the clinician

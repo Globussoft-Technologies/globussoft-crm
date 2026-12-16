@@ -651,26 +651,59 @@ components:
         id: { type: integer, readOnly: true }
         patientId: { type: integer }
         visitId: { type: integer, nullable: true }
-        prescriberId:
-          {
-            type: integer,
-            description: Must be a User with clinical wellnessRole.,
-          }
-        items:
+        doctorId:
+          { type: integer, nullable: true, description: User who issued the prescription. }
+        drugs:
           type: array
           items:
-            type: object
-            properties:
-              drugId: { type: integer, nullable: true }
-              drugName: { type: string }
-              dosage: { type: string, example: "500mg" }
-              frequency: { type: string, example: "BID" }
-              duration: { type: string, example: "7 days" }
-              instructions: { type: string, nullable: true }
-        notes: { type: string, nullable: true }
+            $ref: "#/components/schemas/PrescriptionDrugLine"
+        products:
+          type: array
+          items:
+            $ref: "#/components/schemas/PrescriptionProductLine"
+        instructions: { type: string, nullable: true }
+        chiefComplaint: { type: string, nullable: true }
+        diagnosis: { type: string, nullable: true }
+        investigations: { type: string, nullable: true }
+        advice: { type: string, nullable: true }
+        status: { type: string, nullable: true }
+        validityDays: { type: integer, nullable: true, minimum: 1, maximum: 365 }
+        validUntil: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time, readOnly: true }
+        tenantId: { type: integer, readOnly: true }
         pdfUrl: { type: string, readOnly: true, nullable: true }
       allOf:
         - $ref: "#/components/schemas/AuditMeta"
+    PrescriptionDrugLine:
+      type: object
+      description: Medicine and dosing details. These lines use the drug catalogue and medicine stock workflow.
+      required: [name]
+      properties:
+        drugId: { type: integer, nullable: true }
+        name: { type: string, minLength: 1 }
+        strengthValue: { type: string, nullable: true }
+        strengthUnit: { type: string, nullable: true }
+        dosage: { oneOf: [{ type: string }, { type: integer }], nullable: true }
+        frequency: { oneOf: [{ type: string }, { type: integer }], nullable: true }
+        duration: { oneOf: [{ type: string }, { type: integer }], nullable: true }
+        qty: { type: integer, nullable: true, minimum: 1, maximum: 1000 }
+    PrescriptionProductInput:
+      type: object
+      description: Select a patient-facing product from the active tenant catalogue. Saving it does not change product stock.
+      required: [productId]
+      properties:
+        productId: { type: integer, minimum: 1 }
+        quantity: { type: integer, minimum: 1, maximum: 1000, default: 1 }
+        instructions: { type: string, nullable: true, maxLength: 1000 }
+    PrescriptionProductLine:
+      allOf:
+        - $ref: "#/components/schemas/PrescriptionProductInput"
+        - type: object
+          properties:
+            name: { type: string }
+            unit: { type: string, nullable: true }
+            volume: { type: number, nullable: true }
+            productType: { type: string, nullable: true }
     ConsentForm:
       type: object
       description: "[WELLNESS] Procedure consent with embedded patient signature (base64 PNG)."
@@ -3631,36 +3664,72 @@ paths:
       summary: "[WELLNESS] Issue a prescription (clinical role required)"
       description: >
         Only users with `wellnessRole ∈ {doctor, professional}` may write
-        prescriptions. `validityDays` is optional: supply it to state how long
-        the course runs and the server derives `validUntil` from the issue
-        date. Omit it and both columns stay NULL, which means "no stated
-        validity" — NOT expired. Any `validUntil` in the body is ignored.
+        prescriptions. Send at least one named medicine in `drugs`, one
+        patient-facing catalogue product in `products`, or both. Product lines
+        are checked against the active tenant catalogue, saved as snapshots,
+        and do not change product stock. `validityDays` is optional: supply it
+        to state how long the course runs and the server derives `validUntil`
+        from the issue date. Omit it and both columns stay NULL, which means
+        "no stated validity" — NOT expired. Any `validUntil` in the body is ignored.
       tags: [Wellness — Visits & Clinical]
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              allOf:
-                - $ref: "#/components/schemas/Prescription"
-                - type: object
-                  properties:
-                    validityDays:
-                      type: integer
-                      nullable: true
-                      minimum: 1
-                      maximum: 365
-                      description: >
-                        How long the prescribed course lasts, in whole days.
-                        Drives the renewal reminder.
+              type: object
+              required: [visitId, patientId]
+              properties:
+                visitId: { type: integer, minimum: 1 }
+                patientId: { type: integer, minimum: 1 }
+                doctorId: { type: integer, nullable: true }
+                drugs:
+                  type: array
+                  items: { $ref: "#/components/schemas/PrescriptionDrugLine" }
+                products:
+                  type: array
+                  items: { $ref: "#/components/schemas/PrescriptionProductInput" }
+                instructions: { type: string, nullable: true }
+                chiefComplaint: { type: string, nullable: true }
+                diagnosis: { type: string, nullable: true }
+                investigations: { type: string, nullable: true }
+                advice: { type: string, nullable: true }
+                validityDays:
+                  type: integer
+                  nullable: true
+                  minimum: 1
+                  maximum: 365
+                  description: How long the prescribed course lasts, in whole days.
       responses:
         "201":
-          description: Created; PDF rendered.
+          description: Created. Product lines are returned separately and product stock is not changed.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Prescription" }
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Prescription"
+                  - type: object
+                    properties:
+                      stock:
+                        type: object
+                        nullable: true
+                        properties:
+                          adjusted: { type: array, items: { type: object } }
+                          unmatched: { type: array, items: { type: string } }
+                      inventory:
+                        type: object
+                        nullable: true
+                        properties:
+                          created: { type: integer }
+                          updated: { type: integer }
+                          deactivated: { type: integer }
+                          skipped: { type: integer }
         "400":
-          description: INVALID_VALIDITY_DAYS — validityDays outside 1..365.
+          description: >
+            PRESCRIPTION_ITEM_REQUIRED when neither list contains an item;
+            PRODUCT_SELECTION_REQUIRED or PRODUCT_UNAVAILABLE for an invalid
+            product; INVALID_PRODUCT_QUANTITY when quantity is outside 1..1000;
+            INVALID_VALIDITY_DAYS when validityDays is outside 1..365.
         "403":
           description: Caller's `wellnessRole` is not clinical.
   /wellness/prescriptions/{id}:
@@ -3963,6 +4032,52 @@ paths:
       tags: [Wellness — Catalog & Inventory]
       responses:
         "200": { description: Drugs. }
+  /wellness/products:
+    get:
+      summary: "[WELLNESS] List product catalog"
+      description: >
+        Requires `products.read`. For prescription pickers, set
+        `forPrescription=true` to return active patient-facing products and
+        exclude clinic-only Consumption items. `paginate=true` returns an
+        items/pagination envelope; otherwise a list is returned.
+      tags: [Wellness — Catalog & Inventory]
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+          description: Search product name, SKU, or brand.
+        - in: query
+          name: isActive
+          schema: { type: boolean }
+          description: When true, return active products only.
+        - in: query
+          name: forPrescription
+          schema: { type: boolean }
+          description: When true, exclude clinic-only Consumption products.
+        - in: query
+          name: paginate
+          schema: { type: boolean }
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 1 }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        "200":
+          description: Product list or paginated product list.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: array
+                    items: { type: object, additionalProperties: true }
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { type: object, additionalProperties: true }
+                      pagination: { type: object, additionalProperties: true }
   /wellness/inventory:
     get:
       summary: "[WELLNESS] List on-hand inventory (drug + consumable stock)"

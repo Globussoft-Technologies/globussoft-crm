@@ -813,6 +813,20 @@ describe("<Settings /> — page shell + representative card pin", () => {
     expect(password).toHaveAttribute("autocomplete", "new-password");
     expect(password).toHaveAttribute("data-1p-ignore", "true");
     expect(email.closest("form")).toHaveAttribute("autocomplete", "off");
+    const passwordToggle = password.parentElement.querySelector("button");
+    expect(password).toHaveAttribute("type", "password");
+    expect(passwordToggle.querySelector("svg")).toHaveClass("lucide-eye-off");
+    fireEvent.click(passwordToggle);
+    expect(password).toHaveAttribute("type", "text");
+    expect(passwordToggle.querySelector("svg")).toHaveClass("lucide-eye");
+
+    const webhookSecret = screen.getByPlaceholderText("HMAC secret for inbound Callified webhooks");
+    const webhookToggle = webhookSecret.parentElement.querySelector("button");
+    expect(webhookSecret).toHaveAttribute("type", "password");
+    expect(webhookToggle.querySelector("svg")).toHaveClass("lucide-eye-off");
+    fireEvent.click(webhookToggle);
+    expect(webhookSecret).toHaveAttribute("type", "text");
+    expect(webhookToggle.querySelector("svg")).toHaveClass("lucide-eye");
   });
 
   it("defaults the Wellness Callified base URL and saves an edited URL with the API key", async () => {
@@ -1101,11 +1115,18 @@ describe("<Settings /> — page shell + representative card pin", () => {
     );
     await user.click(screen.getByRole("button", { name: "Integrations" }));
     await user.click(screen.getByRole("button", { name: /SendGrid.*Manage integration/i }));
-    expect(screen.getByLabelText("SendGrid API key")).toHaveValue("");
-    expect(screen.getByLabelText("SendGrid API key")).toHaveAttribute(
+    const sendGridKey = screen.getByLabelText("SendGrid API key");
+    expect(sendGridKey).toHaveValue("");
+    expect(sendGridKey).toHaveAttribute(
       "type",
       "password",
     );
+    const showSendGridKey = screen.getByRole("button", { name: "Show SendGrid API key" });
+    expect(showSendGridKey.querySelector("svg")).toHaveClass("lucide-eye-off");
+    await user.click(showSendGridKey);
+    expect(sendGridKey).toHaveAttribute("type", "text");
+    expect(screen.getByRole("button", { name: "Hide SendGrid API key" }).querySelector("svg"))
+      .toHaveClass("lucide-eye");
     expect(screen.getByLabelText("Verified sender email")).toHaveValue(
       "bookings@travel.test",
     );

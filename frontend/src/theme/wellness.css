@@ -433,6 +433,42 @@ html[data-theme="dark"][data-vertical="wellness"] {
   }
 }
 
+/* Prescription line controls — use theme tokens so the outline and padding
+   stay visible on both the cream light surface and charcoal dark surface. */
+[data-vertical="wellness"] .wellness-prescription-add-line {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  margin-bottom: 1rem;
+  padding: 0.55rem 0.9rem;
+  border: 1px dashed var(--border-color);
+  border-radius: 8px;
+  background: var(--subtle-bg);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.82rem;
+  line-height: 1.2;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+[data-vertical="wellness"] .wellness-prescription-add-line:hover {
+  border-color: var(--accent-color);
+  background: var(--wellness-sidebar-hover-bg);
+  color: var(--text-primary);
+}
+
+[data-vertical="wellness"] .wellness-prescription-add-line:active {
+  transform: translateY(1px);
+}
+
+[data-vertical="wellness"] .wellness-prescription-add-line:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
 /* Keep native form and keyboard semantics while styling the open WhatsApp menus. */
 [data-vertical="wellness"] :is(.wellness-wa-automation, .wa-rule-form, .wa-tpl-workspace,
   .wellness-wa-campaigns, .wellness-campaign-composer, .whatsapp-threads-page--wellness,

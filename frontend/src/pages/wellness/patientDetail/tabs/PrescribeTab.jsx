@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { FileText } from 'lucide-react';
+import { FileText, Package, Trash2 } from 'lucide-react';
 import { fetchApi } from '../../../../utils/api';
 import { useNotify } from '../../../../utils/notify';
 import { useFormAutosave } from '../../../../utils/useFormAutosave';
@@ -12,6 +12,7 @@ const INITIAL_RX = {
   // `qty` is units DISPENSED off the shelf — blank means 1. Distinct from
   // `dosage`, which is how much the patient takes per administration.
   drugs: [{ name: '', drugId: '', strengthValue: '', strengthUnit: '', dosage: '', frequency: '', duration: '', qty: '' }],
+  products: [],
   // How long the whole course runs. Optional: left blank the prescription has
   // no stated validity, which is NOT the same as expired.
   validityDays: '',
@@ -293,12 +294,152 @@ function DrugAutocomplete({ value, onChange, onPick, onQuickAdd }) {
   );
 }
 
+function ProductAutocomplete({ value, onChange, onPick }) {
+  const [results, setResults] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const debounceRef = useRef(null);
+  const abortRef = useRef(null);
+  const blurTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    clearTimeout(debounceRef.current);
+    clearTimeout(blurTimerRef.current);
+    abortRef.current?.abort();
+  }, []);
+
+  const search = (query, pageNumber = 1, append = false) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const params = new URLSearchParams({ paginate: 'true', page: String(pageNumber), limit: '20', isActive: 'true', forPrescription: 'true' });
+    if (query.trim()) params.set('q', query.trim());
+    if (append) setLoadingMore(true);
+    else setLoading(true);
+    fetchApi(`/api/wellness/products?${params.toString()}`, { signal: controller.signal, silent: true })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        const items = Array.isArray(data?.items) ? data.items : [];
+        setResults((current) => append ? [...current, ...items] : items);
+        const currentPage = data?.pagination?.page || pageNumber;
+        const totalPages = data?.pagination?.pages || 0;
+        setPage(currentPage);
+        setHasMore(currentPage < totalPages);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted && !append) setResults([]);
+      })
+      .finally(() => {
+        if (controller.signal.aborted) return;
+        setLoading(false);
+        setLoadingMore(false);
+      });
+  };
+
+  const handleChange = (event) => {
+    const next = event.target.value;
+    onChange(next);
+    setOpen(true);
+    clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      setPage(1);
+      setHasMore(false);
+      setResults([]);
+      search(next);
+    }, 200);
+  };
+
+  const handleFocus = () => {
+    clearTimeout(blurTimerRef.current);
+    setOpen(true);
+    setPage(1);
+    search(value || '');
+  };
+
+  const handleScroll = (event) => {
+    const list = event.currentTarget;
+    const nearBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 40;
+    if (nearBottom && hasMore && !loadingMore) search(value || '', page + 1, true);
+  };
+
+  const handleBlur = () => {
+    blurTimerRef.current = setTimeout(() => setOpen(false), 150);
+  };
+
+  return (
+    <div style={{ position: 'relative' }}>
+      <input
+        placeholder="Product name — search the catalogue"
+        value={value}
+        onChange={handleChange}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        autoComplete="off"
+        style={inputStyle}
+      />
+      {open && (results.length > 0 || loading || (value || '').trim().length >= 2) && (
+        <ul
+          role="listbox"
+          onScroll={handleScroll}
+          style={{
+            position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 4,
+            maxHeight: 240, overflowY: 'auto', background: 'var(--modal-bg)',
+            border: '1px solid var(--border-color)', borderRadius: 8, listStyle: 'none',
+            padding: 4, margin: '4px 0 0', zIndex: 20, boxShadow: '0 8px 24px rgba(0,0,0,0.3)',
+          }}
+        >
+          {results.map((product) => (
+            <li
+              key={product.id}
+              role="option"
+              onMouseDown={(event) => {
+                event.preventDefault();
+                onPick(product);
+                setOpen(false);
+              }}
+              style={{ padding: '0.45rem 0.6rem', borderRadius: 6, cursor: 'pointer', fontSize: '0.85rem' }}
+            >
+              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '0.6rem' }}>
+                <span style={{ fontWeight: 500 }}>{product.name}</span>
+                {product.currentStock != null && (
+                  <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
+                    {product.currentStock} in stock
+                  </span>
+                )}
+              </div>
+              {(product.brandName || product.productType || product.volume || product.unit) && (
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                  {[product.brandName, product.productType, [product.volume, product.unit].filter(Boolean).join(' ')].filter(Boolean).join(' · ')}
+                </div>
+              )}
+            </li>
+          ))}
+          {loadingMore && (
+            <li style={{ padding: '0.45rem 0.6rem', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
+              Loading more products…
+            </li>
+          )}
+          {!loading && results.length === 0 && (
+            <li style={{ padding: '0.45rem 0.6rem', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
+              No active products found in the catalogue.
+            </li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 // ── Prescribe tab ─────────────────────────────────────────────────
 export default function PrescribeTab({ patient, onSaved }) {
   const notify = useNotify();
   const initial = { ...INITIAL_RX, visitId: patient.visits[0]?.id || '' };
   const [draft, setDraft, isDirty, clearDraft] = useFormAutosave(`rx-${patient.id}`, initial);
   const { visitId, drugs, validityDays, instructions, chiefComplaint, diagnosis, investigations, advice } = draft;
+  const products = Array.isArray(draft.products) ? draft.products : [];
   const [saving, setSaving] = useState(false);
   const [openRx, setOpenRx] = useState(null);
   const [showAllPastRx, setShowAllPastRx] = useState(false);
@@ -322,6 +463,24 @@ export default function PrescribeTab({ patient, onSaved }) {
   const addDrug = () => setDraft((s) => ({
     ...s,
     drugs: [...s.drugs, { name: '', drugId: '', strengthValue: '', strengthUnit: '', dosage: '', frequency: '', duration: '', qty: '' }],
+  }));
+  const setProduct = (i, key, value) => setDraft((s) => {
+    const next = [...(Array.isArray(s.products) ? s.products : [])];
+    next[i] = { ...next[i], [key]: value };
+    return { ...s, products: next };
+  });
+  const setProductName = (i, name) => setDraft((s) => {
+    const next = [...(Array.isArray(s.products) ? s.products : [])];
+    next[i] = { ...next[i], name, productId: '', unit: '', volume: '' };
+    return { ...s, products: next };
+  });
+  const addProduct = () => setDraft((s) => ({
+    ...s,
+    products: [...(Array.isArray(s.products) ? s.products : []), { productId: '', name: '', quantity: '1', unit: '', volume: '', instructions: '' }],
+  }));
+  const removeProduct = (index) => setDraft((s) => ({
+    ...s,
+    products: (Array.isArray(s.products) ? s.products : []).filter((_, i) => i !== index),
   }));
 
   // Add a missing drug to the catalogue without leaving the consultation.
@@ -347,19 +506,24 @@ export default function PrescribeTab({ patient, onSaved }) {
   };
 
   const validDrugs = drugs.filter((d) => d.name && d.name.trim());
+  const validProducts = products.filter((product) => product.productId);
   // Mirrors the server's derivation (issue date + N days) purely so the
   // clinician sees the date they are committing to. The backend recomputes it;
   // this is never sent.
   const lapseDate = validityDays
     ? formatDate(new Date(Date.now() + Number(validityDays) * 86400000))
     : '';
-  const canSave = !!visitId && validDrugs.length > 0;
+  const canSave = !!visitId && (validDrugs.length > 0 || validProducts.length > 0);
 
   const submit = async (e) => {
     e.preventDefault();
     if (!visitId) { notify.error('Pick a visit this prescription belongs to (or log a visit first).'); return; }
-    if (validDrugs.length === 0) {
-      notify.error('At least one drug name is required to save a prescription.');
+    if (products.some((product) => product.name?.trim() && !product.productId)) {
+      notify.error('Choose each product from the catalogue before saving.');
+      return;
+    }
+    if (validDrugs.length === 0 && validProducts.length === 0) {
+      notify.error('Add at least one medicine or product to the prescription.');
       return;
     }
     setSaving(true);
@@ -369,6 +533,7 @@ export default function PrescribeTab({ patient, onSaved }) {
         body: JSON.stringify({
           visitId, patientId: patient.id,
           drugs: validDrugs,
+          products: validProducts,
           // Omitted when blank so the backend stores null ("no stated
           // validity") rather than coercing an empty string to 0.
           ...(validityDays ? { validityDays: Number(validityDays) } : {}),
@@ -422,10 +587,19 @@ export default function PrescribeTab({ patient, onSaved }) {
                 const parsed = typeof rx.drugs === 'string' ? JSON.parse(rx.drugs) : rx.drugs;
                 if (Array.isArray(parsed)) drugList = parsed;
               } catch { /* fall through to empty */ }
-              const summary = drugList.length === 0
-                ? '(no medications)'
-                : drugList.slice(0, 3).map((d) => d.name).filter(Boolean).join(', ')
-                + (drugList.length > 3 ? ` + ${drugList.length - 3} more` : '');
+              let productList = [];
+              try {
+                const parsed = typeof rx.products === 'string' ? JSON.parse(rx.products) : rx.products;
+                if (Array.isArray(parsed)) productList = parsed;
+              } catch { /* fall through to no products */ }
+              const lineNames = [
+                ...drugList.map((d) => d.name).filter(Boolean),
+                ...productList.map((product) => `${product.name} (product)`).filter(Boolean),
+              ];
+              const summary = lineNames.length === 0
+                ? '(no medicines or products)'
+                : lineNames.slice(0, 3).join(', ')
+                + (lineNames.length > 3 ? ` + ${lineNames.length - 3} more` : '');
               return (
                 <button
                   key={rx.id}
@@ -529,8 +703,63 @@ export default function PrescribeTab({ patient, onSaved }) {
             />
           </div>
         ))}
-        <button type="button" onClick={addDrug} style={{ background: 'transparent', border: '1px dashed rgba(255,255,255,0.15)', color: 'var(--text-secondary)', padding: '0.4rem 0.75rem', borderRadius: 8, cursor: 'pointer', fontSize: '0.8rem', marginBottom: '1rem' }}>
+        <button type="button" onClick={addDrug} className="wellness-prescription-add-line">
           + Add drug
+        </button>
+
+        <div style={{ marginBottom: '0.5rem' }}>
+          <label style={labelStyle}>Products</label>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
+            Add clinic products separately from medicines. Product stock is not changed by saving a prescription.
+          </div>
+        </div>
+        {products.map((product, i) => (
+          <div key={`product-${i}`} style={{ display: 'grid', gridTemplateColumns: '2fr 0.65fr 2fr auto', gap: '0.5rem', marginBottom: '0.5rem', alignItems: 'center' }}>
+            <ProductAutocomplete
+              value={product.name || ''}
+              onChange={(name) => setProductName(i, name)}
+              onPick={(picked) => setDraft((s) => {
+                const next = [...(Array.isArray(s.products) ? s.products : [])];
+                next[i] = {
+                  ...next[i],
+                  productId: picked.id,
+                  name: picked.name,
+                  unit: picked.unit || '',
+                  volume: picked.volume || '',
+                };
+                return { ...s, products: next };
+              })}
+            />
+            <input
+              type="number"
+              min="1"
+              max="1000"
+              placeholder="Qty"
+              title="Number of product units"
+              value={product.quantity ?? '1'}
+              onChange={(e) => setProduct(i, 'quantity', e.target.value === '' ? '' : parseInt(e.target.value, 10) || '')}
+              style={inputStyle}
+            />
+            <input
+              placeholder="How to use (optional)"
+              value={product.instructions || ''}
+              onChange={(e) => setProduct(i, 'instructions', e.target.value)}
+              style={inputStyle}
+              maxLength={1000}
+            />
+            <button
+              type="button"
+              onClick={() => removeProduct(i)}
+              aria-label={`Remove ${product.name || 'product'} from prescription`}
+              title="Remove product"
+              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 36, height: 36, background: 'transparent', border: '1px solid var(--border-color)', borderRadius: 8, color: 'var(--danger-color)', cursor: 'pointer' }}
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
+        ))}
+        <button type="button" onClick={addProduct} className="wellness-prescription-add-line">
+          <Package size={14} /> Add product
         </button>
 
         <div style={{ marginBottom: '1rem' }}>

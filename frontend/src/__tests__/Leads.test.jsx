@@ -1801,7 +1801,7 @@ describe('Leads Freshsales-style list UI affordances', () => {
 
     await waitFor(() => {
       expect(notifyError).toHaveBeenCalledWith(
-        'The character "-" is not allowed after @. Use only letters, numbers, and dots in the domain (e.g. name@gmail.com).',
+        'Email domain labels cannot begin or end with a hyphen.',
       );
     });
     expect(fetchApiMock).not.toHaveBeenCalledWith(
@@ -1809,6 +1809,25 @@ describe('Leads Freshsales-style list UI affordances', () => {
       expect.objectContaining({ method: 'PUT' }),
     );
     expect(emailInput).toHaveValue('testcase@gmail-.com');
+  });
+
+  it('accepts hyphens in an inline lead email', async () => {
+    renderLeads(authValue);
+    await screen.findByText('alice@example.com');
+    fetchApiMock.mockClear();
+
+    fireEvent.click(screen.getByLabelText('Edit Email for Alice Lead'));
+    const emailInput = screen.getByLabelText('Edit Email for Alice Lead');
+    fireEvent.change(emailInput, { target: { value: 'gov-1779640860187@agency-gov.gov' } });
+    fireEvent.blur(emailInput);
+
+    await waitFor(() => {
+      expect(fetchApiMock).toHaveBeenCalledWith('/api/contacts/101', expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ email: 'gov-1779640860187@agency-gov.gov' }),
+      }));
+    });
+    expect(notifyError).not.toHaveBeenCalled();
   });
 
   it('rejects a plus character in a Generic CRM email', async () => {

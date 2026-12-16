@@ -1819,7 +1819,7 @@ function getGenericInlineEmailError(rawValue) {
   }
 
   const [localPart, domain] = parts;
-  const unsupportedLocalCharacter = localPart.match(/[^A-Z0-9._]/i)?.[0];
+  const unsupportedLocalCharacter = localPart.match(/[^A-Z0-9._-]/i)?.[0];
   if (unsupportedLocalCharacter) {
     if (/\s/.test(unsupportedLocalCharacter)) {
       return "Spaces are not allowed in an email address. Enter an address like name@example.com.";
@@ -1829,9 +1829,9 @@ function getGenericInlineEmailError(rawValue) {
   if (localPart.startsWith(".") || localPart.endsWith(".") || localPart.includes("..")) {
     return "A dot before @ cannot be first, last, or repeated. Enter an address like first.last@gmail.com.";
   }
-  const unsupportedDomainCharacter = domain.match(/[^A-Z0-9.]/i)?.[0];
+  const unsupportedDomainCharacter = domain.match(/[^A-Z0-9.-]/i)?.[0];
   if (unsupportedDomainCharacter) {
-    return `The character "${unsupportedDomainCharacter}" is not allowed after @. Use only letters, numbers, and dots in the domain (e.g. name@gmail.com).`;
+    return `The character "${unsupportedDomainCharacter}" is not allowed after @. Use only letters, numbers, hyphens, and dots in the domain (e.g. name@gmail.com).`;
   }
 
   const domainParts = domain.split(".");
@@ -1840,6 +1840,9 @@ function getGenericInlineEmailError(rawValue) {
   }
   if (domainParts.some((part) => !part)) {
     return "Email domain cannot contain consecutive dots or a dot at the beginning or end.";
+  }
+  if (domainParts.some((part) => part.startsWith("-") || part.endsWith("-"))) {
+    return "Email domain labels cannot begin or end with a hyphen.";
   }
   if (!/^[A-Z]{2,}$/i.test(domainParts.at(-1))) {
     return "Email must end with a valid domain extension such as .com or .in.";
@@ -13582,7 +13585,7 @@ const Leads = ({ initialListState = null } = {}) => {
           </div>
         </div>
         <div
-          className={`leads-split-table${isGeneric ? ` leads-split-table--no-topbar leads-split-table--density-${leadTableDensity}${!loading && filteredLeads.length > 0 && (filteredLeads.length < 10 || (filteredLeads.length === 10 && leadTableDensity === "compact")) ? " leads-split-table--compact-count" : ""}${!loading && filteredLeads.length === 0 ? " leads-split-table--empty" : ""}` : isTravel ? " leads-split-table--no-topbar leads-split-table--density-compact leads-split-table--travel-generic" : isWellness ? `leads-split-table--wellness-sticky leads-split-table--density-compact${!loading && filteredLeads.length > 0 && paginatedLeads.length <= 10 ? " leads-split-table--compact-count" : ""}` : ""}`}
+          className={`leads-split-table${isGeneric ? ` leads-split-table--no-topbar leads-split-table--density-${leadTableDensity}${!loading && filteredLeads.length > 0 && filteredLeads.length <= 10 ? " leads-split-table--compact-count" : ""}${!loading && filteredLeads.length === 0 ? " leads-split-table--empty" : ""}` : isTravel ? " leads-split-table--no-topbar leads-split-table--density-compact leads-split-table--travel-generic" : isWellness ? `leads-split-table--wellness-sticky leads-split-table--density-compact${!loading && filteredLeads.length > 0 && paginatedLeads.length <= 10 ? " leads-split-table--compact-count" : ""}` : ""}`}
           onWheel={
             usesSplitLeadTableLayout
               ? (event) => {

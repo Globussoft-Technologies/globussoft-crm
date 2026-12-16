@@ -7922,9 +7922,9 @@ body[data-vertical="generic"]
    height. Ten comfortable rows fill the regular viewport, while ten compact
    rows need this rule to avoid leaving an empty strip below the last row. */
 .leads-page-root--generic .leads-split-table--compact-count {
-  height: calc(100dvh - 19rem);
-  min-height: 300px;
-  max-height: none !important;
+  height: auto;
+  min-height: 0;
+  max-height: calc(100dvh - 19rem) !important;
   overflow-y: auto !important;
   overscroll-behavior: contain;
 }
@@ -8894,7 +8894,7 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__header > 
 
   body[data-vertical="generic"]
     .leads-page-root--generic
-    .leads-split-table--no-topbar {
+    .leads-split-table--no-topbar:not(.leads-split-table--compact-count) {
     height: calc(117.6471dvh - 19rem) !important;
     max-height: none !important;
   }
@@ -8919,7 +8919,7 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__header > 
 
   body[data-vertical="generic"]
     .leads-page-root--generic
-    .leads-split-table--no-topbar {
+    .leads-split-table--no-topbar:not(.leads-split-table--compact-count) {
     flex: 0 0 auto;
     height: clamp(300px, calc(100dvh - 19rem), 640px) !important;
     min-height: 300px !important;

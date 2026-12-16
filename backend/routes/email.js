@@ -8,13 +8,14 @@ const prisma = require('../lib/prisma');
 // / {{brand_signature_template}} / {{brand_footer_text}} into body + subject.
 const { renderEmailWithBrand } = require('../lib/emailRender');
 const { resolveSendGridConfig } = require('../services/travelSendGrid');
+const wellnessSendGrid = require('../services/wellnessSendGrid');
 
 const router = express.Router();
 
 // SendGrid config (mirrors email_scheduling.js + cron/scheduledEmailEngine.js).
 const FROM_EMAIL = process.env.SENDGRID_FROM_EMAIL || 'noreply@crm.globusdemos.com';
 
-async function resolveTravelProvider(tenantId) {
+async function resolveTenantEmailProvider(tenantId) {
   let tenant = null;
   try {
     tenant = await prisma.tenant.findUnique({
@@ -24,9 +25,9 @@ async function resolveTravelProvider(tenantId) {
   } catch (_error) {
     return null;
   }
-  return ['generic', 'travel'].includes(String(tenant?.vertical || '').toLowerCase())
-    ? resolveSendGridConfig(tenantId)
-    : null;
+  const vertical = String(tenant?.vertical || '').toLowerCase();
+  if (vertical === 'wellness') return wellnessSendGrid.resolveSendGridConfig(tenantId);
+  return ['generic', 'travel'].includes(vertical) ? resolveSendGridConfig(tenantId) : null;
 }
 
 function senderIdentity(provider) {
@@ -213,7 +214,7 @@ router.post('/scheduled/run', verifyToken, verifyRole(['ADMIN']), async (req, re
     const errors = [];
     for (const item of due) {
       try {
-        const travelProvider = await resolveTravelProvider(item.tenantId);
+        const tenantProvider = await resolveTenantEmailProvider(item.tenantId);
         // G097: resolve anchor sub-brand BEFORE persistence so the body
         // we store in EmailMessage already carries the rendered brand
         // tokens (inbox-visible copy mirrors what the recipient receives).
@@ -233,7 +234,7 @@ router.post('/scheduled/run', verifyToken, verifyRole(['ADMIN']), async (req, re
           data: {
             subject: renderedSubject,
             body: renderedBody,
-            from: senderIdentity(travelProvider),
+            from: senderIdentity(tenantProvider),
             to: item.to,
             direction: 'OUTBOUND',
             read: true,
@@ -259,7 +260,7 @@ router.post('/scheduled/run', verifyToken, verifyRole(['ADMIN']), async (req, re
         // When SENDGRID_API_KEY is unset (CI default), sendSendGrid returns
         // { sent:false, reason:'no_api_key' } → row flips to FAILED.
         // That's the exact path the spec verifies under "failed transitions".
-        const result = await sendSendGrid(item.to, renderedSubject, trackedBody, travelProvider);
+        const result = await sendSendGrid(item.to, renderedSubject, trackedBody, tenantProvider);
 
         if (result.sent) {
           await prisma.scheduledEmail.update({

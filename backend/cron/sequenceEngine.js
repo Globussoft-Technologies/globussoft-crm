@@ -36,6 +36,7 @@ const shortUrlService = require('../services/shortUrl');
 const { sendEmail } = require('../lib/emailSender');
 const { writeAudit } = require('../lib/audit');
 const { resolveSendGridConfig } = require('../services/travelSendGrid');
+const wellnessSendGrid = require('../services/wellnessSendGrid');
 const { sendSms, resolveProviderConfig } = require('../services/smsProvider');
 const { GENERIC_SMS_MESSAGE_LIMIT, splitGenericMessage } = require('../lib/genericMessageParts');
 
@@ -135,9 +136,9 @@ async function resolveSequenceEmailProvider(tenantId) {
   } catch (_error) {
     return null;
   }
-  return ['generic', 'travel'].includes(String(tenant?.vertical || '').toLowerCase())
-    ? resolveSendGridConfig(tenantId)
-    : null;
+  const vertical = String(tenant?.vertical || '').toLowerCase();
+  if (vertical === 'wellness') return wellnessSendGrid.resolveSendGridConfig(tenantId);
+  return ['generic', 'travel'].includes(vertical) ? resolveSendGridConfig(tenantId) : null;
 }
 
 function sequenceSenderIdentity(provider) {

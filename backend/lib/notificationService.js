@@ -189,6 +189,16 @@ async function sendNotificationEmail(tenantId, to, subject, body, emailHtml, lin
       html: normalizedBrandedHtml,
     });
   }
+  if (String(tenant?.vertical || "").toLowerCase() === "wellness") {
+    return sendEmail({
+      tenantId,
+      to,
+      cc,
+      subject,
+      text: body,
+      html: emailHtml || String(body).replace(/\r\n|\n|\r/g, "<br>"),
+    });
+  }
   return sendSendGrid(to, subject, body, emailHtml, cc);
 }
 

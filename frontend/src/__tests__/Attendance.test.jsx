@@ -2,9 +2,8 @@
  * Attendance.jsx — vitest + RTL component coverage.
  *
  * Carry-over from v3.5.0 → v3.5.1 → v3.5.2: Wave 2B (`3f0b68c`) shipped
- * the Attendance + Biometric + Leave Management surface with full e2e
- * contract coverage (attendance-api.spec.js) but ZERO frontend component
- * coverage. This file pins the page-surface invariants:
+ * the Attendance + Biometric + Leave Management surface. This file pins the
+ * page-surface behavior and manager detail/export workflows:
  *
  *   1. Pre-clock-in state: regular user sees the Punch In big button
  *      enabled and Punch Out disabled (no open clock-in for today).
@@ -33,11 +32,11 @@
  *      from the spec (Total, Absent, Present, Early, On-Time, Late) plus
  *      Half-day and Total-minutes. Early + On-Time render 0 when the
  *      backend omits them (gap surfaced in commit body).
- *  11. #804 (Zylu-Gap ATT-003): the Export Payroll CSV button is visible
- *      to managers, the date-range inputs are present, and clicking
- *      Export triggers a /summary fetch with the picked range. Pinned
- *      without asserting on the Blob — jsdom's URL.createObjectURL +
- *      anchor-click isn't fully wired without extra polyfills.
+ *  11. Managers can open an eye-button detail dialog for an individual staff
+ *      member; the date-wise table shows worked time, arrival/departure
+ *      statuses, and punch-source details.
+ *  12. Managers can export detailed CSV and XLSX files for the selected date
+ *      range through GET /api/attendance/export.
  *
  * Backend contracts pinned by this test
  * ─────────────────────────────────────
@@ -48,14 +47,13 @@
  *                                                       late, absent,
  *                                                       totalMinutes,
  *                                                       byUser: {...} }
+ *   - GET   /api/attendance/list?from=&to=&userId=   -> { items, count }
+ *   - GET   /api/attendance/export?from=&to=&format= -> CSV or XLSX download
  *
- * Drift-vs-prompt note: the prompt suggested a `/api/attendance/staff/...`
- * endpoint for the manager Staff tab. Reading the component, the actual
- * endpoint is `/api/attendance/summary?from=&to=` (single-day window
- * when used from the dashboard). Pinned to code reality.
+ * The team summary uses /summary; details use /list with a userId filter so
+ * the backend provides its timezone-aware arrival and departure statuses.
  */
-import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -63,6 +61,7 @@ import { MemoryRouter } from 'react-router-dom';
 const fetchApiMock = vi.fn();
 vi.mock('../utils/api', () => ({
   fetchApi: (...args) => fetchApiMock(...args),
+  getAuthToken: () => 'test-token',
 }));
 
 const notify = {
@@ -153,6 +152,10 @@ function mockLocationPermission(state = 'granted') {
 
 beforeEach(() => {
   mockLocationPermission('granted');
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 function renderAttendance({ user = regularUser, tenant = wellnessTenant } = {}) {
@@ -505,17 +508,65 @@ describe('<Attendance /> — manager Staff section', () => {
     // Late (2) value renders.
     expect(within(teamPanel).getByText('2')).toBeInTheDocument();
   });
+
+  it('opens a date-wise detail dialog with worked time and arrival/departure punch statuses', async () => {
+    const summary = {
+      byUser: {
+        100: { userId: 100, name: 'Priya Sharma', email: 'priya@clinic.test', days: 1, minutes: 510 },
+      },
+    };
+    fetchApiMock.mockImplementation((url) => {
+      if (url.startsWith('/api/attendance/me')) return Promise.resolve([]);
+      if (url.startsWith('/api/attendance/summary')) return Promise.resolve(summary);
+      if (url.startsWith('/api/attendance/list')) {
+        return Promise.resolve({
+          count: 1,
+          items: [{
+            id: 45,
+            date: '2026-12-01T00:00:00.000Z',
+            clockInAt: '2026-12-01T03:20:00.000Z',
+            clockOutAt: '2026-12-01T11:50:00.000Z',
+            totalMinutes: 510,
+            status: 'LATE',
+            arrivalStatus: 'AFTER',
+            departureStatus: 'EARLY',
+            checkInRecordedVia: 'biometric',
+            checkOutRecordedVia: 'manual',
+          }],
+        });
+      }
+      return Promise.resolve(null);
+    });
+
+    const user = userEvent.setup();
+    renderAttendance({ user: adminUser });
+    await user.click(screen.getByRole('tab', { name: /All Staff/i }));
+    await user.click(await screen.findByRole('button', { name: /View attendance details for Priya Sharma/i }));
+
+    const dialog = await screen.findByRole('dialog', { name: /Attendance details/i });
+    expect(within(dialog).getByText('8h 30m')).toBeInTheDocument();
+    expect(within(dialog).getByText('Late')).toBeInTheDocument();
+    expect(within(dialog).getAllByText('Early logout').length).toBeGreaterThan(0);
+    expect(fetchApiMock).toHaveBeenCalledWith(expect.stringMatching(
+      /\/api\/attendance\/list\?.*userId=100/,
+    ), { silent: true });
+
+    await user.click(within(dialog).getByText('View events (2)'));
+    expect(within(dialog).getByText('Late check-in')).toBeInTheDocument();
+    expect(within(dialog).getByText('via biometric')).toBeInTheDocument();
+    expect(within(dialog).queryByText('via manual')).not.toBeInTheDocument();
+  });
 });
 
-// #804 Zylu-Gap ATT-003 — payroll-CSV export toolbar.
-describe('<Attendance /> — payroll CSV export (#804)', () => {
+// The manager export uses the detailed, date-filtered CSV/XLSX endpoint.
+describe('<Attendance /> — detailed attendance exports', () => {
   beforeEach(() => {
     fetchApiMock.mockReset();
     notify.success.mockReset();
     notify.error.mockReset();
   });
 
-  it('renders one payroll date-range button for managers', async () => {
+  it('renders one export menu and a date-range filter for managers', async () => {
     fetchApiMock.mockImplementation((url) => {
       if (url.startsWith('/api/attendance/me')) return Promise.resolve([]);
       if (url.startsWith('/api/attendance/summary')) return Promise.resolve({ byUser: {} });
@@ -526,13 +577,15 @@ describe('<Attendance /> — payroll CSV export (#804)', () => {
     fireEvent.click(screen.getByRole('tab', { name: /All Staff/i }));
 
     await waitFor(() => expect(screen.getByText(/All Staff — Selected Period/i)).toBeInTheDocument());
-    expect(screen.getByRole('button', { name: /Export Payroll CSV/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Select payroll date range/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Export attendance/i })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'CSV' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Excel (XLSX)' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Select attendance date range/i })).toBeInTheDocument();
     expect(screen.queryByLabelText(/Payroll CSV from date/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Payroll CSV to date/i)).not.toBeInTheDocument();
   });
 
-  it('opens the two-month date-range calendar from the single range button', async () => {
+  it('opens the two-month date-range calendar from the range button', async () => {
     fetchApiMock.mockImplementation((url) => {
       if (url.startsWith('/api/attendance/me')) return Promise.resolve([]);
       if (url.startsWith('/api/attendance/summary')) return Promise.resolve({ byUser: {} });
@@ -544,13 +597,13 @@ describe('<Attendance /> — payroll CSV export (#804)', () => {
 
     await user.click(screen.getByRole('tab', { name: /All Staff/i }));
 
-    await user.click(await screen.findByRole('button', { name: /Select payroll date range/i }));
+    await user.click(await screen.findByRole('button', { name: /Select attendance date range/i }));
     expect(screen.getByRole('dialog', { name: /Select date range/i })).toBeInTheDocument();
     expect(screen.getByText('Select range')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Save/i })).toBeInTheDocument();
   });
 
-  it('does NOT show the Export Payroll CSV button to regular users', async () => {
+  it('does NOT show detailed exports to regular users', async () => {
     fetchApiMock.mockImplementation((url) => {
       if (url.startsWith('/api/attendance/me')) return Promise.resolve([]);
       return Promise.resolve(null);
@@ -559,25 +612,24 @@ describe('<Attendance /> — payroll CSV export (#804)', () => {
     renderAttendance({ user: regularUser });
 
     await waitFor(() => expect(screen.getByText(/My Last 30 Days/i)).toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: /Export Payroll CSV/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Export attendance/i })).not.toBeInTheDocument();
   });
 
-  it('clicking Export fires GET /api/attendance/summary with the picked date range', async () => {
-    // Stub URL.createObjectURL — jsdom doesn't implement it by default.
+  it.each(['csv', 'xlsx'])('downloads detailed %s attendance for the selected period', async (format) => {
     const createObjectURLSpy = vi.fn(() => 'blob:csv-mock');
     const revokeObjectURLSpy = vi.fn();
-    global.URL.createObjectURL = createObjectURLSpy;
-    global.URL.revokeObjectURL = revokeObjectURLSpy;
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      blob: () => Promise.resolve(new Blob(['attendance export'])),
+    }));
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: createObjectURLSpy,
+      revokeObjectURL: revokeObjectURLSpy,
+    });
 
     fetchApiMock.mockImplementation((url) => {
       if (url.startsWith('/api/attendance/me')) return Promise.resolve([]);
-      if (url.startsWith('/api/attendance/summary')) {
-        return Promise.resolve({
-          byUser: {
-            7: { userId: 7, days: 5, minutes: 2400, late: 1, absent: 0, leaves: 0 },
-          },
-        });
-      }
       return Promise.resolve(null);
     });
 
@@ -586,22 +638,21 @@ describe('<Attendance /> — payroll CSV export (#804)', () => {
 
     await user.click(screen.getByRole('tab', { name: /All Staff/i }));
 
-    const exportBtn = await screen.findByRole('button', { name: /Export Payroll CSV/i });
-    await user.click(exportBtn);
+    await user.click(await screen.findByRole('button', { name: /Export attendance/i }));
+    const formatOption = format === 'csv' ? 'CSV' : 'Excel (XLSX)';
+    await user.click(screen.getByRole('menuitem', { name: formatOption }));
 
     await waitFor(() => {
-      // Two summary calls should fire — one for the today snapshot (mount-time)
-      // and one with the export date range (click-time). The export call uses
-      // the default 30-day window.
-      const summaryCalls = fetchApiMock.mock.calls.filter(([u]) =>
-        typeof u === 'string' && u.startsWith('/api/attendance/summary?')
+      expect(global.fetch).toHaveBeenCalledWith(
+        expect.stringContaining(`/api/attendance/export?from=${thirtyDaysAgoKey}`),
+        expect.objectContaining({ credentials: 'include' }),
       );
-      expect(summaryCalls.length).toBeGreaterThanOrEqual(2);
     });
+    expect(global.fetch.mock.calls[0][0]).toContain(`&to=${new Date().toISOString().slice(0, 10)}&format=${format}`);
+    expect(global.fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer test-token');
 
-    // The Blob was URL.createObjectURL'd once (the CSV download path).
     await waitFor(() => expect(createObjectURLSpy).toHaveBeenCalled());
-    expect(notify.success).toHaveBeenCalledWith(expect.stringMatching(/Payroll CSV exported/));
+    expect(notify.success).toHaveBeenCalledWith(`Attendance ${format.toUpperCase()} exported`);
   });
 });
 

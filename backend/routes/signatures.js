@@ -98,19 +98,19 @@ async function sendSignatureEmail(to, subject, content, options = {}) {
   const key = process.env.SENDGRID_API_KEY;
   const text = typeof content === "string" ? content : content.text;
   const html = typeof content === "string" ? content.replace(/\n/g, "<br>") : content.html;
-  let vertical = options.vertical;
-  if (!vertical && options.tenantId) {
+  let vertical = options.tenantId ? "" : options.vertical;
+  if (options.tenantId) {
     try {
       const tenant = await prisma.tenant.findUnique({
         where: { id: options.tenantId },
         select: { vertical: true },
       });
-      vertical = tenant?.vertical;
+      vertical = tenant?.vertical || "";
     } catch (_error) {
-      // Preserve the existing provider path when tenant lookup is unavailable.
+      // Do not select a tenant provider if the tenant's vertical is unknown.
     }
   }
-  if (String(vertical || "").toLowerCase() === "travel") {
+  if (["travel", "wellness"].includes(String(vertical || "").toLowerCase())) {
     return sendTenantEmail({ tenantId: options.tenantId, to, subject, text, html });
   }
 

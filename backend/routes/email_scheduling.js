@@ -2,6 +2,7 @@ const express = require("express");
 const crypto = require("crypto");
 const prisma = require("../lib/prisma");
 const { resolveSendGridConfig } = require("../services/travelSendGrid");
+const wellnessSendGrid = require("../services/wellnessSendGrid");
 
 const router = express.Router();
 
@@ -27,7 +28,7 @@ function sendGridHintFor(reason) {
   return null;
 }
 
-async function resolveTravelProvider(tenantId) {
+async function resolveTenantEmailProvider(tenantId) {
   let tenant = null;
   try {
     tenant = await prisma.tenant.findUnique({
@@ -37,9 +38,9 @@ async function resolveTravelProvider(tenantId) {
   } catch (_error) {
     return null;
   }
-  return ["generic", "travel"].includes(String(tenant?.vertical || "").toLowerCase())
-    ? resolveSendGridConfig(tenantId)
-    : null;
+  const vertical = String(tenant?.vertical || "").toLowerCase();
+  if (vertical === "wellness") return wellnessSendGrid.resolveSendGridConfig(tenantId);
+  return ["generic", "travel"].includes(vertical) ? resolveSendGridConfig(tenantId) : null;
 }
 
 function senderIdentity(provider) {
@@ -296,7 +297,7 @@ router.post("/:id/send-now", async (req, res) => {
     if (record.status === "SENT") {
       return res.status(400).json({ error: "Already sent", code: "ALREADY_SENT" });
     }
-    const travelProvider = await resolveTravelProvider(record.tenantId);
+    const tenantProvider = await resolveTenantEmailProvider(record.tenantId);
 
     let emailRecord;
     try {
@@ -304,7 +305,7 @@ router.post("/:id/send-now", async (req, res) => {
         data: {
           subject: record.subject,
           body: record.body,
-          from: senderIdentity(travelProvider),
+          from: senderIdentity(tenantProvider),
           to: record.to,
           direction: "OUTBOUND",
           read: true,
@@ -356,7 +357,7 @@ router.post("/:id/send-now", async (req, res) => {
       ? `${record.body}\n\n<img src="${baseUrl}/api/communications/track/${trackingId}/open.gif" width="1" height="1" style="display:none" />`
       : record.body;
 
-    const result = await sendSendGrid(record.to, record.subject, trackedBody, travelProvider);
+    const result = await sendSendGrid(record.to, record.subject, trackedBody, tenantProvider);
 
     if (result.sent) {
       const updated = await prisma.scheduledEmail.update({

@@ -202,6 +202,29 @@ describe('POST / — generic CSV import', () => {
   });
 });
 
+describe('POST / — RBAC role assignment', () => {
+  test('rejects a role that was deactivated after the invite form loaded', async () => {
+    prisma.role.findFirst.mockResolvedValue(null);
+
+    const res = await request(makeApp())
+      .post('/api/staff')
+      .send({
+        name: 'New Staff Member',
+        email: 'new-staff@example.com',
+        password: 'SafePass123!',
+        role: 'USER',
+        rbacRoleId: 44,
+      });
+
+    expect(res.status).toBe(404);
+    expect(res.body.error).toMatch(/Role not found in this tenant/i);
+    expect(prisma.role.findFirst).toHaveBeenCalledWith({
+      where: { id: 44, tenantId: 1, isActive: true },
+    });
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+});
+
 describe('Travel admin limit', () => {
   test('allows a third active admin to be created', async () => {
     prisma.tenant.findUnique.mockResolvedValue({ vertical: 'travel' });

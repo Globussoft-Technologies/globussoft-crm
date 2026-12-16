@@ -49,6 +49,9 @@ const SENSITIVE_KEYS = new Set([
   // Managed only by /api/travel/email-provider. The value is encrypted at
   // rest, but the generic TenantSetting API must not expose the ciphertext.
   "travel.email.sendgrid",
+  // Managed only by /api/wellness/email-provider; keep ciphertext private
+  // from the general tenant-settings read surface as well.
+  "wellness.email.sendgrid",
 ]);
 
 function isSensitiveKey(key) {

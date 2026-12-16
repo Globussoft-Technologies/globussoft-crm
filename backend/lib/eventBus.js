@@ -307,7 +307,7 @@ async function sendSendGrid(to, subject, body, options = {}) {
     } catch (_error) {
       // Preserve the existing backend-managed path if tenant lookup is unavailable.
     }
-    if (["generic", "travel"].includes(String(tenant?.vertical || "").toLowerCase())) {
+    if (["generic", "travel", "wellness"].includes(String(tenant?.vertical || "").toLowerCase())) {
       return sendEmail({
         tenantId: options.tenantId,
         to,

@@ -50,7 +50,7 @@ const VERTICAL_COPY = {
     appearance: { label: "Appearance", description: "Choose your display preferences for Wellness CRM.", keywords: "light dark system theme display" },
     ai: { description: "Manage your Wellness CRM AI provider, models, and access.", keywords: "provider model key gemini openai anthropic ai" },
     leadcapture: { label: "Lead sources", description: "Manage the partner origins allowed to capture leads for your practice.", keywords: "domains origins allowlist partner lead capture" },
-    integrations: { description: "Manage your marketing, calling, and WhatsApp connections.", keywords: "adsgpt callified calling whatsapp meta messaging templates webhooks" },
+    integrations: { description: "Manage your marketing, email, calling, and WhatsApp connections.", keywords: "adsgpt sendgrid email delivery verified sender callified calling whatsapp meta messaging templates webhooks" },
   },
 };
 

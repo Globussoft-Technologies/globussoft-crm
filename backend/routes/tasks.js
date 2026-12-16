@@ -10,6 +10,7 @@ const { summarizeMessages } = require("../lib/leadConversationSummary");
 const { notify, notifyMany } = require("../lib/notificationService");
 const { sendEmail } = require("../lib/emailSender");
 const { isSendGridConfigured } = require("../services/travelSendGrid");
+const wellnessSendGrid = require("../services/wellnessSendGrid");
 const { toE164 } = require("../utils/deduplication");
 const { isVisitTask } = require("../lib/leadReportMetrics");
 const { KEYS, DEFAULTS } = require("../lib/tenantSettings");
@@ -29,6 +30,20 @@ const PRIORITY_ORDER = { Critical: 0, High: 1, Medium: 2, Low: 3 };
 // and we pass them through unchanged.
 const TASKS_TZ = "Asia/Kolkata";
 const DATETIME_LOCAL_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+async function isTenantSendGridConfigured(tenantId) {
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: tenantId },
+    select: { vertical: true },
+  });
+  if (String(tenant?.vertical || "").toLowerCase() === "wellness") {
+    return wellnessSendGrid.isSendGridConfigured(tenantId);
+  }
+  if (["generic", "travel"].includes(String(tenant?.vertical || "").toLowerCase())) {
+    return isSendGridConfigured(tenantId);
+  }
+  return Boolean(process.env.SENDGRID_API_KEY);
+}
+
 function parseTenantDateInput(input) {
   if (input == null) return null;
   if (input instanceof Date) return input;
@@ -347,7 +362,7 @@ async function notifyTravelTaskAssignment({ task, actorId, tenantId }) {
 
   const content = taskAssignmentText(task, assignee);
   const channels = [];
-  const configured = await isSendGridConfigured(tenantId);
+  const configured = await isTenantSendGridConfigured(tenantId);
   if (!assignee.email) {
     channels.push({ channel: "email", status: "skipped", configured, reason: "Assignee has no email address", recipient: null });
   } else if (!configured) {
@@ -694,7 +709,7 @@ router.get("/assignment-readiness", verifyToken, async (req, res) => {
         whatsapp: { configured: false, reason: "Travel assignment WhatsApp notifications only run for Travel CRM tenants" },
       });
     }
-    const emailReady = await isSendGridConfigured(req.user.tenantId);
+    const emailReady = await isTenantSendGridConfigured(req.user.tenantId);
     const whatsapp = await getWhatsappReadiness(req.user.tenantId);
     return res.json({
       travel: true,

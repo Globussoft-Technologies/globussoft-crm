@@ -127,7 +127,9 @@ const travelProviderMocks = vi.hoisted(() => {
   const Module = require('node:module');
   const fromBackend = Module.createRequire(process.cwd() + '/');
   const servicePath = fromBackend.resolve('./services/travelSendGrid');
+  const wellnessServicePath = fromBackend.resolve('./services/wellnessSendGrid');
   const resolveSendGridConfig = vi.fn();
+  const resolveWellnessSendGridConfig = vi.fn();
   Module._cache[servicePath] = {
     id: servicePath,
     filename: servicePath,
@@ -136,9 +138,17 @@ const travelProviderMocks = vi.hoisted(() => {
     children: [],
     paths: [],
   };
-  return { resolveSendGridConfig };
+  Module._cache[wellnessServicePath] = {
+    id: wellnessServicePath,
+    filename: wellnessServicePath,
+    loaded: true,
+    exports: { resolveSendGridConfig: resolveWellnessSendGridConfig },
+    children: [],
+    paths: [],
+  };
+  return { resolveSendGridConfig, resolveWellnessSendGridConfig };
 });
-const { resolveSendGridConfig } = travelProviderMocks;
+const { resolveSendGridConfig, resolveWellnessSendGridConfig } = travelProviderMocks;
 import prisma from '../../lib/prisma.js';
 
 import {
@@ -267,6 +277,7 @@ beforeEach(() => {
   prisma.transportPerson.findMany.mockReset().mockResolvedValue([]);
   prisma.task.findFirst.mockReset().mockResolvedValue(null);
   resolveSendGridConfig.mockReset().mockResolvedValue({ apiKey: '', fromEmail: 'platform@example.com' });
+  resolveWellnessSendGridConfig.mockReset().mockResolvedValue({ apiKey: '', fromEmail: 'platform@example.com' });
 
   // The engine reads SENDGRID_API_KEY at module top and triggers a
   // best-effort fire-and-forget fetch when an email step fires. We
@@ -440,7 +451,7 @@ describe('cron/sequenceEngine — processStep email', () => {
     expect(message.subject).toBe('{{unknown}}');
     expect(message.body).toBe('<Legacy> {{unknown}}');
   });
-  test('Travel and Generic use their tenant sender while Wellness keeps the platform sender', async () => {
+  test('Travel, Generic, and Wellness use only their own tenant sender', async () => {
     prisma.tenant.findUnique.mockResolvedValue({ vertical: 'travel' });
     resolveSendGridConfig.mockResolvedValue({
       apiKey: '',
@@ -468,11 +479,18 @@ describe('cron/sequenceEngine — processStep email', () => {
 
     prisma.emailMessage.create.mockClear();
     resolveSendGridConfig.mockClear();
+    resolveWellnessSendGridConfig.mockClear().mockResolvedValue({
+      apiKey: '',
+      fromEmail: 'appointments@wellness.test',
+      fromName: 'Acme Wellness',
+      source: 'tenant',
+    });
     prisma.tenant.findUnique.mockResolvedValue({ vertical: 'wellness' });
     await processStep(stepWith(), enrollmentWith({ tenantId: 82, sequence: { tenant: { vertical: 'wellness' } } }));
     expect(resolveSendGridConfig).not.toHaveBeenCalled();
+    expect(resolveWellnessSendGridConfig).toHaveBeenCalledWith(82);
     expect(prisma.emailMessage.create.mock.calls[0][0].data.from).toMatch(/@/);
-    expect(prisma.emailMessage.create.mock.calls[0][0].data.from).not.toContain('gmail.com');
+    expect(prisma.emailMessage.create.mock.calls[0][0].data.from).toBe('Acme Wellness <appointments@wellness.test>');
   });
   test('happy path: renders template + writes EmailMessage + advances', async () => {
     const enrollment = enrollmentWith();

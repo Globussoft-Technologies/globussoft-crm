@@ -170,14 +170,14 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
   });
 
   test('generic migration copies shared grants into separate sidebar modules once', async () => {
-    mockPrisma.role.findMany.mockResolvedValue([{
+    mockPrisma.role.findMany.mockImplementation(({ where }) => Promise.resolve(where?.key === 'ADMIN' ? [] : [{
       id: 501,
       permissions: [
         { module: 'reports', action: 'read' },
         { module: 'reports', action: 'export' },
         { module: 'integrations', action: 'read' },
       ],
-    }]);
+    }]));
 
     await provisionTenantRbac(20, { vertical: 'generic' });
 
@@ -200,16 +200,16 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(allGrants).toContain('settings.read');
     expect(allGrants).toContain('settings_sections.notification_settings');
     expect(allGrants).toContain('notification_settings.read');
-    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(4);
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(5);
     expect(mockPrisma.roleWidget.create).toHaveBeenCalledTimes(18);
   });
 
   test('generic widget migration fills missing widgets once and preserves existing rows', async () => {
-    mockPrisma.role.findMany.mockResolvedValue([{
+    mockPrisma.role.findMany.mockImplementation(({ where }) => Promise.resolve(where?.key === 'ADMIN' ? [] : [{
       id: 505,
       permissions: [],
       widgets: [{ widgetKey: 'generic-closed-revenue' }],
-    }]);
+    }]));
 
     await provisionTenantRbac(24, { vertical: 'generic' });
 
@@ -237,7 +237,43 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
       'generic-leads-by-status',
       'generic-top-customer-revenue',
     ]);
-    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(4);
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(5);
+  });
+
+  test('adds missing Generic Admin KPIs once without replacing disabled widgets or settings', async () => {
+    mockPrisma.tenantSetting.findUnique.mockImplementation(({ where }) => Promise.resolve(
+      where.tenantId_key.key === 'rbac.genericAdminDefaultWidgets.v1' ? null : { id: 1 },
+    ));
+    const savedWidget = { widgetKey: 'generic-total-contacts', position: 90, isEnabled: false, settings: '{"size":"large"}' };
+    mockPrisma.role.findMany.mockImplementation(({ where }) => Promise.resolve(
+      where.key === 'ADMIN' ? [{ id: 506, key: 'ADMIN', widgets: [savedWidget] }] : [],
+    ));
+
+    await provisionTenantRbac(25, { vertical: 'generic' });
+
+    expect(mockPrisma.role.findMany).toHaveBeenCalledWith({ where: { tenantId: 25, key: 'ADMIN' }, include: { widgets: true } });
+    expect(mockPrisma.roleWidget.create.mock.calls.map(([args]) => args.data)).toEqual([
+      { roleId: 506, widgetKey: 'generic-expected-revenue', position: 100, isEnabled: true },
+      { roleId: 506, widgetKey: 'generic-conversion-rate', position: 110, isEnabled: true },
+    ]);
+    expect(savedWidget).toEqual({ widgetKey: 'generic-total-contacts', position: 90, isEnabled: false, settings: '{"size":"large"}' });
+    expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: { tenantId: 25, key: 'rbac.genericAdminDefaultWidgets.v1', value: '1', category: 'migration' },
+    }));
+  });
+
+  test('does not restore Admin widgets after the migration has already run', async () => {
+    mockPrisma.tenantSetting.findUnique.mockResolvedValue({ id: 1 });
+    await provisionTenantRbac(25, { vertical: 'generic' });
+    expect(mockPrisma.roleWidget.create).not.toHaveBeenCalled();
+    expect(mockPrisma.role.findMany).not.toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: 25, key: 'ADMIN' } }));
+  });
+
+  test.each(['wellness', 'travel'])('does not apply the Generic Admin widget migration to %s', async (vertical) => {
+    await provisionTenantRbac(25, { vertical });
+    expect(mockPrisma.tenantSetting.findUnique).not.toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId_key: { tenantId: 25, key: 'rbac.genericAdminDefaultWidgets.v1' } },
+    }));
   });
 
   test('travel migration copies legacy grants into separate sidebar modules once', async () => {

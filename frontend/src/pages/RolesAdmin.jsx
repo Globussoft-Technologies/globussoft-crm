@@ -3711,6 +3711,7 @@ function SensitiveGrantsConfirmModal({ roleName, grants, isLoading, onCancel, on
 function WidgetsModal({ role, onClose, onSaved }) {
   const { tenant } = useContext(AuthContext);
   const isGeneric = tenant?.vertical === 'generic';
+  const isGenericAdmin = isGeneric && role?.key === 'ADMIN';
   const widgetSurface = isGeneric ? '/dashboard' : '/home';
   // catalog: the full list of available widgets from /api/widgets/catalog
   // layout:  array of { widgetKey, position, isEnabled } in display order
@@ -3733,7 +3734,7 @@ function WidgetsModal({ role, onClose, onSaved }) {
         if (cancelled) return;
         const cat = Array.isArray(catRes?.catalog) ? catRes.catalog : [];
         const dashboardDefaultOnlyKeys = new Set(['generic-expected-revenue', 'generic-total-contacts', 'generic-conversion-rate']);
-        const visibleCatalog = tenant?.vertical === 'generic'
+        const visibleCatalog = tenant?.vertical === 'generic' && !isGenericAdmin
           ? cat.filter((widget) => !dashboardDefaultOnlyKeys.has(widget.key))
           : cat;
         setCatalog(visibleCatalog);

@@ -87,7 +87,7 @@ export default function SalesTeams() {
     }}
   >
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, color: "var(--text-muted, #64748b)", fontSize: 13 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ color: "var(--accent-color, #4f46e5)" }}>Admin Settings</span><span aria-hidden="true">›</span><strong>Teams</strong>{isGeneric && <PageHeaderInfo description="Teams help you bring all team members together. This makes collaboration easier: you can track team members' performance, set up meetings, and quickly share reports and automations with them." />}</div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}><span style={{ color: "var(--accent-color, #4f46e5)" }}>Admin Settings</span><span aria-hidden="true">›</span><strong>Teams</strong>{isGeneric && <PageHeaderInfo popover description="Teams help you bring all team members together. This makes collaboration easier: you can track team members' performance, set up meetings, and quickly share reports and automations with them." />}</div>
       {isGeneric && <button type="button" className="btn-primary sales-teams-create-button" style={{ padding: "10px 16px", whiteSpace: "nowrap" }} onClick={openCreate}><Plus size={15} /> Create team</button>}
     </div>
     {!isGeneric && <section className="card sales-teams-intro" style={{ padding: 24 }}>

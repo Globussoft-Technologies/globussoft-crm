@@ -1,4 +1,4 @@
-import { formatDateTime } from '../../utils/date';
+import { formatDateTime, formatGenericCrmDateTime } from '../../utils/date';
 // Issue #816 - Reusable CSV import / export toolbar for wellness list pages.
 
 // Renders two header-level buttons:
@@ -148,6 +148,24 @@ const AUTOMATIC_CRM_FIELD_KEYS = new Set([
   "callifiedScore",
 ]);
 
+export const formatImportedLeadTimestamp = (column, value, timeZone, leadRow = null) => {
+  const heading = String(column).trim();
+  const savedValue = /^(created\s*at|createdAt)$/i.test(heading)
+    ? leadRow?.currentCreatedAt
+    : /^(last\s*updated|updatedAt)$/i.test(heading) ? leadRow?.currentUpdatedAt : null;
+  const raw = String(savedValue || value || '').trim();
+  if (!raw || !/^(created\s*at|createdAt|last\s*updated|updatedAt)$/i.test(heading)) return raw;
+  const normalized = raw.replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) UTC$/i, '$1T$2Z');
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime()) ? raw : formatGenericCrmDateTime(date, timeZone);
+};
+
+export const importReportBaseName = (fileName, genericCrm) => {
+  const base = String(fileName || "import").replace(/\.[^.]+$/, "");
+  if (!genericCrm) return base;
+  return /^contacts/i.test(base) ? base.replace(/^contacts/i, "leads") : /^leads/i.test(base) ? base : `leads-${base}`;
+};
+
 const normalizeFieldType = (fieldType) => (
   IMPORT_FIELD_TYPE_OPTIONS.some((option) => option.value === fieldType) ? fieldType : "text"
 );
@@ -269,6 +287,13 @@ const genericImportActionRows = (item, action) => {
   const isSingleActionImport = (action === "created" && created > 0 && updated === 0)
     || (action === "updated" && updated > 0 && created === 0);
   return isSingleActionImport ? contacts.map(importLeadValues) : [];
+};
+
+const importDetailColumns = (item, rows) => {
+  const savedColumns = Array.isArray(item?.columns) ? item.columns : [];
+  const contactColumns = normalizeImportErrorRows(item?.contacts).flatMap((contact) => Object.keys(importLeadValues(contact)));
+  const rowColumns = rows.flatMap((row) => Object.keys(row || {}));
+  return [...new Set([...savedColumns, ...contactColumns, ...rowColumns].filter(Boolean))];
 };
 
 const makeStableImportHeaders = (rawHeaders, rows) => {
@@ -530,6 +555,7 @@ export default function CsvImportExportToolbar({
   skipMeta = false,
   expectedHeaders = [],
   showExport = true,
+  importActionLabel = null,
   // Set false to render an export-only toolbar. Attendance uses this: the
   // dashboard is visible to MANAGERs, but the import endpoint is ADMIN-only
   // (it can overwrite existing rows), so managers must not see a button that
@@ -537,6 +563,7 @@ export default function CsvImportExportToolbar({
   allowImport = true,
   genericLeadWizard = false,
   genericCrm = false,
+  genericLeadTimeZone = 'UTC',
   mappingFields = [],
   combinedMenu = false,
   getExportBody = null,
@@ -544,6 +571,7 @@ export default function CsvImportExportToolbar({
   leadCountForMenu = null,
   downloadBaseName = null,
   opaqueModal = false,
+  portalGenericDialogs = false,
 }) {
   const notify = useNotify();
   const [exporting, setExporting] = useState(false);
@@ -630,7 +658,7 @@ export default function CsvImportExportToolbar({
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `${String(item.fileName || "import").replace(/\.[^.]+$/, "")}-${scope === "successful" ? "created-updated" : "import-report"}.${format}`;
+      anchor.download = `${importReportBaseName(item.fileName, genericCrm)}-${scope === "successful" ? "created-updated" : "import-report"}.${format}`;
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
@@ -647,7 +675,8 @@ export default function CsvImportExportToolbar({
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!response.ok) throw new Error("Failed to load import errors");
-      setErrorsImport({ fileName: item.fileName, rows: parseCsvReport(await response.text()) });
+      const rows = parseCsvReport(await response.text());
+      setErrorsImport({ fileName: item.fileName, rows, columns: genericCrm ? importDetailColumns(item, rows) : [] });
     } catch (error) {
       notify.error(error?.message || "Failed to load import errors");
     }
@@ -674,7 +703,7 @@ export default function CsvImportExportToolbar({
         Object.keys(rows[0] || {}).map((column) => [column, getImportActionColumnWidth(column, rows)]),
       ));
     }
-    setActionImport({ fileName: item.fileName, action, rows, expectedCount: actionCount });
+    setActionImport({ fileName: item.fileName, action, rows, columns: genericCrm ? importDetailColumns(item, rows) : [], expectedCount: actionCount });
   };
 
   const viewImportedLeads = async (item) => {
@@ -1064,10 +1093,14 @@ export default function CsvImportExportToolbar({
   const leadCountForMenuLabel = Number.isFinite(leadCountForMenu)
     ? `${leadCountForMenu.toLocaleString()} lead${leadCountForMenu === 1 ? "" : "s"}`
     : null;
-  const actionImportHeadings = actionImport?.rows?.length ? Object.keys(actionImport.rows[0]) : [];
+  const actionImportHeadings = actionImport?.rows?.length ? (genericCrm ? actionImport.columns : Object.keys(actionImport.rows[0])) : [];
+  const errorsImportHeadings = errorsImport?.rows?.length ? (genericCrm ? errorsImport.columns : Object.keys(errorsImport.rows[0])) : [];
   const actionImportTableWidth = actionImportHeadings.reduce((total, column) => (
     total + (actionImportColumnWidths[column] || getImportActionColumnWidth(column, actionImport?.rows || []))
   ), 0);
+  const renderGenericDialog = (dialog) => (
+    portalGenericDialogs && genericCrm ? createPortal(dialog, document.body) : dialog
+  );
 
   return (
     <>
@@ -1108,10 +1141,10 @@ export default function CsvImportExportToolbar({
         ) : null)}
         {!combinedMenu && (allowImport && genericLeadWizard ? (
           <div ref={importMenuRef} style={{ position: "relative", display: "inline-flex" }}>
-            <button type="button" onClick={() => { setImportMenuOpen(false); setImportMenuPos(null); setShowImport(true); }} aria-label={`Import ${displayLabel}`} style={{ ...toolbarButtonStyle, borderTopRightRadius: 0, borderBottomRightRadius: 0 }}>
-              <Download size={14} /> Import {displayLabel}
+            <button type="button" onClick={() => { setImportMenuOpen(false); setImportMenuPos(null); setShowImport(true); }} aria-label={importActionLabel || `Import ${displayLabel}`} style={{ ...toolbarButtonStyle, borderTopRightRadius: 0, borderBottomRightRadius: 0 }}>
+              <Download size={14} /> {importActionLabel || `Import ${displayLabel}`}
             </button>
-            <button type="button" onClick={toggleImportMenu} aria-label={`Import ${displayLabel} options`} aria-haspopup="menu" aria-expanded={importMenuOpen} style={{ ...toolbarButtonStyle, borderLeft: "1px solid var(--border-color)", borderTopLeftRadius: 0, borderBottomLeftRadius: 0, paddingLeft: "0.45rem", paddingRight: "0.45rem" }}>
+            <button type="button" onClick={toggleImportMenu} aria-label={`${importActionLabel || `Import ${displayLabel}`} options`} aria-haspopup="menu" aria-expanded={importMenuOpen} style={{ ...toolbarButtonStyle, borderLeft: "1px solid var(--border-color)", borderTopLeftRadius: 0, borderBottomLeftRadius: 0, paddingLeft: "0.45rem", paddingRight: "0.45rem" }}>
               <ChevronDown size={13} />
             </button>
           </div>
@@ -1173,7 +1206,7 @@ export default function CsvImportExportToolbar({
                   </p>
                 </div>
               </div>
-              <button type="button" className="btn-secondary" aria-label="Close export column chooser" onClick={() => setExportColumnDialogOpen(false)} style={{ padding: "0.3rem 0.55rem" }}>×</button>
+              <button type="button" className="btn-secondary" aria-label="Close export column chooser" title="Close export column chooser" onClick={() => setExportColumnDialogOpen(false)} style={{ padding: "0.3rem 0.55rem" }}>×</button>
             </div>
             <div data-testid="export-column-selection-options" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))", gap: 8, padding: "12px 20px", borderBottom: "1px solid var(--border-color)" }}>
               {renderExportSelectionCard("Select all", "Select all columns", exportableColumnOptions, allExportColumnsSelection, toggleAllExportColumns)}
@@ -1181,7 +1214,7 @@ export default function CsvImportExportToolbar({
               {renderExportSelectionCard("Hidden", "Select columns that are hidden", hiddenExportColumnOptions, hiddenExportColumnsSelection, () => toggleExportColumnGroup(hiddenExportColumnOptions, hiddenExportColumnsSelection))}
             </div>
             <div style={{ padding: "12px 20px 4px" }}>
-              <label style={{ display: "flex", alignItems: "center", gap: 8, border: "1px solid var(--border-color)", borderRadius: 8, padding: "0 10px", minHeight: 38 }}>
+              <label className="export-column-search" style={{ display: "flex", alignItems: "center", gap: 8, border: "1px solid var(--border-color)", borderRadius: 8, padding: "0 10px", minHeight: 38 }}>
                 <Search size={16} aria-hidden="true" style={{ color: "var(--text-secondary)", flexShrink: 0 }} />
                 <input
                   type="search"
@@ -1247,10 +1280,10 @@ export default function CsvImportExportToolbar({
         document.body,
       )}
 
-      {showRecentImport && (
+      {showRecentImport && renderGenericDialog(
         <div className={genericCrm ? "generic-import-dialog-overlay" : undefined} role="dialog" aria-modal="true" aria-labelledby="recent-import-title" style={{ position: "fixed", inset: 0, zIndex: 1100, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16 }} onClick={() => { setShowRecentImport(false); setHistoryDownloadMenu(null); }}>
           <div className={`glass${genericCrm ? " generic-import-dialog-card" : ""}`} style={{ width: genericCrm ? "min(1500px, calc(100vw - 32px))" : "min(380px, 100%)", maxHeight: genericCrm ? "calc(100dvh - 32px)" : undefined, padding: genericCrm ? 20 : 16, background: "var(--modal-bg, #fff)", color: genericCrm ? "var(--text-primary)" : undefined, opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", overflow: "hidden", ...(genericCrm ? { boxSizing: "border-box", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flex: "0 0 auto" }}><h2 id="recent-import-title" style={{ margin: 0, fontSize: "1rem" }}>Your recent import</h2><button type="button" aria-label="Close recent import" onClick={() => setShowRecentImport(false)} style={{ ...modalCloseButtonStyle, ...(genericCrm ? genericModalCloseButtonStyle : {}) }}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flex: "0 0 auto" }}><h2 id="recent-import-title" style={{ margin: 0, fontSize: "1rem" }}>Your recent import</h2><button type="button" aria-label="Close recent import" title="Close recent import" onClick={() => setShowRecentImport(false)} style={{ ...modalCloseButtonStyle, ...(genericCrm ? genericModalCloseButtonStyle : {}) }}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
             {recentImport && genericCrm ? (
               <div data-testid="generic-recent-import-table-scroll" style={{ overflow: "auto", minHeight: 0, maxWidth: "100%", maxHeight: "calc(100dvh - 108px)", scrollbarGutter: "stable both-edges" }}>
                 <table data-testid="generic-recent-import-table" style={{ width: GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0), minWidth: GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0), tableLayout: "fixed", borderCollapse: "separate", borderSpacing: 0, fontSize: "0.82rem" }}>
@@ -1279,15 +1312,15 @@ export default function CsvImportExportToolbar({
         </div>
       )}
 
-      {showImportHistory && (
+      {showImportHistory && renderGenericDialog(
         <div className={genericCrm ? "generic-import-dialog-overlay" : undefined} role="dialog" aria-modal="true" aria-labelledby="import-history-title" style={{ position: "fixed", inset: 0, zIndex: 1100, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", opacity: 1, backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden", isolation: "isolate" } : {}) }} onClick={() => { setShowImportHistory(false); setHistoryDownloadMenu(null); }}>
           <div className={`glass${genericCrm ? " generic-import-dialog-card" : ""}`} style={{ width: "min(1500px, calc(100vw - 32px))", maxHeight: genericCrm ? "calc(100dvh - 32px)" : "90vh", overflow: genericCrm ? "hidden" : "auto", padding: 20, background: "var(--modal-bg, #fff)", color: genericCrm ? "var(--text-primary)" : undefined, opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, boxShadow: "var(--shadow-lg, 0 18px 45px rgba(0,0,0,.2))", ...(genericCrm ? { boxSizing: "border-box", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, ...(genericCrm ? { flex: "0 0 auto" } : {}) }}><h2 id="import-history-title" style={{ margin: 0, fontSize: "1.05rem" }}>Past imports</h2><button type="button" aria-label="Close import history" onClick={() => { setShowImportHistory(false); setHistoryDownloadMenu(null); }} style={{ ...modalCloseButtonStyle, ...(genericCrm ? genericModalCloseButtonStyle : {}) }}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, ...(genericCrm ? { flex: "0 0 auto" } : {}) }}><h2 id="import-history-title" style={{ margin: 0, fontSize: "1.05rem" }}>Past imports</h2><button type="button" aria-label="Close import history" title="Close import history" onClick={() => { setShowImportHistory(false); setHistoryDownloadMenu(null); }} style={{ ...modalCloseButtonStyle, ...(genericCrm ? genericModalCloseButtonStyle : {}) }}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
             {importHistory.length ? (
               <div data-testid={genericCrm ? "generic-import-history-table-scroll" : undefined} style={{ overflowX: "auto", ...(genericCrm ? { overflowY: "auto", flex: "0 1 auto", minHeight: 0, maxWidth: "100%", maxHeight: "calc(100dvh - 112px)", scrollbarGutter: "stable both-edges" } : {}) }}>
                 <table data-testid={genericCrm ? "generic-import-history-table" : undefined} style={{ width: genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0) : "100%", minWidth: genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS.reduce((total, column) => total + historyColumnWidths[column], 0) : 1280, tableLayout: genericCrm ? "fixed" : undefined, borderCollapse: genericCrm ? "separate" : "collapse", borderSpacing: genericCrm ? 0 : undefined, fontSize: "0.82rem" }}>
                   {genericCrm && <colgroup>{GENERIC_IMPORT_HISTORY_COLUMNS.map((column) => <col key={column} style={{ width: historyColumnWidths[column] }} />)}</colgroup>}
-                  <thead><tr>{(genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS : ["Import label", "Created", "Updated", "Skipped", "Errors", "Status", "Imported at", "Contacts"]).map((heading) => <th key={heading} aria-label={heading} style={{ textAlign: "left", padding: genericCrm ? "0.7rem 1rem 0.7rem 0.7rem" : "0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, color: genericCrm ? "var(--text-primary)" : "var(--text-secondary)", whiteSpace: "nowrap", ...(genericCrm ? { position: "sticky", top: 0, zIndex: 2, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], background: "var(--modal-bg, #ffffff)", opacity: 1 } : {}), ...(!genericCrm && heading === "Contacts" ? { position: "sticky", right: 0, zIndex: 2, background: "var(--modal-bg, #fff)" } : {}) }}>{heading}{genericCrm && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} />}</th>)}</tr></thead>
+                  <thead><tr>{(genericCrm ? GENERIC_IMPORT_HISTORY_COLUMNS : ["Import label", "Created", "Updated", "Skipped", "Errors", "Status", "Imported at", "Contacts"]).map((heading) => <th key={heading} aria-label={heading} style={{ textAlign: "left", padding: genericCrm ? "0.85rem 1rem 0.85rem 0.7rem" : "0.7rem", borderBottom: genericCrm ? "2px solid var(--border-color)" : "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, color: genericCrm ? "var(--text-primary)" : "var(--text-secondary)", whiteSpace: "nowrap", ...(genericCrm ? { position: "sticky", top: 0, zIndex: 3, width: historyColumnWidths[heading], minWidth: historyColumnWidths[heading], maxWidth: historyColumnWidths[heading], background: "color-mix(in srgb, var(--modal-bg, #fff) 94%, var(--text-primary) 6%)", opacity: 1 } : {}), ...(!genericCrm && heading === "Contacts" ? { position: "sticky", right: 0, zIndex: 2, background: "var(--modal-bg, #fff)" } : {}) }}>{heading}{genericCrm && <span role="separator" aria-orientation="vertical" aria-label={`Resize ${heading} column`} title={`Drag to resize ${heading}`} onPointerDown={(event) => startImportHistoryColumnResize(event, heading)} style={{ position: "absolute", top: 0, right: -4, width: 9, height: "100%", cursor: "col-resize", touchAction: "none", userSelect: "none", borderRight: "3px solid var(--accent-color)" }} />}</th>)}</tr></thead>
                   <tbody>{importHistory.map((item) => <tr key={item.id}>
                     <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, fontWeight: 600, minWidth: genericCrm ? 0 : 180, maxWidth: genericCrm ? historyColumnWidths["Import label"] : 280, overflow: genericCrm ? "visible" : undefined, overflowWrap: "anywhere" }}>{genericCrm ? <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}><span style={{ minWidth: 0, overflow: "hidden", overflowWrap: "anywhere" }}>{item.fileName}</span>{(Number(item.inserted || 0) + Number(item.updated || 0)) > 0 && renderGenericHistoryDownloadButton(item)}</div> : <><div>{item.fileName}</div>{(Number(item.inserted || 0) + Number(item.updated || 0)) > 0 && <button type="button" className="btn-secondary" title="Download created and updated records" aria-label={`Download created and updated records from ${item.fileName}`} onClick={() => downloadImportReport(item, "csv")} style={{ marginTop: 6, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 6, minWidth: 112, padding: "0.45rem 0.7rem" }}><Download size={14} /> Download</button>}</>}</td>
                     <td style={{ padding: "0.75rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid var(--border-color)" : undefined, whiteSpace: "nowrap" }}>{item.inserted} {actionEye(item, "created", "created")}</td>
@@ -1339,7 +1372,7 @@ export default function CsvImportExportToolbar({
                       return <tr key={rowIndex} data-lead-state={row.leadState} data-duplicate={row.duplicate ? "true" : "false"}>{contactsImport.columns.map((column) => {
                         const columnWidth = importLeadColumnWidths[column] || getImportedLeadColumnWidth(column, contactsImport.leadRows);
                         const keepOnOneLine = ["id", "tags"].includes(String(column).trim().toLowerCase());
-                        return <td key={column} data-column={column} title={String(row.values?.[column] ?? "")} style={{ width: columnWidth, minWidth: columnWidth, maxWidth: columnWidth, padding: "0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid #e2e8f0", whiteSpace: keepOnOneLine ? "nowrap" : "pre-wrap", wordBreak: "normal", overflowWrap: "normal", overflow: "hidden", textOverflow: keepOnOneLine ? "clip" : undefined }}>{String(row.values?.[column] ?? "") || "—"}</td>;
+                        return <td key={column} data-column={column} title={String(row.values?.[column] ?? "")} style={{ width: columnWidth, minWidth: columnWidth, maxWidth: columnWidth, padding: "0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: "1px solid #e2e8f0", whiteSpace: keepOnOneLine ? "nowrap" : "pre-wrap", wordBreak: "normal", overflowWrap: "normal", overflow: "hidden", textOverflow: keepOnOneLine ? "clip" : undefined }}>{formatImportedLeadTimestamp(column, row.values?.[column], genericLeadTimeZone, row) || "—"}</td>;
                       })}</tr>;
                     })}</tbody>
                   </table>
@@ -1367,7 +1400,8 @@ export default function CsvImportExportToolbar({
                   })}</tr></thead>
                   <tbody>{actionImport.rows.map((row, index) => <tr key={`${row.id || row.rowNumber || "row"}-${index}`} style={{ color: actionImport.action === "skipped" || actionImport.action === "errors" ? "#dc2626" : actionImport.action === "updated" ? "#b45309" : "inherit" }}>{actionImportHeadings.map((heading) => {
                     const columnWidth = actionImportColumnWidths[heading] || getImportActionColumnWidth(heading, actionImport.rows);
-                    return <td key={heading} style={{ width: columnWidth, minWidth: columnWidth, maxWidth: columnWidth, padding: "0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid #e2e8f0" : undefined, verticalAlign: "top", whiteSpace: genericCrm ? "nowrap" : "pre-wrap", overflow: genericCrm ? "hidden" : undefined, textOverflow: genericCrm ? "ellipsis" : undefined, overflowWrap: genericCrm ? "normal" : "anywhere" }} title={genericCrm ? String(row[heading] || "—") : undefined}>{row[heading] || "—"}</td>;
+                    const displayValue = genericCrm ? formatImportedLeadTimestamp(heading, row[heading], genericLeadTimeZone, row) : row[heading];
+                    return <td key={heading} style={{ width: columnWidth, minWidth: columnWidth, maxWidth: columnWidth, padding: "0.7rem", borderBottom: "1px solid var(--border-color)", borderRight: genericCrm ? "1px solid #e2e8f0" : undefined, verticalAlign: "top", whiteSpace: genericCrm ? "nowrap" : "pre-wrap", overflow: genericCrm ? "hidden" : undefined, textOverflow: genericCrm ? "ellipsis" : undefined, overflowWrap: genericCrm ? "normal" : "anywhere" }} title={genericCrm ? String(displayValue || "—") : undefined}>{displayValue || "—"}</td>;
                   })}</tr>)}</tbody>
                 </table>
               </div>
@@ -1380,7 +1414,7 @@ export default function CsvImportExportToolbar({
         <div role="dialog" aria-modal="true" aria-labelledby="import-errors-title" style={{ position: "fixed", inset: 0, zIndex: 1150, background: genericCrm ? "rgba(0, 0, 0, 0.48)" : "rgba(15, 23, 42, 0.58)", backdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", WebkitBackdropFilter: genericCrm ? "blur(14px)" : "blur(6px)", display: "grid", placeItems: "center", padding: 16, ...(genericCrm ? { boxSizing: "border-box", overflow: "hidden" } : {}) }} onClick={() => setErrorsImport(null)}>
           <div className="glass" style={{ width: "min(1200px, 100%)", maxHeight: "85vh", overflow: genericCrm ? "hidden" : "auto", padding: 16, background: "var(--modal-bg, #fff)", opacity: 1, backdropFilter: "none", WebkitBackdropFilter: "none", border: "1px solid var(--border-color)", borderRadius: 10, ...(genericCrm ? { boxSizing: "border-box", height: "calc(100% - 32px)", maxHeight: "calc(100% - 32px)", display: "flex", flexDirection: "column" } : {}) }} onClick={(event) => event.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}><h2 id="import-errors-title" style={{ margin: 0, fontSize: "1.05rem" }}>Import errors from {errorsImport.fileName}</h2><button type="button" aria-label="Close import errors" onClick={() => setErrorsImport(null)} style={modalCloseButtonStyle}><X size={18} strokeWidth={2.25} aria-hidden="true" /></button></div>
-            {errorsImport.rows.length ? <div style={{ overflowX: "auto", maxWidth: "100%", ...(genericCrm ? { overflowY: "auto", flex: "1 1 auto", minHeight: 0 } : {}) }}><table className="csv-import-data-table" style={{ width: "max-content", minWidth: "100%", tableLayout: "auto", borderCollapse: "collapse", fontSize: "0.82rem" }}><thead><tr>{Object.keys(errorsImport.rows[0]).map((heading) => <th key={heading} style={{ textAlign: "left", padding: "0.7rem", borderBottom: "1px solid var(--border-color)", color: "var(--text-secondary)", whiteSpace: "nowrap", minWidth: heading === "reason" ? 260 : 120 }}>{heading}</th>)}</tr></thead><tbody>{errorsImport.rows.map((row, index) => <tr key={`${row.rowNumber || "row"}-${index}`}>{Object.keys(errorsImport.rows[0]).map((heading) => <td key={heading} style={{ padding: "0.7rem", borderBottom: "1px solid var(--border-color)", verticalAlign: "top", whiteSpace: "pre-wrap", overflowWrap: "anywhere", minWidth: heading === "reason" ? 260 : 120 }}>{row[heading] || "—"}</td>)}</tr>)}</tbody></table></div> : <p style={{ margin: 0, color: "var(--text-secondary)" }}>No error details were recorded for this import.</p>}
+            {errorsImport.rows.length ? <div style={{ overflowX: "auto", maxWidth: "100%", ...(genericCrm ? { overflowY: "auto", flex: "1 1 auto", minHeight: 0 } : {}) }}><table className="csv-import-data-table" style={{ width: "max-content", minWidth: "100%", tableLayout: "auto", borderCollapse: genericCrm ? "separate" : "collapse", borderSpacing: genericCrm ? 0 : undefined, fontSize: "0.82rem" }}><thead><tr>{errorsImportHeadings.map((heading) => <th key={heading} style={{ textAlign: "left", padding: "0.7rem", borderBottom: "1px solid var(--border-color)", color: "var(--text-secondary)", whiteSpace: "nowrap", minWidth: heading === "reason" ? 260 : 120, ...(genericCrm ? { position: "sticky", top: 0, zIndex: 3, background: "#eef2ff", opacity: 1 } : {}) }}>{heading}</th>)}</tr></thead><tbody>{errorsImport.rows.map((row, index) => <tr key={`${row.rowNumber || "row"}-${index}`}>{errorsImportHeadings.map((heading) => <td key={heading} style={{ padding: "0.7rem", borderBottom: "1px solid var(--border-color)", verticalAlign: "top", whiteSpace: "pre-wrap", overflowWrap: "anywhere", minWidth: heading === "reason" ? 260 : 120 }}>{(genericCrm ? formatImportedLeadTimestamp(heading, row[heading], genericLeadTimeZone, row) : row[heading]) || "—"}</td>)}</tr>)}</tbody></table></div> : <p style={{ margin: 0, color: "var(--text-secondary)" }}>No error details were recorded for this import.</p>}
           </div>
         </div>
       )}
@@ -2825,7 +2859,7 @@ function ImportModal({
             <div style={{ display: "grid", gap: "0.75rem" }}>
               <label>Working name{genericCrm && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>}<input className="input-field" autoFocus required={genericCrm} value={inlineStaffDraft.name} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, name: event.target.value }))} placeholder="e.g. Jane Smith" /></label>
               <label>Work email{genericCrm && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>} <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>(not a personal address)</span><input className="input-field" type="email" required={genericCrm} value={inlineStaffDraft.email} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, email: event.target.value }))} placeholder="name@yourcompany.com" /></label>
-              <label>Temporary password{genericCrm && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>} <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>(min 6 characters)</span><div style={{ position: "relative", marginTop: "0.25rem" }}><input className="input-field" type={showInlineStaffPassword ? "text" : "password"} required={genericCrm} minLength={6} value={inlineStaffDraft.password} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, password: event.target.value }))} placeholder="Share securely with the new staff member" style={{ width: "100%", paddingRight: "2.5rem" }} /><button type="button" onClick={() => setShowInlineStaffPassword((current) => !current)} aria-label={showInlineStaffPassword ? "Hide password" : "Show password"} title={showInlineStaffPassword ? "Hide password" : "Show password"} style={{ position: "absolute", right: "0.65rem", top: "50%", transform: "translateY(-50%)", display: "inline-flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, border: "none", background: "transparent", color: "var(--text-secondary)", cursor: "pointer", padding: 0 }}>{showInlineStaffPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></label>
+              <label>Temporary password{genericCrm && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>} <span style={{ color: "var(--text-secondary)", fontWeight: 400 }}>(min 6 characters)</span><div style={{ position: "relative", marginTop: "0.25rem" }}><input className="input-field" type={showInlineStaffPassword ? "text" : "password"} required={genericCrm} minLength={6} value={inlineStaffDraft.password} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, password: event.target.value }))} placeholder="Share securely with the new staff member" style={{ width: "100%", paddingRight: "2.5rem" }} /><button type="button" onClick={() => setShowInlineStaffPassword((current) => !current)} aria-label={showInlineStaffPassword ? "Hide password" : "Show password"} title={showInlineStaffPassword ? "Hide password" : "Show password"} style={{ position: "absolute", right: "0.65rem", top: "50%", transform: "translateY(-50%)", display: "inline-flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, border: "none", background: "transparent", color: "var(--text-secondary)", cursor: "pointer", padding: 0 }}>{showInlineStaffPassword ? <Eye size={16} /> : <EyeOff size={16} />}</button></div></label>
               <label>Job title<input className="input-field" value={inlineStaffDraft.jobTitle} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, jobTitle: event.target.value }))} placeholder="e.g. SDR" /></label>
               <label>Work number<input className="input-field" inputMode="tel" pattern="[+0-9\s().-]+" aria-label="Work number" value={inlineStaffDraft.workNumber} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, workNumber: sanitizeGenericCrmPhoneInput(event.target.value) }))} onBlur={() => { const error = validateGenericCrmPhone(inlineStaffDraft.workNumber, "Work number"); if (error) notify.error(error); }} placeholder="Staff official contact number" /></label>
               <label>Mobile number{genericCrm && <span aria-hidden="true" style={{ color: "#ef4444" }}> *</span>}<input className="input-field" required={genericCrm} inputMode="tel" pattern="[+0-9\s().-]+" aria-label="Mobile number" value={inlineStaffDraft.mobileNumber} onChange={(event) => setInlineStaffDraft((current) => ({ ...current, mobileNumber: sanitizeGenericCrmPhoneInput(event.target.value) }))} onBlur={() => { const error = validateGenericCrmPhone(inlineStaffDraft.mobileNumber, "Mobile number"); if (error) notify.error(error); }} placeholder="Staff personal mobile number" /></label>
@@ -2892,7 +2926,7 @@ function ImportModal({
               })}
             </div>
             <div style={{ display: "flex", justifyContent: "center", gap: "0.75rem" }}>
-              <button type="button" onClick={onClose} style={secondaryBtnStyle}>Back</button>
+              <button type="button" className="generic-import-secondary-action" onClick={onClose} style={secondaryBtnStyle}>Back</button>
               <button type="button" onClick={() => setWizardStep(2)} style={primaryBtnStyle}>Next</button>
             </div>
           </div>
@@ -3034,7 +3068,7 @@ function ImportModal({
               })}
               </div>
             </div>
-            <div style={{ display: "flex", justifyContent: "center", gap: "0.75rem", marginTop: "1.25rem", paddingBottom: "0.5rem" }}><button type="button" onClick={() => setWizardStep(2)} style={secondaryBtnStyle}>Back</button><button type="button" onClick={goToFinalize} disabled={submitting || !file} style={primaryBtnStyle}>Go to next page to see preview</button></div>
+            <div style={{ display: "flex", justifyContent: "center", gap: "0.75rem", marginTop: "1.25rem", paddingBottom: "0.5rem" }}><button type="button" className="generic-import-secondary-action" onClick={() => setWizardStep(2)} style={secondaryBtnStyle}>Back</button><button type="button" onClick={goToFinalize} disabled={submitting || !file} style={primaryBtnStyle}>Go to next page to see preview</button></div>
           </div>
         )}
         {genericLeadWizard && showAddField && (
@@ -3311,11 +3345,11 @@ function ImportModal({
           style={{ display: "flex", gap: "0.5rem", justifyContent: "flex-end", marginTop: "1rem", background: genericLeadWizard && wizardStep === 4 ? "var(--modal-bg, #ffffff)" : undefined }}
         >
           {genericLeadWizard && wizardStep > 1 && !result && (
-            <button type="button" onClick={() => setWizardStep((step) => Math.max(1, step - 1))} style={secondaryBtnStyle}>
+            <button type="button" className="generic-import-secondary-action" onClick={() => setWizardStep((step) => Math.max(1, step - 1))} style={secondaryBtnStyle}>
               Back
             </button>
           )}
-          <button type="button" onClick={onClose} style={secondaryBtnStyle}>
+          <button type="button" className="generic-import-secondary-action" onClick={onClose} style={secondaryBtnStyle}>
             {result ? "Close" : "Cancel"}
           </button>
           {!result && (

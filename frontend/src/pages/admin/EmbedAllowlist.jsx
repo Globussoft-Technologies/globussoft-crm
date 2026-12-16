@@ -196,7 +196,7 @@ export default function EmbedAllowlist() {
           }}
         >
           <Shield size={28} color="var(--primary-color, var(--accent-color))" /> Embed Allowlist
-          <PageHeaderInfo description={'Which partner websites are allowed to iframe-embed your CRM widgets. Each entry must be a full HTTPS origin (for example, https://partner.com) or a leftmost wildcard subdomain (for example, https://*.partner.com). An empty allowlist means no restrictions. Add at least one origin to enforce per-tenant CSP frame-ancestors control.'} />
+          <PageHeaderInfo popover description={'Which partner websites are allowed to iframe-embed your CRM widgets. Each entry must be a full HTTPS origin (for example, https://partner.com) or a leftmost wildcard subdomain (for example, https://*.partner.com). An empty allowlist means no restrictions. Add at least one origin to enforce per-tenant CSP frame-ancestors control.'} />
         </h1>
         {isGeneric && loadError && (
           <button

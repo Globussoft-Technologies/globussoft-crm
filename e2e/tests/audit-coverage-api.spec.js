@@ -150,6 +150,8 @@ test.describe.configure({ mode: 'serial' });
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:5000';
 const REQUEST_TIMEOUT = 60000;
 const RUN_TAG = `E2E_AUDIT_COV_${Date.now()}`;
+const TASK_RUN_TAG = `Audit Task ${[...String(Date.now())]
+  .map((digit) => String.fromCharCode(65 + Number(digit))).join('')}`;
 // Demo (e2e-full target) audit-poll budget is too tight under 8-shard contention
 // (was 13.7s vs 5s budget on run 26057150278). Skip on demo; per-push gate still
 // runs it against the local stack with deterministic <5s behavior.
@@ -733,7 +735,7 @@ test.describe('Audit coverage — Task', () => {
     const { token, userId, tenantId } = await getGenericAdmin(request);
     const targetUserId = await getGenericTaskAssignee(request);
     const res = await post(request, token, '/api/tasks', {
-      title: `${RUN_TAG} task-create`,
+      title: `${TASK_RUN_TAG} Create`,
       type: 'Task',
       priority: 'Medium',
       dueDate: new Date(Date.now() + 7 * 86_400_000).toISOString(),
@@ -751,7 +753,7 @@ test.describe('Audit coverage — Task', () => {
     const { token, userId, tenantId } = await getGenericAdmin(request);
     const targetUserId = await getGenericTaskAssignee(request);
     const create = await post(request, token, '/api/tasks', {
-      title: `${RUN_TAG} task-update`,
+      title: `${TASK_RUN_TAG} Update`,
       type: 'Task',
       priority: 'Medium',
       dueDate: new Date(Date.now() + 7 * 86_400_000).toISOString(),
@@ -772,7 +774,7 @@ test.describe('Audit coverage — Task', () => {
     const { token, userId, tenantId } = await getGenericAdmin(request);
     const targetUserId = await getGenericTaskAssignee(request);
     const create = await post(request, token, '/api/tasks', {
-      title: `${RUN_TAG} task-delete`,
+      title: `${TASK_RUN_TAG} Delete`,
       type: 'Task',
       priority: 'Medium',
       dueDate: new Date(Date.now() + 7 * 86_400_000).toISOString(),
@@ -851,7 +853,7 @@ test.describe('Audit coverage — Pipeline', () => {
   test('POST /api/pipelines emits AuditLog Pipeline CREATE row', async ({ request }) => {
     const { token, userId, tenantId } = await getGenericAdmin(request);
     const res = await post(request, token, '/api/pipelines', {
-      name: `${RUN_TAG} pipeline-create`,
+      name: `${TASK_RUN_TAG} Pipeline Create`,
       description: 'Audit-coverage probe',
       stages: [{ name: `${RUN_TAG} pipeline-create-stage` }],
     });
@@ -866,7 +868,7 @@ test.describe('Audit coverage — Pipeline', () => {
   test('PUT /api/pipelines/:id emits AuditLog Pipeline UPDATE row', async ({ request }) => {
     const { token, userId, tenantId } = await getGenericAdmin(request);
     const create = await post(request, token, '/api/pipelines', {
-      name: `${RUN_TAG} pipeline-update`,
+      name: `${TASK_RUN_TAG} Pipeline Update`,
       stages: [{ name: `${RUN_TAG} pipeline-update-stage` }],
     });
     expect(create.status()).toBe(201);
@@ -886,7 +888,7 @@ test.describe('Audit coverage — Pipeline', () => {
     const { token, userId, tenantId } = await getGenericAdmin(request);
     // Create a fresh non-default pipeline with no deals so DELETE succeeds.
     const create = await post(request, token, '/api/pipelines', {
-      name: `${RUN_TAG} pipeline-delete`,
+      name: `${TASK_RUN_TAG} Pipeline Delete`,
       description: 'Deletion probe',
       stages: [{ name: `${RUN_TAG} pipeline-delete-stage` }],
     });

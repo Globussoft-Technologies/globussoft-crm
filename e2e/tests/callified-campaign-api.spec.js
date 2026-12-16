@@ -24,6 +24,15 @@ const BASE_URL = process.env.BASE_URL || 'https://crm.globusdemos.com';
 const REQUEST_TIMEOUT = 60000;
 const RUN_TAG = `E2E_CALLIFIED_${Date.now()}`;
 
+test('web demo routes require authentication', async ({ request }) => {
+  for (const [method, path] of [['POST', 'web-sim'], ['POST', 'web-sim/1/end'], ['GET', 'web-sim/1/review']]) {
+    const response = await request.fetch(`${BASE_URL}/api/callified/${path}`, {
+      method, headers: { Authorization: 'Bearer invalid' },
+    });
+    expect([401, 403]).toContain(response.status());
+  }
+});
+
 let adminToken = null;
 let adminUserId = null;
 let userToken = null;

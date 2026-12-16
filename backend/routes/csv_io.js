@@ -43,7 +43,7 @@ const { parseXlsxBuffer, toXlsxBuffer } = require("../lib/csvIO");
 const { normalizePhoneValue, normalizeGenericCrmPhone } = require("../lib/phoneFormatting");
 const { hardDeleteContact } = require("../lib/contactHardDelete");
 const { sanitizeJsonForStringColumn } = require("../lib/sanitizeJson");
-const { KEYS, getSetting } = require("../lib/tenantSettings");
+const { KEYS, getSetting, getGenericCrmTimezone } = require("../lib/tenantSettings");
 
 const router = express.Router();
 
@@ -338,7 +338,7 @@ router.get("/contacts/import-history/:id/report", async (req, res) => {
       const liveContacts = contactIds.length
         ? await prisma.contact.findMany({
             where: { tenantId: req.user.tenantId, id: { in: contactIds } },
-            select: { id: true, deletedAt: true },
+            select: { id: true, deletedAt: true, createdAt: true, updatedAt: true },
           })
         : [];
       const liveContactsById = new Map(liveContacts.map((contact) => [contact.id, contact]));
@@ -367,33 +367,41 @@ router.get("/contacts/import-history/:id/report", async (req, res) => {
             values: valuesFor(row),
             leadState: !liveContact || liveContact.deletedAt ? "unavailable" : "active",
             duplicate: row?.action === "updated" || signatureCounts.get(signatures[index]) > 1,
+            currentCreatedAt: liveContact && !liveContact.deletedAt ? liveContact.createdAt : null,
+            currentUpdatedAt: liveContact && !liveContact.deletedAt ? liveContact.updatedAt : null,
           };
         }),
       });
     }
     const reportColumns = scope === "successful"
-      ? [
-          { key: "action", header: "action" },
-          ...columns.map((key) => ({ key: `data.${key}`, header: key })),
-        ]
+      ? columns.map((key) => ({ key: `data.${key}`, header: key }))
       : [
           { key: "rowNumber", header: "rowNumber" },
           { key: "field", header: "field" },
-          { key: "action", header: "action" },
           { key: "reason", header: "reason" },
           ...columns.map((key) => ({ key: `data.${key}`, header: key })),
         ];
+    const timeZone = await getGenericCrmTimezone(req.user.tenantId);
+    const reportValue = (key, value) => {
+      if (!/^(created\s*at|createdAt|last\s*updated|updatedAt)$/i.test(key) || !value) return value ?? "";
+      const normalized = String(value).replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) UTC$/i, "$1T$2Z");
+      const date = new Date(normalized);
+      if (Number.isNaN(date.getTime())) return value;
+      return new Intl.DateTimeFormat("en-GB", {
+        day: "2-digit", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true, timeZone,
+      }).format(date).replace(/\b(am|pm)\b/gi, (period) => period.toUpperCase());
+    };
     const rows = scope === "successful"
       ? reportRows.map((row) => ({
           action: row.action,
-          ...Object.fromEntries(columns.map((key) => [`data.${key}`, row?.data?.[key] ?? ""])),
+          ...Object.fromEntries(columns.map((key) => [`data.${key}`, reportValue(key, row?.data?.[key])])),
         }))
       : reportRows.map((row) => ({
           rowNumber: row.rowNumber,
           field: row.field || "row",
           action: "error",
           reason: row.reason || "Import failed",
-          ...Object.fromEntries(columns.map((key) => [`data.${key}`, row?.data?.[key] ?? ""])),
+          ...Object.fromEntries(columns.map((key) => [`data.${key}`, reportValue(key, row?.data?.[key])])),
         }));
     const safeName = String(history.fileName || "import").replace(/\.[^.]+$/, "");
     if (format === "xlsx") {
@@ -626,6 +634,16 @@ const FORMULA_INJECTION_RE = /^[=+\-@\t\r]/;
 function sanitizeCellForExport(v) {
   if (typeof v !== "string" || v.length === 0) return v;
   return FORMULA_INJECTION_RE.test(v) ? `'${v}` : v;
+}
+
+function formatGenericLeadExportTimestamp(value, timeZone) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit", month: "short", year: "numeric",
+    hour: "numeric", minute: "2-digit", hour12: true, timeZone,
+  }).format(date).replace(/\b(am|pm)\b/gi, (period) => period.toUpperCase());
 }
 
 function setXlsxDownloadHeaders(res, filename) {
@@ -1152,7 +1170,7 @@ async function exportContacts(req, res, requestedLeadIds = null) {
     if (requestedLeadIds !== null) where.id = { in: requestedLeadIds };
     const contacts = await prisma.contact.findMany({
       where,
-      orderBy: { createdAt: "desc" },
+      orderBy: req.user.vertical === "generic" ? { id: "desc" } : { createdAt: "desc" },
       ...(requestedLeadIds === null ? { take: 10000 } : {}),
       include: requestedColumnResult ? {
         assignedTo: { select: { id: true, name: true, email: true } },
@@ -1282,9 +1300,32 @@ async function exportContacts(req, res, requestedLeadIds = null) {
         ...(selectedColumnKeys.has("callifiedScore") ? { callifiedScore: scoreByContact.get(contact.id) ?? "" } : {}),
       }));
     }
-    const columns = requestedColumnResult?.columns || CONTACT_EXPORT_COLS;
+    if (req.user.vertical === "generic") {
+      const statusLabels = { Lead: "New", Prospect: "Contacted", Customer: "Won", Junk: "Unqualified" };
+      exportRows = exportRows.map((contact) => ({
+        ...contact,
+        status: statusLabels[contact.status] || contact.status || "New",
+      }));
+    }
+    let columns = requestedColumnResult?.columns || CONTACT_EXPORT_COLS;
+    if (req.user.vertical === "generic") {
+      const timeZone = await getSetting(req.user.tenantId, KEYS.CALLIFIED_RETRY_TIMEZONE, {
+        coerce: String, fallback: "UTC",
+      });
+      columns = columns.map((column) => {
+        if (column.key !== "createdAt" && column.key !== "lastUpdated") return column;
+        return {
+          ...column,
+          render: (contact) => formatGenericLeadExportTimestamp(
+            column.key === "createdAt" ? contact.createdAt : contact.updatedAt,
+            timeZone || "UTC",
+          ),
+        };
+      });
+    }
     const format = resolveExportFormat(req);
     const stamp = new Date().toISOString().slice(0, 10);
+    const exportName = req.user.vertical === "generic" ? "leads" : "contacts";
     if (format === "xlsx") {
       const xlsxRows = exportRows.map((row) => (
         columns.map((column) => {
@@ -1293,11 +1334,11 @@ async function exportContacts(req, res, requestedLeadIds = null) {
         })
       ));
       const buf = toXlsxBuffer(columns.map((c) => c.header), xlsxRows, "Contacts Export");
-      setXlsxDownloadHeaders(res, `contacts-export-${stamp}.xlsx`);
+      setXlsxDownloadHeaders(res, `${exportName}-export-${stamp}.xlsx`);
       return res.send(buf);
     }
     const csv = serializeRows(columns, exportRows);
-    setCsvDownloadHeaders(res, `contacts-export-${stamp}.csv`);
+    setCsvDownloadHeaders(res, `${exportName}-export-${stamp}.csv`);
     return res.send(csv);
   } catch (e) {
     console.error("[csv] contacts export error:", e.message);

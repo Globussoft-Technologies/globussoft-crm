@@ -1450,7 +1450,18 @@ body[data-vertical="generic"]
   min-height: 28px !important;
   padding: 0 0.6rem !important;
   line-height: normal !important;
-  border: 1px solid var(--primary-color, var(--accent-color)) !important;
+  border: 1px solid var(--border-color) !important;
+  background: var(--surface-color) !important;
+  box-shadow: none !important;
+}
+
+body[data-vertical="generic"]
+  .app-main
+  > main.generic-page-content
+  > .landing-sites-page--generic.landing-sites-page--generic
+  .landing-sites-page__header-actions
+  select.landing-sites-page__date-filter:is(:hover, :focus-visible) {
+  border-color: var(--primary-color, var(--accent-color)) !important;
   background: color-mix(in srgb, var(--primary-color, var(--accent-color)) 7%, var(--surface-color)) !important;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color, var(--accent-color)) 14%, transparent) !important;
 }
@@ -4398,6 +4409,23 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
   transform: translateY(-4px);
   box-shadow: 0 12px 25px rgba(0, 0, 0, 0.4);
   border-color: rgba(255, 255, 255, 0.15);
+}
+
+.profile-page .card,
+.my-subscription-page .card {
+  transition: none;
+}
+
+.profile-page .card:not(.notifications-center-list):hover,
+.my-subscription-page .card:not(.notifications-center-list):hover {
+  transform: none;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+  border-color: var(--border-color);
+}
+
+.profile-page .card:hover::before,
+.my-subscription-page .card:hover::before {
+  left: -100%;
 }
 
 /* The CSV dialog is shared by Leads and Import / Export Data and portals to body. */
@@ -7604,6 +7632,8 @@ body[data-vertical="generic"]
   .generic-import-wizard--step-4 {
   width: min(1000px, calc(100vw - 2rem)) !important;
   height: min(900px, calc(100dvh - 2rem)) !important;
+  max-height: calc(100dvh - 2rem) !important;
+  box-sizing: border-box;
   padding-bottom: 5.5rem !important;
   display: flex;
   flex-direction: column;
@@ -7625,7 +7655,7 @@ body[data-vertical="generic"]
   display: flex;
   flex: 1 1 220px;
   flex-direction: column;
-  min-height: 210px;
+  min-height: 0;
   margin-bottom: 0 !important;
   overflow: hidden;
 }
@@ -7892,9 +7922,9 @@ body[data-vertical="generic"]
    height. Ten comfortable rows fill the regular viewport, while ten compact
    rows need this rule to avoid leaving an empty strip below the last row. */
 .leads-page-root--generic .leads-split-table--compact-count {
-  height: calc(100dvh - 19rem);
-  min-height: 300px;
-  max-height: none !important;
+  height: auto;
+  min-height: 0;
+  max-height: calc(100dvh - 19rem) !important;
   overflow-y: auto !important;
   overscroll-behavior: contain;
 }
@@ -7975,7 +8005,8 @@ body[data-vertical="generic"]
    disconnected edge segments. Keep complete hover/focus highlights on the
    Generic CRM Leads toolbars without changing buttons on other surfaces. */
 .leads-page-root--generic .leads-actions-toolbar .btn-secondary,
-.leads-page-root--generic .leads-toolbar-shell .btn-secondary {
+.leads-page-root--generic .leads-toolbar-shell .btn-secondary,
+.leads-page-root--generic .leads-page-header__actions .leads-transfer-host .btn-secondary {
   clip-path: none;
 }
 
@@ -8005,6 +8036,11 @@ body[data-vertical="generic"]
   border-color: var(--accent-color) !important;
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.leads-page-root--generic .leads-page-header__actions .leads-transfer-host .btn-secondary:hover {
+  transform: none;
+  box-shadow: inset 0 0 0 1px var(--accent-color);
 }
 
 .leads-page-root--generic .leads-toolbar-shell .crm-search-input {
@@ -8858,7 +8894,7 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__header > 
 
   body[data-vertical="generic"]
     .leads-page-root--generic
-    .leads-split-table--no-topbar {
+    .leads-split-table--no-topbar:not(.leads-split-table--compact-count) {
     height: calc(117.6471dvh - 19rem) !important;
     max-height: none !important;
   }
@@ -8883,7 +8919,7 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__header > 
 
   body[data-vertical="generic"]
     .leads-page-root--generic
-    .leads-split-table--no-topbar {
+    .leads-split-table--no-topbar:not(.leads-split-table--compact-count) {
     flex: 0 0 auto;
     height: clamp(300px, calc(100dvh - 19rem), 640px) !important;
     min-height: 300px !important;
@@ -13288,22 +13324,21 @@ body[data-vertical="generic"] .tasks-filterbar__refresh:hover {
 
 body[data-vertical="generic"] .tasks-controls-row--generic {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   min-width: 0;
   width: 100%;
   margin-bottom: 1.75rem;
-  overflow-x: hidden;
-  overflow-y: hidden;
+  overflow: visible;
 }
 
 body[data-vertical="generic"] .tasks-summary-chips--generic {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
-  flex: 1 1 auto;
+  flex: 1 1 780px;
   min-width: 0;
   width: auto;
   margin-bottom: 0;
@@ -13330,9 +13365,9 @@ body[data-vertical="generic"] .tasks-summary-chips--generic > .compact-stat-chip
 }
 
 body[data-vertical="generic"] .tasks-filterbar--generic {
-  flex: 0 1 auto;
+  flex: 1 1 440px;
   min-width: 0;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.4rem;
   margin-left: auto;
@@ -13426,11 +13461,102 @@ body[data-vertical="generic"] .task-rules-modal__footer {
 }
 
 body[data-vertical="generic"] .tasks-filterbar--generic .input-field {
-  flex: 0 1 clamp(98px, 6.7vw, 112px);
+  flex: 0 0 clamp(98px, 6.7vw, 112px);
   width: clamp(98px, 6.7vw, 112px);
   min-width: 0;
   box-sizing: border-box;
   padding-inline: 0.45rem;
+}
+
+body[data-vertical="generic"] .tasks-filterbar--generic .tasks-filterbar__priority {
+  flex-basis: 130px;
+  width: 130px;
+}
+
+body[data-vertical="generic"] .tasks-priority-picker {
+  position: relative;
+  flex: 0 0 130px;
+  width: 130px;
+  font-size: 0.82rem;
+  z-index: 5;
+}
+
+body[data-vertical="generic"] .tasks-priority-picker summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.45rem;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--input-bg, #fff);
+  cursor: pointer;
+  list-style: none;
+}
+
+body[data-vertical="generic"] .tasks-priority-picker summary::-webkit-details-marker { display: none; }
+body[data-vertical="generic"] .tasks-priority-picker summary:focus-visible { outline: 2px solid var(--accent-color, #4f46e5); }
+
+body[data-vertical="generic"] .tasks-priority-picker__menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  width: 100%;
+  padding: 3px 0;
+  border: 1px solid var(--border-color);
+  background: var(--input-bg, #fff);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
+}
+
+body[data-vertical="generic"] .tasks-priority-picker__option {
+  display: block;
+  width: 100%;
+  padding: 0.35rem 0.7rem;
+  border: 0;
+  background: transparent;
+  color: var(--priority-color, var(--text-primary));
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+body[data-vertical="generic"] .tasks-priority-picker__option:hover,
+body[data-vertical="generic"] .tasks-priority-picker__option:focus-visible {
+  background: var(--priority-bg, rgba(79, 70, 229, 0.08));
+  color: var(--priority-color, var(--text-primary));
+  outline: none;
+}
+
+body[data-vertical="generic"] .tasks-filterbar--generic .tasks-filterbar__due {
+  flex-basis: 145px;
+  width: 145px;
+}
+
+@media (min-width: 1150px) and (max-width: 1800px) {
+  body[data-vertical="generic"] .tasks-controls-row--generic,
+  body[data-vertical="generic"] .tasks-summary-chips--generic,
+  body[data-vertical="generic"] .tasks-filterbar--generic {
+    flex-wrap: nowrap;
+  }
+
+  body[data-vertical="generic"] .tasks-summary-chips--generic {
+    flex: 1 1 auto;
+    gap: 0.2rem;
+  }
+
+  body[data-vertical="generic"] .tasks-summary-chips--generic > .compact-stat-chip {
+    padding-inline: 0.2rem !important;
+    gap: 0.1rem !important;
+    font-size: 0.56rem !important;
+  }
+
+  body[data-vertical="generic"] .tasks-summary-chips--generic > .compact-stat-chip svg {
+    display: none;
+  }
+
+  body[data-vertical="generic"] .tasks-filterbar--generic {
+    flex: 0 0 auto;
+    gap: 0.25rem;
+  }
 }
 
 /* Keep task-details scrolling inside the fixed header/footer without showing a rail. */

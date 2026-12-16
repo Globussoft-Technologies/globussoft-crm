@@ -210,10 +210,8 @@ describe('<AgentReports /> — page chrome + initial fetches', () => {
     expect(
       screen.getByRole('heading', { name: /Agent Reports/i, level: 1 }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'About this page' })).toHaveAttribute(
-      'data-icon-tip',
-      expect.stringMatching(/Performance analytics by sales agent/i),
-    );
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'About this page' }));
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/Performance analytics by sales agent/i);
 
     // Two date inputs (start + end).
     const dateControls = document.querySelector('.agent-reports-dates');
@@ -535,6 +533,7 @@ describe('<AgentReports /> — export buttons', () => {
     });
 
     render(<AgentReports />);
+    await screen.findByText('Priya Sharma');
     const csvBtn = await screen.findByRole('button', { name: /CSV/i });
     fireEvent.click(csvBtn);
 
@@ -543,6 +542,7 @@ describe('<AgentReports /> — export buttons', () => {
       const [url, init] = fetchSpy.mock.calls[0];
       expect(url).toContain('/api/reports/export-csv');
       expect(url).toContain('type=agent-performance');
+      expect(url).toContain('agentIds=1,2,3');
       expect(init.headers.Authorization).toBe('Bearer test-bearer-token');
     });
     // Blob → object-URL pipeline triggers createObjectURL.
@@ -558,6 +558,7 @@ describe('<AgentReports /> — export buttons', () => {
     });
 
     render(<AgentReports />);
+    await screen.findByText('Priya Sharma');
     const pdfBtn = await screen.findByRole('button', { name: /PDF/i });
     fireEvent.click(pdfBtn);
 
@@ -566,6 +567,7 @@ describe('<AgentReports /> — export buttons', () => {
       const [url] = fetchSpy.mock.calls[0];
       expect(url).toContain('/api/reports/export-pdf');
       expect(url).toContain('type=agent-performance');
+      expect(url).toContain('agentIds=1,2,3');
     });
   });
 });

@@ -45,7 +45,6 @@ const CONTACT_ID_CHILDREN = [
   ["scheduledEmail", "contactId"],
   ["payment", "contactId"],
   ["socialMention", "contactId"],
-  ["patient", "contactId"],
   ["travelDiagnostic", "contactId"],
   ["itinerary", "contactId"],
   ["customerTraveller", "contactId"],
@@ -214,6 +213,12 @@ async function deleteContactsDependents(tx, ids) {
     ["travelInvoice", "contactId"],
     ...CONTACT_ID_CHILDREN.filter(([model]) => model !== "travelInvoice"),
   ];
+  // Patients and their clinical history outlive a CRM lead. Patient.contactId
+  // is a nullable scalar link, so detach it before removing the Contact.
+  await tx.patient.updateMany({
+    where: { contactId },
+    data: { contactId: null },
+  });
   for (const [model, field] of ordered) {
     await optionalDeleteMany(() => tx[model].deleteMany({ where: { [field]: contactId } }));
   }

@@ -78,7 +78,7 @@ const SYSTEM_FIELD_GROUPS = [
     fields: [
       { id: "id", label: "Lead ID", fieldType: "number", readOnly: true },
       { id: "email", label: "Email", fieldType: "text", required: true, quickAdd: true, unique: true },
-      { id: "name", label: "Full name", fieldType: "text", quickAdd: true },
+      { id: "name", label: "Name", fieldType: "text", required: true, quickAdd: true },
       { id: "company", label: "Company", fieldType: "text", quickAdd: true },
       { id: "title", label: "Job title", fieldType: "text", quickAdd: true },
     ],
@@ -691,6 +691,11 @@ export default function LeadFields({
   const [configSaving, setConfigSaving] = useState(false);
   const [savingRequiredIds, setSavingRequiredIds] = useState(() => new Set());
   const savingRequiredIdsRef = useRef(new Set());
+  const [flashingRequiredIds, setFlashingRequiredIds] = useState(() => new Set());
+  const requiredFlashTimersRef = useRef(new Map());
+  useEffect(() => () => {
+    requiredFlashTimersRef.current.forEach((timer) => window.clearTimeout(timer));
+  }, []);
   const [configDialog, setConfigDialog] = useState(null);
   const [configDialogSaving, setConfigDialogSaving] = useState(false);
   const [draggedConfigField, setDraggedConfigField] = useState(null);
@@ -886,6 +891,16 @@ export default function LeadFields({
 
   const handleToggleRequired = async (field) => {
     if (savingRequiredIdsRef.current.has(field.id)) return;
+    window.clearTimeout(requiredFlashTimersRef.current.get(field.id));
+    setFlashingRequiredIds((current) => new Set([...current, field.id]));
+    requiredFlashTimersRef.current.set(field.id, window.setTimeout(() => {
+      setFlashingRequiredIds((current) => {
+        const next = new Set(current);
+        next.delete(field.id);
+        return next;
+      });
+      requiredFlashTimersRef.current.delete(field.id);
+    }, 700));
     savingRequiredIdsRef.current.add(field.id);
     setSavingRequiredIds(new Set(savingRequiredIdsRef.current));
     const nextRequired = !field.isRequired;
@@ -1066,7 +1081,7 @@ export default function LeadFields({
       ...nextConfig,
       fieldOverrides: {
         ...(nextConfig.fieldOverrides || {}),
-        name: { ...(nextConfig.fieldOverrides?.name || {}), quickAdd: true },
+        name: { ...(nextConfig.fieldOverrides?.name || {}), required: true, quickAdd: true },
         email: { ...(nextConfig.fieldOverrides?.email || {}), quickAdd: true },
       },
     };
@@ -1193,8 +1208,8 @@ export default function LeadFields({
             <label className={`field-config-check${custom && savingRequiredIds.has(field.id) ? " is-saving-required" : ""}`}>
               <input
                 type="checkbox"
-                checked={custom ? Boolean(field.isRequired) : Boolean(configuredField.isRequired ?? configuredField.required)}
-                disabled={configSaving || configuredField.readOnly || (custom && savingRequiredIds.has(field.id))}
+                checked={custom ? Boolean(field.isRequired) : field.id === "name" || Boolean(configuredField.isRequired ?? configuredField.required)}
+                disabled={configSaving || configuredField.readOnly || (!custom && field.id === "name") || (custom && savingRequiredIds.has(field.id))}
                 onChange={() => custom
                   ? handleToggleRequired(field)
                   : updateFieldOverride(overrideId, { required: !configuredField.required })}
@@ -1447,7 +1462,7 @@ export default function LeadFields({
     };
 
     return (
-      <div className="field-config-page">
+      <div className={`field-config-page${flashingRequiredIds.size ? " is-refreshing-required" : ""}`}>
         <h1 className="sr-only">{pageTitle}</h1>
         <div className="field-config-toolbar">
           <label className="field-config-search">

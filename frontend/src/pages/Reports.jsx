@@ -5,7 +5,7 @@ import { fetchApi, getAuthToken } from '../utils/api';
 import { formatMoney, formatMoneyCompact, tenantCurrency, tenantLocale } from '../utils/money';
 import { convertCurrency } from '../utils/currency';
 import { getReportMetricOptions } from '../utils/reportMetrics';
-import { formatDateMedium, formatDateTime } from '../utils/date';
+import { formatDateMedium, formatDateTime, formatGenericCrmDateTime, tenantTimezone } from '../utils/date';
 import { useNotify } from '../utils/notify';
 import { useSearchParams } from "react-router-dom";
 import { readDateRange, setDateRangeParams } from '../utils/dateRangeNavigation';
@@ -229,6 +229,8 @@ export default function Reports() {
   const notify = useNotify();
   const { tenant } = useContext(AuthContext) || {};
   const isGeneric = !tenant?.vertical || tenant.vertical === 'generic';
+  const reportTimeZone = tenantTimezone(tenant) || 'UTC';
+  const formatReportTimestamp = value => isGeneric ? formatGenericCrmDateTime(value, reportTimeZone) : fmtDate(value);
   const [searchParams, setSearchParams] = useSearchParams();
   const { from: startDate, to: endDate } = readDateRange(searchParams);
   const [datePreset, setDatePreset] = useState(() => reportDatePresetForRange(startDate, endDate));
@@ -294,6 +296,7 @@ export default function Reports() {
   const [showExportColumnDialog, setShowExportColumnDialog] = useState(false);
   const [pendingExportFormat, setPendingExportFormat] = useState('csv');
   const [selectedExportColumnKeys, setSelectedExportColumnKeys] = useState([]);
+  const [exportColumnWarning, setExportColumnWarning] = useState('');
   const [showScheduleReportMenu, setShowScheduleReportMenu] = useState(false);
   const scheduleReportMenuRef = useRef(null);
 
@@ -465,7 +468,7 @@ export default function Reports() {
     if (viewMode === 'table') {
       setDetailLoading(true);
       const offset = (detailPage - 1) * detailLimit;
-      fetchApi(`/api/reports/detailed/${detailType}?limit=${detailLimit}&offset=${offset}&page=${detailPage}${dateParams()}${detailFilterQuery}${reportLeadAdvancedFilterQuery}`)
+      fetchApi(`/api/reports/detailed/${detailType}?limit=${detailLimit}&offset=${offset}&page=${detailPage}${dateParams()}${isGeneric && detailType === 'deals' && pipelineId ? `&pipelineId=${encodeURIComponent(pipelineId)}` : ''}${detailFilterQuery}${reportLeadAdvancedFilterQuery}`)
         .then(res => {
           if (res && Array.isArray(res.data)) {
             setDetailData(res.data);
@@ -477,7 +480,7 @@ export default function Reports() {
         .catch(() => { setDetailData([]); setDetailTotal(0); setDetailTotalPages(1); setDetailLoading(false); });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dateParams is derived from the listed state deps
-  }, [viewMode, detailType, startDate, endDate, detailPage, detailLimit, detailFilterQuery, reportLeadAdvancedFilterQuery, reportRefreshKey]);
+  }, [viewMode, detailType, startDate, endDate, detailPage, detailLimit, pipelineId, isGeneric, detailFilterQuery, reportLeadAdvancedFilterQuery, reportRefreshKey]);
 
   useEffect(() => {
     if (!(isGeneric && viewMode === 'table' && detailType === 'contacts')) {
@@ -656,16 +659,20 @@ export default function Reports() {
     : { fontSize: 11 };
 
   const exportFile = (format, exportColumnKeys = null) => {
+    if (viewMode === 'table' && (detailLoading || detailData.length === 0)) return;
     const token = getAuthToken();
     // Relative path → same-origin via Vite's /api proxy. A VITE_API_URL
     // prefix would make this cross-origin (CORS preflight 401 + mixed-content
     // over HTTPS). See Invoices.jsx downloadPdf for the canonical note.
     const endpoint = format === 'pdf' ? 'export-pdf' : 'export-csv';
     const params = viewMode === 'table'
-      ? `type=${detailType}${dateParams()}`
+      ? `type=${detailType}${dateParams()}${isGeneric && detailType === 'deals' && pipelineId ? `&pipelineId=${encodeURIComponent(pipelineId)}` : ''}${detailType === 'deals' ? detailFilterQuery : ''}`
       : `${format === 'pdf' ? 'type=chart&' : ''}metric=${metric}&groupBy=${groupBy}&currency=${encodeURIComponent(displayCurrency)}${needsGroupBy && pipelineId ? `&pipelineId=${encodeURIComponent(pipelineId)}` : ''}${dateParams()}`;
-    const selectedIdsQuery = isGeneric && viewMode === 'table' && selectedReportLeadIds.length
+    const selectedIdsQuery = isGeneric && viewMode === 'table' && detailType === 'contacts' && selectedReportLeadIds.length
       ? `&selectedIds=${encodeURIComponent(selectedReportLeadIds.join(','))}`
+      : '';
+    const visiblePageQuery = viewMode === 'table' && detailType !== 'contacts'
+      ? `&pageIds=${encodeURIComponent(detailData.map(row => row.id).filter(Number.isInteger).join(','))}`
       : '';
     const exportColumns = isGeneric && viewMode === 'table' && detailType === 'contacts'
       ? (Array.isArray(exportColumnKeys) ? exportColumnKeys : genericReportLeadColumns.map(column => column.key))
@@ -673,7 +680,7 @@ export default function Reports() {
     const columnsQuery = exportColumns.length
       ? `&columns=${encodeURIComponent(JSON.stringify(exportColumnOptions.filter(column => exportColumns.includes(column.key)).map(column => ({ key: column.key, label: column.label })) ))}`
       : '';
-    const exportParams = `${params}&format=${encodeURIComponent(format)}${selectedIdsQuery}${columnsQuery}`;
+    const exportParams = `${params}&format=${encodeURIComponent(format)}${selectedIdsQuery}${visiblePageQuery}${columnsQuery}`;
     fetch(`/api/reports/${endpoint}?${exportParams}`, { headers: { Authorization: `Bearer ${token}` } })
       .then(async res => {
         if (!res.ok) {
@@ -714,6 +721,7 @@ export default function Reports() {
   };
 
   const requestExport = (format) => {
+    if (detailLoading || detailData.length === 0) { setShowExportMenu(false); return; }
     if (!(isGeneric && viewMode === 'table' && detailType === 'contacts')) {
       setShowExportMenu(false);
       exportFile(format);
@@ -722,6 +730,7 @@ export default function Reports() {
     const options = (reportLeadColumnCatalog.length ? reportLeadColumnCatalog : genericReportLeadColumns)
       .filter(column => column?.key && column.key !== 'actions');
     setPendingExportFormat(format);
+    setExportColumnWarning('');
     setSelectedExportColumnKeys(genericReportLeadColumns.map(column => column.key));
     setShowExportMenu(false);
     setShowExportColumnDialog(options.length > 0);
@@ -770,6 +779,15 @@ export default function Reports() {
     .filter(column => column.key !== 'actions');
   const exportColumnOptions = (reportLeadColumnCatalog.length ? reportLeadColumnCatalog : genericReportLeadColumns)
     .filter(column => column?.key && column.key !== 'actions');
+  const confirmColumnExport = () => {
+    if (pendingExportFormat === 'pdf' && selectedExportColumnKeys.length > 8) {
+      setExportColumnWarning('PDF exports support up to 8 columns so every column stays readable. Remove some columns and try again.');
+      return;
+    }
+    setExportColumnWarning('');
+    setShowExportColumnDialog(false);
+    exportFile(pendingExportFormat, selectedExportColumnKeys);
+  };
   const getReportLeadColumnWidth = key => Math.max(
     120,
     Number(reportLeadColumnWidths[key]) || ({ name: 240, email: 220, phone: 170, company: 190, status: 150, source: 170, assignedTo: 190, aiScore: 140, createdAt: 170 }[key] || 170),
@@ -844,7 +862,7 @@ export default function Reports() {
       overallPickupStatus: row.overallPickupStatus,
       tags: Array.isArray(row.tags) ? row.tags.join(', ') : row.tagsJson,
       assignedTo: row.assignedTo?.name,
-      createdAt: row.createdAt ? fmtDate(row.createdAt) : '—',
+      createdAt: row.createdAt ? formatReportTimestamp(row.createdAt) : '—',
       createdBy: row.createdBy?.name || row.createdBy,
       updatedBy: row.updatedBy?.name || row.updatedBy,
       campaign: row.callifiedCampaign?.name || (
@@ -865,7 +883,7 @@ export default function Reports() {
       subBrand: row.subBrand,
       note: row.note,
       stateCode: row.stateCode,
-      lastUpdated: row.updatedAt ? fmtDate(row.updatedAt) : '—',
+      lastUpdated: row.updatedAt ? formatReportTimestamp(row.updatedAt) : '—',
       firstTouchSource: row.firstTouchSource,
       lastTouchSource: row.lastTouchSource,
       pageUrl: row.pageUrl,
@@ -999,7 +1017,7 @@ export default function Reports() {
           )}
           {viewMode === 'table' && (isGeneric ? (
             <div ref={exportMenuRef} style={{ position: 'relative' }}>
-              <button type="button" className="btn-primary" onClick={() => setShowExportMenu(open => !open)} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }} aria-haspopup="menu" aria-expanded={showExportMenu}>
+              <button type="button" className="btn-primary" disabled={detailLoading || detailData.length === 0} onClick={() => setShowExportMenu(open => !open)} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }} aria-haspopup="menu" aria-expanded={showExportMenu}>
                 <Upload size={16} /> Export <ChevronDown size={14} />
               </button>
               {showExportMenu && (
@@ -1013,7 +1031,7 @@ export default function Reports() {
           ) : (
             <>
               <div ref={exportMenuRef} style={{ position: 'relative' }}>
-                <button type="button" className="btn-secondary" onClick={() => setShowExportMenu(open => !open)} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }} aria-haspopup="menu" aria-expanded={showExportMenu}>
+                <button type="button" className="btn-secondary" disabled={detailLoading || detailData.length === 0} onClick={() => setShowExportMenu(open => !open)} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }} aria-haspopup="menu" aria-expanded={showExportMenu}>
                   <Upload size={16} /> Excel / CSV <ChevronDown size={14} />
                 </button>
                 {showExportMenu && (
@@ -1054,6 +1072,11 @@ export default function Reports() {
                 {isGeneric && t.value === 'contacts' ? 'Leads' : t.label}
               </button>
             ))}
+            {isGeneric && detailType === 'deals' && (
+              <select aria-label="Deal report pipeline" className="input-field" value={pipelineId} onChange={event => { setPipelineId(event.target.value); setDetailPage(1); }}>
+                {pipelines.map(pipeline => <option key={pipeline.id} value={pipeline.id}>{pipeline.name}</option>)}
+              </select>
+            )}
             {isGeneric && Object.values(activeDetailFilters).some(value => String(value || '').trim()) && (
               <button
                 type="button"
@@ -1091,19 +1114,26 @@ export default function Reports() {
               </div>
               <button type="button" className="btn-secondary" aria-label="Close export column chooser" onClick={() => setShowExportColumnDialog(false)} style={{ padding: '0.3rem 0.55rem' }}>×</button>
             </div>
+            <div style={{ display: 'flex', gap: 8, padding: '10px 20px', borderBottom: '1px solid var(--border-color)' }}>
+              <button type="button" className="btn-secondary" onClick={() => setSelectedExportColumnKeys(exportColumnOptions.map(column => column.key))}>Select all</button>
+              <button type="button" className="btn-secondary" disabled={selectedExportColumnKeys.length === 0} onClick={() => setSelectedExportColumnKeys([])}>Deselect all</button>
+            </div>
             <div style={{ padding: '12px 20px', overflowY: 'auto', display: 'grid', gap: 2 }}>
-              {exportColumnOptions.map(column => (
+              {[...exportColumnOptions.filter(column => selectedExportColumnKeys.includes(column.key)), ...exportColumnOptions.filter(column => !selectedExportColumnKeys.includes(column.key))].map(column => (
                 <label key={column.key} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 38, cursor: 'pointer', fontSize: '0.9rem' }}>
-                  <input type="checkbox" checked={selectedExportColumnKeys.includes(column.key)} onChange={() => setSelectedExportColumnKeys(current => current.includes(column.key) ? current.filter(key => key !== column.key) : [...current, column.key])} aria-label={column.label} />
+                  <input type="checkbox" checked={selectedExportColumnKeys.includes(column.key)} onChange={() => { setExportColumnWarning(''); setSelectedExportColumnKeys(current => current.includes(column.key) ? current.filter(key => key !== column.key) : [...current, column.key]); }} aria-label={column.label} />
                   <span>{column.label}</span>
                 </label>
               ))}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '14px 20px', borderTop: '1px solid var(--border-color)' }}>
-              <span style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>{selectedExportColumnKeys.length} of {exportColumnOptions.length} columns selected</span>
+              <div>
+                <span style={{ color: 'var(--text-secondary)', fontSize: '0.82rem' }}>{selectedExportColumnKeys.length} of {exportColumnOptions.length} columns selected</span>
+                {pendingExportFormat === 'pdf' && <div style={{ color: exportColumnWarning ? 'var(--danger-color, #dc2626)' : 'var(--text-secondary)', fontSize: '0.78rem', marginTop: 4 }}>{exportColumnWarning || 'PDF supports up to 8 columns for clear, readable data.'}</div>}
+              </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className="btn-secondary" onClick={() => setShowExportColumnDialog(false)}>Cancel</button>
-                <button type="button" className="btn-primary" disabled={selectedExportColumnKeys.length === 0} onClick={() => { setShowExportColumnDialog(false); exportFile(pendingExportFormat, selectedExportColumnKeys); }}>Export {pendingExportFormat.toUpperCase()}</button>
+                <button type="button" className="btn-primary" disabled={selectedExportColumnKeys.length === 0} onClick={confirmColumnExport}>Export {pendingExportFormat.toUpperCase()}</button>
               </div>
             </div>
           </div>
@@ -1883,7 +1913,7 @@ export default function Reports() {
                         <td style={tdStyle}>{row.owner?.name || '—'}</td>
                         <td style={tdStyle}>{row.contact?.name || '—'}</td>
                         {isGeneric && <td style={numericTdStyle}>{row.expectedClose ? fmtDateOnly(row.expectedClose) : '—'}</td>}
-                        <td style={numericTdStyle}>{fmtDate(row.createdAt)}</td>
+                        <td style={numericTdStyle}>{formatReportTimestamp(row.createdAt)}</td>
                       </>}
                       {detailType === 'contacts' && isGeneric && <>
                         {genericReportLeadColumns.map(column => {
@@ -1921,21 +1951,21 @@ export default function Reports() {
                         <td style={tdStyle}><StatusBadge status={row.status} /></td>
                         <td style={tdStyle}>{row.priority}</td>
                         <td style={tdStyle}>{row.user?.name || '—'}</td>
-                        <td style={numericTdStyle}>{row.dueDate ? fmtDate(row.dueDate) : '—'}</td>
+                        <td style={numericTdStyle}>{row.dueDate ? formatReportTimestamp(row.dueDate) : '—'}</td>
                       </>}
                       {detailType === 'calls' && <>
                         <td style={tdStyle}>{row.contact?.name || '—'}</td>
                         <td style={numericTdStyle}>{Math.floor(row.duration / 60)}m {row.duration % 60}s</td>
                         <td style={tdStyle}>{row.direction}</td>
                         <td style={tdStyle}>{row.user?.name || '—'}</td>
-                        <td style={numericTdStyle}>{fmtDate(row.createdAt)}</td>
+                        <td style={numericTdStyle}>{formatReportTimestamp(row.createdAt)}</td>
                       </>}
                       {detailType === 'invoices' && <>
                         <td style={tdStyle}>{row.invoiceNum}</td>
                         <td style={{ ...numericTdStyle, fontWeight: '600' }}>{formatMoney(row.amount || 0)}</td>
                         <td style={tdStyle}><StatusBadge status={row.status} /></td>
                         <td style={tdStyle}>{row.contact?.name || '—'}</td>
-                        {isGeneric && <td style={numericTdStyle}>{row.issuedDate ? fmtDate(row.issuedDate) : '—'}</td>}
+                        {isGeneric && <td style={numericTdStyle}>{row.issuedDate ? formatReportTimestamp(row.issuedDate) : '—'}</td>}
                         <td style={numericTdStyle}>{row.dueDate ? fmtDateOnly(row.dueDate) : '—'}</td>
                       </>}
                       {detailType === 'expenses' && <>
@@ -2297,9 +2327,14 @@ export default function Reports() {
 
       {/* Schedule Modal */}
       {showScheduleModal && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'var(--overlay-bg)', backdropFilter: 'blur(5px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'var(--overlay-bg)', backdropFilter: 'blur(5px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 130 }}>
           <div className="card" style={{ padding: '2rem', width: '480px' }}>
-            <h3 style={{ marginBottom: '1.5rem', fontSize: '1.25rem', fontWeight: 'bold' }}>{editingScheduleId !== null ? 'Edit Scheduled Report' : 'Schedule Email Report'}</h3>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', marginBottom: '1.5rem' }}>
+              <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 'bold' }}>{editingScheduleId !== null ? 'Edit Scheduled Report' : 'Schedule Email Report'}</h3>
+              <button type="button" className="btn-secondary" onClick={closeScheduleModal} aria-label="Close schedule dialog" title="Close" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 34, height: 34, padding: 0, flex: '0 0 auto' }}>
+                <X size={17} aria-hidden="true" />
+              </button>
+            </div>
             <form onSubmit={handleCreateSchedule} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div>
                 <label style={labelStyle}>

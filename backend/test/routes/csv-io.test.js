@@ -312,7 +312,7 @@ describe('GET /api/csv/contacts/import-history/:id/report?format=json&scope=lead
       errorRows: [],
     });
     prisma.contact.findMany.mockResolvedValue([
-      { id: 101, deletedAt: null },
+      { id: 101, deletedAt: null, createdAt: new Date('2026-03-04T23:59:05.000Z'), updatedAt: new Date('2026-12-15T07:28:00.000Z') },
       { id: 102, deletedAt: null },
       { id: 103, deletedAt: null },
     ]);
@@ -322,15 +322,19 @@ describe('GET /api/csv/contacts/import-history/:id/report?format=json&scope=lead
 
     expect(res.status).toBe(200);
     expect(res.body.columns).toEqual(['name', 'email', 'department']);
-    expect(res.body.rows).toEqual([
+    expect(res.body.rows).toMatchObject([
       { values: { name: 'Asha Patel', email: 'asha@example.com', department: 'Sales' }, leadState: 'active', duplicate: true },
       { values: { name: 'Arjun Mehta', email: 'arjun@example.com', department: 'Support' }, leadState: 'active', duplicate: true },
       { values: { name: 'Asha Patel', email: 'asha@example.com', department: 'Sales' }, leadState: 'active', duplicate: true },
       { values: { name: 'Priya Sharma', email: 'priya@example.com', department: 'Finance' }, leadState: 'unavailable', duplicate: false },
     ]);
+    expect(res.body.rows[0]).toMatchObject({
+      currentCreatedAt: '2026-03-04T23:59:05.000Z',
+      currentUpdatedAt: '2026-12-15T07:28:00.000Z',
+    });
     expect(prisma.contact.findMany).toHaveBeenCalledWith({
       where: { tenantId: 1, id: { in: [101, 102, 103, 104] } },
-      select: { id: true, deletedAt: true },
+      select: { id: true, deletedAt: true, createdAt: true, updatedAt: true },
     });
   });
 
@@ -365,10 +369,10 @@ describe('GET /api/csv/contacts/import-history/:id/report?format=json&scope=lead
     prisma.genericImportHistory.findFirst.mockResolvedValue({
       fileName: 'legacy-leads.csv',
       errors: 0,
-      columns: ['id', 'name', 'email'],
+      columns: ['id', 'name', 'email', 'Created at'],
       contacts: [
-        { id: 301, name: 'Asha Patel', email: 'asha@example.com' },
-        { id: 302, name: 'Arjun Mehta', email: 'arjun@example.com' },
+        { id: 301, name: 'Asha Patel', email: 'asha@example.com', 'Created at': '2026-03-04 23:59:05 UTC' },
+        { id: 302, name: 'Arjun Mehta', email: 'arjun@example.com', 'Created at': '2026-03-04 23:59:05 UTC' },
       ],
       errorRows: [],
     });
@@ -383,10 +387,16 @@ describe('GET /api/csv/contacts/import-history/:id/report?format=json&scope=lead
     const workbook = XLSX.read(res.body, { type: 'buffer' });
     const sheet = workbook.Sheets['Created and updated'];
     expect(XLSX.utils.sheet_to_json(sheet, { header: 1 })).toEqual([
-      ['action', 'id', 'name', 'email'],
-      ['imported', 301, 'Asha Patel', 'asha@example.com'],
-      ['imported', 302, 'Arjun Mehta', 'arjun@example.com'],
+      ['id', 'name', 'email', 'Created at'],
+      [301, 'Asha Patel', 'asha@example.com', '05 Mar 2026, 5:29 AM'],
+      [302, 'Arjun Mehta', 'arjun@example.com', '05 Mar 2026, 5:29 AM'],
     ]);
+
+    const csv = await request(makeApp()).get('/api/csv/contacts/import-history/9/report?format=csv&scope=successful');
+    expect(csv.status).toBe(200);
+    expect(csv.text).toContain('id,name,email,Created at');
+    expect(csv.text).toContain('05 Mar 2026, 5:29 AM');
+    expect(csv.text).not.toContain('action,');
   });
 });
 
@@ -446,14 +456,36 @@ describe('GET /api/csv/contacts/export.csv', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toMatch(/text\/csv/);
-    expect(res.headers['content-disposition']).toMatch(/contacts-export-\d{4}-\d{2}-\d{2}\.csv/);
+    expect(res.headers['content-disposition']).toMatch(/leads-export-\d{4}-\d{2}-\d{2}\.csv/);
     const body = res.body.toString('utf8');
     expect(body).toMatch(/id,name,email,phone,company,title,status,source,createdAt/);
     expect(body).toMatch(/Rajesh Sharma/);
     expect(body).toMatch(/NovaCrest Technologies/);
+    expect(body).toContain(',Owner,New,website,');
+    expect(body).toContain('23 Jul 2026, 8:00 AM');
     expect(prisma.contact.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ tenantId: 1, deletedAt: null }) }),
+      expect.objectContaining({
+        where: expect.objectContaining({ tenantId: 1, deletedAt: null }),
+        orderBy: { id: 'desc' },
+      }),
     );
+  });
+
+  test('generic CSV export uses the status labels shown in the Leads table', async () => {
+    prisma.contact.findMany.mockResolvedValue(
+      ['Lead', 'Prospect', 'Customer', 'Junk', 'Unqualified'].map((status, index) => ({
+        id: index + 1, name: `Contact ${index}`, status,
+      })),
+    );
+
+    const res = await request(makeApp()).get('/api/csv/contacts/export.csv').buffer(true).parse(bufferParser);
+    const body = res.body.toString('utf8');
+    expect(body).toContain(',New,');
+    expect(body).toContain(',Contacted,');
+    expect(body).toContain(',Won,');
+    expect(body).toContain(',Unqualified,');
+    expect(body).not.toContain(',Prospect,');
+    expect(body).not.toContain(',Customer,');
   });
 
   test('exports only the submitted lead IDs and selected tenant custom columns', async () => {
@@ -642,7 +674,7 @@ describe('GET /api/csv/contacts/export.csv?format=xlsx', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toMatch(/spreadsheetml/);
-    expect(res.headers['content-disposition']).toMatch(/contacts-export-.*\.xlsx/);
+    expect(res.headers['content-disposition']).toMatch(/leads-export-.*\.xlsx/);
     expect(res.body.slice(0, 2).toString('utf8')).toBe('PK');
     expect(prisma.contact.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ tenantId: 1, deletedAt: null }) }),

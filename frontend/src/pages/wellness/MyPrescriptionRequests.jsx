@@ -257,6 +257,8 @@ export default function MyPrescriptionRequests() {
             <div style={{ display: 'grid', gap: '0.75rem' }}>
               {prescriptions.map((rx) => {
                 const open = openByPrescription.get(rx.id);
+                const rxDrugs = Array.isArray(rx.drugs) ? rx.drugs : [];
+                const rxProducts = Array.isArray(rx.products) ? rx.products : [];
                 return (
                   <div key={rx.id} style={card}>
                     <div style={cardHeader}>
@@ -267,14 +269,20 @@ export default function MyPrescriptionRequests() {
                       <div style={muted}>{formatDate(rx.createdAt)}</div>
                     </div>
                     <ul style={{ margin: '0.4rem 0 0', paddingLeft: '1.1rem' }}>
-                      {(rx.drugs || []).map((d, i) => (
+                      {rxDrugs.map((d, i) => (
                         <li key={`${d?.name || 'drug'}-${i}`} style={{ fontSize: '0.88rem' }}>
                           {drugLabel(d)}
                         </li>
                       ))}
-                      {(rx.drugs || []).length === 0 && (
+                      {rxProducts.map((product, i) => (
+                        <li key={`product-${product.productId || product.name}-${i}`} style={{ fontSize: '0.88rem' }}>
+                          Product: {product.name}{product.quantity ? ` — Qty ${product.quantity}` : ''}
+                          {product.instructions ? ` · ${product.instructions}` : ''}
+                        </li>
+                      ))}
+                      {rxDrugs.length === 0 && rxProducts.length === 0 && (
                         <li style={{ color: 'var(--text-secondary)' }}>
-                          No medicines recorded.
+                          No medicines or products recorded.
                         </li>
                       )}
                     </ul>
@@ -282,10 +290,12 @@ export default function MyPrescriptionRequests() {
                       <button
                         type="button"
                         onClick={() => setComposeFor(rx)}
-                        disabled={!canRequest || Boolean(open)}
+                        disabled={!canRequest || Boolean(open) || rxDrugs.length === 0}
                         title={
                           open
                             ? 'You already have a request open for this prescription'
+                            : rxDrugs.length === 0 && rxProducts.length > 0
+                              ? 'Product recommendations cannot be renewed here'
                             : !canRequest
                               ? 'You do not have permission to request a renewal'
                               : 'Request a repeat of this prescription'

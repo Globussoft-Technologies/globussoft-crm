@@ -73,6 +73,15 @@ async function syncTemplatesForTenant(tenantId) {
       const bodyComp   = components.find((c) => c.type === "BODY");
       const footerComp = components.find((c) => c.type === "FOOTER");
       const buttonsComp = components.find((c) => c.type === "BUTTONS");
+      const cards = components.find(c => c.type === "CAROUSEL")?.cards;
+      const carouselCards = cards ? JSON.stringify(cards.map(card => {
+        const parts = card.components || [];
+        return {
+          headerType: parts.find(c => c.type === "HEADER")?.format,
+          body: parts.find(c => c.type === "BODY")?.text || "",
+          buttons: parts.find(c => c.type === "BUTTONS")?.buttons || [],
+        };
+      })) : null;
       await prisma.whatsAppTemplate.upsert({
         where: { tenantId_name: { tenantId, name: t.name } },
         create: {
@@ -81,6 +90,7 @@ async function syncTemplatesForTenant(tenantId) {
           language: t.language || "en_US",
           category: (t.category || "MARKETING").toUpperCase(),
           status,
+          carouselCards,
           headerType: headerComp?.format || null,
           headerContent: headerComp?.text || null,
           body: bodyComp?.text || "",
@@ -94,6 +104,7 @@ async function syncTemplatesForTenant(tenantId) {
           language: t.language || "en_US",
           category: (t.category || "MARKETING").toUpperCase(),
           status,
+          carouselCards,
           headerType: headerComp?.format || null,
           headerContent: headerComp?.text || null,
           body: bodyComp?.text || "",

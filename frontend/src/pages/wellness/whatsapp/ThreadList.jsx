@@ -358,6 +358,16 @@ export default function ThreadList() {
           >
             Blocked
           </button>
+          <button
+            onClick={loadList}
+            type="button"
+            className="btn-secondary"
+            style={{ padding: "0.35rem", display: "flex" }}
+            title="Refresh"
+            aria-label="Refresh chats"
+          >
+            <RefreshCw size={14} />
+          </button>
           <select
             value={
               statusFilter && statusFilter !== "BLOCKED" ? statusFilter : ""
@@ -378,15 +388,6 @@ export default function ThreadList() {
               </option>
             ))}
           </select>
-          <button
-            onClick={loadList}
-            type="button"
-            className="btn-secondary"
-            style={{ padding: "0.35rem", display: "flex" }}
-            title="Refresh"
-          >
-            <RefreshCw size={14} />
-          </button>
         </div>
 
         {selectMode && (
@@ -489,17 +490,6 @@ export default function ThreadList() {
                 ? "Try changing your search or filters."
                 : "New WhatsApp conversations will appear here."}
             </span>
-            {!q && !unreadOnly && !statusFilter && canWriteWhatsApp && (
-              <button
-                type="button"
-                onClick={() => {
-                  setNewError(null);
-                  setShowNewModal(true);
-                }}
-              >
-                <Plus size={14} /> Start a chat
-              </button>
-            )}
           </div>
         ) : (
           threads.map((t) => {

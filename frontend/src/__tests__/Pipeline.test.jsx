@@ -50,12 +50,12 @@ function deferred() {
   return { promise, resolve };
 }
 
-function mockApi({ deals = DEALS, stages = STAGES, pipelines = [], pipelineStagesById = {} } = {}) {
+function mockApi({ deals = DEALS, stages = STAGES, pipelines = [], pipelineStagesById = {}, stats } = {}) {
   fetchApi.mockImplementation((url, options) => {
     if (options?.method === 'DELETE') return Promise.resolve({ ok: true });
     if (options?.method === 'PUT') return Promise.resolve({ ok: true });
     if (url.startsWith('/api/ai_scoring/score/')) return Promise.resolve({ probability: 73 });
-    if (url.startsWith('/api/deals/stats')) return Promise.resolve({ totalDeals: deals.length, byStage: [] });
+    if (url.startsWith('/api/deals/stats')) return Promise.resolve(stats || { totalDeals: deals.length, byStage: [] });
     if (url.startsWith('/api/deals?')) {
       const params = new URL(url, 'http://localhost').searchParams;
       const query = String(params.get('search') || '').toLowerCase();
@@ -286,9 +286,10 @@ describe('Deals and Pipelines page', () => {
       top: 12,
       bottom: 30,
     });
-    fireEvent.pointerOver(infoButton, { pointerType: 'mouse' });
+    fireEvent.mouseEnter(infoButton);
 
-    expect(screen.getByText(description)).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByRole('tooltip')).toHaveTextContent(description);
+    expect(screen.getByRole('tooltip')).toHaveClass('page-header-info-popover');
   });
 
   it('keeps the Deals description inline outside Generic CRM', async () => {
@@ -448,6 +449,19 @@ describe('Deals and Pipelines page', () => {
     expect(await screen.findByRole('heading', { name: 'New Lead' })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Proposal Sent' })).not.toBeInTheDocument());
     expect(fetchApi.mock.calls.some(([url]) => url === '/api/pipeline_stages?pipelineId=41')).toBe(true);
+  });
+
+  it('matches the new-lead stats bucket to the New stage total', async () => {
+    mockApi({
+      deals: [{ ...DEALS[0], stage: 'New' }],
+      stages: [{ id: 1, name: 'New', color: '#3b82f6', position: 0 }],
+      stats: { totalDeals: 1, byStage: [{ stage: 'new-lead', count: 1, value: 50000, expectedValue: 12500 }] },
+    });
+
+    renderGenericPipeline();
+
+    expect(await screen.findByRole('heading', { name: 'New' })).toBeInTheDocument();
+    expect(await screen.findByText('$50,000')).toBeInTheDocument();
   });
 
   it('shows Generic CRM amount and lead filters and sends them to the deals API', async () => {

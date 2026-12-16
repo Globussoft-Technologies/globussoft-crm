@@ -181,7 +181,11 @@ describe('Wellness campaign composer', () => {
     fireEvent.click(screen.getByLabelText('Schedule for later'));
     const submit = screen.getByRole('button', { name: 'Schedule campaign' });
     expect(submit).toBeDisabled();
-    fireEvent.change(screen.getByLabelText(/Delivery date and time/), { target: { value: '2099-03-22T14:00' } });
+    const deliveryField = screen.getByLabelText(/Delivery date and time/);
+    deliveryField.showPicker = vi.fn();
+    fireEvent.click(deliveryField);
+    expect(deliveryField.showPicker).toHaveBeenCalledOnce();
+    fireEvent.change(deliveryField, { target: { value: '2099-03-22T14:00' } });
     fireEvent.click(submit);
     await waitFor(() => expect(fetchApi.mock.calls.find(([url]) => url === postUrl)).toBeTruthy());
     expect(JSON.parse(fetchApi.mock.calls.find(([url]) => url === postUrl)[1].body).scheduledAt)

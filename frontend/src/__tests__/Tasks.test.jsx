@@ -265,9 +265,10 @@ describe('<Tasks /> — page surface', () => {
       top: 12,
       bottom: 30,
     });
-    fireEvent.pointerOver(infoButton, { pointerType: 'mouse' });
+    fireEvent.mouseEnter(infoButton);
 
-    expect(screen.getByText(description)).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByRole('tooltip')).toHaveTextContent(description);
+    expect(screen.getByRole('tooltip')).toHaveClass('page-header-info-popover');
   });
 
   it.each([
@@ -496,7 +497,7 @@ describe('<Tasks /> — page surface', () => {
 
     const titleInput = document.getElementById('task-title-input');
     fillGenericRequiredFields();
-    fireEvent.change(titleInput, { target: { value: 'New follow-up call' } });
+    fireEvent.change(titleInput, { target: { value: 'New follow up call' } });
 
     const priorityInput = document.getElementById('task-priority-select');
     fireEvent.change(priorityInput, { target: { value: 'High' } });
@@ -511,7 +512,7 @@ describe('<Tasks /> — page surface', () => {
       );
       expect(postCall).toBeTruthy();
       const body = JSON.parse(postCall[1].body);
-      expect(body.title).toBe('New follow-up call');
+      expect(body.title).toBe('New follow up call');
       expect(body.priority).toBe('High');
       // #313: dueDate is serialized to a real ISO timestamp, not the raw
       // wall-clock string from the datetime-local picker.
@@ -630,9 +631,10 @@ describe('<Tasks /> — page surface', () => {
     const name = document.getElementById('task-title-input');
     fireEvent.change(name, { target: { value: '12345' } });
     fireEvent.blur(name);
-    expect(screen.getByRole('alert')).toHaveTextContent('Task name must contain at least one letter.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Task name can contain only letters and spaces.');
     fireEvent.change(name, { target: { value: 'Call 12345' } });
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.blur(name);
+    expect(screen.getByRole('alert')).toHaveTextContent('Task name can contain only letters and spaces.');
   });
 
   it('restores a generic Add Todo draft after closing and remounting, then clears it', async () => {
@@ -887,32 +889,49 @@ describe('<Tasks /> — queue filters', () => {
     fetchApiMock.mockImplementation(defaultFetchMock);
   });
 
+  const choosePriority = (priority) => {
+    fireEvent.click(screen.getByLabelText('Filter by priority'));
+    fireEvent.click(screen.getByRole('button', { name: priority, exact: true }));
+  };
   it('the priority filter narrows the queue to Critical tasks', async () => {
     renderTasks();
     await screen.findByText('Q3 Renewal Call');
     expect(screen.getByText('High priority follow-up')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Filter by priority'), { target: { value: 'Critical' } });
+    choosePriority('Critical');
 
     expect(screen.getByText('Q3 Renewal Call')).toBeInTheDocument();
     expect(screen.queryByText('High priority follow-up')).not.toBeInTheDocument();
     expect(screen.queryByText('Low priority cleanup')).not.toBeInTheDocument();
   });
 
+  it('colours each Generic CRM priority filter choice and its selected value', async () => {
+    renderTasks();
+    await screen.findByText('Q3 Renewal Call');
+    const filter = screen.getByLabelText('Filter by priority');
+    const colours = { Critical: '#ef4444', High: '#f97316', Medium: '#3b82f6', Low: '#64748b' };
+    for (const [priority, colour] of Object.entries(colours)) {
+      fireEvent.click(filter);
+      const option = screen.getByRole('button', { name: priority, exact: true });
+      expect(option).toHaveStyle({ '--priority-color': colour });
+      fireEvent.click(option);
+      expect(filter).toHaveStyle({ color: colour });
+    }
+  });
+
   it('clearing the priority filter restores the queue', async () => {
     renderTasks();
     await screen.findByText('Q3 Renewal Call');
-    const priorityFilter = screen.getByLabelText('Filter by priority');
-    fireEvent.change(priorityFilter, { target: { value: 'Critical' } });
+    choosePriority('Critical');
     expect(screen.queryByText('High priority follow-up')).not.toBeInTheDocument();
-    fireEvent.change(priorityFilter, { target: { value: '' } });
+    choosePriority('Any priority');
     expect(screen.getByText('High priority follow-up')).toBeInTheDocument();
   });
 
   it('summary chips stay unfiltered while a filter is applied', async () => {
     renderTasks();
     await screen.findByText('Q3 Renewal Call');
-    fireEvent.change(screen.getByLabelText('Filter by priority'), { target: { value: 'Critical' } });
+    choosePriority('Critical');
     // Still reports the whole queue, not the filtered slice on screen.
     expect(screen.getByText('HIGH PRIORITY').closest('.compact-stat-chip')).toHaveTextContent('1');
     expect(screen.getByText('TOTAL PENDING').closest('.compact-stat-chip')).toHaveTextContent('4');
@@ -932,7 +951,7 @@ describe('<Tasks /> — queue filters', () => {
   it('the refresh button clears every active filter', async () => {
     renderTasks();
     await screen.findByText('Q3 Renewal Call');
-    fireEvent.change(screen.getByLabelText('Filter by priority'), { target: { value: 'Critical' } });
+    choosePriority('Critical');
     expect(screen.queryByText('Low priority cleanup')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(screen.getByText('Low priority cleanup')).toBeInTheDocument();
@@ -957,7 +976,7 @@ describe('<Tasks /> — queue filters', () => {
   it('the priority dropdown filters independently of the chips', async () => {
     renderTasks();
     await screen.findByText('Q3 Renewal Call');
-    fireEvent.change(screen.getByLabelText('Filter by priority'), { target: { value: 'Low' } });
+    choosePriority('Low');
     expect(screen.getByText('Low priority cleanup')).toBeInTheDocument();
     expect(screen.queryByText('Q3 Renewal Call')).not.toBeInTheDocument();
   });
@@ -985,7 +1004,7 @@ describe('<Tasks /> — queue filters', () => {
     renderTasks();
     await screen.findByText('Q3 Renewal Call');
     expect(screen.queryByText(/of 4 shown/)).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Filter by priority'), { target: { value: 'Critical' } });
+    choosePriority('Critical');
     expect(screen.queryByText('1 of 4 shown')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(screen.getByText('Low priority cleanup')).toBeInTheDocument();

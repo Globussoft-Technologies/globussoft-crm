@@ -215,7 +215,17 @@ function normalizePrescriptionDrugs(rx) {
     drugs = imported.drugs;
   }
 
-  const result = { ...rx, drugs };
+  let products = rx.products;
+  if (typeof products === "string") {
+    try {
+      products = JSON.parse(products);
+    } catch {
+      products = [];
+    }
+  }
+  if (!Array.isArray(products)) products = [];
+
+  const result = { ...rx, drugs, products };
   if (!imported) return result;
   for (const key of ["chiefComplaint", "diagnosis", "investigations", "advice", "status"]) {
     if ((result[key] == null || !String(result[key]).trim()) && imported[key]) result[key] = imported[key];

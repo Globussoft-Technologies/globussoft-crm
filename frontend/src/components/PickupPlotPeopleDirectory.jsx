@@ -603,7 +603,7 @@ export default function PickupPlotPeopleDirectory({ type }) {
     <div className="pickup-person-directory-page" data-testid={`${type}-directory-page`} style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden', boxSizing: 'border-box', padding: '2rem' }}>
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16, marginBottom: '1rem' }}>
         <div>
-          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}><Icon size={28} /> {config.title}<PageHeaderInfo description={config.description} /></h1>
+          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}><Icon size={28} /> {config.title}<PageHeaderInfo popover description={config.description} /></h1>
         </div>
         <div className="pickup-person-directory-controls" aria-label={`${config.title} filters`} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flex: '1 1 520px', maxWidth: 760 }}>
           <input

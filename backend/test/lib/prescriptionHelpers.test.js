@@ -146,6 +146,23 @@ describe("normalizePrescriptionDrugs", () => {
     expect(result.drugs).toEqual([]);
   });
 
+  test("parses product snapshots separately from medicine lines", () => {
+    const products = [{ productId: 22, name: "Clinic Serum", quantity: 2, unit: "ml" }];
+    const result = normalizePrescriptionDrugs({
+      id: 80,
+      drugs: "[]",
+      products: JSON.stringify(products),
+    });
+
+    expect(result.drugs).toEqual([]);
+    expect(result.products).toEqual(products);
+  });
+
+  test("returns an empty product list for prescriptions written before product support", () => {
+    expect(normalizePrescriptionDrugs({ id: 81, drugs: "[]" }).products).toEqual([]);
+    expect(normalizePrescriptionDrugs({ id: 82, drugs: "[]", products: "invalid" }).products).toEqual([]);
+  });
+
   test("preserves null / missing drugs as-is", () => {
     const nullRx = { id: 9, drugs: null };
     expect(normalizePrescriptionDrugs(nullRx).drugs).toBeNull();

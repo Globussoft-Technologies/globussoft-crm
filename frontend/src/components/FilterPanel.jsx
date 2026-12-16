@@ -49,6 +49,11 @@ const displayFilterValue = (option) => {
   return `${option.label} (${Number(option.count) || 0})`;
 };
 
+const displayFieldLabel = (field, label, allowedFieldLabels) =>
+  field === "callifiedLeadStatus"
+    ? "Call Status"
+    : allowedFieldLabels?.[field] || label || field;
+
 export default function FilterPanel({
   fieldsUrl,
   valuesUrl,
@@ -239,7 +244,7 @@ export default function FilterPanel({
     for (const f of list) {
       const op = f.operator || (f.kind === "date" ? "between" : "contains");
       drafts[f.field] = {
-        label: f.label || f.field,
+        label: displayFieldLabel(f.field, f.label, allowedFieldLabels),
         kind: f.kind || "text",
         operator: op,
         checked:
@@ -266,7 +271,7 @@ export default function FilterPanel({
       ) continue;
       fetchValuesFor(f.field);
     }
-  }, [filters, fetchValuesFor]);
+  }, [filters, fetchValuesFor, allowedFieldLabels]);
 
   const openFieldPicker = useCallback(() => {
     setOpen(true);
@@ -363,7 +368,11 @@ export default function FilterPanel({
           existing?.operator ||
           (fieldMeta.kind === "date" ? "between" : "contains");
         const draft = {
-          label: existing?.label || fieldMeta.label || fieldMeta.field,
+          label: displayFieldLabel(
+            fieldMeta.field,
+            existing?.label || fieldMeta.label,
+            allowedFieldLabels,
+          ),
           kind: existing?.kind || fieldMeta.kind || "text",
           operator: nextOperator,
           checked:
@@ -398,7 +407,7 @@ export default function FilterPanel({
         fetchValuesFor(fieldMeta.field);
       }
     },
-    [fetchValuesFor, filters, promoteAddedSections],
+    [allowedFieldLabels, fetchValuesFor, filters, promoteAddedSections],
   );
 
   const summarySearchRequestKey = JSON.stringify(
@@ -509,12 +518,14 @@ export default function FilterPanel({
               allowedFieldKeySet.has(field.field),
             )
           : availableFields;
-        const normalizedFields = allowedFieldLabels
-          ? filteredFields.map((field) => ({
-              ...field,
-              label: allowedFieldLabels[field.field] || field.label,
-            }))
-          : filteredFields;
+        const normalizedFields = filteredFields.map((field) => ({
+          ...field,
+          label: displayFieldLabel(
+            field.field,
+            field.label,
+            allowedFieldLabels,
+          ),
+        }));
         const receivedKeys = new Set(
           normalizedFields.map((field) => field.field),
         );
@@ -524,7 +535,14 @@ export default function FilterPanel({
                 field?.field &&
                 field?.kind &&
                 !receivedKeys.has(field.field),
-            )
+            ).map((field) => ({
+              ...field,
+              label: displayFieldLabel(
+                field.field,
+                field.label,
+                allowedFieldLabels,
+              ),
+            }))
           : [];
         setFields([...normalizedFields, ...supplementalFields]);
       })
@@ -574,7 +592,11 @@ export default function FilterPanel({
         defaults.map((field) => [
           field.field,
           {
-            label: field.label || field.field,
+            label: displayFieldLabel(
+              field.field,
+              field.label,
+              allowedFieldLabels,
+            ),
             kind: field.kind || "text",
             operator: field.kind === "date" ? "between" : "contains",
             checked: [],
@@ -591,6 +613,7 @@ export default function FilterPanel({
   }, [
     activeField,
     additionalDefaultFieldKeys,
+    allowedFieldLabels,
     clearSectionsOnReset,
     fields,
     filters,
@@ -611,14 +634,20 @@ export default function FilterPanel({
     if (isSingleFieldMode) {
       return {
         field: fieldKey,
-        label: fieldLabel || fieldKey,
+        label: displayFieldLabel(fieldKey, fieldLabel, allowedFieldLabels),
         kind: fieldKind || "text",
       };
     }
     return fields.find((f) => f.field === activeField) || null;
   })();
   const activeKind = currentFieldMeta?.kind || "text";
-  const activeFieldLabel = currentFieldMeta?.label || activeField || "Filters";
+  const activeFieldLabel = currentFieldMeta
+    ? displayFieldLabel(
+        currentFieldMeta.field,
+        currentFieldMeta.label,
+        allowedFieldLabels,
+      )
+    : activeField || "Filters";
   const isDateField = activeKind === "date";
   const isNumberField = activeKind === "number";
 
@@ -784,7 +813,7 @@ export default function FilterPanel({
       }
       next.push({
         field,
-        label: d.label || field,
+        label: displayFieldLabel(field, d.label, allowedFieldLabels),
         kind: d.kind || "text",
         operator: d.operator,
         values,
@@ -1404,7 +1433,11 @@ export default function FilterPanel({
                               <strong
                                 style={{ fontSize: "0.87rem", flex: 1 }}
                               >
-                                {d.label}
+                                {displayFieldLabel(
+                                  field,
+                                  d.label,
+                                  allowedFieldLabels,
+                                )}
                               </strong>
                               <select
                                 className="filter-panel-operator"
@@ -1412,7 +1445,11 @@ export default function FilterPanel({
                                 onChange={(e) =>
                                   setSummaryOperator(field, e.target.value)
                                 }
-                                aria-label={`${d.label} operator`}
+                                aria-label={`${displayFieldLabel(
+                                  field,
+                                  d.label,
+                                  allowedFieldLabels,
+                                )} operator`}
                                 style={{
                                   padding: "0.3rem 0.5rem",
                                   borderRadius: 6,
@@ -1446,7 +1483,11 @@ export default function FilterPanel({
                                 type="button"
                                 className="filter-panel-remove-filter"
                                 onClick={() => removeSummaryFilter(field)}
-                                aria-label={`Remove ${d.label} filter`}
+                                aria-label={`Remove ${displayFieldLabel(
+                                  field,
+                                  d.label,
+                                  allowedFieldLabels,
+                                )} filter`}
                                 style={{
                                   background: "none",
                                   border: "none",
@@ -1501,13 +1542,21 @@ export default function FilterPanel({
                                         event.target.value,
                                       )
                                     }
-                                    aria-label={`Search ${d.label} values`}
+                                    aria-label={`Search ${displayFieldLabel(
+                                      field,
+                                      d.label,
+                                      allowedFieldLabels,
+                                    )} values`}
                                   />
                                   {searchingValueFields[field] && (
                                     <RefreshCw
                                       size={14}
                                       role="status"
-                                      aria-label={`Fetching ${d.label} values`}
+                                      aria-label={`Fetching ${displayFieldLabel(
+                                        field,
+                                        d.label,
+                                        allowedFieldLabels,
+                                      )} values`}
                                       style={{
                                         flex: "0 0 auto",
                                         color: "var(--text-secondary)",
@@ -2192,14 +2241,21 @@ export default function FilterPanel({
               color: "var(--text-primary)",
             }}
           >
-            <strong>{f.label}</strong> {operatorLabelsFor(f.kind)[f.operator]}
+            <strong>
+              {displayFieldLabel(f.field, f.label, allowedFieldLabels)}
+            </strong>{" "}
+            {operatorLabelsFor(f.kind)[f.operator]}
             {f.valueLabels && f.valueLabels.length > 0
               ? ` ${f.valueLabels.join(", ")}`
               : ""}
             <button
               type="button"
               onClick={() => removeFilter(f.field)}
-              aria-label={`Remove ${f.label} filter`}
+              aria-label={`Remove ${displayFieldLabel(
+                f.field,
+                f.label,
+                allowedFieldLabels,
+              )} filter`}
               style={{
                 background: "none",
                 border: "none",

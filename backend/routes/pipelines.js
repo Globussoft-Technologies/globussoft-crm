@@ -233,8 +233,8 @@ router.post("/", ...genericPipelineWriteOrAdmin, async (req, res) => {
     if (!name || !name.trim()) {
       return res.status(400).json({ error: "Pipeline name is required" });
     }
-    if (isGenericCrm(req) && !/\p{L}/u.test(name)) {
-      return res.status(400).json({ error: "Pipeline name must contain at least one letter.", code: "PIPELINE_NAME_LETTER_REQUIRED" });
+    if (isGenericCrm(req) && !/^[A-Za-z ]+$/.test(name.trim())) {
+      return res.status(400).json({ error: "Pipeline name can contain only letters and spaces.", code: "PIPELINE_NAME_LETTERS_ONLY" });
     }
     if (rawStages !== undefined && !isGenericCrm(req)) {
       return res.status(400).json({
@@ -494,8 +494,8 @@ router.put("/:id", ...genericPipelineWriteOrAdmin, async (req, res) => {
 
     const { name, description } = req.body || {};
     const data = {};
-    if (isGenericCrm(req) && typeof name === "string" && name.trim() && !/\p{L}/u.test(name)) {
-      return res.status(400).json({ error: "Pipeline name must contain at least one letter.", code: "PIPELINE_NAME_LETTER_REQUIRED" });
+    if (isGenericCrm(req) && typeof name === "string" && name.trim() && !/^[A-Za-z ]+$/.test(name.trim())) {
+      return res.status(400).json({ error: "Pipeline name can contain only letters and spaces.", code: "PIPELINE_NAME_LETTERS_ONLY" });
     }
     if (isGenericCrm(req) && existing.isDefault && existing.name === "Default Pipeline" && name != null && String(name).trim() !== "Default Pipeline") {
       return res.status(400).json({

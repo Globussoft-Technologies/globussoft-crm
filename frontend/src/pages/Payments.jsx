@@ -824,7 +824,7 @@ export default function Payments() {
             {isCustomer ? "Payments" : "Payments Received"}
           </h1>
           {isGenericCrm && !isCustomer && (
-            <PageHeaderInfo description="Customer payment UI is implemented at the invoice level (separate page) — this dashboard is for tenants to track received payments." />
+            <PageHeaderInfo popover description="Customer payment UI is implemented at the invoice level (separate page) — this dashboard is for tenants to track received payments." />
           )}
         </div>
         <div

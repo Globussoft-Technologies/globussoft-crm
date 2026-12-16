@@ -1,4 +1,5 @@
 import { formatDateMedium } from '../utils/date';
+import SearchableSelect from "../components/ui/SearchableSelect";
 import React, { useState, useEffect, useContext, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
@@ -51,6 +52,7 @@ import GoogleMapsSettingsCard from "../components/GoogleMapsSettingsCard";
 import TwilioSettingsCard from "../components/TwilioSettingsCard";
 import { buildGenericTrackingCookieSetupCode, normalizeTrackingCookieDomain } from "../utils/webForms";
 import SettingsWorkspace, { SettingsSection } from "../components/settings/SettingsWorkspace";
+import MySubscription from "../components/settings/MySubscription";
 import SettingsHelp from "../components/settings/SettingsHelp";
 import PageHeaderInfo from '../components/PageHeaderInfo';
 import TravelIntegrationTiles from "../components/settings/TravelIntegrationTiles";
@@ -123,6 +125,7 @@ export default function Settings() {
   // mounted. This also prevents generic-only controls (including Callified)
   // from disappearing during the initial render.
   const isGenericVertical = !ctxTenant || !ctxTenant.vertical || ctxTenant.vertical === "generic";
+  const supportsOrganizationTimezone = isGenericVertical || ctxTenant?.vertical === "wellness";
   const supportsTenantSendGrid = isGenericVertical || ctxTenant?.vertical === "travel";
   const emailProviderEndpoint = isGenericVertical ? "/api/generic/email-provider" : "/api/travel/email-provider";
   const emailProviderCrmLabel = isGenericVertical ? "Generic CRM" : "Travel CRM";
@@ -153,6 +156,7 @@ export default function Settings() {
     ));
   const allowedSettingsSurfaces = hasFullSettingsWorkspace ? null : [
     ...configuredSettingsSurfaces,
+    ...(ctxUser?.role === "ADMIN" ? ["my_subscription"] : []),
     ...(isGenericVertical && canManageSettings ? ["billing"] : []),
     ...(!hasExplicitSectionConfiguration && canUseNotificationSettings ? ["notification_settings"] : []),
     ...(!hasExplicitSectionConfiguration && canSeeRecoverySection ? ["role_recovery"] : []),
@@ -769,11 +773,11 @@ export default function Settings() {
         body: JSON.stringify({
           name: tenant.name,
           ownerEmail: tenant.ownerEmail,
-          ...(isGenericVertical ? { timezone: tenant.timezone || "Asia/Kolkata" } : {}),
+          ...(supportsOrganizationTimezone ? { timezone: tenant.timezone || "Asia/Kolkata" } : {}),
         }),
       });
       // Shared date formatters read the cached tenant during render.
-      if (isGenericVertical) {
+      if (supportsOrganizationTimezone) {
         try { localStorage.setItem("tenant", JSON.stringify(updated)); } catch { /* Keep the in-memory tenant current. */ }
       }
       setTenantState(updated);
@@ -1117,7 +1121,7 @@ export default function Settings() {
           <div>
             <h1 style={{ fontSize: "2rem", fontWeight: "bold", display: "flex", alignItems: "center", gap: 4 }}>
               {canViewTenantSettings ? "Organization Settings" : "Settings"}
-              {isGenericVertical && <PageHeaderInfo description={canViewTenantSettings ? "Manage team members, roles, and administrative security." : "Manage your personal notification preferences and inbox."} />}
+              {isGenericVertical && <PageHeaderInfo popover description={canViewTenantSettings ? "Manage team members, roles, and administrative security." : "Manage your personal notification preferences and inbox."} />}
             </h1>
             {!isGenericVertical && <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
               {canViewTenantSettings
@@ -1173,6 +1177,7 @@ export default function Settings() {
           },
         }}
         integrationExtras={ctxTenant?.vertical === "travel" ? <TravelIntegrationTiles /> : null}>
+          {ctxUser?.role === "ADMIN" && <SettingsSection section="subscription" surface="my_subscription"><MySubscription /></SettingsSection>}
           {isGenericVertical && <SettingsSection section="appearance" surface="product_tours"><ProductTourSettings /></SettingsSection>}
           {isGenericVertical && <SettingsSection section="billing" surface="billing"><GenericBillingSettingsCard /></SettingsSection>}
           {isGenericVertical && ctxUser?.role === "ADMIN" && hasPermission("settings", "manage") && <SettingsSection section="integrations" integration="maps"><GoogleMapsSettingsCard onConnectionStatusChange={reportMapsConnection} /></SettingsSection>}
@@ -1273,14 +1278,26 @@ export default function Settings() {
                     Slug is read-only after organization creation.
                   </p>
                 </div>
-                {isGenericVertical && <div style={{ minWidth: 0 }}>
-                  <label htmlFor="workspace-timezone" style={{ display: "block", marginBottom: "0.4rem", fontSize: "0.875rem", color: "var(--text-secondary)" }}>Workspace timezone</label>
-                  <select id="workspace-timezone" className="input-field" value={tenant.timezone || "Asia/Kolkata"} onChange={(event) => setTenantState({ ...tenant, timezone: event.target.value })}>
+                {supportsOrganizationTimezone && <div style={{ minWidth: 0 }}>
+                  <label htmlFor="workspace-timezone" style={{ display: "block", marginBottom: "0.4rem", fontSize: "0.875rem", color: "var(--text-secondary)" }}>{isGenericVertical ? "Workspace timezone" : "Organization timezone"}</label>
+                  {isGenericVertical ? <select id="workspace-timezone" className="input-field" value={tenant.timezone || "Asia/Kolkata"} onChange={(event) => setTenantState({ ...tenant, timezone: event.target.value })}>
                     {[...new Set([...WORKSPACE_TIMEZONES, tenant.timezone || "Asia/Kolkata"])].map((zone) => (
                       <option key={zone} value={zone}>{zone === "Asia/Kolkata" ? "India (IST)" : zone}</option>
                     ))}
-                  </select>
-                  <p style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.4rem" }}>Used for CRM timestamps and new dialing schedules.</p>
+                  </select> : <SearchableSelect
+                    id="workspace-timezone"
+                    ariaLabel="Organization timezone"
+                    placeholder="Search timezones…"
+                    allowClear={false}
+                    value={tenant.timezone || "Asia/Kolkata"}
+                    onChange={timezone => setTenantState({ ...tenant, timezone })}
+                    options={[...new Set([...WORKSPACE_TIMEZONES, tenant.timezone || "Asia/Kolkata"])].map(zone => ({
+                      value: zone,
+                      label: zone === "Asia/Kolkata" ? "India (IST)" : zone.replaceAll("_", " "),
+                      keywords: zone,
+                    }))}
+                  />}
+                  {isGenericVertical && <p style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: "0.4rem" }}>Used for CRM timestamps and new dialing schedules.</p>}
                 </div>}
                 {/* #441: surface the public booking URL with a one-click copy
                   button. Pre-fix the owner had to view-source / DOM-inspect
@@ -1450,7 +1467,7 @@ export default function Settings() {
                       <label className="form-label" htmlFor="travel-sendgrid-api-key">SendGrid API key</label>
                       <div style={{ display: "flex", gap: "0.5rem" }}>
                         <input id="travel-sendgrid-api-key" type={showTravelEmailKey ? "text" : "password"} className="input-field" value={travelEmail.apiKey} onChange={(e) => setTravelEmail((current) => ({ ...current, apiKey: e.target.value }))} placeholder={travelEmailStatus?.configured ? `Saved (${travelEmailStatus.apiKeyLast4 || "hidden"}) — leave blank to keep it` : "SG.xxxxx.yyyyy"} autoComplete="new-password" data-1p-ignore="true" />
-                        <button type="button" className="btn-secondary" aria-label={showTravelEmailKey ? "Hide SendGrid API key" : "Show SendGrid API key"} onClick={() => setShowTravelEmailKey((shown) => !shown)} style={{ padding: "0.6rem 0.8rem" }}>{showTravelEmailKey ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+                        <button type="button" className="btn-secondary" aria-label={showTravelEmailKey ? "Hide SendGrid API key" : "Show SendGrid API key"} onClick={() => setShowTravelEmailKey((shown) => !shown)} style={{ padding: "0.6rem 0.8rem" }}>{showTravelEmailKey ? <Eye size={18} /> : <EyeOff size={18} />}</button>
                       </div>
                     </div>
                     <div style={{ minWidth: 0 }}>
@@ -2204,7 +2221,7 @@ export default function Settings() {
                       alignItems: "center",
                     }}
                   >
-                    {callifiedShowPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    {callifiedShowPassword ? <Eye size={18} /> : <EyeOff size={18} />}
                   </button>
                 </div>
               </div>
@@ -2241,7 +2258,7 @@ export default function Settings() {
                     alignItems: "center",
                   }}
                 >
-                  {callifiedShowWebhookSecret ? <EyeOff size={18} /> : <Eye size={18} />}
+                  {callifiedShowWebhookSecret ? <Eye size={18} /> : <EyeOff size={18} />}
                 </button>
               </div>
 
@@ -4624,7 +4641,7 @@ function AiProviderConfigCard({ notify }) {
               alignItems: "center",
             }}
           >
-            {showKey ? <EyeOff size={18} /> : <Eye size={18} />}
+            {showKey ? <Eye size={18} /> : <EyeOff size={18} />}
           </button>
         </div>
 

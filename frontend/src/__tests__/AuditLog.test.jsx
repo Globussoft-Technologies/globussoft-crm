@@ -91,6 +91,7 @@ describe('<AuditLog /> — page surface', () => {
       expect(screen.getByRole('heading', { name: /Audit Log/i })).toBeInTheDocument();
     });
     expect(screen.getByRole('button', { name: /Export CSV/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Export PDF/i })).toBeInTheDocument();
   });
 
   it('puts search and filtering beside export only for generic CRM', async () => {
@@ -123,6 +124,7 @@ describe('<AuditLog /> — page surface', () => {
     expect(within(wellnessHeader).queryByRole('searchbox', { name: 'Search audit logs' })).not.toBeInTheDocument();
     expect(within(wellnessHeader).queryByRole('button', { name: /Add filter/i })).not.toBeInTheDocument();
     expect(within(wellnessHeader).getByRole('button', { name: /Export CSV/i })).toBeInTheDocument();
+    expect(within(wellnessHeader).queryByRole('button', { name: /Export PDF/i })).not.toBeInTheDocument();
     expect(within(wellnessView.container.querySelector('.card.audit-log-toolbar')).getByRole('searchbox', { name: 'Search audit logs' })).toBeInTheDocument();
     expect(wellnessView.container.querySelector('.audit-log-table-viewport--generic')).not.toBeInTheDocument();
   });
@@ -421,6 +423,31 @@ describe('<AuditLog /> — page surface', () => {
         typeof u === 'string' && u.startsWith('/api/audit-viewer/export.csv?')
       );
       expect(callArgs[1].headers.Authorization).toBe('Bearer test-token');
+    } finally {
+      global.fetch = originalFetch;
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
+  });
+
+  it('Generic CRM PDF button downloads the filtered audit report', async () => {
+    const originalFetch = global.fetch;
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    const fetchSpy = vi.fn(() => Promise.resolve({ ok: true, blob: () => Promise.resolve(new Blob(['pdf'])) }));
+    global.fetch = fetchSpy;
+    URL.createObjectURL = vi.fn(() => 'blob:mock');
+    URL.revokeObjectURL = vi.fn();
+    try {
+      renderAuditLog();
+      await screen.findByText('Alice Admin');
+      await addFilter('Entity');
+      fireEvent.change(screen.getByDisplayValue('All entities'), { target: { value: 'Deal' } });
+      fireEvent.click(screen.getByRole('button', { name: /Export PDF/i }));
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining('/api/audit-viewer/export.pdf?entity=Deal'),
+        expect.objectContaining({ headers: { Authorization: 'Bearer test-token' } }),
+      ));
     } finally {
       global.fetch = originalFetch;
       URL.createObjectURL = originalCreate;

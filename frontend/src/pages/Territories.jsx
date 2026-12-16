@@ -243,7 +243,7 @@ export default function Territories() {
             <Network size={22} color="white" />
           </div>
           <div className="territories-header-copy">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><h1 style={{ fontSize: '2rem', fontWeight: 'bold', margin: 0 }}>Territories</h1>{isGeneric && <PageHeaderInfo description={'Define geographic territories and assign sales teams. Used by routing rules with assignType "territory".'} />}</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><h1 style={{ fontSize: '2rem', fontWeight: 'bold', margin: 0 }}>Territories</h1>{isGeneric && <PageHeaderInfo popover description={'Define geographic territories and assign sales teams. Used by routing rules with assignType "territory".'} />}</div>
             {!isGeneric && <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem', margin: 0 }}>
               Define geographic territories and assign sales teams. Used by routing rules with assignType "territory".
             </p>}

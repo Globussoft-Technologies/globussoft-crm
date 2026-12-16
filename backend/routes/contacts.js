@@ -5669,8 +5669,15 @@ router.delete("/:id", requireContactOrLeadDelete, async (req, res) => {
       /* webhook delivery is fire-and-forget */
     }
     res.json({ id: existing.id, deleted: true, hardDeleted: true });
-  } catch (_err) {
-    res.status(500).json({ error: "Failed to delete contact" });
+  } catch (err) {
+    console.error("[contacts] delete contact error:", err);
+    if (err?.code === "P2003" || err?.code === "P2014") {
+      return res.status(409).json({
+        error: "This lead is linked to records that must be kept. Review the linked records before deleting it.",
+        code: "CONTACT_HAS_PROTECTED_RECORDS",
+      });
+    }
+    res.status(500).json({ error: "Failed to delete contact", code: "CONTACT_DELETE_FAILED" });
   }
 });
 

@@ -184,7 +184,7 @@ export default function TransportDriverWorkspace() {
   return (
     <main className="transport-workspace" data-testid="transport-driver-workspace">
       <header className="workspace-page-heading">
-        <h1><Truck size={21} aria-hidden="true" /> <span>Transport Work</span><PageHeaderInfo description="Manage assigned pickup and drop-off trips." /></h1>
+        <h1><Truck size={21} aria-hidden="true" /> <span>Transport Work</span><PageHeaderInfo popover description="Manage assigned pickup and drop-off trips." /></h1>
       </header>
       <section className="transport-summary" aria-label="Trip summary" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.65rem', margin: '1rem 0' }}>
         <CompactStatChip icon={Route} label="Active trips" value={summary.active} color="#2563eb" active={filter === 'active'} onClick={() => setFilter(filter === 'active' ? 'all' : 'active')} />

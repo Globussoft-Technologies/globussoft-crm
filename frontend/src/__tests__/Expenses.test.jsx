@@ -67,7 +67,7 @@ vi.mock('../utils/notify', () => ({
 }));
 
 vi.mock('../utils/money', () => ({
-  formatMoney: (n) => `$${Number(n).toFixed(2)}`,
+  formatMoney: (n, options) => `${options?.currency === 'INR' ? '₹' : '$'}${Number(n).toFixed(2)}`,
   currencySymbol: () => '$',
 }));
 
@@ -144,7 +144,7 @@ function renderExpenses() {
   return render(
     <AuthContext.Provider value={{
       user: { userId: 7, role: 'ADMIN' },
-      tenant: { id: 1, vertical: 'generic' },
+      tenant: { id: 1, vertical: 'generic', defaultCurrency: 'USD' },
     }}>
       <Expenses />
     </AuthContext.Provider>,
@@ -424,6 +424,23 @@ describe('<Expenses /> — page surface', () => {
     expect(detailsDialog.querySelector('.expense-details-modal--generic')).toBeInTheDocument();
   });
 
+  it('uses the Generic tenant currency for payment amounts in expense details', async () => {
+    render(
+      <AuthContext.Provider value={{
+        user: { userId: 7, role: 'ADMIN' },
+        tenant: { id: 1, vertical: 'generic', defaultCurrency: 'INR' },
+      }}>
+        <Expenses />
+      </AuthContext.Provider>,
+    );
+
+    const buttons = await screen.findAllByRole('button', { name: 'View details for Office stationery' });
+    fireEvent.click(buttons[buttons.length - 1]);
+    const dialog = screen.getByRole('dialog', { name: /Expense details for Office stationery/i });
+    expect(within(dialog).getByText('₹120.50')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Cash \(₹60\.00\)/)).toBeInTheDocument();
+  });
+
   it('shows the generic created timestamp with time and previews an uploaded PDF', async () => {
     renderExpenses();
 
@@ -651,7 +668,7 @@ describe('<Expenses /> — page surface', () => {
     expect(amountInput).toBeRequired();
   });
 
-  it('Draft row shows Submit only; Pending shows Approve+Reject; Approved shows Reimburse; every row shows Delete', async () => {
+  it('Generic CRM hides Reimburse while keeping the other expense actions', async () => {
     renderExpenses();
     await screen.findByText('Office stationery');
     await openCreateExpenseForm();
@@ -661,8 +678,7 @@ describe('<Expenses /> — page surface', () => {
     // Approve + Reject — only Pending row (id=2).
     expect(screen.getAllByRole('button', { name: /^Approve$/i }).length).toBe(1);
     expect(screen.getAllByRole('button', { name: /^Reject$/i }).length).toBe(1);
-    // Reimburse (button label "Reimburse"; title="Mark Reimbursed") — only Approved row (id=3).
-    expect(screen.getAllByRole('button', { name: /Reimburse/i }).length).toBe(1);
+    expect(screen.queryByRole('button', { name: /^Reimburse$/i })).not.toBeInTheDocument();
     // Delete — every row (4 total).
     expect(screen.getAllByRole('button', { name: /^Delete$/i }).length).toBe(4);
   });
@@ -733,18 +749,15 @@ describe('<Expenses /> — page surface', () => {
   });
 
   it('clicking Reimburse PUTs /api/expenses/:id with { status: "Reimbursed" }', async () => {
-    renderExpenses();
-    await screen.findByText('Office stationery');
-    await openCreateExpenseForm();
-
-    fetchApiMock.mockClear();
     fetchApiMock.mockImplementation((url, opts) => {
-      if (url === '/api/expenses/3' && opts?.method === 'PUT') {
-        return Promise.resolve({ id: 3, status: 'Reimbursed' });
-      }
+      if (url.startsWith('/api/expenses?') && (!opts || opts.method === 'GET')) return Promise.resolve(sampleExpenses);
+      if (url === '/api/expenses/3' && opts?.method === 'PUT') return Promise.resolve({ id: 3, status: 'Reimbursed' });
       return defaultFetch(url, opts);
     });
+    renderTravelExpenses();
+    await screen.findByText('Electricity bill');
 
+    fetchApiMock.mockClear();
     fireEvent.click(screen.getByRole('button', { name: /Reimburse/i }));
 
     await waitFor(() => {

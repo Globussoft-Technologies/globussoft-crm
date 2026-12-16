@@ -318,6 +318,110 @@ router.get(
  * Creates a Callified lead, enrolls it in the chosen campaign, dials, and
  * persists a CRM CallLog row.
  */
+router.post('/web-sim', verifyToken, requirePermission('leads', 'write'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { tenantId, userId } = req.user;
+  const { campaignId } = req.body || {};
+  if (!Number.isSafeInteger(campaignId) || campaignId <= 0) {
+    return res.status(400).json({ error: 'Choose a campaign.', code: 'INVALID_DEMO' });
+  }
+  try {
+    if (!(await callifiedClient.isEnabledForTenant(tenantId))) {
+      return res.status(403).json({ error: 'AI calling disabled.', code: 'AI_CALLING_DISABLED' });
+    }
+    await callifiedClient.checkBudgetCap(tenantId);
+    const campaigns = await callifiedClient.listCampaigns(tenantId);
+    if (!campaigns.some(c => Number(c.id) === campaignId)) {
+      return res.status(404).json({ error: 'Campaign unavailable.', code: 'INVALID_CAMPAIGN' });
+    }
+    const session = await callifiedClient.startWebSim(tenantId, campaignId);
+    const call = await prisma.callLog.create({ data: {
+      tenantId, userId, provider: 'callified-web-sim', providerCallId: session.stream_sid,
+      direction: 'DEMO', status: 'INITIATED', duration: 0,
+      notes: JSON.stringify({ campaignId }),
+    } });
+    return res.json({ ...session, callId: call.id });
+  } catch (err) {
+    if (err.code === 'AI_CALLING_BUDGET_EXCEEDED') {
+      return res.status(err.status || 403).json({ error: err.message, code: err.code });
+    }
+    return res.status(502).json({ error: 'Could not start the demo. Check Callified credentials and browser call permission.', code: 'WEB_SIM_FAILED' });
+  }
+});
+
+router.post('/web-sim/:callId/end', verifyToken, requirePermission('leads', 'write'), async (req, res) => {
+  const where = { id: Number(req.params.callId), tenantId: req.user.tenantId, userId: req.user.userId, provider: 'callified-web-sim' };
+  try {
+    const call = await prisma.callLog.findFirst({ where });
+    if (!call) return res.status(404).json({ error: 'Demo unavailable.', code: 'DEMO_MISSING' });
+    const notes = JSON.parse(call.notes);
+    if (call.status === 'INITIATED') {
+      const { duration, messages, connected } = req.body || {};
+      if (!Number.isSafeInteger(duration) || duration < 0 || duration > 86400 || !Array.isArray(messages) ||
+          !messages.every(m => ['user', 'agent'].includes(m?.role) && typeof m.text === 'string')) {
+        return res.status(400).json({ error: 'Invalid call details.', code: 'INVALID_DEMO' });
+      }
+      notes.messages = messages.map(({ role, text }) => ({ role, text }));
+      while (Buffer.byteLength(JSON.stringify(notes)) > 55000) notes.messages.splice(0, 10);
+      await prisma.callLog.updateMany({ where: { ...where, status: 'INITIATED' }, data: {
+        duration, notes: JSON.stringify(notes), status: connected ? 'COMPLETED' : 'FAILED',
+      } });
+    }
+    return res.json({ saved: true });
+  } catch {
+    return res.status(500).json({ error: 'Could not save the demo.', code: 'DEMO_SAVE_FAILED' });
+  }
+});
+
+router.get('/web-sim/:callId/review', verifyToken, requirePermission('leads', 'write'), async (req, res) => {
+  const { tenantId, userId } = req.user;
+  const where = { id: Number(req.params.callId), tenantId, userId, provider: 'callified-web-sim', status: 'COMPLETED' };
+  try {
+    const call = await prisma.callLog.findFirst({ where });
+    if (!call) return res.status(404).json({ error: 'Demo unavailable.', code: 'DEMO_MISSING' });
+    const notes = JSON.parse(call.notes);
+    if (notes.review) return res.json(notes.review);
+    const data = await callifiedClient.getWebSimResults(tenantId, call.providerCallId);
+    if (data?.stream_sid && data.stream_sid !== call.providerCallId) throw new Error('Session mismatch');
+    const status = String(data?.status || '').toLowerCase();
+    if (['failed', 'error'].includes(status)) throw new Error('Analysis failed');
+    const review = data?.results || data;
+    if (!review || data.pending || data.ready === false || ['pending', 'processing', 'in_progress'].includes(status) ||
+        !(review.summary || review.transcript || review.recording_url || review.score != null || review.quality_score != null)) {
+      return res.status(202).json({ pending: true });
+    }
+    const result = {};
+    const fields = {
+      ...review,
+      quality_score: review.quality_score ?? review.score ?? review.rating,
+      call_outcome: review.call_outcome ?? review.outcome,
+      lead_status: review.lead_status ?? review.lead_verdict ?? review.verdict,
+      duration_s: review.duration_s ?? review.duration_seconds ?? review.duration,
+    };
+    for (const key of ['transcript_id', 'duration_s', 'summary', 'quality_score', 'sentiment', 'call_outcome', 'lead_status', 'language', 'what_went_well', 'what_went_wrong', 'recording_url', 'transcript']) {
+      const value = fields[key];
+      if (typeof value === 'string' || typeof value === 'number') result[key] = value;
+    }
+    if (Array.isArray(review.transcript)) {
+      result.transcript = review.transcript.filter(line => typeof line?.text === 'string')
+        .map(({ role, text }) => ({ role: String(role).toLowerCase(), text }));
+    }
+    for (const key of ['what_went_well', 'what_went_wrong']) {
+      if (Array.isArray(review[key])) result[key] = review[key].filter(item => typeof item === 'string').join('\n');
+    }
+    const saved = JSON.stringify({ ...notes, review: result });
+    await prisma.callLog.updateMany({ where, data: {
+      notes: Buffer.byteLength(saved) <= 65535 ? saved : call.notes,
+      recordingUrl: result.recording_url || null,
+      duration: Number.isFinite(result.duration_s) ? Math.round(result.duration_s) : call.duration,
+    } });
+    return res.json(result);
+  } catch (err) {
+    if (err.status === 404) return res.status(202).json({ pending: true });
+    return res.status(502).json({ error: 'Callified review unavailable.', code: 'DEMO_REVIEW_FAILED' });
+  }
+});
+
 router.post(
   "/leads/:leadId/call",
   verifyToken,

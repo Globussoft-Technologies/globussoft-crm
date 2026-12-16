@@ -182,23 +182,12 @@ async function fulfillSubscriptionOrder({
     },
   });
 
-  // Log the subscription spend in two places, both best-effort (never block
-  // the purchase):
-  //   1. Expense Management ledger (/expenses) - NOT shift-scoped, so it
-  //      lands reliably in every environment. This is the canonical record.
-  //   2. POS Cash Register Expenses tab - only when a drawer shift is OPEN,
-  //      so it's deducted from the live cash drawer.
-  let expenseRecorded = false;
+  // A purchase belongs in subscription billing history. Only an open POS
+  // drawer needs a matching cash movement.
+  const expenseRecorded = false;
   let posExpenseRecorded = false;
   try {
-    const { recordSubscriptionExpenseEntry, recordSubscriptionExpense } = require('./posExpense');
-    const exp = await recordSubscriptionExpenseEntry({
-      tenantId,
-      userId,
-      amount: subscription.amount,
-      planName: subscription.planName,
-    });
-    expenseRecorded = !!exp.recorded;
+    const { recordSubscriptionExpense } = require('./posExpense');
 
     const pos = await recordSubscriptionExpense({
       tenantId,

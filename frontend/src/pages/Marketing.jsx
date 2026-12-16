@@ -1017,6 +1017,11 @@ ${fields.map(f => {
     setSelectingDrafts(false);
     setCampaignPage(1);
     setActiveTab(tab);
+    if (!initialTab) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', tab);
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    }
     setSequenceBuilderOpen(opensGenericSequenceBuilder);
     setEditingSequenceId(null);
   });

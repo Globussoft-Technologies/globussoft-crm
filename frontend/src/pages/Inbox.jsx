@@ -1268,7 +1268,7 @@ export default function Inbox({
         <div style={{ minWidth: 0, flex: "1 1 240px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <h1 style={{ fontSize: "2rem", fontWeight: "bold" }}>Unified Inbox</h1>
-            {isGeneric && <PageHeaderInfo description="Manage all client emails from one hub." />}
+            {isGeneric && <PageHeaderInfo popover description="Manage all client emails from one hub." />}
           </div>
           {!isGeneric && (
             <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
@@ -2501,7 +2501,7 @@ export default function Inbox({
                 style={{
                   borderTop: "1px solid var(--border-color)",
                   paddingTop: "1.25rem",
-                  whiteSpace: "pre-wrap",
+                  whiteSpace: isTravel && isRichTextMarkup(detail.body, true) ? "normal" : "pre-wrap",
                   wordWrap: "break-word",
                   overflowWrap: "anywhere",
                   minWidth: 0,
@@ -2510,7 +2510,7 @@ export default function Inbox({
                 }}
               >
                 {detail.body ? (
-                  isRichTextMarkup(detail.body) ? <RichText value={detail.body} /> : renderTextWithLinks(isGeneric ? displayMeetingCopy(detail, detail.body) : detail.body)
+                  isRichTextMarkup(detail.body, isTravel) ? <RichText value={detail.body} emailLayout={isTravel} /> : renderTextWithLinks(isGeneric ? displayMeetingCopy(detail, detail.body) : detail.body)
                 ) : (
                   <em style={{ color: "var(--text-secondary)" }}>(empty body)</em>
                 )}

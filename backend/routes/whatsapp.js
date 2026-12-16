@@ -2176,6 +2176,7 @@ router.get("/templates", verifyToken, wellnessWhatsAppReadGate, async (req, res)
         : true;
       return {
         ...template,
+        ...((template.purpose === "AUTOMATION" || template.carouselCards) && { automationFields: require("../lib/wellnessAutomationTemplate").templateFields(template) }),
         isAvailableForCurrentAccount,
         requiresMetaSync: config?.provider === META_CLOUD_PROVIDER &&
           currentAccountSyncedAt === null &&
@@ -3313,7 +3314,7 @@ async function _legacyPostWebhookDeadCode(req, res) {
                 status: newStatus,
                 ...(newStatus === "READ" && { read: true }),
                 ...(newStatus === "FAILED" && {
-                  errorMessage: failureMessage,
+                  errorMessage: failureMessage.slice(0, 191),
                 }),
               },
             });

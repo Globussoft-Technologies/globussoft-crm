@@ -643,7 +643,7 @@ export default function Quotes() {
     <div className="quotes-page">
       <header className="quotes-page-header">
         <div className="quotes-heading-copy">
-          <div className="quotes-title-row"><span className="quotes-title-icon"><FileText size={20} /></span><h1>Quotes</h1><PageHeaderInfo description="Create, organize, and track professional customer quotes from one workspace." /></div>
+          <div className="quotes-title-row"><span className="quotes-title-icon"><FileText size={20} /></span><h1>Quotes</h1><PageHeaderInfo popover description="Create, organize, and track professional customer quotes from one workspace." /></div>
         </div>
         <div className="quotes-header-actions">
           <div className="quotes-import-menu">

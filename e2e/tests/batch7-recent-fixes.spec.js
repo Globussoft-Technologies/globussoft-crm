@@ -303,7 +303,7 @@ test.describe('Batch 7 — recent fixes (live dev server)', () => {
 
   // ── #194 — clinical amend (PUT) ─────────────────────────────────────
   test.describe('#194 clinical artefact amend', () => {
-    test('PUT /prescriptions/:id with empty drugs returns DRUG_NAME_REQUIRED', async ({ request }) => {
+    test('PUT /prescriptions/:id with no medicines or products returns PRESCRIPTION_ITEM_REQUIRED', async ({ request }) => {
       const list = await request.get(`${API}/wellness/prescriptions?limit=1`, { headers: auth() });
       if (!list.ok()) test.skip(true, 'wellness prescriptions not available; skipping');
       const items = await list.json();
@@ -318,7 +318,7 @@ test.describe('Batch 7 — recent fixes (live dev server)', () => {
       expect([400, 403]).toContain(res.status());
       if (res.status() === 400) {
         const body = await res.json();
-        expect(body.code).toBe('DRUG_NAME_REQUIRED');
+        expect(body.code).toBe('PRESCRIPTION_ITEM_REQUIRED');
       }
     });
 

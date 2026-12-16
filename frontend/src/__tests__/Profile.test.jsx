@@ -62,7 +62,7 @@ const notifyObj = {
   error: vi.fn(),
   success: vi.fn(),
   info: vi.fn(),
-  confirm: () => Promise.resolve(true),
+  confirm: vi.fn().mockResolvedValue(true),
   prompt: () => Promise.resolve(''),
 };
 vi.mock('../utils/notify', () => ({
@@ -73,13 +73,15 @@ vi.mock('../utils/notify', () => ({
 // this file render <Profile /> bare (no Router), so stub the hook instead
 // of wrapping every render in a MemoryRouter. The deletion flow itself is
 // covered in ProfileDeleteAccount.test.jsx.
+const navigateMock = vi.hoisted(() => vi.fn());
 vi.mock('react-router-dom', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, useNavigate: () => vi.fn() };
+  return { ...actual, useNavigate: () => navigateMock };
 });
 
 import { AuthContext } from '../App';
 import Profile from '../pages/Profile';
+import MySubscription from '../components/settings/MySubscription';
 
 function renderProfile(meResponse, opts = {}) {
   const { setUser = vi.fn(), subscription = null } = opts;
@@ -187,12 +189,20 @@ describe('<Profile /> - tenant-defined staff role label', () => {
   });
 });
 
-describe('<Profile /> - subscription display contract', () => {
+describe('subscription display location', () => {
   beforeEach(() => {
     fetchApiMock.mockReset();
+    navigateMock.mockReset();
   });
 
-  it('renders the current plan billing cycle and invoice history with the stored annual cycle', async () => {
+  it('opens My Subscription from the admin profile header', async () => {
+    renderProfile({ id: 80, name: 'Admin', email: 'admin@globus.test', role: 'ADMIN' });
+    const button = await screen.findByRole('button', { name: 'My Plan' });
+    fireEvent.click(button);
+    expect(navigateMock).toHaveBeenCalledWith('/settings?section=subscription');
+  });
+
+  it('keeps billing off Profile and shows it in My Subscription', async () => {
     const profile = {
       id: 80,
       name: 'Annual Buyer',
@@ -213,11 +223,26 @@ describe('<Profile /> - subscription display contract', () => {
         amount: 5988,
         currency: 'INR',
       },
+      {
+        id: 2,
+        invoiceNum: 'SUB-000002',
+        planName: 'Professional',
+        billingIntervalDays: 30,
+        startDate: '2027-07-22T00:00:00Z',
+        endDate: '2027-08-21T00:00:00Z',
+        status: 'SCHEDULED',
+        amount: 2000,
+        currency: 'INR',
+      },
     ];
 
     fetchApiMock.mockImplementation((url) => {
       if (url === '/api/auth/me') return Promise.resolve(profile);
       if (url === '/api/subscriptions/invoices') return Promise.resolve(invoices);
+      if (url === '/api/subscriptions/plans') return Promise.resolve([
+        { id: 1, name: 'Starter', price: 499, currency: 'INR' },
+        { id: 2, name: 'Professional', price: 999, currency: 'INR' },
+      ]);
       return Promise.resolve({});
     });
 
@@ -242,8 +267,32 @@ describe('<Profile /> - subscription display contract', () => {
     );
 
     await waitFor(() => expect(screen.getByText('Annual Buyer')).toBeInTheDocument());
+    expect(screen.queryByText(/Annual billing/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/SUB-000001/i)).not.toBeInTheDocument();
+    cleanup();
+    render(
+      <AuthContext.Provider value={{ subscription: { subscriptionStatus: 'ACTIVE', trialStartDate: '2026-01-01T00:00:00Z', subscription: { id: 1, planName: 'Starter', amount: 5988, currency: 'INR', billingIntervalDays: 365, endDate: '2027-07-22T00:00:00Z' } } }}>
+        <MySubscription />
+      </AuthContext.Provider>
+    );
     expect(screen.getByText(/Annual billing/i)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Upgrade plan' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel plan' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel plan' }));
+    await waitFor(() => expect(notifyObj.confirm).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/not receive a refund.*contact customer care/i) })));
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/subscriptions/1/cancel', { method: 'PATCH' }));
+    expect(screen.getByRole('region', { name: 'Subscription History' })).toBeInTheDocument();
+    expect(await screen.findByText('Free trial')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/SUB-000001\s*-\s*Starter\s*-\s*Annual/i)).toBeInTheDocument());
+    expect(screen.getByText(/Pending \(scheduled\)/i)).toBeInTheDocument();
+    cleanup();
+    render(
+      <AuthContext.Provider value={{ subscription: { subscriptionStatus: 'ACTIVE', subscription: { id: 2, planName: 'Professional', amount: 11988, currency: 'INR', billingIntervalDays: 365, endDate: '2027-07-22T00:00:00Z' } } }}>
+        <MySubscription />
+      </AuthContext.Provider>
+    );
+    await waitFor(() => expect(fetchApiMock.mock.calls.filter(([url]) => url === '/api/subscriptions/plans')).toHaveLength(2));
+    expect(screen.queryByRole('button', { name: 'Upgrade plan' })).not.toBeInTheDocument();
   });
 });
 

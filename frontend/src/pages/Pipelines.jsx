@@ -170,7 +170,7 @@ const Pipelines = () => {
 
   const handleSave = async () => {
     if (!form.name.trim()) { setError('Pipeline name is required'); return; }
-    if (isGeneric && !/\p{L}/u.test(form.name)) { setError('Pipeline name must contain at least one letter.'); return; }
+    if (isGeneric && !/^[A-Za-z ]+$/.test(form.name.trim())) { setError('Pipeline name can contain only letters and spaces.'); return; }
     const normalizedPipelineName = form.name.trim().toLowerCase();
     if (pipelines.some((pipeline) => pipeline.id !== editing?.id && String(pipeline.name || '').trim().toLowerCase() === normalizedPipelineName)) {
       setError('A pipeline with this name already exists. Please choose a different name.');
@@ -337,7 +337,7 @@ const Pipelines = () => {
             <div>
               <div className={isGeneric ? 'generic-pipelines-header__title' : undefined} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <h2 style={{ fontSize: '1.5rem', fontWeight: 'bold', lineHeight: isGeneric ? '1.5rem' : undefined }}>Sales Pipelines</h2>
-                {isGeneric && <PageHeaderInfo description="Manage multiple deal pipelines for different sales workflows." />}
+                {isGeneric && <PageHeaderInfo popover description="Manage multiple deal pipelines for different sales workflows." />}
               </div>
               {!isGeneric && (
                 <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
@@ -512,7 +512,7 @@ const Pipelines = () => {
                   onBlur={(e) => {
                     if (!isGeneric) return;
                     const value = e.target.value.trim();
-                    setNameError(!value ? 'Pipeline name is required' : !/\p{L}/u.test(value) ? 'Pipeline name must contain at least one letter.' : '');
+                    setNameError(!value ? 'Pipeline name is required' : !/^[A-Za-z ]+$/.test(value) ? 'Pipeline name can contain only letters and spaces.' : '');
                   }}
                   disabled={Boolean(editing?.isDefault && isGeneric)}
                   autoFocus

@@ -426,7 +426,7 @@ describe('<Reports /> — broad page surface', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Leads$/i }));
 
     expect(await screen.findByRole('columnheader', { name: 'Created' })).toBeInTheDocument();
-    expect(screen.getByText(/2026.*\d{2}:\d{2}/)).toBeInTheDocument();
+    expect(screen.getByText('01 Nov 2026, 5:30 AM')).toBeInTheDocument();
   });
 
   it('uses the Leads page status labels in the Generic CRM Leads table', async () => {
@@ -624,6 +624,8 @@ describe('<Reports /> — broad page surface', () => {
         screen.getByText(/No records found for the selected period/i)
       ).toBeInTheDocument();
     });
+    expect(screen.getByRole('button', { name: /^Export$/i })).toBeDisabled();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('loads additional detail rows when the table container reaches the bottom', async () => {
@@ -882,11 +884,14 @@ describe('<Reports /> — broad page surface', () => {
   it('keeps Export available only in Detailed Data', async () => {
     fetchApiMock.mockImplementation((url, opts) => url.startsWith('/api/currencies')
       ? Promise.resolve([{ code: 'USD', exchangeRate: 1 }, { code: 'INR', exchangeRate: 83 }])
+      : url.startsWith('/api/reports/detailed/deals')
+        ? Promise.resolve({ data: [{ id: 1, title: 'Deal', amount: 1, stage: 'new' }], total: 1, totalPages: 1 })
       : defaultFetchImpl(url, opts));
     render(<Reports />);
     expect(screen.queryByRole('button', { name: /^Export$/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
     fireEvent.click(await screen.findByRole('button', { name: /^Deals$/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Export$/i })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /^Export$/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: /PDF/i }));
     await waitFor(() => {
@@ -898,6 +903,9 @@ describe('<Reports /> — broad page surface', () => {
   });
 
   it('CSV export button triggers a /api/reports/export-csv fetch with Bearer token', async () => {
+    fetchApiMock.mockImplementation((url, opts) => url.startsWith('/api/reports/detailed/deals')
+      ? Promise.resolve({ data: [{ id: 1, title: 'Deal', amount: 1, stage: 'new' }], total: 1, totalPages: 1 })
+      : defaultFetchImpl(url, opts));
     render(<Reports />);
     // Wait for initial mount.
     await waitFor(() => {
@@ -910,6 +918,7 @@ describe('<Reports /> — broad page surface', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
     fireEvent.click(await screen.findByRole('button', { name: /^Deals$/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Export$/i })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: /^Export$/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: /CSV \(\.csv\)/i }));
 
@@ -921,6 +930,44 @@ describe('<Reports /> — broad page surface', () => {
       // Bearer header from getAuthToken().
       expect(fetchCall[1].headers.Authorization).toBe('Bearer test-token');
       expect(fetchCall[0]).toContain('type=deals');
+    });
+  });
+
+  it('exports deals from the pipeline selected in the detailed table', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/pipelines?fields=summary') return Promise.resolve([{ id: 7, name: 'Default Pipeline', isDefault: true }]);
+      if (url.startsWith('/api/reports/detailed/deals')) return Promise.resolve({ data: [{ id: 1, title: 'Deal', amount: 1, stage: 'new' }], total: 1, totalPages: 1 });
+      return defaultFetchImpl(url, opts);
+    });
+    render(<Reports tenant={{ vertical: 'generic' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Deals$/i }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Deal report pipeline' })).toHaveValue('7'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Export$/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /^Export$/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /CSV/i }));
+    await waitFor(() => {
+      const call = fetchSpy.mock.calls.find(([url]) => url.includes('/api/reports/export-csv'));
+      expect(new URL(call[0], 'http://localhost').searchParams.get('pipelineId')).toBe('7');
+    });
+  });
+
+  it('exports only the current Call Logs table page', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url.startsWith('/api/reports/detailed/calls')) {
+        return Promise.resolve({ data: [{ id: 12, duration: 500, direction: 'OUTBOUND', createdAt: '2026-12-09T00:00:00Z', contact: { name: 'Elena' }, user: { name: 'Anita' } }], total: 42, totalPages: 5 });
+      }
+      return defaultFetchImpl(url, opts);
+    });
+    render(<Reports tenant={{ vertical: 'generic' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Call Logs$/i }));
+    await screen.findByText('Elena');
+    fireEvent.click(screen.getByRole('button', { name: /^Export$/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /CSV/i }));
+    await waitFor(() => {
+      const call = fetchSpy.mock.calls.find(([url]) => url.includes('/api/reports/export-csv'));
+      expect(new URL(call[0], 'http://localhost').searchParams.get('pageIds')).toBe('12');
     });
   });
 
@@ -949,6 +996,44 @@ describe('<Reports /> — broad page surface', () => {
       expect(new URL(call[0], 'http://localhost').searchParams.get('selectedIds')).toBe('42');
       expect(JSON.parse(new URL(call[0], 'http://localhost').searchParams.get('columns'))).toEqual(expect.arrayContaining([expect.objectContaining({ key: 'name', label: 'Name' })]));
     });
+  });
+
+  it('bulk selects export columns and keeps selected columns at the top', async () => {
+    fetchApiMock.mockImplementation((url, opts) => url.startsWith('/api/reports/detailed/contacts')
+      ? Promise.resolve({ data: [{ id: 1, name: 'Lead' }], total: 1, totalPages: 1 })
+      : defaultFetchImpl(url, opts));
+    render(<Reports tenant={{ vertical: 'generic' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Export$/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /^Export$/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /CSV/i }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Choose export columns' });
+    fireEvent.click(screen.getByRole('button', { name: 'Deselect all' }));
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Email' }));
+    expect(dialog.querySelector('input[type="checkbox"]')).toHaveAttribute('aria-label', 'Email');
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    expect([...dialog.querySelectorAll('input[type="checkbox"]')].every(input => input.checked)).toBe(true);
+  });
+
+  it('warns and blocks a Leads PDF export when more than 8 columns are selected', async () => {
+    fetchApiMock.mockImplementation((url, opts) => url.startsWith('/api/reports/detailed/contacts')
+      ? Promise.resolve({ data: [{ id: 1, name: 'Lead' }], total: 1, totalPages: 1 })
+      : defaultFetchImpl(url, opts));
+    render(<Reports tenant={{ vertical: 'generic' }} />);
+    fireEvent.click(screen.getByRole('button', { name: /Detailed Data/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Export$/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /^Export$/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /PDF/i }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Choose export columns' });
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    expect(screen.getByText(/PDF supports up to 8 columns/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Export PDF' }));
+    expect(await screen.findByText(/PDF exports support up to 8 columns/i)).toBeInTheDocument();
+    expect(dialog).toBeInTheDocument();
+    expect(fetchSpy.mock.calls.some(([url]) => String(url).includes('/api/reports/export-pdf'))).toBe(false);
   });
 });
 

@@ -2069,7 +2069,7 @@ export default function Staff() {
           >
             <UsersRound size={26} color="var(--accent-color)" /> Staff Directory
             {isGeneric && (
-              <PageHeaderInfo description="Manage team members, roles, and access levels." />
+              <PageHeaderInfo popover description="Manage team members, roles, and access levels." />
             )}
           </h1>
           {!isGeneric && (
@@ -3548,9 +3548,9 @@ export default function Staff() {
                         }}
                       >
                         {showCreatePassword ? (
-                          <EyeOff size={16} />
-                        ) : (
                           <Eye size={16} />
+                        ) : (
+                          <EyeOff size={16} />
                         )}
                       </button>
                     </div>
@@ -4006,7 +4006,7 @@ export default function Staff() {
                     padding: 0,
                   }}
                 >
-                  {showResetPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  {showResetPassword ? <Eye size={16} /> : <EyeOff size={16} />}
                 </button>
               </div>
             </label>

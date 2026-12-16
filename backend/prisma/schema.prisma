@@ -3028,6 +3028,7 @@ model WhatsAppTemplate {
   purpose              String  @default("UNCLASSIFIED") @db.VarChar(24) // AUTOMATION, CAMPAIGN, UNCLASSIFIED
   purposeCategoryKey   String? @db.VarChar(100) // automation key or campaign:<id>
   purposeCategoryName  String? @db.VarChar(191) // display snapshot for deleted/renamed campaigns
+  carouselCards        String? @db.Text
   headerType      String? // TEXT, IMAGE, DOCUMENT, VIDEO, NONE
   headerContent   String?
   body            String    @db.Text
@@ -5706,6 +5707,7 @@ model VisitStaffAssignment {
 model Prescription {
   id           Int     @id @default(autoincrement())
   drugs        String  @db.Text // JSON array: [{name, dosage, frequency, duration}]
+  products     String? @db.Text // JSON array of product snapshots kept separate from medicine dosing/stock
   instructions String? @db.Text
   pdfUrl       String?
 

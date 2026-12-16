@@ -115,6 +115,26 @@ beforeEach(() => {
 });
 
 describe('POST /api/expenses/public-form/:token', () => {
+  test('shows a readable required-field message when expense type is missing', async () => {
+    prisma.expensePublicLink.findUnique.mockResolvedValue({
+      id: 12,
+      tenantId: 1,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      revokedAt: null,
+      usedAt: null,
+      tenant: { id: 1, name: 'NovaCrest Technologies', vertical: 'generic' },
+    });
+
+    const res = await request(makeApp()).post('/api/expenses/public-form/token-1').send({
+      title: 'Office purchase', recipientName: 'Kanchzn', amount: 2000,
+      category: 'Building Rent', expenseDate: '2026-12-11',
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Expense type is required');
+    expect(prisma.expense.create).not.toHaveBeenCalled();
+  });
+
   test('stores the recipient name and consumes the public link after submission', async () => {
     prisma.expensePublicLink.findUnique.mockResolvedValue({
       id: 12,
@@ -248,7 +268,7 @@ describe('GET /api/expenses — list', () => {
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(2);
     const findArgs = prisma.expense.findMany.mock.calls[0][0];
-    expect(findArgs.where).toEqual({ tenantId: 1 });
+    expect(findArgs.where).toEqual({ tenantId: 1, NOT: { description: 'Auto-recorded subscription purchase.', title: { startsWith: 'Subscription:' } } });
     expect(findArgs.orderBy).toEqual({ createdAt: 'desc' });
   });
 
@@ -257,7 +277,7 @@ describe('GET /api/expenses — list', () => {
     const app = makeApp({ tenantId: 1 });
     await request(app).get('/api/expenses?status=Pending');
     const findArgs = prisma.expense.findMany.mock.calls[0][0];
-    expect(findArgs.where).toEqual({ tenantId: 1, status: 'Pending' });
+    expect(findArgs.where).toMatchObject({ tenantId: 1, status: 'Pending', NOT: { description: 'Auto-recorded subscription purchase.' } });
   });
 
   test('?category=Travel forwards to Prisma where clause', async () => {
@@ -265,7 +285,7 @@ describe('GET /api/expenses — list', () => {
     const app = makeApp({ tenantId: 1 });
     await request(app).get('/api/expenses?category=Travel');
     const findArgs = prisma.expense.findMany.mock.calls[0][0];
-    expect(findArgs.where).toEqual({ tenantId: 1, category: 'Travel' });
+    expect(findArgs.where).toMatchObject({ tenantId: 1, category: 'Travel', NOT: { description: 'Auto-recorded subscription purchase.' } });
   });
 });
 

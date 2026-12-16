@@ -306,6 +306,7 @@ function toPublicRequest(row, { includePrescription = true } = {}) {
     out.prescription = normalizePrescriptionDrugs({
       id: row.prescription.id,
       drugs: row.prescription.drugs,
+      products: row.prescription.products,
       instructions: row.prescription.instructions ?? null,
       status: row.prescription.status ?? null,
       createdAt: row.prescription.createdAt,
@@ -360,7 +361,7 @@ const LIST_INCLUDE = {
   doctor: { select: { id: true, name: true } },
   reviewedBy: { select: { id: true, name: true } },
   prescription: {
-    select: { id: true, drugs: true, createdAt: true, status: true },
+    select: { id: true, drugs: true, products: true, createdAt: true, status: true },
   },
 };
 
@@ -383,6 +384,7 @@ const DETAIL_INCLUDE = {
     select: {
       id: true,
       drugs: true,
+      products: true,
       instructions: true,
       status: true,
       createdAt: true,
@@ -491,6 +493,7 @@ async function createRenewalRequest({ patientId, tenantId, body = {}, io }) {
     select: {
       id: true,
       drugs: true,
+      products: true,
       doctorId: true,
       status: true,
       createdAt: true,

@@ -89,7 +89,8 @@
   ],
 
   "totals": {
-    "all-js-maxKB": 11900,
+    "all-js-maxKB": 11950,
+    "//pr1758-generic-ui-polish-js": "PR #1758 expands existing lazy Generic CRM pages and shared UI without adding a runtime dependency. Linux CI measures 11902.3 KB and a fresh Windows production build measures 11908.8 KB of aggregate JS; raise the cap by 50 KB to retain 41.2 KB against the larger measurement. Per-chunk limits remain unchanged.",
     "//pr1749-dashboard-js": "PR #1749 adds dashboard customization and layout interactions across the existing lazy Dashboard route, with no new runtime dependency. CI measures 11861.3 KB total JS and a fresh Node 24 Windows build measures 11867.9 KB; raise the cap to 11900 KB to retain 32.1 KB against the larger build while preserving every existing chunk cap.",
     "//generic-ui-consistency-js": "2026-12-09: commit 75be714b expands Generic CRM page-level interactions, data-export controls, responsive behavior, and shared PageHeaderInfo/CompactStatChip UI across existing lazy routes. Linux CI measures 11703.0 KB and a fresh Node 24 Windows build measures 11705.4 KB of aggregate JS. Raise the cap by 45 KB to retain 19.6 KB against the larger measurement while preserving every entry, vendor, and feature-chunk cap.",
     "//pr1747-generic-billing-expenses": "PR #1747 adds the lazy public expense form, generic billing settings, and expense/invoice workflow UI without a new runtime dependency. The local Node 24 production build measures 11744.1 KB total JS; retain 30.9 KB for Linux CI variance.",
@@ -145,7 +146,8 @@
     "//previous-total-bump-3": "7950→8150 on 2026-09-15: PR #1441 adds lazy-loaded contact/deal profile workflows and the standalone email composer, bringing total JS to 8027.5 KB. No new runtime dependency was added; this preserves 122.5 KB headroom while retaining per-chunk limits.",
     "//previous-total-bump-2": "7850→7950 on 2026-09-10: PR #1432 added the lazy-loaded TMC teacher and parent portal screens, bringing total JS to 7885.4 KB. The feature adds no new dependency; this restores 64.6 KB of total-budget headroom while retaining the existing per-chunk limits.",
     "//previous-total-bump": "7800→7850 on 2026-09-04: PR #1404 added the wellness patient-signature workflow and pushed total JS to 7803.4 KB. This small increase restored 46.6 KB headroom; no new dependency was introduced.",
-    "all-css-maxKB": 1490,
+    "all-css-maxKB": 1495,
+    "//pr1759-demo-call-css": "PR #1759 adds the Generic Leads demo call toolbar animation, call states, recording player and transcript styles. CI run 49795914942 measured 1492.2 KB of total CSS. Allow 5 KB above the previous 1490 KB budget.",
     "//pr1749-dashboard-css": "PR #1749 adds responsive Generic dashboard cards, layout controls, and widget customization styling to the lazy Dashboard route. CI and Node 24 Windows builds measure 1466.5 KB total CSS; raise the cap to 1490 KB to retain 23.5 KB headroom, with a 135 KB per-dashboard-chunk cap.",
     "//pr1747-css-ci": "2026-12-14: PR #1747 full-validation build (run 49213180278) measures 1341.9 KB of aggregate CSS after the generic expense/invoice and billing settings UI landed alongside the scoped Generic and Travel styles. Raise the total cap by 20 KB to retain 18.1 KB headroom; all JavaScript and per-chunk caps remain unchanged.",
     "//travel-responsive-css": "2026-12-10: Travel CRM fluid typography, inbox rows and scroll layout, dashboard links, and tooltip styling add scoped CSS. A fresh branch build measures 1301.7 KB; the reported combined CI build measures 1335.7 KB against the 1340 KB cap, leaving 4.3 KB.",

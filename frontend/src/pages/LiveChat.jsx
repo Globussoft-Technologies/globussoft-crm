@@ -243,7 +243,7 @@ export default function LiveChat() {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
               <h2 style={{ margin: 0 }}>Live Chat</h2>
-              {isGeneric && <PageHeaderInfo description="Real-time visitor conversations" />}
+              {isGeneric && <PageHeaderInfo popover description="Real-time visitor conversations" />}
             </div>
             {!isGeneric && <div style={{ fontSize: 13, color: 'var(--text-secondary, #6b7280)' }}>
               Real-time visitor conversations

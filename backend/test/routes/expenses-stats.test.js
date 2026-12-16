@@ -125,6 +125,9 @@ describe('GET /api/expenses/stats', () => {
       .set('Authorization', `Bearer ${tokenFor('ADMIN')}`);
 
     expect(res.status).toBe(200);
+    expect(prisma.expense.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ NOT: { description: 'Auto-recorded subscription purchase.', title: { startsWith: 'Subscription:' } } }),
+    }));
     expect(res.body).toEqual({
       total: 0,
       byStatus: {},

@@ -258,9 +258,11 @@ describe('<CalendarSync /> — provider cards, OAuth-trigger, sync, event CRUD',
       top: 12,
       bottom: 30,
     });
-    fireEvent.pointerOver(infoButton, { pointerType: 'mouse' });
+    fireEvent.mouseEnter(infoButton);
 
-    expect(screen.getByText(description)).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByRole('tooltip')).toHaveTextContent(description);
+    expect(screen.getByRole('tooltip')).toHaveClass('page-header-info-popover');
+    expect(screen.getByRole('tooltip')).toHaveStyle({ width: '320px', top: '38px' });
   });
 
   it.each([

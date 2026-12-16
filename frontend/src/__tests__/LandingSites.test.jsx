@@ -187,6 +187,26 @@ describe('<LandingSites /> wellness generate modal', () => {
     expect(screen.queryByText('Filter by created date')).not.toBeInTheDocument();
   });
 
+  it('hides Create Blank for Generic CRM after a blank site exists, even when the filtered list is empty', async () => {
+    fetchApiMock.mockImplementation((url, opts) => String(url).startsWith('/api/landing-sites') && (!opts || !opts.method)
+      ? Promise.resolve({ pages: [], pinnedPage: null, hasMore: false, total: 0, hasBlankSite: true })
+      : defaultFetchMock(url, opts));
+    renderPage('generic');
+
+    await screen.findByText('No pages in the selected range.');
+    expect(screen.queryByRole('button', { name: /Create Blank/i })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Generate Landing Site/i })[0]).toBeInTheDocument();
+  });
+
+  it('keeps Create Blank available for Wellness when its list reports a blank site', async () => {
+    fetchApiMock.mockImplementation((url, opts) => String(url).startsWith('/api/landing-sites') && (!opts || !opts.method)
+      ? Promise.resolve({ pages: [], pinnedPage: null, hasMore: false, total: 0, hasBlankSite: true })
+      : defaultFetchMock(url, opts));
+    renderPage('wellness');
+
+    expect(await screen.findByRole('button', { name: /Create Blank/i })).toBeInTheDocument();
+  });
+
   it('renders a fixed wellness text field instead of the sector dropdown', async () => {
     const user = userEvent.setup();
     renderPage('wellness');
@@ -341,6 +361,44 @@ describe('<LandingSites /> wellness generate modal', () => {
     await user.click(screen.getByLabelText('Use custom colors'));
     expect(screen.getByText('Custom campaign colors')).toBeInTheDocument();
     expect(screen.queryByText('Custom wellness colors')).not.toBeInTheDocument();
+  });
+
+  it('uses the visible field name in the generic campaign objective error', async () => {
+    const user = userEvent.setup();
+    renderPage('generic');
+    await user.click((await screen.findAllByRole('button', { name: /Generate Landing Site/i }))[0]);
+    await user.type(screen.getByLabelText(/Campaign name/i), 'Product launch');
+    await user.type(screen.getByLabelText(/Business or organization/i), 'Northstar Digital');
+    await user.click(screen.getByRole('button', { name: 'Generate', exact: true }));
+
+    expect(notifyError).toHaveBeenCalledWith('Campaign objective is required.');
+    expect(fetchApiMock).not.toHaveBeenCalledWith('/api/landing-sites/generate', expect.anything());
+  });
+
+  it('uses the visible field name in the generic target audience error', async () => {
+    const user = userEvent.setup();
+    renderPage('generic');
+    await user.click((await screen.findAllByRole('button', { name: /Generate Landing Site/i }))[0]);
+    await user.type(screen.getByLabelText(/Campaign name/i), 'Product launch');
+    await user.type(screen.getByLabelText(/Business or organization/i), 'Northstar Digital');
+    await user.type(screen.getByLabelText(/Campaign objective/i), 'Capture leads');
+    await user.click(screen.getByRole('button', { name: 'Generate', exact: true }));
+
+    expect(notifyError).toHaveBeenCalledWith('Target audience is required.');
+    expect(fetchApiMock).not.toHaveBeenCalledWith('/api/landing-sites/generate', expect.anything());
+  });
+
+  it('requires the generic business or organization before sending a generation request', async () => {
+    const user = userEvent.setup();
+    renderPage('generic');
+    await user.click((await screen.findAllByRole('button', { name: /Generate Landing Site/i }))[0]);
+    await user.type(screen.getByLabelText(/Campaign name/i), 'Product launch');
+    await user.type(screen.getByLabelText(/Campaign objective/i), 'Capture leads');
+    await user.type(screen.getByLabelText(/Target audience/i), 'Business buyers');
+    await user.click(screen.getByRole('button', { name: 'Generate', exact: true }));
+
+    expect(notifyError).toHaveBeenCalledWith('Business or organization is required.');
+    expect(fetchApiMock).not.toHaveBeenCalledWith('/api/landing-sites/generate', expect.anything());
   });
 
   it('uses fixed chrome around the scrolling Generic generate form only', async () => {

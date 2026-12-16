@@ -6,6 +6,7 @@ const router = express.Router();
 const prisma = require("../lib/prisma");
 const { formatMoney } = require("../utils/formatMoney");
 const { reportDealTypeWhere } = require('../lib/reportDealType');
+const { getGenericCrmTimezone } = require('../lib/tenantSettings');
 
 function pdfStreamToBuffer(doc) {
   return new Promise((resolve, reject) => {
@@ -30,11 +31,27 @@ function formatExportDate(value, locale) {
   });
 }
 
+function formatGenericReportDateTime(value, timeZone) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true, timeZone,
+  }).format(date).replace(/\b(am|pm)\b/gi, period => period.toUpperCase());
+}
+
 function formatExportDateOnly(value, locale) {
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
   return date.toLocaleDateString(locale || 'en-US', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+function formatExportDateMedium(value, locale) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleDateString(locale || 'en-US', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function formatExportMoney(value, currency, locale) {
@@ -67,6 +84,27 @@ function buildWhere(req, startDate, endDate, extra = {}, field = "createdAt") {
     if (endDate) where[field].lte = new Date(endDate + 'T23:59:59.999Z');
   }
   return where;
+}
+
+// A report of actual conversations needs provider evidence. Seeded and manually
+// entered logs have no provider; dial attempts and missed calls have no talk time.
+function actualCallWhere(where) {
+  return {
+    ...where,
+    provider: { not: null },
+    status: { in: ['CONNECTED', 'COMPLETED'] },
+    duration: { gt: 0 },
+  };
+}
+
+function excludeSubscriptionPayments(where) {
+  return { ...where, NOT: { description: 'Auto-recorded subscription purchase.', title: { startsWith: 'Subscription:' } } };
+}
+
+function visiblePageWhere(req) {
+  if (!Object.prototype.hasOwnProperty.call(req.query, 'pageIds')) return {};
+  const ids = String(req.query.pageIds).split(',').filter(Boolean).map(Number).filter(Number.isSafeInteger);
+  return { id: { in: ids } };
 }
 
 function applyGenericLeadReportFilters(where, rawFilters) {
@@ -408,7 +446,7 @@ async function buildChartReport(req) {
     if (metric === "expenses") {
       const data = await prisma.expense.groupBy({
         by: ['category'],
-        where: buildWhere(req, startDate, endDate),
+        where: excludeSubscriptionPayments(buildWhere(req, startDate, endDate)),
         _sum: { amount: true },
         _count: { id: true }
       });
@@ -429,9 +467,7 @@ router.get("/query", async (req, res) => {
 });
 
 // ─── Agent Performance Summary ───
-router.get("/agent-performance", async (req, res) => {
-  try {
-    const { startDate, endDate } = req.query;
+async function getAgentPerformanceRows(req, startDate, endDate) {
     const tenantId = req.user.tenantId;
 
     const users = await prisma.user.findMany({ where: { tenantId }, select: { id: true, name: true, email: true, role: true } });
@@ -467,7 +503,20 @@ router.get("/agent-performance", async (req, res) => {
     }));
 
     agentStats.sort((a, b) => b.revenue - a.revenue);
-    res.json(agentStats);
+    return agentStats;
+}
+
+async function getExportAgentRows(req, startDate, endDate) {
+  const rows = (await getAgentPerformanceRows(req, startDate, endDate)).map((row, index) => ({ ...row, rank: index + 1 }));
+  if (!Object.prototype.hasOwnProperty.call(req.query, 'agentIds')) return rows;
+  const orderedIds = String(req.query.agentIds).split(',').map(Number).filter(Number.isSafeInteger);
+  const byId = new Map(rows.map(row => [row.id, row]));
+  return orderedIds.map(id => byId.get(id)).filter(Boolean);
+}
+
+router.get("/agent-performance", async (req, res) => {
+  try {
+    res.json(await getAgentPerformanceRows(req, req.query.startDate, req.query.endDate));
   } catch (err) {
     console.error("[Agent Performance Error]:", err);
     res.status(500).json({ error: "Failed to fetch agent performance data." });
@@ -545,7 +594,7 @@ router.get("/detailed/:type", async (req, res) => {
   try {
     const { type } = req.params;
     const {
-      startDate, endDate, ownerId, status, stage, owner, contact, source,
+      startDate, endDate, ownerId, pipelineId, status, stage, owner, contact, source,
       assignedTo, direction, agent, category, submittedBy,
       limit = '100', page, offset,
     } = req.query;
@@ -567,8 +616,16 @@ router.get("/detailed/:type", async (req, res) => {
     let findModel = null;
 
     if (type === 'deals') {
-      where = { ...baseWhere };
+      where = { ...baseWhere, deletedAt: null };
       if (ownerId) where.ownerId = parseInt(ownerId);
+      if (req.user.role === 'USER') where.ownerId = req.user.userId;
+      if (pipelineId) {
+        const selectedPipelineId = Number(pipelineId);
+        if (!Number.isInteger(selectedPipelineId) || selectedPipelineId < 1) {
+          return res.status(400).json({ error: 'Invalid pipelineId', code: 'INVALID_PIPELINE_ID' });
+        }
+        where.pipelineId = selectedPipelineId;
+      }
       if (stage || status) where.stage = String(stage || status).trim();
       if (owner) where.owner = { name: { contains: String(owner).trim() } };
       if (contact) where.contact = { name: { contains: String(contact).trim() } };
@@ -580,12 +637,19 @@ router.get("/detailed/:type", async (req, res) => {
       // Generic CRM's detailed Leads report must use the same live-record
       // scope as the Leads page; otherwise soft-deleted contacts inflate the
       // report total and can reappear in its rows.
-      if ((req.user.vertical || 'generic') === 'generic') where.deletedAt = null;
+      if ((req.user.vertical || 'generic') === 'generic') {
+        where.deletedAt = null;
+        orderBy = [{ id: 'desc' }];
+      }
       if (status) where.status = status;
       if (source) where.source = String(source).trim();
       if (assignedTo) where.assignedTo = { name: { contains: String(assignedTo).trim() } };
       if ((req.user.vertical || 'generic') === 'generic') applyGenericLeadReportFilters(where, req.query.filters);
-      include = { assignedTo: { select: { name: true, email: true } } };
+      include = {
+        assignedTo: { select: { name: true, email: true } },
+        createdBy: { select: { name: true } },
+        updatedBy: { select: { name: true } },
+      };
       countModel = prisma.contact; findModel = prisma.contact;
     } else if (type === 'tasks') {
       where = { ...baseWhere };
@@ -594,7 +658,7 @@ router.get("/detailed/:type", async (req, res) => {
       include = { user: { select: { name: true, email: true } }, contact: { select: { name: true } } };
       countModel = prisma.task; findModel = prisma.task;
     } else if (type === 'calls') {
-      where = { ...baseWhere };
+      where = actualCallWhere(baseWhere);
       if (ownerId) where.userId = parseInt(ownerId);
       if (direction) where.direction = String(direction).trim();
       if (agent) where.user = { name: { contains: String(agent).trim() } };
@@ -611,7 +675,7 @@ router.get("/detailed/:type", async (req, res) => {
       include = { contact: { select: { name: true, email: true } } };
       countModel = prisma.invoice; findModel = prisma.invoice;
     } else if (type === 'expenses') {
-      where = { ...baseWhere };
+      where = excludeSubscriptionPayments(baseWhere);
       if (status) where.status = status;
       if (category) where.category = String(category).trim();
       if (submittedBy) where.user = { name: { contains: String(submittedBy).trim() } };
@@ -658,6 +722,8 @@ router.get("/export-csv", async (req, res) => {
     const exportTenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { defaultCurrency: true, locale: true } });
     const exportCurrency = String(exportTenant?.defaultCurrency || 'USD').toUpperCase();
     const exportLocale = exportTenant?.locale || undefined;
+    const genericTimeZone = isGeneric && ['deals', 'contacts', 'calls', 'invoices', 'tasks'].includes(type) ? await getGenericCrmTimezone(tenantId) : null;
+    const reportDateTime = value => isGeneric ? formatGenericReportDateTime(value, genericTimeZone) : formatExportDate(value, exportLocale);
 
     if (type) {
       const { ownerId, status } = req.query;
@@ -665,24 +731,39 @@ router.get("/export-csv", async (req, res) => {
       let headers = [];
 
       if (type === 'deals') {
-        const where = { ...baseWhere };
+        const where = { ...baseWhere, deletedAt: null };
         if (isGeneric && selectedIds.length) where.id = { in: selectedIds };
+        Object.assign(where, visiblePageWhere(req));
         if (ownerId) where.ownerId = parseInt(ownerId);
+        if (req.user.role === 'USER') where.ownerId = req.user.userId;
+        if (req.query.pipelineId) {
+          const selectedPipelineId = Number(req.query.pipelineId);
+          if (!Number.isInteger(selectedPipelineId) || selectedPipelineId < 1) return res.status(400).json({ error: 'Invalid pipelineId', code: 'INVALID_PIPELINE_ID' });
+          where.pipelineId = selectedPipelineId;
+        }
         if (status) where.stage = status;
+        if (req.query.stage) where.stage = String(req.query.stage).trim();
+        if (req.query.owner) where.owner = { name: { contains: String(req.query.owner).trim() } };
+        if (req.query.contact) where.contact = { name: { contains: String(req.query.contact).trim() } };
+        if (isGeneric) applyGenericDetailedReportFilters(where, req.query.filters, type);
         const data = await prisma.deal.findMany({
-          where, orderBy: { createdAt: 'desc' },
+          where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           include: { contact: { select: { name: true } }, owner: { select: { name: true } } }
         });
         headers = ['Title', 'Amount', 'Stage', 'Owner', 'Contact', 'Expected Close', 'Created'];
-        rows = data.map(d => [d.title, formatExportMoney(d.amount, d.currency || exportCurrency, exportLocale), d.stage, d.owner?.name || '', d.contact?.name || '', formatExportDateOnly(d.expectedClose, exportLocale), formatExportDate(d.createdAt, exportLocale)]);
+        rows = data.map(d => [d.title, formatExportMoney(d.amount, d.currency || exportCurrency, exportLocale), d.stage, d.owner?.name || '', d.contact?.name || '', formatExportDateOnly(d.expectedClose, exportLocale), reportDateTime(d.createdAt)]);
       } else if (type === 'contacts') {
         const where = { ...baseWhere };
         if (isGeneric) where.deletedAt = null;
         if (isGeneric && selectedIds.length) where.id = { in: selectedIds };
         if (status) where.status = status;
         let data = await prisma.contact.findMany({
-          where, orderBy: { createdAt: 'desc' },
-          include: { assignedTo: { select: { name: true } } }
+          where, orderBy: isGeneric ? { id: 'desc' } : { createdAt: 'desc' },
+          include: {
+            assignedTo: { select: { name: true } },
+            createdBy: { select: { name: true } },
+            updatedBy: { select: { name: true } },
+          }
         });
         if (isGeneric) {
           const columns = parseGenericLeadExportColumns(req.query.columns);
@@ -691,29 +772,29 @@ router.get("/export-csv", async (req, res) => {
           rows = data.map(contact => columns.map(column => {
             const value = genericLeadExportValue(contact, column.key);
             return ['createdAt', 'lastUpdated'].includes(column.key)
-              ? formatExportDate(value, exportLocale)
+              ? reportDateTime(value)
               : value;
           }));
         } else {
           headers = ['Name', 'Email', 'Company', 'Status', 'Source', 'AI Score', 'Assigned To', 'Created'];
-          rows = data.map(d => [d.name, d.email, d.company || '', d.status, d.source || '', d.aiScore, d.assignedTo?.name || '', formatExportDate(d.createdAt, exportLocale)]);
+          rows = data.map(d => [d.name, d.email, d.company || '', d.status, d.source || '', d.aiScore, d.assignedTo?.name || '', reportDateTime(d.createdAt)]);
         }
       } else if (type === 'calls') {
-        const where = { ...baseWhere };
+        const where = actualCallWhere({ ...baseWhere, ...visiblePageWhere(req) });
         if (isGeneric && selectedIds.length) where.id = { in: selectedIds };
         if (ownerId) where.userId = parseInt(ownerId);
         const data = await prisma.callLog.findMany({
-          where, orderBy: { createdAt: 'desc' },
+          where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           include: { contact: { select: { name: true } }, user: { select: { name: true } } },
         });
-        headers = ['Contact', 'Duration (seconds)', 'Direction', 'Owner', 'Created'];
-        rows = data.map(d => [d.contact?.name || '', d.duration || 0, d.direction || '', d.user?.name || '', formatExportDate(d.createdAt, exportLocale)]);
+        headers = ['Contact', 'Duration', 'Direction', 'Agent', 'Date'];
+        rows = data.map(d => [d.contact?.name || '', `${Math.floor((d.duration || 0) / 60)}m ${(d.duration || 0) % 60}s`, d.direction || '', d.user?.name || '', reportDateTime(d.createdAt)]);
       } else if (type === 'invoices') {
-        const where = buildWhere(req, startDate, endDate, {}, 'issuedDate');
+        const where = { ...buildWhere(req, startDate, endDate, {}, 'issuedDate'), ...visiblePageWhere(req) };
         if (isGeneric && selectedIds.length) where.id = { in: selectedIds };
         if (status) where.status = status;
         const data = await prisma.invoice.findMany({
-          where, orderBy: { issuedDate: 'desc' },
+          where, orderBy: [{ issuedDate: 'desc' }, { id: 'desc' }],
           include: { contact: { select: { name: true } } },
         });
         headers = ['Invoice', 'Amount', 'Status', 'Contact', 'Issued', 'Due Date'];
@@ -722,48 +803,41 @@ router.get("/export-csv", async (req, res) => {
           formatExportMoney(d.amount, d.currency || exportCurrency, exportLocale),
           d.status,
           d.contact?.name || '',
-          formatExportDate(d.issuedDate, exportLocale),
-          formatExportDateOnly(d.dueDate, exportLocale),
+          reportDateTime(d.issuedDate),
+          exportFormat === 'csv' ? formatExportDateMedium(d.dueDate, exportLocale).replace(/ /g, '\u00A0') : formatExportDateMedium(d.dueDate, exportLocale),
         ]);
       } else if (type === 'expenses') {
-        const where = { ...baseWhere };
+        const where = { ...excludeSubscriptionPayments(baseWhere), ...visiblePageWhere(req) };
         if (isGeneric && selectedIds.length) where.id = { in: selectedIds };
         if (status) where.status = status;
         const data = await prisma.expense.findMany({
-          where, orderBy: { createdAt: 'desc' },
+          where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           include: { user: { select: { name: true } } },
         });
         headers = ['Title', 'Amount', 'Category', 'Status', 'Submitted By'];
         rows = data.map(d => [d.title, formatExportMoney(d.amount, d.currency || exportCurrency, exportLocale), d.category, d.status, d.user?.name || '']);
       } else if (type === 'agent-performance') {
-        const users = await prisma.user.findMany({ where: { tenantId }, select: { id: true, name: true, email: true } });
-        headers = ['Agent', 'Email', 'Deals Won', 'Revenue', 'Total Deals', 'Win Rate %', 'Tasks Done', 'Calls Made', 'Emails Sent', 'Contacts Assigned'];
-        rows = await Promise.all(users.map(async (user) => {
-          const [dw, rev, dt, tc, cm, es, ca] = await Promise.all([
-            prisma.deal.count({ where: { ...baseWhere, ownerId: user.id, stage: 'won' } }),
-            prisma.deal.aggregate({ where: { ...baseWhere, ownerId: user.id, stage: 'won' }, _sum: { amount: true } }),
-            prisma.deal.count({ where: { ...baseWhere, ownerId: user.id } }),
-            prisma.task.count({ where: { ...baseWhere, userId: user.id, status: 'Completed' } }),
-            prisma.callLog.count({ where: { ...baseWhere, userId: user.id } }),
-            prisma.emailMessage.count({ where: { ...baseWhere, userId: user.id, direction: 'OUTBOUND' } }),
-            prisma.contact.count({ where: { tenantId, assignedToId: user.id } }),
-          ]);
-          return [user.name || user.email, user.email, dw, rev._sum.amount || 0, dt, dt > 0 ? Math.round((dw / dt) * 100) : 0, tc, cm, es, ca];
-        }));
+        const agents = await getExportAgentRows(req, startDate, endDate);
+        headers = ['#', 'Agent', 'Revenue', 'Deals', 'Win %', 'Tasks', 'Calls', 'Emails', 'Leads'];
+        rows = agents.map(agent => [
+          agent.rank, `${agent.name} (${agent.role})`, formatExportMoney(agent.revenue, exportCurrency, exportLocale),
+          `${agent.dealsWon}/${agent.dealsTotal}`, `${agent.winRate}%`, agent.tasksCompleted,
+          agent.callsMade, agent.emailsSent, agent.contactsAssigned,
+        ]);
       } else {
         return res.status(400).json({ error: 'Unsupported CSV export type' });
       }
 
       if (exportFormat === "xlsx") {
         const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+        if (type === 'invoices') {
+          worksheet['!cols'] = [{ wch: 20 }, { wch: 18 }, { wch: 14 }, { wch: 24 }, { wch: 26 }, { wch: 18 }];
+        }
         if (type === 'contacts' && isGeneric) {
-          const createdColumnIndex = headers.indexOf('Created');
           worksheet['!cols'] = [];
-          worksheet['!cols'][createdColumnIndex] = { wch: 14 };
-          for (let rowIndex = 1; rowIndex <= rows.length; rowIndex += 1) {
-            const createdCell = worksheet[XLSX.utils.encode_cell({ r: rowIndex, c: createdColumnIndex })];
-            if (createdCell) createdCell.z = 'yyyy-mm-dd';
-          }
+          headers.forEach((header, index) => {
+            if (header === 'Created' || header === 'Last Updated') worksheet['!cols'][index] = { wch: 24 };
+          });
         }
         const workbook = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(workbook, worksheet, "Report");
@@ -782,7 +856,7 @@ router.get("/export-csv", async (req, res) => {
       res.setHeader("Content-Type", "text/csv");
       const exportName = type === 'contacts' && isGeneric ? 'leads' : type;
       res.setHeader("Content-Disposition", `attachment; filename=${exportName}-report.csv`);
-      return res.send(csv);
+      return res.send(/[\u0080-\uFFFF]/.test(csv) ? `\uFEFF${csv}` : csv);
     }
 
     const formatted = await buildChartReport(req);
@@ -820,7 +894,12 @@ function drawReportTable(doc, columns, rows, opts = {}) {
   const x = opts.x || 50;
   const ROW_H = opts.rowH || 20;
   const PAD = 4;
-  const totalW = columns.reduce((s, c) => s + c.width, 0);
+  const rightEdge = doc.page.width - doc.page.margins.right;
+  const availableW = Math.max(1, rightEdge - x);
+  const requestedW = columns.reduce((s, c) => s + c.width, 0);
+  const widthScale = opts.fillWidth ? availableW / requestedW : (requestedW > availableW ? availableW / requestedW : 1);
+  const fittedColumns = columns.map(column => ({ ...column, width: column.width * widthScale }));
+  const totalW = fittedColumns.reduce((s, c) => s + c.width, 0);
   let y = opts.startY != null ? opts.startY : doc.y;
 
   const header = () => {
@@ -829,7 +908,7 @@ function drawReportTable(doc, columns, rows, opts = {}) {
     doc.restore();
     doc.fillColor("#ffffff").font("Helvetica-Bold").fontSize(9);
     let cx = x;
-    for (const c of columns) {
+    for (const c of fittedColumns) {
       doc.text(String(c.header), cx + PAD, y + 6, { width: c.width - PAD * 2, align: c.align || "left", lineBreak: false, ellipsis: true });
       cx += c.width;
     }
@@ -844,19 +923,30 @@ function drawReportTable(doc, columns, rows, opts = {}) {
     return doc.y;
   }
   rows.forEach((row, i) => {
-    if (y + ROW_H > 790) { doc.addPage(); y = 50; header(); doc.font("Helvetica").fontSize(8); }
-    if (i % 2 === 1) { doc.save(); doc.rect(x, y, totalW, ROW_H).fill("#f4f6f9"); doc.restore(); }
+    const cellValues = fittedColumns.map((_column, ci) => row[ci] == null ? '' : String(row[ci]));
+    const rowHeight = opts.wrapCells
+      ? Math.max(ROW_H, ...cellValues.map((value, ci) => doc.heightOfString(value, {
+        width: Math.max(1, fittedColumns[ci].width - PAD * 2),
+        lineGap: 0,
+      }) + PAD * 2))
+      : ROW_H;
+    const bottomEdge = doc.page.height - doc.page.margins.bottom;
+    if (y + rowHeight > bottomEdge) { doc.addPage(); y = doc.page.margins.top; header(); doc.font("Helvetica").fontSize(8); }
+    if (i % 2 === 1) { doc.save(); doc.rect(x, y, totalW, rowHeight).fill("#f4f6f9"); doc.restore(); }
     doc.fillColor("#222222");
     let cx = x;
-    for (let ci = 0; ci < columns.length; ci += 1) {
-      const c = columns[ci];
-      doc.text(row[ci] == null ? "" : String(row[ci]), cx + PAD, y + 6, { width: c.width - PAD * 2, align: c.align || "left", lineBreak: false, ellipsis: true });
+    for (let ci = 0; ci < fittedColumns.length; ci += 1) {
+      const c = fittedColumns[ci];
+      doc.text(cellValues[ci], cx + PAD, y + (opts.wrapCells ? PAD : 6), {
+        width: c.width - PAD * 2,
+        ...(opts.wrapCells ? {} : { align: c.align || "left", lineBreak: false, ellipsis: true }),
+      });
       cx += c.width;
     }
     doc.save();
-    doc.moveTo(x, y + ROW_H).lineTo(x + totalW, y + ROW_H).lineWidth(0.3).strokeColor("#dddddd").stroke();
+    doc.moveTo(x, y + rowHeight).lineTo(x + totalW, y + rowHeight).lineWidth(0.3).strokeColor("#dddddd").stroke();
     doc.restore();
-    y += ROW_H;
+    y += rowHeight;
   });
   doc.y = y;
   return y;
@@ -869,6 +959,10 @@ router.get("/export-pdf", async (req, res) => {
     const type = req.query.type || (req.query.metric ? "chart" : "deals");
     const tenantId = req.user.tenantId;
     const isGeneric = (req.user.vertical || "generic") === "generic";
+    const genericPdfColumns = type === 'contacts' && isGeneric ? parseGenericLeadExportColumns(req.query.columns) : null;
+    if (genericPdfColumns && req.query.columns && genericPdfColumns.length > 8) {
+      return res.status(400).json({ error: 'PDF exports support up to 8 columns. Select fewer columns and try again.', code: 'PDF_COLUMN_LIMIT' });
+    }
     const selectedIds = String(req.query.selectedIds || "")
       .split(",")
       .map(value => Number.parseInt(value, 10))
@@ -886,8 +980,10 @@ router.get("/export-pdf", async (req, res) => {
     const chartData = isChart ? await buildChartReport(req) : null;
     const currency = isChart && ['revenue', 'invoices'].includes(metric) ? String(req.query.currency || tenant?.defaultCurrency || "USD").toUpperCase() : tenant?.defaultCurrency || "USD";
     const locale = tenant?.locale || undefined;
+    const genericTimeZone = isGeneric && ['deals', 'contacts', 'calls', 'invoices', 'tasks'].includes(type) ? await getGenericCrmTimezone(tenantId) : null;
+    const reportDateTime = value => isGeneric ? formatGenericReportDateTime(value, genericTimeZone) : formatExportDate(value, locale);
 
-    const doc = new PDFDocument({ margin: 50, size: 'A4' });
+    const doc = new PDFDocument({ margin: 50, size: 'A4', layout: type === 'contacts' && isGeneric ? 'landscape' : 'portrait' });
     const pdfBufferPromise = pdfStreamToBuffer(doc);
 
     doc.fontSize(20).text('Globussoft CRM', { align: 'center' });
@@ -899,42 +995,43 @@ router.get("/export-pdf", async (req, res) => {
     doc.moveDown(1.5);
 
     if (type === 'agent-performance') {
-      const users = await prisma.user.findMany({ where: { tenantId }, select: { id: true, name: true, email: true } });
+      const agents = await getExportAgentRows(req, startDate, endDate);
       doc.fontSize(14).fillColor('#000').text('Agent Performance Summary', { underline: true });
       doc.moveDown(0.5);
-
-      const rows = [];
-      for (const user of users) {
-        const [dw, rev, dt, tc, cm] = await Promise.all([
-          prisma.deal.count({ where: { ...baseWhere, ownerId: user.id, stage: 'won' } }),
-          prisma.deal.aggregate({ where: { ...baseWhere, ownerId: user.id, stage: 'won' }, _sum: { amount: true } }),
-          prisma.deal.count({ where: { ...baseWhere, ownerId: user.id } }),
-          prisma.task.count({ where: { ...baseWhere, userId: user.id, status: 'Completed' } }),
-          prisma.callLog.count({ where: { ...baseWhere, userId: user.id } }),
-        ]);
-        rows.push([
-          user.name || user.email,
-          String(dw),
-          formatReportPdfMoney(rev._sum.amount || 0, currency, locale),
-          String(dt),
-          `${dt > 0 ? Math.round((dw / dt) * 100) : 0}%`,
-          String(tc),
-          String(cm),
-        ]);
-      }
+      const rows = agents.map(agent => [
+        String(agent.rank), `${agent.name} (${agent.role})`,
+        formatReportPdfMoney(agent.revenue, currency, locale),
+        `${agent.dealsWon}/${agent.dealsTotal}`, `${agent.winRate}%`,
+        String(agent.tasksCompleted), String(agent.callsMade),
+        String(agent.emailsSent), String(agent.contactsAssigned),
+      ]);
       const exportPdfColumns = [
-        { header: 'Agent', width: 120 },
-        { header: 'Won', width: 45, align: 'right' },
-        { header: 'Revenue', width: 95, align: 'right' },
-        { header: 'Deals', width: 50, align: 'right' },
-        { header: 'Win %', width: 50, align: 'right' },
-        { header: 'Tasks', width: 50, align: 'right' },
-        { header: 'Calls', width: 50, align: 'right' },
+        { header: '#', width: 25 },
+        { header: 'Agent', width: 100 },
+        { header: 'Revenue', width: 80, align: 'right' },
+        { header: 'Deals', width: 45, align: 'right' },
+        { header: 'Win %', width: 45, align: 'right' },
+        { header: 'Tasks', width: 45, align: 'right' },
+        { header: 'Calls', width: 45, align: 'right' },
+        { header: 'Emails', width: 55, align: 'right' },
+        { header: 'Leads', width: 55, align: 'right' },
       ];
       drawReportTable(doc, exportPdfColumns, rows, { startY: doc.y });
     } else if (type === 'deals') {
+      const where = { ...baseWhere, deletedAt: null, ...(isGeneric && selectedIds.length ? { id: { in: selectedIds } } : {}), ...visiblePageWhere(req) };
+      if (req.query.ownerId) where.ownerId = Number.parseInt(req.query.ownerId, 10);
+      if (req.user.role === 'USER') where.ownerId = req.user.userId;
+      if (req.query.pipelineId) {
+        const selectedPipelineId = Number(req.query.pipelineId);
+        if (!Number.isInteger(selectedPipelineId) || selectedPipelineId < 1) return res.status(400).json({ error: 'Invalid pipelineId', code: 'INVALID_PIPELINE_ID' });
+        where.pipelineId = selectedPipelineId;
+      }
+      if (req.query.stage || req.query.status) where.stage = String(req.query.stage || req.query.status).trim();
+      if (req.query.owner) where.owner = { name: { contains: String(req.query.owner).trim() } };
+      if (req.query.contact) where.contact = { name: { contains: String(req.query.contact).trim() } };
+      if (isGeneric) applyGenericDetailedReportFilters(where, req.query.filters, type);
       const deals = await prisma.deal.findMany({
-        where: { ...baseWhere, ...(isGeneric && selectedIds.length ? { id: { in: selectedIds } } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
+        where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 200,
         include: { contact: { select: { name: true } }, owner: { select: { name: true } } }
       });
       doc.fontSize(14).fillColor('#000').text(`Deals Report (${deals.length} records)`, { underline: true });
@@ -945,29 +1042,37 @@ router.get("/export-pdf", async (req, res) => {
         d.stage || '—',
         d.owner?.name || 'N/A',
         d.contact?.name || 'N/A',
+        formatExportDateOnly(d.expectedClose, locale),
+        reportDateTime(d.createdAt),
       ]);
       drawReportTable(doc, [
-        { header: 'Title', width: 165 },
-        { header: 'Amount', width: 80, align: 'right' },
-        { header: 'Stage', width: 70 },
-        { header: 'Owner', width: 90 },
-        { header: 'Contact', width: 90 },
+        { header: 'Title', width: 105 },
+        { header: 'Amount', width: 70, align: 'right' },
+        { header: 'Stage', width: 55 },
+        { header: 'Owner', width: 65 },
+        { header: 'Contact', width: 65 },
+        { header: 'Expected Close', width: 70 },
+        { header: 'Created', width: 95 },
       ], rows, { startY: doc.y });
     } else if (type === 'contacts') {
       let contacts = await prisma.contact.findMany({
-        where: { tenantId, ...baseWhere, ...(isGeneric ? { deletedAt: null, ...(selectedIds.length ? { id: { in: selectedIds } } : {}) } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
-        include: { assignedTo: { select: { name: true } } }
+        where: { tenantId, ...baseWhere, ...(isGeneric ? { deletedAt: null, ...(selectedIds.length ? { id: { in: selectedIds } } : {}) } : {}) }, orderBy: isGeneric ? { id: 'desc' } : { createdAt: 'desc' }, take: 200,
+        include: {
+          assignedTo: { select: { name: true } },
+          createdBy: { select: { name: true } },
+          updatedBy: { select: { name: true } },
+        }
       });
       if (isGeneric) contacts = await attachGenericLeadCustomFields(contacts, tenantId);
       doc.fontSize(14).fillColor('#000').text(`${isGeneric ? 'Leads' : 'Contacts'} Report (${contacts.length} records)`, { underline: true });
       doc.moveDown(0.5);
-      const exportColumns = isGeneric ? parseGenericLeadExportColumns(req.query.columns) : null;
+      const exportColumns = genericPdfColumns;
       const rows = isGeneric
         ? contacts.map(contact => exportColumns.map(column => {
           const value = genericLeadExportValue(contact, column.key);
           return ['createdAt', 'lastUpdated'].includes(column.key) && value
-            ? new Date(value).toLocaleDateString(locale)
-            : (value || 'â€”');
+            ? reportDateTime(value)
+            : (value === null || value === undefined || value === '' ? '-' : String(value));
         }))
         : contacts.map((c) => [
         c.name || '—', c.email || '—', c.status || '—', c.source || '—', c.assignedTo?.name || '—',
@@ -984,7 +1089,7 @@ router.get("/export-pdf", async (req, res) => {
         { header: isGeneric ? 'Sales Owner' : 'Assigned To', width: isGeneric ? 90 : 95 },
         ...(isGeneric ? [{ header: 'Created', width: 75 }] : []),
       ];
-      drawReportTable(doc, contactPdfColumns, rows, { startY: doc.y });
+      drawReportTable(doc, contactPdfColumns, rows, { startY: doc.y, fillWidth: isGeneric, wrapCells: isGeneric });
     } else if (type === 'tasks') {
       const tasks = await prisma.task.findMany({
         where: baseWhere, orderBy: { createdAt: 'desc' }, take: 200,
@@ -995,7 +1100,7 @@ router.get("/export-pdf", async (req, res) => {
       const rows = tasks.map((t) => [
         t.title || '—',
         t.status || '—',
-        t.dueDate ? new Date(t.dueDate).toLocaleDateString(locale) : '—',
+        t.dueDate ? (isGeneric ? reportDateTime(t.dueDate) : new Date(t.dueDate).toLocaleDateString(locale)) : '—',
         t.user?.name || '—',
         t.contact?.name || '—',
       ]);
@@ -1008,23 +1113,24 @@ router.get("/export-pdf", async (req, res) => {
       ], rows, { startY: doc.y });
     } else if (type === 'calls') {
       const calls = await prisma.callLog.findMany({
-        where: { ...baseWhere, ...(isGeneric && selectedIds.length ? { id: { in: selectedIds } } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
+        where: actualCallWhere({ ...baseWhere, ...(isGeneric && selectedIds.length ? { id: { in: selectedIds } } : {}), ...visiblePageWhere(req) }), orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 200,
         include: { user: { select: { name: true } }, contact: { select: { name: true } } },
       });
       doc.fontSize(14).fillColor('#000').text(`Call Logs Report (${calls.length} records)`, { underline: true });
       doc.moveDown(0.5);
       const rows = calls.map((call) => [
-        call.contact?.name || '—', String(call.duration || 0), call.direction || '—', call.user?.name || '—',
+        call.contact?.name || '—', `${Math.floor((call.duration || 0) / 60)}m ${(call.duration || 0) % 60}s`, call.direction || '—', call.user?.name || '—', reportDateTime(call.createdAt),
       ]);
       drawReportTable(doc, [
-        { header: 'Contact', width: 150 },
-        { header: 'Duration (sec)', width: 90, align: 'right' },
-        { header: 'Direction', width: 90 },
-        { header: 'Owner', width: 150 },
+        { header: 'Contact', width: 120 },
+        { header: 'Duration', width: 65, align: 'right' },
+        { header: 'Direction', width: 80 },
+        { header: 'Agent', width: 100 },
+        { header: 'Date', width: 135 },
       ], rows, { startY: doc.y });
     } else if (type === 'invoices') {
       const invoices = await prisma.invoice.findMany({
-        where: { ...buildWhere(req, startDate, endDate, {}, 'issuedDate'), ...(isGeneric && selectedIds.length ? { id: { in: selectedIds } } : {}) }, orderBy: { issuedDate: 'desc' }, take: 200,
+        where: { ...buildWhere(req, startDate, endDate, {}, 'issuedDate'), ...(isGeneric && selectedIds.length ? { id: { in: selectedIds } } : {}), ...visiblePageWhere(req) }, orderBy: [{ issuedDate: 'desc' }, { id: 'desc' }], take: 200,
         include: { contact: { select: { name: true } } },
       });
       doc.fontSize(14).fillColor('#000').text(`Invoices Report (${invoices.length} records)`, { underline: true });
@@ -1034,20 +1140,20 @@ router.get("/export-pdf", async (req, res) => {
         formatReportPdfMoney(invoice.amount, invoice.currency || currency, locale),
         invoice.status || '—',
         invoice.contact?.name || '—',
-        formatExportDate(invoice.issuedDate, locale),
-        formatExportDateOnly(invoice.dueDate, locale),
+        reportDateTime(invoice.issuedDate),
+        formatExportDateMedium(invoice.dueDate, locale),
       ]);
       drawReportTable(doc, [
-        { header: 'Invoice', width: 120 },
-        { header: 'Amount', width: 100, align: 'right' },
-        { header: 'Status', width: 90 },
-        { header: 'Contact', width: 130 },
-        { header: 'Issued', width: 110 },
-        { header: 'Due Date', width: 85 },
+        { header: 'Invoice', width: 82 },
+        { header: 'Amount', width: 82, align: 'right' },
+        { header: 'Status', width: 65 },
+        { header: 'Contact', width: 86 },
+        { header: 'Issued', width: 105 },
+        { header: 'Due Date', width: 75 },
       ], rows, { startY: doc.y });
     } else if (type === 'expenses') {
       const expenses = await prisma.expense.findMany({
-        where: { ...baseWhere, ...(isGeneric && selectedIds.length ? { id: { in: selectedIds } } : {}) }, orderBy: { createdAt: 'desc' }, take: 200,
+        where: excludeSubscriptionPayments({ ...baseWhere, ...(isGeneric && selectedIds.length ? { id: { in: selectedIds } } : {}), ...visiblePageWhere(req) }), orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 200,
         include: { user: { select: { name: true } } },
       });
       doc.fontSize(14).fillColor('#000').text(`Expenses Report (${expenses.length} records)`, { underline: true });

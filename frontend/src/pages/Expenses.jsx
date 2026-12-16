@@ -129,7 +129,7 @@ function encodeExpenseNotes(payment) {
   return encodePayment(payment);
 }
 
-function paymentModeLabel(notes) {
+function paymentModeLabel(notes, formatAmount = formatMoney) {
   if (!notes) return '\u2014';
 
   try {
@@ -139,7 +139,7 @@ function paymentModeLabel(notes) {
 
     const entries = PAYMENT_METHODS
       .filter(method => Number(payment[method]) > 0)
-      .map(method => `${method === 'upi' ? 'UPI' : method[0].toUpperCase() + method.slice(1)} (${formatMoney(payment[method])})`);
+      .map(method => `${method === 'upi' ? 'UPI' : method[0].toUpperCase() + method.slice(1)} (${formatAmount(payment[method])})`);
 
     return entries.length ? entries.join(' + ') : '\u2014';
   } catch {
@@ -491,7 +491,7 @@ export default function Expenses() {
     const name = await notify.prompt({
       title: 'Add Expense Type',
       message: 'Enter the new expense type name.',
-      placeholder: 'e.g. Client Gifts',
+      placeholder: 'Enter the expense type',
       confirmText: 'Add type',
     });
     const trimmed = String(name || '').trim();
@@ -794,7 +794,7 @@ export default function Expenses() {
         <div>
         <h1 className="finance-page__title" style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <Receipt size={26} color="var(--accent-color)" /> Expense Management
-          {isGeneric && <PageHeaderInfo description="Track, approve, and reimburse team expenses." />}
+          {isGeneric && <PageHeaderInfo popover description="Track, approve, and reimburse team expenses." />}
         </h1>
         {!isGeneric && <p className="finance-page__subtitle" style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
           Track, approve, and reimburse team expenses.
@@ -1217,7 +1217,7 @@ export default function Expenses() {
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 0.7fr) minmax(0, 1.3fr)', gap: '0.75rem 1rem', fontSize: '0.9rem' }}>
               <strong>Title</strong><span>{selectedExpense.title || '—'}</span>
               <strong>Amount</strong><span style={{ color: '#10b981', fontWeight: 600 }}>{formatExpenseAmount(selectedExpense.amount, selectedExpense.currency)}</span>
-              <strong>Payment Mode</strong><span style={{ overflowWrap: 'anywhere' }}>{paymentModeLabel(selectedExpense.notes)}</span>
+              <strong>Payment Mode</strong><span style={{ overflowWrap: 'anywhere' }}>{paymentModeLabel(selectedExpense.notes, isGeneric ? (amount) => formatExpenseAmount(amount, selectedExpense.currency) : formatMoney)}</span>
               <strong>Category</strong><span><CategoryBadge category={selectedExpense.category} /></span>
               <strong>Status</strong><span><StatusBadge status={selectedExpense.status} /></span>
               <strong>{isGeneric ? 'Created By' : 'User'}</strong><span>{selectedExpense.user?.name || selectedExpense.user?.email || selectedExpense.submitterName || '—'}</span>
@@ -1491,7 +1491,7 @@ export default function Expenses() {
                               </button>
                             </>
                           )}
-                          {exp.status === 'Approved' && canReviewExpenses && (
+                          {!isGeneric && exp.status === 'Approved' && canReviewExpenses && (
                             <button
                               onClick={() => updateStatus(exp.id, 'Reimbursed')}
                               title="Mark Reimbursed"

@@ -2626,7 +2626,7 @@ function TenantCalendarSync({ tenantVertical, storageScope }) {
             <h2 style={{ fontSize: "1.5rem", fontWeight: "bold", margin: 0 }}>
               Calendar Sync
             </h2>
-            {isGenericTenant && <PageHeaderInfo description="Connect your Google and Outlook calendars to sync meetings into the CRM" />}
+            {isGenericTenant && <PageHeaderInfo popover description="Connect your Google and Outlook calendars to sync meetings into the CRM" />}
           </div>
           {!isGenericTenant && (
             <p

@@ -239,9 +239,9 @@ describe("<Inbox />", () => {
       top: 12,
       bottom: 30,
     });
-    fireEvent.pointerOver(infoButton, { pointerType: "mouse" });
+    fireEvent.mouseEnter(infoButton);
 
-    expect(screen.getByText(description)).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByRole('tooltip')).toHaveTextContent(description);
   });
 
   it.each(["wellness", "travel"])("keeps the inbox description inline for %s tenants", async (vertical) => {
@@ -922,7 +922,14 @@ describe("<Inbox />", () => {
     const meetingEmail = {
       ...sampleInboxEmail,
       subject: "Your Conversation with TMC is Confirmed",
-      body: '<div style="font-family:Arial"><div>Hi Asim shaw,</div><div>Your conversation is confirmed.</div><div><a href="https://zoom.us/j/123">Join Meeting</a></div><div><img src="https://example.com/logo.png" alt="TMC logo" /></div></div>',
+      body: `<table width="100%" cellpadding="0" cellspacing="0">
+        <tr><td align="center"><img src="https://example.com/logo.png" width="160" alt="TMC logo" /></td></tr>
+        <tr><td style="padding: 12px">
+          <p>Hi Asim shaw,</p>
+          <p>Your conversation is confirmed.</p>
+          <a href="https://zoom.us/j/123">Join Meeting</a>
+        </td></tr>
+      </table>`,
     };
     fetchApiMock.mockImplementation((url, opts) => {
       if (!opts || !opts.method || opts.method === "GET") {
@@ -940,7 +947,11 @@ describe("<Inbox />", () => {
 
     expect(await screen.findByText("Hi Asim shaw,")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Join Meeting" })).toHaveAttribute("href", "https://zoom.us/j/123");
-    expect(screen.getByRole("img", { name: "TMC logo" })).toBeInTheDocument();
+    const logo = screen.getByRole("img", { name: "TMC logo" });
+    expect(logo).toHaveAttribute("width", "160");
+    expect(logo.closest("td")).toHaveAttribute("align", "center");
+    expect(logo.closest(".inbox-email-body")).toHaveStyle({ whiteSpace: "normal" });
+    expect(screen.getByText("Hi Asim shaw,").closest("td")).toHaveStyle({ padding: "12px" });
     expect(screen.queryByText(/<div style=/)).not.toBeInTheDocument();
   });
 

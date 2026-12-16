@@ -74,8 +74,8 @@ const GENERIC_WIDGETS = [
   },
   {
     key: 'generic-missed-callified-leads',
-    title: 'Leads Missed Callified Call',
-    description: 'Leads that have not received a Callified call.',
+    title: 'Leads Not Yet Called',
+    description: 'Leads that have not yet received a Callified call.',
     category: 'Dashboard KPIs',
     requiredPermissions: [{ module: 'leads', action: 'read' }],
     defaultRoleKeys: [],
@@ -114,7 +114,7 @@ const GENERIC_WIDGETS = [
   },
   {
     key: 'generic-deals-analytics',
-    title: 'Pipeline Forecast',
+    title: 'Open Pipeline by Stage',
     description: 'Pipeline value broken down by deal stage.',
     category: 'Dashboard Panels',
     requiredPermissions: [{ module: 'deals', action: 'read' }],

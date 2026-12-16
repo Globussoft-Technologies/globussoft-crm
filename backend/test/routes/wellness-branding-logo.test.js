@@ -62,12 +62,12 @@ s3Service.extractKeyFromUrl = vi.fn((url) =>
 const wellnessRouter = requireCJS('../../routes/wellness');
 const permissionModule = requireCJS('../../middleware/requirePermission');
 
-function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN', permissions } = {}) {
+function makeApp({ tenantId = 1, userId = 7, role = 'ADMIN', permissions, vertical = 'wellness' } = {}) {
   if (permissions) {
     permissionModule.PERMISSION_CACHE.set(`${tenantId}::${userId}`, {
       permissions: new Set(permissions),
       timestamp: Date.now(),
-      vertical: 'wellness',
+      vertical,
     });
   }
   const app = express();
@@ -106,7 +106,7 @@ describe('POST /api/wellness/branding/logo — S3 upload + replace-deletes-old',
       .post('/api/wellness/branding/logo')
       .attach('logo', PNG, 'logo.png');
     expect(res.status).toBe(403);
-    expect(res.body.code).toBe('WELLNESS_ROLE_FORBIDDEN');
+    expect(res.body.code).toBe('RBAC_DENIED');
     expect(s3Service.uploadImage).not.toHaveBeenCalled();
   });
 
@@ -117,6 +117,19 @@ describe('POST /api/wellness/branding/logo — S3 upload + replace-deletes-old',
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/no logo file/i);
     expect(s3Service.uploadImage).not.toHaveBeenCalled();
+  });
+
+  test('generic tenant admin with settings.manage can upload its logo', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic', logoUrl: null });
+    const res = await request(makeApp({ permissions: ['settings.manage'], vertical: 'generic' }))
+      .post('/api/wellness/branding/logo')
+      .attach('logo', PNG, 'logo.png');
+
+    expect(res.status).toBe(200);
+    expect(prisma.tenant.update).toHaveBeenCalledWith({
+      where: { id: 1 },
+      data: { logoUrl: res.body.logoUrl },
+    });
   });
 
   test('200 happy path: uploads to S3, persists the URL, deletes nothing when no prior logo', async () => {

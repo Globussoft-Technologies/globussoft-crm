@@ -85,7 +85,7 @@ export default function GoogleMapsSettingsCard({ onConnectionStatusChange } = {}
               style={{ flex: 1, minWidth: 0 }}
             />
             <button type="button" className="btn-secondary" aria-label={showKey ? 'Hide Google Maps API key' : 'Show Google Maps API key'} onClick={() => setShowKey((current) => !current)} style={{ padding: '0.6rem 0.8rem' }}>
-              {showKey ? <EyeOff size={18} /> : <Eye size={18} />}
+              {showKey ? <Eye size={18} /> : <EyeOff size={18} />}
             </button>
           </div>
           <p style={{ margin: '0.45rem 0 0', color: 'var(--text-secondary)', fontSize: '0.78rem', lineHeight: 1.45 }}>

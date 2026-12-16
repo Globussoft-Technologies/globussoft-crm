@@ -123,6 +123,7 @@ prisma.invoice.count = vi.fn();
 prisma.expense = prisma.expense || {};
 prisma.expense.findMany = vi.fn();
 prisma.expense.groupBy = vi.fn();
+prisma.expense.count = vi.fn();
 prisma.user = prisma.user || {};
 prisma.user.findMany = vi.fn();
 prisma.user.findFirst = vi.fn();
@@ -171,6 +172,7 @@ beforeEach(() => {
   prisma.invoice.count.mockReset().mockResolvedValue(0);
   prisma.expense.findMany.mockReset();
   prisma.expense.groupBy.mockReset();
+  prisma.expense.count.mockReset().mockResolvedValue(0);
   prisma.user.findMany.mockReset();
   prisma.user.findFirst.mockReset();
   prisma.callLog.findMany.mockReset();
@@ -460,6 +462,29 @@ describe('GET /leaderboard — ranks users by metric', () => {
 // ─────────────────────────────────────────────────────────────────────────
 
 describe('GET /detailed/:type — raw table dumps', () => {
+  test('call report and exports require provider-confirmed talk time', async () => {
+    prisma.callLog.findMany.mockResolvedValue([]);
+    prisma.callLog.count.mockResolvedValue(0);
+    const app = makeApp({ vertical: 'generic' });
+    const detail = await request(app).get('/api/reports/detailed/calls?page=1&limit=10');
+    expect(detail.status).toBe(200);
+    expect(detail.body.total).toBe(0);
+    const actualWhere = {
+      tenantId: 1,
+      provider: { not: null },
+      status: { in: ['CONNECTED', 'COMPLETED'] },
+      duration: { gt: 0 },
+    };
+    expect(prisma.callLog.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: actualWhere }));
+    expect(prisma.callLog.count).toHaveBeenCalledWith({ where: actualWhere });
+
+    const csv = await request(app).get('/api/reports/export-csv?type=calls');
+    expect(csv.status).toBe(200);
+    expect(prisma.callLog.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: actualWhere }));
+    const pdf = await request(app).get('/api/reports/export-pdf?type=calls');
+    expect(pdf.status).toBe(200);
+    expect(prisma.callLog.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: actualWhere }));
+  });
   test('type=contacts attaches Generic CRM custom field values for report columns', async () => {
     prisma.contact.findMany.mockResolvedValue([{ id: 7, name: 'Asha' }]);
     prisma.contact.count.mockResolvedValue(1);
@@ -504,6 +529,22 @@ describe('GET /detailed/:type — raw table dumps', () => {
     ]);
   });
 
+  test('type=deals excludes deleted deals and limits users to their own deals', async () => {
+    prisma.deal.findMany.mockResolvedValue([]);
+    prisma.deal.count.mockResolvedValue(0);
+
+    const res = await request(makeApp({ role: 'USER', userId: 7 }))
+      .get('/api/reports/detailed/deals?ownerId=10&pipelineId=3&page=1');
+
+    expect(res.status).toBe(200);
+    expect(prisma.deal.findMany.mock.calls[0][0].where).toEqual(expect.objectContaining({
+      tenantId: 1, deletedAt: null, ownerId: 7, pipelineId: 3,
+    }));
+    expect(prisma.deal.count.mock.calls[0][0].where).toEqual(expect.objectContaining({
+      tenantId: 1, deletedAt: null, ownerId: 7, pipelineId: 3,
+    }));
+  });
+
   test('type=invoices uses issuedDate plus id for deterministic pagination', async () => {
     prisma.invoice.findMany.mockResolvedValue([]);
     prisma.invoice.count.mockResolvedValue(0);
@@ -532,6 +573,8 @@ describe('GET /detailed/:type — raw table dumps', () => {
     expect(res.body.total).toBe(178);
     expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { tenantId: 1, deletedAt: null },
+      orderBy: [{ id: 'desc' }],
+      include: expect.objectContaining({ createdBy: { select: { name: true } }, updatedBy: { select: { name: true } } }),
     }));
     expect(prisma.contact.count).toHaveBeenCalledWith({
       where: { tenantId: 1, deletedAt: null },
@@ -580,6 +623,97 @@ describe('GET /detailed/:type — raw table dumps', () => {
 // ─────────────────────────────────────────────────────────────────────────
 // GET /export-csv
 // ─────────────────────────────────────────────────────────────────────────
+
+test('expense reports exclude auto-recorded subscription purchases from rows, totals, charts, and CSV', async () => {
+  const subscriptionFilter = { NOT: { description: 'Auto-recorded subscription purchase.', title: { startsWith: 'Subscription:' } } };
+  prisma.expense.findMany.mockResolvedValue([]);
+  prisma.expense.groupBy.mockResolvedValue([]);
+  prisma.tenant.findUnique.mockResolvedValue({ defaultCurrency: 'INR', locale: 'en-IN' });
+
+  const app = makeApp();
+  expect((await request(app).get('/api/reports/detailed/expenses?page=1')).status).toBe(200);
+  expect(prisma.expense.findMany.mock.calls[0][0].where).toEqual(expect.objectContaining(subscriptionFilter));
+  expect(prisma.expense.count.mock.calls[0][0].where).toEqual(expect.objectContaining(subscriptionFilter));
+
+  expect((await request(app).get('/api/reports/query?metric=expenses')).status).toBe(200);
+  expect(prisma.expense.groupBy.mock.calls[0][0].where).toEqual(expect.objectContaining(subscriptionFilter));
+
+  expect((await request(app).get('/api/reports/export-csv?type=expenses')).status).toBe(200);
+  expect(prisma.expense.findMany.mock.calls[1][0].where).toEqual(expect.objectContaining(subscriptionFilter));
+});
+
+test('exports a populated INR expense page as CSV and PDF', async () => {
+  prisma.expense.findMany.mockResolvedValue([{
+    id: 4, title: 'Team lunch', amount: 320, currency: 'INR', category: 'General',
+    status: 'Approved', user: { name: 'Rajesh Sharma' },
+  }]);
+  prisma.tenant.findUnique.mockResolvedValue({ defaultCurrency: 'INR', locale: 'en-IN' });
+  prisma.tenantSetting.findUnique.mockRejectedValue(new Error('Timezone setting unavailable'));
+  const app = makeApp();
+  const csv = await request(app).get('/api/reports/export-csv?type=expenses&pageIds=4');
+  expect(csv.status).toBe(200);
+  expect(csv.text).toContain('Team lunch');
+  const pdf = await request(app).get('/api/reports/export-pdf?type=expenses&pageIds=4');
+  expect(pdf.status).toBe(200);
+  expect(pdf.headers['content-type']).toMatch(/application\/pdf/);
+});
+
+test('agent CSV and PDF use the performance table columns and visible revenue order', async () => {
+  const PDFDocument = requireCJS('pdfkit');
+  const textSpy = vi.spyOn(PDFDocument.prototype, 'text');
+  prisma.user.findMany.mockResolvedValue([
+    { id: 1, name: 'Lower', role: 'USER' },
+    { id: 2, name: 'Higher', role: 'MANAGER' },
+  ]);
+  prisma.deal.aggregate.mockImplementation(({ where }) => Promise.resolve({ _sum: { amount: where.ownerId === 2 ? 200 : 100 } }));
+  try {
+    const app = makeApp();
+    const csv = await request(app).get('/api/reports/export-csv?type=agent-performance&agentIds=2,1');
+    expect(csv.status).toBe(200);
+    expect(csv.text.replace(/^\uFEFF/, '').split('\n')[0]).toBe('#,Agent,Revenue,Deals,Win %,Tasks,Calls,Emails,Leads');
+    expect(csv.text.indexOf('Higher (MANAGER)')).toBeLessThan(csv.text.indexOf('Lower (USER)'));
+
+    const pdf = await request(app).get('/api/reports/export-pdf?type=agent-performance&agentIds=2,1');
+    expect(pdf.status).toBe(200);
+    const written = textSpy.mock.calls.map(([value]) => String(value));
+    expect(written).toEqual(expect.arrayContaining(['#', 'Agent', 'Revenue', 'Deals', 'Win %', 'Tasks', 'Calls', 'Emails', 'Leads']));
+    expect(written).not.toContain('Won');
+    expect(written.indexOf('Higher (MANAGER)')).toBeLessThan(written.indexOf('Lower (USER)'));
+  } finally {
+    textSpy.mockRestore();
+  }
+});
+
+test('deal exports use the same pipeline and live-deal scope as the detailed table', async () => {
+  prisma.deal.findMany.mockResolvedValue([]);
+  prisma.tenant.findUnique.mockResolvedValue({ defaultCurrency: 'INR', locale: 'en-IN' });
+  const app = makeApp({ role: 'USER', userId: 7 });
+  const query = 'type=deals&pipelineId=3&ownerId=10&stage=new';
+
+  const csv = await request(app).get(`/api/reports/export-csv?${query}`);
+  expect(csv.status).toBe(200);
+  expect(prisma.deal.findMany.mock.calls[0][0].where).toEqual(expect.objectContaining({
+    tenantId: 1, pipelineId: 3, ownerId: 7, stage: 'new', deletedAt: null,
+  }));
+
+  const pdf = await request(app).get(`/api/reports/export-pdf?${query}`);
+  expect(pdf.status).toBe(200);
+  expect(prisma.deal.findMany.mock.calls[1][0].where).toEqual(expect.objectContaining({
+    tenantId: 1, pipelineId: 3, ownerId: 7, stage: 'new', deletedAt: null,
+  }));
+});
+
+test.each([
+  ['deals', 'deal'], ['invoices', 'invoice'], ['expenses', 'expense'], ['calls', 'callLog'],
+])('%s exports only IDs on the visible table page', async (type, model) => {
+  prisma[model].findMany.mockResolvedValue([]);
+  prisma.tenant.findUnique.mockResolvedValue({ defaultCurrency: 'INR', locale: 'en-IN' });
+  const app = makeApp();
+  expect((await request(app).get(`/api/reports/export-csv?type=${type}&pageIds=4,9`)).status).toBe(200);
+  expect(prisma[model].findMany.mock.calls[0][0].where).toEqual(expect.objectContaining({ tenantId: 1, id: { in: [4, 9] } }));
+  expect((await request(app).get(`/api/reports/export-pdf?type=${type}&pageIds=4,9`)).status).toBe(200);
+  expect(prisma[model].findMany.mock.calls[1][0].where).toEqual(expect.objectContaining({ tenantId: 1, id: { in: [4, 9] } }));
+});
 
 describe('GET /export-csv — CSV blob streaming', () => {
   test('matches the chart conversion and renamed legacy deal-type filter', async () => {
@@ -662,11 +796,11 @@ describe('GET /export-csv — CSV blob streaming', () => {
       .get('/api/reports/export-csv?type=invoices&currency=CAD');
 
     expect(res.status).toBe(200);
-    expect(res.text.split('\n')[0]).toBe('Invoice,Amount,Status,Contact,Issued,Due Date');
+    expect(res.text.replace(/^\uFEFF/, '').split('\n')[0]).toBe('Invoice,Amount,Status,Contact,Issued,Due Date');
     expect(res.text).toContain('INV-1');
     expect(res.text).toContain('twest');
-    expect(res.text).toMatch(/12\/15\/2026, \d{1,2}:\d{2} [AP]M/);
-    expect(res.text).toMatch(/12\/17\/2026/);
+    expect(res.text).toContain('15 Dec 2026, 11:00 AM');
+    expect(res.text).toContain('Dec\u00A017,\u00A02026');
     expect(res.text).toContain('CA$');
 
     const xlsx = await request(makeApp({ vertical: 'generic' }))
@@ -677,11 +811,12 @@ describe('GET /export-csv — CSV blob streaming', () => {
         response.on('data', (chunk) => chunks.push(chunk));
         response.on('end', () => callback(null, Buffer.concat(chunks)));
       });
-    const workbook = requireCJS('xlsx').read(xlsx.body, { type: 'buffer' });
+    const workbook = requireCJS('xlsx').read(xlsx.body, { type: 'buffer', cellStyles: true });
     const rows = requireCJS('xlsx').utils.sheet_to_json(workbook.Sheets.Report, { header: 1, raw: false });
     expect(rows[0]).toEqual(['Invoice', 'Amount', 'Status', 'Contact', 'Issued', 'Due Date']);
-    expect(rows[1][4]).toMatch(/12\/15\/2026/);
-    expect(rows[1][5]).toMatch(/12\/17\/2026/);
+    expect(rows[1][4]).toBe('15 Dec 2026, 11:00 AM');
+    expect(rows[1][5]).toBe('Dec 17, 2026');
+    expect(workbook.Sheets.Report['!cols'][5].wch).toBe(18);
   });
 
   test.each(['csv', 'xlsx'])('Generic Leads %s export uses table terminology, created date, and live rows only', async (format) => {
@@ -709,11 +844,13 @@ describe('GET /export-csv — CSV blob streaming', () => {
     expect(res.headers['content-disposition']).toContain(`filename=leads-report.${format}`);
     expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { tenantId: 1, deletedAt: null },
+      orderBy: { id: 'desc' },
     }));
     if (format === 'csv') {
       const csv = res.body.toString('utf8');
       expect(csv.split('\n')[0]).toBe('Name,Email,Company,Status,Source,AI Score,Sales Owner,Created');
       expect(csv).toContain('"Rajesh Sharma"');
+      expect(csv).toContain('27 Nov 2026, 5:30 AM');
     } else {
       const XLSX = requireCJS('xlsx');
       const workbook = XLSX.read(res.body, {
@@ -726,8 +863,8 @@ describe('GET /export-csv — CSV blob streaming', () => {
       expect(rows[0]).toEqual(['Name', 'Email', 'Company', 'Status', 'Source', 'AI Score', 'Sales Owner', 'Created']);
       expect(rows[1][6]).toBe('Rajesh Sharma');
       expect(rows[1][7]).toBeTruthy();
-      expect(sheet.H2.z).toBe('yyyy-mm-dd');
-      expect(sheet['!cols'][7].wch).toBeGreaterThanOrEqual(14);
+      expect(rows[1][7]).toMatch(/^\d{2} [A-Za-z]{3} 2026, \d{1,2}:\d{2} [AP]M$/);
+      expect(sheet['!cols'][7].wch).toBeGreaterThanOrEqual(24);
     }
   });
 
@@ -846,26 +983,34 @@ describe('GET /export-pdf — PDF blob streaming', () => {
       prisma.contact.findMany.mockResolvedValue([{
         name: 'Kanchan Gupta',
         email: 'kanchan@example.test',
+        phone: null,
         status: 'Lead',
         source: 'Organic',
         assignedTo: { name: 'Rajesh Sharma' },
+        createdBy: { name: 'Rajesh Sharma' },
+        updatedBy: { name: 'Rajesh Sharma' },
         createdAt: new Date('2026-11-27T00:00:00.000Z'),
       }]);
 
+      const columns = ['name', 'phone', 'assignedTo', 'createdBy', 'updatedBy', 'createdAt'].map(key => ({ key, label: key === 'assignedTo' ? 'Sales Owner' : key === 'createdAt' ? 'Created' : key }));
       const res = await request(makeApp({ vertical: 'generic' }))
-        .get('/api/reports/export-pdf?type=contacts');
+        .get(`/api/reports/export-pdf?type=contacts&columns=${encodeURIComponent(JSON.stringify(columns))}`);
 
       expect(res.status).toBe(200);
       expect(res.headers['content-disposition']).toContain('filename=leads-report.pdf');
       expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
         where: { tenantId: 1, deletedAt: null },
+        orderBy: { id: 'desc' },
+        include: expect.objectContaining({ createdBy: { select: { name: true } }, updatedBy: { select: { name: true } } }),
       }));
       const written = textSpy.mock.calls.map(([value]) => String(value));
       expect(written).toContain('Leads Report (1 records)');
       expect(written).toContain('Sales Owner');
       expect(written).toContain('Created');
       expect(written).toContain('Rajesh Sharma');
-      expect(written).toContain(new Date('2026-11-27T00:00:00.000Z').toLocaleDateString('en-US'));
+      expect(written).toContain('-');
+      expect(written.some(value => value.includes('â€'))).toBe(false);
+      expect(written).toContain('27 Nov 2026, 5:30 AM');
     } finally {
       textSpy.mockRestore();
     }
@@ -881,6 +1026,16 @@ describe('GET /export-pdf — PDF blob streaming', () => {
     expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { tenantId: 1, deletedAt: null, id: { in: [42, 43] } },
     }));
+  });
+
+  test('Generic Leads PDF rejects explicitly selected exports with more than 8 columns', async () => {
+    const columns = Array.from({ length: 9 }, (_, index) => ({ key: `field${index}`, label: `Field ${index}` }));
+    const res = await request(makeApp({ vertical: 'generic' }))
+      .get(`/api/reports/export-pdf?type=contacts&columns=${encodeURIComponent(JSON.stringify(columns))}`);
+
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('PDF_COLUMN_LIMIT');
+    expect(prisma.contact.findMany).not.toHaveBeenCalled();
   });
 });
 

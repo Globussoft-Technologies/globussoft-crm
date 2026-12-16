@@ -118,7 +118,7 @@ const FAQ_ITEMS = [
   ['Do you offer volume discounts?', 'Teams with 25+ users are eligible for custom volume pricing. Contact our sales team and we\'ll create a tailored package for your organization.'],
 ];
 
-export default function Pricing() {
+export default function Pricing({ embedded = false, upgradeMinRate = null, upgradeCurrentPlanName = null, upgradeCurrency = null, upgradeAnnual = true, onVisiblePlansChange = null }) {
   const navigate = useNavigate();
   const notify = useNotify();
   const { token, user } = useContext(AuthContext);
@@ -126,8 +126,9 @@ export default function Pricing() {
   // platform OWNER too, who never subscribes) see the page but get pushed
   // through signup instead of the Razorpay popup.
   const canPurchase = user?.role === 'ADMIN';
-  const [annual, setAnnual] = useState(true);
+  const [annual, setAnnual] = useState(upgradeAnnual);
   const [currency, setCurrency] = useState(() => {
+    if (upgradeCurrency) return upgradeCurrency;
     try {
       const stored = localStorage.getItem('pricingCurrency');
       if (stored === 'inr' || stored === 'usd') return stored;
@@ -262,7 +263,7 @@ export default function Pricing() {
 
   // Effective catalog: API data wins, fallback otherwise. Always at least 1
   // card so the page can render before the fetch resolves.
-  const plans = (apiPlans && apiPlans.length > 0) ? apiPlans : DEFAULT_PLANS;
+  const plans = embedded ? (apiPlans || []) : ((apiPlans && apiPlans.length > 0) ? apiPlans : DEFAULT_PLANS);
   const sym = CURRENCY_SYM[currency] || '$';
   const prices = { sym };
 
@@ -276,6 +277,15 @@ export default function Pricing() {
     if (plan?.currency && plan.currency.toLowerCase() === currency) return plan.price;
     return plan?.price ?? '';
   };
+  const isUpgradeEligible = (plan) => {
+    if (upgradeMinRate == null) return true;
+    if (upgradeCurrentPlanName && String(plan.name).toLowerCase() === String(upgradeCurrentPlanName).toLowerCase()) return false;
+    if (!plan.pricing?.[currency] && String(plan.currency || '').toLowerCase() !== currency) return false;
+    const rate = Number(String(getMonthlyRate(plan)).replace(/[^\d.]/g, ''));
+    return Number.isFinite(rate) && rate > upgradeMinRate && Number.isInteger(plan.id);
+  };
+  const visiblePlans = plans;
+  useEffect(() => { onVisiblePlansChange?.(visiblePlans.length); }, [onVisiblePlansChange, visiblePlans.length]);
 
   // Returns the total price that will actually be charged (annual total or monthly rate)
   const getPrice = (plan) => {
@@ -337,7 +347,8 @@ export default function Pricing() {
   };
 
   return (
-    <div style={{ background: C.bg, color: C.text, fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif", minHeight: '100vh' }}>
+    <div style={{ background: C.bg, color: C.text, fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif", minHeight: embedded ? 0 : '100vh', paddingTop: embedded ? 24 : 0 }}>
+      {!embedded && <>
       {/* Navbar */}
       <nav style={{ position: 'sticky', top: 0, left: 0, right: 0, zIndex: 100, background: C.card, borderBottom: `1px solid ${C.border}` }}>
         <div style={{ maxWidth: 1200, margin: '0 auto', padding: '14px 28px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -365,9 +376,10 @@ export default function Pricing() {
           Simple, transparent pricing for teams of every size. Start free, upgrade when you're ready.
         </p>
       </section>
+      </>}
 
       {/* Controls */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 28, marginBottom: 44, flexWrap: 'wrap', padding: '0 20px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 28, marginBottom: embedded ? 18 : 44, flexWrap: 'wrap', padding: '0 20px' }}>
         {/* Billing toggle */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: '0.82rem', fontWeight: annual ? 600 : 500, color: annual ? C.text : C.text4, cursor: 'pointer', userSelect: 'none' }} onClick={() => setAnnual(true)}>Annual</span>
@@ -375,36 +387,61 @@ export default function Pricing() {
             <div style={{ position: 'absolute', top: 2, left: annual ? 2 : 22, width: 20, height: 20, borderRadius: '50%', background: '#fff', transition: 'left 0.25s cubic-bezier(0.4,0.2,0.2,1)', boxShadow: '0 1px 3px rgba(0,0,0,0.15)' }} />
           </div>
           <span style={{ fontSize: '0.82rem', fontWeight: !annual ? 600 : 500, color: !annual ? C.text : C.text4, cursor: 'pointer', userSelect: 'none' }} onClick={() => setAnnual(false)}>Monthly</span>
-          <span style={{ background: C.greenBg, color: C.green, padding: '2px 8px', borderRadius: 100, fontSize: '0.69rem', fontWeight: 700, border: '1px solid rgba(5,150,105,0.1)' }}>SAVE 20%</span>
+          {annual && <span style={{ background: C.greenBg, color: C.green, padding: '2px 8px', borderRadius: 100, fontSize: '0.69rem', fontWeight: 700, border: '1px solid rgba(5,150,105,0.1)' }}>ANNUAL SAVINGS</span>}
         </div>
         {/* Currency toggle */}
-        <div style={{ display: 'flex', background: C.card, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden' }}>
+        {!embedded && <div style={{ display: 'flex', background: C.card, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden' }}>
           <button onClick={() => setCurrency('usd')} style={{ padding: '6px 16px', fontSize: '0.82rem', fontWeight: 600, border: 'none', cursor: 'pointer', background: currency === 'usd' ? C.accent : 'transparent', color: currency === 'usd' ? '#fff' : C.text4, transition: 'all 0.15s', fontFamily: 'inherit' }}>$ USD</button>
           <button onClick={() => setCurrency('inr')} style={{ padding: '6px 16px', fontSize: '0.82rem', fontWeight: 600, border: 'none', cursor: 'pointer', background: currency === 'inr' ? C.accent : 'transparent', color: currency === 'inr' ? '#fff' : C.text4, transition: 'all 0.15s', fontFamily: 'inherit' }}>{'\u20B9'} INR</button>
-        </div>
+        </div>}
       </div>
 
       {/* Plans */}
-      <section style={{ maxWidth: 1120, margin: '0 auto', padding: '0 20px 64px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 24, alignItems: 'start' }}>
-          {plans.map((plan) => {
+      <section style={{ maxWidth: embedded ? (visiblePlans.length > 2 ? 1020 : visiblePlans.length > 1 ? 900 : 480) : 1120, margin: '0 auto', padding: embedded ? '0 16px 24px' : '0 20px 64px' }}>
+        {embedded && visiblePlans.length === 0 && <p style={{ textAlign: 'center', color: C.text3 }}>{apiPlans ? 'No plans are available.' : 'Loading plans...'}</p>}
+        <div style={{ display: 'grid', gridTemplateColumns: embedded ? 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))' : 'repeat(auto-fit, minmax(320px, 1fr))', gap: embedded ? 14 : 24, alignItems: 'start' }}>
+          {visiblePlans.map((plan) => {
             const accent = accentOf(plan);
             const hasRealId = Number.isInteger(plan.id);
+            const upgradeEligible = isUpgradeEligible(plan);
+            if (embedded) return (
+              <div key={plan.planKey || plan.name} style={{ background: C.card, border: `1px solid ${C.border}`, borderTop: `3px solid ${accent}`, borderRadius: 12, padding: 18, boxShadow: C.shadow }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                  <div style={{ minWidth: 0, flex: '1 1 220px' }}>
+                    <h3 style={{ margin: '0 0 4px', color: C.text, fontSize: '1.1rem' }}>{plan.name}</h3>
+                    <p style={{ margin: 0, color: C.text3, fontSize: '0.8rem', lineHeight: 1.45 }}>{plan.description}</p>
+                  </div>
+                  <div style={{ textAlign: 'right', flex: '0 0 auto' }}>
+                    <strong style={{ display: 'block', color: C.text, fontSize: '1.6rem', lineHeight: 1.1 }}>{prices.sym}{getPrice(plan)}</strong>
+                    <span style={{ color: C.text4, fontSize: '0.72rem' }}>{annual ? 'per user / year' : 'per user / month'}</span>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 16, flexWrap: 'wrap' }}>
+                  <details style={{ color: C.text2, fontSize: '0.8rem', flex: '1 1 180px' }}>
+                    <summary style={{ color: accent, cursor: 'pointer', fontWeight: 600 }}>View plan features</summary>
+                    <ul style={{ paddingLeft: 20, margin: '10px 0 0', lineHeight: 1.7 }}>{(plan.features || []).map((feature) => <li key={feature}>{feature}</li>)}</ul>
+                  </details>
+                  <button type="button" disabled={!canPurchase || !hasRealId || !upgradeEligible || loadingPayment === plan.name} onClick={() => handlePayment(plan.id, plan.name)} style={{ ...getCtaStyle(plan), width: 'auto', minWidth: 130, padding: '9px 16px', cursor: canPurchase && upgradeEligible ? 'pointer' : 'not-allowed' }}>
+                    {!upgradeEligible ? 'Unavailable' : loadingPayment === plan.name ? 'Processing...' : 'Pay Now'} {upgradeEligible && <ArrowRight size={14} />}
+                  </button>
+                </div>
+              </div>
+            );
             return (
-            <div key={plan.planKey || plan.name} style={getCardStyle(plan)}>
+            <div key={plan.planKey || plan.name} style={{ ...getCardStyle(plan), ...(embedded ? { padding: 20, width: '100%', boxSizing: 'border-box' } : {}) }}>
               {plan.popular && (
                 <div style={{ position: 'absolute', top: -12, left: '50%', transform: 'translateX(-50%)', padding: '4px 14px', borderRadius: 100, background: accent, fontSize: '0.69rem', fontWeight: 700, color: '#fff', letterSpacing: '0.03em', whiteSpace: 'nowrap' }}>
                   MOST POPULAR
                 </div>
               )}
               <h3 style={{ fontSize: '1.12rem', fontWeight: 700, marginBottom: 4, color: C.text }}>{plan.name}</h3>
-              <p style={{ color: C.text3, fontSize: '0.82rem', lineHeight: 1.5, marginBottom: 24, minHeight: 36 }}>{plan.description}</p>
+              <p style={{ color: C.text3, fontSize: '0.82rem', lineHeight: 1.5, marginBottom: embedded ? 12 : 24, minHeight: embedded ? 0 : 36 }}>{plan.description}</p>
 
               {/* Price card */}
-              <div style={{ background: C.bg, border: `1px solid ${C.borderLight}`, borderRadius: 10, padding: '20px 16px', textAlign: 'center', marginBottom: 24 }}>
+              <div style={{ background: C.bg, border: `1px solid ${C.borderLight}`, borderRadius: 10, padding: embedded ? '12px 16px' : '20px 16px', textAlign: 'center', marginBottom: embedded ? 14 : 24 }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 2 }}>
                   <span style={{ fontSize: '1.35rem', fontWeight: 700, color: C.text3, alignSelf: 'flex-start', marginTop: 4 }}>{prices.sym}</span>
-                  <span style={{ fontSize: '3.25rem', fontWeight: 800, color: C.text, lineHeight: 1, letterSpacing: '-0.04em' }}>{getPrice(plan)}</span>
+                  <span style={{ fontSize: embedded ? '2.4rem' : '3.25rem', fontWeight: 800, color: C.text, lineHeight: 1, letterSpacing: '-0.04em' }}>{getPrice(plan)}</span>
                 </div>
                 <div style={{ fontSize: '0.75rem', color: C.text4, marginTop: 6 }}>
                   {annual ? '/user/year, billed annually' : '/user/month, billed monthly'}
@@ -467,19 +504,25 @@ export default function Pricing() {
               )}
 
               {/* Separator */}
-              <div style={{ height: 1, background: C.borderLight, margin: '24px 0 16px' }} />
+              <div style={{ height: 1, background: C.borderLight, margin: embedded ? '16px 0 12px' : '24px 0 16px' }} />
 
               <div style={{ fontSize: '0.69rem', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: C.text4, marginBottom: 14 }}>
                 {plan.featuresLabel || 'Includes'}
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1 }}>
-                {(plan.features || []).map(f => (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: embedded ? 6 : 10, flex: 1 }}>
+                {(embedded ? (plan.features || []).slice(0, 4) : (plan.features || [])).map(f => (
                   <div key={f} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
                     <Check size={14} style={{ color: accent, marginTop: 2, flexShrink: 0 }} />
                     <span style={{ fontSize: '0.82rem', color: C.text2, lineHeight: 1.45 }}>{f}</span>
                   </div>
                 ))}
+                {embedded && (plan.features || []).length > 4 && <details style={{ marginTop: 6 }}>
+                  <summary style={{ cursor: 'pointer', color: accent, fontSize: '0.82rem', fontWeight: 600 }}>Show all features</summary>
+                  <div style={{ display: 'grid', gap: 6, marginTop: 10 }}>
+                    {plan.features.slice(4).map((feature) => <div key={feature} style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}><Check size={14} style={{ color: accent, marginTop: 2, flexShrink: 0 }} /><span style={{ fontSize: '0.82rem', color: C.text2 }}>{feature}</span></div>)}
+                  </div>
+                </details>}
               </div>
             </div>
             );
@@ -487,6 +530,7 @@ export default function Pricing() {
         </div>
       </section>
 
+      {!embedded && <>
       {/* Comparison Table */}
       <section style={{ maxWidth: 1120, margin: '0 auto', padding: '0 20px 64px' }}>
         <h2 style={{ fontSize: '1.75rem', fontWeight: 800, color: C.text, textAlign: 'center', marginBottom: 8, letterSpacing: '-0.03em' }}>Compare all features</h2>
@@ -578,6 +622,7 @@ export default function Pricing() {
           <Link to="/" style={{ color: C.accent, textDecoration: 'none', fontSize: '0.75rem', fontWeight: 500 }}>crm.globusdemos.com</Link>
         </div>
       </footer>
+      </>}
     </div>
   );
 }

@@ -292,7 +292,7 @@ describe("Leads split-table surface contract", () => {
       /@media\s*\(min-width:\s*900px\)\s*and\s*\(max-width:\s*1599px\)[\s\S]*?body\[data-vertical="generic"\]\s+\.leads-page-root--generic\s*\{[^}]*--list-title-size:\s*1\.5rem\s*!important[^}]*--list-text-size:\s*0\.875rem\s*!important[^}]*zoom:\s*0\.85[^}]*width:\s*100%/s,
     );
     expect(css).toMatch(
-      /@media\s*\(min-width:\s*900px\)\s*and\s*\(max-width:\s*1599px\)[\s\S]*?\.leads-page-root--generic\s+\.leads-split-table--no-topbar\s*\{[^}]*height:\s*calc\(117\.6471dvh - 19rem\)\s*!important[^}]*max-height:\s*none\s*!important/s,
+      /@media\s*\(min-width:\s*900px\)\s*and\s*\(max-width:\s*1599px\)[\s\S]*?\.leads-page-root--generic\s+\.leads-split-table--no-topbar:not\(\.leads-split-table--compact-count\)\s*\{[^}]*height:\s*calc\(117\.6471dvh - 19rem\)\s*!important[^}]*max-height:\s*none\s*!important/s,
     );
     expect(css).toMatch(
       /@media\s*\(min-width:\s*900px\)\s*and\s*\(max-width:\s*1599px\)[\s\S]*?\.leads-page-root--generic\s+\.leads-toolbar-shell\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+max-content/s,
@@ -329,10 +329,10 @@ describe("Leads split-table surface contract", () => {
       /\.leads-page-root--generic\s+\.leads-table-frozen-pane\s+table\.leads-table\s+thead,\s*\.leads-page-root--generic\s+\.leads-table-scroll-pane\s+table\.leads-table\s+thead\s*\{[^}]*position:\s*sticky[^}]*top:\s*0/s,
     );
     expect(css).toMatch(
-      /@media\s*\(max-width:\s*899px\)[\s\S]*?body\[data-vertical="generic"\]\s+\.leads-page-root--generic\s+\.leads-split-table--no-topbar\s*\{[^}]*height:\s*clamp\(300px,\s*calc\(100dvh - 19rem\),\s*640px\)\s*!important[^}]*overflow-y:\s*auto\s*!important/s,
+      /@media\s*\(max-width:\s*899px\)[\s\S]*?body\[data-vertical="generic"\]\s+\.leads-page-root--generic\s+\.leads-split-table--no-topbar:not\(\.leads-split-table--compact-count\)\s*\{[^}]*height:\s*clamp\(300px,\s*calc\(100dvh - 19rem\),\s*640px\)\s*!important[^}]*overflow-y:\s*auto\s*!important/s,
     );
     expect(css).toMatch(
-      /\.leads-page-root--generic\s+\.leads-split-table--compact-count\s*\{[^}]*height:\s*calc\(100dvh - 19rem\)[^}]*max-height:\s*none\s*!important[^}]*overflow-y:\s*auto\s*!important/s,
+      /\.leads-page-root--generic\s+\.leads-split-table--compact-count\s*\{[^}]*height:\s*auto[^}]*min-height:\s*0[^}]*max-height:\s*calc\(100dvh - 19rem\)\s*!important[^}]*overflow-y:\s*auto\s*!important/s,
     );
   });
 
@@ -350,7 +350,7 @@ describe("Leads split-table surface contract", () => {
 
   it("does not clip Generic CRM Leads toolbar button highlights", () => {
     expect(css).toMatch(
-      /\.leads-page-root--generic\s+\.leads-actions-toolbar\s+\.btn-secondary,\s*\.leads-page-root--generic\s+\.leads-toolbar-shell\s+\.btn-secondary\s*\{[^}]*clip-path:\s*none/s,
+      /\.leads-page-root--generic\s+\.leads-actions-toolbar\s+\.btn-secondary,\s*\.leads-page-root--generic\s+\.leads-toolbar-shell\s+\.btn-secondary,\s*\.leads-page-root--generic\s+\.leads-page-header__actions\s+\.leads-transfer-host\s+\.btn-secondary\s*\{[^}]*clip-path:\s*none/s,
     );
   });
 
@@ -428,7 +428,7 @@ describe("Generic CRM Leads filter drawer density contract", () => {
       /\.generic-import-wizard--step-4\s*\{[^}]*height:\s*min\(900px,\s*calc\(100dvh - 2rem\)\)\s*!important[^}]*padding-bottom:\s*5\.5rem\s*!important[^}]*display:\s*flex[^}]*flex-direction:\s*column[^}]*overflow:\s*hidden\s*!important/s,
     );
     expect(pageCss).toMatch(
-      /\.generic-import-wizard--step-4\s+\.generic-import-preview-section\s*\{[^}]*display:\s*flex[^}]*flex:\s*1\s+1\s+220px[^}]*min-height:\s*210px/s,
+      /\.generic-import-wizard--step-4\s+\.generic-import-preview-section\s*\{[^}]*display:\s*flex[^}]*flex:\s*1\s+1\s+220px[^}]*min-height:\s*0/s,
     );
     expect(pageCss).toMatch(
       /\.generic-import-wizard--step-4\s+\[data-testid="generic-import-preview-scroll"\]\s*\{[^}]*height:\s*auto\s*!important[^}]*flex:\s*1\s+1\s+auto[^}]*min-height:\s*0[^}]*overflow-x:\s*scroll\s*!important/s,

@@ -151,15 +151,25 @@ export default function Prescriptions() {
     }
   };
 
-  // ── Drug summary (first 2 drugs, then "+N more") ────────────────
-  const summariseDrugs = (rx) => {
+  // ── Prescription summary (first 2 medicines/products, then "+N more") ──
+  const summariseItems = (rx) => {
     let drugs = rx?.drugs;
     if (typeof drugs === 'string') {
       try { drugs = JSON.parse(drugs); } catch { drugs = []; }
     }
-    if (!Array.isArray(drugs) || drugs.length === 0) return '—';
-    const head = drugs.slice(0, 2).map((d) => d?.name || d?.drugName || '').filter(Boolean);
-    const more = drugs.length - head.length;
+    if (!Array.isArray(drugs)) drugs = [];
+    let products = rx?.products;
+    if (typeof products === 'string') {
+      try { products = JSON.parse(products); } catch { products = []; }
+    }
+    if (!Array.isArray(products)) products = [];
+    const names = [
+      ...drugs.map((d) => d?.name || d?.drugName || '').filter(Boolean),
+      ...products.map((product) => product?.name ? `${product.name} (product)` : '').filter(Boolean),
+    ];
+    if (names.length === 0) return '—';
+    const head = names.slice(0, 2);
+    const more = names.length - head.length;
     return more > 0 ? `${head.join(', ')} + ${more} more` : head.join(', ');
   };
 
@@ -398,7 +408,7 @@ export default function Prescriptions() {
               <Th>Issued</Th>
               <Th>Patient</Th>
               <Th>Doctor</Th>
-              <Th>Drugs</Th>
+              <Th>Prescription items</Th>
               <Th align="right">Actions</Th>
             </tr>
           </thead>
@@ -449,7 +459,7 @@ export default function Prescriptions() {
                   )}
                 </Td>
                 <Td>{rx.doctor?.name || <span style={{ color: 'var(--text-secondary)' }}>—</span>}</Td>
-                <Td>{summariseDrugs(rx)}</Td>
+                <Td>{summariseItems(rx)}</Td>
                 <Td align="right">
                   <button
                     type="button"

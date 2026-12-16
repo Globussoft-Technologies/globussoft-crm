@@ -82,6 +82,7 @@ import CsvImportExportToolbar from "../components/wellness/CsvImportExportToolba
 import DuplicateContactModal from "../components/DuplicateContactModal";
 import GenericLeadsAssistant from "../components/GenericLeadsAssistant";
 import { LeadCampaignDial, LeadSelectionBar } from '../components/LeadWorkspaceControls';
+import LeadDemoCall from '../components/LeadDemoCall';
 import { CallifiedConnection, CrmDialClock, DialToolbar, LeadDialRuns } from '../components/LeadDialWorkspace';
 import { runLeadBatches } from '../utils/leadBulkWork';
 import { useLeadCheckboxDrag } from '../utils/useLeadCheckboxDrag';
@@ -1819,7 +1820,7 @@ function getGenericInlineEmailError(rawValue) {
   }
 
   const [localPart, domain] = parts;
-  const unsupportedLocalCharacter = localPart.match(/[^A-Z0-9._]/i)?.[0];
+  const unsupportedLocalCharacter = localPart.match(/[^A-Z0-9._-]/i)?.[0];
   if (unsupportedLocalCharacter) {
     if (/\s/.test(unsupportedLocalCharacter)) {
       return "Spaces are not allowed in an email address. Enter an address like name@example.com.";
@@ -1829,9 +1830,9 @@ function getGenericInlineEmailError(rawValue) {
   if (localPart.startsWith(".") || localPart.endsWith(".") || localPart.includes("..")) {
     return "A dot before @ cannot be first, last, or repeated. Enter an address like first.last@gmail.com.";
   }
-  const unsupportedDomainCharacter = domain.match(/[^A-Z0-9.]/i)?.[0];
+  const unsupportedDomainCharacter = domain.match(/[^A-Z0-9.-]/i)?.[0];
   if (unsupportedDomainCharacter) {
-    return `The character "${unsupportedDomainCharacter}" is not allowed after @. Use only letters, numbers, and dots in the domain (e.g. name@gmail.com).`;
+    return `The character "${unsupportedDomainCharacter}" is not allowed after @. Use only letters, numbers, hyphens, and dots in the domain (e.g. name@gmail.com).`;
   }
 
   const domainParts = domain.split(".");
@@ -1840,6 +1841,9 @@ function getGenericInlineEmailError(rawValue) {
   }
   if (domainParts.some((part) => !part)) {
     return "Email domain cannot contain consecutive dots or a dot at the beginning or end.";
+  }
+  if (domainParts.some((part) => part.startsWith("-") || part.endsWith("-"))) {
+    return "Email domain labels cannot begin or end with a hyphen.";
   }
   if (!/^[A-Z]{2,}$/i.test(domainParts.at(-1))) {
     return "Email must end with a valid domain extension such as .com or .in.";
@@ -3604,6 +3608,22 @@ const Leads = ({ initialListState = null } = {}) => {
     location.search,
   ]);
 
+  // Keep the restored list search current even when the user leaves via the
+  // sidebar instead of opening a lead detail. An empty value must overwrite
+  // the previous query, or the old search reappears on the next visit.
+  useEffect(() => {
+    if (!isGeneric || location.pathname !== "/leads") return;
+    try {
+      const stored = JSON.parse(window.sessionStorage.getItem(leadsPaginationStorageKey) || "null") || {};
+      window.sessionStorage.setItem(leadsPaginationStorageKey, JSON.stringify({
+        ...stored,
+        tableState: { ...(stored.tableState || {}), searchTerm },
+      }));
+    } catch {
+      // Storage can be unavailable in privacy-restricted browser contexts.
+    }
+  }, [isGeneric, leadsPaginationStorageKey, location.pathname, searchTerm]);
+
   useEffect(() => {
     if (!isGeneric || typeof window === "undefined") return;
     try {
@@ -4011,11 +4031,7 @@ const Leads = ({ initialListState = null } = {}) => {
         configId: field.key,
         required: field.key === "name" || field.key === "email",
         lockedVisible: field.key === "name" || field.key === "email",
-        lockedRequired:
-          field.key === "name" ||
-          (field.key === "email" &&
-            (tenantFieldConfig?.fieldOverrides?.email?.required ??
-              tenantFieldConfig?.fieldOverrides?.email?.isRequired) === true),
+        lockedRequired: field.key === "name",
       }));
     return [
       ...systemFields,
@@ -11756,9 +11772,11 @@ const Leads = ({ initialListState = null } = {}) => {
               combinedMenu={isGeneric}
               entity="contacts"
               label="Leads"
+              downloadBaseName={isGeneric ? "leads" : undefined}
               formats={["csv", "xlsx"]}
               genericLeadWizard={isGeneric && canLeadRead}
               genericCrm={isGeneric}
+              genericLeadTimeZone={retryTimezone}
               showExport={!isGeneric || canLeadExport}
               allowImport={!isGeneric || canLeadWrite}
               onImported={isGeneric ? refreshAll : undefined}
@@ -11787,6 +11805,7 @@ const Leads = ({ initialListState = null } = {}) => {
 
           {isGeneric && callifiedConfigured && canLeadWrite && (
             <>
+              <LeadDemoCall campaigns={callifiedCampaigns} notify={notify} />
               <LeadCampaignDial campaigns={callifiedCampaigns} selectedIds={selectedCampaignIds} onSelection={setSelectedCampaignIds} onDial={handleDialSelectedCampaigns} disabled={callQueueActive} />
               <DialToolbar refreshKey={dialRunsVersion} canManage={['ADMIN','MANAGER'].includes(auth?.user?.role)} onChanged={() => setDialRunsVersion(version => version + 1)} onOpen={() => setCallStatusDrawerOpen(true)} onRequestStop={() => { setConfirmDrawerStop(true); setCallStatusDrawerOpen(true); }}>
               {upcomingBadge => <button
@@ -13411,6 +13430,8 @@ const Leads = ({ initialListState = null } = {}) => {
                           {automationSection === 'runs' && <LeadDialRuns campaigns={callifiedCampaigns} canWrite={canLeadWrite} canManage={canLeadWrite && ['ADMIN', 'MANAGER'].includes(auth?.user?.role)} refreshKey={dialRunsVersion} onChanged={() => fetchLeads({ background: true })} />}
                         </div>
                           </div>
+                          <button type="button" className="lead-automation-scroll-control lead-automation-scroll-control--up" aria-label="Scroll automation settings up" onClick={(event) => event.currentTarget.parentElement.querySelector('.lead-automation-content')?.scrollBy({ top: -160, behavior: 'smooth' })}><ChevronUp size={12} aria-hidden="true" /></button>
+                          <button type="button" className="lead-automation-scroll-control lead-automation-scroll-control--down" aria-label="Scroll automation settings down" onClick={(event) => event.currentTarget.parentElement.querySelector('.lead-automation-content')?.scrollBy({ top: 160, behavior: 'smooth' })}><ChevronDown size={12} aria-hidden="true" /></button>
                         </div>
                         {!canManageCallSettings && (
                           <div
@@ -13566,7 +13587,7 @@ const Leads = ({ initialListState = null } = {}) => {
           </div>
         </div>
         <div
-          className={`leads-split-table${isGeneric ? ` leads-split-table--no-topbar leads-split-table--density-${leadTableDensity}${!loading && filteredLeads.length > 0 && (filteredLeads.length < 10 || (filteredLeads.length === 10 && leadTableDensity === "compact")) ? " leads-split-table--compact-count" : ""}${!loading && filteredLeads.length === 0 ? " leads-split-table--empty" : ""}` : isTravel ? " leads-split-table--no-topbar leads-split-table--density-compact leads-split-table--travel-generic" : isWellness ? `leads-split-table--wellness-sticky leads-split-table--density-compact${!loading && filteredLeads.length > 0 && paginatedLeads.length <= 10 ? " leads-split-table--compact-count" : ""}` : ""}`}
+          className={`leads-split-table${isGeneric ? ` leads-split-table--no-topbar leads-split-table--density-${leadTableDensity}${!loading && filteredLeads.length > 0 && filteredLeads.length <= 10 ? " leads-split-table--compact-count" : ""}${!loading && filteredLeads.length === 0 ? " leads-split-table--empty" : ""}` : isTravel ? " leads-split-table--no-topbar leads-split-table--density-compact leads-split-table--travel-generic" : isWellness ? `leads-split-table--wellness-sticky leads-split-table--density-compact${!loading && filteredLeads.length > 0 && paginatedLeads.length <= 10 ? " leads-split-table--compact-count" : ""}` : ""}`}
           onWheel={
             usesSplitLeadTableLayout
               ? (event) => {
@@ -16223,6 +16244,7 @@ const Leads = ({ initialListState = null } = {}) => {
                     </label>
                     <input
                       id="leads-custom-page-size"
+                      autoFocus
                       type="number"
                       min="1"
                       max={MAX_LEADS_PAGE_SIZE}
@@ -16845,7 +16867,7 @@ const Leads = ({ initialListState = null } = {}) => {
                   htmlFor="create-lead-name"
                   style={createLeadFieldLabelStyle}
                 >
-                  Full Name
+                  {isGeneric ? "Name" : "Full Name"}
                   <span
                     aria-hidden="true"
                     className="required-mark"
@@ -16857,7 +16879,7 @@ const Leads = ({ initialListState = null } = {}) => {
                 <input
                   id="create-lead-name"
                   type="text"
-                  placeholder={isTravel ? "Full Name *" : "Full Name"}
+                  placeholder={isTravel ? "Full Name *" : isGeneric ? "Name" : "Full Name"}
                   required
                   maxLength={191}
                   className="input-field"
@@ -16889,7 +16911,7 @@ const Leads = ({ initialListState = null } = {}) => {
                   htmlFor="create-lead-email"
                   style={createLeadFieldLabelStyle}
                 >
-                  Email Address
+                  {isGeneric ? "Email" : "Email Address"}
                   {((isGeneric && createLeadRequiredFieldSet.has("email")) ||
                     (!isGeneric && !isWellness)) && (
                     <span
@@ -16907,8 +16929,8 @@ const Leads = ({ initialListState = null } = {}) => {
                   placeholder={
                     isWellness ||
                     (isGeneric && !createLeadRequiredFieldSet.has("email"))
-                      ? "Email Address (optional)"
-                      : "Email Address"
+                      ? "Email (optional)"
+                      : isGeneric ? "Email" : "Email Address"
                   }
                   required={
                     !isWellness &&
@@ -16955,8 +16977,7 @@ const Leads = ({ initialListState = null } = {}) => {
                   />
                 </div>
               )}
-              {!isTravel &&
-                (!isGeneric || createLeadVisibleFieldSet.has("title")) && (
+              {isGeneric && createLeadVisibleFieldSet.has("title") && (
                   <div>
                     <label
                       htmlFor="create-lead-title"

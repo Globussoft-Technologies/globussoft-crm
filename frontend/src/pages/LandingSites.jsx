@@ -287,6 +287,7 @@ export default function LandingSites() {
 
   const [copiedId, setCopiedId] = useState(null);
   const [pinnedPage, setPinnedPage] = useState(null);
+  const [hasBlankSite, setHasBlankSite] = useState(false);
   const scrollContainerRef = useRef(null);
   const sentinelRef = useRef(null);
   const requestSeqRef = useRef(0);
@@ -415,6 +416,7 @@ export default function LandingSites() {
 
       setPages((current) => (reset ? list : dedupe([...current, ...list])));
       setPinnedPage(pinned);
+      setHasBlankSite(Boolean(data?.hasBlankSite));
       setHasMore(typeof data?.hasMore === 'boolean' ? data.hasMore : list.length === PAGE_SIZE);
       setPageIndex(nextPage);
     } catch {
@@ -548,9 +550,17 @@ export default function LandingSites() {
 
     }
 
+    if (isGenericTenant && !form.businessName.trim()) {
+
+      reportGenerationError('Business or organization is required.');
+
+      return;
+
+    }
+
     if (!form.campaignGoal.trim()) {
 
-      reportGenerationError('Campaign goal is required.');
+      reportGenerationError(isGenericTenant ? 'Campaign objective is required.' : 'Campaign goal is required.');
 
       return;
 
@@ -558,7 +568,7 @@ export default function LandingSites() {
 
     if (!form.audience.trim()) {
 
-      reportGenerationError('Audience is required.');
+      reportGenerationError(isGenericTenant ? 'Target audience is required.' : 'Audience is required.');
 
       return;
 
@@ -808,11 +818,11 @@ export default function LandingSites() {
 
           </button>
 
-          <button className="landing-sites-page__header-control" onClick={handleCreateBlank} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', width: 'max-content', padding: '0.55rem 1rem', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--surface-color)', color: 'var(--text-primary)', cursor: 'pointer', fontWeight: 600, ...genericHeaderControlStyle }}>
+          {(!isGenericTenant || (!loading && !hasBlankSite)) && <button className="landing-sites-page__header-control" onClick={handleCreateBlank} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', width: 'max-content', padding: '0.55rem 1rem', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--surface-color)', color: 'var(--text-primary)', cursor: 'pointer', fontWeight: 600, ...genericHeaderControlStyle }}>
 
             <Plus size={16} /> Create Blank
 
-          </button>
+          </button>}
 
           {isGenericTenant && (
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>

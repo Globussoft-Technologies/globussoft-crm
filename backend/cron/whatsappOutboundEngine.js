@@ -234,6 +234,11 @@ async function campaignHeader(attachment, tenantId, phoneNumberId, accessToken) 
   return { type: "header", parameters: [{ type, [type]: media }] };
 }
 
+function templatePayload(msg) {
+  try { return JSON.parse(msg?.interactiveJson || "null"); }
+  catch { return null; }
+}
+
 async function processJob(job, config, campaignAudiences = new Map(), campaignHeaders = new Map()) {
   const msg = job.message;
 
@@ -271,11 +276,11 @@ async function processJob(job, config, campaignAudiences = new Map(), campaignHe
   const accessToken = decryptCredential(config.accessToken);
   let result;
   try {
-    let payload;
-    try {
-      payload = JSON.parse(msg.interactiveJson || "null");
-    } catch {
-      // Older messages may have no structured template parameters.
+    const payload = templatePayload(msg);
+    const wellnessTemplate = msg.wellnessCampaignId || payload?.wellnessAutomationKey;
+    if (payload?.wellnessAutomationKey && (config.provider !== "meta_cloud" ||
+        (payload.businessAccountId && payload.businessAccountId !== config.businessAccountId))) {
+      return { ok: false, retryable: false, error: "The WhatsApp Business account for this automation has changed." };
     }
     if (msg.wellnessCampaignId) {
       if (!msg.templateName || config.provider !== "meta_cloud" || !config.businessAccountId ||
@@ -295,10 +300,10 @@ async function processJob(job, config, campaignAudiences = new Map(), campaignHe
       // Look up template for language code; default en_US matches existing provider behaviour.
       const tpl = await prisma.whatsAppTemplate.findFirst({
         where: { tenantId: job.tenantId, name: msg.templateName },
-        select: msg.wellnessCampaignId ? { language: true, status: true, lastSyncedAt: true } : { language: true },
+        select: wellnessTemplate ? { language: true, status: true, lastSyncedAt: true } : { language: true },
       });
-      if (msg.wellnessCampaignId && !isTemplateApprovedForCurrentAccount(tpl, config)) {
-        return { ok: false, retryable: false, error: "Campaign template is no longer approved for the connected account" };
+      if (wellnessTemplate && !isTemplateApprovedForCurrentAccount(tpl, config)) {
+        return { ok: false, retryable: false, error: "Sync templates and check approval for the connected WhatsApp account." };
       }
       // Read the template parameters persisted by the /send route (and
       // automations) in interactiveJson. Without this the cron sent
@@ -326,7 +331,7 @@ async function processJob(job, config, campaignAudiences = new Map(), campaignHe
         phoneNumberId: config.phoneNumberId,
         accessTokenLast4: accessToken ? `…${String(accessToken).slice(-4)}` : null,
       });
-      const components = msg.wellnessCampaignId ? [...(payload?.components || [])] : [];
+      const components = wellnessTemplate ? [...(payload?.components || [])] : [];
       if (msg.wellnessCampaignId && payload.attachment) {
         const key = `${job.tenantId}:${msg.wellnessCampaignId}:${config.phoneNumberId}`;
         if (!campaignHeaders.has(key)) campaignHeaders.set(key, campaignHeader(payload.attachment, job.tenantId, config.phoneNumberId, accessToken));
@@ -429,7 +434,7 @@ async function finishJob(job, outcome) {
         where: { id: job.messageId },
         data: {
           status: "FAILED",
-          errorMessage: outcome.error || "send failed",
+          errorMessage: String(outcome.error || "send failed").slice(0, 191),
         },
       }),
       prisma.waOutboundJob.update({
@@ -500,7 +505,8 @@ async function tick() {
     const buckets = new Map(); // key: phoneNumberId  value: { budget, jobs[] }
     const stalled = []; // jobs without a usable config
     for (const j of jobs) {
-      const configs = j.message?.wellnessCampaignId ? configsByTenant.meta : configsByTenant.active;
+      const configs = j.message?.wellnessCampaignId || templatePayload(j.message)?.wellnessAutomationKey
+        ? configsByTenant.meta : configsByTenant.active;
       const cfg = configs.get(j.tenantId);
       if (!cfg || !cfg.phoneNumberId) {
         stalled.push({ job: j, config: cfg });

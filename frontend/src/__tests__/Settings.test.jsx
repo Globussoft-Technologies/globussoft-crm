@@ -297,6 +297,21 @@ describe("<Settings /> — page shell + representative card pin", () => {
     ].includes(url))).toBe(false);
   });
 
+  it.each(["generic", "travel", "wellness"])("shows My Subscription by default to %s admins with configured Settings sections", async (vertical) => {
+    const tenant = { ...baseTenant, vertical };
+    fetchApiMock.mockImplementation(buildDefaultFetch({ tenant }));
+    renderSettings({
+      authValue: {
+        tenant,
+        user: { role: "ADMIN", permissions: ["settings.read", "settings_sections.appearance"] },
+        setTenant: vi.fn(),
+      },
+    });
+
+    const nav = await screen.findByRole("navigation", { name: "Settings sections" });
+    expect(within(nav).getByRole("button", { name: "My Subscription" })).toBeInTheDocument();
+  });
+
   it("shows API & webhooks and loads its credential for a role with that Settings section grant", async () => {
     const tenant = { ...baseTenant, vertical: "generic" };
     fetchApiMock.mockImplementation(buildDefaultFetch({ tenant }));
@@ -525,13 +540,11 @@ describe("<Settings /> — page shell + representative card pin", () => {
       screen.getByRole("heading", { name: /Organization Settings/i, level: 1 }),
     ).toBeInTheDocument();
     const info = screen.getByRole('button', { name: 'About this page' });
-    expect(info).toHaveAttribute(
-      'data-icon-tip',
-      'Manage team members, roles, and administrative security.',
-    );
     expect(
       screen.queryByText(/Manage team members, roles, and administrative security/i),
     ).not.toBeInTheDocument();
+    fireEvent.mouseEnter(info);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Manage team members, roles, and administrative security.');
   });
 
   // 2 — Initial fetches on mount
@@ -798,6 +811,20 @@ describe("<Settings /> — page shell + representative card pin", () => {
     expect(password).toHaveAttribute("autocomplete", "new-password");
     expect(password).toHaveAttribute("data-1p-ignore", "true");
     expect(email.closest("form")).toHaveAttribute("autocomplete", "off");
+    const passwordToggle = password.parentElement.querySelector("button");
+    expect(password).toHaveAttribute("type", "password");
+    expect(passwordToggle.querySelector("svg")).toHaveClass("lucide-eye-off");
+    fireEvent.click(passwordToggle);
+    expect(password).toHaveAttribute("type", "text");
+    expect(passwordToggle.querySelector("svg")).toHaveClass("lucide-eye");
+
+    const webhookSecret = screen.getByPlaceholderText("HMAC secret for inbound Callified webhooks");
+    const webhookToggle = webhookSecret.parentElement.querySelector("button");
+    expect(webhookSecret).toHaveAttribute("type", "password");
+    expect(webhookToggle.querySelector("svg")).toHaveClass("lucide-eye-off");
+    fireEvent.click(webhookToggle);
+    expect(webhookSecret).toHaveAttribute("type", "text");
+    expect(webhookToggle.querySelector("svg")).toHaveClass("lucide-eye");
   });
 
   it("defaults the Wellness Callified base URL and saves an edited URL with the API key", async () => {
@@ -1086,11 +1113,18 @@ describe("<Settings /> — page shell + representative card pin", () => {
     );
     await user.click(screen.getByRole("button", { name: "Integrations" }));
     await user.click(screen.getByRole("button", { name: /SendGrid.*Manage integration/i }));
-    expect(screen.getByLabelText("SendGrid API key")).toHaveValue("");
-    expect(screen.getByLabelText("SendGrid API key")).toHaveAttribute(
+    const sendGridKey = screen.getByLabelText("SendGrid API key");
+    expect(sendGridKey).toHaveValue("");
+    expect(sendGridKey).toHaveAttribute(
       "type",
       "password",
     );
+    const showSendGridKey = screen.getByRole("button", { name: "Show SendGrid API key" });
+    expect(showSendGridKey.querySelector("svg")).toHaveClass("lucide-eye-off");
+    await user.click(showSendGridKey);
+    expect(sendGridKey).toHaveAttribute("type", "text");
+    expect(screen.getByRole("button", { name: "Hide SendGrid API key" }).querySelector("svg"))
+      .toHaveClass("lucide-eye");
     expect(screen.getByLabelText("Verified sender email")).toHaveValue(
       "bookings@travel.test",
     );
@@ -1232,9 +1266,9 @@ describe("<Settings /> — page shell + representative card pin", () => {
   });
 
   // 4 — Organization save PUTs name + ownerEmail (not slug)
-  it("saves Generic workspace timezone with the Organization settings", async () => {
+  it.each(["generic", "wellness"])("saves %s timezone with the Organization settings", async (vertical) => {
     const user = userEvent.setup();
-    renderSettings();
+    renderSettings({ authValue: { tenant: { ...baseTenant, vertical }, user: { role: "ADMIN" }, setTenant: vi.fn() } });
     await waitFor(() =>
       expect(screen.getByDisplayValue("Acme Corp")).toBeInTheDocument(),
     );
@@ -1242,9 +1276,18 @@ describe("<Settings /> — page shell + representative card pin", () => {
     const nameInput = screen.getByDisplayValue("Acme Corp");
     await user.clear(nameInput);
     await user.type(nameInput, "Acme Wellness Ltd");
-    const timezone = screen.getByLabelText("Workspace timezone");
-    expect(timezone).toHaveValue("Asia/Kolkata");
-    await user.selectOptions(timezone, "UTC");
+    const timezone = screen.getByLabelText(vertical === "generic" ? "Workspace timezone" : "Organization timezone");
+    if (vertical === "wellness") {
+      expect(timezone).toHaveValue("India (IST)");
+      await user.type(timezone, "UTC");
+      expect(screen.getByRole("listbox")).toHaveTextContent("UTC");
+      await user.keyboard("{Enter}");
+      expect(timezone).toHaveValue("UTC");
+      expect(screen.queryByRole("listbox")).toBeNull();
+    } else {
+      expect(timezone).toHaveValue("Asia/Kolkata");
+      await user.selectOptions(timezone, "UTC");
+    }
 
     const saveBtn = screen.getByRole("button", {
       name: /Save Organization Details/i,

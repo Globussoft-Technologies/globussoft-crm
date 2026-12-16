@@ -4,14 +4,22 @@ const { verifyToken, verifyRole } = require("../middleware/auth");
 
 const router = express.Router();
 const prisma = require("../lib/prisma");
-const { KEYS, getGenericCrmTimezone, normalizeWorkspaceTimezone } = require("../lib/tenantSettings");
+const { KEYS, getSetting, getGenericCrmTimezone, normalizeWorkspaceTimezone } = require("../lib/tenantSettings");
+
+async function organizationTimezone(tenant) {
+  if (tenant.vertical === "generic") return getGenericCrmTimezone(tenant.id);
+  if (tenant.vertical === "wellness") {
+    const stored = await getSetting(tenant.id, KEYS.WELLNESS_ORGANIZATION_TIMEZONE, { coerce: String });
+    return normalizeWorkspaceTimezone(stored) || "Asia/Kolkata";
+  }
+}
 
 // GET /api/tenants/current — return current tenant info
 router.get("/current", verifyToken, async (req, res) => {
   try {
     const tenant = await prisma.tenant.findUnique({ where: { id: req.user.tenantId } });
     if (!tenant) return res.status(404).json({ error: "Tenant not found" });
-    const timezone = tenant.vertical === "generic" ? await getGenericCrmTimezone(tenant.id) : undefined;
+    const timezone = await organizationTimezone(tenant);
     res.json({ ...tenant, timezone });
   } catch (err) {
     console.error("[tenants] current error:", err);
@@ -44,11 +52,20 @@ router.put("/current", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
       const zone = normalizeWorkspaceTimezone(timezone);
       if (!zone) return res.status(400).json({ error: "Choose a valid workspace timezone.", code: "INVALID_TIMEZONE" });
       const current = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { vertical: true } });
-      if (current?.vertical !== "generic") {
-        return res.status(400).json({ error: "Workspace timezone is available in Generic CRM.", code: "TIMEZONE_UNAVAILABLE" });
+      if (!["wellness", "generic"].includes(current?.vertical)) {
+        return res.status(400).json({ error: "Organization timezone is unavailable for this CRM.", code: "TIMEZONE_UNAVAILABLE" });
       }
       const tenant = await prisma.$transaction(async (tx) => {
         const updated = await tx.tenant.update({ where: { id: tenantId }, data });
+        if (current.vertical === "wellness") {
+          const key = KEYS.WELLNESS_ORGANIZATION_TIMEZONE;
+          await tx.tenantSetting.upsert({
+            where: { tenantId_key: { tenantId, key } },
+            create: { tenantId, key, value: zone, category: "organization" },
+            update: { value: zone },
+          });
+          return updated;
+        }
         const key = KEYS.CALLIFIED_RETRY_TIMEZONE;
         const where = { tenantId_key: { tenantId, key } };
         const previous = await tx.tenantSetting.findUnique({ where, select: { value: true } });
@@ -78,7 +95,7 @@ router.put("/current", verifyToken, verifyRole(["ADMIN"]), async (req, res) => {
       return res.json({ ...tenant, timezone: zone });
     }
     const tenant = await prisma.tenant.update({ where: { id: tenantId }, data });
-    const currentZone = tenant.vertical === "generic" ? await getGenericCrmTimezone(tenantId) : undefined;
+    const currentZone = await organizationTimezone(tenant);
     res.json({ ...tenant, timezone: currentZone });
   } catch (err) {
     console.error("[tenants] update error:", err);

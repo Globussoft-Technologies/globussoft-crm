@@ -750,6 +750,7 @@ export default function Invoices() {
   const [isLoadingVisitItems, setIsLoadingVisitItems] = useState(false);
   const [isLoadingInvoices, setIsLoadingInvoices] = useState(true);
   const [isRefreshingInvoices, setIsRefreshingInvoices] = useState(false);
+  const [invoiceRefreshError, setInvoiceRefreshError] = useState(false);
   const visitRequestRef = useRef(0);
   const invoiceLoadRequestRef = useRef(0);
   const invoicesLoadedRef = useRef(false);
@@ -938,6 +939,7 @@ export default function Invoices() {
     const isInitialLoad = !invoicesLoadedRef.current;
     if (isInitialLoad) setIsLoadingInvoices(true);
     else setIsRefreshingInvoices(true);
+    setInvoiceRefreshError(false);
     try {
       // One query string for both filters. URLSearchParams rather than manual
       // concatenation so adding the date params cannot produce a stray `&`
@@ -949,11 +951,12 @@ export default function Invoices() {
       if (range.to) params.set("to", range.to);
       const qs = params.toString() ? `?${params.toString()}` : "";
       const [invoiceResult, contactResult, dealResult] = await Promise.allSettled([
-        fetchApi(`/api/billing${qs}`),
+        fetchApi(`/api/billing${qs}`, { silent: !isInitialLoad, retryTransient: true }),
         fetchApi(isGeneric ? "/api/contacts?status=Lead" : "/api/contacts", { silent: true }),
         fetchApi("/api/deals", { silent: true }),
       ]);
       if (requestId !== invoiceLoadRequestRef.current) return;
+      if (invoiceResult.status === "rejected") throw invoiceResult.reason;
       const nextInvoices =
         invoiceResult.status === "fulfilled" && Array.isArray(invoiceResult.value)
           ? invoiceResult.value
@@ -1001,7 +1004,7 @@ export default function Invoices() {
           setInvoices([]);
           setContacts([]);
           setDeals([]);
-        }
+        } else setInvoiceRefreshError(true);
       }
     } finally {
       if (requestId === invoiceLoadRequestRef.current) {
@@ -1010,7 +1013,7 @@ export default function Invoices() {
         setIsRefreshingInvoices(false);
       }
     }
-  }, [activeSubBrand, isTravel, isWellness, dateRange, customFrom, customTo]);
+  }, [activeSubBrand, isGeneric, isTravel, isWellness, dateRange, customFrom, customTo]);
 
   useEffect(() => {
     loadData();
@@ -1978,7 +1981,7 @@ export default function Invoices() {
           }}
         >
           <Receipt size={26} color="var(--accent-color)" /> Invoices
-          {isGeneric && <PageHeaderInfo description="Create, track, and manage all invoices across your accounts." />}
+          {isGeneric && <PageHeaderInfo popover description="Create, track, and manage all invoices across your accounts." />}
         </h1>
         {!isGeneric && <p style={{ color: "var(--text-secondary)", marginTop: "0.25rem" }}>
           Create, track, and manage all invoices across your accounts.
@@ -3331,7 +3334,7 @@ export default function Invoices() {
 
       {/* Invoice Table */}
       <div className="card invoice-ledger-card" style={{ padding: "1.5rem", minWidth: 0, overflowX: "hidden" }}>
-        {(!isGeneric || isRefreshingInvoices) && (
+        {(!isGeneric || isRefreshingInvoices || invoiceRefreshError) && (
         <div className="invoice-ledger-heading">
           {!isGeneric && <h3
             style={{
@@ -3348,6 +3351,9 @@ export default function Invoices() {
           </h3>}
           {isGeneric && isRefreshingInvoices && (
             <span className="pickup-module-refresh-status" role="status">Refreshing data…</span>
+          )}
+          {invoiceRefreshError && !isRefreshingInvoices && (
+            <span className="pickup-module-refresh-status" role="status">Could not refresh invoices. Showing the last loaded data.</span>
           )}
           <div className="invoice-ledger-heading-actions">
             {!isGeneric && invoiceSearchControl}

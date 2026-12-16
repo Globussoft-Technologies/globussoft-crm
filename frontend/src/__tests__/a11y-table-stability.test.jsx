@@ -258,33 +258,50 @@ describe("Leads split-table surface contract", () => {
     baseline.textContent = ".app-main > main.generic-page-content { padding: 32px; }";
     document.head.appendChild(baseline);
     const style = document.createElement("style");
-    style.textContent = css;
+    // The page roots in this fixture have no <style> siblings. Use the equivalent selector
+    // here because jsdom misapplies the filtered :nth-child rule to the main pane.
+    style.textContent = css.replace(
+      ".app-main > main.generic-page-content > :nth-child(1 of :not(style))",
+      ".app-main > main.generic-page-content > :first-child",
+    );
     document.head.appendChild(style);
     document.body.dataset.vertical = "generic";
-    document.body.innerHTML = `
+    const fixture = document.createElement("div");
+    fixture.innerHTML = `
       <div class="app-main">
         <main class="generic-page-content">
           <div class="leads-page-root leads-page-root--generic"></div>
+        </main>
+        <main class="generic-page-content">
+          <div></div>
         </main>
         <main class="wellness-page-content" style="padding: 32px">
           <div class="leads-page-root leads-page-root--wellness" style="padding: 2rem"></div>
         </main>
       </div>
     `;
+    document.body.appendChild(fixture);
 
-    const [genericMain, otherMain] = document.querySelectorAll("main");
-    const genericRoot = genericMain.querySelector(".leads-page-root--generic");
-    const otherRoot = otherMain.querySelector(".leads-page-root--wellness");
+    try {
+      const [genericMain, otherGenericMain, wellnessMain] = fixture.querySelectorAll("main");
+      const genericRoot = genericMain.querySelector(".leads-page-root--generic");
+      const wellnessRoot = wellnessMain.querySelector(".leads-page-root--wellness");
 
-    expect(getComputedStyle(genericMain).padding).toBe("1rem");
-    expect(getComputedStyle(genericMain).overflowY).toBe("hidden");
-    expect(getComputedStyle(genericRoot).padding).toBe("0px");
-    expect(getComputedStyle(otherMain).padding).not.toBe("0px");
-    expect(getComputedStyle(otherRoot).padding).toBe("2rem");
+      expect(getComputedStyle(genericMain).padding).toBe("1rem");
+      expect(getComputedStyle(genericMain).overflowY).toBe("hidden");
+      expect(getComputedStyle(genericRoot).padding).toBe("0px");
+      expect(getComputedStyle(otherGenericMain).padding).toBe("32px");
 
-    document.body.removeAttribute("data-vertical");
-    style.remove();
-    baseline.remove();
+      document.body.dataset.vertical = "wellness";
+      expect(getComputedStyle(genericMain).padding).toBe("32px");
+      expect(getComputedStyle(wellnessMain).padding).toBe("32px");
+      expect(getComputedStyle(wellnessRoot).padding).toBe("2rem");
+    } finally {
+      document.body.removeAttribute("data-vertical");
+      fixture.remove();
+      style.remove();
+      baseline.remove();
+    }
   }, 20000); // CSS style recalculation can exceed the default timeout in full CI shards.
 
   it("keeps large-screen density across the Generic CRM 150% desktop range", () => {

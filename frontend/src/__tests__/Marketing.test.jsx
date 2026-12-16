@@ -403,7 +403,7 @@ describe('<Marketing /> — Generic campaign workflow', () => {
     expect(templatesTab.style.background).toBe('transparent');
     expect(templatesTab.style.color).toBe('var(--text-secondary)');
     expect(emailTab.style.background).toBe('var(--primary-color)');
-    expect(emailTab.style.color).toBe('rgb(255, 255, 255)');
+    expect(emailTab.style.color).toBe('var(--accent-text, #fff)');
     window.history.pushState({}, '', '/marketing');
   });
 

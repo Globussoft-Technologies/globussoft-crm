@@ -11,11 +11,61 @@ it('offers only retry after an analysis failure', () => {
   expect(retry).toHaveBeenCalledOnce();
 });
 
+const ociReview = { recording_url: 'https://objectstorage.ap-mumbai-1.oraclecloud.com/n/test/b/callified-live-media/o/recordings/test/demo.wav' };
+
+it('waits for playable OCI audio even after metadata loads', () => {
+  const { container, unmount } = render(<Report id={8} seconds={24} review={ociReview} />);
+  const audio = container.querySelector('audio');
+  audio.pause = vi.fn();
+  expect(audio.src).toBe(ociReview.recording_url);
+  fireEvent.loadedMetadata(audio);
+  expect(screen.queryByLabelText('Play recording')).toBeNull();
+  fireEvent.canPlay(audio);
+  expect(screen.getByLabelText('Play recording').disabled).toBe(false);
+  unmount();
+});
+
+it('waits for OCI upload, supports manual retry and cancels pending retries on close', async () => {
+  vi.useFakeTimers();
+  const request = vi.fn().mockResolvedValue({ status: 404 });
+  vi.stubGlobal('fetch', request);
+  const { container, unmount } = render(<Report id={8} seconds={24} review={ociReview} />);
+  const audio = container.querySelector('audio');
+  audio.pause = vi.fn();
+  try {
+    fireEvent.error(audio);
+    expect(screen.getByLabelText('Loading recording').disabled).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(120000); });
+    expect(request).toHaveBeenCalledTimes(61);
+    fireEvent.click(screen.getByLabelText('Retry recording'));
+    fireEvent.error(audio);
+    request.mockResolvedValueOnce({ ok: true, blob: async () => new Blob(['audio']) });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(screen.queryByLabelText('Play recording')).toBeNull();
+    fireEvent.canPlay(audio);
+    expect(screen.getByLabelText('Play recording').disabled).toBe(false);
+    expect(audio.getAttribute('src')).toBeTruthy();
+    fireEvent.error(audio);
+    fireEvent.click(screen.getByLabelText('Retry recording'));
+    fireEvent.error(audio);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    unmount();
+    const count = request.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(request).toHaveBeenCalledTimes(count);
+  } finally {
+    unmount();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
+
 it('plays, seeks and resets the recording', () => {
   const { container, unmount } = render(<Report id={8} seconds={24} review={{ recording_url: 'https://example.test/demo.wav' }} />);
   const audio = container.querySelector('audio');
   audio.play = vi.fn().mockResolvedValue();
   audio.pause = vi.fn();
+  fireEvent.canPlay(audio);
   fireEvent.click(screen.getByLabelText('Play recording'));
   expect(audio.play).toHaveBeenCalledOnce();
   fireEvent.play(audio);
@@ -60,23 +110,11 @@ it.each([['interested', 'Qualified lead', 5], ['wrong_number', 'Junk lead', 3]])
   expect(container.querySelectorAll('svg[fill="#f5b301"]')).toHaveLength(quality_score);
 });
 
-it('follows new transcript lines during calls and analysis only', () => {
-  const line = { role: 'agent', text: 'Hello' };
-  const { container, rerender } = render(<Transcript live messages={[line]} />);
-  const lines = container.querySelector('.demo-lines');
-  Object.defineProperty(lines, 'scrollHeight', { value: 420 });
-  rerender(<Transcript live messages={[line, line]} />);
-  expect(lines.scrollTop).toBe(420);
-  lines.scrollTop = 0;
-  rerender(<Transcript analysing messages={[line, line, line]} />);
-  expect(lines.scrollTop).toBe(420);
-  lines.scrollTop = 0;
-  rerender(<Transcript messages={[line, line, line]} />);
-  expect(lines.scrollTop).toBe(0);
-});
-
-it('preserves repeated lines in the preview', () => {
-  render(<Transcript analysing messages={Array(2).fill({ role: 'agent', text: 'Hello' })} />);
+it('shows the transcript and message count only in the final results', () => {
+  const messages = Array(2).fill({ role: 'agent', text: 'Hello' });
+  const { container, rerender } = render(<Transcript done={false} messages={messages} />);
+  expect(container.firstChild).toBeNull();
+  rerender(<Transcript done messages={messages} />);
   expect(screen.getAllByText('Hello')).toHaveLength(2);
   expect(screen.getByText('2 messages')).toBeTruthy();
 });
@@ -107,8 +145,18 @@ it('resizes the comet and track with the button and releases its observer', () =
   }
 });
 
-it('requires only a campaign and closes only from the header', () => {
-  render(<LeadDemoCall campaigns={[{ id: 42, name: 'Consultations' }]} />);
+it('automatically selects a single campaign when the list loads', () => {
+  const { rerender } = render(<LeadDemoCall campaigns={[]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Demo call' }));
+  expect(screen.getByRole('button', { name: 'Call' }).disabled).toBe(true);
+  rerender(<LeadDemoCall campaigns={[{ id: 42, name: 'Consultations' }]} />);
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.getByText('Consultations')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Call' }).disabled).toBe(false);
+});
+
+it('requires a choice for multiple campaigns and closes only from the header', () => {
+  render(<LeadDemoCall campaigns={[{ id: 42, name: 'Consultations' }, { id: 43, name: 'Follow-up' }]} />);
   const trigger = screen.getByRole('button', { name: 'Demo call' });
   fireEvent.click(trigger);
   const dialog = within(screen.getByRole('dialog'));

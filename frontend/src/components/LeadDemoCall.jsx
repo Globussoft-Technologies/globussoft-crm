@@ -82,7 +82,7 @@ export default function LeadDemoCall({ campaigns, notify }) {
 }
 
 function DemoSession({ campaigns, notify, close }) {
-  const [campaign, setCampaign] = useState('');
+  const [selection, setSelection] = useState('');
   const [phase, setPhase] = useState('idle');
   const [messages, setMessages] = useState([]);
   const [seconds, setSeconds] = useState(0);
@@ -103,7 +103,9 @@ function DemoSession({ campaigns, notify, close }) {
   const idle = phase === 'idle';
   const done = phase === 'done';
   const analysing = phase === 'analysing';
-  const ready = campaigns.some(item => String(item.id) === campaign);
+  const selected = campaigns.length === 1 ? campaigns[0] : campaigns.find(item => String(item.id) === selection);
+  const ready = Boolean(selected);
+  const displayedCampaign = idle ? selected : active.current?.campaign;
 
   function reset() {
     const call = active.current;
@@ -160,14 +162,14 @@ function DemoSession({ campaigns, notify, close }) {
   }
 
   function start() {
-    const call = {};
+    const call = { campaign: selected };
     active.current = call;
     setError('');
     setSeconds(0);
     setMessages([]);
     setPhase('calling');
     try {
-      call.stop = openWebSim({ campaignId: Number(campaign) }, {
+      call.stop = openWebSim({ campaignId: Number(selected.id) }, {
         live(started) {
           call.started = new Date(started);
           setPhase('live');
@@ -203,17 +205,18 @@ function DemoSession({ campaigns, notify, close }) {
         title={<span ref={heading} className="lead-demo-heading"><i><Phone aria-hidden="true" /></i><span>Demo call<small aria-live="polite">{done ? 'Here is how the call went.' : analysing ? 'Hang tight while we review the call.' : 'Try your AI agent with a live test call.'}</small></span></span>}>
         {!done && !analysing && <fieldset disabled={!idle} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
         <label className="lead-demo-field">Campaign
-          <span><select className="input-field" value={campaign} onChange={event => setCampaign(event.target.value)}>
+          {idle && campaigns.length > 1 ? <span><select className="input-field" value={selected ? selection : ''} onChange={event => setSelection(event.target.value)}>
             <option value="">Choose a campaign</option>
             {campaigns.map(item => <option key={item.id} value={item.id}>{item.name || `Campaign ${item.id}`}</option>)}
-          </select><ChevronDown size={16} aria-hidden="true" /></span>
+          </select><ChevronDown size={16} aria-hidden="true" /></span> :
+            <output>{displayedCampaign ? displayedCampaign.name || `Campaign ${displayedCampaign.id}` : 'No campaigns available'}</output>}
         </label>
         </fieldset>}
         {!done && !analysing && <>
         <CallOrb phase={phase} />
         <div className="lead-demo-status" role="status" aria-live="polite">
           <strong>{title}</strong>
-          <p>{error || (idle ? (ready ? 'Press Call to start a live test call with this campaign.' : 'Choose a campaign to get started.') : phase === 'live' ? <><i aria-hidden="true" />{time}<i aria-hidden="true" /></> : 'Connecting to the AI agent…')}</p>
+          <p>{error || (idle ? (ready ? 'Press Call to start a live test call with this campaign.' : campaigns.length ? 'Choose a campaign to get started.' : 'A Callified campaign is required to start a demo.') : phase === 'live' ? <><i aria-hidden="true" />{time}<i aria-hidden="true" /></> : 'Connecting to the AI agent…')}</p>
         </div>
         <div className="lead-demo-actions">
           <button type="button" disabled={!idle || !ready} onClick={start}><Phone size={18} aria-hidden="true" />Call</button>
@@ -223,7 +226,7 @@ function DemoSession({ campaigns, notify, close }) {
         {analysing && <Analysis error={error} retry={() => analyse(active.current)} setPhase={setPhase}
           id={active.current.id} seconds={seconds} review={review} hasMessages={!!messages.length} />}
         {done && <Report review={review} seconds={seconds} id={active.current.id} started={active.current.started}
-          campaign={campaigns.find(item => String(item.id) === campaign)?.name} />}
-        <Transcript messages={messages} text={review?.transcript} analysing={analysing} live={phase === 'live'} />
+          campaign={active.current.campaign.name} />}
+        <Transcript messages={messages} text={review?.transcript} done={done} />
       </Modal>;
 }

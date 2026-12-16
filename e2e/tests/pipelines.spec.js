@@ -18,6 +18,8 @@ const { test, expect } = require('@playwright/test');
 
 const BASE_URL = process.env.BASE_URL || 'https://crm.globusdemos.com';
 const API = `${BASE_URL}/api`;
+const pipelineTag = (label) => `${label} ${[...String(Date.now())]
+  .map((digit) => String.fromCharCode(65 + Number(digit))).join('')}`;
 
 const ADMIN_EMAIL = 'admin@globussoft.com';
 const ADMIN_PASSWORD = 'password123';
@@ -75,7 +77,7 @@ test.describe('Pipelines API — smoke', () => {
   });
 
   test('POST /api/pipelines creates a pipeline (cleanup)', async ({ request }) => {
-    const tag = `E2E_AUDIT_${Date.now()}`;
+    const tag = pipelineTag('E E Audit');
     const res = await request.post(`${API}/pipelines`, {
       headers: auth(),
       data: {
@@ -84,7 +86,7 @@ test.describe('Pipelines API — smoke', () => {
         stages: [{ name: `${tag} stage` }],
       },
     });
-    expect(res.status()).toBe(201);
+    expect(res.status(), `pipeline create: ${await res.text()}`).toBe(201);
     const body = await res.json();
     expect(body.id).toBeTruthy();
     expect(body.name).toBe(tag);
@@ -121,7 +123,7 @@ test.describe('Pipelines API — smoke', () => {
     expect(reusableStages.length).toBeGreaterThan(0);
 
     const selectedStage = reusableStages[0];
-    const tag = `E2E_ATOMIC_PIPELINE_${Date.now()}`;
+    const tag = pipelineTag('E E Atomic Pipeline');
     const create = await request.post(`${API}/pipelines`, {
       headers: auth(),
       data: {
@@ -129,7 +131,7 @@ test.describe('Pipelines API — smoke', () => {
         stages: [{ stageId: selectedStage.id }],
       },
     });
-    expect(create.status()).toBe(201);
+    expect(create.status(), `pipeline create: ${await create.text()}`).toBe(201);
     const pipeline = await create.json();
     createdIds.push(pipeline.id);
 
@@ -159,7 +161,7 @@ test.describe('Pipelines API — smoke', () => {
 
   test('POST /api/pipelines/:id/set-default makes a non-default pipeline default, then restores', async ({ request }) => {
     // Create a fresh non-default pipeline so we can flip it.
-    const tag = `E2E_AUDIT_DEFAULT_${Date.now()}`;
+    const tag = pipelineTag('E E Audit Default');
     const create = await request.post(`${API}/pipelines`, {
       headers: auth(),
       data: {
@@ -168,7 +170,7 @@ test.describe('Pipelines API — smoke', () => {
         stages: [{ name: `${tag} stage` }],
       },
     });
-    expect(create.status()).toBe(201);
+    expect(create.status(), `pipeline create: ${await create.text()}`).toBe(201);
     const created = await create.json();
     createdIds.push(created.id);
 

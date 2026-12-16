@@ -26,7 +26,7 @@
  *                                        idempotent re-restore
  *
  * Pattern: cached-token / authXyz helpers identical to sla-breach-api.spec.js
- * and expenses-api.spec.js. Test data tagged `E2E_TASK_<ts>` for hand-off
+ * and expenses-api.spec.js. Test data uses a unique letters-only run tag for hand-off
  * cleanup; the spec's afterAll hook DELETEs every row it created.
  *
  * Tenant: admin@globussoft.com (generic admin) — every endpoint is reachable.
@@ -45,7 +45,17 @@ const BASE_URL = process.env.BASE_URL || 'https://crm.globusdemos.com';
 const REQUEST_TIMEOUT = 60000;
 
 let authToken = null;
-const RUN_TAG = `E2E_TASK_${Date.now()}`;
+const alphabeticTimestamp = (value) => {
+  let number = value;
+  let letters = '';
+  do {
+    letters = String.fromCharCode(65 + (number % 26)) + letters;
+    number = Math.floor(number / 26);
+  } while (number > 0);
+  return letters;
+};
+const RUN_TAG = `EETask ${alphabeticTimestamp(Date.now())}`;
+const taskTitle = (suffix = 'task') => `${RUN_TAG} ${suffix.replace(/[^A-Za-z ]/g, ' ')}`;
 
 async function getAuthToken(request) {
   if (authToken) return authToken;
@@ -105,7 +115,7 @@ async function getTaskAssigneeId(request) {
 
 async function requiredTaskFields(request, overrides = {}) {
   return {
-    title: `${RUN_TAG} ${overrides.title || 'task'}`,
+    title: taskTitle(overrides.title || 'task'),
     type: overrides.type || 'Task',
     priority: overrides.priority === undefined ? 'Medium' : overrides.priority,
     dueDate: overrides.dueDate || new Date(Date.now() + 7 * 86_400_000).toISOString(),
@@ -592,7 +602,7 @@ test.describe('Tasks API — cross-tenant isolation (#403)', () => {
   test('GET /api/tasks as wellness admin does not include generic-tenant task', async ({ request }) => {
     // Step 1: as generic admin (this spec's normal user), create a task
     // tagged so we can find it.
-    const tag = `Tenant B scoped E2E_FLOW_${Date.now()}`;
+    const tag = `Tenant B scoped ${alphabeticTimestamp(Date.now())}`;
     const create = await authPost(request, '/api/tasks', await requiredTaskFields(request, {
       title: tag,
     }));
@@ -620,7 +630,7 @@ test.describe('Tasks API — cross-tenant isolation (#403)', () => {
     const tasks = Array.isArray(body) ? body : body.tasks || body.data || [];
 
     // Hard assertion: the tagged task MUST NOT appear in another tenant's view.
-    const leaked = tasks.filter((t) => t.title === tag);
+    const leaked = tasks.filter((t) => t.title === taskTitle(tag));
     expect(leaked, `cross-tenant leak — wellness admin sees generic task "${tag}"`).toHaveLength(0);
 
     // Note: a previous version of this test had a belt-and-braces check
@@ -724,7 +734,7 @@ test.describe("Tasks API — dueDate + status validation pins (#163, #250, #313)
     // Defence-in-depth: verify the bogus task did NOT actually get
     // created with a coerced status.
     const list = await (await authGet(request, `/api/tasks?limit=500`)).json();
-    expect(list.find((t) => t.title === `${RUN_TAG} bogus-status-pin`)).toBeFalsy();
+    expect(list.find((t) => t.title === taskTitle('bogus-status-pin'))).toBeFalsy();
   });
 
   test("(#313) datetime-local input '2026-05-15T10:30' stores as 05:00 UTC (IST round-trip)", async ({ request }) => {

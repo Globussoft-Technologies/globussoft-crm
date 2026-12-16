@@ -17,7 +17,7 @@ function declarationsFor(selector) {
   let match;
 
   root.walkRules((rule) => {
-    if (normalized(rule.selector) !== wantedSelector) return;
+    if (rule.parent.type !== 'root' || normalized(rule.selector) !== wantedSelector) return;
     match = Object.fromEntries(
       rule.nodes
         .filter((node) => node.type === 'decl')

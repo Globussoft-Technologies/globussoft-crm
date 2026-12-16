@@ -853,7 +853,7 @@ test.describe('Audit coverage — Pipeline', () => {
   test('POST /api/pipelines emits AuditLog Pipeline CREATE row', async ({ request }) => {
     const { token, userId, tenantId } = await getGenericAdmin(request);
     const res = await post(request, token, '/api/pipelines', {
-      name: `${RUN_TAG} pipeline-create`,
+      name: `${TASK_RUN_TAG} Pipeline Create`,
       description: 'Audit-coverage probe',
       stages: [{ name: `${RUN_TAG} pipeline-create-stage` }],
     });
@@ -868,7 +868,7 @@ test.describe('Audit coverage — Pipeline', () => {
   test('PUT /api/pipelines/:id emits AuditLog Pipeline UPDATE row', async ({ request }) => {
     const { token, userId, tenantId } = await getGenericAdmin(request);
     const create = await post(request, token, '/api/pipelines', {
-      name: `${RUN_TAG} pipeline-update`,
+      name: `${TASK_RUN_TAG} Pipeline Update`,
       stages: [{ name: `${RUN_TAG} pipeline-update-stage` }],
     });
     expect(create.status()).toBe(201);
@@ -888,7 +888,7 @@ test.describe('Audit coverage — Pipeline', () => {
     const { token, userId, tenantId } = await getGenericAdmin(request);
     // Create a fresh non-default pipeline with no deals so DELETE succeeds.
     const create = await post(request, token, '/api/pipelines', {
-      name: `${RUN_TAG} pipeline-delete`,
+      name: `${TASK_RUN_TAG} Pipeline Delete`,
       description: 'Deletion probe',
       stages: [{ name: `${RUN_TAG} pipeline-delete-stage` }],
     });

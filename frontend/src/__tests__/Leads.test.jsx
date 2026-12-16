@@ -1488,7 +1488,7 @@ describe('Leads Freshsales-style list UI affordances', () => {
     expect(tableShell).toHaveStyle({ flex: '0 0 auto' });
   });
 
-  it('collapses 10 displayed Generic CRM leads only in Compact density', async () => {
+  it('collapses 10 displayed Generic CRM leads in either density', async () => {
     const tenLeads = Array.from({ length: 10 }, (_, index) => ({
       ...leadRows[index % leadRows.length],
       id: 200 + index,
@@ -1513,7 +1513,7 @@ describe('Leads Freshsales-style list UI affordances', () => {
     await screen.findByText('Lead 10');
 
     const tableShell = container.querySelector('.leads-split-table');
-    expect(tableShell).not.toHaveClass(
+    expect(tableShell).toHaveClass(
       'leads-split-table--compact-count',
     );
 
@@ -1853,7 +1853,7 @@ describe('Leads Freshsales-style list UI affordances', () => {
     expect(emailInput).toHaveValue('alice+@gmail.com');
   });
 
-  it('rejects a hyphen anywhere before @ in a Generic CRM email', async () => {
+  it('accepts a hyphen within the local part of a Generic CRM email', async () => {
     renderLeads(authValue);
 
     await screen.findByText('alice@example.com');
@@ -1865,15 +1865,12 @@ describe('Leads Freshsales-style list UI affordances', () => {
     fireEvent.blur(emailInput);
 
     await waitFor(() => {
-      expect(notifyError).toHaveBeenCalledWith(
-        'Please enter a valid email address (e.g. name@example.com).',
-      );
+      expect(fetchApiMock).toHaveBeenCalledWith('/api/contacts/101', expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ email: 'testc-ase@gmail.com' }),
+      }));
     });
-    expect(fetchApiMock).not.toHaveBeenCalledWith(
-      '/api/contacts/101',
-      expect.objectContaining({ method: 'PUT' }),
-    );
-    expect(emailInput).toHaveValue('testc-ase@gmail.com');
+    expect(notifyError).not.toHaveBeenCalled();
   });
 
   it('rejects unsupported special characters in a Generic CRM email', async () => {
@@ -3176,7 +3173,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     expect(phoneInput).toHaveAttribute('aria-invalid', 'false');
 
     const emailInput = within(dialog).getByLabelText('Email');
-    fireEvent.change(emailInput, { target: { value: 'validation-@example.com' } });
+    fireEvent.change(emailInput, { target: { value: 'validation+@example.com' } });
     expect(within(dialog).queryByRole('alert')).toBeNull();
     fireEvent.blur(emailInput);
     expect(within(dialog).getByRole('alert')).toHaveTextContent(

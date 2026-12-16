@@ -405,7 +405,7 @@ export default function Pricing({ embedded = false, upgradeMinRate = null, upgra
             const hasRealId = Number.isInteger(plan.id);
             const upgradeEligible = isUpgradeEligible(plan);
             if (embedded) return (
-              <div key={plan.planKey || plan.name} style={{ background: C.card, border: `1px solid ${C.border}`, borderTop: `3px solid ${accent}`, borderRadius: 12, padding: 18, boxShadow: C.shadow, opacity: upgradeEligible ? 1 : 0.6 }}>
+              <div key={plan.planKey || plan.name} style={{ background: C.card, border: `1px solid ${C.border}`, borderTop: `3px solid ${accent}`, borderRadius: 12, padding: 18, boxShadow: C.shadow }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
                   <div style={{ minWidth: 0, flex: '1 1 220px' }}>
                     <h3 style={{ margin: '0 0 4px', color: C.text, fontSize: '1.1rem' }}>{plan.name}</h3>

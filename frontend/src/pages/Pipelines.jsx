@@ -170,7 +170,7 @@ const Pipelines = () => {
 
   const handleSave = async () => {
     if (!form.name.trim()) { setError('Pipeline name is required'); return; }
-    if (isGeneric && !/\p{L}/u.test(form.name)) { setError('Pipeline name must contain at least one letter.'); return; }
+    if (isGeneric && !/^[A-Za-z ]+$/.test(form.name.trim())) { setError('Pipeline name can contain only letters and spaces.'); return; }
     const normalizedPipelineName = form.name.trim().toLowerCase();
     if (pipelines.some((pipeline) => pipeline.id !== editing?.id && String(pipeline.name || '').trim().toLowerCase() === normalizedPipelineName)) {
       setError('A pipeline with this name already exists. Please choose a different name.');
@@ -512,7 +512,7 @@ const Pipelines = () => {
                   onBlur={(e) => {
                     if (!isGeneric) return;
                     const value = e.target.value.trim();
-                    setNameError(!value ? 'Pipeline name is required' : !/\p{L}/u.test(value) ? 'Pipeline name must contain at least one letter.' : '');
+                    setNameError(!value ? 'Pipeline name is required' : !/^[A-Za-z ]+$/.test(value) ? 'Pipeline name can contain only letters and spaces.' : '');
                   }}
                   disabled={Boolean(editing?.isDefault && isGeneric)}
                   autoFocus

@@ -403,7 +403,7 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     fireEvent.click(screen.getByRole('button', { name: /Create Pipeline/i }));
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. Enterprise Sales/i), { target: { value: '12345' } });
     fireEvent.click(screen.getAllByRole('button', { name: /Create Pipeline/i }).at(-1));
-    expect(await screen.findByText('Pipeline name must contain at least one letter.')).toBeInTheDocument();
+    expect(await screen.findByText('Pipeline name can contain only letters and spaces.')).toBeInTheDocument();
     expect(fetchApiMock.mock.calls.some(([url, options]) => url === '/api/pipelines' && options?.method === 'POST')).toBe(false);
   });
 
@@ -414,9 +414,10 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     const name = screen.getByPlaceholderText(/e\.g\. Enterprise Sales/i);
     fireEvent.change(name, { target: { value: '12345' } });
     fireEvent.blur(name);
-    expect(screen.getByRole('alert')).toHaveTextContent('Pipeline name must contain at least one letter.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Pipeline name can contain only letters and spaces.');
     fireEvent.change(name, { target: { value: 'Sales 12345' } });
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.blur(name);
+    expect(screen.getByRole('alert')).toHaveTextContent('Pipeline name can contain only letters and spaces.');
   });
 
   it('visibly disables both reorder buttons for a single Generic CRM stage', async () => {
@@ -436,7 +437,7 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     await screen.findByText('Default Pipeline');
     fireEvent.click(screen.getByRole('button', { name: /Create Pipeline/i }));
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. Enterprise Sales/i), {
-      target: { value: 'Stage-less Pipeline' },
+      target: { value: 'Stage less Pipeline' },
     });
 
     fireEvent.click(screen.getAllByRole('button', { name: /Create Pipeline/i }).at(-1));
@@ -453,7 +454,7 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     fireEvent.click(screen.getByRole('button', { name: /Create Pipeline/i }));
 
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. Enterprise Sales/i), {
-      target: { value: 'Mid-market Outbound' },
+      target: { value: 'Mid market Outbound' },
     });
     fireEvent.change(screen.getByPlaceholderText(/Describe what this pipeline is for/i), {
       target: { value: 'Cold-list AE pursuits' },
@@ -473,7 +474,7 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
       );
       expect(postCall).toBeTruthy();
       const body = JSON.parse(postCall[1].body);
-      expect(body.name).toBe('Mid-market Outbound');
+      expect(body.name).toBe('Mid market Outbound');
       expect(body.description).toBe('Cold-list AE pursuits');
       expect(body.isDefault).toBe(false);
       expect(body.stages).toEqual([{ name: 'New Lead', color: '#3b82f6' }]);
@@ -682,7 +683,7 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     fireEvent.click(editButtons[1]); // SMB Inbound (id=12)
 
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. Enterprise Sales/i), {
-      target: { value: 'SMB Inbound — refreshed' },
+      target: { value: 'SMB Inbound refreshed' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
 
@@ -692,7 +693,7 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
       );
       expect(putCall).toBeTruthy();
       const body = JSON.parse(putCall[1].body);
-      expect(body.name).toBe('SMB Inbound — refreshed');
+      expect(body.name).toBe('SMB Inbound refreshed');
       expect(body.description).toBe('Self-serve + low-touch inbound');
       // The PUT body intentionally omits isDefault — handleSave routes that
       // through a separate POST /set-default call.

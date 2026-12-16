@@ -1,7 +1,7 @@
 import { Children, createContext, isValidElement, useContext, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowRight, Bell, Bot, Building2, ChevronRight, Code2,
-  KeyRound, Mail, MapPin, Palette, PhoneCall,
+  Mail, MapPin, Palette, PhoneCall,
   Plug, Search, ShieldCheck, SlidersHorizontal, Sparkles, Sun, Users, X,
   FileSignature, Globe2, Stethoscope,
 } from "lucide-react";
@@ -187,7 +187,6 @@ export default function SettingsWorkspace({ enabled, vertical = "generic", integ
             </div>
           )}
           <div className="gs-panels">{renderedChildren}</div>
-          <div className="gs-footer"><KeyRound size={13} aria-hidden="true" /><span>Each section saves independently. Use its save or connect button to apply changes.</span></div>
           </div>
         </div>
       </div>

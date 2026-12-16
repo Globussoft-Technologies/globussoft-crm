@@ -655,8 +655,8 @@ export default function Tasks() {
 
   const createTask = async (e) => {
     e.preventDefault();
-    if (isGeneric && !/\p{L}/u.test(newTask.title)) {
-      setTaskNameError('Task name must contain at least one letter.');
+    if (isGeneric && !/^[A-Za-z ]+$/.test(newTask.title.trim())) {
+      setTaskNameError('Task name can contain only letters and spaces.');
       return;
     }
     try {
@@ -847,6 +847,10 @@ export default function Tasks() {
 
   const saveTaskChanges = async () => {
     if (!selectedTask) return;
+    if (isGeneric && !/^[A-Za-z ]+$/.test(editTask.title.trim())) {
+      notify.error('Task name can contain only letters and spaces.');
+      return;
+    }
     try {
       const payload = {
         title: editTask.title,
@@ -1233,18 +1237,37 @@ export default function Tasks() {
             />
           </label>}
 
-          <select
+          {isGeneric ? <details className="tasks-priority-picker">
+            <summary aria-label="Filter by priority" style={filters.priority ? { color: PRIORITY_CONFIG[filters.priority]?.color, fontWeight: 600 } : undefined}>
+              {filters.priority || 'Any priority'} <ChevronDown size={14} />
+            </summary>
+            <div className="tasks-priority-picker__menu">
+              {['', ...Object.keys(PRIORITY_CONFIG)].map((priority) => (
+                <button key={priority} type="button" className="tasks-priority-picker__option"
+                  style={priority ? { '--priority-color': PRIORITY_CONFIG[priority].color, '--priority-bg': PRIORITY_CONFIG[priority].bg } : undefined}
+                  aria-current={filters.priority === priority ? 'true' : undefined}
+                  onClick={(event) => {
+                    setFilters((f) => ({ ...f, priority }));
+                    event.currentTarget.closest('details').open = false;
+                  }}>
+                  {priority || 'Any priority'}
+                </button>
+              ))}
+            </div>
+          </details> : <select
             aria-label="Filter by priority"
             className={`input-field${isGeneric ? ' tasks-filterbar__priority' : ''}${isGeneric && filters.priority ? ' tasks-filterbar__field--active' : ''}`}
+            style={isGeneric && filters.priority ? { color: PRIORITY_CONFIG[filters.priority]?.color, fontWeight: 600 } : undefined}
             value={filters.priority}
             onChange={(e) => setFilters((f) => ({ ...f, priority: e.target.value }))}
           >
             <option value="">Any priority</option>
-            <option value="Critical">Critical</option>
-            <option value="High">High</option>
-            <option value="Medium">Medium</option>
-            <option value="Low">Low</option>
-          </select>
+            {Object.entries(PRIORITY_CONFIG).map(([priority, config]) => (
+              <option key={priority} value={priority} style={isGeneric ? { color: config.color, backgroundColor: '#fff', fontWeight: 600 } : undefined}>
+                {priority}
+              </option>
+            ))}
+          </select>}
 
           <select
             aria-label="Filter by type"
@@ -1964,7 +1987,7 @@ export default function Tasks() {
               value={newTask.title}
               onChange={e => { setNewTask({ ...newTask, title: e.target.value }); if (isGeneric) setTaskNameError(''); }}
               onBlur={e => {
-                if (isGeneric) setTaskNameError(!e.target.value.trim() ? 'Task name is required.' : !/\p{L}/u.test(e.target.value) ? 'Task name must contain at least one letter.' : '');
+                if (isGeneric) setTaskNameError(!e.target.value.trim() ? 'Task name is required.' : !/^[A-Za-z ]+$/.test(e.target.value.trim()) ? 'Task name can contain only letters and spaces.' : '');
               }}
               style={{
                 width: '100%', boxSizing: 'border-box',

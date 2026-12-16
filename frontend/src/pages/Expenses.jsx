@@ -1491,7 +1491,7 @@ export default function Expenses() {
                               </button>
                             </>
                           )}
-                          {exp.status === 'Approved' && canReviewExpenses && (
+                          {!isGeneric && exp.status === 'Approved' && canReviewExpenses && (
                             <button
                               onClick={() => updateStatus(exp.id, 'Reimbursed')}
                               title="Mark Reimbursed"

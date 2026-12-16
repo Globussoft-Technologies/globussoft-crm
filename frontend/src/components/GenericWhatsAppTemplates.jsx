@@ -153,7 +153,7 @@ export default function GenericWhatsAppTemplates({ hideCreateButton = false, mer
     <section aria-label="WhatsApp Business templates" style={mergeIntoParentGrid ? { display: 'contents' } : undefined}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', ...(mergeIntoParentGrid ? { gridColumn: '1 / -1' } : {}) }}>
         <div>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', margin: 0 }}>WhatsApp messages need Meta approval before sending. The pickup/plot request defaults include the system-generated secure selection link.</p>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', margin: 0 }}>WhatsApp messages need Meta approval before sending.</p>
         </div>
         {!hideCreateButton && <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           <button type="button" className="btn-primary" onClick={() => onCreateWhatsAppTemplate ? onCreateWhatsAppTemplate() : setEditor({ name: '', body: '', category: 'UTILITY', language: META_LANGUAGE, footer: '' })} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><Plus size={15} /> Create New Template</button>

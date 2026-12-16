@@ -337,7 +337,7 @@ const Pipelines = () => {
             <div>
               <div className={isGeneric ? 'generic-pipelines-header__title' : undefined} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <h2 style={{ fontSize: '1.5rem', fontWeight: 'bold', lineHeight: isGeneric ? '1.5rem' : undefined }}>Sales Pipelines</h2>
-                {isGeneric && <PageHeaderInfo description="Manage multiple deal pipelines for different sales workflows." />}
+                {isGeneric && <PageHeaderInfo popover description="Manage multiple deal pipelines for different sales workflows." />}
               </div>
               {!isGeneric && (
                 <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>

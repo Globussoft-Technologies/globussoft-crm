@@ -226,6 +226,13 @@ describe('<Invoices /> — page surface', () => {
     fetchApiMock.mockImplementation(defaultFetchMock);
   });
 
+  it('retries transient gateway responses when loading the invoice ledger', async () => {
+    renderInvoices();
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith(
+      '/api/billing', { silent: false, retryTransient: true },
+    ));
+  });
+
   it('uses leads for the generic invoice ledger and create form', async () => {
     renderInvoices();
 

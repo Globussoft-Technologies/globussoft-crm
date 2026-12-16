@@ -941,7 +941,7 @@ export default function RolesAdmin() {
             }}
           >
             <Shield size={26} color="var(--accent-color)" /> Roles &amp; permissions
-            {tenantVertical === 'generic' && <PageHeaderInfo description="Manage RBAC roles and their permission grants for this tenant. System roles cannot be modified." />}
+            {tenantVertical === 'generic' && <PageHeaderInfo popover description="Manage RBAC roles and their permission grants for this tenant. System roles cannot be modified." />}
           </h1>
           {tenantVertical !== 'generic' && <p
             style={{

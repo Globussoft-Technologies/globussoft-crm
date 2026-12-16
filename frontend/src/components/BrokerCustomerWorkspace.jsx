@@ -152,7 +152,7 @@ export default function BrokerCustomerWorkspace() {
     <>
       <main className="transport-workspace" data-testid="broker-customer-workspace">
       <header className="workspace-page-heading site-visit-heading-row">
-        <h1><MapPin size={21} aria-hidden="true" /> <span>Site Visits</span><PageHeaderInfo description="Manage customer visits, attendance, and plot selection." /></h1>
+        <h1><MapPin size={21} aria-hidden="true" /> <span>Site Visits</span><PageHeaderInfo popover description="Manage customer visits, attendance, and plot selection." /></h1>
         <button type="button" role="tab" aria-selected={filter === 'history'} className={`site-visit-history-button${filter === 'history' ? ' active' : ''}`} onClick={() => setFilter('history')}>History</button>
       </header>
       <section className="transport-summary site-visit-summary-row" aria-label="Customer summary" style={{ display: 'flex', alignItems: 'center', flexWrap: 'nowrap', gap: '0.65rem', margin: '1rem 0' }}>

@@ -310,6 +310,10 @@ describe("<LeadFields />", () => {
     const companyRow = screen.getByRole("button", { name: "Company" }).closest(".field-config-row");
     const industryRow = screen.getByRole("button", { name: "Service Type" }).closest(".field-config-row");
 
+    const nameRequired = within(nameRow).getByRole("checkbox", { name: "Required" });
+    expect(nameRequired).toBeChecked();
+    expect(nameRequired).toBeDisabled();
+
     for (const row of [nameRow, emailRow]) {
       const quickAdd = within(row).getAllByRole("checkbox")[1];
       expect(quickAdd).toBeChecked();
@@ -343,6 +347,7 @@ describe("<LeadFields />", () => {
     expect(required).toBeChecked();
     expect(required).toBeDisabled();
     expect(required.closest("label")).toHaveClass("is-saving-required");
+    expect(row.closest(".field-config-page")).toHaveClass("is-refreshing-required");
     expect(pendingPuts).toHaveLength(1);
     expect(fetchApiMock).toHaveBeenCalledWith("/api/lead-custom-fields/1", {
       method: "PUT",
@@ -353,6 +358,7 @@ describe("<LeadFields />", () => {
     await waitFor(() => expect(required).toBeEnabled());
     expect(required).toBeChecked();
     expect(required.closest("label")).not.toHaveClass("is-saving-required");
+    expect(row.closest(".field-config-page")).toHaveClass("is-refreshing-required");
   });
 
   it("restores collapsed generic groups after leaving and returning to Field Config", async () => {

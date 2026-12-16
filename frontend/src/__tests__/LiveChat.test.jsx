@@ -35,7 +35,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 // ─── Mocks (stable references; see CLAUDE.md "RTL: stable mock object
@@ -168,6 +168,17 @@ describe('<LiveChat /> — page chrome + session list', () => {
     renderLiveChat();
     expect(await screen.findByText('Live Chat')).toBeInTheDocument();
     expect(screen.getByText('Real-time visitor conversations')).toBeInTheDocument();
+  });
+
+  it('shows the generic Live Chat description in a wrapped popover', async () => {
+    renderLiveChat({
+      user: { id: 1, name: 'Test Agent', role: 'ADMIN' },
+      tenant: { id: 1, name: 'Generic Tenant', vertical: 'generic' },
+    });
+    const infoButton = await screen.findByRole('button', { name: 'About this page' });
+    fireEvent.mouseEnter(infoButton);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Real-time visitor conversations');
+    expect(screen.getByRole('tooltip')).toHaveClass('page-header-info-popover');
   });
 
   it('uses the Leads-spaced page surface only for Generic CRM', async () => {

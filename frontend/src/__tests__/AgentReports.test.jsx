@@ -210,10 +210,8 @@ describe('<AgentReports /> — page chrome + initial fetches', () => {
     expect(
       screen.getByRole('heading', { name: /Agent Reports/i, level: 1 }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'About this page' })).toHaveAttribute(
-      'data-icon-tip',
-      expect.stringMatching(/Performance analytics by sales agent/i),
-    );
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'About this page' }));
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/Performance analytics by sales agent/i);
 
     // Two date inputs (start + end).
     const dateControls = document.querySelector('.agent-reports-dates');

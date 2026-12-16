@@ -53,7 +53,14 @@ describe('Generic CRM Landing Sites spacing', () => {
     )).toMatchObject({
       height: '28px !important',
       'min-height': '28px !important',
-      border: '1px solid var(--primary-color, var(--accent-color)) !important',
+      border: '1px solid var(--border-color) !important',
+      'box-shadow': 'none !important',
+    });
+
+    expect(declarationsFor(
+      'body[data-vertical="generic"] .app-main > main.generic-page-content > .landing-sites-page--generic.landing-sites-page--generic .landing-sites-page__header-actions select.landing-sites-page__date-filter:is(:hover, :focus-visible)',
+    )).toMatchObject({
+      'border-color': 'var(--primary-color, var(--accent-color)) !important',
       'box-shadow': '0 0 0 3px color-mix(in srgb, var(--primary-color, var(--accent-color)) 14%, transparent) !important',
     });
   });

@@ -1450,7 +1450,18 @@ body[data-vertical="generic"]
   min-height: 28px !important;
   padding: 0 0.6rem !important;
   line-height: normal !important;
-  border: 1px solid var(--primary-color, var(--accent-color)) !important;
+  border: 1px solid var(--border-color) !important;
+  background: var(--surface-color) !important;
+  box-shadow: none !important;
+}
+
+body[data-vertical="generic"]
+  .app-main
+  > main.generic-page-content
+  > .landing-sites-page--generic.landing-sites-page--generic
+  .landing-sites-page__header-actions
+  select.landing-sites-page__date-filter:is(:hover, :focus-visible) {
+  border-color: var(--primary-color, var(--accent-color)) !important;
   background: color-mix(in srgb, var(--primary-color, var(--accent-color)) 7%, var(--surface-color)) !important;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color, var(--accent-color)) 14%, transparent) !important;
 }
@@ -13450,11 +13461,49 @@ body[data-vertical="generic"] .task-rules-modal__footer {
 }
 
 body[data-vertical="generic"] .tasks-filterbar--generic .input-field {
-  flex: 0 1 clamp(98px, 6.7vw, 112px);
+  flex: 0 0 clamp(98px, 6.7vw, 112px);
   width: clamp(98px, 6.7vw, 112px);
   min-width: 0;
   box-sizing: border-box;
   padding-inline: 0.45rem;
+}
+
+body[data-vertical="generic"] .tasks-filterbar--generic .tasks-filterbar__priority {
+  flex-basis: 130px;
+  width: 130px;
+}
+
+body[data-vertical="generic"] .tasks-filterbar--generic .tasks-filterbar__due {
+  flex-basis: 145px;
+  width: 145px;
+}
+
+@media (min-width: 1150px) and (max-width: 1800px) {
+  body[data-vertical="generic"] .tasks-controls-row--generic,
+  body[data-vertical="generic"] .tasks-summary-chips--generic,
+  body[data-vertical="generic"] .tasks-filterbar--generic {
+    flex-wrap: nowrap;
+  }
+
+  body[data-vertical="generic"] .tasks-summary-chips--generic {
+    flex: 1 1 auto;
+    gap: 0.2rem;
+  }
+
+  body[data-vertical="generic"] .tasks-summary-chips--generic > .compact-stat-chip {
+    padding-inline: 0.2rem !important;
+    gap: 0.1rem !important;
+    font-size: 0.56rem !important;
+  }
+
+  body[data-vertical="generic"] .tasks-summary-chips--generic > .compact-stat-chip svg {
+    display: none;
+  }
+
+  body[data-vertical="generic"] .tasks-filterbar--generic {
+    flex: 0 0 auto;
+    gap: 0.25rem;
+  }
 }
 
 /* Keep task-details scrolling inside the fixed header/footer without showing a rail. */

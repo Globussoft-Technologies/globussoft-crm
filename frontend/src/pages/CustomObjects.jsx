@@ -41,7 +41,7 @@ export default function CustomObjects() {
     <div className="custom-objects-page" style={{ padding: '2rem', height: '100%', overflowY: 'auto', overflowX: 'hidden', width: '100%', boxSizing: 'border-box', animation: 'fadeIn 0.5s ease-out' }}>
       <header style={{ marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
-          <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 4 }}>Custom Objects Builder<PageHeaderInfo description="Visually prototype custom SQL-level CRM schema objects traversing native UI wrappers." /></h1>
+          <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 4 }}>Custom Objects Builder<PageHeaderInfo popover description="Visually prototype custom SQL-level CRM schema objects traversing native UI wrappers." /></h1>
         </div>
         <button onClick={() => setShowAdd(true)} className="btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: '#ec4899', color: '#fff' }}>
           <Plus size={18} /> Create Entity

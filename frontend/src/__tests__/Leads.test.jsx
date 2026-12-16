@@ -114,10 +114,10 @@ function openDrawer() {
 
 function fillForm({ name, email, company, title }) {
   if (name !== undefined) {
-    fireEvent.change(screen.getByPlaceholderText('Full Name'), { target: { value: name } });
+    fireEvent.change(screen.getByPlaceholderText(/^(?:Name|Full Name)$/), { target: { value: name } });
   }
   if (email !== undefined) {
-    fireEvent.change(screen.getByPlaceholderText('Email Address'), { target: { value: email } });
+    fireEvent.change(screen.getByPlaceholderText(/^(?:Email|Email Address)$/), { target: { value: email } });
   }
   if (company !== undefined) {
     fireEvent.change(screen.getByPlaceholderText('Company'), { target: { value: company } });
@@ -199,8 +199,8 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     const picker = await screen.findByRole('dialog', { name: 'Customize Create Lead fields' });
     expect(within(picker).getByRole('checkbox', { name: 'Website URL' })).toBeChecked();
     fireEvent.click(within(picker).getByRole('button', { name: 'Cancel' }));
-    fireEvent.change(within(dialog).getByPlaceholderText('Full Name'), { target: { value: 'Priya Sharma' } });
-    fireEvent.change(within(dialog).getByPlaceholderText('Email Address'), { target: { value: 'priya@example.com' } });
+    fireEvent.change(within(dialog).getByPlaceholderText(/^(?:Name|Full Name)$/), { target: { value: 'Priya Sharma' } });
+    fireEvent.change(within(dialog).getByPlaceholderText(/^(?:Email|Email Address)$/), { target: { value: 'priya@example.com' } });
     fireEvent.change(websiteInput, { target: { value: 'https://example.com' } });
     fireEvent.click(within(dialog).getByRole('button', { name: /Add Lead/i }));
 
@@ -263,10 +263,10 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     fireEvent.click(within(picker).getByRole('button', { name: 'Apply' }));
     const serviceType = within(createDialog).getByLabelText('Service Type');
     fireEvent.change(serviceType, { target: { value: 'Consulting' } });
-    fireEvent.change(within(createDialog).getByPlaceholderText('Full Name'), {
+    fireEvent.change(within(createDialog).getByPlaceholderText(/^(?:Name|Full Name)$/), {
       target: { value: 'Priya Sharma' },
     });
-    fireEvent.change(within(createDialog).getByPlaceholderText('Email Address'), {
+    fireEvent.change(within(createDialog).getByPlaceholderText(/^(?:Email|Email Address)$/), {
       target: { value: 'priya@example.com' },
     });
     fireEvent.click(within(createDialog).getByRole('button', { name: /Add Lead/i }));
@@ -310,8 +310,8 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     expect(within(picker).getByRole('button', { name: 'Select all fields' })).toBeVisible();
     expect(within(picker).queryByRole('button', { name: 'Deselect selected fields' })).toBeNull();
     expect(within(picker).getByRole('checkbox', { name: 'Company' })).not.toBeChecked();
-    expect(within(picker).getByRole('checkbox', { name: 'Full Name' })).toBeChecked();
-    expect(within(picker).getByRole('checkbox', { name: 'Full Name' })).toBeDisabled();
+    expect(within(picker).getByRole('checkbox', { name: 'Name' })).toBeChecked();
+    expect(within(picker).getByRole('checkbox', { name: 'Name' })).toBeDisabled();
   });
 
   it('removes Website URL from Generic customization when Quick-add is turned off', async () => {
@@ -336,7 +336,7 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     expect(within(picker).getByRole('checkbox', { name: 'Website URL' })).not.toBeChecked();
   });
 
-  it('keeps tenant-required email required despite saved personal preferences', async () => {
+  it('syncs tenant-required email and lets an admin make it optional', async () => {
     window.localStorage.setItem('globuscrm.leads.createFields.v3.1.1', JSON.stringify({
       visible: ['name', 'email', 'company'], required: ['name'],
     }));
@@ -350,11 +350,21 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/tenant-settings/generic.fieldConfig', { silent: true }));
     openDrawer();
     const dialog = screen.getByRole('dialog', { name: 'Create Lead' });
-    expect(within(dialog).getByPlaceholderText('Email Address')).toBeRequired();
+    expect(within(dialog).getByPlaceholderText(/^(?:Email|Email Address)$/)).toBeRequired();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Customize Create Lead fields' }));
     const picker = await screen.findByRole('dialog', { name: 'Customize Create Lead fields' });
-    expect(within(picker).getByRole('checkbox', { name: 'Require Email Address' })).toBeChecked();
-    expect(within(picker).getByRole('checkbox', { name: 'Require Email Address' })).toBeDisabled();
+    expect(within(picker).getByRole('checkbox', { name: 'Require Email' })).toBeChecked();
+    const requireEmail = within(picker).getByRole('checkbox', { name: 'Require Email' });
+    expect(requireEmail).toBeEnabled();
+    fireEvent.click(requireEmail);
+    fireEvent.click(within(picker).getByRole('button', { name: 'Apply' }));
+    expect(within(dialog).getByPlaceholderText('Email (optional)')).not.toBeRequired();
+    await waitFor(() => {
+      const settingsPut = fetchApiMock.mock.calls.find(([url, options]) =>
+        url === '/api/tenant-settings/generic.fieldConfig' && options?.method === 'PUT');
+      expect(settingsPut).toBeDefined();
+      expect(JSON.parse(JSON.parse(settingsPut[1].body).value).fieldOverrides.email.required).toBe(false);
+    });
   });
 
   it('syncs tenant-required Job Title and allows Customize fields to clear it', async () => {
@@ -455,7 +465,7 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     // (jsdom respects maxLength on input events, so we strip it for this test
     // by removing the attribute  simulates the React-prototype-setter trick
     // from the issue).
-    const nameInput = screen.getByPlaceholderText('Full Name');
+    const nameInput = screen.getByPlaceholderText(/^(?:Name|Full Name)$/);
     nameInput.removeAttribute('maxlength');
     fireEvent.change(nameInput, { target: { value: long } });
     fillForm({ email: 'qa@example.com' });
@@ -619,8 +629,8 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalled());
     openDrawer();
 
-    expect(screen.getByPlaceholderText('Full Name')).toHaveAttribute('maxLength', '191');
-    expect(screen.getByPlaceholderText('Email Address')).toHaveAttribute('maxLength', '191');
+    expect(screen.getByPlaceholderText(/^(?:Name|Full Name)$/)).toHaveAttribute('maxLength', '191');
+    expect(screen.getByPlaceholderText(/^(?:Email|Email Address)$/)).toHaveAttribute('maxLength', '191');
     expect(screen.getByPlaceholderText('Company')).toHaveAttribute('maxLength', '191');
     expect(screen.getByPlaceholderText('Job Title')).toHaveAttribute('maxLength', '200');
   });
@@ -637,13 +647,13 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     expect(screen.getByRole('button', { name: /Create a new lead/i })).toBeInTheDocument();
 
     // The form fields are NOT mounted until the CTA opens the drawer.
-    expect(screen.queryByPlaceholderText('Full Name')).toBeNull();
-    expect(screen.queryByPlaceholderText('Email Address')).toBeNull();
+    expect(screen.queryByPlaceholderText(/^(?:Name|Full Name)$/)).toBeNull();
+    expect(screen.queryByPlaceholderText(/^(?:Email|Email Address)$/)).toBeNull();
 
     // Click the CTA ?? ? drawer opens ?? ? fields become reachable.
     openDrawer();
-    expect(screen.getByPlaceholderText('Full Name')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Email Address')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/^(?:Name|Full Name)$/)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/^(?:Email|Email Address)$/)).toBeInTheDocument();
     // Close button is rendered inside the drawer.
     expect(screen.getByRole('button', { name: /Close/i })).toBeInTheDocument();
   });
@@ -689,17 +699,17 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     const view = renderLeads(auth);
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalled());
     openDrawer();
-    fireEvent.change(screen.getByPlaceholderText('Email Address'), { target: { value: 'draft@example.com' } });
+    fireEvent.change(screen.getByPlaceholderText(/^(?:Email|Email Address)$/), { target: { value: 'draft@example.com' } });
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Create Lead' })).getByRole('button', { name: 'Cancel' }));
     openDrawer();
-    expect(screen.getByPlaceholderText('Email Address')).toHaveValue('draft@example.com');
+    expect(screen.getByPlaceholderText(/^(?:Email|Email Address)$/)).toHaveValue('draft@example.com');
     view.unmount();
 
     renderLeads(auth);
     openDrawer();
-    expect(screen.getByPlaceholderText('Email Address')).toHaveValue('draft@example.com');
+    expect(screen.getByPlaceholderText(/^(?:Email|Email Address)$/)).toHaveValue('draft@example.com');
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Create Lead' })).getByRole('button', { name: 'Clear' }));
-    expect(screen.getByPlaceholderText('Email Address')).toHaveValue('');
+    expect(screen.getByPlaceholderText(/^(?:Email|Email Address)$/)).toHaveValue('');
   });
 
   it('defaults to six standard fields and lets generic users opt into custom fields', async () => {
@@ -752,8 +762,8 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     openDrawer();
 
     const dialog = screen.getByRole('dialog', { name: 'Create Lead' });
-    expect(within(dialog).getByPlaceholderText('Full Name')).toBeInTheDocument();
-    expect(within(dialog).getByPlaceholderText('Email Address')).toBeInTheDocument();
+    expect(within(dialog).getByPlaceholderText('Name')).toBeInTheDocument();
+    expect(within(dialog).getByPlaceholderText('Email')).toBeInTheDocument();
     expect(within(dialog).getByPlaceholderText('Company')).toBeInTheDocument();
     expect(within(dialog).getByPlaceholderText('Job Title')).toBeInTheDocument();
     expect(within(dialog).getByPlaceholderText(/Phone \(/)).toBeInTheDocument();
@@ -769,10 +779,10 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     const picker = await screen.findByRole('dialog', {
       name: 'Customize Create Lead fields',
     });
-    expect(within(picker).getByRole('checkbox', { name: 'Full Name' })).toBeDisabled();
+    expect(within(picker).getByRole('checkbox', { name: 'Name' })).toBeDisabled();
     for (const fieldName of [
-      'Full Name',
-      'Email Address',
+      'Name',
+      'Email',
       'Company',
       'Job Title',
       'Phone',
@@ -786,10 +796,10 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
       within(picker).getByRole('checkbox', { name: 'Priority' }),
     ).not.toBeChecked();
     expect(
-      within(picker).getByRole('checkbox', { name: 'Require Email Address' }),
+      within(picker).getByRole('checkbox', { name: 'Require Email' }),
     ).toBeEnabled();
     fireEvent.click(
-      within(picker).getByRole('checkbox', { name: 'Require Email Address' }),
+      within(picker).getByRole('checkbox', { name: 'Require Email' }),
     );
     fireEvent.click(within(picker).getByRole('checkbox', { name: 'Require Company' }));
     fireEvent.click(within(picker).getByRole('checkbox', { name: 'Priority' }));
@@ -812,8 +822,8 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     expect(within(dialog).getByPlaceholderText('Job Title')).toBeInTheDocument();
     expect(within(dialog).getByPlaceholderText('Priority level *')).toBeRequired();
     expect(createForm).toHaveClass('create-lead-form--scrollable');
-    expect(within(dialog).getByPlaceholderText('Full Name')).toBeInTheDocument();
-    expect(within(dialog).getByPlaceholderText('Email Address (optional)')).not.toBeRequired();
+    expect(within(dialog).getByPlaceholderText(/^(?:Name|Full Name)$/)).toBeInTheDocument();
+    expect(within(dialog).getByPlaceholderText(/^(?:Email|Email Address) \(optional\)$/)).not.toBeRequired();
     const savedPrefs = JSON.parse(window.localStorage.getItem(
       'globuscrm.leads.createFields.v3.1.1',
     ));
@@ -2750,7 +2760,7 @@ describe('Leads  vertical-aware form schema (#600)', () => {
     fetchApiMock.mockClear();
     openDrawer();
 
-    fireEvent.change(screen.getByPlaceholderText('Full Name'), { target: { value: 'Anita Sharma' } });
+    fireEvent.change(screen.getByPlaceholderText(/^(?:Name|Full Name)$/), { target: { value: 'Anita Sharma' } });
     // Email is optional under wellness; phone is missing.
     submitForm();
 
@@ -2768,7 +2778,7 @@ describe('Leads  vertical-aware form schema (#600)', () => {
     fetchApiMock.mockImplementation(defaultFetchMock);
     openDrawer();
 
-    fireEvent.change(screen.getByPlaceholderText('Full Name'), { target: { value: 'Anita Sharma' } });
+    fireEvent.change(screen.getByPlaceholderText(/^(?:Name|Full Name)$/), { target: { value: 'Anita Sharma' } });
     fireEvent.change(screen.getByPlaceholderText(/Phone \(10-digit/i), {
       target: { value: '9876543210' },
     });
@@ -2800,7 +2810,7 @@ describe('Leads  vertical-aware form schema (#600)', () => {
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalled());
     openDrawer();
 
-    const nameInput = screen.getByPlaceholderText('Full Name');
+    const nameInput = screen.getByPlaceholderText(/^(?:Name|Full Name)$/);
     fireEvent.change(nameInput, { target: { value: 'Kanchan Gupta1343435!@#' } });
     expect(nameInput).toHaveValue('');
     expect(screen.getByRole('alert')).toHaveTextContent(
@@ -4756,12 +4766,12 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     renderLeads();
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalled());
     openDrawer();
-    expect(screen.getByPlaceholderText('Full Name')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/^(?:Name|Full Name)$/)).toBeInTheDocument();
 
     // ESC keypress fires window keydown listener ?? ? drawer unmounts.
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => {
-      expect(screen.queryByPlaceholderText('Full Name')).toBeNull();
+      expect(screen.queryByPlaceholderText(/^(?:Name|Full Name)$/)).toBeNull();
     });
   });
 
@@ -4776,7 +4786,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     fireEvent.click(screen.getByRole('button', { name: /^Cancel$/i }));
 
     await waitFor(() => {
-      expect(screen.queryByPlaceholderText('Full Name')).toBeNull();
+      expect(screen.queryByPlaceholderText(/^(?:Name|Full Name)$/)).toBeNull();
     });
     const postCall = fetchApiMock.mock.calls.find(([, opts]) => opts?.method === 'POST');
     expect(postCall).toBeUndefined();

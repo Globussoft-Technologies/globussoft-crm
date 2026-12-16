@@ -4027,11 +4027,7 @@ const Leads = ({ initialListState = null } = {}) => {
         configId: field.key,
         required: field.key === "name" || field.key === "email",
         lockedVisible: field.key === "name" || field.key === "email",
-        lockedRequired:
-          field.key === "name" ||
-          (field.key === "email" &&
-            (tenantFieldConfig?.fieldOverrides?.email?.required ??
-              tenantFieldConfig?.fieldOverrides?.email?.isRequired) === true),
+        lockedRequired: field.key === "name",
       }));
     return [
       ...systemFields,
@@ -16866,7 +16862,7 @@ const Leads = ({ initialListState = null } = {}) => {
                   htmlFor="create-lead-name"
                   style={createLeadFieldLabelStyle}
                 >
-                  Full Name
+                  {isGeneric ? "Name" : "Full Name"}
                   <span
                     aria-hidden="true"
                     className="required-mark"
@@ -16878,7 +16874,7 @@ const Leads = ({ initialListState = null } = {}) => {
                 <input
                   id="create-lead-name"
                   type="text"
-                  placeholder={isTravel ? "Full Name *" : "Full Name"}
+                  placeholder={isTravel ? "Full Name *" : isGeneric ? "Name" : "Full Name"}
                   required
                   maxLength={191}
                   className="input-field"
@@ -16910,7 +16906,7 @@ const Leads = ({ initialListState = null } = {}) => {
                   htmlFor="create-lead-email"
                   style={createLeadFieldLabelStyle}
                 >
-                  Email Address
+                  {isGeneric ? "Email" : "Email Address"}
                   {((isGeneric && createLeadRequiredFieldSet.has("email")) ||
                     (!isGeneric && !isWellness)) && (
                     <span
@@ -16928,8 +16924,8 @@ const Leads = ({ initialListState = null } = {}) => {
                   placeholder={
                     isWellness ||
                     (isGeneric && !createLeadRequiredFieldSet.has("email"))
-                      ? "Email Address (optional)"
-                      : "Email Address"
+                      ? "Email (optional)"
+                      : isGeneric ? "Email" : "Email Address"
                   }
                   required={
                     !isWellness &&

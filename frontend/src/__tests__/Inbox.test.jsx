@@ -239,9 +239,9 @@ describe("<Inbox />", () => {
       top: 12,
       bottom: 30,
     });
-    fireEvent.pointerOver(infoButton, { pointerType: "mouse" });
+    fireEvent.mouseEnter(infoButton);
 
-    expect(screen.getByText(description)).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByRole('tooltip')).toHaveTextContent(description);
   });
 
   it.each(["wellness", "travel"])("keeps the inbox description inline for %s tenants", async (vertical) => {

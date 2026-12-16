@@ -340,6 +340,18 @@ describe('utils/api — fetchApi', () => {
     });
   });
 
+  it('retries an opted-in GET after a transient gateway failure without showing a toast', async () => {
+    const notifyError = vi.fn();
+    registerGlobalNotify({ error: notifyError });
+    const fetchMock = vi.spyOn(global, 'fetch')
+      .mockResolvedValueOnce({ ok: false, status: 502 })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve([{ id: 1 }]) });
+
+    await expect(fetchApi('/api/billing', { retryTransient: true })).resolves.toEqual([{ id: 1 }]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(notifyError).not.toHaveBeenCalled();
+  });
+
   it('still uses the generic fallback for a bodiless plain 500 (not 502/503/504)', async () => {
     vi.spyOn(global, 'fetch').mockResolvedValue({
       ok: false,

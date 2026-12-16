@@ -254,7 +254,7 @@ export default function Currencies() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <DollarSign size={24} style={{ color: 'var(--accent-color)' }} />
           <div>
-            <h2 style={{ fontSize: '1.5rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 4 }}>Currencies{isGeneric && <PageHeaderInfo description="Manage currencies, FX rates, and per-deal currency conversion" />}</h2>
+            <h2 style={{ fontSize: '1.5rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 4 }}>Currencies{isGeneric && <PageHeaderInfo popover description="Manage currencies, FX rates, and per-deal currency conversion" />}</h2>
             {!isGeneric && <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>Manage currencies, FX rates, and per-deal currency conversion</p>}
           </div>
         </div>

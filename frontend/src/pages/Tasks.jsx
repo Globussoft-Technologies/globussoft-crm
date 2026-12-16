@@ -1044,7 +1044,7 @@ export default function Tasks() {
         <div>
           <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
             <Flame size={26} color="var(--accent-color)" /> Agent Task Queue
-            {isGeneric && <PageHeaderInfo description="Prioritized daily follow-ups and outbound activity directives." />}
+            {isGeneric && <PageHeaderInfo popover description="Prioritized daily follow-ups and outbound activity directives." />}
           </h1>
           {!isGeneric && (
             <p style={{ color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
@@ -1235,7 +1235,7 @@ export default function Tasks() {
 
           <select
             aria-label="Filter by priority"
-            className={`input-field${isGeneric && filters.priority ? ' tasks-filterbar__field--active' : ''}`}
+            className={`input-field${isGeneric ? ' tasks-filterbar__priority' : ''}${isGeneric && filters.priority ? ' tasks-filterbar__field--active' : ''}`}
             value={filters.priority}
             onChange={(e) => setFilters((f) => ({ ...f, priority: e.target.value }))}
           >
@@ -1259,7 +1259,7 @@ export default function Tasks() {
 
           <select
             aria-label="Filter by due date"
-            className={`input-field${isGeneric && filters.due ? ' tasks-filterbar__field--active' : ''}`}
+            className={`input-field${isGeneric ? ' tasks-filterbar__due' : ''}${isGeneric && filters.due ? ' tasks-filterbar__field--active' : ''}`}
             value={filters.due}
             onChange={(e) => setFilters((f) => ({ ...f, due: e.target.value }))}
           >

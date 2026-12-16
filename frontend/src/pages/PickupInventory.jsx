@@ -247,7 +247,7 @@ export default function PickupInventory() {
     <div className="pickup-inventory-page" data-testid="pickup-inventory-page" style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, overflow: 'hidden', boxSizing: 'border-box', padding: '2rem' }}>
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16, marginBottom: '1rem' }}>
         <div>
-          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}><MapPin size={28} /> Pickup Inventory<PageHeaderInfo description="Track pickup-address capacity, assignments, dates, and map locations." /></h1>
+          <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}><MapPin size={28} /> Pickup Inventory<PageHeaderInfo popover description="Track pickup-address capacity, assignments, dates, and map locations." /></h1>
         </div>
         <div className="pickup-inventory-controls" style={{ display: 'flex', gap: 8, flex: '1 1 620px', maxWidth: 900, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end' }}>
           <label style={{ position: 'relative', flex: '1 1 240px', minWidth: 220 }}>

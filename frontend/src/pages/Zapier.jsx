@@ -88,7 +88,7 @@ export default function Zapier() {
             <Code size={28} color="#FF4F00" />
           </div>
           <div>
-            <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 4 }}>Zapier Integration<PageHeaderInfo description="Connect Globussoft CRM to 6,000+ apps via Zapier triggers and actions." /></h1>
+          <h1 style={{ fontSize: '2rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: 4 }}>Zapier Integration<PageHeaderInfo popover description="Connect Globussoft CRM to 6,000+ apps via Zapier triggers and actions." /></h1>
           </div>
         </div>
         <a

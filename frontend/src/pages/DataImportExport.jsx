@@ -100,7 +100,7 @@ export default function DataImportExport() {
         animation: 'fadeIn 0.5s ease-out',
       }}
     >
-      <PageHeader icon={Database} title={pageTitle} description={pageDescription} descriptionTooltip={isGeneric} bare={isGeneric} />
+      <PageHeader icon={Database} title={pageTitle} description={pageDescription} descriptionTooltip={isGeneric} descriptionPopover={isGeneric} bare={isGeneric} />
 
       {isWellness && (
         <div

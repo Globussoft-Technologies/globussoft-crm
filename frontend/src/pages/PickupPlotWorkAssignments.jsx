@@ -123,7 +123,7 @@ export default function PickupPlotWorkAssignments() {
       <header style={{ flex: '0 0 auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 18, marginBottom: 16 }}>
         <div style={{ minWidth: 0 }}>
           <h1 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
-            <BriefcaseBusiness size={28} aria-hidden="true" /> Staff Work Assignment<PageHeaderInfo description="Give staff Transport, Site Visit, or Billing work—one at a time or in any combination." />
+            <BriefcaseBusiness size={28} aria-hidden="true" /> Staff Work Assignment<PageHeaderInfo popover description="Give staff Transport, Site Visit, or Billing work—one at a time or in any combination." />
           </h1>
         </div>
         <div

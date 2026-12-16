@@ -2,8 +2,8 @@
 // CRM lead. Keep Field Config and the Create Lead picker on this shared list so
 // a selectable Quick-add checkbox always has a matching form control.
 export const GENERIC_LEAD_QUICK_ADD_FIELDS = [
-  { key: "name", label: "Full Name", inputType: "text" },
-  { key: "email", label: "Email Address", inputType: "email" },
+  { key: "name", label: "Name", inputType: "text" },
+  { key: "email", label: "Email", inputType: "email" },
   { key: "company", label: "Company", inputType: "text" },
   { key: "title", label: "Job Title", inputType: "text" },
   { key: "phone", label: "Phone", inputType: "tel" },

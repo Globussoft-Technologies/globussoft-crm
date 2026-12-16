@@ -423,8 +423,8 @@ describe("<LeadFields />", () => {
     );
 
     await screen.findByText("Alpha");
-    const fullNameRow = screen.getByRole("button", { name: "Name" }).closest(".field-config-row");
-    await user.click(within(fullNameRow).getByRole("checkbox", { name: "Required" }));
+    const emailRow = screen.getByRole("button", { name: "Email" }).closest(".field-config-row");
+    await user.click(within(emailRow).getByRole("checkbox", { name: "Required" }));
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith(
       "/api/tenant-settings/generic.fieldConfig",

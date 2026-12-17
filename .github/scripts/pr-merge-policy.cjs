@@ -1,5 +1,7 @@
 // Trusted, metadata-only policy evaluator. Never check out or execute PR code.
 const APPROVER = 'akhil-glb';
+const APPROVERS = new Set([APPROVER, 'shiksharoy-ai', 'muralidharans-glb']);
+// Keep the existing required context so the active ruleset still matches it.
 const CONTEXTS = { branch: 'PR branch policy', approval: 'PR approval (akhil-glb)' };
 
 function evaluatePolicy({ pr, mainSha, comparison, commits, verification, reviews }) {
@@ -19,14 +21,21 @@ function evaluatePolicy({ pr, mainSha, comparison, commits, verification, review
   }
   // Explicit author-only exception, not a ruleset bypass: branch/signature
   // checks above and the independent required validation check still apply.
-  if (pr.user?.login?.toLowerCase() !== APPROVER) {
+  const author = pr.user?.login?.toLowerCase();
+  if (author !== APPROVER) {
     // A later comment does not revoke an approval, but a changes-requested or
     // dismissed review does. Approval must belong to the exact current head.
-    const decisive = reviews.filter((review) => review.user?.login?.toLowerCase() === APPROVER
-      && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state))
-      .sort((a, b) => Number(a.id) - Number(b.id)).at(-1);
-    if (decisive?.state !== 'APPROVED' || decisive.commit_id !== pr.head.sha) {
-      approval.push('akhil-glb must approve this exact latest commit; older approvals do not count.');
+    const latestByReviewer = new Map();
+    for (const review of reviews) {
+      const reviewer = review.user?.login?.toLowerCase();
+      if (reviewer === author || !APPROVERS.has(reviewer)
+          || !['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state)) continue;
+      const previous = latestByReviewer.get(reviewer);
+      if (!previous || Number(review.id) > Number(previous.id)) latestByReviewer.set(reviewer, review);
+    }
+    if (![...latestByReviewer.values()].some((review) =>
+      review.state === 'APPROVED' && review.commit_id === pr.head.sha)) {
+      approval.push('One of akhil-glb, shiksharoy-ai, or muralidharans-glb must approve the exact latest commit. Self-approval does not count.');
     }
   }
   return { branch, approval };

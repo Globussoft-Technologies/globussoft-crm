@@ -31,10 +31,12 @@ Two metadata-only statuses are published on the actual PR head:
   latest commit has a valid GitHub-verified **OpenPGP/GPG** signature. SSH and
   S/MIME signatures do not satisfy this specific request. Older commits are
   not required to be signed by this policy.
-* **PR approval (akhil-glb)**: `akhil-glb` has approved the exact current head,
-  or the PR is authored by `akhil-glb` (explicit review-only exception).
-  A later request for changes/dismissal or a new commit invalidates approval.
-  Comment-only reviews do not revoke an existing approval.
+* **PR approval (akhil-glb)**: one of `akhil-glb`, `shiksharoy-ai`, or
+  `muralidharans-glb` has approved the exact current head, or the PR is
+  authored by `akhil-glb` (existing exception to this custom check only).
+  The status name stays unchanged to match the active ruleset. A reviewer’s
+  later request for changes or dismissal invalidates that reviewer’s approval.
+  A new commit requires fresh approval; comments alone do not revoke it.
 
 The trusted policy workflow runs from `main` and reads GitHub metadata only;
 it never executes PR code, downloads PR artifacts, or installs PR dependencies.
@@ -77,22 +79,21 @@ none exists), preserving any unrelated existing protection:
 6. Verify with a negative PR: unsigned head, stale base, missing approval,
    approval on an older head, and a failing test must each block merging.
    Only a signed, up-to-date PR with all six gates green and a current
-   `akhil-glb` approval (or the explicit author exception) should be mergeable.
+   eligible approval (or the explicit custom-check exception) should be
+   mergeable when native review requirements are also satisfied.
 
 Native "Require signed commits" is optional stronger protection: GitHub applies
 it to all commits, not just the latest commit requested here. The mandatory
 `PR branch policy` status checks the narrower latest-GPG-commit requirement.
 
-**Self-authored PRs:** GitHub does not allow self-approval. PRs authored by
-`akhil-glb` are explicitly exempt from review only. All required validation,
-GPG signature, linear history and latest-main checks still apply. Every other
-author still requires current-head approval from `akhil-glb`.
+**Self-authored PRs:** Do not count approval from the PR author. PRs authored
+by `akhil-glb` skip only the custom approval check; GitHub's independent
+review and code-owner rules still apply. PRs authored by either backup
+approver need current-head approval from another eligible approver.
 
-**Activation order:** merge the updated trusted evaluator into main first,
-then change the live ruleset review count to zero and Code Owner requirement
-to false. Keep all three required statuses and an empty bypass list. Until
-both steps are complete the exception is not active. For the bootstrap PR,
-another contributor must open it so `akhil-glb` can approve under the old rule.
+**Activation:** The evaluator and CODEOWNERS take effect once merged into
+`main`. No change to the live ruleset or required status names is needed.
+The bootstrap PR is subject to the currently active policy.
 
 ## Optional local pre-commit / pre-push hooks
 

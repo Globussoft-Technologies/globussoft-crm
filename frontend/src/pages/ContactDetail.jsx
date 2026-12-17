@@ -33,6 +33,8 @@ import Leads from './Leads';
 import '../components/contact/ContactProfile.css';
 import RichTextNotePreview from '../components/contact/RichTextNotePreview';
 import { genericLeadStatusLabel } from '../utils/genericLeadStatus';
+import { DEFAULT_LEAD_STATUS_STAGES, useGenericLeadStatuses } from '../hooks/useGenericLeadStatuses';
+import LeadStatusManager from '../components/LeadStatusManager';
 
 const EDITABLE_TYPES = new Set(['text', 'email', 'phone', 'url', 'number', 'date']);
 
@@ -77,34 +79,7 @@ const PIPELINE_SEGS = [
   },
 ];
 
-const GENERIC_FIXED_STATUS_SEGS = [
-  { id: 'new', title: 'New', options: [{ id: 'new', label: 'New', backend: 'Lead', negative: false }] },
-  { id: 'contacted', title: 'Contacted', options: [{ id: 'contacted', label: 'Contacted', backend: 'Contacted', negative: false }] },
-  {
-    id: 'interested-unqualified',
-    title: 'Interested / Unqualified',
-    options: [
-      { id: 'interested', label: 'Interested', backend: 'Interested', negative: false },
-      { id: 'unqualified', label: 'Unqualified', backend: 'Unqualified', negative: true },
-    ],
-  },
-  {
-    id: 'qualified-lost',
-    title: 'Qualified / Lost',
-    options: [
-      { id: 'qualified', label: 'Qualified', backend: 'Qualified', negative: false },
-      { id: 'lost', label: 'Lost', backend: 'Lost', negative: true },
-    ],
-  },
-  {
-    id: 'won-churned',
-    title: 'Won / Churned',
-    options: [
-      { id: 'won', label: 'Won', backend: 'Won', negative: false },
-      { id: 'churned', label: 'Churned', backend: 'Churned', negative: true },
-    ],
-  },
-];
+const GENERIC_FIXED_STATUS_SEGS = DEFAULT_LEAD_STATUS_STAGES;
 
 const GENERIC_LIFECYCLE_SETTING_KEY = 'generic.contactLifecycleStages';
 const GENERIC_LIFECYCLE_DRAFT_PREFIX = 'crm:generic-lifecycle-draft:v1';
@@ -352,6 +327,9 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
   const isGeneric = !isWellness && !isTravel;
   const isLeadsDetail = location.pathname.startsWith('/leads/');
   const isGenericLeadsDetail = isGeneric && isLeadsDetail;
+  const leadStatuses = useGenericLeadStatuses(isGenericLeadsDetail);
+  const [leadStatusManagerOpen, setLeadStatusManagerOpen] = useState(false);
+  const canManageLeadStatuses = permissionsReady && hasPermission('settings', 'manage');
   const renderStandaloneLeadPage = isGenericLeadsDetail
     && !renderBackdrop
     && (!location.state?.leadsListState || location.state?.openFullPage);
@@ -364,10 +342,8 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
   const lifecycleStageListRef = useRef(null);
   const pendingLifecycleStageIdRef = useRef(null);
   const lifecycleSegments = isWellness ? WELLNESS_PIPELINE_SEGS : isTravel ? TRAVEL_PIPELINE_SEGS : genericLifecycleSegments;
-  // The Generic CRM overview has one canonical five-stage status bar. Tenant
-  // lifecycle drafts may contain admin-created stages, but those belong to
-  // lifecycle configuration and must not add extra overview status segments.
-  const statusPipelineSegments = isGeneric ? GENERIC_FIXED_STATUS_SEGS : lifecycleSegments;
+  const statusPipelineSegments = isGenericLeadsDetail ? leadStatuses.stages : isGeneric ? GENERIC_FIXED_STATUS_SEGS : lifecycleSegments;
+  const stageHistorySegments = isGeneric ? statusPipelineSegments : genericLifecycleSegments;
   const defaultListPath = location.pathname.startsWith('/leads/') ? '/leads' : '/contacts';
   const detailParams = new URLSearchParams(location.search);
   const queryDetailPage = Number(detailParams.get('page'));
@@ -620,15 +596,19 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
     pipeline.addEventListener('scroll', updateScrollState, { passive: true });
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateScrollState);
     observer?.observe(pipeline);
+    if (isGenericLeadsDetail) Array.from(pipeline.children).forEach((stage) => observer?.observe(stage));
     return () => {
       pipeline.removeEventListener('scroll', updateScrollState);
       observer?.disconnect();
     };
-  }, [isGeneric, genericLifecycleSegments]);
+  }, [isGeneric, isGenericLeadsDetail, contact?.id, statusPipelineSegments]);
 
   const moveStatusPipeline = useCallback((direction) => {
-    statusPipelineRef.current?.scrollBy({ left: direction * 180, behavior: 'smooth' });
-  }, []);
+    const pipeline = statusPipelineRef.current;
+    if (!pipeline) return;
+    const distance = isGenericLeadsDetail ? Math.max(140, pipeline.clientWidth * 0.75) : 180;
+    pipeline.scrollBy({ left: direction * distance, behavior: 'smooth' });
+  }, [isGenericLeadsDetail]);
 
   useEffect(() => {
     if (!isGeneric) return undefined;
@@ -678,7 +658,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
         const selections = {};
         for (const entry of history) {
           const stageKey = entry?.to?.stageKey;
-          const segment = genericLifecycleSegments.find((item) => item.options.some((option) => option.id === stageKey));
+          const segment = stageHistorySegments.find((item) => item.options.some((option) => option.id === stageKey));
           if (segment && !selections[segment.id]) selections[segment.id] = stageKey;
         }
         setLifecycleHistory(history);
@@ -688,14 +668,14 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
         if (active) setLifecycleStageSelections({});
       });
     return () => { active = false; };
-  }, [genericLifecycleSegments, id, isGeneric]);
+  }, [stageHistorySegments, id, isGeneric]);
 
   useEffect(() => {
     if (!isGeneric || !contact?.lifecycleStageKey) return;
-    const segment = genericLifecycleSegments.find((item) => item.options.some((option) => option.id === contact.lifecycleStageKey));
+    const segment = stageHistorySegments.find((item) => item.options.some((option) => option.id === contact.lifecycleStageKey));
     if (!segment) return;
     setLifecycleStageSelections((current) => ({ ...current, [segment.id]: contact.lifecycleStageKey }));
-  }, [contact?.lifecycleStageKey, genericLifecycleSegments, isGeneric]);
+  }, [contact?.lifecycleStageKey, stageHistorySegments, isGeneric]);
 
   useEffect(() => {
     const pendingId = pendingLifecycleStageIdRef.current;
@@ -831,11 +811,11 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
   }, []);
 
   useEffect(() => {
-    if (modal || dealModal.open || seqPicker || confirmAction || isCustomizing || overviewEditOpen || lifecycleHistoryOpen) return undefined;
+    if (modal || dealModal.open || seqPicker || confirmAction || isCustomizing || overviewEditOpen || lifecycleHistoryOpen || leadStatusManagerOpen) return undefined;
     const onKey = (e) => { if (e.key === 'Escape') closeProfile(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [modal, dealModal.open, seqPicker, confirmAction, isCustomizing, overviewEditOpen, lifecycleHistoryOpen, closeProfile]);
+  }, [modal, dealModal.open, seqPicker, confirmAction, isCustomizing, overviewEditOpen, lifecycleHistoryOpen, leadStatusManagerOpen, closeProfile]);
 
   useEffect(() => {
     if (!overviewEditOpen) return undefined;
@@ -913,6 +893,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
         const step = transitionPath[index];
         const payload = {
           status: step.backend,
+          ...(isGenericLeadsDetail ? { leadStatusStages: true } : {}),
           ...(isGeneric && step.id ? { lifecycleStageKey: step.id } : {}),
           ...(isGeneric && index === transitionPath.length - 1 && lifecycleTransitionReason
             ? { lifecycleTransitionReason }
@@ -966,7 +947,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
     if (!opt) return;
     const nextStageIndex = statusPipelineSegments.findIndex((segment) => segment.options.some((option) => option.id === opt.id));
     const currentStageLabel = isGeneric
-      ? genericLeadStatusLabel(contact?.status)
+      ? (isGenericLeadsDetail ? leadStatuses.label(contact?.status) : genericLeadStatusLabel(contact?.status))
       : defaultStageFor(contact?.status, isWellness, isTravel);
     const currentStageIndex = contact?.lifecycleStageKey
       ? statusPipelineSegments.findIndex((segment) => segment.options.some((option) => option.id === contact.lifecycleStageKey))
@@ -985,8 +966,8 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
       ? statusPipelineSegments
         .slice(currentStageIndex + 1, nextStageIndex + 1)
         .map((segment, index, segments) => (
-          index === segments.length - 1 ? opt : segment.options[0]
-        ))
+          index === segments.length - 1 ? opt : segment.options.find((option) => !option.negative)
+        )).filter(Boolean)
       : [opt];
     changeStatus(opt.backend, opt.id, '', transitionPath);
   };
@@ -1006,8 +987,8 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
         ? statusPipelineSegments
           .slice(pending.currentStageIndex + 1, pending.nextStageIndex + 1)
           .map((segment, index, segments) => (
-            index === segments.length - 1 ? pending.option : segment.options[0]
-          ))
+            index === segments.length - 1 ? pending.option : segment.options.find((option) => !option.negative)
+          )).filter(Boolean)
         : [pending.option];
       await changeStatus(pending.option.backend, pending.option.id, reason, transitionPath);
     } else {
@@ -1786,7 +1767,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
   const activeStage = isGeneric
     ? (selectedStageMatchesStatus
       ? selectedStageOption.label
-      : historyStage?.label || genericLeadStatusLabel(contact?.status) || statusStageOption?.label || 'New')
+      : statusStageOption?.label || historyStage?.label || genericLeadStatusLabel(contact?.status) || 'New')
     : selectedStageOption && (isTravel || selectedStageOption.backend === contact.status)
       ? selectedStageOption.label
       : (fallbackStageOption?.label || defaultStageFor(contact.status, isWellness, isTravel));
@@ -2423,7 +2404,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
                   <div className="cp-custom-skel cp-custom-skel-bar" aria-hidden="true" />
                 </div>
               ) : prefs.showLifecycle ? (
-              <div className={`cp-lifecycle-row${isGeneric ? ' cp-lifecycle-row--generic' : ''}`}>
+              <div className={`cp-lifecycle-row${isGeneric ? ' cp-lifecycle-row--generic' : ''}${isGenericLeadsDetail ? ' cp-lifecycle-row--generic-lead' : ''}`}>
                 {!isGeneric && <div className="cp-lifecycle-left">
                   <div className="cp-lifecycle-label">
                     <div className="cp-lifecycle-label-main">
@@ -2437,7 +2418,15 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
                   className="cp-lifecycle-right"
                 >
                   <div className="cp-lifecycle-status-head">
-                    <div className="cp-label">Status</div>
+                    {isGenericLeadsDetail ? (
+                      <div className="cp-lifecycle-label-main">
+                        <div className="cp-label cp-lead-status-heading">Status</div>
+                        {canManageLeadStatuses && (
+                          <button type="button" className="cp-icon-btn" aria-label="Customize statuses" disabled={!leadStatuses.ready || leadStatuses.error} title={leadStatuses.error ? 'Could not load statuses. Refresh the page to retry.' : 'Edit statuses'} onClick={() => setLeadStatusManagerOpen(true)}><Pencil size={14} /></button>
+                        )}
+                      </div>
+                    ) : <div className="cp-label">Status</div>}
+                    {isGenericLeadsDetail && activeSeg < 0 && <span className="cp-pill">Current: {leadStatuses.label(contact.status)}</span>}
                     {!isGeneric && (
                       <button type="button" className="cp-icon-btn cp-lifecycle-history-btn" onClick={openLifecycleHistory} aria-label="View lifecycle history" title="View lifecycle history"><History size={15} /></button>
                     )}
@@ -2459,10 +2448,11 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
                       // A grouped Generic stage shows its selected value in the
                       // bar while its menu continues to offer both choices.
                       // Future stages have no selection and retain the grouped
-                      // placeholder (for example, Interested / Unqualified).
+                      // placeholder (for example, Qualified / Unqualified).
                       const displayTitle = selectedSegmentOption?.label || segmentDisplayTitle(seg);
                       const selectedSegmentIsNegative = Boolean(selectedSegmentOption?.negative);
                       const isBlockedAfterNegative = isGeneric && activeNegative && i > activeSeg;
+                      const stageIsDone = i < activeSeg && (!isGeneric || seg.options.some((option) => !option.negative));
                       const stageButtonTitle = isBlockedAfterNegative
                         ? `Choose a positive status before moving to ${displayTitle}`
                         : `Move to ${displayTitle}`;
@@ -2474,7 +2464,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
                             title={stageButtonTitle}
                             disabled={isBlockedAfterNegative}
                             onClick={() => pickStage(seg.options[0].id || seg.options[0].label)}
-                            className={`cp-chev${stageClass}${i < activeSeg ? ' done' : ''}${i === activeSeg ? ' current' : ''}${selectedSegmentIsNegative ? ' lost' : ''}`}
+                            className={`cp-chev${stageClass}${stageIsDone ? ' done' : ''}${i === activeSeg ? ' current' : ''}${selectedSegmentIsNegative ? ' lost' : ''}`}
                           ><span className="cp-chev-label">{displayTitle}</span></button>
                         ) : (
                           <>
@@ -2483,7 +2473,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
                               title={stageButtonTitle}
                               disabled={isBlockedAfterNegative}
                               onClick={() => setOpenSeg(openSeg === seg.id ? null : seg.id)}
-                              className={`cp-chev${stageClass}${i < activeSeg ? ' done' : ''}${i === activeSeg ? ' current' : ''}${selectedSegmentIsNegative || (i === activeSeg && activeNegative) ? ' lost' : ''}`}
+                              className={`cp-chev${stageClass}${stageIsDone ? ' done' : ''}${i === activeSeg ? ' current' : ''}${selectedSegmentIsNegative || (i === activeSeg && activeNegative) ? ' lost' : ''}`}
                             ><span className="cp-chev-label">{displayTitle}</span> <ChevronDown size={12} /></button>
                             {openSeg === seg.id && (
                               <div className="cp-chev-menu">
@@ -2515,6 +2505,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
               </div>
               ) : null}
               <div className="cp-ov-body">
+                {leadStatusManagerOpen && isGenericLeadsDetail && <LeadStatusManager stages={leadStatuses.stages} scope={leadStatuses.scope} onClose={() => { setLeadStatusManagerOpen(false); setOpenSeg(null); }} />}
                 <div className="cp-ov-main">
                   {isCustomizing ? (
                     <>
@@ -2779,7 +2770,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
             </div>
           )}
 
-          {activeTab === 'details' && <ContactDetailsDrawer inline contact={contact} latestNote={isGeneric ? latestGenericNoteActivity?.description : undefined} staff={staff} hideSms={isTravel || isWellness} genericTagsEnabled={isGeneric} onOwnerChange={canAssignOwner ? changeOwner : undefined} onFieldSave={saveContactDetailsField} onAction={handleContactDetailsAction} />}
+          {activeTab === 'details' && <ContactDetailsDrawer inline genericLeadView={isGenericLeadsDetail} contact={contact} latestNote={isGeneric ? latestGenericNoteActivity?.description : undefined} staff={staff} hideSms={isTravel || isWellness} genericTagsEnabled={isGeneric} onOwnerChange={canAssignOwner ? changeOwner : undefined} onFieldSave={saveContactDetailsField} onAction={handleContactDetailsAction} />}
           {activeTab === 'conversations' && <ConversationsTab key={`conversation-${conversationRefreshKey}`} contact={contact} contactId={id} hideSms={isTravel || isWellness} showWhatsapp={isGeneric} onOpenAction={openAction} richText={!isWellness && !isTravel} />}
           {activeTab === 'activities' && <ActivitiesTab contact={contact} staff={staff} onAddActivity={() => { setActivityPreset('Note'); setModal('activity'); }} richText={!isWellness && !isTravel} refreshKey={activitiesRefreshKey} />}
           {activeTab === 'accounts' && <AccountsTab contact={contact} refresh={refresh} patchField={patchField} isTravel={isTravel} />}

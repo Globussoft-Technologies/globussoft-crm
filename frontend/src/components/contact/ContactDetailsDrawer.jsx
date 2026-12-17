@@ -38,6 +38,7 @@ import {
   tagTextColor,
 } from '../../utils/genericTagColors';
 import './ContactDetailsDrawer.css';
+import { useGenericLeadStatuses } from '../../hooks/useGenericLeadStatuses';
 
 export { GENERIC_TAG_COLORS, fallbackTagColor, tagTextColor };
 
@@ -165,12 +166,13 @@ export function ContactDetailsGroup({ label, open, onToggle, children, showHeade
   );
 }
 
-export default function ContactDetailsDrawer({ contact, latestNote, onClose, onAction, onFieldSave, onOwnerChange, staff = [], locations = [], inline = false, hideSms = false, hideAppointmentActions = false, wellnessLeadView = false, genericTagsEnabled = false, hideSeeAllDetails = false, hideActions = false, readOnly = false }) {
+export default function ContactDetailsDrawer({ contact, latestNote, onClose, onAction, onFieldSave, onOwnerChange, staff = [], locations = [], inline = false, hideSms = false, hideAppointmentActions = false, wellnessLeadView = false, genericTagsEnabled = false, hideSeeAllDetails = false, hideActions = false, readOnly = false, genericLeadView = false }) {
   const { tenant } = useContext(AuthContext);
   const notify = useNotify();
   const isWellness = tenant?.vertical === 'wellness';
   const isTravel = tenant?.vertical === 'travel';
   const isGeneric = !isWellness && !isTravel;
+  const leadStatuses = useGenericLeadStatuses(isGeneric && genericLeadView);
   const genericWorkspaceTimezone = tenantTimezone(tenant) || 'UTC';
   const isGenericTagManager = genericTagsEnabled && isGeneric;
   const isWellnessLeadTagManager = wellnessLeadView && isWellness;
@@ -348,9 +350,9 @@ export default function ContactDetailsDrawer({ contact, latestNote, onClose, onA
       label: 'Status',
       key: 'status',
       value: genericLeadStatusValue(contact?.status),
-      display: genericLeadStatusLabel(contact?.status),
+      display: genericLeadView ? leadStatuses.label(contact?.status) : genericLeadStatusLabel(contact?.status),
       type: 'select',
-      options: GENERIC_LEAD_STATUS_EDIT_OPTIONS,
+      options: genericLeadView ? leadStatuses.options : GENERIC_LEAD_STATUS_EDIT_OPTIONS,
       editOnDisplayClick: true,
       saveOnChange: true,
     },

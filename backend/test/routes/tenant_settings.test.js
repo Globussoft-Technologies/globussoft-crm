@@ -727,6 +727,53 @@ describe('PUT /api/tenant-settings/:key — additional shapes', () => {
   });
 });
 
+describe('Generic lead status settings', () => {
+  test('returns the new default pairing for a tenant without a saved override', async () => {
+    prisma.tenantSetting.findUnique.mockResolvedValue(null);
+    const key = KEYS.GENERIC_LEAD_STATUS_STAGES;
+    const res = await request(makeApp()).get(`/api/tenant-settings/${key}`)
+      .set('Authorization', `Bearer ${tokenFor('ADMIN', { tenantId: 5 })}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.isOverride).toBe(false);
+    expect(JSON.parse(res.body.value).map((stage) => stage.title)).toEqual([
+      'New', 'Contacted', 'Interested', 'Qualified / Unqualified', 'Lost', 'Won / Churned',
+    ]);
+    expect(res.body.defaultValue).toBe(res.body.value);
+    expect(prisma.tenantSetting.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId_key: { tenantId: 5, key } },
+    }));
+  });
+
+  test('persists reordered/custom statuses only under the current tenant', async () => {
+    const key = KEYS.GENERIC_LEAD_STATUS_STAGES;
+    const value = JSON.stringify([{ id: 'follow-up', title: 'Follow up', options: [{ id: 'follow-up', label: 'Follow up', status: 'Follow up', negative: false }] }]);
+    prisma.tenantSetting.findUnique.mockResolvedValue(null);
+    prisma.tenantSetting.upsert.mockResolvedValue({ id: 20, key, value, category: 'leads' });
+    const res = await request(makeApp()).put(`/api/tenant-settings/${key}`)
+      .set('Authorization', `Bearer ${tokenFor('ADMIN', { tenantId: 5 })}`).send({ value, category: 'leads' });
+    expect(res.status).toBe(200);
+    expect(prisma.tenantSetting.upsert).toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId_key: { tenantId: 5, key } } }));
+    expect(prisma.auditLog.create).toHaveBeenCalled();
+  });
+
+  test.each(['wellness', 'travel'])('rejects status changes for %s tenants', async (vertical) => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical });
+    const res = await request(makeApp()).put(`/api/tenant-settings/${KEYS.GENERIC_LEAD_STATUS_STAGES}`)
+      .set('Authorization', `Bearer ${tokenFor()}`).send({ value: DEFAULTS[KEYS.GENERIC_LEAD_STATUS_STAGES] });
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe('GENERIC_ONLY');
+    expect(prisma.tenantSetting.upsert).not.toHaveBeenCalled();
+  });
+
+  test('rejects empty configurations and unauthorized writes', async () => {
+    const url = `/api/tenant-settings/${KEYS.GENERIC_LEAD_STATUS_STAGES}`;
+    expect((await request(makeApp()).put(url).set('Authorization', `Bearer ${tokenFor()}`).send({ value: '[]' })).status).toBe(400);
+    expect((await request(makeApp()).put(url).set('Authorization', `Bearer ${tokenFor('USER')}`).send({ value: DEFAULTS[KEYS.GENERIC_LEAD_STATUS_STAGES] })).status).toBe(403);
+    expect(prisma.tenantSetting.upsert).not.toHaveBeenCalled();
+  });
+});
+
 describe('DELETE /api/tenant-settings/:key — RBAC gate', () => {
   test('USER role cannot DELETE (403 RBAC_DENIED) and never touches DB', async () => {
     const res = await request(makeApp())

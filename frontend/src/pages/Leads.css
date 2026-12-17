@@ -1,3 +1,19 @@
+.leads-page-root--generic .lead-selection-bar--inline {
+  position: static;
+  transform: none;
+  z-index: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  width: auto;
+  margin-left: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--surface-color, var(--bg-color));
+  box-shadow: 0 6px 18px #1511271a;
+}
+
 .leads-selection-checkbox {
   width: 16px;
   height: 16px;
@@ -150,6 +166,20 @@ body:has(.leads-page-root--generic) .leads-bulk-actions-menu select {
   gap: 9px !important;
 }
 .leads-page-root--generic .crm-select-trigger > span { min-width: 0; }
+
+/* Table dropdowns have a fixed height. Override shared responsive control
+   padding so their text fits and stays centered at every viewport width. */
+body[data-vertical="generic"] .app-main > main.generic-page-content
+  .leads-page-root--generic table.leads-table tbody
+  :is(select.input-field, .crm-select-trigger, .crm-searchable-select-trigger) {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding-block: 0 !important;
+  line-height: 1.25;
+  vertical-align: middle;
+}
+
 .leads-status-select--qualified { --lead-status-bg: var(--status-success-bg); --lead-status-text: var(--status-success-text); }
 .leads-status-select--junk { --lead-status-bg: var(--toast-error-bg); --lead-status-text: var(--toast-error-text); }
 .leads-status-select--dnp { --lead-status-bg: #e4e7ec; --lead-status-text: #394352; }

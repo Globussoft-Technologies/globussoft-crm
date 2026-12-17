@@ -264,10 +264,10 @@ function LeadBulkTagPicker({ tags = [], tagColors = {}, disabled, onAddTags, onC
   </>;
 }
 
-export function LeadSelectionBar({ progress, count, totalResults, selectingAll, onSelectAll, canDial, canUpdate, canDelete, busy, staff = [], campaigns = [], tags = [], tagColors = {}, onClear, onDial, onSchedule, onAssignStaff, onAssignCampaign, onAddTags, onCreateTag, onDeleteTag, onDelete }) {
+export function LeadSelectionBar({ inline = false, progress, count, totalResults, selectingAll, onSelectAll, canDial, canUpdate, canDelete, busy, staff = [], campaigns = [], tags = [], tagColors = {}, onClear, onDial, onSchedule, onAssignStaff, onAssignCampaign, onAddTags, onCreateTag, onDeleteTag, onDelete }) {
   const exceedsDialLimit = count > 1000;
   const actionsDisabled = busy || selectingAll;
-  return createPortal(<div className="lead-selection-bar" role="toolbar" aria-label="Selected lead actions">
+  const bar = <div className={`lead-selection-bar${inline ? " lead-selection-bar--inline" : ""}`} role="toolbar" aria-label="Selected lead actions">
     <strong aria-live="polite">{count} selected</strong>
     {(selectingAll || totalResults > count) && <button type="button" onClick={onSelectAll} disabled={actionsDisabled}>{selectingAll ? 'Selecting all results…' : `Select all ${totalResults} results`}</button>}
     {progress && <div className="lead-bulk-progress" role="status"><span>Updating {progress.done} / {progress.total}</span><div role="progressbar" aria-label="Bulk action progress" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}><span style={{ width: `${Math.min(100, progress.total ? progress.done / progress.total * 100 : 0)}%` }} /></div></div>}
@@ -282,5 +282,6 @@ export function LeadSelectionBar({ progress, count, totalResults, selectingAll, 
       <ScrollableSelect ariaLabel="Assign staff to selected leads" className="lead-selection-picker" value="" placeholder="Assign to staff" options={[{ value: '__clear', label: 'Unassigned' }, ...staff.map((member) => ({ value: String(member.id), label: member.name || member.email }))]} onChange={(value) => onAssignStaff(value === '__clear' ? null : value)} disabled={actionsDisabled} width={140} />
     </>}
     {canDelete && <><span className="lead-selection-divider" /><button type="button" className="lead-selection-delete" onClick={onDelete} disabled={actionsDisabled}><Trash2 size={14} /> Delete</button></>}
-  </div>, document.body);
+  </div>;
+  return inline ? bar : createPortal(bar, document.body);
 }

@@ -76,6 +76,7 @@ body[data-vertical="generic"] .cp-slide-panel { width: 90vw; }
 .cp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.9rem 1.25rem; }
 .cp-field { min-width: 0; }
 .cp-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-secondary); margin-bottom: 0.2rem; }
+.cp-label.cp-lead-status-heading { font-size: 0.875rem; color: var(--text-primary); }
 .cp-value { min-width: 0; font-size: 0.85rem; color: var(--text-primary); overflow-wrap: anywhere; }
 .cp-value a { color: var(--primary-color, var(--accent-color)); text-decoration: none; }
 .cp-chip { display: inline-block; background: var(--subtle-bg); border: 1px solid var(--border-color); border-radius: 999px; padding: 0.1rem 0.55rem; font-size: 0.75rem; margin: 0 0.25rem 0.25rem 0; }
@@ -573,6 +574,8 @@ body[data-vertical="generic"] .cp-ov-side .cp-timeline { flex: 0 1 auto; height:
 .cp-lifecycle-row--generic .cp-generic-status-new,
 .cp-lifecycle-row--generic .cp-generic-status-contacted,
 .cp-lifecycle-row--generic .cp-generic-status-interested,
+.cp-lifecycle-row--generic .cp-generic-status-qualified-unqualified,
+.cp-lifecycle-row--generic .cp-generic-status-lost,
 .cp-lifecycle-row--generic .cp-generic-status-interested-unqualified,
 .cp-lifecycle-row--generic .cp-generic-status-qualified-lost,
 .cp-lifecycle-row--generic .cp-generic-status-junk-unqualified,
@@ -580,6 +583,8 @@ body[data-vertical="generic"] .cp-ov-side .cp-timeline { flex: 0 1 auto; height:
 .cp-lifecycle-row--generic .cp-generic-status-new,
 .cp-lifecycle-row--generic .cp-generic-status-contacted,
 .cp-lifecycle-row--generic .cp-generic-status-interested,
+.cp-lifecycle-row--generic .cp-generic-status-qualified-unqualified,
+.cp-lifecycle-row--generic .cp-generic-status-lost,
 .cp-lifecycle-row--generic .cp-generic-status-interested-unqualified,
 .cp-lifecycle-row--generic .cp-generic-status-qualified-lost,
 .cp-lifecycle-row--generic .cp-generic-status-junk-unqualified,
@@ -589,6 +594,8 @@ body[data-vertical="generic"] .cp-ov-side .cp-timeline { flex: 0 1 auto; height:
 .cp-lifecycle-row--generic .cp-chev.current.cp-generic-status-new,
 .cp-lifecycle-row--generic .cp-chev.current.cp-generic-status-contacted,
 .cp-lifecycle-row--generic .cp-chev.current.cp-generic-status-interested,
+.cp-lifecycle-row--generic .cp-chev.current.cp-generic-status-qualified-unqualified,
+.cp-lifecycle-row--generic .cp-chev.current.cp-generic-status-lost,
 .cp-lifecycle-row--generic .cp-chev.current.cp-generic-status-interested-unqualified,
 .cp-lifecycle-row--generic .cp-chev.current.cp-generic-status-qualified-lost,
 .cp-lifecycle-row--generic .cp-chev.current.cp-generic-status-junk-unqualified,
@@ -1546,3 +1553,43 @@ body[data-vertical="generic"] .cp-profile-fixed--generic .cp-filter {
     padding: 0.75rem;
   }
 }
+
+/* Keep generic lead stages readable at every width; arrows and touch scroll
+   provide navigation without a visible horizontal scrollbar. */
+.cp-lifecycle-row--generic-lead .cp-lifecycle-stage-scroller .cp-pipeline {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0;
+  min-width: 0;
+  padding-bottom: 0;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.cp-lifecycle-row--generic-lead .cp-pipeline::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.cp-lifecycle-row--generic-lead .cp-lifecycle-stage-scroller .cp-chev-wrap {
+  flex: 1 0 auto;
+  width: max-content;
+  min-width: 140px;
+  max-width: 100%;
+}
+.cp-lifecycle-row--generic-lead .cp-lifecycle-stage-scroller .cp-chev-wrap + .cp-chev-wrap { margin-left: -13px; }
+.cp-lifecycle-row--generic-lead .cp-lifecycle-stage-scroller .cp-chev-wrap .cp-chev {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  min-height: 48px;
+  margin-left: 0;
+  padding: 0.6rem 1.6rem;
+  border: 0;
+  border-radius: 0;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%, 14px 50%);
+  white-space: normal;
+}
+.cp-lifecycle-row--generic-lead .cp-lifecycle-stage-scroller .cp-chev-wrap:first-child .cp-chev {
+  margin-left: 0;
+  padding-left: 0.9rem;
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%);
+}
+.cp-lifecycle-row--generic-lead .cp-pipeline .cp-chev-label { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.cp-lifecycle-row--generic-lead .cp-pipeline .cp-chev > svg { flex-shrink: 0; }

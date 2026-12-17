@@ -44,6 +44,7 @@
 //                     to tenantId + provider + month-window).
 
 const prisma = require("./prisma");
+const { DEFAULT_LEAD_STATUS_STAGES } = require('./genericLeadStatuses');
 
 // ─── PRD §4.7 originals (prisma-as-arg) ───────────────────────────────
 
@@ -162,6 +163,7 @@ const KEYS = {
   TRAVEL_RECAPTCHA_SITE_KEY:             "travel.webForm.recaptcha.siteKey",
   TRAVEL_RECAPTCHA_SECRET_KEY:           "travel.webForm.recaptcha.secretKey",
   GENERIC_CONTACT_LIFECYCLE_STAGES:      "generic.contactLifecycleStages",
+  GENERIC_LEAD_STATUS_STAGES:           "generic.leadStatusStages",
   GENERIC_DEAL_TYPES:                    "generic.dealTypes",
   GENERIC_FIELD_CONFIG:                  "generic.fieldConfig",
   GENERIC_TASK_ASSIGNMENT_RULES:         "generic.taskAssignmentRules",
@@ -180,6 +182,7 @@ const KEYS = {
 // $50, LLM $100, Booking/Expedia $100). Reading via `process.env.<KEY>
 // ?? <fallback>` lets ops override the floor without code changes.
 const DEFAULTS = {
+  [KEYS.GENERIC_LEAD_STATUS_STAGES]: JSON.stringify(DEFAULT_LEAD_STATUS_STAGES),
   [KEYS.GENERIC_TRACKING_COOKIE_DOMAINS]: "{}",
   [KEYS.GENERIC_CONTACT_LIFECYCLE_STAGES]: JSON.stringify([
     { id: "new", title: "New", options: [{ id: "new", label: "New", status: "Lead", negative: false }] },

@@ -114,7 +114,7 @@ describe('Wellness WhatsApp automation settings', () => {
   });
 
   it('uses organization-local midnight boundaries across daylight saving changes', () => {
-    const now = new Date('2026-03-09T04:30:00.000Z'); // 23:30 on March 8 in New York
+    const now = new Date('2026-03-09T03:30:00.000Z'); // 23:30 on March 8 in New York
     expect(dateWindowForDaysAgo(now, 0, 'America/New_York')).toEqual({
       gte: new Date('2026-03-08T05:00:00.000Z'),
       lt: new Date('2026-03-09T04:00:00.000Z'),

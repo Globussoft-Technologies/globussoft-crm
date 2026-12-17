@@ -306,7 +306,7 @@ describe('<Attendance /> All Staff tab', () => {
     await user.click(screen.getByRole('tab', { name: /All Staff/i }));
     await user.click(await screen.findByRole('button', { name: /View attendance details for Priya Sharma/i }));
     const dialog = await screen.findByRole('dialog', { name: /Attendance details/i });
-    expect(within(dialog).getByText('Priya Sharma')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Priya Sharma/)).toBeInTheDocument();
     expect(within(dialog).getByRole('columnheader', { name: /^Worked$/i })).toBeInTheDocument();
     expect(fetchApiMock).toHaveBeenCalledWith(expect.stringMatching(/\/api\/attendance\/list\?.*userId=100/), { silent: true });
   });

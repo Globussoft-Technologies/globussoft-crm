@@ -87,6 +87,18 @@ describe('tenant page visibility normalization', () => {
     }
   });
 
+  it('offers Lead Trash as a Generic organization visibility option', () => {
+    const catalog = visibility.getTenantPageVisibilityCatalog('generic');
+    expect(catalog.find((page) => page.path === '/lead-trash')).toMatchObject({
+      label: 'Lead Trash',
+      category: 'Leads',
+      requiredPermissions: [{ module: 'lead_trash', action: 'read' }],
+    });
+    expect(visibility.normalizeHiddenPaths(['/lead-trash'], 'generic')).toEqual(['/lead-trash']);
+    expect(visibility.getTenantPageVisibilityCatalog('travel').some((page) => page.path === '/lead-trash')).toBe(false);
+    expect(visibility.getTenantPageVisibilityCatalog('wellness').some((page) => page.path === '/lead-trash')).toBe(false);
+  });
+
   it('uses the exact Generic sidebar order, section, label and route presentation', () => {
     const catalog = visibility.getTenantPageVisibilityCatalog('generic');
     expect(catalog).toHaveLength(visibility.GENERIC_SIDEBAR_PRESENTATION.length);

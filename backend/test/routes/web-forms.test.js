@@ -1212,8 +1212,9 @@ describe('POST /api/forms/public/:slug/submit', () => {
     );
   });
 
-  test('blocks a repeated Generic lead submission instead of emitting contact.updated', async () => {
+  test('keeps a repeated Generic submission from the same form as a separate lead', async () => {
     mockWorkflowForm();
+    prisma.webFormSubmission.findFirst.mockResolvedValue({ contactId: 2002 });
     prisma.contact.findFirst.mockResolvedValue({
       id: 2002,
       tenantId: TENANT_ID,
@@ -1228,10 +1229,31 @@ describe('POST /api/forms/public/:slug/submit', () => {
       .field('email', 'existing@example.com')
       .field('source', 'Fresh submission');
 
-    expect(response.status).toBe(409);
-    expect(response.body.code).toBe('EMAIL_ALREADY_REGISTERED');
-    expect(emitEventMock).not.toHaveBeenCalled();
-    expect(prisma.webFormSubmission.create).not.toHaveBeenCalled();
+    expect(response.status).toBe(201);
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ email: 'existing@example.com', source: 'Fresh submission' }) }));
+    expect(prisma.contact.update).not.toHaveBeenCalled();
+    expect(prisma.webFormSubmission.create).toHaveBeenCalled();
+    expect(emitEventMock).toHaveBeenCalledWith('contact.created', expect.any(Object), TENANT_ID, undefined);
+  });
+
+  test('accepts an email held only by a Generic lead in Trash', async () => {
+    mockWorkflowForm();
+    prisma.contact.findFirst.mockImplementation(async ({ where }) => {
+      expect(where).toMatchObject({ tenantId: TENANT_ID, email: 'deleted@example.com', deletedAt: null });
+      return null;
+    });
+    prisma.contact.create.mockResolvedValue({
+      id: 2005, tenantId: TENANT_ID, name: 'New submission',
+      email: 'deleted@example.com', status: 'Lead',
+    });
+    const response = await request(makeApp())
+      .post('/api/forms/public/contact-us/submit?scope=generic')
+      .field('name', 'New submission')
+      .field('email', 'deleted@example.com');
+
+    expect(response.status).toBe(201);
+    expect(prisma.contact.create).toHaveBeenCalled();
+    expect(notifyAdminsOfRepeatedWebFormSubmissionMock).not.toHaveBeenCalled();
   });
 
   function mockCaptchaForm({ withFile = false, scope = 'generic' } = {}) {
@@ -1531,7 +1553,7 @@ describe('POST /api/forms/public/:slug/submit', () => {
     }));
   });
 
-  test('blocks repeat email before changing an existing Generic WhatsApp contact', async () => {
+  test('creates a separate Generic lead when the email belongs to another form', async () => {
     prisma.webForm.findFirst.mockResolvedValue({
       id: 82,
       tenantId: TENANT_ID,
@@ -1561,10 +1583,10 @@ describe('POST /api/forms/public/:slug/submit', () => {
       .field('name', 'Existing Customer')
       .field('email', 'existing@example.com');
 
-    expect(response.status).toBe(409);
-    expect(response.body.code).toBe('EMAIL_ALREADY_REGISTERED');
+    expect(response.status).toBe(201);
     expect(prisma.contact.update).not.toHaveBeenCalled();
-    expect(prisma.webFormSubmission.create).not.toHaveBeenCalled();
+    expect(prisma.contact.create).toHaveBeenCalled();
+    expect(prisma.webFormSubmission.create).toHaveBeenCalled();
   });
 
   test('reports a failed Generic contact email notification and resolves tenant credentials', async () => {
@@ -1963,7 +1985,7 @@ describe('POST /api/forms/public/:slug/submit', () => {
 
   });
 
-  test('blocks a repeated email before saving another submission and notifies the CRM', async () => {
+  test('accepts a repeated email when this form has no prior submission', async () => {
 
     prisma.webForm.findFirst.mockResolvedValue({
 
@@ -2008,34 +2030,11 @@ describe('POST /api/forms/public/:slug/submit', () => {
       .field('email', ' MONICA999@GMAIL.COM ');
 
 
-    expect(res.status).toBe(409);
-
-    expect(res.body).toMatchObject({
-      success: false,
-      duplicate: true,
-      code: 'EMAIL_ALREADY_REGISTERED',
-      error: expect.stringContaining('already been submitted'),
-      fields: { email: expect.stringContaining('already been submitted') },
-    });
-
-    expect(prisma.contact.findFirst).toHaveBeenCalledWith({
-      where: { tenantId: TENANT_ID, email: 'monica999@gmail.com' },
-    });
-
-    expect(notifyAdminsOfRepeatedWebFormSubmissionMock).toHaveBeenCalledWith({
-      tenantId: TENANT_ID,
-      contact: expect.objectContaining({ id: 2002, createdAt: registeredAt }),
-      form: expect.objectContaining({ name: 'Contact Us' }),
-      submittedAt: expect.any(Date),
-      io: undefined,
-    });
-
-    expect(prisma.contact.create).not.toHaveBeenCalled();
-
-    expect(prisma.tenant.findUnique).not.toHaveBeenCalled();
-
-    expect(prisma.webFormSubmission.create).not.toHaveBeenCalled();
-    expect(emitEventMock).not.toHaveBeenCalled();
+    expect(res.status).toBe(201);
+    expect(prisma.webFormSubmission.findFirst).not.toHaveBeenCalled();
+    expect(prisma.contact.create).toHaveBeenCalled();
+    expect(prisma.webFormSubmission.create).toHaveBeenCalled();
+    expect(notifyAdminsOfRepeatedWebFormSubmissionMock).not.toHaveBeenCalled();
 
 });
 
@@ -2127,7 +2126,7 @@ describe('POST /api/forms/public/:slug/submit', () => {
     }));
   });
 
-  test('does not backfill a Callified campaign during a duplicate email attempt', async () => {
+  test('assigns a Callified campaign to a separate repeat submission', async () => {
     prisma.webForm.findFirst.mockResolvedValue({
       id: 1,
       tenantId: TENANT_ID,
@@ -2158,6 +2157,7 @@ describe('POST /api/forms/public/:slug/submit', () => {
       return null;
     });
 
+    prisma.webFormSubmission.findFirst.mockResolvedValueOnce({ contactId: 2003 });
     prisma.contact.findFirst.mockResolvedValueOnce({ id: 2003, tenantId: TENANT_ID, name: 'Monica', email: 'monica999@gmail.com', status: 'Lead', callifiedCampaignId: null });
     prisma.contact.update.mockResolvedValueOnce({ id: 2003, tenantId: TENANT_ID, name: 'Monica', email: 'monica999@gmail.com', status: 'Lead', callifiedCampaignId: 77 });
 
@@ -2166,14 +2166,13 @@ describe('POST /api/forms/public/:slug/submit', () => {
       .field('name', 'Monica')
       .field('email', 'monica999@gmail.com');
 
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe('EMAIL_ALREADY_REGISTERED');
-    expect(prisma.contact.create).not.toHaveBeenCalled();
+    expect(res.status).toBe(201);
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ callifiedCampaignId: 77 }) }));
     expect(prisma.contact.update).not.toHaveBeenCalled();
-    expect(prisma.webFormSubmission.create).not.toHaveBeenCalled();
+    expect(prisma.webFormSubmission.create).toHaveBeenCalled();
   });
 
-  test('blocks a duplicate email even when the existing contact is not a Lead', async () => {
+  test('creates a new form lead when the same email belongs to a customer from another form', async () => {
     prisma.webForm.findFirst.mockResolvedValue({
       id: 1,
       tenantId: TENANT_ID,
@@ -2216,11 +2215,10 @@ describe('POST /api/forms/public/:slug/submit', () => {
       .field('name', 'Existing Customer')
       .field('email', 'customer@example.com');
 
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe('EMAIL_ALREADY_REGISTERED');
-    expect(prisma.contact.create).not.toHaveBeenCalled();
+    expect(res.status).toBe(201);
+    expect(prisma.contact.create).toHaveBeenCalled();
     expect(prisma.contact.update).not.toHaveBeenCalled();
-    expect(prisma.webFormSubmission.create).not.toHaveBeenCalled();
+    expect(prisma.webFormSubmission.create).toHaveBeenCalled();
   });
 
   test('maps picker fallback customs to Contact columns instead of dropping them', async () => {
@@ -2314,7 +2312,7 @@ describe('Generic web form leads popup API', () => {
     const query = prisma.webFormSubmission.findMany.mock.calls[0][0];
     expect(query.where.contact).toBeUndefined();
   });
-  test('marks exact duplicate submission snapshots across pages', async () => {
+  test('marks matching submitted emails across pages', async () => {
     prisma.webForm.findFirst.mockResolvedValue({ id: 7, fieldsJson: JSON.stringify([
       { id: 'name', sourceKind: 'contact', sourceKey: 'name', label: 'Name', fieldType: 'text' },
       { id: 'email', sourceKind: 'contact', sourceKey: 'email', label: 'Email', fieldType: 'email' },
@@ -2342,6 +2340,27 @@ describe('Generic web form leads popup API', () => {
       where: { tenantId: TENANT_ID, scope: 'generic', webFormId: 7 },
       select: { payloadJson: true, filesJson: true },
     });
+  });
+  test('marks submissions with the same email but different phone numbers as duplicates', async () => {
+    prisma.webForm.findFirst.mockResolvedValue({ id: 7, fieldsJson: JSON.stringify([
+      { id: 'name', sourceKind: 'contact', sourceKey: 'name', label: 'Name', fieldType: 'text' },
+      { id: 'email', sourceKind: 'contact', sourceKey: 'email', label: 'Email', fieldType: 'email' },
+      { id: 'phone', sourceKind: 'contact', sourceKey: 'phone', label: 'Phone', fieldType: 'tel' },
+    ]) });
+    const first = { payloadJson: '{"name":"Kanchan Gupta","email":"kanchan@example.com","phone":"7764865601"}', filesJson: null };
+    const second = { payloadJson: '{"name":"Kanchan Gupta","email":"kanchan@example.com","phone":"9876543526"}', filesJson: null };
+    prisma.webFormSubmission.count.mockResolvedValue(2);
+    prisma.webFormSubmission.findMany
+      .mockResolvedValueOnce([
+        { id: 20, ...first, submittedAt: '2026-12-16', contact: { id: 6, deletedAt: null, status: 'New' } },
+        { id: 21, ...second, submittedAt: '2026-12-16', contact: { id: 7, deletedAt: null, status: 'New' } },
+      ])
+      .mockResolvedValueOnce([first, second]);
+
+    const res = await request(makeApp()).get('/api/forms/7/leads');
+
+    expect(res.status).toBe(200);
+    expect(res.body.leads.map((lead) => lead.isDuplicate)).toEqual([true, true]);
   });
   test('exports every submission for only the selected form as spreadsheet-safe CSV', async () => {
     prisma.webForm.findFirst.mockResolvedValue({

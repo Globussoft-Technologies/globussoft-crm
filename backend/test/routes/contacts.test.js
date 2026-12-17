@@ -225,6 +225,7 @@ authMw.verifyRole = (roles) => (req, res, next) => {
 //    pinned endpoints. ──────────────────────────────────────────────────
 prisma.contact = prisma.contact || {};
 prisma.contact.findMany = vi.fn();
+prisma.contact.groupBy = vi.fn();
 prisma.contact.count = vi.fn();
 prisma.contact.findFirst = vi.fn();
 prisma.contact.findUnique = vi.fn();
@@ -245,6 +246,11 @@ prisma.wallet = prisma.wallet || {};
 prisma.wallet.findFirst = vi.fn().mockResolvedValue(null);
 prisma.activity = prisma.activity || {};
 prisma.activity.create = vi.fn();
+prisma.activity.findMany = vi.fn();
+prisma.webFormSubmission = prisma.webFormSubmission || {};
+prisma.webFormSubmission.findFirst = vi.fn();
+prisma.touchpoint = prisma.touchpoint || {};
+prisma.touchpoint.findFirst = vi.fn();
 prisma.$transaction = vi.fn(async (callback) => callback(prisma));
 // T31: webhook.findMany is invoked by lib/webhookDelivery.js when the route
 // emits contact.created / contact.updated via eventBus. Empty array → the
@@ -321,6 +327,7 @@ function makeApp({ tenantId = TENANT_ID, userId = USER_ID, role = 'ADMIN', verti
 beforeEach(() => {
   permissionModule.PERMISSION_CACHE.delete(`${TENANT_ID}::${USER_ID}`);
   prisma.contact.findMany.mockReset().mockResolvedValue([SAMPLE_CONTACT]);
+  prisma.contact.groupBy.mockReset().mockResolvedValue([]);
   prisma.contact.count.mockReset().mockResolvedValue(1);
   prisma.contact.findFirst.mockReset().mockResolvedValue(null);
   prisma.contact.findUnique.mockReset().mockResolvedValue(null);
@@ -335,6 +342,9 @@ beforeEach(() => {
   prisma.patient.findFirst.mockReset().mockResolvedValue(null);
   prisma.wallet.findFirst.mockReset().mockResolvedValue(null);
   prisma.activity.create.mockReset().mockResolvedValue({ id: 99 });
+  prisma.activity.findMany.mockReset().mockResolvedValue([]);
+  prisma.webFormSubmission.findFirst.mockReset().mockResolvedValue(null);
+  prisma.touchpoint.findFirst.mockReset().mockResolvedValue(null);
   prisma.$transaction.mockReset().mockImplementation(async (callback) => callback(prisma));
   prisma.webhook.findMany.mockReset().mockResolvedValue([]);
   prisma.tenant.findUnique.mockReset().mockResolvedValue({ vertical: 'generic' });
@@ -407,6 +417,45 @@ describe('GET /api/contacts/:id/attachments/:attachId/preview', () => {
 });
 
 describe('GET /api/contacts — list', () => {
+  test('groups same-email Generic leads across pages with the newest as parent', async () => {
+    prisma.contact.groupBy.mockResolvedValueOnce([
+      { email: 'same@example.com', _max: { createdAt: new Date('2026-12-16') } },
+      { email: 'other@example.com', _max: { createdAt: new Date('2026-12-15') } },
+    ]);
+    prisma.contact.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      { ...SAMPLE_CONTACT, id: 2, email: 'same@example.com', createdAt: new Date('2026-12-16') },
+      { ...SAMPLE_CONTACT, id: 1, email: 'same@example.com', createdAt: new Date('2026-12-01') },
+      { ...SAMPLE_CONTACT, id: 3, email: 'other@example.com', createdAt: new Date('2026-12-15') },
+    ]);
+    prisma.contact.count.mockResolvedValueOnce(3).mockResolvedValueOnce(0);
+    const res = await request(makeApp()).get('/api/contacts?status=Lead&page=1&limit=10&groupEmail=1');
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(2);
+    expect(res.body.data.map((row) => row.id)).toEqual([2, 3]);
+    expect(res.body.data[0].emailGroupChildren.map((row) => row.id)).toEqual([1]);
+    expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    }));
+    expect(prisma.contact.groupBy).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ tenantId: TENANT_ID, deletedAt: null }),
+    }));
+  });
+
+  test('paginates email groups without repeating a sibling on the next page', async () => {
+    prisma.contact.groupBy.mockResolvedValueOnce([
+      { email: 'same@example.com' }, { email: 'other@example.com' },
+    ]);
+    prisma.contact.findMany.mockResolvedValueOnce([
+      { ...SAMPLE_CONTACT, id: 3, email: 'other@example.com', createdAt: new Date('2026-12-15') },
+    ]);
+    prisma.contact.count.mockResolvedValueOnce(3).mockResolvedValueOnce(0);
+    const res = await request(makeApp()).get('/api/contacts?status=Lead&page=2&limit=1&groupEmail=1');
+    expect(res.status).toBe(200);
+    expect(res.body.data.map((row) => row.id)).toEqual([3]);
+    expect(res.body.totalPages).toBe(2);
+    expect(prisma.contact.findMany.mock.calls[0][0].where.AND.at(-1)).toEqual({ OR: [{ email: { in: ['other@example.com'] } }] });
+  });
+
   test('returns array; where is tenant-scoped + deletedAt:null + defaults take=100 skip=0 orderBy id desc', async () => {
     const res = await request(makeApp()).get('/api/contacts');
 
@@ -1540,7 +1589,7 @@ describe('POST /api/contacts — create', () => {
 
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ id: 8888, email: 'restore@example.com' });
-    expect(hardDeleteContactMock).toHaveBeenCalledWith(expect.anything(), 7777);
+    expect(hardDeleteContactMock).not.toHaveBeenCalled();
     expect(prisma.contact.create).toHaveBeenCalled();
     expect(prisma.contact.update).not.toHaveBeenCalled();
     expect(writeAuditMock.mock.calls[0][1]).toBe('CREATE');
@@ -1995,9 +2044,10 @@ describe('DELETE /api/contacts/:id — hard-delete (ADMIN-gated)', () => {
     'returns a clear conflict when protected linked records block deletion (%s)',
     async (code) => {
       prisma.contact.findFirst.mockResolvedValueOnce(SAMPLE_CONTACT);
+      prisma.tenant.findUnique.mockResolvedValue({ vertical: 'travel' });
       hardDeleteContactMock.mockRejectedValueOnce({ code });
 
-      const res = await request(makeApp()).delete('/api/contacts/9001');
+      const res = await request(makeApp({ vertical: 'travel' })).delete('/api/contacts/9001');
 
       expect(res.status).toBe(409);
       expect(res.body).toMatchObject({
@@ -2017,12 +2067,13 @@ describe('DELETE /api/contacts/:id — hard-delete (ADMIN-gated)', () => {
     expect(res1.body).toMatchObject({
       id: SAMPLE_CONTACT.id,
       deleted: true,
-      hardDeleted: true,
+      hardDeleted: false,
     });
-    expect(hardDeleteContactMock).toHaveBeenCalledWith(expect.anything(), SAMPLE_CONTACT.id);
+    expect(hardDeleteContactMock).not.toHaveBeenCalled();
+    expect(prisma.contact.update).toHaveBeenCalledWith({ where: { id: SAMPLE_CONTACT.id }, data: { deletedAt: expect.any(Date) } });
     expect(writeAuditMock).toHaveBeenCalledWith(
       'Contact',
-      'HARD_DELETE',
+      'SOFT_DELETE',
       SAMPLE_CONTACT.id,
       USER_ID,
       TENANT_ID,
@@ -2035,7 +2086,7 @@ describe('DELETE /api/contacts/:id — hard-delete (ADMIN-gated)', () => {
       }),
     );
     expect(writeAuditMock.mock.invocationCallOrder[0])
-      .toBeLessThan(hardDeleteContactMock.mock.invocationCallOrder[0]);
+      .toBeLessThan(prisma.contact.update.mock.invocationCallOrder[0]);
 
     // A legacy soft-deleted row is also permanently removed rather than
     // returning the old idempotent soft-delete envelope.
@@ -2046,9 +2097,8 @@ describe('DELETE /api/contacts/:id — hard-delete (ADMIN-gated)', () => {
     const res2 = await request(makeApp())
       .delete('/api/contacts/9001');
 
-    expect(res2.status).toBe(200);
-    expect(res2.body).toMatchObject({ id: SAMPLE_CONTACT.id, deleted: true, hardDeleted: true });
-    expect(hardDeleteContactMock).toHaveBeenCalledTimes(2);
+    expect(res2.status).toBe(404);
+    expect(hardDeleteContactMock).not.toHaveBeenCalled();
   });
 });
 
@@ -2392,7 +2442,7 @@ describe('PUT /api/contacts/bulk-add-tags', () => {
 describe('DELETE /api/contacts/bulk-delete', () => {
   test('hard-deletes only tenant-scoped contacts and returns the deleted count', async () => {
     prisma.contact.findMany.mockResolvedValueOnce([{ id: 9001 }, { id: 9002 }]);
-    hardDeleteContactsMock.mockResolvedValueOnce(2);
+    prisma.contact.updateMany.mockResolvedValueOnce({ count: 2 });
 
     const res = await request(makeApp())
       .delete('/api/contacts/bulk-delete')
@@ -2401,7 +2451,7 @@ describe('DELETE /api/contacts/bulk-delete', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ deleted: 2 });
     expect(prisma.contact.findMany).toHaveBeenCalledWith({
-      where: { id: { in: [9001, 9002] }, tenantId: TENANT_ID },
+      where: { id: { in: [9001, 9002] }, tenantId: TENANT_ID, deletedAt: null },
       select: {
         id: true,
         name: true,
@@ -2411,12 +2461,12 @@ describe('DELETE /api/contacts/bulk-delete', () => {
         assignedToId: true,
       },
     });
-    expect(hardDeleteContactsMock).toHaveBeenCalledWith(expect.anything(), [9001, 9002]);
+    expect(hardDeleteContactsMock).not.toHaveBeenCalled();
     expect(writeAuditMock).toHaveBeenCalledTimes(2);
     expect(writeAuditMock).toHaveBeenNthCalledWith(
       1,
       'Contact',
-      'HARD_DELETE',
+      'SOFT_DELETE',
       9001,
       USER_ID,
       TENANT_ID,
@@ -2425,14 +2475,87 @@ describe('DELETE /api/contacts/bulk-delete', () => {
     expect(writeAuditMock).toHaveBeenNthCalledWith(
       2,
       'Contact',
-      'HARD_DELETE',
+      'SOFT_DELETE',
       9002,
       USER_ID,
       TENANT_ID,
       expect.objectContaining({ contactId: 9002, bulk: true }),
     );
     expect(writeAuditMock.mock.invocationCallOrder[0])
-      .toBeLessThan(hardDeleteContactsMock.mock.invocationCallOrder[0]);
+      .toBeLessThan(prisma.contact.updateMany.mock.invocationCallOrder[0]);
+  });
+});
+
+describe('Generic CRM lead trash', () => {
+  test('groups deleted leads with the same email and keeps the newest first', async () => {
+    prisma.contact.groupBy.mockResolvedValueOnce([{ email: 'same@example.com' }]);
+    prisma.contact.count.mockResolvedValueOnce(0).mockResolvedValueOnce(2);
+    prisma.contact.findMany.mockResolvedValueOnce([
+      { ...SAMPLE_CONTACT, id: 9, name: 'Newer', email: 'same@example.com', deletedAt: new Date('2026-12-17') },
+      { ...SAMPLE_CONTACT, id: 8, name: 'Older', email: 'same@example.com', deletedAt: new Date('2026-12-16') },
+    ]);
+    const res = await request(makeApp()).get('/api/contacts/trash/list?groupEmail=1&page=1&limit=10');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ total: 1, leadTotal: 2 });
+    expect(res.body.items[0].id).toBe(9);
+    expect(res.body.items[0].emailGroupChildren.map((lead) => lead.id)).toEqual([8]);
+    expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      orderBy: [{ deletedAt: 'desc' }, { id: 'desc' }],
+    }));
+  });
+  test('lists all deleted leads without a date cutoff', async () => {
+    prisma.contact.findMany.mockResolvedValueOnce([{ id: 51, name: 'Old lead', deletedAt: new Date('2020-01-01') }]);
+    prisma.contact.count.mockResolvedValueOnce(1);
+    const res = await request(makeApp()).get('/api/contacts/trash/list');
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(1);
+    expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId: TENANT_ID, deletedAt: { not: null } },
+      include: expect.objectContaining({
+        webFormSubmissions: expect.objectContaining({ take: 1 }),
+        touchpoints: expect.objectContaining({ take: 1 }),
+        assignedTo: expect.any(Object),
+        createdBy: expect.any(Object),
+        updatedBy: expect.any(Object),
+      }),
+    }));
+  });
+
+  test('filters deleted leads by date before pagination and count', async () => {
+    prisma.contact.findMany.mockResolvedValueOnce([]);
+    prisma.contact.count.mockResolvedValueOnce(0);
+    const res = await request(makeApp()).get('/api/contacts/trash/list')
+      .query({ deletedFrom: '2026-12-01T00:00:00.000Z', deletedBefore: '2026-12-17T00:00:00.000Z' });
+    expect(res.status).toBe(200);
+    const expected = { not: null, gte: new Date('2026-12-01T00:00:00.000Z'), lt: new Date('2026-12-17T00:00:00.000Z') };
+    expect(prisma.contact.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ deletedAt: expected }) }));
+    expect(prisma.contact.count).toHaveBeenCalledWith({ where: expect.objectContaining({ deletedAt: expected }) });
+  });
+
+  test('rejects an invalid deletion date range', async () => {
+    const res = await request(makeApp()).get('/api/contacts/trash/list')
+      .query({ deletedFrom: '2026-12-17T00:00:00.000Z', deletedBefore: '2026-12-01T00:00:00.000Z' });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('INVALID_DATE_RANGE');
+  });
+
+  test('restores a deleted lead when no live duplicate exists', async () => {
+    prisma.contact.findFirst.mockResolvedValueOnce({ ...SAMPLE_CONTACT, deletedAt: new Date() });
+    findDuplicateMock.mockResolvedValueOnce(null);
+    const res = await request(makeApp()).post('/api/contacts/trash/9001/restore').send({});
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ restored: true, merged: false, contactId: 9001 });
+    expect(prisma.contact.update).toHaveBeenCalledWith({ where: { id: 9001 }, data: { deletedAt: null } });
+  });
+
+  test('restores a deleted Generic lead even when an active lead has the same email', async () => {
+    prisma.contact.findFirst.mockResolvedValueOnce({ ...SAMPLE_CONTACT, id: 9001, email: 'same@example.com', deletedAt: new Date() });
+    const res = await request(makeApp()).post('/api/contacts/trash/9001/restore').send({});
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ restored: true, merged: false, contactId: 9001 });
+    expect(prisma.contact.update).toHaveBeenCalledWith({ where: { id: 9001 }, data: { deletedAt: null } });
+    expect(prisma.webFormSubmission.findFirst).not.toHaveBeenCalled();
+    expect(findDuplicateMock).not.toHaveBeenCalled();
   });
 });
 

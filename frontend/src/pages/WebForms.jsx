@@ -8543,6 +8543,41 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
   }, [loadData]);
 
+  // Submissions made through a public form can change counts while the library
+  // remains open. Refresh the list without touching the builder or its draft.
+  useEffect(() => {
+    if (builderOpen) return undefined;
+    let active = true;
+    let pending = false;
+    const refreshForms = async () => {
+      if (!active || document.hidden || pending) return;
+      pending = true;
+      try {
+        const data = await fetchApi(`/api/forms${scopeQuery}`, { silent: true });
+        if (active && Array.isArray(data)) {
+          const counts = new Map(data.map((form) => [String(form.id), Number(form.submissionCount || 0)]));
+          setForms((current) => current.map((form) => counts.has(String(form.id))
+            ? { ...form, submissionCount: counts.get(String(form.id)) }
+            : form));
+        }
+      } catch {
+        // Preserve the last loaded list when a background request fails.
+      } finally {
+        pending = false;
+      }
+    };
+    const refreshOnFocus = () => { void refreshForms(); };
+    window.addEventListener('focus', refreshOnFocus);
+    document.addEventListener('visibilitychange', refreshOnFocus);
+    const interval = window.setInterval(refreshForms, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshOnFocus);
+      document.removeEventListener('visibilitychange', refreshOnFocus);
+    };
+  }, [builderOpen, scopeQuery]);
+
   // Landing-page hero form state (generic scope only): current selection is
   // public (plain fetch — no auth needed), management access is resolved per
   // caller via the authed /access endpoint.

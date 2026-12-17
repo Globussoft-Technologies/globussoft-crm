@@ -761,7 +761,7 @@ test.describe('Contacts API — GET /', () => {
     expect(body.data.some((contact) => contact.id === excluded.id)).toBe(false);
   });
 
-  test('hard-deleted contacts are absent from the default list', async ({ request }) => {
+  test('soft-deleted contacts are absent from the default list', async ({ request }) => {
     const c = await createContact(request, { label: 'hide-me' });
     const { token } = await getAdmin(request);
     await del(request, token, `/api/contacts/${c.id}`);
@@ -769,12 +769,12 @@ test.describe('Contacts API — GET /', () => {
     expect(list.find((row) => row.id === c.id)).toBeFalsy();
   });
 
-  test('?includeDeleted=true cannot surface permanently deleted rows', async ({ request }) => {
+  test('?includeDeleted=true surfaces soft-deleted rows', async ({ request }) => {
     const c = await createContact(request, { label: 'show-deleted' });
     const { token } = await getAdmin(request);
     await del(request, token, `/api/contacts/${c.id}`);
     const list = await (await get(request, token, '/api/contacts?includeDeleted=true&limit=500')).json();
-    expect(list.find((row) => row.id === c.id)).toBeFalsy();
+    expect(list.find((row) => row.id === c.id)).toMatchObject({ id: c.id });
   });
 });
 
@@ -823,7 +823,7 @@ test.describe('Contacts API — GET /:id', () => {
     expect(Array.isArray(got.deals)).toBe(true);
   });
 
-  test('hard-deleted contact returns 404 by default', async ({ request }) => {
+  test('soft-deleted contact returns 404 by default', async ({ request }) => {
     const c = await createContact(request, { label: 'detail-del' });
     const { token } = await getAdmin(request);
     await del(request, token, `/api/contacts/${c.id}`);
@@ -831,12 +831,13 @@ test.describe('Contacts API — GET /:id', () => {
     expect(res.status()).toBe(404);
   });
 
-  test('hard-deleted contact remains 404 with ?includeDeleted=true', async ({ request }) => {
+  test('soft-deleted contact is available with ?includeDeleted=true', async ({ request }) => {
     const c = await createContact(request, { label: 'detail-incl' });
     const { token } = await getAdmin(request);
     await del(request, token, `/api/contacts/${c.id}`);
     const res = await get(request, token, `/api/contacts/${c.id}?includeDeleted=true`);
-    expect(res.status()).toBe(404);
+    expect(res.status()).toBe(200);
+    expect(await res.json()).toMatchObject({ id: c.id });
   });
 });
 
@@ -1538,25 +1539,26 @@ test.describe('Contacts API — Attachments', () => {
 
 // ─── DELETE /api/contacts/:id (admin-only hard-delete) ──────────────
 
-test.describe('Contacts API — DELETE /:id (hard-delete, ADMIN-only)', () => {
+test.describe('Contacts API — DELETE /:id (soft-delete, ADMIN-only)', () => {
   test('404 on unknown id', async ({ request }) => {
     const { token } = await getAdmin(request);
     const res = await del(request, token, '/api/contacts/99999999');
     expect(res.status()).toBe(404);
   });
 
-  test('permanently removes the row', async ({ request }) => {
+  test('moves the row to trash', async ({ request }) => {
     const c = await createContact(request, { label: 'hard-del-target' });
     const { token } = await getAdmin(request);
     const res = await del(request, token, `/api/contacts/${c.id}`);
     expect(res.status()).toBe(200);
     const body = await res.json();
-    expect(body).toMatchObject({ id: c.id, deleted: true, hardDeleted: true });
+    expect(body).toMatchObject({ id: c.id, deleted: true, hardDeleted: false });
     const lookup = await get(request, token, `/api/contacts/${c.id}?includeDeleted=true`);
-    expect(lookup.status()).toBe(404);
+    expect(lookup.status()).toBe(200);
+    expect((await lookup.json()).deletedAt).toBeTruthy();
   });
 
-  test('second DELETE returns 404 because the row no longer exists', async ({ request }) => {
+  test('second DELETE returns 404 because the row is already in trash', async ({ request }) => {
     const c = await createContact(request, { label: 'idemp-del' });
     const { token } = await getAdmin(request);
     await del(request, token, `/api/contacts/${c.id}`);

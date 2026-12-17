@@ -46,4 +46,27 @@ describe('SubscriptionGate', () => {
     expect(await screen.findByText('Protected dashboard')).toBeInTheDocument();
     await waitFor(() => expect(fetchApi).toHaveBeenCalledTimes(1));
   });
+
+  it('blocks the open page immediately when a plan cancellation changes access', async () => {
+    fetchApi.mockResolvedValueOnce({ subscriptionStatus: 'ACTIVE', daysRemaining: 0 })
+      .mockResolvedValueOnce({ subscriptionStatus: 'EXPIRED', daysRemaining: 0 });
+    renderGate();
+    expect(await screen.findByText('Protected dashboard')).toBeInTheDocument();
+
+    window.dispatchEvent(new Event('subscription:changed'));
+
+    expect(await screen.findByRole('dialog', { name: /your subscription has ended/i })).toBeInTheDocument();
+    expect(screen.queryByText('Protected dashboard')).not.toBeInTheDocument();
+    expect(fetchApi).toHaveBeenCalledTimes(2);
+  });
+
+  it('rechecks blocked access when the tab regains focus after a super admin grant', async () => {
+    fetchApi.mockResolvedValueOnce({ subscriptionStatus: 'EXPIRED', daysRemaining: 0 })
+      .mockResolvedValueOnce({ subscriptionStatus: 'ACTIVE', daysRemaining: 0 });
+    renderGate();
+    expect(await screen.findByRole('button', { name: /renew subscription/i })).toBeInTheDocument();
+    window.dispatchEvent(new Event('focus'));
+    expect(await screen.findByText('Protected dashboard')).toBeInTheDocument();
+    expect(fetchApi).toHaveBeenCalledTimes(2);
+  });
 });

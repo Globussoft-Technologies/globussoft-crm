@@ -406,7 +406,7 @@ const NotificationBell = () => {
                 <div
                   className="travel-notification-row"
                   key={n.id}
-                  data-icon-tip={n.message}
+                  data-icon-tip={tenantVertical === "generic" ? undefined : n.message}
                   data-tip-position="below"
                   data-tip-gap="8"
                   data-tip-wrap="true"

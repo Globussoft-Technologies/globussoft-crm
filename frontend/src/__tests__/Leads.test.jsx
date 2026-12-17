@@ -1095,6 +1095,29 @@ describe('Leads Freshsales-style list UI affordances', () => {
     });
   });
 
+  it('clears a web-form deep link when Reset and Apply are clicked in the filter drawer', async () => {
+    const webFormFilter = [{ field: 'webForm', operator: 'contains', values: ['Untitled form'] }];
+    renderLeads(authValue, [`/leads?webForm=Untitled%20form&filters=${encodeURIComponent(JSON.stringify(webFormFilter))}`]);
+    await screen.findByText('Alice Lead');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Filter by$/i }));
+    const dialog = await screen.findByRole('dialog', { name: /^Filters$/i });
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Reset$/i }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Apply$/i }));
+
+    await waitFor(() => {
+      const search = screen.getByTestId('router-location').dataset.search;
+      const params = new URLSearchParams(search);
+      expect(params.has('webForm')).toBe(false);
+      expect(params.has('filters')).toBe(false);
+      expect(screen.getByRole('button', { name: /^Filter by$/i })).not.toHaveTextContent('1');
+      const contactRequests = fetchApiMock.mock.calls
+        .map(([url]) => url)
+        .filter((url) => typeof url === 'string' && url.startsWith('/api/contacts?status=Lead'));
+      expect(new URL(contactRequests.at(-1), 'http://localhost').searchParams.has('filters')).toBe(false);
+    });
+  });
+
   it('applies a medium filter when opened from a dashboard medium link', async () => {
     const mediumFilter = [{ field: 'medium', operator: 'contains', values: ['Google Ads'] }];
     renderLeads(authValue, [`/leads?filters=${encodeURIComponent(JSON.stringify(mediumFilter))}`]);
@@ -3019,6 +3042,131 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     notifyError.mockReset();
     notifyInfo.mockReset();
     notifySuccess.mockReset();
+  });
+
+  it('shows one email row and expands later leads from any source', async () => {
+    localStorage.removeItem('generic-lead-seen-email-groups');
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (typeof url === 'string' && url.startsWith('/api/contacts?status=Lead') && !opts) {
+        return Promise.resolve({ data: [{ ...SAMPLE_LEADS[0], emailGroupChildren: [
+          { ...SAMPLE_LEADS[1], id: 22, name: 'Second form lead', email: SAMPLE_LEADS[0].email, source: 'website-form' },
+        ] }], total: 1, page: 1, limit: 10, totalPages: 1 });
+      }
+      return leadsFetchMock(url, opts);
+    });
+    renderLeads(ADMIN_AUTH);
+    await screen.findByText('Alice Smith');
+    expect(screen.queryByText('Second form lead')).not.toBeInTheDocument();
+    const groupButton = screen.getByRole('button', { name: 'Expand leads for alice@acme.test' });
+    expect(groupButton).toHaveTextContent('2');
+    expect(groupButton.parentElement).not.toHaveTextContent('+');
+    const nameCell = groupButton.closest('td');
+    expect(nameCell.querySelector('.leads-email-group-toggle')).toBe(groupButton);
+    expect(nameCell.querySelector('input[type="checkbox"]')).toBeTruthy();
+    fireEvent.click(groupButton);
+    expect(await screen.findByText('Second form lead')).toBeInTheDocument();
+    expect(groupButton.parentElement).not.toHaveTextContent('+');
+    expect(fetchApiMock.mock.calls.some(([url]) => typeof url === 'string' && url.includes('groupEmail=1'))).toBe(true);
+  });
+
+  it('shows the new marker only when another submission arrives and clears it on open', async () => {
+    localStorage.removeItem('generic-lead-seen-email-groups');
+    let newestId = 11;
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (typeof url === 'string' && url.startsWith('/api/contacts?status=Lead') && !opts) {
+        return Promise.resolve({ data: [{ ...SAMPLE_LEADS[0], id: newestId,
+          emailGroupChildren: [{ ...SAMPLE_LEADS[1], id: newestId === 11 ? 22 : 11,
+            name: 'Earlier lead', email: SAMPLE_LEADS[0].email }],
+        }], total: 1, page: 1, limit: 10, totalPages: 1 });
+      }
+      return leadsFetchMock(url, opts);
+    });
+    renderLeads(ADMIN_AUTH);
+    const firstButton = await screen.findByRole('button', { name: 'Expand leads for alice@acme.test' });
+    expect(firstButton.parentElement).not.toHaveTextContent('+');
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('generic-lead-seen-email-groups'))['1:alice@acme.test']).toEqual(['11', '22']));
+    newestId = 23;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Expand leads for alice@acme.test' }).parentElement).toHaveTextContent('+'));
+    fireEvent.click(screen.getByRole('button', { name: 'Expand leads for alice@acme.test' }));
+    expect(screen.getByRole('button', { name: 'Collapse leads for alice@acme.test' }).parentElement).not.toHaveTextContent('+');
+  });
+
+  it('does not show a new-submission marker when a filter changes the email-group head', async () => {
+    localStorage.setItem('generic-lead-seen-email-groups', JSON.stringify({ '1:alice@acme.test': ['11', '22'] }));
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (typeof url === 'string' && url.startsWith('/api/contacts?status=Lead') && !opts) {
+        return Promise.resolve({ data: [{ ...SAMPLE_LEADS[0], id: 22, emailGroupChildren: [
+          { ...SAMPLE_LEADS[1], id: 11, name: 'Earlier lead', email: SAMPLE_LEADS[0].email },
+        ] }], total: 1, page: 1, limit: 10, totalPages: 1 });
+      }
+      return leadsFetchMock(url, opts);
+    });
+    renderLeads(ADMIN_AUTH, ['/leads?filters=%5B%7B%22field%22%3A%22source%22%2C%22operator%22%3A%22contains%22%2C%22values%22%3A%5B%22website-form%22%5D%7D%5D']);
+    const groupButton = await screen.findByRole('button', { name: 'Expand leads for alice@acme.test' });
+    expect(groupButton.parentElement).not.toHaveTextContent('+');
+  });
+
+  it('asks whether selecting a grouped lead should include every matching email', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (typeof url === 'string' && url.startsWith('/api/contacts?status=Lead') && !opts) {
+        return Promise.resolve({ data: [{ ...SAMPLE_LEADS[0], emailGroupChildren: [
+          { ...SAMPLE_LEADS[1], id: 22, name: 'Second form lead', email: SAMPLE_LEADS[0].email },
+        ] }], total: 1, page: 1, limit: 10, totalPages: 1 });
+      }
+      return leadsFetchMock(url, opts);
+    });
+    renderLeads(ADMIN_AUTH);
+    await screen.findByText('Alice Smith');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alice Smith' }));
+    expect(screen.getByRole('dialog', { name: 'Select leads with this email' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose myself' }));
+    expect(await screen.findByText('Second form lead')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select Alice Smith' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Second form lead' }));
+    expect(screen.getByRole('checkbox', { name: 'Select Second form lead' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select Alice Smith' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alice Smith' }));
+    expect(screen.getByRole('checkbox', { name: 'Select Alice Smith' })).toBeChecked();
+  });
+
+  it('selects every lead in an email group when requested', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (typeof url === 'string' && url.startsWith('/api/contacts?status=Lead') && !opts) {
+        return Promise.resolve({ data: [{ ...SAMPLE_LEADS[0], emailGroupChildren: [
+          { ...SAMPLE_LEADS[1], id: 22, name: 'Second form lead', email: SAMPLE_LEADS[0].email },
+        ] }], total: 1, page: 1, limit: 10, totalPages: 1 });
+      }
+      return leadsFetchMock(url, opts);
+    });
+    renderLeads(ADMIN_AUTH);
+    await screen.findByText('Alice Smith');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Alice Smith' }));
+    fireEvent.click(screen.getByRole('button', { name: 'All 2 leads' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Expand leads for alice@acme.test' }));
+    expect(screen.getByRole('checkbox', { name: 'Select Alice Smith' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Select Second form lead' })).toBeChecked();
+  });
+
+  it('offers to delete the whole email group from the parent row action', async () => {
+    const original = fetchApiMock.getMockImplementation();
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (typeof url === 'string' && url.startsWith('/api/contacts?status=Lead') && !opts) {
+        return Promise.resolve({ data: [{ ...SAMPLE_LEADS[0], emailGroupChildren: [
+          { ...SAMPLE_LEADS[1], id: 22, name: 'Second form lead', email: SAMPLE_LEADS[0].email },
+        ] }], total: 1, page: 1, limit: 10, totalPages: 1 });
+      }
+      if (url === '/api/contacts/bulk-delete') return Promise.resolve({ deleted: JSON.parse(opts.body).contactIds.length });
+      return original(url, opts);
+    });
+    renderLeads(ADMIN_AUTH);
+    await screen.findByText('Alice Smith');
+    fireEvent.click(screen.getByTitle('Delete lead'));
+    expect(screen.getByRole('dialog', { name: 'Delete leads with this email' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete all 2 leads' }));
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/contacts/bulk-delete', expect.objectContaining({
+      body: expect.stringContaining('22'), method: 'DELETE',
+    })));
   });
 
   it('defaults Generic CRM Leads to 10 rows per page', async () => {

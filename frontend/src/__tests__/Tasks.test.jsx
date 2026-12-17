@@ -239,6 +239,9 @@ describe('<Tasks /> — page surface', () => {
     expect(document.querySelector('.tasks-active-queue-list')).toBeTruthy();
     // Generic CRM uses the same compact stat treatment as Support Tickets.
     const summary = screen.getByRole('group', { name: 'Task summary' });
+    expect(within(summary).getAllByRole('button')[0]).toHaveTextContent('ALL TASKS');
+    expect(within(summary).getAllByRole('button')[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Completed onboarding')).toBeInTheDocument();
     expect(summary).toHaveClass('tasks-summary-chips--generic');
     expect(summary.parentElement).toHaveClass('tasks-controls-row--generic');
     expect(screen.getByLabelText('Search tasks').closest('header')).toBeTruthy();
@@ -345,7 +348,7 @@ describe('<Tasks /> — page surface', () => {
     renderTasks('/tasks?taskId=5');
 
     expect(await screen.findByText('Task details')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Completed onboarding' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Completed onboarding', level: 2 })).toBeInTheDocument();
     expect(screen.getByText('Walkthrough completed and access confirmed.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
   });
@@ -398,7 +401,7 @@ describe('<Tasks /> — page surface', () => {
     renderTasks();
     fireEvent.click(screen.getByRole('button', { name: 'Task History' }));
     await waitFor(() => {
-      expect(screen.getByText('Completed onboarding')).toBeInTheDocument();
+      expect(screen.getAllByText('Completed onboarding').length).toBeGreaterThanOrEqual(1);
     });
     expect(screen.getAllByText(/Completed/i).some((element) => element.textContent.includes('2026'))).toBe(true);
     expect(screen.getByText('Walkthrough completed and access confirmed.')).toBeInTheDocument();

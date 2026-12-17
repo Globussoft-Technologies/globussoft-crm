@@ -21,7 +21,7 @@ test('shows dynamic fields, separate source and medium, dates and backend pagina
   const close = vi.fn();
   render(<WebFormLeadsModal form={form} onClose={close} />);
   expect(await screen.findByText('Google')).toBeInTheDocument();
-  expect(screen.getByText('Blue rows are exact duplicate submissions.').closest('[title]')).toHaveAttribute('title', 'Blue rows have exactly matching submitted field and file values. Red rows have a deleted, missing, or inaccessible related record.');
+  expect(screen.getByText('Blue rows share the same email.').closest('[title]')).toHaveAttribute('title', 'Blue rows share the same submitted email in this form. Red rows have a deleted, missing, or inaccessible related record.');
   for (const name of ['Source', 'Medium', 'Created', 'Last Updated']) expect(screen.getByRole('columnheader', { name })).toBeInTheDocument();
   expect(screen.getByText('01 Jan 2026, 12:00 AM')).toBeInTheDocument();
   const presentRow = screen.getByText('Website').closest('tr');
@@ -54,6 +54,16 @@ test('renders empty and error states', async () => {
   expect(await screen.findByText('No leads found for this web form.')).toBeInTheDocument();
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'missing' } });
   expect(await screen.findByRole('alert')).toHaveTextContent('Request failed');
+});
+test('keeps six-lead rows compact and sizes the modal to its content', async () => {
+  fetchApi.mockImplementation((url) => url === '/api/table-column-prefs/leads'
+    ? Promise.resolve({ availableColumns: [] })
+    : Promise.resolve({ fields: [{ id: 'name', label: 'Name' }], total: 6,
+      leads: Array.from({ length: 6 }, (_, index) => ({ id: index + 1, values: [`Lead ${index + 1}`] })) }));
+  render(<WebFormLeadsModal form={form} onClose={() => {}} />);
+  await screen.findByText('Lead 6');
+  expect(document.querySelector('.web-form-leads-table')).not.toHaveStyle({ minHeight: '100%' });
+  expect(screen.getByRole('dialog', { name: /Leads — Brand intake/ })).not.toHaveStyle({ height: '80vh' });
 });
 test('groups configured web-form fields with audit columns and leaves unrelated Lead fields as extra', async () => {
   fetchApi.mockImplementation((url) => {

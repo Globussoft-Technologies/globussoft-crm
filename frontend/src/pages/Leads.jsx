@@ -1758,6 +1758,7 @@ const leadSourceLabel = (lead, isGeneric = false) =>
 // the lead submitted, via contact.webFormSubmissions[0]. Empty string when
 // the lead never came through a form (cell renders "—").
 const leadWebFormName = (lead) =>
+  lead?.genericImportData?.__restoreTracking?.webForm ||
   lead?.webFormSubmissions?.[0]?.webForm?.name ||
   lead?.genericImportData?.webForm ||
   lead?.genericImportData?.formName ||
@@ -1773,7 +1774,8 @@ const leadTrackingMetadata = (lead) => {
   } catch (_err) {
     metadata = {};
   }
-  metadata = { ...(lead?.genericImportData || {}), ...metadata };
+  const restoredTracking = lead?.genericImportData?.__restoreTracking || {};
+  metadata = { ...(lead?.genericImportData || {}), ...metadata, ...restoredTracking };
   const touchpoint = lead?.touchpoints?.[0];
   if (!touchpoint) return metadata;
   return {
@@ -1783,6 +1785,7 @@ const leadTrackingMetadata = (lead) => {
     utm_campaign: metadata.utm_campaign || touchpoint.utmCampaign || "",
     utm_term: metadata.utm_term || touchpoint.utmTerm || "",
     utm_content: metadata.utm_content || touchpoint.utmContent || "",
+    ...restoredTracking,
   };
 };
 // First/Last name columns (generic Leads table only): pure derivation of
@@ -2368,6 +2371,7 @@ function BuiltInInlineCellEditor({
   onEdit = null,
   validateName = false,
   onValidationError,
+  afterEdit = null,
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value ?? "");
@@ -2470,6 +2474,7 @@ function BuiltInInlineCellEditor({
             String(value)
           )}
         </span>
+        {afterEdit}
         {showEditButton && (
           <button
             type="button"
@@ -3530,6 +3535,7 @@ const Leads = ({ initialListState = null } = {}) => {
   const [customLeadsPageSizeError, setCustomLeadsPageSizeError] = useState("");
   const [leadPagination, setLeadPagination] = useState({
     total: 0,
+    leadTotal: 0,
     totalPages: 1,
     page: 1,
     limit: genericLeadsPageSize,
@@ -3539,6 +3545,14 @@ const Leads = ({ initialListState = null } = {}) => {
   const [pageInput, setPageInput] = useState(String(initialLeadsPage + 1));
   const [scheduleSelection, setScheduleSelection] = useState(null);
   const [selectedLeads, setSelectedLeads] = useState([]);
+  const [groupSelectionLead, setGroupSelectionLead] = useState(null);
+  const [groupDeleteLead, setGroupDeleteLead] = useState(null);
+  const [manualSelectionGroups, setManualSelectionGroups] = useState(() => new Set());
+  const [expandedEmailGroups, setExpandedEmailGroups] = useState(() => new Set());
+  const [seenEmailGroups, setSeenEmailGroups] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('generic-lead-seen-email-groups') || '{}'); }
+    catch { return {}; }
+  });
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const dragCheckboxProps = useLeadCheckboxDrag(setSelectedLeads, isGeneric);
   const selectedLeadIds = useMemo(() => new Set(selectedLeads), [selectedLeads]);
@@ -3827,6 +3841,7 @@ const Leads = ({ initialListState = null } = {}) => {
   const webFormFromUrl = isGeneric
     ? String(drillParams.get("webForm") || "").trim()
     : "";
+  const resettingDrawerFiltersRef = useRef(false);
   const [advancedFilters, setAdvancedFilters] = useState(() => {
     if (typeof window === "undefined") return [];
     if (Array.isArray(restoredLeadsTableState.advancedFilters)) return restoredLeadsTableState.advancedFilters;
@@ -3866,6 +3881,7 @@ const Leads = ({ initialListState = null } = {}) => {
   // first server request use the same state as a manual Filter by selection.
   useEffect(() => {
     if (!isGeneric || !supportsLeadCustomFields) return;
+    if (resettingDrawerFiltersRef.current) return;
     const urlState = readLeadsTableStateFromQuery(location.search, {
       includeMedium: true,
     });
@@ -4349,6 +4365,10 @@ const Leads = ({ initialListState = null } = {}) => {
   // path) means the dropdowns visibly reflect what's applied and the user can
   // widen or clear it from the normal controls.
   useEffect(() => {
+    if (resettingDrawerFiltersRef.current) {
+      if (!drillParams.has("webForm") && !drillParams.has("filters")) resettingDrawerFiltersRef.current = false;
+      return;
+    }
     const urlState = readLeadsTableStateFromQuery(location.search, {
       includeMedium: isGeneric,
     });
@@ -4912,7 +4932,7 @@ const Leads = ({ initialListState = null } = {}) => {
           ? `&sortBy=${encodeURIComponent(sortConfig.key)}&sortDirection=${sortConfig.direction}`
           : "";
       const paginationQs = isGeneric
-        ? `&page=${pageOverride ?? leadsPage + 1}&limit=${genericLeadsPageSize}`
+        ? `&page=${pageOverride ?? leadsPage + 1}&limit=${genericLeadsPageSize}&groupEmail=1`
         : "&page=1&limit=500";
       const data = await fetchApi(
         `/api/contacts?status=Lead${paginationQs}${genericSortQs}${filtersQuery}`,
@@ -4999,6 +5019,8 @@ const Leads = ({ initialListState = null } = {}) => {
           total: Number.isFinite(Number(data?.total))
             ? Number(data.total)
             : rows.length,
+          leadTotal: Number.isFinite(Number(data?.leadTotal)) ? Number(data.leadTotal)
+            : Number.isFinite(Number(data?.total)) ? Number(data.total) : rows.length,
           totalPages: Math.max(
             1,
             Number.isFinite(Number(data?.totalPages))
@@ -7116,6 +7138,10 @@ const Leads = ({ initialListState = null } = {}) => {
   };
 
   const handleDelete = async (lead) => {
+    if (isGeneric && lead.emailGroupChildren?.length) {
+      setGroupDeleteLead(lead);
+      return;
+    }
     const ok = await notify.confirm({
       title: "Delete lead?",
       message: `Delete "${lead.name}"? This permanently removes the contact. This can't be undone.`,
@@ -7719,7 +7745,7 @@ const Leads = ({ initialListState = null } = {}) => {
         afterId = batch.nextAfterId;
       } while (afterId !== null);
       setSelectedLeads([...ids]);
-      if (ids.size !== leadPagination.total) void fetchLeads({ background: true });
+      if (ids.size !== leadPagination.leadTotal) void fetchLeads({ background: true });
     } catch {
       if (!controller.signal.aborted) notify.error("Unable to select all results. Try again.");
     } finally {
@@ -9625,6 +9651,30 @@ const Leads = ({ initialListState = null } = {}) => {
         currentLeadsPage * leadsPageSize,
         currentLeadsPage * leadsPageSize + leadsPageSize,
       );
+  const emailGroupKey = useCallback((lead) => `${auth?.tenant?.id || lead.tenantId}:${String(lead.email).toLowerCase()}`, [auth?.tenant?.id]);
+  const emailGroupIds = (lead) => [lead.id, ...(lead.emailGroupChildren || []).map((child) => child.id)].map(String);
+  const markEmailGroupSeen = (lead) => {
+    const next = { ...seenEmailGroups, [emailGroupKey(lead)]: emailGroupIds(lead) };
+    setSeenEmailGroups(next);
+    try { localStorage.setItem('generic-lead-seen-email-groups', JSON.stringify(next)); } catch { /* Storage can be disabled. */ }
+  };
+  useEffect(() => {
+    if (!isGeneric) return;
+    const missing = paginatedLeads.filter((lead) => lead.emailGroupChildren?.length > 0 && !Array.isArray(seenEmailGroups[emailGroupKey(lead)]));
+    if (!missing.length) return;
+    const next = { ...seenEmailGroups };
+    missing.forEach((lead) => { next[emailGroupKey(lead)] = emailGroupIds(lead); });
+    setSeenEmailGroups(next);
+    try { localStorage.setItem('generic-lead-seen-email-groups', JSON.stringify(next)); } catch { /* Storage can be disabled. */ }
+  }, [isGeneric, paginatedLeads, seenEmailGroups, emailGroupKey]);
+  const leadTableRows = isGeneric
+    ? paginatedLeads.flatMap((lead) => [
+        { lead, child: false },
+        ...(expandedEmailGroups.has(lead.id)
+          ? (lead.emailGroupChildren || []).map((child) => ({ lead: child, child: true }))
+          : []),
+      ])
+    : paginatedLeads.map((lead) => ({ lead, child: false }));
   const leadsTableState = {
     searchTerm,
     nameStartsWith,
@@ -10207,7 +10257,7 @@ const Leads = ({ initialListState = null } = {}) => {
   };
 
   const activeSearchTerm = searchTerm.trim();
-  const totalLeadCount = isGeneric ? leadPagination.total : leads.length;
+  const totalLeadCount = isGeneric ? leadPagination.leadTotal : leads.length;
   const leadsSummary = activeSearchTerm
     ? `${filteredLeads.length} of ${totalLeadCount} leads match "${activeSearchTerm}"`
     : `${totalLeadCount} leads in pipeline`;
@@ -11759,12 +11809,13 @@ const Leads = ({ initialListState = null } = {}) => {
           <button
             type="button"
             className="btn-secondary leads-refresh-trigger"
+            aria-label="Refresh"
             onClick={refreshAll}
             style={{
               ...compactToolbarButtonStyle,
             }}
           >
-            <RefreshCw size={14} /> Refresh
+            <RefreshCw size={14} /> <span className="leads-refresh-label">Refresh</span>
           </button>
           {(isGeneric || isWellness) && (
             <PortalWhenReady enabled={isGeneric} target={genericTransferHost}>
@@ -11789,7 +11840,7 @@ const Leads = ({ initialListState = null } = {}) => {
               leadCountForMenu={selectedLeads.length > 0
                 ? selectedLeads.length
                 : leadPagination.filtersQuery === leadFiltersQuery
-                  ? leadPagination.total
+                  ? leadPagination.leadTotal
                   : null}
               endpoints={{
                 export: "/api/csv/contacts/export.csv",
@@ -12417,12 +12468,13 @@ const Leads = ({ initialListState = null } = {}) => {
               onReset={isGeneric ? () => {
                 // Block the URL-hydration effect from restoring the old
                 // dashboard drill-down during this same render cycle.
+                resettingDrawerFiltersRef.current = true;
                 applyingLeadsUrlStateRef.current = true;
                 setAdvancedFilters([]);
                 setLeadStatusFilter("");
                 setDrillParams((previous) => {
                   const next = new URLSearchParams(previous);
-                  ["medium", "filters", "callStatus", "leadStatus"].forEach((key) => next.delete(key));
+                  ["medium", "filters", "callStatus", "leadStatus", "webForm"].forEach((key) => next.delete(key));
                   return next;
                 }, { replace: true });
               } : undefined}
@@ -12542,7 +12594,7 @@ const Leads = ({ initialListState = null } = {}) => {
           >
             {isGeneric && <>
               <button type="button" className="btn-secondary leads-mobile-actions-toggle" aria-expanded={mobileLeadActionsOpen} aria-controls="leads-secondary-actions" onClick={() => setMobileLeadActionsOpen(open => !open)}>More actions <ChevronDown size={14}/></button>
-              <div ref={setGenericActionsToolbarHost} />
+              <div ref={setGenericActionsToolbarHost} className="leads-generic-actions-host" />
             </>}
             {hasActiveLeadFilters && (
               <button
@@ -13791,7 +13843,7 @@ const Leads = ({ initialListState = null } = {}) => {
                       />
                     </tr>
                   ) : (
-                    paginatedLeads.map((lead) => (
+                    leadTableRows.map(({ lead, child }) => (
                       <tr
                         key={lead.id}
                         data-lead-row-id={String(lead.id)}
@@ -13799,7 +13851,7 @@ const Leads = ({ initialListState = null } = {}) => {
                         style={{
                           cursor: isGeneric || isTravel ? "default" : "pointer",
                         }}
-                        className={isGeneric || isTravel ? undefined : "table-row-hover"}
+                        className={child ? 'leads-email-group-child' : isGeneric || isTravel ? undefined : "table-row-hover"}
                         onClick={() => {
                           if (!isGeneric && !isTravel) openLeadDetail(lead);
                         }}
@@ -13819,13 +13871,20 @@ const Leads = ({ initialListState = null } = {}) => {
                               minWidth: 0,
                             }}
                           >
+                            {child && <span className="leads-email-group-indent" aria-hidden="true" />}
                             {canLeadBulkActions && (
                               <input
                                 type="checkbox"
                                 {...(isGeneric && dragCheckboxProps(lead.id))}
                                 checked={selectedLeadIds.has(lead.id)}
                                 disabled={isGeneric && (selectingAllResults || leadPagination.filtersQuery !== leadFiltersQuery)}
-                                onChange={() => toggleSelect(lead.id)}
+                                onChange={() => {
+                                  if (isGeneric && !child && lead.emailGroupChildren?.length > 0 && !selectedLeadIds.has(lead.id) && !manualSelectionGroups.has(lead.id)) {
+                                    setGroupSelectionLead(lead);
+                                  } else {
+                                    toggleSelect(lead.id);
+                                  }
+                                }}
                                 onClick={(e) => e.stopPropagation()}
                                 aria-label={`Select ${lead.name || "lead"}`}
                                 className="leads-selection-checkbox"
@@ -13843,6 +13902,27 @@ const Leads = ({ initialListState = null } = {}) => {
                                 required
                                 editOnDisplayClick={false}
                                 showEditButton={canLeadUpdate}
+                                afterEdit={isGeneric && !child && lead.emailGroupChildren?.length > 0 ? (
+                                  <span className="leads-email-group-control">
+                                  {Array.isArray(seenEmailGroups[emailGroupKey(lead)]) && emailGroupIds(lead).some((id) => !seenEmailGroups[emailGroupKey(lead)].includes(id)) && <span className="leads-email-group-new" aria-label="New submission">+</span>}
+                                  <button type="button" className="leads-email-group-toggle"
+                                    aria-label={`${expandedEmailGroups.has(lead.id) ? 'Collapse' : 'Expand'} leads for ${lead.email}`}
+                                    title={`${lead.emailGroupChildren.length + 1} leads with this email`}
+                                    aria-expanded={expandedEmailGroups.has(lead.id)}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      setExpandedEmailGroups((current) => {
+                                        const next = new Set(current);
+                                        if (next.has(lead.id)) next.delete(lead.id); else next.add(lead.id);
+                                        return next;
+                                      });
+                                      markEmailGroupSeen(lead);
+                                    }}>
+                                    {lead.emailGroupChildren.length + 1}
+                                    <ChevronDown size={11} style={{ transform: expandedEmailGroups.has(lead.id) ? 'rotate(180deg)' : undefined }} />
+                                  </button>
+                                  </span>
+                                ) : null}
                                 disableTruncation
                                 renderValue={(name) => (
                                   <Link
@@ -13966,7 +14046,7 @@ const Leads = ({ initialListState = null } = {}) => {
                       </td>
                     </tr>
                   ) : (
-                    paginatedLeads.map((lead) => (
+                    leadTableRows.map(({ lead, child }) => (
                       <tr
                         key={lead.id}
                         data-lead-row-id={String(lead.id)}
@@ -13974,7 +14054,7 @@ const Leads = ({ initialListState = null } = {}) => {
                         style={{
                           cursor: isGeneric || isTravel ? "default" : "pointer",
                         }}
-                        className={isGeneric || isTravel ? undefined : "table-row-hover"}
+                        className={child ? 'leads-email-group-child' : isGeneric || isTravel ? undefined : "table-row-hover"}
                         onClick={() => {
                           if (!isGeneric && !isTravel) openLeadDetail(lead);
                         }}
@@ -17838,6 +17918,64 @@ const Leads = ({ initialListState = null } = {}) => {
             <span style={{ display: "block", marginTop: 6, fontSize: "0.85rem", color: "var(--text-secondary)" }}>
               Removing {selectedLeads.length} lead{selectedLeads.length === 1 ? "" : "s"} and related data. Please wait.
             </span>
+          </div>
+        </div>
+      )}
+
+      {isGeneric && groupDeleteLead && (
+        <div className="leads-group-selection-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setGroupDeleteLead(null);
+        }}>
+          <div className="leads-group-selection-dialog" role="dialog" aria-modal="true" aria-labelledby="leads-group-delete-title">
+            <h2 id="leads-group-delete-title">Delete leads with this email</h2>
+            <p>{groupDeleteLead.email} has {groupDeleteLead.emailGroupChildren.length + 1} leads. Delete all of them, or choose the leads yourself.</p>
+            <div className="leads-group-selection-actions">
+              <button type="button" className="btn-secondary" onClick={() => setGroupDeleteLead(null)}>Cancel</button>
+              <button type="button" className="btn-secondary" onClick={() => {
+                setExpandedEmailGroups((current) => new Set([...current, groupDeleteLead.id]));
+                markEmailGroupSeen(groupDeleteLead);
+                setGroupDeleteLead(null);
+              }}>Choose myself</button>
+              <button type="button" className="btn-danger" onClick={async () => {
+                const ids = [groupDeleteLead.id, ...groupDeleteLead.emailGroupChildren.map((member) => member.id)];
+                setGroupDeleteLead(null);
+                const ok = await notify.confirm({ title: 'Delete all leads with this email?',
+                  message: `Delete ${ids.length} leads? They will move to Lead Trash.`,
+                  confirmText: 'Delete all', cancelText: 'Cancel', destructive: true });
+                if (!ok) return;
+                try {
+                  const result = await runLeadBatches('/api/contacts/bulk-delete', 'DELETE', ids, {}, setBulkProgress);
+                  notify.success(`Deleted ${result.deleted} lead${result.deleted === 1 ? '' : 's'}`);
+                  setSelectedLeads((current) => current.filter((id) => !ids.includes(id)));
+                  fetchLeads({ background: true });
+                } catch (error) { notify.error(error.message || 'Failed to delete leads'); }
+                finally { setBulkProgress(null); }
+              }}>Delete all {groupDeleteLead.emailGroupChildren.length + 1} leads</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {isGeneric && groupSelectionLead && (
+        <div className="leads-group-selection-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setGroupSelectionLead(null);
+        }}>
+          <div className="leads-group-selection-dialog" role="dialog" aria-modal="true" aria-labelledby="leads-group-selection-title">
+            <h2 id="leads-group-selection-title">Select leads with this email</h2>
+            <p>{groupSelectionLead.email} has {groupSelectionLead.emailGroupChildren.length + 1} leads. Select all of them, or choose the leads yourself.</p>
+            <div className="leads-group-selection-actions">
+              <button type="button" className="btn-secondary" onClick={() => setGroupSelectionLead(null)}>Cancel</button>
+              <button type="button" className="btn-secondary" onClick={() => {
+                setExpandedEmailGroups((current) => new Set([...current, groupSelectionLead.id]));
+                setManualSelectionGroups((current) => new Set([...current, groupSelectionLead.id]));
+                markEmailGroupSeen(groupSelectionLead);
+                setGroupSelectionLead(null);
+              }}>Choose myself</button>
+              <button type="button" className="btn-primary" onClick={() => {
+                const ids = [groupSelectionLead.id, ...groupSelectionLead.emailGroupChildren.map((member) => member.id)];
+                setSelectedLeads((current) => Array.from(new Set([...current, ...ids])));
+                setGroupSelectionLead(null);
+              }}>All {groupSelectionLead.emailGroupChildren.length + 1} leads</button>
+            </div>
           </div>
         </div>
       )}

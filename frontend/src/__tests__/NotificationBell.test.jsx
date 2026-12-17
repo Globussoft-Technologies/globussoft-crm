@@ -97,6 +97,30 @@ describe('<NotificationBell />', () => {
     socketDisconnect.mockReset();
   });
 
+  it('shows notification row tooltips outside generic CRM only', async () => {
+    for (const vertical of ['generic', 'travel']) {
+      fetchApi.mockReset();
+      fetchApi
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ notifications: [{
+          id: 1, title: 'Plan update', message: 'Your plan changed',
+          isRead: false, createdAt: new Date().toISOString(),
+        }] });
+
+      const view = renderWithAuth(<NotificationBell />, {
+        user: { id: 1, tenant: { vertical } },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Notifications/ }));
+      const row = (await screen.findByText('Plan update')).closest('.travel-notification-row');
+      if (vertical === 'generic') {
+        expect(row).not.toHaveAttribute('data-icon-tip');
+      } else {
+        expect(row).toHaveAttribute('data-icon-tip', 'Your plan changed');
+      }
+      view.unmount();
+    }
+  });
+
   it('renders the bell button with aria-label and no badge when count=0', async () => {
     fetchApi.mockResolvedValueOnce({ count: 0 }); // unread-count
 

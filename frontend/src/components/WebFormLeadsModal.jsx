@@ -167,7 +167,7 @@ export default function WebFormLeadsModal({ form, onClose, onOpenLead, isGeneric
     }
   };
   return (
-    <Modal open title={`Leads — ${form.name}`} onClose={onClose} size="large" style={{ minWidth: 0, height: '80vh', maxHeight: '80vh', boxSizing: 'border-box', background: 'var(--modal-bg)' }} contentStyle={{ overflow: 'hidden', padding: '0.75rem 1rem', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+    <Modal open title={`Leads — ${form.name}`} onClose={onClose} size="large" style={{ minWidth: 0, maxHeight: '80vh', boxSizing: 'border-box', background: 'var(--modal-bg)' }} contentStyle={{ overflow: 'hidden', padding: '0.75rem 1rem', display: 'flex', flexDirection: 'column', minHeight: 0, flex: '0 1 auto' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
         <input className="input-field" type="search" aria-label="Search form leads" placeholder="Search form leads…" value={search}
           onChange={(event) => { setSearch(event.target.value); setPage(1); }} style={{ flex: 1, minWidth: 0 }} />
@@ -240,13 +240,13 @@ export default function WebFormLeadsModal({ form, onClose, onOpenLead, isGeneric
         </div>,
         document.body,
       )}
-      <div title="Blue rows have exactly matching submitted field and file values. Red rows have a deleted, missing, or inaccessible related record." style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10, fontSize: '0.82rem', flexWrap: 'wrap' }}>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#1d4ed8' }}><span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#2563eb', flexShrink: 0 }} />Blue rows are exact duplicate submissions.</span>
+      <div title="Blue rows share the same submitted email in this form. Red rows have a deleted, missing, or inaccessible related record." style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10, fontSize: '0.82rem', flexWrap: 'wrap' }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#1d4ed8' }}><span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#2563eb', flexShrink: 0 }} />Blue rows share the same email.</span>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#b91c1c' }}><span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: '#b91c1c', flexShrink: 0 }} />Red rows are deleted or unavailable in Leads.</span>
       </div>
       {error ? <p role="alert">{error}</p> : loading ? <p role="status">Loading leads…</p> : (
         <>
-          <div style={{ flex: '1 1 auto', minHeight: 0, minWidth: 0, overflow: 'auto', overscrollBehavior: 'contain' }}>
+          <div style={{ minHeight: 0, minWidth: 0, maxHeight: 'calc(80vh - 230px)', overflow: 'auto', overscrollBehavior: 'contain' }}>
             <table className="web-form-leads-table" style={{ width: '100%', minWidth: Math.max((fields.length + 2) * 180, 720), borderCollapse: 'collapse', textAlign: 'left', tableLayout: 'fixed' }}>
               <colgroup>
                 {fields.map((field, index) => <col key={`${field.id}-${index}`} style={{ width: 180 }} />)}
@@ -256,7 +256,7 @@ export default function WebFormLeadsModal({ form, onClose, onOpenLead, isGeneric
               <thead style={{ position: 'sticky', top: 0, zIndex: 1 }}><tr style={{ backgroundColor: 'var(--table-header-bg)' }}>{fields.map((field, index) => <th style={cellStyle} key={`${field.id}-${index}`}>{field.label}</th>)}<th style={cellStyle}>Created</th><th style={cellStyle}>Last Updated</th></tr></thead>
               <tbody style={{ display: 'table-row-group' }}>{data?.leads.map((lead) => {
                 const isMissingFromLeads = lead.isLead === false || Boolean(lead.deletedAt);
-                const isExactDuplicate = !isMissingFromLeads && lead.isDuplicate === true;
+                const hasDuplicateEmail = !isMissingFromLeads && lead.isDuplicate === true;
                 const missingMessage = lead.deletedAt
                   ? 'This lead was deleted from Leads'
                   : lead.contactId
@@ -265,7 +265,7 @@ export default function WebFormLeadsModal({ form, onClose, onOpenLead, isGeneric
                 const canOpenLead = Boolean(onOpenLead && lead.contactId && !isMissingFromLeads);
                 const rowCellStyle = isMissingFromLeads
                   ? { ...cellStyle, color: '#b91c1c', backgroundColor: 'rgba(239, 68, 68, 0.1)' }
-                  : isExactDuplicate
+                  : hasDuplicateEmail
                     ? { ...cellStyle, color: '#1d4ed8', backgroundColor: 'rgba(59, 130, 246, 0.1)' }
                     : cellStyle;
                 return (
@@ -284,7 +284,7 @@ export default function WebFormLeadsModal({ form, onClose, onOpenLead, isGeneric
                   }}
                   style={isMissingFromLeads
                     ? { display: 'table-row', color: '#b91c1c', backgroundColor: 'rgba(239, 68, 68, 0.1)' }
-                    : isExactDuplicate
+                    : hasDuplicateEmail
                       ? { display: 'table-row', color: '#1d4ed8', backgroundColor: 'rgba(59, 130, 246, 0.1)', cursor: canOpenLead ? 'pointer' : undefined }
                       : { display: 'table-row', cursor: canOpenLead ? 'pointer' : undefined }}
                 >

@@ -60,6 +60,23 @@ beforeEach(() => {
   prisma.tableColumnPreference.upsert.mockReset().mockResolvedValue({ id: 1 });
 });
 
+test('Generic Lead Trash offers the lead catalog and persists its own layout', async () => {
+  const initial = await request(makeApp()).get('/api/table-column-prefs/leadTrash');
+  expect(initial.status).toBe(200);
+  expect(initial.body.availableColumns.map((column) => column.key)).toContain('webForm');
+  expect(initial.body.availableColumns.map((column) => column.key)).toContain('deletedAt');
+  expect(initial.body.availableColumns.map((column) => column.key)).not.toContain('actions');
+  expect(initial.body.visible).toEqual(['name', 'phone', 'email', 'company', 'status', 'deletedAt']);
+
+  const saved = await request(makeApp()).put('/api/table-column-prefs/leadTrash')
+    .send({ visible: ['name', 'source', 'deletedAt'] });
+  expect(saved.status).toBe(200);
+  expect(saved.body.visible).toEqual(['name', 'source', 'deletedAt']);
+  expect(prisma.tableColumnPreference.upsert).toHaveBeenCalledWith(expect.objectContaining({
+    where: { userId_tableKey: { userId: USER_ID, tableKey: 'leadTrash' } },
+  }));
+});
+
 describe('GET /api/table-column-prefs/:tableKey — leads catalog', () => {
   test('leads availableColumns contains the Web Form column right after Source', async () => {
     const res = await request(makeApp()).get('/api/table-column-prefs/leads');

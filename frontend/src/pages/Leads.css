@@ -966,3 +966,50 @@ body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-popover-act
   border-color: var(--primary-color, var(--accent-color)) !important;
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color, var(--accent-color)) 18%, transparent);
 }
+
+/* Keep tablet header actions compact instead of stretching Create Lead. */
+@media (min-width: 768px) and (max-width: 1199px) {
+  body[data-vertical="generic"] .leads-page-root--generic .leads-page-header {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+  }
+
+  body[data-vertical="generic"] .leads-page-root--generic .leads-page-header > div:first-child {
+    flex: 1 1 auto !important;
+    width: auto !important;
+    min-width: 0;
+  }
+
+  body[data-vertical="generic"] .leads-page-root--generic .leads-page-header__actions {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    margin-left: auto;
+  }
+
+  body[data-vertical="generic"] .leads-page-root--generic .leads-page-header__actions > button {
+    flex: 0 0 auto !important;
+    width: auto !important;
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1199px) {
+  body[data-vertical="generic"] .leads-page-root--generic .leads-split-table--compact-count {
+    max-height: calc(100dvh - 28rem) !important;
+  }
+
+  body[data-vertical="generic"] .leads-page-root--generic .leads-split-table--no-topbar:not(.leads-split-table--compact-count) {
+    height: calc(117.6471dvh - 28rem) !important;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 899px) {
+  body[data-vertical="generic"] .leads-page-root--generic .leads-split-table--compact-count {
+    max-height: max(240px, calc(100dvh - 25rem)) !important;
+  }
+
+  body[data-vertical="generic"] .leads-page-root--generic .leads-split-table--no-topbar:not(.leads-split-table--compact-count) {
+    height: max(240px, calc(100dvh - 25rem)) !important;
+    min-height: 240px !important;
+  }
+}

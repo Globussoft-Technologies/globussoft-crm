@@ -19,6 +19,7 @@
 // from a real payment purely by `razorpayPaymentId == null` — no new column.
 
 const prisma = require("./prisma");
+const { notifySubscriptionAdmins } = require("./subscriptionAdminNotice");
 const aiProviderManagement = require("./aiProviderManagement");
 const { writeAudit } = require("./audit");
 const {
@@ -57,30 +58,6 @@ function monthKey(date) {
 
 function isManualGrant(sub) {
   return !sub?.razorpayPaymentId;
-}
-
-// Local copy of aiProviderManagement's notifyTenantAdmins (also not
-// exported) — same shape, distinct entityType so notifications are
-// traceable to this feature.
-async function notifyTenantAdmins(tenantId, title, message, link = "/settings") {
-  const admins = await prisma.user.findMany({
-    where: { tenantId, role: "ADMIN" },
-    select: { id: true },
-    take: 25,
-  });
-  if (!admins.length) return;
-  await prisma.notification.createMany({
-    data: admins.map((admin) => ({
-      tenantId,
-      userId: admin.id,
-      title,
-      message,
-      type: "system",
-      priority: "high",
-      link,
-      entityType: "tenant-management",
-    })),
-  });
 }
 
 // ── Cross-tenant overview ───────────────────────────────────────────────
@@ -471,11 +448,11 @@ async function superAdminGrantSubscription({
     previousSubscriptionId: previousActive ? previousActive.id : null,
   });
 
-  await notifyTenantAdmins(
-    tenantId,
-    "Your CRM subscription has been updated",
-    `Your organization's CRM subscription plan is now "${plan.name}", granted by the platform administrator.`,
-  );
+  await notifySubscriptionAdmins({
+    tenantId, subscriptionId: subscription.id, entityType: "tenant-management",
+    title: "Your CRM subscription has been updated",
+    message: `Your organization's CRM subscription plan is now "${plan.name}", granted by the platform administrator.`,
+  });
 
   return subscription;
 }
@@ -521,11 +498,11 @@ async function superAdminCancelPlatformSubscription({ tenantId, superAdminUserna
     });
   }
 
-  await notifyTenantAdmins(
-    tenantId,
-    "Your CRM subscription has been cancelled",
-    "Your organization's CRM subscription has been cancelled by the platform administrator.",
-  );
+  await notifySubscriptionAdmins({
+    tenantId, subscriptionId: updated.id, entityType: "tenant-management",
+    title: "Your CRM subscription has been cancelled",
+    message: "Your organization's CRM subscription has been cancelled by the platform administrator.",
+  });
 
   return updated;
 }

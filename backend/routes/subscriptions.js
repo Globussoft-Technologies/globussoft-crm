@@ -4,6 +4,7 @@ const prisma = require('../lib/prisma');
 const { verifyToken, verifyRole } = require('../middleware/auth');
 const razorpayService = require('../services/razorpayService');
 const { reconcileSubscriptions, fulfillSubscriptionOrder } = require('../lib/subscriptionFulfillment');
+const { notifySubscriptionAdmins } = require('../lib/subscriptionAdminNotice');
 const { formatMoney } = require('../utils/formatMoney');
 const { filterDuplicatePlans } = require('../lib/subscriptionPlanCatalog');
 const { resolveSubscriptionAccess } = require('../lib/subscriptionAccess');
@@ -379,6 +380,7 @@ router.post('/create-order', verifyToken, verifyRole(['ADMIN']), async (req, res
       chargeCurrency,
       {
         kind: 'subscription',
+        planId: String(plan.id),
         tenantId: String(tenantId),
         userId: String(userId),
         billingPeriod: billingPeriod ? String(billingPeriod) : '',
@@ -517,6 +519,12 @@ router.patch('/:id/cancel', verifyToken, verifyRole(['ADMIN']), async (req, res)
         data: { subscriptionStatus: 'CANCELLED' }
       });
     }
+
+    await notifySubscriptionAdmins({
+      tenantId, subscriptionId: updated.id,
+      title: 'CRM subscription cancelled',
+      message: `Your organization's ${subscription.planName} subscription has been cancelled.`,
+    });
 
     res.json({
       success: true,

@@ -295,6 +295,14 @@ describe('getCatalogForVertical (vertical-aware filtering)', () => {
     expect(getCatalogForVertical('travel').workflows).toBeUndefined();
   });
 
+  it('exposes Lead Trash read and restore permissions only in Generic CRM', () => {
+    expect(getCatalogForVertical('generic').lead_trash).toEqual(['read', 'update']);
+    expect(getCatalogForVertical('wellness').lead_trash).toBeUndefined();
+    expect(getCatalogForVertical('travel').lead_trash).toBeUndefined();
+    expect(getGroupedCatalogForVertical('generic').find((group) => group.domain === 'Generic CRM Pages')
+      .modules.map((entry) => entry.module)).toContain('lead_trash');
+  });
+
   it('matches the bundled PERMISSION_CATALOG_* constants', () => {
     expect(Object.keys(getCatalogForVertical('wellness')).sort()).toEqual(
       Object.keys(PERMISSION_CATALOG_WELLNESS).sort(),

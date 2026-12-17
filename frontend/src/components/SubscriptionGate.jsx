@@ -83,6 +83,31 @@ export default function SubscriptionGate({ children }) {
     refresh();
   }, [refresh, location.pathname]);
 
+  // A plan can be cancelled while this gate is mounted on /settings.
+  // Recheck access immediately instead of waiting for a reload or route change.
+  useEffect(() => {
+    window.addEventListener('subscription:changed', refresh);
+    return () => window.removeEventListener('subscription:changed', refresh);
+  }, [refresh]);
+
+  // A super admin can restore coverage in another session while this overlay
+  // remains mounted. Recheck without requiring the blocked user to reload.
+  useEffect(() => {
+    if (!token || !user || !loaded || !status || status.subscriptionStatus === 'ACTIVE') return undefined;
+    const onFocus = () => refresh();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    const interval = window.setInterval(refresh, 30_000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(interval);
+    };
+  }, [token, user, loaded, status, refresh]);
+
   const handleLogout = async () => {
     try { await fetchApi('/api/auth/logout', { method: 'POST', silent: true }); } catch { /* keep going */ }
     if (setUser) setUser(null);

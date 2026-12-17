@@ -890,6 +890,14 @@ body[data-vertical="generic"] main.generic-page-content .reports-page__table-she
   padding: clamp(1rem, 3vw, 2rem) clamp(1rem, 3vw, 2rem);
 }
 
+/* Lead Trash keeps its toolbar and pagination visible while the table owns
+   overflow in both directions. */
+.app-main > main.generic-page-content:has(.lead-trash-page) {
+  box-sizing: border-box;
+  padding: 1rem !important;
+  overflow-y: hidden !important;
+}
+
 /* Generic Expenses is rendered inside the fixed application shell. Make its
    main pane the page-level scroll owner so the full expense page remains
    reachable on short desktop and mobile viewports. Keep this scoped to the
@@ -7927,6 +7935,13 @@ body[data-vertical="generic"]
   max-height: calc(100dvh - 19rem) !important;
   overflow-y: auto !important;
   overscroll-behavior: contain;
+}
+
+/* Show more of the selected page of leads before scrolling on wide screens. */
+@media (min-width: 1200px) {
+  body[data-vertical="generic"] .leads-page-root--generic .leads-split-table--compact-count {
+    max-height: calc(100dvh - 13rem) !important;
+  }
 }
 
 /* Generic CRM only: keep the zero-record message inside the visible table

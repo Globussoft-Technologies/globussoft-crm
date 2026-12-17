@@ -805,7 +805,7 @@ async function updateRuleHealth(rule, tenantId, { failed, error, isTest }) {
       console.warn(
         `[WorkflowEngine] Rule ${rule.id} ("${updated.name}") auto-disabled after ${updated.consecutiveFailures} consecutive failures`,
       );
-      await notifyRuleOwners(updated, tenantId, error);
+      if (isWebhookRule(rule)) await notifyRuleOwners(updated, tenantId, error);
     }
     return updated;
   } catch (e) {
@@ -815,6 +815,16 @@ async function updateRuleHealth(rule, tenantId, { failed, error, isTest }) {
 }
 
 /** Tell someone a workflow was switched off. Author first, admins otherwise. */
+function isWebhookRule(rule) {
+  if (rule.actionType === "send_webhook") return true;
+  try {
+    const target = typeof rule.targetState === "string" ? JSON.parse(rule.targetState) : rule.targetState;
+    return Array.isArray(target?.actions) && target.actions.some((action) => action?.type === "send_webhook");
+  } catch {
+    return false;
+  }
+}
+
 async function notifyRuleOwners(rule, tenantId, error) {
   try {
     let userIds = [];
@@ -840,7 +850,7 @@ async function notifyRuleOwners(rule, tenantId, error) {
       title: `Workflow paused: ${rule.name}`,
       message: `"${rule.name}" was switched off automatically after ${AUTO_DISABLE_THRESHOLD} consecutive failures. Last error: ${String(error?.message || error || "unknown")}`,
       type: "error",
-      link: "/workflows",
+      link: "/marketing?tab=webhooks",
       entityType: "AutomationRule",
       entityId: rule.id,
       category: "workflow",
@@ -1450,6 +1460,7 @@ module.exports = {
   writeWorkflowLog,
   hasWorkflowRun,
   updateRuleHealth,
+  isWebhookRule,
   payloadLabel,
   WORKFLOW_ENTITIES,
   AUTO_DISABLE_THRESHOLD,

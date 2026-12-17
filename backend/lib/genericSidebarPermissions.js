@@ -19,6 +19,7 @@ const GENERIC_SIDEBAR_PERMISSION_SPECS = [
   ['/playbooks', 'playbooks', 'playbooks'],
   ['/pipelines', 'pipeline', 'pipeline'],
   ['/leads', 'leads', 'leads'],
+  ['/lead-trash', 'lead_trash', 'leads'],
   ['/lead-reports', 'lead_reports', 'reports'],
   ['/field-config', 'field_config', 'settings'],
   ['/inbox', 'inbox', 'communications'],

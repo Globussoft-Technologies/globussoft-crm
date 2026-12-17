@@ -256,6 +256,13 @@ function isGenericCrmRequest(req) {
   return (req.user?.vertical || "generic") === "generic";
 }
 
+async function isGenericLeadTenant(req) {
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: req.user.tenantId }, select: { vertical: true },
+  });
+  return tenant?.vertical === 'generic';
+}
+
 function normalizePhoneForRequest(req, phone) {
   if (!phone) return phone;
   return isGenericCrmRequest(req)
@@ -2178,6 +2185,7 @@ router.get("/", async (req, res) => {
     // shape (no-op for fields not present, full-effect for fields it
     // recognises) so the #464 field-permission layer keeps composing.
     const isSummary = req.query.fields === "summary";
+    const groupEmail = isGenericCrmRequest(req) && req.query.groupEmail === "1" && !isSummary && paginated;
     const includeDealCount =
       (req.user.vertical || "generic") === "generic" &&
       req.query.includeDealCount === "true";
@@ -2261,7 +2269,34 @@ router.get("/", async (req, res) => {
         };
       }
     }
+    let emailGroups = null;
+    let nullEmailIds = [];
+    if (groupEmail) {
+      emailGroups = await prisma.contact.groupBy({
+        by: ['email'],
+        where: { ...where, AND: [...(where.AND || []), { email: { not: null } }] },
+        _max: { createdAt: true },
+        orderBy: [{ _max: { createdAt: 'desc' } }, { email: 'asc' }],
+      });
+      const nullOffset = Math.max(0, offset - emailGroups.length);
+      const nullTake = Math.max(0, Math.min(limit, offset + limit - emailGroups.length));
+      if (nullTake) {
+        nullEmailIds = (await prisma.contact.findMany({
+          where: { ...where, tenantId: req.user.tenantId, AND: [...(where.AND || []), { email: null }] },
+          select: { id: true }, orderBy, skip: nullOffset, take: nullTake,
+        })).map((row) => row.id);
+      }
+      const groupEmails = emailGroups.slice(offset, offset + limit).map((row) => row.email);
+      findManyArgs.where = { ...where, tenantId: req.user.tenantId, AND: [...(where.AND || []), { OR: [
+        ...(groupEmails.length ? [{ email: { in: groupEmails } }] : []),
+        ...(nullEmailIds.length ? [{ id: { in: nullEmailIds } }] : []),
+      ] }] };
+      delete findManyArgs.take;
+      delete findManyArgs.skip;
+      findManyArgs.orderBy = [{ createdAt: 'desc' }, { id: 'desc' }];
+    }
     const contacts = await prisma.contact.findMany(findManyArgs);
+    const groupEmailById = groupEmail ? new Map(contacts.map((contact) => [contact.id, contact.email])) : null;
     // #464: strip read-restricted fields per the caller's role.
     const filtered = await filterReadFields(
       contacts,
@@ -2278,12 +2313,35 @@ router.get("/", async (req, res) => {
       ? withTags
       : await attachLeadCustomFieldsBatch(withTags, req.user.tenantId);
     if (!paginated) return res.json(withCustomFields);
-    const total = await prisma.contact.count({ where });
+    let resultRows = withCustomFields;
+    let total = await prisma.contact.count({ where });
+    const leadTotal = total;
+    if (groupEmail) {
+      const byEmail = new Map();
+      for (const contact of withCustomFields) {
+        const email = groupEmailById.get(contact.id);
+        if (!email) continue;
+        const key = email.toLowerCase();
+        if (!byEmail.has(key)) byEmail.set(key, []);
+        byEmail.get(key).push(contact);
+      }
+      const orderedEmails = emailGroups.slice(offset, offset + limit).map((row) => row.email.toLowerCase());
+      resultRows = orderedEmails.flatMap((email) => {
+        const members = byEmail.get(email) || [];
+        return members.length ? [{ ...members[0], emailGroupChildren: members.slice(1) }] : [];
+      });
+      resultRows.push(...withCustomFields.filter((contact) => !groupEmailById.get(contact.id) && nullEmailIds.includes(contact.id)));
+      const nullEmailCount = await prisma.contact.count({
+        where: { ...where, AND: [...(where.AND || []), { email: null }] },
+      });
+      total = emailGroups.length + nullEmailCount;
+    }
     const effPage =
       req.query.offset !== undefined ? Math.floor(offset / limit) + 1 : page;
     return res.json({
-      data: withCustomFields,
+      data: resultRows,
       total,
+      ...(groupEmail ? { leadTotal } : {}),
       page: effPage,
       limit,
       offset,
@@ -3497,7 +3555,7 @@ router.post("/", requireContactOrLeadWrite, async (req, res) => {
           deletedAt: { not: null },
         },
       });
-      if (deletedContact?.deletedAt) {
+      if (deletedContact?.deletedAt && !(await isGenericLeadTenant(req))) {
         // A previous soft-delete row is only a legacy tombstone. Permanently
         // remove it before creating the new contact so the email can be
         // registered as a fresh account and no old portal/lead details leak
@@ -3856,7 +3914,7 @@ router.put(
   },
 );
 
-// Bulk hard-delete multiple contacts (must stay before /:id routes).
+// Bulk delete multiple contacts (must stay before /:id routes).
 router.delete(
   "/bulk-delete",
   requireAnyPermission([
@@ -3865,6 +3923,7 @@ router.delete(
   ]),
   async (req, res) => {
   try {
+    const genericLeadTenant = await isGenericLeadTenant(req);
     const viewAllLeads = await canViewAllLeads(req);
     const { contactIds } = req.body;
     if (!Array.isArray(contactIds) || contactIds.length === 0) {
@@ -3885,6 +3944,7 @@ router.delete(
       where: {
         id: { in: ids },
         tenantId: req.user.tenantId,
+        ...(genericLeadTenant ? { deletedAt: null } : {}),
         ...(!viewAllLeads ? { assignedToId: req.user.userId } : {}),
       },
       // Keep a small immutable snapshot in the audit row. The Contact is
@@ -3896,7 +3956,7 @@ router.delete(
     for (const contact of contacts) {
       await writeAudit(
         "Contact",
-        "HARD_DELETE",
+        genericLeadTenant ? "SOFT_DELETE" : "HARD_DELETE",
         contact.id,
         req.user.userId,
         req.user.tenantId,
@@ -3917,7 +3977,12 @@ router.delete(
         subBrand: contact.subBrand || null,
       }, req.user.tenantId, "Admin bulk contact deletion");
     }
-    const count = await hardDeleteContacts(prisma, targetContactIds);
+    const count = genericLeadTenant
+      ? (await prisma.contact.updateMany({
+        where: { id: { in: targetContactIds }, tenantId: req.user.tenantId, deletedAt: null },
+        data: { deletedAt: new Date() },
+      })).count
+      : await hardDeleteContacts(prisma, targetContactIds);
 
     res.json({ deleted: count });
   } catch (_err) {
@@ -5608,11 +5673,119 @@ router.delete("/attachments/:attachId", async (req, res) => {
   }
 });
 
+// Generic CRM lead trash. Deleted rows remain tenant-scoped and can be
+// restored regardless of when they were deleted.
+router.get('/trash/list', requirePermission('lead_trash', 'read'), async (req, res) => {
+  try {
+    if (!(await isGenericLeadTenant(req))) return res.status(404).json({ error: 'Not found' });
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 25));
+    const search = String(req.query.search || '').trim().slice(0, 100);
+    const deletedFrom = req.query.deletedFrom ? new Date(req.query.deletedFrom) : null;
+    const deletedBefore = req.query.deletedBefore ? new Date(req.query.deletedBefore) : null;
+    if ((deletedFrom && Number.isNaN(deletedFrom.getTime())) ||
+        (deletedBefore && Number.isNaN(deletedBefore.getTime())) ||
+        (deletedFrom && deletedBefore && deletedFrom >= deletedBefore)) {
+      return res.status(400).json({ error: 'Invalid deletion date range', code: 'INVALID_DATE_RANGE' });
+    }
+    const viewAllLeads = await canViewAllLeads(req);
+    const where = {
+      tenantId: req.user.tenantId,
+      deletedAt: { not: null, ...(deletedFrom ? { gte: deletedFrom } : {}), ...(deletedBefore ? { lt: deletedBefore } : {}) },
+      ...(search ? { OR: [
+        { name: { contains: search } }, { email: { contains: search } },
+        { phone: { contains: search } }, { company: { contains: search } },
+      ] } : {}),
+      ...(!viewAllLeads ? { assignedToId: req.user.userId } : {}),
+    };
+    const groupEmail = req.query.groupEmail === '1';
+    const include = {
+      assignedTo: { select: { id: true, name: true, email: true } },
+      createdBy: { select: { id: true, name: true, email: true } },
+      updatedBy: { select: { id: true, name: true, email: true } },
+      webFormSubmissions: {
+        select: { id: true, payloadJson: true, sourceUrl: true, submittedAt: true, webForm: { select: { id: true, name: true } } },
+        orderBy: { submittedAt: 'desc' }, take: 1,
+      },
+      touchpoints: {
+        select: { id: true, source: true, medium: true, utmCampaign: true, utmTerm: true,
+          utmContent: true, url: true, landingPage: true, timestamp: true },
+        orderBy: { timestamp: 'desc' }, take: 1,
+      },
+    };
+    if (groupEmail) {
+      const [groups, ungroupedCount, leadTotal] = await Promise.all([
+        prisma.contact.groupBy({ by: ['email'], where: { ...where, email: { not: null } },
+          _max: { deletedAt: true }, orderBy: [{ _max: { deletedAt: 'desc' } }, { email: 'asc' }] }),
+        prisma.contact.count({ where: { ...where, email: null } }),
+        prisma.contact.count({ where }),
+      ]);
+      const offset = (page - 1) * limit;
+      const emails = groups.slice(offset, offset + limit).map((group) => group.email);
+      const ungroupedOffset = Math.max(0, offset - groups.length);
+      const ungroupedTake = Math.max(0, Math.min(limit - emails.length, ungroupedCount - ungroupedOffset));
+      const ungroupedIds = ungroupedTake ? (await prisma.contact.findMany({
+        where: { ...where, email: null }, select: { id: true },
+        orderBy: [{ deletedAt: 'desc' }, { id: 'desc' }], skip: ungroupedOffset, take: ungroupedTake,
+      })).map((lead) => lead.id) : [];
+      const rows = emails.length || ungroupedIds.length ? await prisma.contact.findMany({
+        where: { ...where, AND: [{ OR: [
+          ...(emails.length ? [{ email: { in: emails } }] : []),
+          ...(ungroupedIds.length ? [{ id: { in: ungroupedIds } }] : []),
+        ] }] }, include, orderBy: [{ deletedAt: 'desc' }, { id: 'desc' }],
+      }) : [];
+      const withFields = await attachLeadCustomFieldsBatch(serializeContactTagsBatch(rows, true), req.user.tenantId);
+      const byEmail = new Map();
+      for (const lead of withFields) {
+        if (!lead.email) continue;
+        const key = lead.email.toLowerCase();
+        if (!byEmail.has(key)) byEmail.set(key, []);
+        byEmail.get(key).push(lead);
+      }
+      const items = emails.flatMap((email) => {
+        const members = byEmail.get(email.toLowerCase()) || [];
+        return members.length ? [{ ...members[0], emailGroupChildren: members.slice(1) }] : [];
+      });
+      items.push(...withFields.filter((lead) => !lead.email && ungroupedIds.includes(lead.id)));
+      return res.json({ items, total: groups.length + ungroupedCount, leadTotal, page, limit });
+    }
+    const [items, total] = await Promise.all([
+      prisma.contact.findMany({
+        where, orderBy: { deletedAt: 'desc' }, skip: (page - 1) * limit, take: limit,
+        include,
+      }),
+      prisma.contact.count({ where }),
+    ]);
+    const withFields = await attachLeadCustomFieldsBatch(serializeContactTagsBatch(items, true), req.user.tenantId);
+    return res.json({ items: withFields, total, page, limit });
+  } catch (error) {
+    console.error('[contacts.trash]', error);
+    return res.status(500).json({ error: 'Failed to load lead trash' });
+  }
+});
+
+router.post('/trash/:id/restore', requirePermission('lead_trash', 'update'), async (req, res) => {
+  try {
+    if (!(await isGenericLeadTenant(req))) return res.status(404).json({ error: 'Not found' });
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid lead ID' });
+    const deleted = await prisma.contact.findFirst({ where: { id, tenantId: req.user.tenantId, deletedAt: { not: null } } });
+    if (!deleted || !(await canAccessLead(req, deleted))) return res.status(404).json({ error: 'Deleted lead not found' });
+    await prisma.contact.update({ where: { id: deleted.id }, data: { deletedAt: null } });
+    await writeAudit('Contact', 'RESTORE', deleted.id, req.user.userId, req.user.tenantId);
+    return res.json({ restored: true, merged: false, contactId: deleted.id });
+  } catch (error) {
+    console.error('[contacts.trash.restore]', error);
+    return res.status(500).json({ error: 'Failed to restore lead' });
+  }
+});
+
 // Permanently delete a contact and its contact-owned records. Legacy rows
 // with deletedAt set are handled by this same path, so an old soft-deleted
 // account cannot block a future registration using the same email.
 router.delete("/:id", requireContactOrLeadDelete, async (req, res) => {
   try {
+    const genericLeadTenant = await isGenericLeadTenant(req);
     const existing = await prisma.contact.findFirst({
       where: { id: parseInt(req.params.id), tenantId: req.user.tenantId },
     });
@@ -5620,9 +5793,12 @@ router.delete("/:id", requireContactOrLeadDelete, async (req, res) => {
     if (!(await canAccessLead(req, existing))) {
       return res.status(404).json({ error: "Contact not found" });
     }
+    if (existing.deletedAt && genericLeadTenant) {
+      return res.status(404).json({ error: "Contact not found" });
+    }
     await writeAudit(
       "Contact",
-      "HARD_DELETE",
+      genericLeadTenant ? "SOFT_DELETE" : "HARD_DELETE",
       existing.id,
       req.user?.userId || null,
       req.user.tenantId,
@@ -5641,7 +5817,11 @@ router.delete("/:id", requireContactOrLeadDelete, async (req, res) => {
       recipientName: existing.name,
       subBrand: existing.subBrand || null,
     }, req.user.tenantId, "Admin contact deletion");
-    await hardDeleteContact(prisma, existing.id);
+    if (genericLeadTenant) {
+      await prisma.contact.update({ where: { id: existing.id }, data: { deletedAt: new Date() } });
+    } else {
+      await hardDeleteContact(prisma, existing.id);
+    }
 
     // [GP-CRM integration] Keep the existing partner event contract so
     // external caller-ID caches can evict the deleted contact. The row is
@@ -5654,7 +5834,7 @@ router.delete("/:id", requireContactOrLeadDelete, async (req, res) => {
         {
           id: existing.id,
           name: existing.name,
-          phone: isGenericCrmRequest(req)
+          phone: genericLeadTenant
             ? normalizeGenericWebhookPhone(existing.phone)
             : normalizePhoneForRequest(req, existing.phone),
           email: existing.email,
@@ -5668,7 +5848,7 @@ router.delete("/:id", requireContactOrLeadDelete, async (req, res) => {
     } catch (_e) {
       /* webhook delivery is fire-and-forget */
     }
-    res.json({ id: existing.id, deleted: true, hardDeleted: true });
+    res.json({ id: existing.id, deleted: true, hardDeleted: !genericLeadTenant });
   } catch (err) {
     console.error("[contacts] delete contact error:", err);
     if (err?.code === "P2003" || err?.code === "P2014") {

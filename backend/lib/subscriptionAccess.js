@@ -1,4 +1,5 @@
 const prisma = require('./prisma');
+const { reconcileSubscriptions } = require('./subscriptionFulfillment');
 
 async function getTenantCoverage(tenantId, now = new Date()) {
   if (!tenantId) return null;
@@ -59,6 +60,7 @@ async function resolveSubscriptionAccess(user) {
 
   if (!dbUser) return null;
 
+  await reconcileSubscriptions(user.userId, user.tenantId);
   const activeCoverage = await getTenantCoverage(user.tenantId, now);
   const tenantTrialEndsAt = activeCoverage ? null : await getTenantTrialEnd(user.tenantId, now);
 

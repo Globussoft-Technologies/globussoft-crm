@@ -32,6 +32,7 @@ import {
   CheckSquare,
   UserPlus,
   UserCheck,
+  Trash2,
   Building2,
   Receipt,
   Ticket,
@@ -2894,6 +2895,7 @@ function renderGenericNav({
       <CallifiedLink icon={PhoneCall} label="Callified" />
       {renderGroup("Leads", <>
         <Link to="/leads" icon={UserPlus} label="All Leads" count={counts.leads} requiredPermission={{ module: "leads", action: "read" }} />
+        <Link to="/lead-trash" icon={Trash2} label="Lead Trash" requiredPermission={{ module: "lead_trash", action: "read" }} />
         <Link to="/converted-leads" icon={UserCheck} label="Converted Leads" requiredPermission={{ module: "leads", action: "read" }} />
         <Link to="/lead-scoring" icon={Target} label="Lead Scoring" managerOnly requiredPermission={{ module: "lead_scoring", action: "read" }} />
         {/* Generic CRM: Lead Routing is intentionally hidden. Keep the page

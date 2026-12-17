@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Bot,
   Check,
@@ -441,7 +442,7 @@ export default function GenericLeadsAssistant({
     ? { bottom: Math.max(POSITION_GAP, viewportHeight - position.top + 12) }
     : { top: Math.min(viewportHeight - POSITION_GAP, position.top + FAB_SIZE + 12) };
 
-  return (
+  return createPortal(
     <>
       {open && (
         <section
@@ -574,6 +575,7 @@ export default function GenericLeadsAssistant({
       >
         {open ? <X size={23} /> : <MessageCircle size={23} />}
       </button>
-    </>
+    </>,
+    document.body,
   );
 }

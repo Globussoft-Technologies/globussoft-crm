@@ -2281,10 +2281,12 @@ router.post("/public/:slug/submit", uploadAnyOrReject, async (req, res) => {
     submitStage = "find_existing_contact";
 
     if (contactData.email) {
-      contact = await prisma.contact.findFirst({
-        where: { tenantId: form.tenantId, email: contactData.email },
-      });
-      if (contact) return rejectRepeatedEmail();
+      if (formScope !== "generic") {
+        contact = await prisma.contact.findFirst({
+          where: { tenantId: form.tenantId, email: contactData.email },
+        });
+        if (contact) return rejectRepeatedEmail();
+      }
     }
 
     // Backfill Callified campaign on existing leads when a form re-submission
@@ -2309,9 +2311,10 @@ router.post("/public/:slug/submit", uploadAnyOrReject, async (req, res) => {
           },
         });
       } catch (err) {
-        if (err?.code === "P2002" && contactData.email) {
+        if (formScope !== "generic" && err?.code === "P2002" && contactData.email) {
           contact = await prisma.contact.findFirst({
-            where: { tenantId: form.tenantId, email: contactData.email },
+            where: { tenantId: form.tenantId, email: contactData.email,
+              ...(formScope === "generic" ? { deletedAt: null } : {}) },
           });
           if (contact) return rejectRepeatedEmail();
         }
@@ -3145,41 +3148,14 @@ router.get("/:id/leads", verifyToken, async (req, res) => {
       }),
     ]);
 
-    const normalizeDuplicateValue = (value) => {
-      if (value == null) return "";
-      if (Array.isArray(value)) {
-        return value
-          .map(normalizeDuplicateValue)
-          .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)));
-      }
-      if (typeof value === "object") {
-        return Object.fromEntries(
-          Object.keys(value).sort().map((key) => [key, normalizeDuplicateValue(value[key])]),
-        );
-      }
-      return String(value).trim();
-    };
-    const submissionValues = (row) => {
+    const submittedEmail = (row) => {
       const payload = parseJson(row.payloadJson, {}) || {};
-      const files = parseJson(row.filesJson, []) || [];
-      if (!fields.length) {
-        return [normalizeDuplicateValue(payload), normalizeDuplicateValue(
-          files.map((file) => file?.originalName).filter(Boolean),
-        )];
-      }
-      return fields.map((field) => field.fieldType === "file"
-        ? normalizeDuplicateValue(
-            files.filter((file) => file.fieldKey === field.sourceKey).map((file) => file.originalName),
-          )
-        : normalizeDuplicateValue(
-            payload[field.sourceKind === "custom" ? `custom:${field.sourceKey}` : field.sourceKey],
-          ));
+      return typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
     };
-    const duplicateFingerprint = (row) => JSON.stringify(submissionValues(row));
-    const snapshotCounts = new Map();
+    const emailCounts = new Map();
     for (const row of duplicateCandidates) {
-      const key = duplicateFingerprint(row);
-      snapshotCounts.set(key, (snapshotCounts.get(key) || 0) + 1);
+      const email = submittedEmail(row);
+      if (email) emailCounts.set(email, (emailCounts.get(email) || 0) + 1);
     }
     res.json({ fields, total, page, limit, leads: submissions.map((row) => {
       const payload = parseJson(row.payloadJson, {}) || {};
@@ -3192,13 +3168,13 @@ router.get("/:id/leads", verifyToken, async (req, res) => {
       // should be presented as unavailable in the form-submissions modal.
       const isLead = Boolean(contact && !contact.deletedAt
         && (canViewAllLeads || Number(contact.assignedToId) === Number(req.user.userId)));
-      const snapshotKey = duplicateFingerprint(row);
+      const email = submittedEmail(row);
       return { id: row.id, contactId: contact?.id || null,
         createdAt: contact?.createdAt || row.submittedAt,
         updatedAt: contact?.updatedAt || row.submittedAt,
         deletedAt: contact?.deletedAt || null,
         isLead,
-        isDuplicate: (snapshotCounts.get(snapshotKey) || 0) > 1,
+        isDuplicate: Boolean(email && emailCounts.get(email) > 1),
         values: fields.map((field) => field.fieldType === "file"
           ? files.filter((file) => file.fieldKey === field.sourceKey).map((file) => file.originalName)
           : payload[field.sourceKind === "custom" ? `custom:${field.sourceKey}` : field.sourceKey] ?? null),

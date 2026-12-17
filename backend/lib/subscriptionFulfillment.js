@@ -11,6 +11,7 @@
 // order is a safe no-op the second time.
 
 const prisma = require('./prisma');
+const { notifySubscriptionAdmins } = require('./subscriptionAdminNotice');
 
 // Subscription lifecycle states stored in Subscription.status:
 //   ACTIVE    - the period currently being consumed (startDate <= now < endDate)
@@ -61,12 +62,28 @@ async function reconcileSubscriptions(userId, tenantId) {
         orderBy: { startDate: 'asc' },
       });
       if (!due) {
-        // Nothing active and nothing due to start yet. If a future-dated queued
-        // period exists the user is still effectively ACTIVE (their current paid
-        // period just hasn't been created as a separate row) - but in practice
-        // the prior period would still be ACTIVE in that case, so falling here
-        // means the user has no live coverage.
-        resolvedStatus = null;
+        // A cancelled period can leave already-paid queued periods stranded in
+        // the future. Move the entire queue forward, preserving each period's
+        // purchased duration and order, so coverage resumes now.
+        const queued = await tx.subscription.findMany({
+          where: { userId, tenantId, status: 'SCHEDULED' },
+          orderBy: { startDate: 'asc' },
+        });
+        if (!queued.length) {
+          resolvedStatus = null;
+          break;
+        }
+        let nextStart = now;
+        for (const [index, period] of queued.entries()) {
+          const duration = new Date(period.endDate).getTime() - new Date(period.startDate).getTime();
+          const nextEnd = new Date(nextStart.getTime() + duration);
+          await tx.subscription.update({
+            where: { id: period.id },
+            data: { startDate: nextStart, endDate: nextEnd, renewalDate: nextEnd, status: index === 0 ? 'ACTIVE' : 'SCHEDULED' },
+          });
+          nextStart = nextEnd;
+        }
+        resolvedStatus = 'ACTIVE';
         break;
       }
 
@@ -199,6 +216,12 @@ async function fulfillSubscriptionOrder({
   } catch (e) {
     console.error('[subscriptionFulfillment] expense log failed:', e.message);
   }
+
+  await notifySubscriptionAdmins({
+    tenantId, subscriptionId: subscription.id,
+    title: 'CRM subscription purchased',
+    message: `Your organization purchased the ${subscription.planName} plan. ${newStatus === 'SCHEDULED' ? 'The new period is scheduled to begin after your current plan ends.' : 'Your new plan is active.'}`,
+  });
 
   return { alreadyExists: false, subscription, expenseRecorded, posExpenseRecorded };
 }

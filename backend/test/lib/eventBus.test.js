@@ -44,6 +44,15 @@ describe('module shape', () => {
   });
 });
 
+describe('paused workflow notification scope', () => {
+  test('recognises webhook actions in legacy and multi-action rules', () => {
+    expect(sut.isWebhookRule({ actionType: 'send_webhook' })).toBe(true);
+    expect(sut.isWebhookRule({ actionType: 'multi', targetState: JSON.stringify({ actions: [{ type: 'send_email' }, { type: 'send_webhook' }] }) })).toBe(true);
+    expect(sut.isWebhookRule({ actionType: 'assign_owner', targetState: '{}' })).toBe(false);
+    expect(sut.isWebhookRule({ actionType: 'multi', targetState: 'invalid' })).toBe(false);
+  });
+});
+
 describe('lookupField', () => {
   test('returns undefined for null payload', () => {
     expect(lookupField('foo', null)).toBeUndefined();

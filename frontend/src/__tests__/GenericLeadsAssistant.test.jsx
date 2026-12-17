@@ -17,6 +17,18 @@ describe("GenericLeadsAssistant", () => {
     expect(screen.queryByTestId("generic-leads-assistant-fab")).not.toBeInTheDocument();
   });
 
+  it("positions the draggable button against the viewport outside a scaled Leads page", () => {
+    render(<div style={{ zoom: 0.85 }}><GenericLeadsAssistant isGeneric /></div>);
+    const button = screen.getByTestId("generic-leads-assistant-fab");
+    expect(button.parentElement).toBe(document.body);
+
+    fireEvent.pointerDown(button, { pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(button, { pointerId: 1, clientX: 2000, clientY: 100 });
+    fireEvent.pointerUp(button, { pointerId: 1 });
+
+    expect(button.style.left).toBe(`${window.innerWidth - 58 - 16}px`);
+  });
+
   it("answers greetings immediately without showing the thinking indicator or calling the API", () => {
     render(<GenericLeadsAssistant isGeneric />);
     fireEvent.click(screen.getByTestId("generic-leads-assistant-fab"));

@@ -566,6 +566,13 @@ describe('Vertical isolation — getCatalogForVertical', () => {
     expect(travelPages.length).toBeGreaterThan(0);
   });
 
+  it('shows Lead Trash only for Generic CRM with its own page permission', () => {
+    expect(getCatalogForVertical('generic').find((page) => page.path === '/lead-trash'))
+      .toMatchObject({ requiredPermissions: [{ module: 'lead_trash', action: 'read' }] });
+    expect(getCatalogForVertical('travel').some((page) => page.path === '/lead-trash')).toBe(false);
+    expect(getCatalogForVertical('wellness').some((page) => page.path === '/lead-trash')).toBe(false);
+  });
+
   it('Converted Leads stays available to Generic and Travel but is removed from Wellness', () => {
     const generic = getCatalogForVertical('generic').map((p) => p.path);
     const wellness = getCatalogForVertical('wellness').map((p) => p.path);

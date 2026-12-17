@@ -63,6 +63,7 @@ export default function MySubscription() {
     setCancelling(true);
     try {
       await fetchApi(`/api/subscriptions/${activePlan.id}/cancel`, { method: 'PATCH' });
+      window.dispatchEvent(new Event('subscription:changed'));
       const nextStatus = await fetchApi('/api/subscriptions/status', { silent: true });
       if (nextStatus?.subscriptionStatus) setCurrentSubscription(nextStatus);
       await loadInvoices();

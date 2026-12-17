@@ -73,6 +73,7 @@ prisma.user.findFirst = vi.fn();
 prisma.user.update = vi.fn();
 prisma.subscription = prisma.subscription || {};
 prisma.subscription.findFirst = vi.fn();
+prisma.subscription.findMany = vi.fn();
 prisma.subscription.findUnique = vi.fn();
 prisma.subscription.create = vi.fn();
 prisma.subscription.update = vi.fn();
@@ -158,6 +159,7 @@ beforeEach(() => {
   prisma.user.findFirst.mockReset();
   prisma.user.update.mockReset();
   prisma.subscription.findFirst.mockReset();
+  prisma.subscription.findMany.mockReset().mockResolvedValue([]);
   prisma.subscription.findUnique.mockReset();
   prisma.subscription.create.mockReset();
   prisma.subscription.update.mockReset();
@@ -456,6 +458,7 @@ describe('POST /create-order - Razorpay order creation', () => {
     // falls back to the plan's own `currency` column.
     expect(razorpayService.createOrder).toHaveBeenCalledWith(1999, 2, 'INR', {
       kind: 'subscription',
+      planId: '2',
       tenantId: '1',
       userId: '7',
       billingPeriod: '',
@@ -494,6 +497,7 @@ describe('POST /create-order - Razorpay order creation', () => {
     // chargeAmount must be 499 x 12 = 5988, not 499.
     expect(razorpayService.createOrder).toHaveBeenCalledWith(5988, 1, 'INR', {
       kind: 'subscription',
+      planId: '1',
       tenantId: '1',
       userId: '7',
       billingPeriod: 'annual',
@@ -528,6 +532,7 @@ describe('POST /create-order - Razorpay order creation', () => {
     // Monthly rate used as-is  no multiplication.
     expect(razorpayService.createOrder).toHaveBeenCalledWith(649, 1, 'INR', {
       kind: 'subscription',
+      planId: '1',
       tenantId: '1',
       userId: '7',
       billingPeriod: 'monthly',

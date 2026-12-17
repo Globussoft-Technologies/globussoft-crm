@@ -142,6 +142,7 @@ const GENERIC_MODULES = {
   adsgpt: ["read"],
   callified: ["read"],
   lead_reports: ["read", "write", "delete", "export"],
+  lead_trash: ["read", "update"],
   field_config: ["read", "manage"],
   inbox: ["read", "write", "delete", "export"],
   landing_sites: ["read", "write", "update", "delete", "export", "manage"],

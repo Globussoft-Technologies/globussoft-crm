@@ -259,6 +259,7 @@ const Users = lazy(() => import("./pages/Users"));
 const Invoices = lazy(() => import("./pages/Invoices"));
 const LeadScoring = lazy(() => import("./pages/LeadScoring"));
 const Leads = lazy(() => import("./pages/Leads"));
+const LeadTrash = lazy(() => import("./pages/LeadTrash"));
 const ConvertedLeads = lazy(() => import("./pages/ConvertedLeads"));
 const Clients = lazy(() => import("./pages/Clients"));
 const Expenses = lazy(() => import("./pages/Expenses"));
@@ -3084,6 +3085,7 @@ export default function App() {
                           element={<ContactDetailRoute renderBackdrop={false} />}
                         />
                       </Route>
+                      <Route path="lead-trash" element={<GenericOnly><RoleGuard requiredPermission={{ module: "lead_trash", action: "read" }} feature="Lead Trash"><LeadTrash /></RoleGuard></GenericOnly>} />
                       <Route
                         path="sales-teams"
                         element={

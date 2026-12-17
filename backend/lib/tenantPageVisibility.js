@@ -95,6 +95,7 @@ const GENERIC_SIDEBAR_PRESENTATION = [
   { path: '/pipelines', label: 'Pipelines', category: 'Sales' },
 
   { path: '/leads', label: 'All Leads', category: 'Leads' },
+  { path: '/lead-trash', label: 'Lead Trash', category: 'Leads' },
   { path: '/lead-reports', label: 'Lead Reports', category: 'Leads' },
   { path: '/field-config', label: 'Field Config', category: 'Leads' },
 

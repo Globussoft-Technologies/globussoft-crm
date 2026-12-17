@@ -200,7 +200,7 @@ export default function Tasks() {
   const navigate = useNavigate();
   const { hasPermission, isReady: permsReady } = usePermissions();
   const [tasks, setTasks] = useState([]);
-  const [selectedStat, setSelectedStat] = useState('');
+  const [selectedStat, setSelectedStat] = useState('all');
   const [activePage, setActivePage] = useState(1);
   const [completedPage, setCompletedPage] = useState(1);
   const [activeTotal, setActiveTotal] = useState(0);
@@ -996,10 +996,10 @@ export default function Tasks() {
   const completedTasks = allCompletedTasks.filter(matchesFilters);
 
   const filtersActive = Boolean(
-    filters.q || filters.priority || filters.type || filters.assignee || filters.assignment || filters.due || filters.overdueOnly || selectedStat,
+    filters.q || filters.priority || filters.type || filters.assignee || filters.assignment || filters.due || filters.overdueOnly || (selectedStat !== 'all' && selectedStat),
   );
-  const clearFilters = () => { setFilters(EMPTY_FILTERS); setSelectedStat(''); };
-  const toggleStat = (stat) => setSelectedStat(current => current === stat ? '' : stat);
+  const clearFilters = () => { setFilters(EMPTY_FILTERS); setSelectedStat('all'); };
+  const toggleStat = (stat) => setSelectedStat(current => current === stat ? 'all' : stat);
   const togglePriority = (p) =>
     setFilters((f) => ({ ...f, priority: f.priority === p ? '' : p }));
   const toggleOverdue = () => setFilters((f) => ({ ...f, overdueOnly: !f.overdueOnly }));
@@ -1173,8 +1173,8 @@ export default function Tasks() {
       {tasks.length > 0 && (
         isGeneric ? (
           <div className="tasks-summary-chips--generic" role="group" aria-label="Task summary">
-            <CompactStatChip icon={Clock} label="TOTAL PENDING" value={pendingCount} color="var(--accent-color)" active={selectedStat === 'pending'} onClick={() => toggleStat('pending')} />
             <CompactStatChip icon={Flame} label="ALL TASKS" value={allTasksCount} color="var(--primary-color, var(--accent-color))" active={selectedStat === 'all'} onClick={() => toggleStat('all')} />
+            <CompactStatChip icon={Clock} label="TOTAL PENDING" value={pendingCount} color="var(--accent-color)" active={selectedStat === 'pending'} onClick={() => toggleStat('pending')} />
             <CompactStatChip icon={Clock} label="IN PROGRESS" value={inProgressCount} color="#0284c7" active={selectedStat === 'progress'} onClick={() => toggleStat('progress')} />
             <CompactStatChip icon={CheckCircle2} label="COMPLETED TASKS" value={allCompletedTasks.length} color="#059669" active={selectedStat === 'completed'} onClick={() => toggleStat('completed')} />
             <CompactStatChip icon={AlertTriangle} label="CRITICAL" value={criticalCount} color="#dc2626" active={selectedStat === 'critical'} onClick={() => toggleStat('critical')} />

@@ -1595,6 +1595,14 @@ const PAGE_CATALOG = [
     requiredPermissions: [{ module: 'reports', action: 'read' }],
   },
   {
+    path: '/lead-trash',
+    label: 'Lead Trash',
+    description: 'Review and restore deleted Generic CRM leads',
+    category: 'Leads',
+    vertical: 'generic',
+    requiredPermissions: [{ module: 'lead_trash', action: 'read' }],
+  },
+  {
     // Generic CRM-only field-definition and table-field configuration.
     // Keep this in the page catalog so Super Admin page visibility, the
     // role-page picker, and the omnibar all describe the same page.

@@ -47,7 +47,7 @@ router.use(async (req, res, next) => {
   }
 });
 
-const VALID_TABLE_KEYS = new Set(["leads", "contacts"]);
+const VALID_TABLE_KEYS = new Set(["leads", "contacts", "leadTrash"]);
 function normalizeVisibleColumnsForTable(visible, available) {
   const availableColumns = Array.isArray(available) ? available : [];
   const availableKeys = new Set(availableColumns.map((column) => column.key));
@@ -204,10 +204,17 @@ const TRAVEL_BUILTIN_COLUMNS = {
 };
 
 function getBuiltinColumns(tableKey, vertical) {
+  if (tableKey === "leadTrash" && vertical === "generic") {
+    return [...BUILTIN_COLUMNS.leads.filter((column) => column.key !== "actions"),
+      { key: "deletedAt", label: "Deleted on" }];
+  }
   return (vertical === "travel" ? TRAVEL_BUILTIN_COLUMNS : BUILTIN_COLUMNS)[tableKey] || [];
 }
 
 function getDefaultVisibleColumns(tableKey, vertical) {
+  if (tableKey === "leadTrash" && vertical === "generic") {
+    return ["name", "phone", "email", "company", "status", "deletedAt"];
+  }
   // Generic Leads starts with the compact calling-focused layout requested by
   // the CRM team. The broader catalog remains available through the picker.
   if (vertical === "generic" && tableKey === "leads") {
@@ -262,6 +269,9 @@ router.get("/:tableKey", async (req, res) => {
     if (!VALID_TABLE_KEYS.has(tableKey)) {
       return res.status(400).json({ error: `tableKey must be one of: ${[...VALID_TABLE_KEYS].join(", ")}` });
     }
+    if (tableKey === "leadTrash" && res.locals.tenantVertical !== "generic") {
+      return res.status(403).json({ error: "Lead Trash is only available for generic CRM" });
+    }
 
     const available = await getAvailableColumns(tableKey, req.user.tenantId, res.locals.tenantVertical);
     const pref = await prisma.tableColumnPreference.findUnique({
@@ -301,6 +311,9 @@ router.put("/:tableKey", async (req, res) => {
     const { tableKey } = req.params;
     if (!VALID_TABLE_KEYS.has(tableKey)) {
       return res.status(400).json({ error: `tableKey must be one of: ${[...VALID_TABLE_KEYS].join(", ")}` });
+    }
+    if (tableKey === "leadTrash" && res.locals.tenantVertical !== "generic") {
+      return res.status(403).json({ error: "Lead Trash is only available for generic CRM" });
     }
     const { visible } = req.body || {};
     if (!Array.isArray(visible)) {

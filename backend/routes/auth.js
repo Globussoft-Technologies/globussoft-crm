@@ -518,19 +518,19 @@ async function sendPasswordResetEmail(
   const subject = `Reset your ${brandName} password`;
   const text = `Click this link to reset your ${brandName} password (valid 1 hour):\n\n${resetUrl}\n\nIf you didn't request this, you can safely ignore this email.`;
   const html = `<p>Click the link below to reset your ${brandName} password (valid 1 hour):</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you didn't request this, you can safely ignore this email.</p>`;
-  let vertical = options.vertical;
-  if (!vertical && options.tenantId) {
+  let vertical = options.tenantId ? "" : options.vertical;
+  if (options.tenantId) {
     try {
       const tenant = await prisma.tenant.findUnique({
         where: { id: options.tenantId },
         select: { vertical: true },
       });
-      vertical = tenant?.vertical;
+      vertical = tenant?.vertical || "";
     } catch (_error) {
-      // Preserve the platform-managed recovery path if tenant lookup fails.
+      // Do not select a tenant provider if the tenant's vertical is unknown.
     }
   }
-  if (String(vertical || "").toLowerCase() === "travel") {
+  if (["travel", "wellness"].includes(String(vertical || "").toLowerCase())) {
     await emailSender.sendEmail({
       tenantId: options.tenantId,
       to: toEmail,

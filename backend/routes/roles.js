@@ -2568,8 +2568,9 @@ router.get(
       if (!req.user.isOwner && role.tenantId !== req.user.tenantId) {
         return res.status(403).json({ error: "Access denied" });
       }
+      const vertical = await getTenantVertical(role.tenantId);
       const widgets = (role.widgets || [])
-        .slice()
+        .filter((widget) => vertical !== "generic" || isValidWidgetKey(widget.widgetKey))
         .sort((a, b) => a.position - b.position);
       res.json({ roleId, widgets });
     } catch (err) {

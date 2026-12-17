@@ -7,6 +7,7 @@ const PDFDocument = require("pdfkit");
 const { applyRupeeCapableFonts } = require("../services/pdfRenderer");
 const prisma = require("../lib/prisma");
 const { resolveSendGridConfig } = require("../services/travelSendGrid");
+const wellnessSendGrid = require("../services/wellnessSendGrid");
 const { verifyToken } = require("../middleware/auth");
 const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellnessPermissionGate");
 const { writeAudit, diffFields } = require("../lib/audit");
@@ -695,11 +696,13 @@ router.post("/:id/email", async (req, res) => {
     // Persist the EmailMessage row when retention is on (#611).
     let emailRecord = null;
     const FROM_EMAIL = process.env.SENDGRID_FROM_EMAIL || "noreply@crm.globusdemos.com";
-    const travelProvider = tenant?.vertical === "travel"
+    const tenantProvider = tenant?.vertical === "travel"
       ? await resolveSendGridConfig(req.user.tenantId)
-      : null;
-    const outboundFromEmail = travelProvider?.fromEmail || FROM_EMAIL;
-    const outboundFromName = travelProvider?.fromName || senderName;
+      : tenant?.vertical === "wellness"
+        ? await wellnessSendGrid.resolveSendGridConfig(req.user.tenantId)
+        : null;
+    const outboundFromEmail = tenantProvider?.fromEmail || FROM_EMAIL;
+    const outboundFromName = tenantProvider?.fromName || senderName;
     const outboundIdentity = outboundFromName
       ? `${outboundFromName} <${outboundFromEmail}>`
       : outboundFromEmail;
@@ -723,7 +726,7 @@ router.post("/:id/email", async (req, res) => {
     // dev), the row still lands but `delivered` is false.
     let delivered = false;
     let reason = "no_api_key";
-    const sendGridApiKey = travelProvider?.apiKey || process.env.SENDGRID_API_KEY;
+    const sendGridApiKey = tenantProvider?.apiKey || process.env.SENDGRID_API_KEY;
     if (sendGridApiKey) {
       try {
         const r = await fetch("https://api.sendgrid.com/v3/mail/send", {

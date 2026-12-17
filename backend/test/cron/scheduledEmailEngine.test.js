@@ -61,7 +61,9 @@ const travelProviderMocks = vi.hoisted(() => {
   const Module = require('node:module');
   const fromBackend = Module.createRequire(process.cwd() + '/');
   const servicePath = fromBackend.resolve('./services/travelSendGrid');
+  const wellnessServicePath = fromBackend.resolve('./services/wellnessSendGrid');
   const resolveSendGridConfig = vi.fn();
+  const resolveWellnessSendGridConfig = vi.fn();
   Module._cache[servicePath] = {
     id: servicePath,
     filename: servicePath,
@@ -70,10 +72,18 @@ const travelProviderMocks = vi.hoisted(() => {
     children: [],
     paths: [],
   };
-  return { resolveSendGridConfig };
+  Module._cache[wellnessServicePath] = {
+    id: wellnessServicePath,
+    filename: wellnessServicePath,
+    loaded: true,
+    exports: { resolveSendGridConfig: resolveWellnessSendGridConfig },
+    children: [],
+    paths: [],
+  };
+  return { resolveSendGridConfig, resolveWellnessSendGridConfig };
 });
 
-const { resolveSendGridConfig } = travelProviderMocks;
+const { resolveSendGridConfig, resolveWellnessSendGridConfig } = travelProviderMocks;
 
 import prisma from '../../lib/prisma.js';
 
@@ -101,6 +111,7 @@ beforeEach(() => {
   prisma.tenantSetting.findUnique.mockReset();
   prisma.tenant.findUnique.mockReset().mockResolvedValue({ vertical: 'generic' });
   resolveSendGridConfig.mockReset();
+  resolveWellnessSendGridConfig.mockReset();
 
   prisma.scheduledEmail.findMany.mockResolvedValue([]);
   prisma.scheduledEmail.update.mockResolvedValue({});
@@ -201,24 +212,33 @@ describe('cron/scheduledEmailEngine — vertical provider isolation', () => {
     expect(prisma.emailMessage.create.mock.calls[0][0].data.from).toBe('Acme Travel <bookings@travel.test>');
   });
 
-  test.each(['generic', 'wellness'])('%s keeps the correct SendGrid provider boundary', async (vertical) => {
+  test.each(['generic', 'wellness'])('%s uses its own SendGrid provider boundary', async (vertical) => {
     prisma.scheduledEmail.findMany.mockResolvedValueOnce([
       pendingRow({ tenantId: 81, to: 'customer@example.com' }),
     ]);
     prisma.tenant.findUnique.mockResolvedValue({ vertical });
-    resolveSendGridConfig.mockResolvedValue({
+    const provider = {
       apiKey: 'SG.testkey-deterministic',
-      fromEmail: 'noreply@crm.test',
-      fromName: '',
-      source: 'backend',
-    });
+      fromEmail: vertical === 'wellness' ? 'clinic@wellness.test' : 'noreply@crm.test',
+      fromName: vertical === 'wellness' ? 'Acme Wellness' : '',
+      source: 'tenant',
+    };
+    if (vertical === 'wellness') resolveWellnessSendGridConfig.mockResolvedValue(provider);
+    else resolveSendGridConfig.mockResolvedValue(provider);
     mockOkResponse();
 
     await processScheduledEmails();
 
-    if (vertical === 'generic') expect(resolveSendGridConfig).toHaveBeenCalledWith(81);
-    else expect(resolveSendGridConfig).not.toHaveBeenCalled();
+    if (vertical === 'generic') {
+      expect(resolveSendGridConfig).toHaveBeenCalledWith(81);
+      expect(resolveWellnessSendGridConfig).not.toHaveBeenCalled();
+    } else {
+      expect(resolveWellnessSendGridConfig).toHaveBeenCalledWith(81);
+      expect(resolveSendGridConfig).not.toHaveBeenCalled();
+    }
+    const payload = JSON.parse(global.fetch.mock.calls[0][1].body);
     expect(global.fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer SG.testkey-deterministic');
+    if (vertical === 'wellness') expect(payload.from).toEqual({ email: 'clinic@wellness.test', name: 'Acme Wellness' });
   });
 });
 

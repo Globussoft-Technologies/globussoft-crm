@@ -13,11 +13,13 @@ permissions.getUserPermissions = vi.fn();
 
 prisma.tenant = { findUnique: vi.fn() };
 prisma.userRole = { findFirst: vi.fn() };
+prisma.$transaction = vi.fn();
 
 const widgetsRouter = requireCJS('../../routes/widgets');
 
 function appFor(user = { userId: 9, tenantId: 4, role: 'USER' }) {
   const app = express();
+  app.use(express.json());
   app.use((req, _res, next) => {
     req.user = user;
     next();
@@ -31,6 +33,14 @@ describe('GET /api/widgets/me', () => {
     vi.clearAllMocks();
     prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic' });
     permissions.getUserPermissions.mockResolvedValue(new Set(['leads.read', 'deals.read']));
+  });
+
+  test.each(['generic-expected-revenue', 'generic-total-contacts', 'generic-conversion-rate'])('rejects attempts to save retired widget %s', async (widgetKey) => {
+    prisma.userRole.findFirst.mockResolvedValue({ role: { id: 3, key: 'ADMIN', widgets: [] } });
+    const response = await request(appFor()).put('/api/widgets/me').send({ widgets: [{ widgetKey, isEnabled: true }] });
+    expect(response.status).toBe(403);
+    expect(response.body.code).toBe('WIDGET_NOT_PERMITTED');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   test('generic CRM returns configured dashboard widgets allowed by role permissions', async () => {
@@ -55,9 +65,6 @@ describe('GET /api/widgets/me', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.widgets.map((widget) => widget.widgetKey)).toEqual([
-      'generic-expected-revenue',
-      'generic-total-contacts',
-      'generic-conversion-rate',
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',
@@ -85,9 +92,6 @@ describe('GET /api/widgets/me', () => {
     expect(response.body.widgets.map((widget) => widget.widgetKey)).toEqual([
       'generic-total-leads',
       'generic-missed-callified-leads',
-      'generic-expected-revenue',
-      'generic-total-contacts',
-      'generic-conversion-rate',
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',

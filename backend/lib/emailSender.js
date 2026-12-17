@@ -1,6 +1,6 @@
-// Generic transactional email sender (SendGrid). Shared by any feature that
-// needs to email a customer (trip-countdown nudges, etc.). Mirrors the
-// SendGrid fetch pattern in routes/communications.js + lib/emailOtp.js.
+// Tenant-aware transactional email sender (SendGrid). Shared by features that
+// need to email a customer; selects the provider for the persisted tenant
+// vertical and keeps tenant credentials isolated by tenant ID.
 //
 // Returns { sent: boolean, reason?: string } and NEVER throws — callers treat
 // email as best-effort. When SENDGRID_API_KEY is unset it logs + returns
@@ -8,6 +8,7 @@
 // logic without real delivery.
 
 const { resolveSendGridConfig } = require("../services/travelSendGrid");
+const wellnessSendGrid = require("../services/wellnessSendGrid");
 const prisma = require("./prisma");
 
 function recipientList(value) {
@@ -24,8 +25,27 @@ async function sendEmail({ tenantId = null, to, cc = [], bcc = [], subject, text
     return { sent: false, reason: "missing_to_or_subject" };
   }
   let provider;
+  let tenant = null;
   try {
-    provider = await resolveSendGridConfig(tenantId);
+    if (tenantId) {
+      tenant = await prisma.tenant.findUnique({
+        where: { id: tenantId },
+        select: { name: true, vertical: true },
+      });
+      if (!tenant) {
+        return { sent: false, reason: "tenant_sendgrid_config_invalid", source: "tenant" };
+      }
+      const vertical = String(tenant.vertical || "").toLowerCase();
+      if (vertical === "wellness") {
+        provider = await wellnessSendGrid.resolveSendGridConfig(tenantId);
+      } else if (["generic", "travel"].includes(vertical)) {
+        provider = await resolveSendGridConfig(tenantId);
+      } else {
+        provider = await wellnessSendGrid.resolveSendGridConfig(null);
+      }
+    } else {
+      provider = await resolveSendGridConfig(null);
+    }
   } catch (error) {
     console.error(`[Email] Tenant SendGrid configuration failed for tenant ${tenantId}:`, error.message);
     return { sent: false, reason: "tenant_sendgrid_config_invalid", source: "tenant" };
@@ -40,11 +60,10 @@ async function sendEmail({ tenantId = null, to, cc = [], bcc = [], subject, text
   const bccRecipients = recipientList(bcc);
   if (ccRecipients) personalization.cc = ccRecipients;
   if (bccRecipients) personalization.bcc = bccRecipients;
-  let configuredSenderName = String(fromName || provider.fromName || "").trim();
-  if (!configuredSenderName && tenantId) {
-    const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, vertical: true } }).catch(() => null);
-    if (tenant?.vertical === "generic") configuredSenderName = String(tenant.name || "").trim();
-  }
+  let configuredSenderName = tenant?.vertical === "wellness" && provider.source === "tenant"
+    ? String(provider.fromName || "").trim()
+    : String(fromName || provider.fromName || "").trim();
+  if (!configuredSenderName && tenant?.vertical === "generic") configuredSenderName = String(tenant.name || "").trim();
   const senderName = configuredSenderName;
   const payload = {
     personalizations: [personalization],

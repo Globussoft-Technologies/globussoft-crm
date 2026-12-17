@@ -78,7 +78,7 @@ const PasswordInput = forwardRef(function PasswordInput(
           e.currentTarget.style.color = 'var(--text-secondary)';
         }}
       >
-        {visible ? <Eye size={16} /> : <EyeOff size={16} />}
+        {visible ? <EyeOff size={16} /> : <Eye size={16} />}
       </button>
     </div>
   );

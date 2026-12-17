@@ -1,3 +1,2 @@
-# Review routing only. Required approval is enforced by PR approval (akhil-glb),
-# with an explicit review-only exception for PRs authored by akhil-glb.
-* @akhil-glb
+# Each of these owners can satisfy the code-owner review requirement.
+* @akhil-glb @shiksharoy-ai @muralidharans-glb

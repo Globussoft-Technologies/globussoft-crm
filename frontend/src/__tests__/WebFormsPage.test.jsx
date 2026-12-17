@@ -2062,6 +2062,7 @@ test('Generic forms can be filed into a manually created folder', async () => {
   installFetchMock();
   const baseFetch = fetchApiMock.getMockImplementation();
   fetchApiMock.mockImplementation((url, opts) => {
+    if (url === '/api/forms' && opts?.silent) return Promise.resolve([{ ...FORM_FIXTURE, submissionCount: 8, folderId: null }]);
     if (url === '/api/forms/folders' && !opts) return Promise.resolve([]);
     if (url === '/api/forms/folders' && opts?.method === 'POST') {
       const name = JSON.parse(opts.body).name;
@@ -2095,6 +2096,9 @@ test('Generic forms can be filed into a manually created folder', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Create and move' }));
   await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/forms/101/folder', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ folderId: 10 }) })));
   expect(await screen.findByText('Folder: Projects')).toBeInTheDocument();
+  fireEvent.focus(window);
+  expect(await screen.findByText('8 submits')).toBeInTheDocument();
+  expect(screen.getByText('Folder: Projects')).toBeInTheDocument();
   const formCard = screen.getByText('Brand intake').closest('article');
   const dataTransfer = { setData: vi.fn(), getData: vi.fn(() => '101'), setDragImage: vi.fn(), effectAllowed: '', dropEffect: '' };
   const moveCallsBeforeDrop = fetchApiMock.mock.calls.filter(([url, opts]) => url === '/api/forms/101/folder' && opts?.method === 'PUT').length;

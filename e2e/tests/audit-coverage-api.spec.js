@@ -379,7 +379,7 @@ test.describe('Audit coverage — Contact', () => {
     expectAuditShape(row, { entity: 'Contact', action: 'UPDATE', entityId: c.id, userId, tenantId });
   });
 
-  test('DELETE /api/contacts/:id emits AuditLog Contact HARD_DELETE row', async ({ request }) => {
+  test('DELETE /api/contacts/:id emits AuditLog Contact SOFT_DELETE row', async ({ request }) => {
     const { token, userId, tenantId } = await getGenericAdmin(request);
     const ts = Date.now();
     const create = await post(request, token, '/api/contacts', {
@@ -393,11 +393,11 @@ test.describe('Audit coverage — Contact', () => {
     // Don't push to cleanup; DELETE is the test action
 
     const delRes = await del(request, token, `/api/contacts/${c.id}`);
-    // routes/contacts.js writes audit before permanently deleting the row.
+    // Generic CRM contacts move to trash after the audit row is written.
     expect([200, 204]).toContain(delRes.status());
 
-    const row = await findAuditRow(request, token, 'Contact', 'HARD_DELETE', c.id);
-    expectAuditShape(row, { entity: 'Contact', action: 'HARD_DELETE', entityId: c.id, userId, tenantId });
+    const row = await findAuditRow(request, token, 'Contact', 'SOFT_DELETE', c.id);
+    expectAuditShape(row, { entity: 'Contact', action: 'SOFT_DELETE', entityId: c.id, userId, tenantId });
   });
 
   test('re-DELETE on a removed contact returns 404 and creates no duplicate audit row', async ({ request }) => {

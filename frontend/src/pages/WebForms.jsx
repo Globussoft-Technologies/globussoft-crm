@@ -8555,7 +8555,10 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
       try {
         const data = await fetchApi(`/api/forms${scopeQuery}`, { silent: true });
         if (active && Array.isArray(data)) {
-          setForms(data.map((form) => normalizeForm(form, leadFields)));
+          const counts = new Map(data.map((form) => [String(form.id), Number(form.submissionCount || 0)]));
+          setForms((current) => current.map((form) => counts.has(String(form.id))
+            ? { ...form, submissionCount: counts.get(String(form.id)) }
+            : form));
         }
       } catch {
         // Preserve the last loaded list when a background request fails.
@@ -8573,7 +8576,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
       window.removeEventListener('focus', refreshOnFocus);
       document.removeEventListener('visibilitychange', refreshOnFocus);
     };
-  }, [builderOpen, leadFields, scopeQuery]);
+  }, [builderOpen, scopeQuery]);
 
   // Landing-page hero form state (generic scope only): current selection is
   // public (plain fetch — no auth needed), management access is resolved per

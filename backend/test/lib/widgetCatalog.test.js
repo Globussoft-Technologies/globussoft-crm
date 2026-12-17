@@ -77,6 +77,13 @@ describe('getCatalog', () => {
 });
 
 describe('isValidWidgetKey', () => {
+  it.each(['generic-expected-revenue', 'generic-total-contacts', 'generic-conversion-rate'])('retires %s from every catalog and validator', (key) => {
+    expect(isValidWidgetKey(key)).toBe(false);
+    expect(getWidget(key)).toBeNull();
+    for (const vertical of ['generic', 'wellness', 'travel']) {
+      expect(getCatalogForVertical(vertical).some(widget => widget.key === key)).toBe(false);
+    }
+  });
   it('accepts every key in the catalogue', () => {
     for (const w of WIDGET_CATALOG) {
       expect(isValidWidgetKey(w.key)).toBe(true);
@@ -148,9 +155,6 @@ describe('getCatalogForVertical (vertical-aware filtering)', () => {
     expect(keys).toEqual([
       'generic-total-leads',
       'generic-missed-callified-leads',
-      'generic-expected-revenue',
-      'generic-total-contacts',
-      'generic-conversion-rate',
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',
@@ -166,7 +170,7 @@ describe('getCatalogForVertical (vertical-aware filtering)', () => {
       'generic-top-customer-revenue',
     ]);
     expect(keys).not.toContain('quick-links');
-    expect(list.find((widget) => widget.key === 'generic-total-contacts')?.requiredPermissions)
+    expect(list.find((widget) => widget.key === 'generic-total-leads')?.requiredPermissions)
       .toEqual([{ module: 'leads', action: 'read' }]);
     // Neither wellness nor travel widgets surface for generic tenants.
     for (const w of WELLNESS_WIDGETS) {

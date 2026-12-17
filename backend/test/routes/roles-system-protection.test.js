@@ -174,6 +174,19 @@ beforeEach(() => {
 });
 
 describe('GET /api/roles pagination', () => {
+  test.each(['generic', 'wellness', 'travel'])('only removes retired widgets from Generic role reads: %s', async (vertical) => {
+    const widgets = [
+      { widgetKey: 'generic-total-deals', position: 10 },
+      { widgetKey: 'generic-expected-revenue', position: 20 },
+      { widgetKey: 'generic-total-contacts', position: 30 },
+      { widgetKey: 'generic-conversion-rate', position: 40 },
+    ];
+    prisma.tenant.findUnique.mockResolvedValue({ vertical });
+    prisma.role.findUnique.mockResolvedValue({ id: 22, tenantId: 11, widgets });
+    const res = await request(makeApp()).get('/api/roles/22/widgets');
+    expect(res.status).toBe(200);
+    expect(res.body.widgets).toEqual(vertical === 'generic' ? widgets.slice(0, 1) : widgets);
+  });
   test('returns a deterministic tenant-scoped pagination envelope', async () => {
     prisma.role.findMany.mockResolvedValue([{
       id: 22, name: 'Manager', permissions: [], _count: { userRoles: 0 },
@@ -480,9 +493,6 @@ describe('POST /api/roles custom-role quota', () => {
     expect(createData.widgets.create.map((widget) => widget.widgetKey)).toEqual([
       'generic-total-leads',
       'generic-missed-callified-leads',
-      'generic-expected-revenue',
-      'generic-total-contacts',
-      'generic-conversion-rate',
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',

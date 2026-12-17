@@ -2,8 +2,6 @@ import {
   Activity,
   CalendarDays,
   CircleDollarSign,
-  TrendingUp,
-  Users,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import WidgetCard, { Metric } from '../WidgetCard.jsx';
@@ -36,48 +34,6 @@ export function GenericClosedRevenue({ meta }) {
       linkTo="/pipeline" linkLabel="Open pipeline">
       <Metric value={money(value, data?.currency)} label={value === null ? undefined : 'won'}
         sub={value === null ? 'Add missing exchange rates to calculate this total.' : `${wonCount} closed-won deal${wonCount === 1 ? '' : 's'}`} />
-    </WidgetCard>
-  );
-}
-
-export function GenericExpectedRevenue({ meta }) {
-  const { data, loading, error } = useWidgetData('/api/deals/stats');
-  const value = data?.expectedValue;
-
-  return (
-    <WidgetCard title={meta?.title || 'Expected Revenue'} description={meta?.description} icon={Activity} loading={loading} error={error}
-      empty={!loading && !error && value !== null && (Number(value) || 0) === 0} emptyMessage="No expected pipeline revenue yet."
-      linkTo="/pipeline" linkLabel="Open pipeline">
-      <Metric value={money(value, data?.currency)} label={value === null ? undefined : 'forecast'}
-        sub={value === null ? 'Add missing exchange rates to calculate this forecast.' : 'Probability-weighted open deals'} />
-    </WidgetCard>
-  );
-}
-
-export function GenericTotalContacts({ meta }) {
-  const { data, loading, error } = useWidgetData('/api/contacts?count=1');
-  const total = Number(data?.total) || 0;
-
-  return (
-    <WidgetCard title={meta?.title || 'Total Contacts'} description={meta?.description} icon={Users} loading={loading} error={error}
-      empty={!loading && !error && total === 0} emptyMessage="No contacts have been added yet."
-      linkTo="/leads" linkLabel="Open leads">
-      <Metric value={total.toLocaleString()} label="contacts" sub="Visible to your role" />
-    </WidgetCard>
-  );
-}
-
-export function GenericConversionRate({ meta }) {
-  const { data, loading, error } = useWidgetData('/api/deals/stats');
-  const total = Number(data?.totalDeals) || 0;
-  const won = Number(data?.wonCount) || 0;
-  const rate = total ? (won / total) * 100 : 0;
-
-  return (
-    <WidgetCard title={meta?.title || 'Conversion Rate'} description={meta?.description} icon={TrendingUp} loading={loading} error={error}
-      empty={!loading && !error && total === 0} emptyMessage="No deals are available to calculate conversion."
-      linkTo="/pipeline" linkLabel="Open pipeline">
-      <Metric value={`${rate.toFixed(1)}%`} label="converted" sub={`${won} of ${total} deals won`} />
     </WidgetCard>
   );
 }

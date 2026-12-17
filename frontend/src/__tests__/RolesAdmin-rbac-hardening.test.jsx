@@ -291,11 +291,12 @@ describe('role key editing', () => {
     expect(within(dialog).getByText(/Shown on \/dashboard \(1\)/i)).toBeInTheDocument();
   });
 
-  it('includes all three previously hidden Admin KPIs and preserves their saved enabled states', async () => {
+  it('excludes retired KPIs from the widget picker even with a stale catalog and saved role layout', async () => {
     const catalog = [
       { key: 'generic-expected-revenue', title: 'Expected Revenue' },
       { key: 'generic-total-contacts', title: 'Total Contacts' },
       { key: 'generic-conversion-rate', title: 'Conversion Rate' },
+      { key: 'generic-total-deals', title: 'Total Deals' },
     ].map((widget) => ({ ...widget, category: 'Dashboard KPIs' }));
     renderPage([ADMIN_ROLE], {
       '/api/widgets/catalog': { catalog },
@@ -305,13 +306,11 @@ describe('role key editing', () => {
     }, 'generic');
     fireEvent.click(await screen.findByRole('button', { name: /Widgets/i }));
     const dialog = await screen.findByRole('dialog', { name: /Dashboard widgets: Administrator/i });
-    await waitFor(() => expect(within(dialog).getByText('Expected Revenue')).toBeInTheDocument());
-    for (const widget of catalog) expect(within(dialog).getByText(widget.title)).toBeInTheDocument();
+    await waitFor(() => expect(within(dialog).getByText('Total Deals')).toBeInTheDocument());
+    for (const title of ['Expected Revenue', 'Total Contacts', 'Conversion Rate']) expect(within(dialog).queryByText(title)).not.toBeInTheDocument();
     const checks = within(dialog).getAllByRole('checkbox');
-    expect(checks).toHaveLength(3);
+    expect(checks).toHaveLength(1);
     expect(checks[0]).toBeChecked();
-    expect(checks[1]).not.toBeChecked();
-    expect(checks[2]).toBeChecked();
   });
 
   it('shows Staff and Customer details in an icon tooltip for generic CRM only', async () => {

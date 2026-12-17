@@ -1,3 +1,12 @@
+// Compatibility cleanup for layouts persisted before these cards retired.
+const RETIRED_GENERIC_WIDGET_KEYS = new Set([
+  'generic-expected-revenue', 'generic-total-contacts', 'generic-conversion-rate',
+]);
+
+export function isAvailableGenericDashboardWidget(widgetKey) {
+  return !RETIRED_GENERIC_WIDGET_KEYS.has(widgetKey);
+}
+
 export function orderDashboardItems(items, orderedKeys) {
   const savedPositions = new Map((orderedKeys || []).map((key, index) => [String(key), index]));
   return items

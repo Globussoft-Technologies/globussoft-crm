@@ -4590,31 +4590,6 @@ body:has(.dashboard-masonry-grid-editing) .dashboard-new-leads-info-tooltip {
   border-color: color-mix(in srgb, var(--dashboard-tone-color) 52%, var(--border-color, #d8dee8)) !important;
 }
 
-/* Final editor override: draggable cards must size to their content. The
-   saved-layout masonry rules use 1px tracks and measured row spans, but those
-   measurements are paused while editing. */
-body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing {
-  grid-auto-rows: max-content !important;
-  grid-auto-flow: row !important;
-}
-
-body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > [data-dashboard-card],
-body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > a[data-dashboard-card] {
-  grid-row: auto !important;
-}
-
-/* Final customization-mode stability override. Keep this after all responsive
-   masonry rules so the editor cannot re-enable dense 1px placement. */
-body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing {
-  grid-auto-flow: row !important;
-  grid-auto-rows: max-content !important;
-}
-
-body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > [data-dashboard-card],
-body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing > a[data-dashboard-card] {
-  grid-row: auto !important;
-}
-
 /* Keep saved cards in a stable row order while their measured masonry spans
    settle. Dense placement can repack following cards on each measurement,
    which makes the dashboard visibly jump when a widget's content changes. */
@@ -5277,7 +5252,7 @@ body[data-vertical="generic"] .dashboard-deal-outcome-info--native::after {
   order: 3 !important;
 }
 
-@media (min-width: 1201px) {
+@container dashboard-default-layout (width > 1200px) {
   body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) {
     grid-column: 1 / span 3 !important;
     grid-row: 1 !important;
@@ -5314,7 +5289,7 @@ body[data-vertical="generic"] .dashboard-deal-outcome-info--native::after {
 
 /* At tablet widths the dashboard uses six columns, so clear the desktop
    column starts and keep the three lead widgets in a single aligned row. */
-@media (min-width: 901px) and (max-width: 1200px) {
+@container dashboard-default-layout (900px < width <= 1200px) {
   body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid .dashboard-default-status-panel:has(#dashboard-default-pipeline-title) {
     grid-column: 1 / span 2 !important;
     grid-row: 1 !important;
@@ -5880,12 +5855,13 @@ body[data-vertical="generic"] .dashboard-page .dashboard-deal-outcome-info--css-
 /* Reflow the customized dashboard from the available content width. The
    stored desktop column count and pixel widths are editor preferences; they
    must not create empty or undersized tracks after the viewport changes. */
-@container dashboard (min-width: 1201px) {
+@container dashboard (width > 1200px) {
   body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid,
   body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid[data-saved-columns] {
+    --dashboard-layout-columns: 4;
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-    grid-auto-flow: dense !important;
-    grid-auto-rows: 1px !important;
+    grid-auto-flow: row !important;
+    grid-auto-rows: max-content !important;
     gap: 0.5rem !important;
   }
 
@@ -5899,7 +5875,7 @@ body[data-vertical="generic"] .dashboard-page .dashboard-deal-outcome-info--css-
     max-width: 100% !important;
     height: auto !important;
     grid-column: auto !important;
-    grid-row: var(--dashboard-row-span, span 1) !important;
+    grid-row: auto !important;
   }
 
   body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a.dashboard-kpi-tile[data-dashboard-card] {
@@ -5916,9 +5892,10 @@ body[data-vertical="generic"] .dashboard-page .dashboard-deal-outcome-info--css-
 @container dashboard (600px <= width <= 1200px) {
   body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid,
   body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid[data-saved-columns] {
+    --dashboard-layout-columns: 2;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    grid-auto-flow: dense !important;
-    grid-auto-rows: 1px !important;
+    grid-auto-flow: row !important;
+    grid-auto-rows: max-content !important;
     gap: 0.5rem !important;
   }
 
@@ -5932,7 +5909,7 @@ body[data-vertical="generic"] .dashboard-page .dashboard-deal-outcome-info--css-
     max-width: 100% !important;
     height: auto !important;
     grid-column: auto !important;
-    grid-row: var(--dashboard-row-span, span 1) !important;
+    grid-row: auto !important;
   }
 
   /* Override the older single-column KPI rule on narrow dashboard containers. */
@@ -5950,6 +5927,7 @@ body[data-vertical="generic"] .dashboard-page .dashboard-deal-outcome-info--css-
 @container dashboard (width < 600px) {
   body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid,
   body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid[data-saved-columns] {
+    --dashboard-layout-columns: 1;
     grid-template-columns: minmax(0, 1fr) !important;
     grid-auto-flow: row !important;
     grid-auto-rows: max-content !important;
@@ -5957,7 +5935,9 @@ body[data-vertical="generic"] .dashboard-page .dashboard-deal-outcome-info--css-
   }
 
   body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > [data-dashboard-card],
-  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card] {
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > a[data-dashboard-card],
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > .dashboard-pipeline-card[data-dashboard-card],
+  body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid > [data-dashboard-card]:has(.dashboard-pipeline-card) {
     --dashboard-card-width: 100% !important;
     --dashboard-grid-column: 1 / -1 !important;
     --dashboard-grid-span: auto !important;
@@ -6038,6 +6018,9 @@ body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid .dashboard
 }
 
 body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid .dashboard-pipeline-chart:not(.dashboard-pipeline-chart-empty) {
+  /* A concrete viewport avoids a percentage-height / ResizeObserver loop. */
+  height: max(180px, calc(var(--dashboard-responsive-height, 280px) - 100px)) !important;
+  flex: 0 0 auto;
   min-height: 180px !important;
 }
 
@@ -6077,7 +6060,7 @@ body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid :is(
 /* Choose the default dashboard's compact arrangement from its available
    content width, which may be narrower than the browser viewport beside the
    CRM sidebar. */
-@container dashboard-default-layout (min-width: 901px) and (max-width: 1200px) {
+@container dashboard-default-layout (900px < width <= 1200px) {
   body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid {
     grid-template-columns: repeat(6, minmax(0, 1fr)) !important;
     grid-auto-flow: row !important;
@@ -6107,8 +6090,112 @@ body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid :is(
     grid-auto-rows: max-content !important;
   }
 
-  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid > * {
+  /* The grouping wrappers use display: contents. Reset the actual grid items,
+     including cards inside those wrappers, rather than only direct children. */
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid .card {
     grid-column: 1 / -1 !important;
     grid-row: auto !important;
+    min-width: 0;
+    max-width: 100%;
+    height: auto !important;
+  }
+}
+
+/* Let each summary row use its remaining width after the retired KPIs leave. */
+body[data-vertical="generic"] .dashboard-default-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+body[data-vertical="generic"] .dashboard-default-summary-row > * {
+  flex: 1 1 220px;
+  width: auto !important;
+}
+
+/* The remaining three KPIs and two outcomes fill two balanced tablet rows. */
+@container dashboard-default-layout (600px <= width <= 1200px) {
+  body[data-vertical="generic"] .dashboard-default-summary-row > * {
+    flex-basis: calc((100% - 1.5rem) / 3);
+  }
+}
+
+/* Saved dimensions are preferences, bounded by the current grid. Apply the
+   same placement in viewing and editing modes so saving never moves cards. */
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid:is(.dashboard-masonry-grid-editing, .dashboard-masonry-grid) {
+  grid-auto-flow: dense !important;
+  grid-auto-rows: 1px !important;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid:is(.dashboard-masonry-grid-editing, .dashboard-masonry-grid) > [data-dashboard-card],
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid:is(.dashboard-masonry-grid-editing, .dashboard-masonry-grid) > a[data-dashboard-card] {
+  grid-column: var(--dashboard-responsive-span, auto) !important;
+  grid-row: var(--dashboard-row-span, span 1) !important;
+  /* Resize to whole tracks: a stored pixel width must not leave an unusable
+     strip beside a full-row chart or table on a narrower device. */
+  width: 100% !important;
+  height: var(--dashboard-responsive-height, auto) !important;
+  min-height: min-content !important;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid:is(.dashboard-masonry-grid-editing, .dashboard-masonry-grid) > a[data-dashboard-card] > .card {
+  width: 100% !important;
+  height: var(--dashboard-responsive-height, auto) !important;
+  min-height: min-content !important;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing .dashboard-card-drag-handle {
+  touch-action: none;
+}
+
+/* Short medium/form lists take only their content height in the fixed layout;
+   long lists keep their existing internal scrolling. */
+body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-medium-list-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-medium-panel > .dashboard-medium-list-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-medium-row {
+  flex-shrink: 0;
+}
+
+@container dashboard-default-layout (min-width: 600px) {
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid .dashboard-default-medium-panel {
+    align-self: stretch;
+  }
+}
+
+@container dashboard-default-layout (600px <= width <= 1200px) {
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid .dashboard-default-medium-panel {
+    order: 1 !important;
+    grid-column: span 3 !important;
+    height: auto !important;
+    align-self: stretch;
+  }
+}
+
+@container dashboard-default-layout (600px <= width <= 900px) {
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid .dashboard-default-medium-panel {
+    grid-column: span 1 !important;
+  }
+}
+
+/* A lone medium/form widget uses the available row rather than leaving the
+   other half empty when its partner is disabled by the role layout. */
+@container dashboard-default-layout (max-width: 1200px) {
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid:not(:has(.dashboard-web-form-card)) .dashboard-default-medium-panel,
+  body[data-vertical="generic"] .dashboard-page .dashboard-default-layout .dashboard-default-main-grid:not(:has(#dashboard-default-medium-title)) .dashboard-default-medium-panel {
+    grid-column: 1 / -1 !important;
   }
 }

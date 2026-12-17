@@ -9,17 +9,17 @@
  * aggregates) and keeps /api/deals?limit=10 only for the Recent Deals
  * widget. These tests pin that contract:
  *
- *  - KPI tiles reflect stats.wonValue / stats.expectedValue / stats.totalDeals
- *    (not a list-reduce over /api/deals).
+ *  - Remaining KPI tiles use full-population aggregates, not paginated lists.
+ *  - Retired KPIs stay absent from Generic default/custom layouts and pickers.
+ *  - Travel and Wellness keep their existing overview metrics.
  *  - Recent Deals reads from a separate /api/deals?limit=10 fetchApi call.
- *  - Regression pin: zero aggregates render "0" / "0%" / "$0", not "—" or NaN.
+ *  - Regression pin: zero deal counts render "0", without NaN.
  */
 import React from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { formatMoneyCompact } from '../utils/money';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 // Mock fetchApi BEFORE importing the component
@@ -54,7 +54,7 @@ beforeEach(() => {
 });
 
 // These suite-level tests pin the ADMIN variant of the Dashboard (Closed
-// Revenue / Total Contacts / Recent Deals — the org-wide view). The page
+// deal summaries and Recent Deals — the org-wide view). The page
 // now branches its labels + widgets on `user.role` from AuthContext, so
 // we wrap with a Provider that supplies an ADMIN user. Pre-fix this suite
 // silently relied on the Dashboard's role-fallback defaulting to ADMIN —
@@ -72,30 +72,56 @@ function renderDashboard(userOverride, initialEntry = '/dashboard') {
 }
 
 describe('<Dashboard />', () => {
-  it('shows enabled Admin KPIs previously excluded from the default layout', async () => {
+  it.each(['default', 'custom'])('removes retired cards from %s layouts, saved drafts, and customization', async (mode) => {
+    const retired = [
+      { key: 'generic-expected-revenue', title: 'Expected Revenue' },
+      { key: 'generic-total-contacts', title: 'Total Contacts' },
+      { key: 'generic-conversion-rate', title: 'Conversion Rate' },
+    ];
+    const catalog = [...retired, { key: 'generic-total-deals', title: 'Total Deals' }];
+    const storageKey = 'generic-dashboard-customization:987:1';
+    const widgets = catalog.map((item, position) => ({ widgetKey: item.key, position, isEnabled: true, datePresets: ['all'] }));
+    localStorage.setItem(storageKey, JSON.stringify(widgets));
+    localStorage.setItem(`${storageKey}:view-mode`, mode);
     fetchApi.mockImplementation((url) => {
-      if (url === '/api/widgets/me') return Promise.resolve({
-        role: { id: 1, key: 'ADMIN', name: 'Admin' },
-        widgets: [
-          { widgetKey: 'generic-expected-revenue', position: 10, isEnabled: true },
-          { widgetKey: 'generic-total-contacts', position: 20, isEnabled: true },
-          { widgetKey: 'generic-conversion-rate', position: 30, isEnabled: false },
-        ],
-      });
-      if (url.startsWith('/api/contacts?count=1')) return Promise.resolve({ total: 7 });
-      if (url.startsWith('/api/deals/stats')) return Promise.resolve({ totalDeals: 3, expectedValue: 1200 });
+      if (url === '/api/widgets/me') return Promise.resolve({ role: { id: 1, key: 'ADMIN' }, widgets, permittedWidgets: catalog });
+      if (url.startsWith('/api/deals/stats')) return Promise.resolve({ totalDeals: 8 });
       return Promise.resolve([]);
     });
-    renderDashboard({ tenant: { id: 1, vertical: 'generic' } });
-    expect(await screen.findByText('Expected Revenue')).toBeInTheDocument();
-    expect(screen.getByText('Total Contacts')).toBeInTheDocument();
-    expect(screen.queryByText('Conversion Rate')).not.toBeInTheDocument();
+    const { unmount } = renderDashboard({ tenant: { id: 987, vertical: 'generic' } });
+    try {
+      expect(await screen.findByText('Total Deals')).toBeInTheDocument();
+      for (const widget of retired) expect(screen.queryByText(widget.title)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Customize layout' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit layout' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Customize widgets' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Customize Dashboard' });
+      expect(within(dialog).getByText('Total Deals')).toBeInTheDocument();
+      for (const widget of retired) expect(within(dialog).queryByText(widget.title)).not.toBeInTheDocument();
+      expect(JSON.parse(localStorage.getItem(storageKey)).map(widget => widget.widgetKey)).toEqual(['generic-total-deals']);
+    } finally {
+      unmount();
+      localStorage.removeItem(storageKey);
+      localStorage.removeItem(`${storageKey}:view-mode`);
+    }
   });
 
   it('normalizes New stage labels to the stats API new-lead bucket', () => {
     expect(normalizeDashboardPipelineStageKey('New')).toBe('new-lead');
     expect(normalizeDashboardPipelineStageKey('new-lead')).toBe('new-lead');
     expect(normalizeDashboardPipelineStageKey('New Deal')).toBe('new-lead');
+  });
+
+  it.each(['wellness', 'travel'])('preserves the existing %s overview metrics', async (vertical) => {
+    fetchApi.mockImplementation((url) => {
+      if (url.startsWith('/api/deals/stats')) return Promise.resolve({ totalDeals: 4, wonCount: 1, expectedValue: 1800 });
+      if (url.startsWith('/api/contacts?count=1')) return Promise.resolve({ total: 17 });
+      return Promise.resolve([]);
+    });
+    renderDashboard({ tenant: { id: 988, vertical, defaultCurrency: 'USD' } });
+    await waitFor(() => expect(screen.getByText('Total Contacts').closest('.card')).toHaveTextContent('17'));
+    expect(screen.getByText('Expected Revenue').closest('.card')).toHaveTextContent('$1.8K');
+    expect(screen.getByText('Conversion Rate').closest('.card')).toHaveTextContent('25.0%');
   });
 
   beforeEach(() => {
@@ -263,7 +289,7 @@ describe('<Dashboard />', () => {
   it('allows Generic CRM cards to shrink below the desktop resize minimum', () => {
     const source = readFileSync(resolve(__dirname, '../pages/Dashboard.jsx'), 'utf8');
     const css = readFileSync(resolve(__dirname, '../pages/Dashboard.css'), 'utf8');
-    expect(source).toMatch(/const minimumWidth = Math\.max\(180, Math\.min\(320/);
+    expect(source).toMatch(/const minimumWidth = Math\.min\(180, Math\.round\(availableGridWidth\)\)/);
     expect(css).toMatch(/@container dashboard \(max-width: 1500px\)[\s\S]*grid-column:\s*auto !important/);
     expect(css).toMatch(/@container dashboard \(max-width: 900px\)[\s\S]*min-width:\s*0 !important/);
   });
@@ -911,11 +937,10 @@ describe('<Dashboard />', () => {
       const urls = fetchApi.mock.calls.map(([url]) => url);
       expect(urls).toContain('/api/deals/stats?currency=USD');
       expect(urls).toContain('/api/deals?limit=10&orderBy=createdAt:desc');
-      expect(urls).toContain('/api/contacts?count=1');
+      expect(urls).not.toContain('/api/contacts?count=1');
     });
     expect(screen.getByText('Total Deals').closest('h3').nextElementSibling).toHaveTextContent('3');
-    expect(screen.getByText('Total Contacts').closest('h3').nextElementSibling).toHaveTextContent('2');
-    expect(screen.getByText('Total Contacts').closest('a')).toHaveAttribute('href', '/leads');
+    expect(screen.queryByText('Total Contacts')).not.toBeInTheDocument();
   });
 
   it('makes the missed Callified card link to the canonical Leads filter without an eye action', async () => {
@@ -1021,7 +1046,7 @@ describe('<Dashboard />', () => {
       });
       return Promise.resolve([]);
     });
-    renderDashboard({ user: { id: 2, role: 'USER' } });
+    renderDashboard({ user: { id: 2, role: 'USER' }, tenant: { id: 8, vertical: 'wellness' } });
     await waitFor(() => expect(screen.getByText('My Open Deals').closest('h3').nextElementSibling).toHaveTextContent('5'));
     expect(screen.getByText('My Win Rate').closest('h3').nextElementSibling).toHaveTextContent('67.0%');
   });
@@ -1038,7 +1063,7 @@ describe('<Dashboard />', () => {
     expect(screen.getByText('Total Deals').closest('a').getAttribute('href')).toBe('/pipeline');
   });
 
-  it('uses all-time Generic CRM Expected Revenue without a global filter', async () => {
+  it('keeps removed Generic CRM forecasts absent even with old global filters', async () => {
     fetchApi.mockImplementation((url) => {
       if (url.startsWith('/api/deals/stats')) {
         const params = new URL(url, 'http://localhost').searchParams;
@@ -1054,7 +1079,7 @@ describe('<Dashboard />', () => {
     renderDashboard(null, '/dashboard?from=2026-10-15&to=2026-10-20');
 
     await waitFor(() => {
-      expect(screen.getByText('Expected Revenue').closest('h3').nextElementSibling).toHaveAttribute('title', '$900');
+      expect(screen.getByText('Total Deals').closest('.card')).toHaveTextContent('10');
     });
     expect(fetchApi.mock.calls.some(([url]) => url === '/api/deals/stats?currency=USD')).toBe(true);
   });
@@ -1098,10 +1123,9 @@ describe('<Dashboard />', () => {
 
     await waitFor(() => expect(screen.getByText('Total Leads')).toBeInTheDocument());
     expect(screen.queryByText('Closed Revenue')).not.toBeInTheDocument();
-    // #639 — Conversion Rate is now formatted by formatPercent (1 decimal,
-    // canonical "0.0%"). 375/5381 * 100 ≈ 6.97 → "7.0%". Pre-#639 this was
-    // Math.round-d to "7%".
-    expect(screen.getByText('7.0%')).toBeInTheDocument();
+    // Retired conversion metrics stay absent even with non-zero aggregates.
+    expect(screen.queryByText('Conversion Rate')).not.toBeInTheDocument();
+    expect(screen.queryByText('7.0%')).not.toBeInTheDocument();
   });
 
   it('drops removed widgets from stale Generic CRM customization drafts', () => {
@@ -1168,7 +1192,7 @@ describe('<Dashboard />', () => {
     expect(screen.getByRole('button', { name: 'View deals for Alex Sales' })).toHaveAttribute('data-href', '/pipeline?pipelineId=7&ownerId=11');
   });
 
-  it('shows the full contact count instead of the first 100 contacts', async () => {
+  it('keeps the missed-call lead aggregate while skipping the removed contact summary request', async () => {
     fetchApi.mockImplementation((url) => {
       if (url.startsWith('/api/deals/stats')) return Promise.resolve({});
       if (url.startsWith('/api/deals?')) return Promise.resolve([]);
@@ -1178,7 +1202,8 @@ describe('<Dashboard />', () => {
 
     renderDashboard();
     await waitFor(() => expect(screen.getByText('2,105')).toBeInTheDocument());
-    expect(fetchApi.mock.calls.some(([url]) => url === '/api/contacts?count=1')).toBe(true);
+    expect(screen.getByText('Leads Not Yet Called').closest('.card')).toHaveTextContent('2,105');
+    expect(fetchApi.mock.calls.some(([url]) => url === '/api/contacts?count=1')).toBe(false);
     expect(fetchApi).not.toHaveBeenCalledWith('/api/contacts');
   });
 
@@ -1233,16 +1258,11 @@ describe('<Dashboard />', () => {
 
     renderDashboard();
 
-    await waitFor(() => expect(screen.getByText('Expected Revenue')).toBeInTheDocument());
-    // $0 (USD) — Expected Revenue.
-    expect(screen.getAllByText(formatMoneyCompact(0, { currency: 'USD', locale: 'en-US' })).length).toBeGreaterThanOrEqual(1);
-    // Total Contacts + Total Deals — plain "0".
-    expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(2);
-    // Conversion Rate. #639 canonical 1-decimal format → "0.0%".
-    expect(screen.getByText('0.0%')).toBeInTheDocument();
-    // No NaN leaked into the KPI tiles. Note: em-dash IS the canonical
-    // formatPercent fallback for null/undefined, but a zero-deals tenant
-    // computes a real numeric 0 (not null) so we still expect "0.0%".
+    await waitFor(() => expect(screen.getByText('Total Deals')).toBeInTheDocument());
+    expect(screen.getByText('Total Deals').closest('.card')).toHaveTextContent('0');
+    expect(screen.queryByText('Expected Revenue')).not.toBeInTheDocument();
+    expect(screen.queryByText('Total Contacts')).not.toBeInTheDocument();
+    expect(screen.queryByText('Conversion Rate')).not.toBeInTheDocument();
     expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
   });
 
@@ -1322,7 +1342,7 @@ describe('<Dashboard />', () => {
     expect(source).not.toMatch(/Your next actions/);
     expect(source).toMatch(/dashboardViewMode === 'default' && isGenericCrm/);
     expect(source).toMatch(/view-mode/);
-    expect(source).toMatch(/GENERIC_DEFAULT_ONLY_WIDGET_KEYS/);
+    expect(source).toMatch(/isAvailableGenericDashboardWidget/);
     expect(css).toMatch(/\.dashboard-default-kpis[\s\S]*grid-template-columns/);
     expect(css).toMatch(/\.dashboard-default-main-grid[\s\S]*grid-template-columns/);
   });

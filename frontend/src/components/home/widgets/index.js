@@ -35,11 +35,8 @@ import NextAppointment from './NextAppointment.jsx';
 import MyPrescriptions from './MyPrescriptions.jsx';
 import QuickLinks from './QuickLinks.jsx';
 import {
-  GenericConversionRate,
   GenericDealsAnalytics,
-  GenericExpectedRevenue,
   GenericRecentDeals,
-  GenericTotalContacts,
   GenericTotalDeals,
 } from './GenericCrmWidgets.jsx';
 
@@ -65,9 +62,6 @@ const WIDGET_COMPONENTS = {
   'next-appointment': NextAppointment,
   'my-prescriptions': MyPrescriptions,
   'quick-links': QuickLinks,
-  'generic-expected-revenue': GenericExpectedRevenue,
-  'generic-total-contacts': GenericTotalContacts,
-  'generic-conversion-rate': GenericConversionRate,
   'generic-total-deals': GenericTotalDeals,
   'generic-deals-analytics': GenericDealsAnalytics,
   'generic-recent-deals': GenericRecentDeals,

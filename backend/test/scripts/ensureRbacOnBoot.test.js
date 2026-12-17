@@ -66,6 +66,7 @@ const mockPrisma = {
     findMany: vi.fn(),
   },
   roleWidget: {
+    deleteMany: vi.fn(),
     create: vi.fn(),
   },
 };
@@ -110,6 +111,7 @@ beforeEach(() => {
   // roleWidget might be absent (RoleWidget table optional)  the seeder
   // wraps in try/catch so an error here doesn't crash; return a stub.
   mockPrisma.roleWidget.create.mockResolvedValue({});
+  mockPrisma.roleWidget.deleteMany.mockResolvedValue({ count: 0 });
 });
 
 function createdRoleKeys() {
@@ -201,7 +203,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(allGrants).toContain('settings_sections.notification_settings');
     expect(allGrants).toContain('notification_settings.read');
     expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(5);
-    expect(mockPrisma.roleWidget.create).toHaveBeenCalledTimes(18);
+    expect(mockPrisma.roleWidget.create).toHaveBeenCalledTimes(15);
   });
 
   test('generic widget migration fills missing widgets once and preserves existing rows', async () => {
@@ -220,9 +222,6 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(createdKeys).toEqual([
       'generic-total-leads',
       'generic-missed-callified-leads',
-      'generic-expected-revenue',
-      'generic-total-contacts',
-      'generic-conversion-rate',
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',
@@ -240,39 +239,32 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
     expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledTimes(5);
   });
 
-  test('adds missing Generic Admin KPIs once without replacing disabled widgets or settings', async () => {
+  test('cleans retired Generic widgets once without replacing other role settings', async () => {
     mockPrisma.tenantSetting.findUnique.mockImplementation(({ where }) => Promise.resolve(
-      where.tenantId_key.key === 'rbac.genericAdminDefaultWidgets.v1' ? null : { id: 1 },
+      where.tenantId_key.key === 'rbac.retiredGenericWidgets.v1' ? null : { id: 1 },
     ));
-    const savedWidget = { widgetKey: 'generic-total-contacts', position: 90, isEnabled: false, settings: '{"size":"large"}' };
-    mockPrisma.role.findMany.mockImplementation(({ where }) => Promise.resolve(
-      where.key === 'ADMIN' ? [{ id: 506, key: 'ADMIN', widgets: [savedWidget] }] : [],
-    ));
-
     await provisionTenantRbac(25, { vertical: 'generic' });
-
-    expect(mockPrisma.role.findMany).toHaveBeenCalledWith({ where: { tenantId: 25, key: 'ADMIN' }, include: { widgets: true } });
-    expect(mockPrisma.roleWidget.create.mock.calls.map(([args]) => args.data)).toEqual([
-      { roleId: 506, widgetKey: 'generic-expected-revenue', position: 100, isEnabled: true },
-      { roleId: 506, widgetKey: 'generic-conversion-rate', position: 110, isEnabled: true },
-    ]);
-    expect(savedWidget).toEqual({ widgetKey: 'generic-total-contacts', position: 90, isEnabled: false, settings: '{"size":"large"}' });
+    expect(mockPrisma.roleWidget.deleteMany).toHaveBeenCalledWith({ where: {
+      role: { tenantId: 25 },
+      widgetKey: { in: ['generic-expected-revenue', 'generic-total-contacts', 'generic-conversion-rate'] },
+    } });
+    expect(mockPrisma.roleWidget.create).not.toHaveBeenCalled();
     expect(mockPrisma.tenantSetting.upsert).toHaveBeenCalledWith(expect.objectContaining({
-      create: { tenantId: 25, key: 'rbac.genericAdminDefaultWidgets.v1', value: '1', category: 'migration' },
+      create: { tenantId: 25, key: 'rbac.retiredGenericWidgets.v1', value: '1', category: 'migration' },
     }));
   });
 
-  test('does not restore Admin widgets after the migration has already run', async () => {
+  test('skips the retired widget cleanup after the migration has run', async () => {
     mockPrisma.tenantSetting.findUnique.mockResolvedValue({ id: 1 });
     await provisionTenantRbac(25, { vertical: 'generic' });
-    expect(mockPrisma.roleWidget.create).not.toHaveBeenCalled();
-    expect(mockPrisma.role.findMany).not.toHaveBeenCalledWith(expect.objectContaining({ where: { tenantId: 25, key: 'ADMIN' } }));
+    expect(mockPrisma.roleWidget.deleteMany).not.toHaveBeenCalled();
   });
 
-  test.each(['wellness', 'travel'])('does not apply the Generic Admin widget migration to %s', async (vertical) => {
+  test.each(['wellness', 'travel'])('preserves all %s widget settings', async (vertical) => {
     await provisionTenantRbac(25, { vertical });
+    expect(mockPrisma.roleWidget.deleteMany).not.toHaveBeenCalled();
     expect(mockPrisma.tenantSetting.findUnique).not.toHaveBeenCalledWith(expect.objectContaining({
-      where: { tenantId_key: { tenantId: 25, key: 'rbac.genericAdminDefaultWidgets.v1' } },
+      where: { tenantId_key: { tenantId: 25, key: 'rbac.retiredGenericWidgets.v1' } },
     }));
   });
 
@@ -493,6 +485,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
       mockPrisma.rolePermission.createMany.mockImplementation(async ({ data }) => ({ count: data.length }));
       mockPrisma.userRole.create.mockResolvedValue({});
       mockPrisma.roleWidget.create.mockResolvedValue({});
+  mockPrisma.roleWidget.deleteMany.mockResolvedValue({ count: 0 });
       mockPrisma.tenantSetting.findUnique.mockResolvedValue(null);
       mockPrisma.tenantSetting.upsert.mockResolvedValue({});
       mockPrisma.user.findMany.mockResolvedValue([]);
@@ -803,6 +796,7 @@ describe('provisionTenantRbac - vertical-aware role provisioning', () => {
       mockPrisma.rolePermission.create.mockResolvedValue({});
       mockPrisma.userRole.create.mockResolvedValue({});
       mockPrisma.roleWidget.create.mockResolvedValue({});
+  mockPrisma.roleWidget.deleteMany.mockResolvedValue({ count: 0 });
 
       await provisionTenantRbac(tenantId, { vertical });
 

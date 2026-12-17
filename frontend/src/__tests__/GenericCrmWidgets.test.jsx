@@ -10,11 +10,8 @@ vi.mock('../utils/money.js', () => ({
 import { useWidgetData } from '../components/home/useWidgetData.js';
 import {
   GenericClosedRevenue,
-  GenericConversionRate,
   GenericDealsAnalytics,
-  GenericExpectedRevenue,
   GenericRecentDeals,
-  GenericTotalContacts,
   GenericTotalDeals,
 } from '../components/home/widgets/GenericCrmWidgets.jsx';
 
@@ -31,7 +28,6 @@ beforeEach(() => useWidgetData.mockReset());
 describe('generic CRM Enterprise Overview widgets', () => {
   it.each([
     [GenericClosedRevenue, 'Closed Revenue', 'INR 1200'],
-    [GenericExpectedRevenue, 'Expected Revenue', 'INR 1800'],
   ])('renders the %s money KPI from deal stats', (Component, title, expected) => {
     useWidgetData.mockReturnValue({
       data: { wonValue: 1200, wonCount: 1, expectedValue: 1800, currency: 'INR' },
@@ -43,22 +39,8 @@ describe('generic CRM Enterprise Overview widgets', () => {
     expect(screen.getByText(expected)).toBeInTheDocument();
   });
 
-  it('renders Total Contacts from the lightweight count endpoint', () => {
-    useWidgetData.mockReturnValue({ data: { total: 24 }, loading: false, error: null });
-    renderWidget(GenericTotalContacts, 'Total Contacts');
-    expect(useWidgetData).toHaveBeenCalledWith('/api/contacts?count=1');
-    expect(screen.getByText('24')).toBeInTheDocument();
-  });
-
-  it('matches the dashboard conversion formula and total deal count', () => {
-    useWidgetData.mockReturnValue({
-      data: { totalDeals: 4, wonCount: 1 },
-      loading: false,
-      error: null,
-    });
-    const { unmount } = renderWidget(GenericConversionRate, 'Conversion Rate');
-    expect(screen.getByText('25.0%')).toBeInTheDocument();
-    unmount();
+  it('renders the total deal count', () => {
+    useWidgetData.mockReturnValue({ data: { totalDeals: 4 }, loading: false, error: null });
     renderWidget(GenericTotalDeals, 'Total Deals');
     expect(screen.getByText('4')).toBeInTheDocument();
   });

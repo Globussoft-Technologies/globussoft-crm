@@ -16,22 +16,20 @@ test.describe('Dashboard', () => {
     await page.screenshot({ path: 'playwright-results/dashboard-header.png' });
   });
 
-  test('shows all four metric stat cards', async ({ page }) => {
-    // The dashboard renders 4 stat cards: Closed Revenue, Total Contacts, Conversion Rate, Total Deals
-    const statLabels = ['Closed Revenue', 'Total Contacts', 'Conversion Rate', 'Total Deals'];
+  test('shows the five remaining Generic CRM summary cards', async ({ page }) => {
+    const statLabels = ['Total Leads', 'Leads Not Yet Called', 'Total Deals', 'Won Deals', 'Lost Deals'];
     for (const label of statLabels) {
       await expect(page.locator(`text=${label}`)).toBeVisible({ timeout: 10000 });
+    }
+    for (const label of ['Expected Revenue', 'Total Contacts', 'Conversion Rate']) {
+      await expect(page.getByText(label, { exact: true })).toHaveCount(0);
     }
   });
 
   test('stat cards show numeric values', async ({ page }) => {
-    // Revenue card should show a dollar sign
-    const revenueCard = page.locator('text=Closed Revenue').locator('..').locator('..');
-    await expect(revenueCard).toBeVisible({ timeout: 10000 });
-
-    // Conversion rate shows a percentage
-    const conversionCard = page.locator('text=Conversion Rate').locator('..').locator('..');
-    await expect(conversionCard).toBeVisible({ timeout: 10000 });
+    const values = page.locator('.dashboard-default-summary-row > .card strong');
+    await expect(values).toHaveCount(5);
+    for (const value of await values.all()) await expect(value).toHaveText(/^[\d,]+$/);
   });
 
   test.skip('percentage increase badges are visible on metric cards', async () => {
@@ -63,12 +61,11 @@ test.describe('Dashboard', () => {
     expect(hasStageData).toBe(true);
   });
 
-  test('Generate Report button is visible and navigates to /reports', async ({ page }) => {
-    // Button label was renamed from "Generate Report" to "View Reports" (#128)
-    const btn = page.locator('button').filter({ hasText: /View Reports|Generate Report/i }).first();
-    await expect(btn).toBeVisible();
-    await btn.click();
-    await expect(page).toHaveURL(/\/reports/, { timeout: 10000 });
+  test('Total Deals summary navigates to the pipeline', async ({ page }) => {
+    const card = page.locator('.dashboard-default-summary-row > a').filter({ hasText: 'Total Deals' });
+    await expect(card).toHaveAttribute('href', '/pipeline');
+    await card.click();
+    await expect(page).toHaveURL(/\/pipeline/, { timeout: 10000 });
   });
 
   test('sidebar is visible on dashboard', async ({ page }) => {

@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { AuthContext } from '../App';
 import { ChevronDown, ChevronRight, ChevronUp, CircleHelp, GripVertical, LayoutGrid, Pencil, Plus, Settings, Shield, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { fetchApi } from '../utils/api';
+import { isAvailableGenericDashboardWidget } from '../utils/dashboardLayout';
 import { useNotify } from '../utils/notify';
 import { usePermissions, invalidatePermissionCache } from '../hooks/usePermissions';
 import AccessDenied from '../components/AccessDenied';
@@ -3711,7 +3712,6 @@ function SensitiveGrantsConfirmModal({ roleName, grants, isLoading, onCancel, on
 function WidgetsModal({ role, onClose, onSaved }) {
   const { tenant } = useContext(AuthContext);
   const isGeneric = tenant?.vertical === 'generic';
-  const isGenericAdmin = isGeneric && role?.key === 'ADMIN';
   const widgetSurface = isGeneric ? '/dashboard' : '/home';
   // catalog: the full list of available widgets from /api/widgets/catalog
   // layout:  array of { widgetKey, position, isEnabled } in display order
@@ -3733,9 +3733,8 @@ function WidgetsModal({ role, onClose, onSaved }) {
       .then(([catRes, lRes]) => {
         if (cancelled) return;
         const cat = Array.isArray(catRes?.catalog) ? catRes.catalog : [];
-        const dashboardDefaultOnlyKeys = new Set(['generic-expected-revenue', 'generic-total-contacts', 'generic-conversion-rate']);
-        const visibleCatalog = tenant?.vertical === 'generic' && !isGenericAdmin
-          ? cat.filter((widget) => !dashboardDefaultOnlyKeys.has(widget.key))
+        const visibleCatalog = tenant?.vertical === 'generic'
+          ? cat.filter((widget) => isAvailableGenericDashboardWidget(widget.key))
           : cat;
         setCatalog(visibleCatalog);
         const existing = Array.isArray(lRes?.widgets) ? lRes.widgets : [];

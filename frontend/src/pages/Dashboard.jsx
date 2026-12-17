@@ -1,8 +1,8 @@
 /**
  * Dashboard — generic CRM landing page (vertical=generic).
  *
- * Deal KPI tiles read from `/api/deals/stats`, and Total Contacts reads from
- * `/api/contacts?count=1`, so neither total depends on a paginated row list.
+ * Deal KPI tiles read from `/api/deals/stats`, while lead tiles use scoped
+ * lead aggregates, so totals never depend on a paginated row list.
  * The "Recent Deals" widget pulls `/api/deals?limit=10`.
  *
  * #567 fix: previously this page computed KPIs client-side by reducing over
@@ -32,7 +32,7 @@ import { formatPercent } from '../utils/percent';
 import { LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend, LabelList } from 'recharts';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { readDateRange, pathWithDateRange, readSavedDashboardFilter } from '../utils/dateRangeNavigation';
-import { orderDashboardItems } from '../utils/dashboardLayout';
+import { isAvailableGenericDashboardWidget, orderDashboardItems } from '../utils/dashboardLayout';
 import ContactDetailsDrawer from '../components/contact/ContactDetailsDrawer';
 import './Dashboard.css';
 
@@ -88,9 +88,6 @@ export const normalizeDashboardPipelineStageKey = (value) => {
 const DEFAULT_GENERIC_DASHBOARD_WIDGET_KEYS = [
   'generic-total-leads',
   'generic-missed-callified-leads',
-  'generic-expected-revenue',
-  'generic-total-contacts',
-  'generic-conversion-rate',
   'generic-total-deals',
   'generic-leads-by-medium',
   'generic-leads-by-form',
@@ -107,12 +104,6 @@ const DEFAULT_GENERIC_DASHBOARD_WIDGET_KEYS = [
   'generic-leads-by-owner',
 ];
 
-const GENERIC_DEFAULT_ONLY_WIDGET_KEYS = new Set([
-  'generic-expected-revenue',
-  'generic-total-contacts',
-  'generic-conversion-rate',
-]);
-
 const GENERIC_LEAD_WIDGET_KEYS = new Set([
   'generic-total-leads',
   'generic-missed-callified-leads',
@@ -121,6 +112,7 @@ const GENERIC_LEAD_WIDGET_KEYS = new Set([
   'generic-leads-by-status',
   'generic-recent-leads',
   'generic-new-leads-not-contacted',
+  'generic-leads-by-owner',
 ]);
 
 function groupGenericDashboardWidgets(widgets) {
@@ -600,16 +592,26 @@ function DashboardScrollHint({ children, className = '', style }) {
   useEffect(() => {
     const element = scrollRef.current;
     if (!element) return undefined;
-    const update = () => setShowMore(element.scrollHeight > element.clientHeight + 1 && element.scrollTop + element.clientHeight < element.scrollHeight - 1);
+    const update = () => {
+      const viewportTop = element.getBoundingClientRect().top + element.clientTop;
+      const contentBottom = Math.max(0, ...Array.from(element.children, (child) => child.getBoundingClientRect().bottom - viewportTop));
+      // Decorations can contribute to scrollHeight even when every data row
+      // fits. Only show the hint when actual content extends below the view.
+      setShowMore(contentBottom > element.clientHeight + 1);
+    };
     update();
     element.addEventListener('scroll', update, { passive: true });
     window.addEventListener('resize', update);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(element);
+    Array.from(element.children).forEach((child) => observer?.observe(child));
     return () => {
+      observer?.disconnect();
       element.removeEventListener('scroll', update);
       window.removeEventListener('resize', update);
     };
   }, [children]);
-  return <div ref={scrollRef} className={`${className}${showMore ? ' dashboard-scroll-hint--more' : ''}`} style={style}>{children}</div>;
+  return <div ref={scrollRef} className={`dashboard-scroll-hint ${className}${showMore ? ' dashboard-scroll-hint--more' : ''}`} style={style}>{children}</div>;
 }
 
 function DashboardHorizontalScroll({ children, className = '', style }) {
@@ -1264,7 +1266,7 @@ export function DashboardLeadsBySalesOwner({ rows = [], navigate, preset = 'all'
 
 function DefaultGenericDashboardLayout({ enabledWidgetKeys, kpis, pipelineRows, leadStatusRows, leadMediums, leadWebForms, recentLeads, newLeadsNotContacted, topCustomers, recentDeals, navigate, moneyOptions, currency, pipelines, selectedPipelineId, onPipelineChange, wonDealCount, lostDealCount, dealOwners, leadOwners }) {
   const showWidget = (key) => enabledWidgetKeys.includes(key);
-  const visibleKpis = kpis.filter((kpi) => showWidget(kpi.widgetKey) && !(kpi.isMissedCallified && kpi.value === kpis.find((item) => item.widgetKey === 'generic-total-contacts')?.value && Number(kpi.value) > 0));
+  const visibleKpis = kpis.filter((kpi) => showWidget(kpi.widgetKey));
   const hasDeals = showWidget('generic-deals-analytics');
   const hasStatus = showWidget('generic-leads-by-status');
   const hasCustomer = showWidget('generic-top-customer-revenue');
@@ -1280,7 +1282,6 @@ function DefaultGenericDashboardLayout({ enabledWidgetKeys, kpis, pipelineRows, 
   const hasTopWidgets = hasDeals || hasStatus;
   const hasLowerWidgets = hasCustomer || hasMedium || hasForm || hasRecentLeads || hasNewLeadsNotContacted || hasWonDeals || hasLostDeals || hasDealsByOwner || hasRecentDeals;
   const hasLowerRightWidgets = hasMedium || hasForm || hasRecentLeads || hasNewLeadsNotContacted || hasWonDeals || hasLostDeals || hasDealsByOwner || hasLeadsByOwner || hasRecentDeals;
-  const leadKpiKeys = new Set(['generic-total-leads', 'generic-missed-callified-leads']);
   const renderKpi = (kpi) => {
     const content = <>
       <div className="dashboard-default-kpi-icon" style={{ color: kpi.color }}>{kpi.icon}</div>
@@ -1290,8 +1291,8 @@ function DefaultGenericDashboardLayout({ enabledWidgetKeys, kpis, pipelineRows, 
       </div>
     </>;
     return kpi.isMissedCallified
-      ? <Link key={kpi.key} to={kpi.path} className={`dashboard-default-kpi card ${leadKpiKeys.has(kpi.widgetKey) ? 'dashboard-lead-widget' : 'dashboard-deal-widget'}`}>{content}</Link>
-      : <Link key={kpi.key} to={kpi.path} className={`dashboard-default-kpi card ${leadKpiKeys.has(kpi.widgetKey) ? 'dashboard-lead-widget' : 'dashboard-deal-widget'}`}>{content}</Link>;
+      ? <Link key={kpi.key} to={kpi.path} className={`dashboard-default-kpi card ${GENERIC_LEAD_WIDGET_KEYS.has(kpi.widgetKey) ? 'dashboard-lead-widget' : 'dashboard-deal-widget'}`}>{content}</Link>
+      : <Link key={kpi.key} to={kpi.path} className={`dashboard-default-kpi card ${GENERIC_LEAD_WIDGET_KEYS.has(kpi.widgetKey) ? 'dashboard-lead-widget' : 'dashboard-deal-widget'}`}>{content}</Link>;
   };
   return <div className="dashboard-default-layout">
     {(visibleKpis.length > 0 || hasWonDeals || hasLostDeals) && <div className="dashboard-default-summary-row">
@@ -1398,6 +1399,7 @@ function DashboardMasonryGrid({ children, movable = false, applySavedLayout = fa
   });
   const [draggedCardKey, setDraggedCardKey] = useState(null);
   const gridRef = useRef(null);
+  const [gridColumnCount, setGridColumnCount] = useState(1);
   const resizeCleanupRef = useRef(null);
   const resizeFrameRef = useRef(null);
   const [dashboardRowSpans, setDashboardRowSpans] = useState({});
@@ -1432,6 +1434,20 @@ function DashboardMasonryGrid({ children, movable = false, applySavedLayout = fa
     setOrderedKeys((current) => [...current.filter((key) => itemKeys.includes(key)), ...itemKeys.filter((key) => !current.includes(key))]);
   }, [applySavedLayout, keySignature]);
   useLayoutEffect(() => {
+    const grid = gridRef.current;
+    if (!grid || !applySavedLayout) return undefined;
+    const updateColumns = () => {
+      const styles = window.getComputedStyle(grid);
+      const columns = Number.parseInt(styles.getPropertyValue('--dashboard-layout-columns'), 10) || 1;
+      setGridColumnCount(Math.max(1, columns));
+    };
+    updateColumns();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateColumns);
+    observer?.observe(grid);
+    window.addEventListener('resize', updateColumns);
+    return () => { observer?.disconnect(); window.removeEventListener('resize', updateColumns); };
+  }, [applySavedLayout, movable]);
+  useLayoutEffect(() => {
     // Measure custom card heights before paint so edit and saved layouts use
     // the same compact row placement without first showing overlapping cards.
     if (!applySavedLayout) return undefined;
@@ -1441,6 +1457,9 @@ function DashboardMasonryGrid({ children, movable = false, applySavedLayout = fa
     // from coarse row rounding when their heights differ.
     const rowHeight = 1;
     const updateRowSpans = () => {
+      // Responsive layouts use natural rows. Measuring and clearing spans in
+      // that mode can feed chart percentage heights back into grid sizing.
+      if (window.getComputedStyle(grid).gridAutoRows !== '1px') return;
       const gap = Number.parseFloat(window.getComputedStyle(grid).rowGap) || 0;
       const next = {};
       Array.from(grid.children).forEach((element) => {
@@ -1495,8 +1514,8 @@ function DashboardMasonryGrid({ children, movable = false, applySavedLayout = fa
   const groupedItems = groupByCategory
     ? [...itemsInOrder].sort((left, right) => {
       const categoryRank = (item) => {
-        const key = String(item?.key || '');
-        return /generic-(total-leads|missed-callified|leads-by-|recent-leads|new-leads)/.test(key) ? 0 : 1;
+        const widgetKey = item?.props?.['data-dashboard-size-key'] || item?.props?.containerProps?.['data-dashboard-size-key'];
+        return GENERIC_LEAD_WIDGET_KEYS.has(widgetKey) ? 0 : 1;
       };
       return categoryRank(left) - categoryRank(right);
     })
@@ -1520,13 +1539,18 @@ function DashboardMasonryGrid({ children, movable = false, applySavedLayout = fa
     const card = event.currentTarget.parentElement; if (!card || !gridItem) return;
     const rect = card.getBoundingClientRect();
     const availableGridWidth = gridRef.current?.getBoundingClientRect().width || rect.width;
-    const minimumWidth = Math.max(180, Math.min(320, Math.round(availableGridWidth)));
+    const minimumWidth = Math.min(180, Math.round(availableGridWidth));
     const originalHeight = card.style.height;
     const originalRowSpan = gridItem.style.getPropertyValue('--dashboard-row-span');
+    const heightTargets = [...new Set([gridItem, card])].map((element) => ({
+      element, value: element.style.getPropertyValue('--dashboard-responsive-height'),
+    }));
+    heightTargets.forEach(({ element }) => element.style.removeProperty('--dashboard-responsive-height'));
     gridItem.style.setProperty('--dashboard-row-span', 'span 1');
     card.style.height = 'auto';
     const minimumHeight = Math.max(110, card.scrollHeight);
     card.style.height = originalHeight;
+    heightTargets.forEach(({ element, value }) => { if (value) element.style.setProperty('--dashboard-responsive-height', value); });
     if (originalRowSpan) gridItem.style.setProperty('--dashboard-row-span', originalRowSpan);
     else gridItem.style.removeProperty('--dashboard-row-span');
     const gridSpanForWidth = (width) => {
@@ -1536,7 +1560,7 @@ function DashboardMasonryGrid({ children, movable = false, applySavedLayout = fa
       const columns = styles.gridTemplateColumns.split(' ').filter(Boolean).length || 1;
       const gap = Number.parseFloat(styles.columnGap) || 0;
       const columnWidth = (grid.getBoundingClientRect().width - (gap * (columns - 1))) / columns;
-      return Math.max(1, Math.min(columns, Math.floor((width + gap / 2) / (columnWidth + gap))));
+      return Math.max(1, Math.min(columns, Math.ceil((width + gap) / (columnWidth + gap))));
     };
     const startX = event.clientX; const startY = event.clientY;
     let latestSize = null;
@@ -1548,13 +1572,14 @@ function DashboardMasonryGrid({ children, movable = false, applySavedLayout = fa
       setResizedCards((current) => ({ ...current, [key]: next }));
     };
     const move = (moveEvent) => {
-      const width = Math.max(minimumWidth, Math.round(rect.width + moveEvent.clientX - startX));
+      const width = Math.min(availableGridWidth, Math.max(minimumWidth, Math.round(rect.width + moveEvent.clientX - startX)));
       latestSize = { width, height: Math.max(minimumHeight, Math.round(rect.height + moveEvent.clientY - startY)), gridSpan: gridSpanForWidth(width) };
       if (resizeFrameRef.current === null) resizeFrameRef.current = requestAnimationFrame(applySize);
     };
     const end = () => {
       document.removeEventListener('pointermove', move);
       document.removeEventListener('pointerup', end);
+      document.removeEventListener('pointercancel', end);
       if (resizeFrameRef.current !== null) {
         cancelAnimationFrame(resizeFrameRef.current);
         resizeFrameRef.current = null;
@@ -1567,7 +1592,7 @@ function DashboardMasonryGrid({ children, movable = false, applySavedLayout = fa
       resizeCleanupRef.current = null;
     };
     resizeCleanupRef.current?.(); resizeCleanupRef.current = end;
-    document.addEventListener('pointermove', move); document.addEventListener('pointerup', end);
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
   };
   const currentGridSpan = (width) => {
     if (!width || !gridRef.current) return 1;
@@ -1577,28 +1602,52 @@ function DashboardMasonryGrid({ children, movable = false, applySavedLayout = fa
     const columnWidth = (gridRef.current.getBoundingClientRect().width - (gap * (columns - 1))) / columns;
     return Math.max(1, Math.min(columns, Math.floor((width + gap / 2) / (columnWidth + gap))));
   };
+  const responsivePlacement = (item, size) => {
+    const className = item.props?.className || '';
+    const defaultSpan = /dashboard-(pipeline-card|leads-by-owner-card|recent-leads-card|recent-card|deals-by-owner-card)/.test(className) ? 2 : 1;
+    const span = Math.max(1, Math.min(gridColumnCount, size.gridSpan || (size.width ? currentGridSpan(size.width) : defaultSpan)));
+    return {
+      '--dashboard-responsive-span': `span ${span}`,
+      ...(size.height ? { '--dashboard-responsive-height': `${size.height}px` } : {}),
+    };
+  };
+  const beginTouchMove = (event, key) => {
+    if (event.pointerType === 'mouse') return;
+    event.preventDefault(); event.stopPropagation();
+    const startX = event.clientX; const startY = event.clientY;
+    const end = (endEvent) => {
+      document.removeEventListener('pointerup', end);
+      document.removeEventListener('pointercancel', cancel);
+      if (Math.hypot(endEvent.clientX - startX, endEvent.clientY - startY) < 6) return;
+      const target = document.elementFromPoint(endEvent.clientX, endEvent.clientY)?.closest('[data-dashboard-card]');
+      if (target && target.parentElement === gridRef.current) moveCard(key, target.dataset.dashboardCard);
+    };
+    const cancel = () => { document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', cancel); };
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', cancel);
+  };
   if (!movable && !applySavedLayout) return <div className="dashboard-widget-grid">{itemsInOrder}</div>;
   if (!movable && applySavedLayout) return <div ref={gridRef} className="dashboard-widget-grid dashboard-masonry-grid" data-saved-columns={savedGridColumnCount || undefined} style={savedGridColumnCount ? { '--dashboard-saved-columns': savedGridColumnCount } : undefined}>{groupedItems.map((item, index) => {
     const key = itemKey(item, index);
     const size = resizedCards[key] || {};
     const gridSpan = size.gridSpan || currentGridSpan(size.width);
-    const placementStyle = { ...(gridSpan > 1 ? { '--dashboard-grid-span': `span ${gridSpan}` } : {}), '--dashboard-row-span': `span ${dashboardRowSpans[key] || 1}` };
+    const placementStyle = { ...responsivePlacement(item, size), ...(gridSpan > 1 ? { '--dashboard-grid-span': `span ${gridSpan}` } : {}), '--dashboard-row-span': `span ${dashboardRowSpans[key] || 1}` };
     const savedHeightStyle = key === 'generic-recent-deals' ? { height: 'auto' } : (size.height ? { height: size.height } : {});
     const style = { ...item.props?.style, ...(size.width ? { '--dashboard-card-width': `${size.width}px` } : {}), ...savedHeightStyle, ...placementStyle, order: 'initial', position: 'relative', overflow: 'visible' };
     if (item.type === Link && item.props.children) {
       const child = item.props.children;
-      return cloneElement(item, { 'data-dashboard-card': key, style: { ...item.props?.style, ...(size.width ? { '--dashboard-card-width': `${size.width}px` } : {}), ...placementStyle, order: 'initial' }, children: cloneElement(child, { style: { ...child.props?.style, ...style } }) });
+      return cloneElement(item, { draggable: false, 'data-dashboard-card': key, style: { ...item.props?.style, ...(size.width ? { '--dashboard-card-width': `${size.width}px` } : {}), ...placementStyle, order: 'initial' }, children: cloneElement(child, { style: { ...child.props?.style, ...style } }) });
     }
     return cloneElement(item, { 'data-dashboard-card': key, style });
   })}</div>;
   return <div ref={gridRef} className={`dashboard-widget-grid dashboard-masonry-grid${movable ? ' dashboard-masonry-grid-editing' : ''}`} data-saved-columns={savedGridColumnCount || undefined} style={savedGridColumnCount ? { '--dashboard-saved-columns': savedGridColumnCount } : undefined} onDragOver={(event) => event.preventDefault()}>{groupedItems.map((item, index) => {
     const key = itemKey(item, index);
-    const dragHandle = <span className="dashboard-card-drag-handle" aria-label="Drag to move dashboard card" title="Drag to move card"><GripVertical size={16} strokeWidth={2.5} aria-hidden="true" /></span>;
+    const dragHandle = <span className="dashboard-card-drag-handle" aria-label="Drag to move dashboard card" title="Drag to move card" onPointerDown={(event) => beginTouchMove(event, key)}><GripVertical size={16} strokeWidth={2.5} aria-hidden="true" /></span>;
     const resizeHandle = <span className="dashboard-card-resize-handle" role="button" aria-label="Resize dashboard card" tabIndex={0} onPointerDown={(event) => beginResize(event, key)} />;
     const dragProps = { 'data-dashboard-card': key, draggable: true, onDragStart: () => setDraggedCardKey(key), onDragOver: (event) => event.preventDefault(), onDrop: (event) => { event.preventDefault(); event.stopPropagation(); moveCard(draggedCardKey, key); }, onDragEnd: () => setDraggedCardKey(null) };
     const size = resizedCards[key] || {};
     const gridSpan = size.gridSpan || currentGridSpan(size.width);
-    const placementStyle = { ...(gridSpan > 1 ? { '--dashboard-grid-span': `span ${gridSpan}` } : {}), '--dashboard-row-span': `span ${dashboardRowSpans[key] || 1}` };
+    const placementStyle = { ...responsivePlacement(item, size), ...(gridSpan > 1 ? { '--dashboard-grid-span': `span ${gridSpan}` } : {}), '--dashboard-row-span': `span ${dashboardRowSpans[key] || 1}` };
     const savedHeightStyle = key === 'generic-recent-deals' ? { height: 'auto' } : (size.height ? { height: size.height } : {});
     const style = { ...item.props?.style, ...(size.width ? { '--dashboard-card-width': `${size.width}px` } : {}), ...savedHeightStyle, ...placementStyle, order: 'initial', cursor: 'grab', position: 'relative', overflow: 'visible' };
     if (item.type === Link && item.props.children) {
@@ -1629,7 +1678,6 @@ export default function Dashboard() {
   // Generic CRM uses date-filtered Expected Revenue. Preserve the existing
   // forecast behavior for Wellness and Travel.
   const isGenericCrm = !tenant?.vertical || tenant.vertical === 'generic';
-  const isGenericAdmin = isGenericCrm && user?.role === 'ADMIN';
   const currency = tenant?.defaultCurrency || 'USD';
   const locale = tenant?.locale || (currency === 'INR' ? 'en-IN' : 'en-US');
   const moneyOptions = { currency, locale };
@@ -1650,7 +1698,6 @@ export default function Dashboard() {
   const [widgetStats, setWidgetStats] = useState({});
   const [widgetPipelineChartStats, setWidgetPipelineChartStats] = useState({});
   const [widgetLeadStats, setWidgetLeadStats] = useState({});
-  const [widgetContactCounts, setWidgetContactCounts] = useState({});
   const [widgetRecentDeals, setWidgetRecentDeals] = useState({});
   const [recentDeals, setRecentDeals] = useState([]);
   const [recentLeads, setRecentLeads] = useState([]);
@@ -1676,7 +1723,7 @@ export default function Dashboard() {
     try {
       const saved = localStorage.getItem(dashboardCustomizationStorageKey);
       const parsed = saved ? JSON.parse(saved) : null;
-      return Array.isArray(parsed) ? parsed : [];
+      return Array.isArray(parsed) ? parsed.filter((widget) => isAvailableGenericDashboardWidget(widget.widgetKey)) : [];
     } catch { return []; }
   });
   const [isLayoutEditing, setIsLayoutEditing] = useState(false);
@@ -1685,9 +1732,6 @@ export default function Dashboard() {
     setDashboardViewMode(readDashboardViewMode(dashboardCustomizationStorageKey));
   }, [dashboardCustomizationStorageKey]);
   const [layoutResetVersion, setLayoutResetVersion] = useState(0);
-  const hasConfiguredGenericContacts = isGenericCrm && widgetLayoutResolved && configuredWidgets.some(
-    (widget) => widget.widgetKey === 'generic-total-contacts',
-  );
   const [allTimeExpectedRevenue, setAllTimeExpectedRevenue] = useState(undefined);
   const [dashboardDateRange, setDashboardDateRange] = useState(() => {
     if (isGenericCrm) return { from: '', to: '' };
@@ -1701,7 +1745,7 @@ export default function Dashboard() {
       .then((response) => {
         if (!active) return;
         const hasLayoutEnvelope = Array.isArray(response?.widgets);
-        setConfiguredWidgets(hasLayoutEnvelope ? response.widgets : []);
+        setConfiguredWidgets(hasLayoutEnvelope ? response.widgets.filter((widget) => !isGenericCrm || isAvailableGenericDashboardWidget(widget.widgetKey)) : []);
         setConfiguredRoleId(response?.role?.id || null);
         setWidgetLayoutResolved(hasLayoutEnvelope);
         setWidgetLayoutScopeKey(dashboardCustomizationStorageKey);
@@ -1718,7 +1762,7 @@ export default function Dashboard() {
         setWidgetLayoutLoading(false);
       });
     return () => { active = false; };
-  }, [dashboardCustomizationStorageKey, tenant?.id, tenant?.tenantId, user?.id, user?.userId]);
+  }, [dashboardCustomizationStorageKey, isGenericCrm, tenant?.id, tenant?.tenantId, user?.id, user?.userId]);
   useEffect(() => {
     if (isGenericCrm) {
       setDashboardDateRange({ from: '', to: '' });
@@ -1823,11 +1867,8 @@ export default function Dashboard() {
     fetchApi(`/api/deals?limit=10&orderBy=createdAt:desc${dateQuery}`)
       .then((d) => { if (active) setRecentDeals(Array.isArray(d) ? d : []); })
       .catch(() => { if (active) setRecentDeals([]); });
-    // Count contacts created in the selected period, not just the API's
-    // default first page of 100. The legacy USER dashboard replaces this with
-    // My Tasks, but a configured Generic CRM Total Contacts widget must retain
-    // the catalog metric for every role.
-    if (!isUser || hasConfiguredGenericContacts) {
+    // Other verticals retain their existing contact summary.
+    if (!isGenericCrm && !isUser) {
       fetchApi(`/api/contacts?count=1${dateQuery}`)
         .then((d) => setContactCount(Number.isFinite(d?.total) ? d.total : 0))
         .catch(() => setContactCount(0));
@@ -1896,7 +1937,7 @@ export default function Dashboard() {
         .catch(() => setDashboardTasks([]));
     }
     return () => { active = false; };
-  }, [isGenericCrm, isUser, hasConfiguredGenericContacts, currency, dateQuery, tenant?.id, tenant?.tenantId, user?.id, user?.userId]);
+  }, [isGenericCrm, isUser, currency, dateQuery, tenant?.id, tenant?.tenantId, user?.id, user?.userId]);
 
   // Each checked date-range option is a separate widget instance. Load its
   // own aggregate/list data so duplicate cards never reuse the all-time
@@ -1926,10 +1967,9 @@ export default function Dashboard() {
         }
         const query = dashboardPresetQuery(preset, customRange);
         const pipelineQuery = selectedDashboardPipelineId ? `&pipelineId=${encodeURIComponent(selectedDashboardPipelineId)}` : '';
-        let [dealStats, leadStats, contacts, deals, mediumValues] = await Promise.all([
+        let [dealStats, leadStats, deals, mediumValues] = await Promise.all([
           fetchApi(`/api/deals/stats?currency=${encodeURIComponent(currency)}${query}${pipelineQuery}`).catch(() => DEFAULT_STATS),
           fetchApi(`/api/lead-reports/overview?range=${preset === 'all' ? 'all_time' : 'custom'}${query}`).catch(() => ({})),
-          fetchApi(`/api/contacts?count=1${query}`).catch(() => ({ total: 0 })),
           fetchApi(`/api/deals?limit=10&orderBy=createdAt:desc${query}${pipelineQuery}`).catch(() => []),
           isGenericCrm ? fetchApi('/api/contacts/filter-values/medium?status=Lead').catch(() => ({ values: [] })) : Promise.resolve({ values: [] }),
         ]);
@@ -1966,7 +2006,6 @@ export default function Dashboard() {
             bySalesOwner: Array.isArray(leadStats?.bySalesOwner) ? leadStats.bySalesOwner : [],
             recentLeads: Array.isArray(leadStats?.recentLeads) ? leadStats.recentLeads : [],
           },
-          contacts: Number.isFinite(contacts?.total) ? contacts.total : 0,
           deals: Array.isArray(deals) ? deals : [],
         }];
       }));
@@ -1974,7 +2013,6 @@ export default function Dashboard() {
       setWidgetStats(Object.fromEntries(entries.map(([key, data]) => [key, data.stats])));
       setWidgetPipelineChartStats(Object.fromEntries(entries.map(([key, data]) => [`${selectedDashboardPipelineId}::${key}`, data.pipelineChartStats])));
       setWidgetLeadStats(Object.fromEntries(entries.map(([key, data]) => [key, data.leads])));
-      setWidgetContactCounts(Object.fromEntries(entries.map(([key, data]) => [key, data.contacts])));
       setWidgetRecentDeals(Object.fromEntries(entries.map(([key, data]) => [key, data.deals])));
     };
     load();
@@ -2050,14 +2088,11 @@ export default function Dashboard() {
   const topCustomers = Array.isArray(stats.topCustomers) ? stats.topCustomers.slice(0, 5) : [];
   const defaultDashboardKpis = [
     { key: 'generic-total-leads', widgetKey: 'generic-total-leads', label: 'Total Leads', description: 'Total leads visible to the signed-in role.', value: genericLeadStats.totalLeads.toLocaleString(), icon: <Users size={24} />, color: '#3b82f6', path: '/leads' },
-    { key: 'generic-missed-callified-leads', widgetKey: 'generic-missed-callified-leads', label: 'Leads Not Yet Called', description: 'Leads that have not yet received a Callified call.', value: `${missedCallifiedLeadCount.toLocaleString()}${missedCallifiedLeadCount === contactCount && contactCount > 0 ? '\u200b' : ''}`, icon: <PhoneOff size={24} />, color: '#f59e0b', path: MISSED_CALLIFIED_LEADS_PATH, isMissedCallified: true },
-    { key: 'generic-expected-revenue', widgetKey: 'generic-expected-revenue', label: 'Expected Revenue', description: 'Probability-weighted value of open deals.', value: displayRevenue(expectedRevenue), title: formatMoney(expectedRevenue, moneyOptions), icon: <Activity size={24} />, color: 'var(--success-color)', path: '/pipeline' },
-    { key: 'generic-total-contacts', widgetKey: 'generic-total-contacts', label: 'Total Contacts', description: 'Total contacts visible to the signed-in role.', value: contactCount.toLocaleString(), icon: <Users size={24} />, color: '#3b82f6', path: '/leads' },
-    { key: 'generic-conversion-rate', widgetKey: 'generic-conversion-rate', label: 'Conversion Rate', description: 'Won deals as a percentage of all deals.', value: formatPercent(conversionRate), icon: <TrendingUp size={24} />, color: 'var(--warning-color)', path: '/reports' },
+    { key: 'generic-missed-callified-leads', widgetKey: 'generic-missed-callified-leads', label: 'Leads Not Yet Called', description: 'Leads that have not yet received a Callified call.', value: missedCallifiedLeadCount.toLocaleString(), icon: <PhoneOff size={24} />, color: '#f59e0b', path: MISSED_CALLIFIED_LEADS_PATH, isMissedCallified: true },
     { key: 'generic-total-deals', widgetKey: 'generic-total-deals', label: 'Total Deals', description: 'Total deals visible to the signed-in role.', value: dealCount.toString(), icon: <Calendar size={24} />, color: '#a855f7', path: '/pipeline' },
   ];
   const configuredDefaultWidgetKeys = configuredWidgets
-    .filter((widget) => widget.isEnabled !== false && (isGenericAdmin || !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(widget.widgetKey)))
+    .filter((widget) => widget.isEnabled !== false && isAvailableGenericDashboardWidget(widget.widgetKey))
     .map((widget) => widget.widgetKey);
   const configuredWidgetKeySet = new Set(configuredDefaultWidgetKeys);
   const defaultEnabledWidgetKeys = widgetLayoutResolved
@@ -2074,23 +2109,12 @@ export default function Dashboard() {
       path: MISSED_CALLIFIED_LEADS_PATH, isMissedCallified: true,
     },
     {
-      widgetKey: 'generic-expected-revenue', label: 'Expected Revenue', value: displayRevenue(expectedRevenue), icon: <Activity size={24} />, color: 'var(--success-color)',
-      path: '/pipeline',
-    },
-    {
-      widgetKey: 'generic-total-contacts', label: 'Total Contacts', value: contactCount.toLocaleString(), icon: <Users size={24} />, color: '#3b82f6',
-      path: '/leads',
-    },
-    {
-      widgetKey: 'generic-conversion-rate', label: 'Conversion Rate', value: formatPercent(conversionRate), icon: <TrendingUp size={24} />, color: 'var(--warning-color)',
-      path: '/reports',
-    },
-    {
       widgetKey: 'generic-total-deals', label: 'Total Deals', value: dealCount.toString(), icon: <Calendar size={24} />, color: '#a855f7',
       path: '/pipeline',
     },
   ];
-  const tiles = isUser
+  // Preserve the existing overview metrics for other verticals.
+  const tiles = isGenericCrm ? catalogTiles : isUser
     ? [
       {
         widgetKey: 'generic-expected-revenue', label: 'My Expected Revenue', value: displayRevenue(expectedRevenue), icon: <Activity size={24} />, color: 'var(--success-color)',
@@ -2109,7 +2133,13 @@ export default function Dashboard() {
         path: '/pipeline',
       },
     ]
-    : catalogTiles;
+    : [
+      ...catalogTiles.slice(0, 2),
+      { widgetKey: 'generic-expected-revenue', label: 'Expected Revenue', value: displayRevenue(expectedRevenue), icon: <Activity size={24} />, color: 'var(--success-color)', path: '/pipeline' },
+      { widgetKey: 'generic-total-contacts', label: 'Total Contacts', value: contactCount.toLocaleString(), icon: <Users size={24} />, color: '#3b82f6', path: '/leads' },
+      { widgetKey: 'generic-conversion-rate', label: 'Conversion Rate', value: formatPercent(conversionRate), icon: <TrendingUp size={24} />, color: 'var(--warning-color)', path: '/reports' },
+      ...catalogTiles.slice(2),
+    ];
 
   // Header copy varies by role. We keep the same chrome (gradient h1, search
   // hint, primary CTA) so the visual hierarchy doesn't shift between roles.
@@ -2136,14 +2166,14 @@ export default function Dashboard() {
   const effectiveConfiguredWidgets = hasWidgetDraft && isGenericCrm
     ? customLayout
       .filter((widget) => widget.isEnabled !== false)
-      .filter((widget) => isGenericAdmin || !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(widget.widgetKey))
+      .filter((widget) => isAvailableGenericDashboardWidget(widget.widgetKey))
       .map((widget, index) => ({
         ...widget,
         position: (index + 1) * 10,
         settings: JSON.stringify({ datePresets: widget.datePresets || ['all'], customRange: widget.customRange || { from: '', to: '' }, size: widget.size || 'medium' }),
       }))
     : dashboardViewMode === 'custom' && isGenericCrm
-      ? configuredWidgets.filter((widget) => isGenericAdmin || !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(widget.widgetKey))
+      ? configuredWidgets.filter((widget) => isAvailableGenericDashboardWidget(widget.widgetKey))
       : configuredWidgets;
   const appliesConfiguredLayout = isGenericCrm && widgetLayoutResolved && dashboardViewMode === 'custom';
   const configuredOrder = new Map(
@@ -2164,7 +2194,6 @@ export default function Dashboard() {
     : (widgetPipelineChartStats[`${selectedDashboardPipelineId}::${widgetDataKey(widgetKey, preset)}`] || DEFAULT_STATS);
   const selectedDashboardPipelineName = dashboardPipelines.find((pipeline) => String(pipeline.id) === String(selectedDashboardPipelineId))?.name || 'No pipeline selected';
   const widgetLeadStatsFor = (widgetKey, preset) => widgetLeadStats[widgetDataKey(widgetKey, preset)] || widgetLeadStats[preset] || (preset === 'all' ? genericLeadStats : DEFAULT_GENERIC_STATS);
-  const widgetContactCountFor = (widgetKey, preset) => widgetContactCounts[widgetDataKey(widgetKey, preset)] ?? widgetContactCounts[preset] ?? contactCount;
   const widgetRecentDealsFor = (widgetKey, preset) => widgetRecentDeals[widgetDataKey(widgetKey, preset)] || widgetRecentDeals[preset] || recentDeals;
   const widgetDateLabelFor = (widgetKey, preset) => dashboardDateContextLabel(preset, configuredCustomRange(widgetKey));
   const visibleWidgetKeys = widgetLayoutResolved
@@ -2183,18 +2212,11 @@ export default function Dashboard() {
         .flatMap((tile) => configuredDatePresets(tile.widgetKey).map((preset, index) => {
           const presetStats = widgetStatsFor(tile.widgetKey, preset);
           const presetLeads = widgetLeadStatsFor(tile.widgetKey, preset);
-          const presetContacts = widgetContactCountFor(tile.widgetKey, preset);
           const value = tile.widgetKey === 'generic-total-leads'
             ? Number(presetLeads.totalLeads || 0).toLocaleString()
-            : tile.widgetKey === 'generic-total-contacts'
-              ? Number(presetContacts || 0).toLocaleString()
-              : tile.widgetKey === 'generic-total-deals'
-                ? String(presetStats.totalDeals || 0)
-                : tile.widgetKey === 'generic-conversion-rate'
-                  ? formatPercent(presetStats.totalDeals ? ((presetStats.wonCount || 0) / presetStats.totalDeals) * 100 : 0)
-                  : tile.widgetKey === 'generic-expected-revenue'
-                      ? displayRevenue(isGenericCrm && preset !== 'all' ? presetStats.expectedValue : (presetStats.expectedValue ?? expectedRevenue))
-                      : tile.value;
+            : tile.widgetKey === 'generic-total-deals'
+              ? String(presetStats.totalDeals || 0)
+              : tile.value;
           return { ...tile, value, widgetInstanceKey: `${tile.widgetKey}-${preset}-${index}`, widgetDatePreset: preset, widgetDateLabel: widgetDateLabelFor(tile.widgetKey, preset) };
         }))
     : isGenericCrm
@@ -2392,7 +2414,7 @@ export default function Dashboard() {
       const roleWidgetKeys = new Set((layoutResponse?.widgets || []).map((widget) => widget.widgetKey));
       const customizationCatalog = (Array.isArray(layoutResponse?.permittedWidgets) ? layoutResponse.permittedWidgets : [])
         .filter((item) => permissionAllowed.has(item.key) && roleWidgetKeys.has(item.key))
-        .filter((item) => !isGenericCrm || isGenericAdmin || !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(item.key));
+        .filter((item) => !isGenericCrm || isAvailableGenericDashboardWidget(item.key));
       const existing = configuredWidgets;
       const layout = existing
         .filter((widget) => customizationCatalog.some((item) => item.key === widget.widgetKey))
@@ -2415,7 +2437,7 @@ export default function Dashboard() {
         : layout;
       const draftWithGenericCards = draftLayout;
       setCustomCatalog(customizationCatalog);
-      const visibleDraft = draftWithGenericCards.filter((widget) => isGenericAdmin || !GENERIC_DEFAULT_ONLY_WIDGET_KEYS.has(widget.widgetKey));
+      const visibleDraft = draftWithGenericCards.filter((widget) => isAvailableGenericDashboardWidget(widget.widgetKey));
       setCustomLayout(isGenericCrm ? groupGenericDashboardWidgets(visibleDraft) : visibleDraft);
       setIsCustomizing(true);
     } catch (error) {
@@ -2564,7 +2586,7 @@ export default function Dashboard() {
               gridColumn: 'span 3',
               order: widgetOrder(stat.widgetKey),
             }}>
-            <div className={`card dashboard-kpi-card ${['generic-total-leads', 'generic-missed-callified-leads', 'generic-leads-by-medium', 'generic-leads-by-form', 'generic-leads-by-status'].includes(stat.widgetKey) ? 'dashboard-lead-widget' : 'dashboard-deal-widget'}`} style={{ ...dashboardPresetTone(stat.widgetDatePreset || 'all', ['generic-total-leads', 'generic-missed-callified-leads', 'generic-leads-by-medium', 'generic-leads-by-form', 'generic-leads-by-status'].includes(stat.widgetKey) ? 'lead' : 'deal'), padding: '1.5rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
+            <div className={`card dashboard-kpi-card ${GENERIC_LEAD_WIDGET_KEYS.has(stat.widgetKey) ? 'dashboard-lead-widget' : 'dashboard-deal-widget'}`} style={{ ...dashboardPresetTone(stat.widgetDatePreset || 'all', GENERIC_LEAD_WIDGET_KEYS.has(stat.widgetKey) ? 'lead' : 'deal'), padding: '1.5rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
               <div className="dashboard-kpi-copy" style={{ minWidth: 0, flex: 1, position: 'relative' }}>
                 <h3 className="dashboard-kpi-heading" style={{ color: 'var(--text-primary)', fontSize: '1.1rem', fontWeight: 600, lineHeight: 1.2, margin: '0 0 0.25rem', minWidth: 0, paddingRight: 8 }}><span className="dashboard-kpi-title-row"><span className="dashboard-kpi-icon" style={{ width: '24px', height: '24px', borderRadius: '7px', background: 'var(--subtle-bg)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: stat.color, border: `1px solid ${stat.color}40`, verticalAlign: 'middle', marginRight: 6 }}>{stat.icon}</span><span className="dashboard-kpi-title"><DashboardMarqueeText always title={dashboardWidgetHeading(stat.label, stat.widgetDatePreset)}>{dashboardWidgetHeading(stat.label, stat.widgetDatePreset)}</DashboardMarqueeText></span></span>{(!stat.widgetDatePreset || stat.widgetDatePreset === 'all') ? <strong className="dashboard-kpi-period">All time</strong> : dashboardDateRangeLabel(stat.widgetDatePreset || 'all', configuredCustomRange(stat.widgetKey)) && <span className="dashboard-kpi-date-range" data-tooltip={dashboardDateRangeLabel(stat.widgetDatePreset || 'all', configuredCustomRange(stat.widgetKey))}>{dashboardDateRangeLabel(stat.widgetDatePreset || 'all', configuredCustomRange(stat.widgetKey))}</span>}</h3>
                 <h2 title={stat.label.includes('Revenue') && stat.value !== 'Unavailable' ? formatMoney(stat.label.includes('Expected') ? expectedRevenue : totalRevenue, moneyOptions) : stat.value} style={{ fontSize: 'clamp(1.15rem, 1.5vw, 1.5rem)', fontWeight: 'bold', lineHeight: 1.2, overflowWrap: 'anywhere' }}>{stat.value}</h2>
@@ -2699,7 +2721,7 @@ export default function Dashboard() {
             {customLayout.map((widget) => {
               const meta = customCatalog.find((item) => item.key === widget.widgetKey);
               const dateOptions = [...DASHBOARD_DATE_PRESETS, ['custom', 'Custom range']];
-              const isDealWidget = ['generic-deals-analytics', 'generic-total-deals', 'generic-recent-deals', 'generic-top-customer-revenue', 'generic-won-deals', 'generic-lost-deals', 'generic-deals-by-owner'].includes(widget.widgetKey);
+              const isDealWidget = !GENERIC_LEAD_WIDGET_KEYS.has(widget.widgetKey);
               return <div key={widget.widgetKey} className={`dashboard-customize-widget-card ${isDealWidget ? 'dashboard-customize-widget-card--deal' : 'dashboard-customize-widget-card--lead'}`} draggable onDragStart={() => setDraggedWidget(widget.widgetKey)} onDragOver={(event) => event.preventDefault()} onDrop={() => { reorderCustomWidget(draggedWidget, widget.widgetKey); setDraggedWidget(null); }} style={{ padding: '0.75rem', border: '1px solid var(--border-color)', borderRadius: 10, opacity: widget.isEnabled ? 1 : 0.55, cursor: 'grab' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <GripVertical size={17} color="var(--text-secondary)" />

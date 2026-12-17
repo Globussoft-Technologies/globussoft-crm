@@ -119,9 +119,6 @@ test.describe('GET /api/widgets/catalog', () => {
     expect(keys).toEqual([
       'generic-total-leads',
       'generic-missed-callified-leads',
-      'generic-expected-revenue',
-      'generic-total-contacts',
-      'generic-conversion-rate',
       'generic-total-deals',
       'generic-deals-analytics',
       'generic-recent-deals',

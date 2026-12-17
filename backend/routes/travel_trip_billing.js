@@ -38,6 +38,7 @@ const prisma = require("../lib/prisma");
 const { requireTravelTenant, getSubBrandAccessSet } = require("../middleware/travelGuards");
 const { materializeTripInstalmentsFromPlan } = require("../lib/travelTripInstalments");
 const { createDraftInvoiceForParticipant } = require("../lib/tmcParticipantInvoice");
+const { gstRateForCategory } = require("../lib/gstCalculation");
 const { getTenantRazorpayClient } = require("../lib/tenantPaymentGateway");
 const { TRIP_PAYMENT_KINDS, isSuccessfulPayment, parseMetadata, reconcileTripPaymentRecord } = require("../lib/tripPaymentReconciliation");
 const {
@@ -1109,7 +1110,7 @@ router.put(
   async (req, res) => {
     try {
       const trip = await loadTrip(req);
-      const { instalmentsJson, graceDays } = req.body || {};
+      const { instalmentsJson, graceDays, gstRate } = req.body || {};
       if (!instalmentsJson) {
         return res.status(400).json({ error: "instalmentsJson required", code: "MISSING_FIELDS" });
       }
@@ -1125,17 +1126,23 @@ router.put(
       }
       const dateValidationError = validateTripPaymentPlanDates(parsed);
       if (dateValidationError) return res.status(400).json(dateValidationError);
+      const parsedGstRate = gstRate === undefined ? undefined : Number(gstRate);
+      if (gstRate !== undefined && (gstRate === null || gstRate === "" || !Number.isFinite(parsedGstRate) || parsedGstRate < 0 || parsedGstRate > 100)) {
+        return res.status(400).json({ error: "GST rate must be between 0 and 100", code: "INVALID_GST_RATE" });
+      }
 
       const plan = await prisma.tripPaymentPlan.upsert({
         where: { tripId: trip.id },
         update: {
           instalmentsJson: String(instalmentsJson),
           graceDays: graceDays != null ? parseInt(graceDays, 10) : 0,
+          ...(parsedGstRate !== undefined ? { gstRate: parsedGstRate } : {}),
         },
         create: {
           tripId: trip.id,
           instalmentsJson: String(instalmentsJson),
           graceDays: graceDays != null ? parseInt(graceDays, 10) : 0,
+          gstRate: parsedGstRate ?? gstRateForCategory("tour_package"),
         },
       });
 

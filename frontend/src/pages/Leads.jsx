@@ -341,6 +341,22 @@ const FIELD_LIMITS = {
 };
 const GENERIC_GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9]Z[0-9A-Z]$/;
 
+function validateTravelLeadPhone(value) {
+  const phone = String(value ?? "").trim();
+  if (!phone) return "";
+  return /^\+?[0-9 ]+$/.test(phone) && /[0-9]/.test(phone)
+    ? ""
+    : "Enter a valid phone number using only digits, spaces, and an optional + at the beginning.";
+}
+
+function validateTravelSchoolName(value) {
+  const name = String(value ?? "").trim();
+  if (!name) return "";
+  return /^[\p{L} ]+$/u.test(name)
+    ? ""
+    : "Enter a valid school name";
+}
+
 function getGenericEditFieldError(field, rawValue) {
   const value = String(rawValue ?? "").trim();
   if (field === "name") {
@@ -2394,6 +2410,7 @@ function BuiltInInlineCellEditor({
   retainCurrentOption = false,
   onEdit = null,
   validateName = false,
+  validateValue,
   onValidationError,
   afterEdit = null,
 }) {
@@ -2402,6 +2419,7 @@ function BuiltInInlineCellEditor({
   const [saving, setSaving] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [validationError, setValidationError] = useState("");
   const lastRejectedNameRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -2429,6 +2447,12 @@ function BuiltInInlineCellEditor({
     const normalized =
       type === "select" ? nextValue : String(nextValue || "").trim();
     if (required && !normalized) return;
+    const nextError = validateValue?.(normalized) || "";
+    if (nextError) {
+      setValidationError(nextError);
+      return;
+    }
+    setValidationError("");
     if (normalized === (value ?? "")) {
       setEditing(false);
       return;
@@ -2578,6 +2602,7 @@ function BuiltInInlineCellEditor({
   }
 
   return (
+    <>
     <input
       ref={inputRef}
       className="input-field"
@@ -2586,6 +2611,7 @@ function BuiltInInlineCellEditor({
       disabled={saving}
       onChange={(e) => {
         setDraft(e.target.value);
+        setValidationError(validateValue?.(e.target.value) || "");
         lastRejectedNameRef.current = null;
       }}
       onBlur={() => save()}
@@ -2596,13 +2622,19 @@ function BuiltInInlineCellEditor({
         }
         if (e.key === "Escape") {
           e.preventDefault();
+          if (validateValue) {
+            setDraft(value ?? "");
+            setValidationError("");
+          }
           setEditing(false);
         }
       }}
       aria-label={`Edit ${label} for ${lead.name || "lead"}`}
-      inputMode={field === "phone" ? "numeric" : undefined}
-      pattern={field === "phone" ? "[0-9]*" : undefined}
-      maxLength={field === "phone" ? 15 : undefined}
+      aria-invalid={validationError ? true : undefined}
+      aria-describedby={validationError ? `lead-${field}-error-${lead.id}` : undefined}
+      inputMode={field === "phone" ? validateValue ? "tel" : "numeric" : undefined}
+      pattern={field === "phone" && !validateValue ? "[0-9]*" : undefined}
+      maxLength={field === "phone" && !validateValue ? 15 : undefined}
       style={{
         width: "100%",
         minWidth: 120,
@@ -2610,6 +2642,8 @@ function BuiltInInlineCellEditor({
         fontSize: "0.8125rem",
       }}
     />
+    {validationError && <span id={`lead-${field}-error-${lead.id}`} role="alert" style={{ display: "block", marginTop: 4, color: "var(--danger-color, #b42318)", fontSize: 12 }}>{validationError}</span>}
+    </>
   );
 }
 
@@ -9447,13 +9481,24 @@ const Leads = ({ initialListState = null } = {}) => {
       notify.error("Name can contain letters and spaces only");
       throw new Error("Invalid name");
     }
-    const phoneError =
-      isGeneric && field === "phone"
+    const phoneError = field === "phone"
+      ? isGeneric
         ? validateGenericCrmInlinePhone(value)
-        : "";
+        : isTravel
+          ? validateTravelLeadPhone(value)
+          : ""
+      : "";
     if (phoneError) {
       notify.error(phoneError);
+      if (isTravel) return false;
       throw new Error("Invalid phone number");
+    }
+    if (isTravel && field === "company") {
+      const schoolNameError = validateTravelSchoolName(value);
+      if (schoolNameError) {
+        notify.error(schoolNameError);
+        return false;
+      }
     }
     if (isGeneric && field === "companySize") {
       const employeeCount = Number(value);
@@ -10535,6 +10580,11 @@ const Leads = ({ initialListState = null } = {}) => {
         disableTruncation={disableTruncation}
         alwaysSelect={alwaysSelect}
         retainCurrentOption={isGeneric && field === 'status'}
+        validateValue={isTravel && field === "phone"
+          ? validateTravelLeadPhone
+          : isTravel && field === "company"
+            ? validateTravelSchoolName
+            : undefined}
       />
     </td>
   );
@@ -10762,7 +10812,10 @@ const Leads = ({ initialListState = null } = {}) => {
           field: "company",
           label: isTravel ? "School Name" : "Company",
           value: lead.company,
-          extraStyle: { color: "var(--text-secondary)" },
+          extraStyle: {
+            color: "var(--text-secondary)",
+            ...(isTravel ? { overflow: "visible", whiteSpace: "normal" } : {}),
+          },
         });
       case "phone":
         return renderBuiltInLeadCell({
@@ -10775,6 +10828,7 @@ const Leads = ({ initialListState = null } = {}) => {
           extraStyle: {
             color: "var(--text-secondary)",
             fontSize: "0.875rem",
+            ...(isTravel ? { overflow: "visible", whiteSpace: "normal" } : {}),
           },
         });
       case "whatsappPhone":

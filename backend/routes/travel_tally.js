@@ -14,6 +14,7 @@ const prisma = require("../lib/prisma");
 const { verifyToken } = require("../middleware/auth");
 const { requireTravelTenant } = require("../middleware/travelGuards");
 const { computeTcs } = require("../lib/tcsCalculation");
+const { computeInclusiveGst, gstRateForCategory } = require("../lib/gstCalculation");
 const { fiscalYearStart } = require("../lib/travelFiscalYear");
 const { getTenantSetting, setSetting } = require("../lib/tenantSettings");
 const { requirePermission } = require("../middleware/requirePermission");
@@ -54,6 +55,64 @@ const COST_CENTRE_SOURCE_LIMIT = 100;
 const COST_CENTRE_MAX_LIMIT = 100;
 const COST_CENTRE_MAX_PAGE = 1_000_000;
 const COST_CENTRE_SOURCE_TYPES = new Set(["ITINERARY", "TMC_TRIP", "QUOTE"]);
+const loadTmcPlanRates = async (tenantId, invoices) => {
+  const tripIds = [...new Set(invoices.filter((invoice) => invoice.subBrand === "tmc" && invoice.tripId).map((invoice) => invoice.tripId))];
+  if (!tripIds.length) return new Map();
+  const plans = await prisma.tripPaymentPlan.findMany({
+    where: { tripId: { in: tripIds }, trip: { is: { tenantId } } },
+    select: { tripId: true, gstRate: true },
+  });
+  const savedRates = new Map(plans.map((plan) => [plan.tripId, Number(plan.gstRate ?? gstRateForCategory("tour_package"))]));
+  return new Map(tripIds.map((tripId) => [tripId, savedRates.get(tripId) ?? gstRateForCategory("tour_package")]));
+};
+const tmcInclusiveTax = (invoice, planRates) => {
+  if (invoice.subBrand !== "tmc" || !planRates.has(invoice.tripId)) return null;
+  const rate = planRates.get(invoice.tripId);
+  return { ...computeInclusiveGst(invoice.totalAmount, rate), rate };
+};
+const moneyCents = (amount) => Math.round(Number(amount || 0) * 100);
+const normalizedGstState = (value) => String(value || "").trim().toUpperCase().replace(/^IN-/, "");
+const tallyInvoiceTax = (invoice, planRates, operatorState, contact) => {
+  const grossCents = moneyCents(invoice.totalAmount);
+  const tcsCents = moneyCents(invoice.tcsAmount);
+  const savedSplit = [invoice.cgstAmount, invoice.sgstAmount, invoice.igstAmount].map(moneyCents);
+  const splitCents = savedSplit.reduce((sum, cents) => sum + cents, 0);
+  const inclusive = invoice.totalTaxAmount == null && !splitCents ? tmcInclusiveTax({ ...invoice, totalAmount: (grossCents - tcsCents) / 100 }, planRates) : null;
+  const gstCents = splitCents || (invoice.totalTaxAmount != null ? moneyCents(invoice.totalTaxAmount) : moneyCents(inclusive?.gstAmount));
+  let [cgstCents, sgstCents, igstCents] = savedSplit;
+  let taxBlockedReason = null;
+  const supplierState = normalizedGstState(operatorState);
+  const customerState = normalizedGstState(invoice.placeOfSupply || contact?.billingStateCode || contact?.stateCode);
+  const usesTripGst = invoice.subBrand === "tmc" && planRates.has(invoice.tripId);
+  if (splitCents && invoice.totalTaxAmount != null && moneyCents(invoice.totalTaxAmount) !== splitCents) {
+    taxBlockedReason = "Saved GST components do not match the invoice GST total";
+  }
+  if (gstCents > 0 && !usesTripGst && (!/^[A-Z]{2}$/.test(supplierState) || !/^[A-Z]{2}$/.test(customerState))) {
+    taxBlockedReason = "Set the operator GST state and invoice customer billing state before exporting Sales";
+  } else if (gstCents > 0 && !splitCents && /^[A-Z]{2}$/.test(supplierState) && /^[A-Z]{2}$/.test(customerState)) {
+    if (supplierState === customerState) {
+      cgstCents = Math.round(gstCents / 2);
+      sgstCents = gstCents - cgstCents;
+    } else {
+      igstCents = gstCents;
+    }
+  } else if (gstCents > 0 && ((supplierState === customerState && igstCents > 0) || (supplierState !== customerState && (cgstCents > 0 || sgstCents > 0)))) {
+    taxBlockedReason = "Saved GST components conflict with the invoice place of supply";
+  }
+  const taxableCents = grossCents - gstCents - tcsCents;
+  if (gstCents < 0 || taxableCents < 0) taxBlockedReason = "Invoice GST and TCS exceed its total amount";
+  return {
+    totalAmount: grossCents / 100,
+    taxableAmount: taxableCents / 100,
+    gstAmount: gstCents / 100,
+    cgstAmount: cgstCents / 100,
+    sgstAmount: sgstCents / 100,
+    igstAmount: igstCents / 100,
+    tcsAmount: tcsCents / 100,
+    gstRate: invoice.subBrand === "tmc" && planRates.has(invoice.tripId) ? planRates.get(invoice.tripId) : inclusive?.rate ?? (invoice.igstPercent != null ? Number(invoice.igstPercent) : Number(invoice.cgstPercent || 0) + Number(invoice.sgstPercent || 0)),
+    taxBlockedReason,
+  };
+};
 const auditTally = (req, action, entityId, metadata = {}) =>
   writeAudit("TravelTally", action, entityId || 0, req.user.userId, req.travelTenant.id, metadata)
     .catch((error) => console.warn("[travel-tally] audit write failed:", error.message));
@@ -509,7 +568,14 @@ router.get("/tally/cost-centres", verifyToken, requireTravelTenant, requirePermi
     const sourceSkip = (sourcePage - 1) * sourceLimit;
     const [rows, itineraries, tmcTrips, quotes] = await Promise.all([
       prisma.travelTallyCostCentre.findMany({
-        where: { tenantId },
+        where: {
+          tenantId,
+          OR: [
+            { itinerary: { is: { status: { in: ["draft", "sent", "revised", "accepted", "advance_paid", "fully_paid"] } } } },
+            { tmcTrip: { is: { status: { in: ["confirmed", "in-trip", "completed"] } } } },
+            { quote: { is: { status: { in: ["Draft", "Sent", "Accepted"] } } } },
+          ],
+        },
         include: {
           itinerary: { select: { id: true, destination: true, subBrand: true } },
           tmcTrip: { select: { id: true, tripCode: true, destination: true } },
@@ -519,9 +585,9 @@ router.get("/tally/cost-centres", verifyToken, requireTravelTenant, requirePermi
         skip: rowSkip,
         take: limit + 1,
       }),
-      prisma.itinerary.findMany({ where: { tenantId }, select: { id: true, destination: true, subBrand: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: sourceSkip, take: sourceLimit + 1 }),
-      prisma.tmcTrip.findMany({ where: { tenantId }, select: { id: true, tripCode: true, destination: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: sourceSkip, take: sourceLimit + 1 }),
-      prisma.travelQuote.findMany({ where: { tenantId, itineraryId: null }, select: { id: true, subBrand: true, contact: { select: { name: true } } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: sourceSkip, take: sourceLimit + 1 }),
+      prisma.itinerary.findMany({ where: { tenantId, status: { in: ["draft", "sent", "revised", "accepted", "advance_paid", "fully_paid"] } }, select: { id: true, destination: true, subBrand: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: sourceSkip, take: sourceLimit + 1 }),
+      prisma.tmcTrip.findMany({ where: { tenantId, status: { in: ["confirmed", "in-trip", "completed"] } }, select: { id: true, tripCode: true, destination: true }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: sourceSkip, take: sourceLimit + 1 }),
+      prisma.travelQuote.findMany({ where: { tenantId, itineraryId: null, status: { in: ["Draft", "Sent", "Accepted"] } }, select: { id: true, subBrand: true, contact: { select: { name: true } } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: sourceSkip, take: sourceLimit + 1 }),
     ]);
     const hasMoreRows = rows.length > limit;
     const hasMoreSources = [itineraries, tmcTrips, quotes].some((items) => items.length > sourceLimit);
@@ -540,6 +606,66 @@ router.get("/tally/cost-centres", verifyToken, requireTravelTenant, requirePermi
   } catch (error) {
     console.error("[travel-tally] cost centres read failed:", error.message);
     res.status(500).json({ error: "Failed to load cost centres", code: "TALLY_COST_CENTRES_ERROR" });
+  }
+});
+
+router.get("/tally/cost-centres/:sourceType/:sourceId/financial-records", verifyToken, requireTravelTenant, requirePermission("tally", "read"), async (req, res) => {
+  const sourceType = String(req.params.sourceType || "").toUpperCase();
+  const sourceId = Number(req.params.sourceId);
+  if (!["ITINERARY", "TMC_TRIP", "QUOTE"].includes(sourceType) || !Number.isSafeInteger(sourceId) || sourceId <= 0) {
+    return res.status(400).json({ error: "Invalid trip or quote", code: "INVALID_COST_CENTRE_SOURCE" });
+  }
+  const tenantId = req.travelTenant.id;
+  const relation = sourceType === "ITINERARY" ? { itineraryId: sourceId } : sourceType === "TMC_TRIP" ? { tripId: sourceId } : { quoteId: sourceId };
+  try {
+    const [invoices, sourceRecord] = await Promise.all([
+      prisma.travelInvoice.findMany({
+        where: { tenantId, ...relation },
+        select: {
+          id: true, invoiceNum: true, participantId: true, status: true, totalAmount: true, currency: true,
+          dueDate: true, paidAt: true, createdAt: true,
+          lines: { select: { id: true, description: true, quantity: true, unitPrice: true, amount: true } },
+          schedule: { select: { id: true, milestoneOrder: true, expectedAmount: true, receivedAmount: true, expectedCurrency: true, dueDate: true, status: true, paidAt: true }, orderBy: { dueDate: "asc" } },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      }),
+      sourceType === "ITINERARY"
+        ? prisma.itinerary.findFirst({ where: { id: sourceId, tenantId }, select: { id: true, status: true, totalAmount: true, currency: true, advancePaidAmount: true, destination: true } })
+        : sourceType === "TMC_TRIP"
+          ? prisma.tmcTrip.findFirst({ where: { id: sourceId, tenantId }, select: { id: true, status: true, pricePerStudent: true, tripCode: true, destination: true, _count: { select: { participants: true } } } })
+          : prisma.travelQuote.findFirst({ where: { id: sourceId, tenantId }, select: { id: true, status: true, totalAmount: true, currency: true, validUntil: true, lines: { select: { id: true, description: true, quantity: true, unitPrice: true, amount: true } } } }),
+    ]);
+    if (!sourceRecord) return res.status(404).json({ error: "Trip or quote not found", code: "COST_CENTRE_SOURCE_NOT_FOUND" });
+    let participants = [];
+    if (sourceType === "TMC_TRIP") {
+      const [tripParticipants, installmentPayments] = await Promise.all([
+        prisma.tripParticipant.findMany({ where: { tripId: sourceId }, select: { id: true, fullName: true, parentName: true, parentEmail: true }, orderBy: [{ fullName: "asc" }, { id: "asc" }] }),
+        prisma.tripInstalmentPayment.findMany({ where: { tripId: sourceId }, select: { participantId: true, paidAmount: true } }),
+      ]);
+      const paidByParticipant = new Map();
+      for (const payment of installmentPayments) paidByParticipant.set(payment.participantId, (paidByParticipant.get(payment.participantId) || 0) + Number(payment.paidAmount || 0));
+      const invoiceByParticipant = new Map(invoices.filter((invoice) => invoice.participantId).map((invoice) => [invoice.participantId, invoice]));
+      participants = tripParticipants.map((participant) => {
+        const invoice = invoiceByParticipant.get(participant.id);
+        const total = Number(invoice?.totalAmount ?? sourceRecord.pricePerStudent ?? 0);
+        const paid = paidByParticipant.has(participant.id)
+          ? paidByParticipant.get(participant.id)
+          : (invoice?.schedule || []).reduce((sum, item) => sum + Number(item.receivedAmount || 0), 0);
+        return {
+          ...participant,
+          invoiceNum: invoice?.invoiceNum || null,
+          totalAmount: total,
+          paidAmount: paid,
+          balance: Math.max(total - paid, 0),
+          currency: invoice?.currency || "INR",
+          status: total > 0 && paid >= total ? "Paid" : paid > 0 ? "Partial" : "Pending",
+        };
+      });
+    }
+    res.json({ invoices, sourceRecord, participants });
+  } catch (error) {
+    console.error("[travel-tally] trip financial records read failed:", error.message);
+    res.status(500).json({ error: "Failed to load trip financial records", code: "TALLY_TRIP_FINANCIAL_RECORDS_ERROR" });
   }
 });
 
@@ -876,7 +1002,7 @@ router.post(
       if (subBrand && subBrand !== "all") invoiceWhere.subBrand = subBrand;
       const invoices = await prisma.travelInvoice.findMany({
         where: invoiceWhere,
-        select: { id: true, invoiceNum: true, subBrand: true, contactId: true, itineraryId: true, totalAmount: true, currency: true, status: true, createdAt: true, cgstAmount: true, sgstAmount: true, igstAmount: true, tcsAmount: true },
+        select: { id: true, invoiceNum: true, subBrand: true, contactId: true, participantId: true, itineraryId: true, tripId: true, placeOfSupply: true, totalAmount: true, currency: true, status: true, createdAt: true, totalTaxAmount: true, cgstAmount: true, sgstAmount: true, igstAmount: true, cgstPercent: true, sgstPercent: true, igstPercent: true, tcsAmount: true },
         orderBy: { createdAt: "asc" },
       });
       const payableWhere = { tenantId: req.travelTenant.id, status: { not: "cancelled" } };
@@ -892,12 +1018,49 @@ router.post(
         orderBy: { periodStart: "asc" },
       });
       const genericPayments = await prisma.payment.findMany({
-        where: { tenantId: req.travelTenant.id, status: "SUCCESS", metadata: { contains: "travel" } },
-        select: { id: true, amount: true, currency: true, gateway: true, gatewayId: true, paidAt: true, metadata: true },
+        where: { tenantId: req.travelTenant.id, status: { in: ["SUCCESS", "PAID", "CAPTURED"] }, OR: [
+          { invoiceId: { in: invoices.map((invoice) => invoice.id) } },
+          { metadata: { contains: '"travelInvoiceId"' } },
+          { metadata: { contains: '"invoiceNum"' } },
+          { metadata: { contains: '"tripId"' } },
+        ] },
+        select: { id: true, invoiceId: true, amount: true, currency: true, gateway: true, gatewayId: true, status: true, paidAt: true, metadata: true },
         orderBy: { paidAt: "asc" },
       });
+      const invoiceById = new Map(invoices.map((invoice) => [invoice.id, invoice]));
+      const invoiceByNumber = new Map(invoices.map((invoice) => [invoice.invoiceNum, invoice]));
+      const linkedPayments = genericPayments.flatMap((payment) => {
+        if (!["SUCCESS", "PAID", "CAPTURED"].includes(String(payment.status || "").toUpperCase())) return [];
+        const metadata = parseJson(payment.metadata, {});
+        const travelPayment = metadata.travelInvoiceId || metadata.invoiceNum || metadata.tripId ||
+          String(metadata.kind || metadata.type || "").toLowerCase().includes("travel");
+        if (!travelPayment) return [];
+        const invoice = invoiceById.get(Number(metadata.travelInvoiceId)) ||
+          invoiceById.get(Number(payment.invoiceId)) ||
+          invoiceByNumber.get(metadata.invoiceNum) ||
+          invoices.find((item) => item.tripId && item.participantId &&
+            Number(metadata.tripId) === item.tripId && Number(metadata.participantId) === item.participantId);
+        return invoice && Number(payment.amount) > 0 ? [{ payment, invoice }] : [];
+      });
+      const [gstTenant, gstContacts, tmcPlanRates] = await Promise.all([
+        prisma.tenant.findUnique({ where: { id: req.travelTenant.id }, select: { gstStateCode: true } }),
+        invoices.length ? prisma.contact.findMany({ where: { tenantId: req.travelTenant.id, id: { in: invoices.map((invoice) => invoice.contactId) } }, select: { id: true, billingStateCode: true, stateCode: true } }) : [],
+        loadTmcPlanRates(req.travelTenant.id, invoices),
+      ]);
+      const contactById = new Map(gstContacts.map((contact) => [contact.id, contact]));
+      const taxByInvoice = new Map(invoices.map((invoice) => [invoice.id, tallyInvoiceTax(invoice, tmcPlanRates, gstTenant?.gstStateCode, contactById.get(invoice.contactId))]));
+      const withheldInvoiceIds = invoices.filter((invoice) => invoice.status !== "Paid" || taxByInvoice.get(invoice.id)?.taxBlockedReason).map((invoice) => invoice.id);
+      if (withheldInvoiceIds.length) {
+        await prisma.travelTallySyncQueue.updateMany({
+          where: { tenantId: req.travelTenant.id, sourceType: "TRAVEL_INVOICE", transactionType: "SALES", sourceId: { in: withheldInvoiceIds }, status: { not: "SYNCED" } },
+          data: { status: "CANCELLED" },
+        });
+      }
       const prepared = [];
       for (const invoice of invoices) {
+        const tax = taxByInvoice.get(invoice.id);
+        if (invoice.status !== "Paid" || tax.taxBlockedReason) continue;
+        const unsplitGst = Math.round((tax.gstAmount - tax.cgstAmount - tax.sgstAmount - tax.igstAmount) * 100) / 100;
         prepared.push(await enqueueTransaction({
           tenantId: req.travelTenant.id,
           subBrand: invoice.subBrand,
@@ -905,11 +1068,11 @@ router.post(
           sourceId: invoice.id,
           reference: invoice.invoiceNum,
           transactionType: "SALES",
-          tripId: invoice.itineraryId,
+          tripId: invoice.itineraryId || invoice.tripId,
           partyName: `Customer #${invoice.contactId}`,
           amount: invoice.totalAmount,
           voucherType: "SALES",
-          payload: { invoiceId: invoice.id, invoiceNumber: invoice.invoiceNum, contactId: invoice.contactId, totalAmount: Number(invoice.totalAmount || 0), taxableAmount: Number(invoice.totalAmount || 0) - Number(invoice.cgstAmount || 0) - Number(invoice.sgstAmount || 0) - Number(invoice.igstAmount || 0) - Number(invoice.tcsAmount || 0), cgstAmount: Number(invoice.cgstAmount || 0), sgstAmount: Number(invoice.sgstAmount || 0), igstAmount: Number(invoice.igstAmount || 0), tcsAmount: Number(invoice.tcsAmount || 0), currency: invoice.currency, status: invoice.status },
+          payload: { invoiceId: invoice.id, invoiceNumber: invoice.invoiceNum, contactId: invoice.contactId, tmcTripId: invoice.tripId, costCentreCode: invoice.tripId ? `TMC-TRIP-${invoice.tripId}` : invoice.itineraryId ? `TRIP-${invoice.itineraryId}` : null, totalAmount: tax.totalAmount, taxableAmount: tax.taxableAmount, gstAmount: unsplitGst, totalGstAmount: tax.gstAmount, gstRate: tax.gstRate, cgstAmount: tax.cgstAmount, sgstAmount: tax.sgstAmount, igstAmount: tax.igstAmount, tcsAmount: tax.tcsAmount, currency: invoice.currency, status: invoice.status },
         }));
       }
       for (const payable of payables) {
@@ -940,21 +1103,23 @@ router.post(
           payload: { commissionId: salary.id, employeeName: salary.employeeName, periodStart: salary.periodStart, periodEnd: salary.periodEnd, incentive: Number(salary.commission || 0), totalSales: Number(salary.totalSales || 0) },
         }));
       }
-      for (const payment of genericPayments) {
+      for (const { payment, invoice } of linkedPayments) {
         prepared.push(await enqueueTransaction({
           tenantId: req.travelTenant.id,
-          sourceType: "TRAVEL_PAYMENT",
+          subBrand: invoice.subBrand,
+          sourceType: "TRAVEL_INVOICE_PAYMENT",
           sourceId: payment.id,
-          reference: payment.gatewayId || `PAY-${payment.id}`,
+          reference: `REC-PAY-${payment.id}`,
           transactionType: "RECEIPT",
-          partyName: "Travel customer",
+          tripId: invoice.itineraryId || invoice.tripId,
+          partyName: `Customer #${invoice.contactId}`,
           amount: payment.amount,
           voucherType: "RECEIPT",
-          payload: { paymentId: payment.id, amount: Number(payment.amount || 0), currency: payment.currency, method: payment.gateway, reference: payment.gatewayId, paidAt: payment.paidAt },
+          payload: { paymentId: payment.id, invoiceId: invoice.id, invoiceNum: invoice.invoiceNum, contactId: invoice.contactId, tmcTripId: invoice.tripId, costCentreCode: invoice.tripId ? `TMC-TRIP-${invoice.tripId}` : invoice.itineraryId ? `TRIP-${invoice.itineraryId}` : null, amount: Number(payment.amount || 0), currency: payment.currency, method: payment.gateway, gatewayReference: payment.gatewayId, paidAt: payment.paidAt, billReference: null },
         }));
       }
-      await auditTally(req, "PREPARE_SYNC_QUEUE", 0, { prepared: prepared.filter(Boolean).length, invoices: invoices.length, payables: payables.length, salaryRows: salaryRows.length, genericPayments: genericPayments.length });
-      res.json({ prepared: prepared.filter(Boolean).length, invoices: invoices.length, payables: payables.length, salaryRows: salaryRows.length, genericPayments: genericPayments.length, connection: "DEFERRED" });
+      await auditTally(req, "PREPARE_SYNC_QUEUE", 0, { prepared: prepared.filter(Boolean).length, invoices: invoices.filter((invoice) => invoice.status === "Paid").length, payables: payables.length, salaryRows: salaryRows.length, genericPayments: linkedPayments.length });
+      res.json({ prepared: prepared.filter(Boolean).length, invoices: invoices.filter((invoice) => invoice.status === "Paid").length, payables: payables.length, salaryRows: salaryRows.length, genericPayments: linkedPayments.length, connection: "DEFERRED" });
     } catch (error) {
       console.error("[travel-tally] queue preparation failed:", error.message);
       res.status(500).json({ error: "Failed to prepare Tally transactions", code: "TALLY_QUEUE_PREPARE_ERROR" });
@@ -1095,6 +1260,36 @@ router.get(
       if (!row) return res.status(404).json({ error: "Queued transaction not found", code: "NOT_FOUND" });
       let payload = {};
       try { payload = JSON.parse(row.payloadJson || "{}"); } catch (_) { payload = { raw: row.payloadJson }; }
+      if (row.sourceType === "TRAVEL_INVOICE" && row.transactionType === "SALES") {
+        const currentInvoice = await prisma.travelInvoice.findFirst({
+          where: { id: Number(payload.invoiceId || row.sourceId), tenantId: req.travelTenant.id },
+          select: { id: true, subBrand: true, tripId: true, contactId: true, placeOfSupply: true, status: true, totalAmount: true, totalTaxAmount: true, cgstAmount: true, sgstAmount: true, igstAmount: true, cgstPercent: true, sgstPercent: true, igstPercent: true, tcsAmount: true },
+        });
+        if (currentInvoice?.status !== "Paid") {
+          return res.status(409).json({ error: "Sales voucher is available only after the invoice is fully paid", code: "INVOICE_NOT_FULLY_PAID" });
+        }
+        const [operator, contact, planRates] = await Promise.all([
+          prisma.tenant.findUnique({ where: { id: req.travelTenant.id }, select: { gstStateCode: true } }),
+          prisma.contact.findFirst({ where: { id: currentInvoice.contactId, tenantId: req.travelTenant.id }, select: { billingStateCode: true, stateCode: true } }),
+          loadTmcPlanRates(req.travelTenant.id, [currentInvoice]),
+        ]);
+        const tax = tallyInvoiceTax(currentInvoice, planRates, operator?.gstStateCode, contact);
+        if (tax.taxBlockedReason) {
+          return res.status(409).json({ error: tax.taxBlockedReason, code: "SALES_GST_STATE_REQUIRED" });
+        }
+        payload = {
+          ...payload,
+          totalAmount: tax.totalAmount,
+          taxableAmount: tax.taxableAmount,
+          gstAmount: Math.round((tax.gstAmount - tax.cgstAmount - tax.sgstAmount - tax.igstAmount) * 100) / 100,
+          totalGstAmount: tax.gstAmount,
+          gstRate: tax.gstRate,
+          cgstAmount: tax.cgstAmount,
+          sgstAmount: tax.sgstAmount,
+          igstAmount: tax.igstAmount,
+          tcsAmount: tax.tcsAmount,
+        };
+      }
       const mappingCandidates = [];
       if (row.transactionType === "SALES" && payload.contactId) mappingCandidates.push({ sourceType: "CUSTOMER", sourceKey: sourceKey("CUSTOMER", payload.contactId), transactionType: "SALES" });
       if (row.transactionType === "PURCHASE" && payload.supplierId) mappingCandidates.push({ sourceType: "SUPPLIER", sourceKey: sourceKey("SUPPLIER", payload.supplierId), transactionType: "PURCHASE" });
@@ -1150,15 +1345,15 @@ router.get(
         }
         if (billAllocation && !billAllocation.onAccount) payload.billAllocation = billAllocation;
       }
-      if (!payload.accountingLines && row.transactionType === "SALES" && [payload.cgstAmount, payload.sgstAmount, payload.igstAmount, payload.tcsAmount].some((value) => Number(value || 0) > 0)) {
-        const taxKeys = ["CGST", "SGST", "IGST", "TCS"];
+      if (!payload.accountingLines && row.transactionType === "SALES" && [payload.gstAmount, payload.cgstAmount, payload.sgstAmount, payload.igstAmount, payload.tcsAmount].some((value) => Number(value || 0) > 0)) {
+        const taxKeys = ["GST", "CGST", "SGST", "IGST", "TCS"];
         const taxMappings = await prisma.travelTallyMapping.findMany({ where: { tenantId: req.travelTenant.id, subBrand: row.subBrand, sourceType: "TAX", transactionType: "TAX", sourceKey: { in: taxKeys.map((key) => sourceKey("TAX", key)) } }, include: { tallyLedger: true } });
         const taxLedger = Object.fromEntries(taxMappings.map((mapping) => [mapping.sourceKey.split(":").pop(), mapping.tallyLedger?.ledgerName]));
         const total = Number(row.amount || 0);
-        const taxTotal = Number(payload.cgstAmount || 0) + Number(payload.sgstAmount || 0) + Number(payload.igstAmount || 0) + Number(payload.tcsAmount || 0);
+        const taxTotal = Number(payload.gstAmount || 0) + Number(payload.cgstAmount || 0) + Number(payload.sgstAmount || 0) + Number(payload.igstAmount || 0) + Number(payload.tcsAmount || 0);
         const taxable = Math.max(0, Number(payload.taxableAmount ?? (total - taxTotal)));
         payload.accountingLines = [{ ledger: partyLedgerName || row.partyName || "Party Ledger", debit: total, credit: 0 }, { ledger: "Sales Ledger", debit: 0, credit: taxable }];
-        [["CGST", payload.cgstAmount, "Output CGST"], ["SGST", payload.sgstAmount, "Output SGST"], ["IGST", payload.igstAmount, "Output IGST"], ["TCS", payload.tcsAmount, "TCS Payable"]].forEach(([key, value, fallback]) => { if (Number(value || 0) > 0) payload.accountingLines.push({ ledger: taxLedger[key] || fallback, debit: 0, credit: Number(value) }); });
+        [["GST", payload.gstAmount, "Output GST"], ["CGST", payload.cgstAmount, "Output CGST"], ["SGST", payload.sgstAmount, "Output SGST"], ["IGST", payload.igstAmount, "Output IGST"], ["TCS", payload.tcsAmount, "TCS Payable"]].forEach(([key, value, fallback]) => { if (Number(value || 0) > 0) payload.accountingLines.push({ ledger: taxLedger[key] || fallback, debit: 0, credit: Number(value) }); });
       }
       payload.accountingLines = payload.accountingLines || buildVoucherLines({ transactionType: row.transactionType, partyName: partyLedgerName || row.partyName, amount: row.amount, debitLedger: row.transactionType === "PAYMENT" ? ["OFFICE_EXPENSE", "TRIP_EXPENSE"].includes(row.sourceType) ? resolvedMapping?.tallyLedger?.ledgerName : partyLedgerName : row.transactionType === "RECEIPT" ? paymentMapping?.tallyLedger?.ledgerName : resolvedMapping?.sourceType === "PAYMENT" || resolvedMapping?.sourceType === "EXPENSE" || resolvedMapping?.sourceType === "SALARY" ? resolvedMapping.tallyLedger?.ledgerName : null, creditLedger: paymentMapping?.tallyLedger?.ledgerName || (row.transactionType === "PAYMENT" && resolvedMapping?.sourceType === "PAYMENT" ? resolvedMapping.tallyLedger?.ledgerName : null) });
       payload.totalDebit = payload.accountingLines.reduce((sum, line) => sum + Number(line.debit || 0), 0);
@@ -1330,10 +1525,12 @@ router.get(
             select: {
               id: true,
               invoiceNum: true,
+              subBrand: true,
               status: true,
               createdAt: true,
               itineraryId: true,
               tripId: true,
+              placeOfSupply: true,
               totalAmount: true,
               currency: true,
               contactId: true,
@@ -1696,7 +1893,7 @@ router.get(
       const contacts = contactIds.length
         ? await prisma.contact.findMany({
             where: { tenantId: req.travelTenant.id, id: { in: contactIds } },
-            select: { id: true, name: true, email: true },
+            select: { id: true, name: true, email: true, billingStateCode: true, stateCode: true },
           })
         : [];
       const contactMap = Object.fromEntries(
@@ -1876,23 +2073,27 @@ router.get(
 
       // Shape invoice rows for Payments received, including GST/TCS values
       // and the itinerary used by the frontend report tables.
+      const tmcPlanRates = await loadTmcPlanRates(req.travelTenant.id, invoices);
+      const operator = await prisma.tenant.findUnique({ where: { id: req.travelTenant.id }, select: { gstStateCode: true } });
       const customerDetails = invoices.map((invoice) => {
         const hasPersistedGst =
           invoice.totalTaxAmount != null ||
           invoice.cgstAmount != null ||
           invoice.sgstAmount != null ||
           invoice.igstAmount != null;
-        const gstAmount =
+        const inclusiveTax = hasPersistedGst ? null : tmcInclusiveTax(invoice, tmcPlanRates);
+        const gstAmount = inclusiveTax?.gstAmount ?? (
           invoice.totalTaxAmount != null
             ? Number(invoice.totalTaxAmount)
             : Number(invoice.cgstAmount || 0) +
               Number(invoice.sgstAmount || 0) +
-              Number(invoice.igstAmount || 0);
-        const gstRate =
+              Number(invoice.igstAmount || 0));
+        const gstRate = inclusiveTax?.rate ?? (
           invoice.igstPercent != null
             ? Number(invoice.igstPercent)
             : Number(invoice.cgstPercent || 0) +
-              Number(invoice.sgstPercent || 0);
+              Number(invoice.sgstPercent || 0));
+        const tax = tallyInvoiceTax(invoice, tmcPlanRates, operator?.gstStateCode, contactMap[invoice.contactId]);
         const quoteTaxAmount = Number(invoice.quote?.gstTcsAmount || 0);
         const quoteTaxRate = Number(invoice.quote?.gstTcsPercent || 0);
         const invoiceTotal = Number(invoice.totalAmount || 0);
@@ -1918,18 +2119,22 @@ router.get(
           transactionDate: invoice.createdAt,
           createdAt: invoice.createdAt,
           invoiceTotal,
-          taxableAmount: Math.max(0, invoiceTotal - gstAmount - Number(invoice.tcsAmount || 0)),
+          taxableAmount: tax.taxableAmount,
           outstandingAmount: Math.max(0, invoiceTotal - received),
           status: invoice.status,
-          gstAmount,
-          gstRate: hasPersistedGst ? gstRate : quoteTaxRate,
-          gstRetrieved: hasPersistedGst || invoice.quote?.gstTcsAmount != null,
+          gstAmount: tax.gstAmount,
+          cgstAmount: tax.cgstAmount,
+          sgstAmount: tax.sgstAmount,
+          igstAmount: tax.igstAmount,
+          gstRate: hasPersistedGst || inclusiveTax ? tax.gstRate : quoteTaxRate,
+          taxBlockedReason: tax.taxBlockedReason,
+          gstRetrieved: hasPersistedGst || Boolean(inclusiveTax) || invoice.quote?.gstTcsAmount != null,
           tcsAmount: Number(invoice.tcsAmount || 0),
           tcsRate: invoice.tcsRate == null ? null : Number(invoice.tcsRate),
-          gstTcsAmount: hasPersistedGst
+          gstTcsAmount: hasPersistedGst || inclusiveTax
             ? gstAmount + Number(invoice.tcsAmount || 0)
             : quoteTaxAmount,
-          gstTcsRate: hasPersistedGst
+          gstTcsRate: hasPersistedGst || inclusiveTax
             ? gstRate + Number(invoice.tcsRate || 0)
             : quoteTaxRate,
           itineraryId: invoice.itineraryId,

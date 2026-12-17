@@ -302,6 +302,32 @@ function markLiveVouchersForAlter(xml, presence) {
   return { xml: transformed, altered };
 }
 
+function reallocateExistingReceipts(xml, filtered, presence) {
+  const sales = new Set([...previouslyExportedVoucherKeys(xml)]
+    .filter((key) => key.startsWith("Sales\u0000"))
+    .map((key) => key.split("\u0000")[1]));
+  const newSales = previouslyExportedVoucherKeys(filtered.xml);
+  if (!sales.size) return filtered;
+  const amendments = [];
+  String(xml || "").replace(/<TALLYMESSAGE\b[^>]*>[\s\S]*?<\/TALLYMESSAGE>/gi, (message) => {
+    const allocation = receiptAllocation(message);
+    if (!allocation || !sales.has(allocation.billReference) ||
+      !(presence.has(`Sales\u0000${allocation.billReference}`) || newSales.has(`Sales\u0000${allocation.billReference}`)) ||
+      !/<BILLTYPE>Agst Ref<\/BILLTYPE>/i.test(message) ||
+      !presence.has(`Receipt\u0000${allocation.reference}`)) return message;
+    const amended = markLiveVouchersForAlter(message, presence);
+    amendments.push(amended.xml);
+    return message;
+  });
+  if (!amendments.length) return filtered;
+  return {
+    ...filtered,
+    xml: filtered.xml.replace(/<\/REQUESTDATA>/i, `${amendments.join("")}</REQUESTDATA>`),
+    included: filtered.included + amendments.length,
+    skipped: Math.max(0, filtered.skipped - amendments.length),
+  };
+}
+
 function costCentreCodesFromMastersXml(xml) {
   return [...String(xml || "").matchAll(/<COSTCENTRE\b[^>]*\bNAME\s*=\s*["']([^"']+)["']/gi)]
     .map((match) => match[1].trim())
@@ -528,10 +554,16 @@ router.post("/push", ...guards, requirePermission("tally", "export"), async (req
       }
     }
     const filteredVouchers = omitPreviouslyExportedVouchers(vouchersXml, exportedKeys, legacyCoverage, legacyFingerprints);
+    let reconciledVouchers;
+    try {
+      reconciledVouchers = reallocateExistingReceipts(vouchersXml, filteredVouchers, tallyPresence);
+    } catch (error) {
+      return res.status(409).json({ error: error.message, code: error.code || "TALLY_RECONCILIATION_FAILED" });
+    }
     const existingCurrentKeys = new Set([...currentVoucherKeys].filter((key) => tallyPresence.has(key)));
     // If a trip has old and new vouchers together, skip the old vouchers and
     // import the new ones. Offer an update only when every voucher exists.
-    if (shouldOfferExistingVoucherUpdate(existingCurrentKeys, filteredVouchers) && !forceRepush && !updateExisting) {
+    if (shouldOfferExistingVoucherUpdate(existingCurrentKeys, reconciledVouchers) && !forceRepush && !updateExisting) {
       return res.status(409).json({
         error: `${existingCurrentKeys.size} voucher(s) still exist in Tally. Update them, re-upload all as new vouchers, or cancel.`,
         code: "TALLY_EXISTING_VOUCHERS_FOUND",
@@ -545,7 +577,7 @@ router.post("/push", ...guards, requirePermission("tally", "export"), async (req
         ? { xml: vouchersXml, included: voucherCount(vouchersXml), skipped: 0, partialLegacyMatches: [] }
         : updateExisting
           ? { ...markLiveVouchersForAlter(vouchersXml, tallyPresence), included: voucherCount(vouchersXml), skipped: 0, partialLegacyMatches: [] }
-          : filteredVouchers;
+          : reconciledVouchers;
     } catch (error) {
       return res.status(409).json({ error: error.message, code: error.code || "TALLY_RECONCILIATION_FAILED" });
     }
@@ -612,6 +644,7 @@ router.__testHooks = {
   buildVoucherPresenceRequest,
   liveVoucherPresence,
   markLiveVouchersForAlter,
+  reallocateExistingReceipts,
   validateImportXml,
   legacyPurchasePaymentEntries,
   omitPreviouslyExportedVouchers,

@@ -113,6 +113,23 @@ describe("travel Tally connector routes", () => {
     expect(result.xml).toContain('<VOUCHER VCHTYPE="Receipt" ACTION="Create">');
   });
 
+  test("reallocates an existing On Account receipt when its Sales bill is first created", () => {
+    const incoming = '<ENVELOPE><REQUESTDATA><TALLYMESSAGE><VOUCHER VCHTYPE="Sales" ACTION="Create"><REFERENCE>INV-1</REFERENCE></VOUCHER></TALLYMESSAGE><TALLYMESSAGE><VOUCHER VCHTYPE="Receipt" ACTION="Create"><REFERENCE>REC-PAY-1</REFERENCE><BILLALLOCATIONS.LIST><NAME>INV-1</NAME><BILLTYPE>Agst Ref</BILLTYPE><AMOUNT>400.00</AMOUNT></BILLALLOCATIONS.LIST></VOUCHER></TALLYMESSAGE></REQUESTDATA></ENVELOPE>';
+    const presence = new Map([["Receipt\u0000REC-PAY-1", ["501"]]]);
+    const filtered = connectorRouter.__testHooks.omitPreviouslyExportedVouchers(incoming, new Set(["Receipt\u0000REC-PAY-1"]), new Map(), new Map());
+    const result = connectorRouter.__testHooks.reallocateExistingReceipts(incoming, filtered, presence);
+    expect(result.xml).toContain('VCHTYPE="Sales" ACTION="Create"');
+    expect(result.xml).toContain('TAGNAME="Master ID" TAGVALUE="501" ACTION="Alter"');
+    expect(result.xml).toContain('<NAME>INV-1</NAME><BILLTYPE>Agst Ref</BILLTYPE>');
+    expect(result.included).toBe(2);
+    const allLive = new Map([...presence, ["Sales\u0000INV-1", ["600"]]]);
+    const retryFiltered = connectorRouter.__testHooks.omitPreviouslyExportedVouchers(incoming, new Set(["Receipt\u0000REC-PAY-1", "Sales\u0000INV-1"]), new Map(), new Map());
+    const retry = connectorRouter.__testHooks.reallocateExistingReceipts(incoming, retryFiltered, allLive);
+    expect(retry.included).toBe(1);
+    expect(retry.xml).toContain('TAGNAME="Master ID" TAGVALUE="501" ACTION="Alter"');
+    expect(retry.xml).not.toContain('VCHTYPE="Sales" ACTION="Create"');
+  });
+
   test("allows the Paid Sales cost category master", () => {
     expect(connectorRouter.__testHooks.validateImportXml(SAFE_COST_CATEGORY_XML, "masters").valid).toBe(true);
   });

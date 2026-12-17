@@ -274,6 +274,28 @@ function parseSubBrandConfigSafe(raw) {
   }
 }
 
+router.get("/company-profile", verifyToken, verifyRole(["ADMIN", "MANAGER"]), requireTravelTenant, async (req, res) => {
+  const tenant = await prisma.tenant.findUnique({ where: { id: req.travelTenant.id }, select: { subBrandConfigJson: true } });
+  const cfg = parseSubBrandConfigSafe(tenant?.subBrandConfigJson);
+  res.json({ companyProfile: cfg.companyProfile || {} });
+});
+
+router.put("/company-profile", verifyToken, verifyRole(["ADMIN"]), requireTravelTenant, async (req, res) => {
+  const companyProfile = {
+    companyName: String(req.body?.companyName || "").trim().slice(0, 200),
+    address: String(req.body?.address || "").trim().slice(0, 1000),
+    gstin: String(req.body?.gstin || "").trim().toUpperCase(),
+  };
+  if (companyProfile.gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9]Z[0-9A-Z]$/.test(companyProfile.gstin)) {
+    return res.status(400).json({ error: "GSTIN must be a valid 15-character GSTIN", code: "INVALID_GSTIN" });
+  }
+  const tenant = await prisma.tenant.findUnique({ where: { id: req.travelTenant.id }, select: { subBrandConfigJson: true } });
+  const cfg = parseSubBrandConfigSafe(tenant?.subBrandConfigJson);
+  cfg.companyProfile = companyProfile;
+  await prisma.tenant.update({ where: { id: req.travelTenant.id }, data: { subBrandConfigJson: JSON.stringify(cfg) } });
+  res.json({ companyProfile });
+});
+
 router.get(
   "/tmc/booking-link-config",
   verifyToken,

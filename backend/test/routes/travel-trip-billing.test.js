@@ -594,16 +594,41 @@ describe('PUT /api/travel/trips/:tripId/payment-plan', () => {
     const res = await request(makeApp())
       .put('/api/travel/trips/100/payment-plan')
       .set('Authorization', `Bearer ${tokenFor('ADMIN')}`)
-      .send({ instalmentsJson, graceDays: 7 });
+      .send({ instalmentsJson, graceDays: 7, gstRate: 12 });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ id: 8, graceDays: 7 });
     expect(prisma.tripPaymentPlan.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { tripId: 100 },
-        create: expect.objectContaining({ tripId: 100, graceDays: 7 }),
-        update: expect.objectContaining({ graceDays: 7 }),
+        create: expect.objectContaining({ tripId: 100, graceDays: 7, gstRate: 12 }),
+        update: expect.objectContaining({ graceDays: 7, gstRate: 12 }),
       }),
     );
+  });
+
+  test('rejects an invalid GST rate before upserting', async () => {
+    const instalmentsJson = JSON.stringify([{ dueDate: '2099-06-01', amount: 5000 }]);
+    const res = await request(makeApp())
+      .put('/api/travel/trips/100/payment-plan')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`)
+      .send({ instalmentsJson, gstRate: 101 });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'INVALID_GST_RATE' });
+    expect(prisma.tripPaymentPlan.upsert).not.toHaveBeenCalled();
+  });
+
+  test('defaults a new plan to the configured tour-package rate', async () => {
+    const instalmentsJson = JSON.stringify([{ dueDate: '2099-06-01', amount: 5000 }]);
+    prisma.tripPaymentPlan.upsert.mockResolvedValue({ id: 8, tripId: 100, instalmentsJson, gstRate: 5 });
+    const res = await request(makeApp())
+      .put('/api/travel/trips/100/payment-plan')
+      .set('Authorization', `Bearer ${tokenFor('ADMIN')}`)
+      .send({ instalmentsJson });
+    expect(res.status).toBe(200);
+    expect(prisma.tripPaymentPlan.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ gstRate: 5 }),
+      update: expect.not.objectContaining({ gstRate: expect.anything() }),
+    }));
   });
 
   test('past due date returns 400 PAST_DUE_DATE without upserting', async () => {

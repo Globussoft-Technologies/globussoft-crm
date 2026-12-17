@@ -6,7 +6,7 @@ import { fetchApi } from "../../../utils/api";
 import { formatMoney } from "../../../utils/money";
 import { useNotify } from "../../../utils/notify";
 import { getTripLedgerRows, rowMatchesTrip } from "./tallyMath";
-import { buildTallyMastersXml, buildTallyXml, buildVoucherRows } from "./tallyExportBuilder";
+import { buildTallyMastersXml, buildTallyXml, buildVoucherRows, salesVoucherBreakdown } from "./tallyExportBuilder";
 import { useTravelTallyMaster } from "./useTravelTallyMaster";
 import { downloadTallyConnectorPackage, fetchTallyConnectorBinary, fetchTallyConnectorDeploymentFiles } from "./tallyConnectorConfig";
 import TallySectionNav from "./TallySectionNav";
@@ -367,6 +367,7 @@ export default function TallyExportPreviewPage() {
     }
   };
   const previewData = buildTripExport();
+  const blockedSales = customers.filter((row) => String(row.status || "").toLowerCase() === "paid" && row.taxBlockedReason);
   const previewRows = previewData?.voucherRows.slice(1) || [];
   const previewOptions = getTallyPreviewOptions(previewRows);
   const selectedPreview = previewOptions.find((option) => option.value === tallyPreviewSelection) || previewOptions[0];
@@ -514,9 +515,15 @@ export default function TallyExportPreviewPage() {
     <section style={card}>
       <div style={header}><div><span style={eyebrow}>Tally Export Preview</span><h1 style={{ margin: "5px 0 0" }}>{summary.label}</h1><p style={muted}>Complete trip accounting details prepared for direct Tally push.</p></div></div>
       <div style={detailsGrid}><Detail label="Trip ID" value={`#${trip.id}`} /><Detail label="Status" value={summary.status} /><Detail label="Trip Code" value={trip.tripCode} /><Detail label="Destination" value={trip.destination} /><Detail label="Start Date" value={trip.startDate || trip.fromDate} /><Detail label="End Date" value={trip.endDate || trip.toDate} /><Detail label="Company" value={master.companyName} /><Detail label="Sub-brand" value={subBrandLabel(trip.subBrand || subBrandFilter)} /></div>
-      <div style={voucher}><div style={voucherHeader}>Tally voucher summary <span>Globussoft</span></div><div style={summaryGrid}><Metric label="Paid sales" value={summary.sales} /><Metric label="Unpaid sales" value={summary.unpaidSales} /><Metric label="Purchase" value={summary.purchase} /><Metric label="Cash profit / loss" value={summary.profit} positive={summary.profit >= 0} /><Metric label="Accrual profit / loss" value={summary.accrualProfit} positive={summary.accrualProfit >= 0} /></div></div>
+      <div style={voucher}><div style={voucherHeader}>Tally voucher summary <span>Globussoft</span></div><div style={summaryGrid}><Metric label="Paid sales" value={summary.sales} /><Metric label="Unpaid sales" value={summary.unpaidSales} /><Metric label="Purchase" value={summary.purchase} /><Metric label="GST" value={summary.gst || 0} /><Metric label="Cash profit / loss" value={summary.profit} positive={summary.profit >= 0} /><Metric label="Accrual profit / loss" value={summary.accrualProfit} positive={summary.accrualProfit >= 0} /></div></div>
+      {blockedSales.length > 0 && <p role="alert" style={guidelinesPanel}>Sales export is blocked for {blockedSales.length} paid invoice{blockedSales.length === 1 ? "" : "s"}: {blockedSales[0].taxBlockedReason}. Receipt vouchers can still be exported On Account.</p>}
       <TallyPreviewSelector options={previewOptions} value={selectedPreview?.value || ""} onChange={setTallyPreviewSelection} />
       {selectedPreview?.kind === "voucher" ? <TallyVoucherPreview row={selectedPreview.row} companyName={master.companyName} /> : selectedPreview ? <TallyLedgerPreview ledger={selectedPreview.ledger} rows={previewRows} /> : <p style={muted}>No voucher or ledger data available for preview.</p>}
+    </section>
+    <section style={card}>
+      <h2 style={sectionTitle}>GST vouchers</h2>
+      <p style={muted}>Sales vouchers with their taxable amount and GST ledger amount.</p>
+      {previewRows.filter((row) => row[1] === "Sales").length ? <div style={{ overflowX: "auto" }}><table style={table}><thead><tr>{["Invoice", "Customer", "Base amount", "GST", "Total"].map((label) => <th key={label} style={th}>{label}</th>)}</tr></thead><tbody>{previewRows.filter((row) => row[1] === "Sales").map((row, index) => { const breakdown = salesVoucherBreakdown(row); const gst = breakdown.taxEntries.filter((entry) => entry.ledger !== "TCS Collected").reduce((sum, entry) => sum + entry.amount, 0); return <tr key={`${row[5]}-${index}`}><td style={td}>{row[5]}</td><td style={td}>{row[3]}</td><td style={td}>{formatMoney(breakdown.taxable)}</td><td style={td}>{formatMoney(gst)}</td><td style={td}>{formatMoney(breakdown.gross)}</td></tr>; })}</tbody></table></div> : <p style={muted}>No Sales vouchers are ready for this trip yet. Partial invoices remain receipt-only.</p>}
     </section>
     <section style={card}><h2 style={sectionTitle}>All trip records</h2><RecordTable title="Customer invoices & receipts" rows={customers} columns={["name", "reference", "invoiceTotal", "amount"]} labels={["Party", "Reference", "Invoice", "Received"]} /><RecordTable title="Expenses" rows={payables} columns={["name", "reference", "amount", "status"]} labels={["Supplier", "Reference", "Amount", "Status"]} /></section>
     <div style={bottomPush}><div style={connectorButtons}><PermissionGate module="tally" action="export"><button type="button" onClick={pushTripDirectly} disabled={pushing} title={connectorStatus?.online ? "Send masters and vouchers directly to local Tally" : "Connector offline: download XML files for manual import into Tally"} style={{ ...downloadButton, background: !pushing ? "#ea580c" : "#64748b", borderColor: !pushing ? "#ea580c" : "#64748b", cursor: !pushing ? "pointer" : "not-allowed" }}><UploadCloud size={16} /> {pushing ? "Pushing…" : "Push directly to Tally"}</button></PermissionGate></div><label style={educationalToggle}><input type="checkbox" checked={educationalMode} onChange={(event) => { const enabled = event.target.checked; setEducationalMode(enabled); try { window.localStorage.setItem("travel-tally-educational-mode", String(enabled)); } catch (_) { /* optional preference */ } }} /> Tally is running in Educational Mode <small>(uses the first day of each month)</small></label></div>
@@ -576,9 +583,7 @@ function countPendingTripVouchers({ tripId, customers, payments, payables, lastS
   let count = 0;
   customers.filter((row) => rowMatchesTrip(row, tripId)).forEach((row) => {
     const invoiceAdded = addedAfterSync(row.createdAt || row.transactionDate);
-    if (invoiceAdded) count += 1;
-    const hasPaymentRows = payments.some((payment) => Number(payment.invoiceId) === Number(row.id));
-    if (invoiceAdded && !hasPaymentRows && Number(row.amount || 0) > 0) count += 1;
+    if (invoiceAdded && String(row.status || "").toLowerCase() === "paid") count += 1;
   });
   payments.filter((row) => rowMatchesTrip(row, tripId)).forEach((row) => {
     if (addedAfterSync(row.createdAt || row.paidAt)) count += 1;
@@ -612,7 +617,7 @@ function TallySyncGuidelines({ onClose }) {
     </div>
     <ul style={guidelinesList}>
       <li>Push a trip to Tally <strong>only after it is completed</strong>.</li>
-      <li>Sales vouchers carry the <strong>full invoice amount</strong>, even when the customer has paid only part or none of it. Recorded payments are exported as separate receipt vouchers.</li>
+      <li>Each verified payment creates a <strong>Receipt voucher</strong>. Receipts stay On Account until the invoice is fully paid; then one Sales voucher records the full base amount and GST, and the receipts are allocated to it.</li>
       <li>Supplier bills are exported at their full amount; recorded supplier payments are exported separately to the selected cash or bank ledger.</li>
       <li>Before exporting vouchers, confirm the trip&apos;s <strong>Cost Centre status is Synced</strong>.</li>
       <li>A normal push skips vouchers already sent. Check <strong>Sync History</strong> after exporting to confirm what was created, updated, or skipped.</li>
@@ -626,7 +631,7 @@ function RecordTable({ title, rows, columns, labels }) { return <div style={{ ma
 
 function getTallyPreviewOptions(rows) {
   const options = rows.map((row, index) => ({ value: `voucher:${index}`, kind: "voucher", label: `${row[1]} — ${row[5] || "Unnumbered"}`, row }));
-  const ledgers = [...new Set(rows.flatMap((row) => [row[2], row[3]].filter(Boolean)))].sort();
+  const ledgers = [...new Set(rows.flatMap((row) => [row[2], row[3], ...(row[1] === "Sales" ? salesVoucherBreakdown(row).taxEntries.map((entry) => entry.ledger) : [])].filter(Boolean)))].sort();
   return [...options, ...ledgers.map((ledger) => ({ value: `ledger:${ledger}`, kind: "ledger", label: `Ledger — ${ledger}`, ledger }))];
 }
 
@@ -635,18 +640,31 @@ function TallyPreviewSelector({ options, value, onChange }) {
   return <div style={previewControls}><div><strong style={{ display: "block", fontSize: 14 }}>Tally preview</strong><span style={muted}>Select a voucher or ledger to see how it will appear in Tally.</span></div><select aria-label="Select voucher or ledger preview" value={value} onChange={(event) => onChange(event.target.value)} disabled={!hasOptions} style={{ ...previewSelect, opacity: hasOptions ? 1 : 0.6, cursor: hasOptions ? "pointer" : "not-allowed" }}>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>;
 }
 
-function TallyVoucherPreview({ row, rows, companyName }) {
+function TallyVoucherPreview({ row, companyName }) {
   const amount = Number(row[6] || row[7] || 0);
   const isCredit = row[7] !== "" && row[7] != null;
-  const entries = isCredit
+  const breakdown = row[1] === "Sales" ? salesVoucherBreakdown(row) : null;
+  const entries = breakdown
+    ? [{ side: "Dr", ledger: row[3], amount: breakdown.gross, reference: row[10] || row[5] }, { side: "Cr", ledger: row[2], amount: breakdown.taxable }, ...breakdown.taxEntries.map((entry) => ({ side: "Cr", ledger: entry.ledger, amount: entry.amount }))]
+    : isCredit
     ? [{ side: "Dr", ledger: row[3], reference: row[10] || row[5] }, { side: "Cr", ledger: row[2] }]
     : [{ side: "Dr", ledger: row[2] }, { side: "Cr", ledger: row[3], reference: row[10] || row[5] }];
-  return <div style={tallyPreview}><div style={tallyPreviewHeader}><strong>Tally Prime</strong><span>{field(companyName)}</span></div><div style={previewCaption}>Accounting Voucher Alteration (Preview)</div><div style={previewMeta}><span style={voucherBadge}>{field(row[1])}</span><span><strong>No.</strong> {field(row[5])}</span><span style={{ marginLeft: "auto" }}><strong>Date:</strong> {field(row[0])}</span></div><div style={particulars}>Particulars <span>Amount</span></div><div style={voucherBody}>{entries.map((entry, index) => <div style={entryRow} key={`${entry.ledger}-${index}`}><div style={entryDetails}><strong>{entry.side}</strong><span>{field(entry.ledger)}</span>{entry.reference && <small>{index === 0 ? "New Ref" : "Against reference"} &nbsp; {field(entry.reference)}</small>}</div><strong>{formatMoney(amount)} {entry.side}</strong></div>)}<div style={previewNarration}>{field(row[8])}</div></div><div style={previewTotals}><span>Total Dr: {formatMoney(amount)}</span><span>Total Cr: {formatMoney(amount)}</span></div><div style={previewStatus}>Sales remains at the full invoice value; cash profit uses paid sales only.</div></div>;
+  return <div style={tallyPreview}><div style={tallyPreviewHeader}><strong>Tally Prime</strong><span>{field(companyName)}</span></div><div style={previewCaption}>Accounting Voucher Alteration (Preview)</div><div style={previewMeta}><span style={voucherBadge}>{field(row[1])}</span><span><strong>No.</strong> {field(row[5])}</span><span style={{ marginLeft: "auto" }}><strong>Date:</strong> {field(row[0])}</span></div><div style={particulars}>Particulars <span>Amount</span></div><div style={voucherBody}>{entries.map((entry, index) => <div style={entryRow} key={`${entry.ledger}-${index}`}><div style={entryDetails}><strong>{entry.side}</strong><span>{field(entry.ledger)}</span>{entry.reference && <small>{index === 0 ? "New Ref" : "Against reference"} &nbsp; {field(entry.reference)}</small>}</div><strong>{formatMoney(entry.amount ?? amount)} {entry.side}</strong></div>)}<div style={previewNarration}>{field(row[8])}</div></div><div style={previewTotals}><span>Total Dr: {formatMoney(amount)}</span><span>Total Cr: {formatMoney(amount)}</span></div><div style={previewStatus}>Sales is posted at the taxable amount with GST shown in separate tax ledgers.</div></div>;
 }
 
 function TallyLedgerPreview({ ledger, rows }) {
-  const entries = rows.filter((row) => row[2] === ledger || row[3] === ledger);
-  return <div style={tallyPreview}><div style={tallyPreviewHeader}><strong>Tally Prime</strong><span>{field(ledger)} Ledger</span></div><div style={previewCaption}>Ledger Preview — {field(ledger)}</div><div style={particulars}><span>Date / Voucher / Particulars</span><span>Amount</span></div>{entries.map((row, index) => { const isPrimary = row[2] === ledger; const amount = Number(row[6] || row[7] || 0); const side = isPrimary ? (row[7] !== "" && row[7] != null ? "Cr" : "Dr") : (row[7] !== "" && row[7] != null ? "Dr" : "Cr"); const other = isPrimary ? row[3] : row[2]; return <div style={entryRow} key={`${row[5]}-${index}`}><div><small>{field(row[0])} · {field(row[1])} · {field(row[5])}</small><span>{field(other)}</span></div><strong>{formatMoney(amount)} {side}</strong></div>; })}{!entries.length && <p style={muted}>No entries found for this ledger.</p>}</div>;
+  const entries = rows.flatMap((row) => {
+    if (row[1] === "Sales") {
+      const tax = salesVoucherBreakdown(row).taxEntries.find((entry) => entry.ledger === ledger);
+      if (tax) return [{ row, amount: tax.amount, side: "Cr", other: row[3] }];
+    }
+    if (row[2] !== ledger && row[3] !== ledger) return [];
+    const isPrimary = row[2] === ledger;
+    const amount = Number(row[6] || row[7] || 0);
+    const side = isPrimary ? (row[7] !== "" && row[7] != null ? "Cr" : "Dr") : (row[7] !== "" && row[7] != null ? "Dr" : "Cr");
+    return [{ row, amount, side, other: isPrimary ? row[3] : row[2] }];
+  });
+  return <div style={tallyPreview}><div style={tallyPreviewHeader}><strong>Tally Prime</strong><span>{field(ledger)} Ledger</span></div><div style={previewCaption}>Ledger Preview — {field(ledger)}</div><div style={particulars}><span>Date / Voucher / Particulars</span><span>Amount</span></div>{entries.map(({ row, amount, side, other }, index) => <div style={entryRow} key={`${row[5]}-${index}`}><div><small>{field(row[0])} · {field(row[1])} · {field(row[5])}</small><span>{field(other)}</span></div><strong>{formatMoney(amount)} {side}</strong></div>)}{!entries.length && <p style={muted}>No entries found for this ledger.</p>}</div>;
 }
 
 function TallyPushNotice({ notice, onClose }) {

@@ -49,14 +49,25 @@ function renderTravelInvoiceLayout({ invoice, lines, tenant, branding, logoBuffe
   };
   const date = (value) => value ? formatDate(value) : "—";
   const cfg = branding.identity || {};
+  const commonCompany = cfg.companyProfile && typeof cfg.companyProfile === "object" ? cfg.companyProfile : {};
   const showTax = invoice.subBrand !== "tmc";
+  const hasTripPlanRate = Boolean(invoice.tripPaymentPlan);
+  const hasPersistedGst = ["cgstAmount", "sgstAmount", "igstAmount", "totalTaxAmount"]
+    .some((key) => invoice[key] != null);
+  const showInvoiceGst = showTax || hasTripPlanRate || hasPersistedGst;
+  const gst = showInvoiceGst ? gstCalculation.computeInvoiceGst({
+    invoice,
+    lines,
+    tripPaymentPlan: hasTripPlanRate ? invoice.tripPaymentPlan : null,
+    isInterstate: Boolean(invoice.placeOfSupplyInterstate),
+  }) : null;
   const legalEntity = cfg.legalEntity && typeof cfg.legalEntity === "object" ? cfg.legalEntity : {};
   const registeredOffice = cfg.registeredOffice && typeof cfg.registeredOffice === "object" ? cfg.registeredOffice : {};
   const company = cfg.company && typeof cfg.company === "object" ? cfg.company : {};
-  const seller = safe(cfg.legalName || cfg.registeredName || cfg.registeredCompanyName ||
+  const seller = safe(commonCompany.companyName || cfg.legalName || cfg.registeredName || cfg.registeredCompanyName ||
     cfg.companyLegalName || cfg.legalEntityName || legalEntity.legalName || legalEntity.name ||
     company.legalName || cfg.companyName || company.name || tenant?.name || cfg.displayName || brandLabel || "Travel CRM");
-  const addressValue = cfg.registeredAddress || cfg.registeredOfficeAddress || cfg.legalAddress ||
+  const addressValue = commonCompany.address || cfg.registeredAddress || cfg.registeredOfficeAddress || cfg.legalAddress ||
     cfg.companyAddress || registeredOffice.address ||
     (['line1', 'addressLine1', 'line2', 'addressLine2', 'city', 'state', 'postalCode', 'pincode', 'country']
       .some(key => String(registeredOffice[key] || '').trim()) ? registeredOffice : null) ||
@@ -67,7 +78,7 @@ function renderTravelInvoiceLayout({ invoice, lines, tenant, branding, logoBuffe
       addressValue.city, addressValue.state, addressValue.postalCode || addressValue.pincode, addressValue.country]
       .filter(Boolean).join(", ")
     : safe(addressValue);
-  const sellerGstin = cfg.registeredGstin || cfg.companyGstin ||
+  const sellerGstin = commonCompany.gstin || cfg.registeredGstin || cfg.companyGstin ||
     registeredOffice.gstin || legalEntity.gstin || company.gstin || cfg.gstin;
   const sellerLines = [
     brandLabel && brandLabel !== seller ? brandLabel : null,
@@ -147,9 +158,14 @@ function renderTravelInvoiceLayout({ invoice, lines, tenant, branding, logoBuffe
     ? `${date(invoice.travelStartDate || trip.startDate)} – ${date(invoice.travelEndDate || trip.endDate)}` : null;
   const travellers = invoice.travellerList || invoice.travellerName || trip.travellers;
   const reference = invoice.tripReference || trip.tripCode || trip.reference;
-  const tripRows = [destination, travelDates,
-    [travellers && `Travellers: ${Array.isArray(travellers) ? travellers.join(", ") : travellers}`,
-      reference && `Booking reference: ${reference}`].filter(Boolean).join("  ·  ")].filter(Boolean);
+  const tripRows = [
+    destination && `Trip: ${destination}`,
+    travelDates && `Travel dates: ${travelDates}`,
+    invoice.travellerName && `Traveller (student): ${invoice.travellerName}`,
+    invoice.payerName && `Payer (parent): ${invoice.payerName}`,
+    [travellers && !invoice.travellerName && `Travellers: ${Array.isArray(travellers) ? travellers.join(", ") : travellers}`,
+      reference && `Booking reference: ${reference}`].filter(Boolean).join("  ·  "),
+  ].filter(Boolean);
   const billRows = bill.length ? bill : ["Customer details unavailable"];
   const billContentHeight = billRows.reduce((height, line, index) => {
     doc.font(index === 0 && bill.length ? "Helvetica-Bold" : "Helvetica").fontSize(index === 0 && bill.length ? 10 : 8);
@@ -230,9 +246,6 @@ function renderTravelInvoiceLayout({ invoice, lines, tenant, branding, logoBuffe
   tableHeader();
   let subtotal = 0;
   let taxableTotal = 0;
-  let cgstTotal = 0;
-  let sgstTotal = 0;
-  let igstTotal = 0;
   const summaries = new Map();
   for (const [index, line] of lines.entries()) {
     const amount = line.amount != null ? number(line.amount) : number(line.quantity) * number(line.unitPrice);
@@ -248,7 +261,6 @@ function renderTravelInvoiceLayout({ invoice, lines, tenant, branding, logoBuffe
       group.count++;
       summaries.set(key, group);
     }
-    cgstTotal += tax.cgst; sgstTotal += tax.sgst; igstTotal += tax.igst;
     const serviceLabels = {
       per_pax: "Travel package (per traveller)",
       per_room: "Accommodation",
@@ -353,19 +365,14 @@ function renderTravelInvoiceLayout({ invoice, lines, tenant, branding, logoBuffe
   const total = invoice.totalAmount != null ? number(invoice.totalAmount) : subtotal;
   const received = Math.max(0, number(invoice.amountPaid != null ? invoice.amountPaid : invoice.totalPaid || invoice.paidAmount));
   const balance = Math.max(0, total - received);
-  const discount = number(invoice.discountAmount);
-  const taxPersisted = ["cgstAmount", "sgstAmount", "igstAmount"].some((key) => invoice[key] != null);
-  if (taxPersisted) {
-    cgstTotal = number(invoice.cgstAmount); sgstTotal = number(invoice.sgstAmount); igstTotal = number(invoice.igstAmount);
+  if (gst) {
+    taxableTotal = gst.taxableAmount;
   }
-  const taxReportedSeparately = Math.abs(subtotal - discount + cgstTotal + sgstTotal + igstTotal - total) > 0.01;
   const totals = [["Subtotal", subtotal]];
-  if (discount) totals.push(["Discount", -discount]);
-  if (showTax) {
-    totals.push(["Taxable amount", taxableTotal]);
-    if (cgstTotal) totals.push([taxReportedSeparately ? "CGST (reported)" : "CGST", cgstTotal]);
-    if (sgstTotal) totals.push([taxReportedSeparately ? "SGST (reported)" : "SGST", sgstTotal]);
-    if (igstTotal) totals.push([taxReportedSeparately ? "IGST (reported)" : "IGST", igstTotal]);
+  if (showInvoiceGst) {
+    totals[0] = ["Subtotal (excluding GST)", taxableTotal];
+    const gstRateLabel = gst?.rate != null ? `GST (${number(gst.rate)}%)` : "GST";
+    totals.push([gstRateLabel, gst ? gst.totalTaxAmount : 0]);
   }
   totals.push(["Grand total", total], ["Amount received", received], ["Outstanding balance", balance]);
   const paymentTransactions = Array.isArray(invoice.paymentTransactions) ? invoice.paymentTransactions : [];

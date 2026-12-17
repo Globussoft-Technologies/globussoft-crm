@@ -76,6 +76,106 @@ function round2(n) {
   return Math.round(n * 100) / 100;
 }
 
+function computeInclusiveGst(grossAmount, gstPercent) {
+  const grossCents = Math.round(Number(grossAmount || 0) * 100);
+  const rate = Number(gstPercent || 0);
+  const baseCents = Math.round((grossCents * 100) / (100 + rate));
+  return {
+    baseAmount: baseCents / 100,
+    gstAmount: (grossCents - baseCents) / 100,
+    totalAmount: grossCents / 100,
+  };
+}
+
+/**
+ * Resolve the invoice-level GST presentation from the persisted invoice
+ * values, or from a GST-inclusive trip payment plan total.  This is the
+ * canonical bridge used by invoice documents and accounting consumers.
+ * Amounts are cents-based so the split always reconciles to the gross.
+ */
+function computeInvoiceGst({ invoice = {}, lines = [], tripPaymentPlan = null, isInterstate = false } = {}) {
+  const moneyCents = (value) => Math.round(Number(value || 0) * 100);
+  const totalCents = moneyCents(invoice.totalAmount);
+  const saved = [invoice.cgstAmount, invoice.sgstAmount, invoice.igstAmount];
+  const hasSaved = saved.some((value) => value != null) || invoice.totalTaxAmount != null;
+  // TripPaymentPlan is the source for TMC/participant invoices.  Older plan
+  // rows may have a null rate even though the existing trip-plan UI displays
+  // the established tour-package rate; reuse the canonical category lookup
+  // used when creating those rows rather than falling back to invoice-line
+  // service rates.
+  const planRate = tripPaymentPlan
+    ? Number(tripPaymentPlan.gstRate ?? gstRateForCategory("tour_package"))
+    : null;
+
+  if (hasSaved && planRate == null) {
+    const cgstCents = moneyCents(invoice.cgstAmount);
+    const sgstCents = moneyCents(invoice.sgstAmount);
+    const igstCents = moneyCents(invoice.igstAmount);
+    const componentCents = cgstCents + sgstCents + igstCents;
+    const gstCents = componentCents || moneyCents(invoice.totalTaxAmount);
+    const taxableCents = totalCents - gstCents;
+    const savedRate = invoice.igstPercent != null
+      ? Number(invoice.igstPercent)
+      : Number(invoice.cgstPercent || 0) + Number(invoice.sgstPercent || 0);
+    const legacyLineRate = (Array.isArray(lines) ? lines : [])
+      .map((line) => line.gstPercent != null ? Number(line.gstPercent) : gstRateForCategory(line.lineType))
+      .find((rate) => Number.isFinite(rate));
+    return {
+      rate: savedRate || legacyLineRate || 0,
+      taxableAmount: taxableCents / 100,
+      cgstAmount: cgstCents / 100,
+      sgstAmount: sgstCents / 100,
+      igstAmount: igstCents / 100,
+      totalTaxAmount: gstCents / 100,
+      grandTotal: totalCents / 100,
+      source: "invoice",
+    };
+  }
+
+  if (planRate != null && Number.isFinite(planRate)) {
+    const inclusive = computeInclusiveGst(invoice.totalAmount, planRate);
+    const gstCents = moneyCents(inclusive.gstAmount);
+    let cgstCents = 0;
+    let sgstCents = 0;
+    let igstCents = 0;
+    if (isInterstate) {
+      igstCents = gstCents;
+    } else {
+      // Put the odd paisa on CGST and the remainder on SGST.  This keeps
+      // taxable + CGST + SGST exactly equal to the inclusive grand total.
+      cgstCents = Math.ceil(gstCents / 2);
+      sgstCents = gstCents - cgstCents;
+    }
+    return {
+      rate: planRate,
+      taxableAmount: inclusive.baseAmount,
+      cgstAmount: cgstCents / 100,
+      sgstAmount: sgstCents / 100,
+      igstAmount: igstCents / 100,
+      totalTaxAmount: gstCents / 100,
+      grandTotal: inclusive.totalAmount,
+      source: "trip-payment-plan",
+    };
+  }
+
+  const normalized = (Array.isArray(lines) ? lines : []).map((line) => ({
+    taxableAmount: line.taxableValue != null ? line.taxableValue : line.amount,
+    gstPercent: line.gstPercent != null
+      ? line.gstPercent : gstRateForCategory(line.lineType),
+  }));
+  const result = computeGstForLines(normalized, isInterstate);
+  return {
+    rate: result.buckets.length === 1 ? result.buckets[0].gstPercent : null,
+    taxableAmount: result.subtotal,
+    cgstAmount: result.totalCgst,
+    sgstAmount: result.totalSgst,
+    igstAmount: result.totalIgst,
+    totalTaxAmount: result.totalTax,
+    grandTotal: result.grandTotal,
+    source: "lines",
+  };
+}
+
 /**
  * Compute the CGST/SGST/IGST split for a single taxable amount.
  *
@@ -232,6 +332,8 @@ function gstRateForCategory(category) {
 
 module.exports = {
   computeGstSplit,
+  computeInclusiveGst,
+  computeInvoiceGst,
   computeGstForLines,
   isInterstateSupply,
   gstRateForCategory,

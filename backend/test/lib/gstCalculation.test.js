@@ -17,10 +17,56 @@ import { describe, test, expect } from "vitest";
 
 const {
   computeGstSplit,
+  computeInclusiveGst,
+  computeInvoiceGst,
   computeGstForLines,
   isInterstateSupply,
   gstRateForCategory,
 } = await import("../../lib/gstCalculation.js");
+
+test("inclusive GST extracts tax without increasing the amount charged", () => {
+  expect(computeInclusiveGst(30000, 5)).toEqual({
+    baseAmount: 28571.43,
+    gstAmount: 1428.57,
+    totalAmount: 30000,
+  });
+  expect(computeInclusiveGst(11000, 10)).toEqual({
+    baseAmount: 10000,
+    gstAmount: 1000,
+    totalAmount: 11000,
+  });
+});
+
+test("invoice GST reconciles a GST-inclusive trip total with the odd paisa on CGST", () => {
+  const result = computeInvoiceGst({
+    invoice: { totalAmount: 30000 },
+    tripPaymentPlan: { gstRate: 5 },
+    isInterstate: false,
+  });
+  expect(result).toMatchObject({
+    rate: 5,
+    taxableAmount: 28571.43,
+    cgstAmount: 714.29,
+    sgstAmount: 714.28,
+    totalTaxAmount: 1428.57,
+    grandTotal: 30000,
+  });
+  expect(result.taxableAmount + result.cgstAmount + result.sgstAmount).toBe(result.grandTotal);
+});
+
+test("invoice GST uses IGST for interstate trip supplies", () => {
+  expect(computeInvoiceGst({
+    invoice: { totalAmount: 30000 },
+    tripPaymentPlan: { gstRate: 5 },
+    isInterstate: true,
+  })).toMatchObject({
+    taxableAmount: 28571.43,
+    cgstAmount: 0,
+    sgstAmount: 0,
+    igstAmount: 1428.57,
+    grandTotal: 30000,
+  });
+});
 
 describe("computeGstSplit (single taxable amount)", () => {
   test("intra-state 18% on ₹1000 → CGST 90 + SGST 90, no IGST (AC-6.1)", () => {

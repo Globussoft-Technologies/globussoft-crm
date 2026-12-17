@@ -1233,6 +1233,40 @@ describe('<TripDetail /> — Payment plan with existing plan', () => {
     });
   }
 
+  it('extracts GST from the per-person total as amounts and rate change', async () => {
+    installPaymentMock({ plan: {
+      ...planFixture,
+      gstRate: 5,
+      instalmentsJson: JSON.stringify([{ dueDate: '2099-06-01', amount: 30000, reminderDays: 7 }]),
+    } });
+    renderPage();
+    await screen.findByRole('heading', { name: 'TMC-AND-2026-MUMBAI-G7', level: 1 });
+    fireEvent.click(screen.getByRole('tab', { name: /Payment plan/i }));
+    const breakdown = await screen.findByRole('region', { name: 'GST per Person breakdown' });
+    expect(within(breakdown).getByText('Base Amount per Person')).toBeInTheDocument();
+    expect(within(breakdown).getByText('₹28,571.43')).toBeInTheDocument();
+    expect(within(breakdown).getByText('₹1,428.57')).toBeInTheDocument();
+    expect(within(breakdown).getByText('₹30,000.00')).toBeInTheDocument();
+
+    fireEvent.change(within(breakdown).getByRole('spinbutton', { name: 'GST Rate (%)' }), { target: { value: '10' } });
+    expect(within(breakdown).getByText('₹27,272.73')).toBeInTheDocument();
+    expect(within(breakdown).getByText('₹2,727.27')).toBeInTheDocument();
+    expect(within(breakdown).getByText('₹30,000.00')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Instalment 1 amount' }), { target: { value: '11000' } });
+    expect(within(breakdown).getByText('₹10,000.00')).toBeInTheDocument();
+    expect(within(breakdown).getByText('₹1,000.00')).toBeInTheDocument();
+    expect(within(breakdown).getByText('₹11,000.00')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save payment plan' }));
+    await waitFor(() => {
+      const call = fetchApiMock.mock.calls.find(([url, options]) => url === '/api/travel/trips/101/payment-plan' && options?.method === 'PUT');
+      expect(call).toBeTruthy();
+      expect(JSON.parse(call[1].body)).toMatchObject({ gstRate: 10 });
+      expect(JSON.parse(JSON.parse(call[1].body).instalmentsJson)[0].amount).toBe(11000);
+    });
+  });
+
   it('load with existing plan hydrates editor with instalments + Delete-plan button', async () => {
     installPaymentMock();
     renderPage();

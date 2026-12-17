@@ -3428,7 +3428,7 @@ router.get("/public/receipt", async (req, res) => {
           .json({ error: "Invoice not found for this payment" });
       }
 
-      const [lines, contact, tenant, paidAgg] = await Promise.all([
+      const [lines, contact, tenant, paidAgg, tripPaymentPlan] = await Promise.all([
         prisma.travelInvoiceLine.findMany({
           where: { invoiceId: travelInv.id, tenantId: travelInv.tenantId },
           orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
@@ -3460,6 +3460,9 @@ router.get("/public/receipt", async (req, res) => {
             _sum: { amount: true },
           })
           .catch(() => ({ _sum: { amount: 0 } })),
+        travelInv.tripId
+          ? prisma.tripPaymentPlan.findUnique({ where: { tripId: travelInv.tripId }, select: { gstRate: true } }).catch(() => null)
+          : null,
       ]);
 
       const totalPaid = Number(paidAgg._sum.amount || 0);
@@ -3495,6 +3498,7 @@ router.get("/public/receipt", async (req, res) => {
           amountPaid: totalPaid,
           totalPaid,
           balanceDue: Math.max(0, totalDue - totalPaid),
+          tripPaymentPlan,
           contactName: contact?.name || null,
           contactEmail: contact?.email || null,
           contactPhone: contact?.phone || null,

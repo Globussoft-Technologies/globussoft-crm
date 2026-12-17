@@ -42,8 +42,10 @@ describe('travel invoice A4 presentation', () => {
     expect(pages).toHaveLength(1);
     expect(pages[0]).toContain(status);
     expect(pages[0]).toMatch(new RegExp(`Outstanding balance\\s+${balance.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
-    expect(pages[0]).toContain('CGST (reported)');
-    expect(pages[0]).toContain('SGST (reported)');
+    expect(pages[0]).toContain('Subtotal (excluding GST)');
+    expect(pages[0]).toContain('GST (18%)');
+    expect(pages[0]).not.toContain('CGST');
+    expect(pages[0]).not.toContain('SGST');
     expect(pages[0]).toContain('INR 10,000.00'); // actual taxable value, not zero
   });
 
@@ -66,15 +68,42 @@ describe('travel invoice A4 presentation', () => {
     expect(pages.join(' ')).toContain('INR 10,000.00');
   });
 
-  test('TMC invoices keep totals but omit tax and SAC presentation', async () => {
+  test('TMC invoices show persisted GST only in the customer summary', async () => {
     const pages = await readPdf(await generateTravelInvoicePdf({
       invoice: { ...invoice, amountPaid: 0, cgstAmount: 900, sgstAmount: 900 },
       lines: [line],
     }));
     const content = pages.join(' ');
-    expect(content).not.toMatch(/TAX|GST|HSN\/SAC Summary|TAXABLE VALUE|CGST|SGST|IGST|Taxable amount|SAC 9985/i);
+    expect(content).not.toMatch(/HSN\/SAC Summary|TAXABLE VALUE|CGST|SGST|IGST|Taxable amount|SAC 9985/i);
+    expect(content).toContain('GST (18%)');
     expect(content).toContain('Grand total');
     expect(content).toContain('INR 10,000.00');
+  });
+
+  test('TMC trip payment-plan GST is extracted from the inclusive trip total', async () => {
+    const pages = await readPdf(await generateTravelInvoicePdf({
+      invoice: {
+        ...invoice,
+        totalAmount: 30000,
+        amountPaid: 30000,
+        tripPaymentPlan: { gstRate: 5 },
+        placeOfSupplyInterstate: false,
+      },
+      lines: [
+        { ...line, amount: 10000, unitPrice: 10000 },
+        { ...line, amount: 10000, unitPrice: 10000, sortOrder: 1 },
+        { ...line, amount: 10000, unitPrice: 10000, sortOrder: 2 },
+      ],
+    }));
+    const content = pages.join(' ');
+    expect(content).toContain('Subtotal (excluding GST)');
+    expect(content).toContain('INR 28,571.43');
+    expect(content).toContain('GST (5%)');
+    expect(content).not.toContain('CGST');
+    expect(content).not.toContain('SGST');
+    expect(content).toContain('INR 1,428.57');
+    expect(content).toContain('Grand total');
+    expect(content).toContain('INR 30,000.00');
   });
 
   test('service description and payment rows use recorded trip and transaction data', async () => {

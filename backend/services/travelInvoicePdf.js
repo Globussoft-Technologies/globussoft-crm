@@ -289,7 +289,7 @@ function renderTravelInvoiceLayout({ invoice, lines, tenant, branding, logoBuffe
       context.join("  ·  "),
       bookingReference && `Ref: ${safe(bookingReference)}`,
       showTax && sac && `SAC ${sac}`,
-      showTax && tax.rate > 0 && tax.taxable > 0 && (
+      showTax && invoice.subBrand !== "rfu" && tax.rate > 0 && tax.taxable > 0 && (
         tax.igst > 0
           ? `${number((tax.igst / tax.taxable) * 100)}% IGST`
           : tax.cgst > 0 || tax.sgst > 0

@@ -70,6 +70,7 @@ prisma.tmcTrip = { findFirst: vi.fn().mockResolvedValue(null) };
 prisma.itinerary = { findFirst: vi.fn().mockResolvedValue(null) };
 prisma.tripParticipant = { findFirst: vi.fn().mockResolvedValue(null) };
 prisma.tripInstalmentPayment = { findMany: vi.fn().mockResolvedValue([]) };
+prisma.tripPaymentPlan = { findUnique: vi.fn().mockResolvedValue(null) };
 prisma.$transaction = vi.fn(async (cb) => cb(prisma));
 prisma.tenant = prisma.tenant || {};
 prisma.tenant.findUnique = vi.fn().mockResolvedValue({
@@ -165,6 +166,7 @@ beforeEach(() => {
   prisma.itinerary.findFirst.mockReset().mockResolvedValue(null);
   prisma.tripParticipant.findFirst.mockReset().mockResolvedValue(null);
   prisma.tripInstalmentPayment.findMany.mockReset().mockResolvedValue([]);
+  prisma.tripPaymentPlan.findUnique.mockReset().mockResolvedValue(null);
   prisma.tenant.findUnique.mockReset().mockResolvedValue({
     id: 1, vertical: 'travel', name: 'Test Travel', slug: 'test-travel',
   });

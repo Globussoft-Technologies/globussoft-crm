@@ -22,6 +22,7 @@ const props = {
     name: "Customer One",
     invoiceTotal: 1000,
     amount: 1000,
+    status: "paid",
     transactionDate: "2026-09-07",
     itineraryId: 1,
   }],

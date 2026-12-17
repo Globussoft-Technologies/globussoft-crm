@@ -289,6 +289,13 @@ function renderTravelInvoiceLayout({ invoice, lines, tenant, branding, logoBuffe
       context.join("  ·  "),
       bookingReference && `Ref: ${safe(bookingReference)}`,
       showTax && sac && `SAC ${sac}`,
+      showTax && tax.rate > 0 && tax.taxable > 0 && (
+        tax.igst > 0
+          ? `${number((tax.igst / tax.taxable) * 100)}% IGST`
+          : tax.cgst > 0 || tax.sgst > 0
+            ? `${number((tax.cgst / tax.taxable) * 100)}% CGST/${number((tax.sgst / tax.taxable) * 100)}% SGST`
+            : null
+      ),
     ].filter(Boolean);
     let remaining = [description, lineDetails.join("  ·  ")].filter(Boolean).join("\n");
     let firstFragment = true;

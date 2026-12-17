@@ -90,11 +90,9 @@ import { buildAssistantFilterState } from "../utils/leadAssistantFilters";
 import { encodeRichTextHtml, richTextToPlainText, sanitizeRichTextHtml } from "../utils/richText";
 import { GENERIC_LEAD_QUICK_ADD_FIELDS } from "../utils/genericLeadQuickAddFields";
 import {
-  GENERIC_LEAD_STATUS_EDIT_OPTIONS,
-  GENERIC_LEAD_STATUS_FILTER_OPTIONS,
-  genericLeadStatusLabel,
   genericLeadStatusValue,
 } from "../utils/genericLeadStatus";
+import { useGenericLeadStatuses } from '../hooks/useGenericLeadStatuses';
 import PickupCustomerStatusDialog from "../components/PickupCustomerStatusDialog";
 import PickupLocationSelect from "../components/PickupLocationSelect";
 import "./Leads.css";
@@ -2368,6 +2366,7 @@ function BuiltInInlineCellEditor({
   showEditButton = true,
   disableTruncation = false,
   alwaysSelect = false,
+  retainCurrentOption = false,
   onEdit = null,
   validateName = false,
   onValidationError,
@@ -2541,6 +2540,9 @@ function BuiltInInlineCellEditor({
         }}
       >
         <option value="">Select</option>
+        {retainCurrentOption && value && !options.some((option) => (option.value || option) === value) && (
+          <option value={value} disabled>{value} (current)</option>
+        )}
         {options.map((opt) => (
           <option key={opt.value || opt} value={opt.value || opt}>
             {opt.label || opt}
@@ -3305,6 +3307,7 @@ const Leads = ({ initialListState = null } = {}) => {
   const { activeSubBrand } = useActiveSubBrand();
   // Callified AI calling is only available in the generic CRM vertical.
   const isGeneric = !isWellness && !isTravel;
+  const genericLeadStatuses = useGenericLeadStatuses(isGeneric);
   const includesAllCrmStatuses = isGeneric || isWellness;
   const usesSplitLeadTableLayout = isGeneric || isTravel || isWellness;
   const [drillParams, setDrillParams] = useSearchParams();
@@ -3553,6 +3556,7 @@ const Leads = ({ initialListState = null } = {}) => {
     try { return JSON.parse(localStorage.getItem('generic-lead-seen-email-groups') || '{}'); }
     catch { return {}; }
   });
+  const showGenericSelectionActions = isGeneric && selectedLeads.length > 0 && canLeadBulkActions;
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const dragCheckboxProps = useLeadCheckboxDrag(setSelectedLeads, isGeneric);
   const selectedLeadIds = useMemo(() => new Set(selectedLeads), [selectedLeads]);
@@ -10389,6 +10393,7 @@ const Leads = ({ initialListState = null } = {}) => {
         showEditButton={editable && canLeadUpdate}
         disableTruncation={disableTruncation}
         alwaysSelect={alwaysSelect}
+        retainCurrentOption={isGeneric && field === 'status'}
       />
     </td>
   );
@@ -10884,10 +10889,10 @@ const Leads = ({ initialListState = null } = {}) => {
             : (configuredStage?.label || lead.status || "Lead"),
           type: "select",
           alwaysSelect: isGeneric && canLeadUpdate,
-          options: isGeneric ? GENERIC_LEAD_STATUS_EDIT_OPTIONS : lifecycleOptions.map((option) => option.label),
+          options: isGeneric ? genericLeadStatuses.options : lifecycleOptions.map((option) => option.label),
           renderValue: (displayValue) => (
             <span style={sourceBadgeStyle}>
-              {isGeneric ? genericLeadStatusLabel(displayValue) : displayValue || ""}
+              {isGeneric ? genericLeadStatuses.label(displayValue) : displayValue || ""}
             </span>
           ),
           onSave: async (row, _field, selectedLabel) => {
@@ -10928,11 +10933,11 @@ const Leads = ({ initialListState = null } = {}) => {
           type: "select",
           alwaysSelect: isGeneric && canLeadUpdate,
           options: isGeneric
-            ? GENERIC_LEAD_STATUS_EDIT_OPTIONS
+            ? genericLeadStatuses.options
             : ["Lead", "Prospect", "Customer", "Churned", "Junk"],
           renderValue: (displayValue) => (
             <span style={sourceBadgeStyle}>
-              {isGeneric ? genericLeadStatusLabel(displayValue) : displayValue || ""}
+              {isGeneric ? genericLeadStatuses.label(displayValue) : displayValue || ""}
             </span>
           ),
         });
@@ -12223,39 +12228,6 @@ const Leads = ({ initialListState = null } = {}) => {
       </PortalWhenReady>
 
       {scheduleSelection && <LeadScheduleDialog timezone={retryTimezone} contactIds={scheduleSelection} onClose={() => setScheduleSelection(null)} onScheduled={() => setDialRunsVersion(version => version + 1)} />}
-      {isGeneric && selectedLeads.length > 0 && canLeadBulkActions && (
-        <LeadSelectionBar
-          progress={bulkProgress}
-          count={selectedLeads.length}
-          totalResults={leadPagination.filtersQuery === leadFiltersQuery ? leadPagination.total : 0}
-          selectingAll={selectingAllResults}
-          onSelectAll={selectAllLeadResults}
-          canDial={canLeadWrite && callifiedConfigured}
-          canUpdate={canLeadUpdate}
-          canDelete={canLeadDelete}
-          busy={Boolean(bulkProgress) || bulkCampaignSaving}
-          staff={staff}
-          campaigns={callifiedCampaigns}
-          tags={leadTagCatalog}
-          tagColors={leadTagColors}
-          onClear={() => {
-            allResultsRequest.current?.abort();
-            allResultsRequest.current = null;
-            setSelectingAllResults(false);
-            setSelectedLeads([]);
-            setBulkAgent('');
-            setBulkCampaignId('');
-          }}
-          onDial={handleDialSelectedLeads}
-          onSchedule={() => setScheduleSelection([...selectedLeads])}
-          onAssignStaff={handleBulkAssign}
-          onAssignCampaign={handleBulkAssignCampaign}
-          onAddTags={handleBulkAddTags}
-          onCreateTag={handleCreateLeadTag}
-          onDeleteTag={(tag) => handleDeleteLeadTag(null, tag)}
-          onDelete={handleBulkDelete}
-        />
-      )}
       {callQueueActive && (
         <div
           className="card"
@@ -12409,7 +12381,7 @@ const Leads = ({ initialListState = null } = {}) => {
               gap: "0.65rem",
               flexWrap: "wrap",
               minWidth: 0,
-              flex: "1 1 520px",
+              flex: showGenericSelectionActions ? "0 1 auto" : "1 1 520px",
             }}
           >
             <div
@@ -12563,7 +12535,7 @@ const Leads = ({ initialListState = null } = {}) => {
               allowedFieldKeys={visibleLeadFilterFieldKeys}
               allowedFieldLabels={visibleLeadFilterFieldLabels}
               allowedFieldDefinitions={leadFilterFieldCatalog}
-              allowedValueOptions={isGeneric ? { status: GENERIC_LEAD_STATUS_FILTER_OPTIONS } : undefined}
+              allowedValueOptions={isGeneric ? { status: genericLeadStatuses.options } : undefined}
               additionalDefaultFieldKeys={
                 isTravel ? TRAVEL_ADDITIONAL_DEFAULT_FILTER_FIELDS : undefined
               }
@@ -12583,10 +12555,45 @@ const Leads = ({ initialListState = null } = {}) => {
             )}
           </div>
 
+          {showGenericSelectionActions && (
+            <LeadSelectionBar
+              inline
+              progress={bulkProgress}
+              count={selectedLeads.length}
+              totalResults={leadPagination.filtersQuery === leadFiltersQuery ? leadPagination.total : 0}
+              selectingAll={selectingAllResults}
+              onSelectAll={selectAllLeadResults}
+              canDial={canLeadWrite && callifiedConfigured}
+              canUpdate={canLeadUpdate}
+              canDelete={canLeadDelete}
+              busy={Boolean(bulkProgress) || bulkCampaignSaving}
+              staff={staff}
+              campaigns={callifiedCampaigns}
+              tags={leadTagCatalog}
+              tagColors={leadTagColors}
+              onClear={() => {
+                allResultsRequest.current?.abort();
+                allResultsRequest.current = null;
+                setSelectingAllResults(false);
+                setSelectedLeads([]);
+                setBulkAgent('');
+                setBulkCampaignId('');
+              }}
+              onDial={handleDialSelectedLeads}
+              onSchedule={() => setScheduleSelection([...selectedLeads])}
+              onAssignStaff={handleBulkAssign}
+              onAssignCampaign={handleBulkAssignCampaign}
+              onAddTags={handleBulkAddTags}
+              onCreateTag={handleCreateLeadTag}
+              onDeleteTag={(tag) => handleDeleteLeadTag(null, tag)}
+              onDelete={handleBulkDelete}
+            />
+          )}
+
           <div
             className={isGeneric ? "leads-controls-actions" : isTravel ? "travel-leads-search-actions" : undefined}
             style={{
-              display: "flex",
+              display: showGenericSelectionActions ? "none" : "flex",
               alignItems: "center",
               gap: "0.5rem",
               flexWrap: "wrap",
@@ -13526,7 +13533,7 @@ const Leads = ({ initialListState = null } = {}) => {
             )}
             {supportsColumnCustomization && (
               <ColumnPicker
-                triggerLabel={isGeneric ? 'View' : undefined}
+                triggerLabel={isGeneric ? 'Customize table' : undefined}
                 density={isGeneric ? leadTableDensity : undefined}
                 onDensityChange={setLeadTableDensity}
                 onManageFields={isGeneric && isAdmin ? () => setLeadFieldModalOpen(true) : undefined}
@@ -16088,7 +16095,7 @@ const Leads = ({ initialListState = null } = {}) => {
             showSelectedFilters={false}
             showCountBadge={false}
             onClose={() => setHeaderFilterRequest(null)}
-            allowedValueOptions={isGeneric ? { status: GENERIC_LEAD_STATUS_FILTER_OPTIONS } : undefined}
+            allowedValueOptions={isGeneric ? { status: genericLeadStatuses.options } : undefined}
           />
         )}
         {renameFieldState && (
@@ -17626,7 +17633,8 @@ const Leads = ({ initialListState = null } = {}) => {
                   if (field.type === "status") {
                     control = (
                       <select id={inputId} className="input-field" value={editForm[formKey]} onChange={(event) => setValue(event.target.value)}>
-                        {GENERIC_LEAD_STATUS_EDIT_OPTIONS.map((option) => (
+                        {editForm[formKey] && !genericLeadStatuses.options.some((option) => option.value === editForm[formKey]) && <option value={editForm[formKey]} disabled>{genericLeadStatuses.label(editForm[formKey])} (current)</option>}
+                        {genericLeadStatuses.options.map((option) => (
                           <option key={option.value} value={option.value}>{option.label}</option>
                         ))}
                       </select>

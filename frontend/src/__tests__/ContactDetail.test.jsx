@@ -142,6 +142,72 @@ async function getProfile() {
 }
 
 describe('ContactDetail — current profile contract', () => {
+  it('uses side arrows to navigate overflowing lead statuses by the available width', async () => {
+    const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function () { return this.classList.contains('cp-pipeline') ? 320 : 0; });
+    const scrollWidth = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function () { return this.classList.contains('cp-pipeline') ? 1800 : 0; });
+    const originalScrollBy = Element.prototype.scrollBy;
+    const scrollBy = vi.fn(function ({ left }) { this.scrollLeft += left; fireEvent.scroll(this); });
+    Element.prototype.scrollBy = scrollBy;
+    try {
+      fetchApiMock.mockImplementation(makeFetchImpl());
+      renderPage({ listType: 'leads', vertical: 'generic', renderBackdrop: false });
+      const next = await screen.findByRole('button', { name: 'Show next stages' });
+      const previous = screen.getByRole('button', { name: 'Show previous stages' });
+      expect(previous).toBeDisabled();
+      fireEvent.click(next);
+      expect(scrollBy).toHaveBeenLastCalledWith({ left: 240, behavior: 'smooth' });
+      expect(previous).toBeEnabled();
+      fireEvent.click(previous);
+      expect(scrollBy).toHaveBeenLastCalledWith({ left: -240, behavior: 'smooth' });
+      expect(previous).toBeDisabled();
+    } finally {
+      width.mockRestore();
+      scrollWidth.mockRestore();
+      if (originalScrollBy) Element.prototype.scrollBy = originalScrollBy;
+      else delete Element.prototype.scrollBy;
+    }
+  });
+
+  it('opens Customize statuses on generic leads and applies added, deleted, and reordered statuses', async () => {
+    const baseFetch = makeFetchImpl({ contact: { kind: 'ok', data: { ...BASE_CONTACT, status: 'Lead' } } });
+    fetchApiMock.mockImplementation(baseFetch);
+    renderPage({ listType: 'leads', vertical: 'generic', user: { role: 'ADMIN' }, renderBackdrop: false });
+    const customize = await screen.findByRole('button', { name: 'Customize statuses' });
+    await waitFor(() => expect(customize).toBeEnabled());
+    fireEvent.click(customize);
+    const manager = within(screen.getByRole('dialog', { name: 'Customize lead statuses' }));
+    fireEvent.click(manager.getByRole('button', { name: 'Delete stage Contacted' }));
+    fireEvent.click(manager.getByRole('button', { name: 'Add status', exact: true }));
+    fireEvent.change(manager.getByLabelText('Stage 5 status 1 name'), { target: { value: 'Follow up' } });
+    fireEvent.click(manager.getByRole('button', { name: 'Move Follow up up' }));
+    fireEvent.click(manager.getByRole('button', { name: 'Save statuses' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Customize lead statuses' })).toBeNull());
+    const pipeline = within(screen.getByRole('group', { name: 'Lead status stages' }));
+    expect(pipeline.queryByRole('button', { name: 'Contacted' })).toBeNull();
+    expect(pipeline.getAllByRole('button').map((button) => button.textContent)).toEqual(['New', 'Interested / Unqualified ', 'Qualified / Lost ', 'Follow up', 'Won / Churned ']);
+    expect(fetchApiMock).toHaveBeenCalledWith('/api/tenant-settings/generic.leadStatusStages', expect.objectContaining({ method: 'PUT' }));
+  });
+
+  it('loads saved generic lead statuses and keeps an existing deleted status visible', async () => {
+    const baseFetch = makeFetchImpl({ contact: { kind: 'ok', data: { ...BASE_CONTACT, status: 'Contacted' } } });
+    fetchApiMock.mockImplementation((url, options) => url === '/api/tenant-settings/generic.leadStatusStages'
+      ? Promise.resolve({ value: JSON.stringify([{ id: 'follow-up', title: 'Follow up', options: [{ id: 'follow-up', label: 'Follow up', status: 'Follow up', negative: false }] }]) })
+      : baseFetch(url, options));
+    renderPage({ listType: 'leads', vertical: 'generic', renderBackdrop: false });
+    const pipeline = within(await screen.findByRole('group', { name: 'Lead status stages' }));
+    expect(await pipeline.findByRole('button', { name: 'Follow up' })).toBeInTheDocument();
+    expect(screen.getByText('Current: Contacted')).toBeInTheDocument();
+    expect(pipeline.queryByRole('button', { name: 'New' })).toBeNull();
+  });
+
+  it.each(['wellness', 'travel'])('does not expose generic status customization in %s', async (vertical) => {
+    fetchApiMock.mockImplementation(makeFetchImpl());
+    renderPage({ listType: 'leads', vertical, user: { role: 'ADMIN' }, renderBackdrop: false });
+    await getProfile();
+    expect(screen.queryByRole('button', { name: 'Customize statuses' })).toBeNull();
+    expect(fetchApiMock.mock.calls.some(([url]) => url === '/api/tenant-settings/generic.leadStatusStages')).toBe(false);
+  });
+
   it('downloads a specific Generic CRM profile as a lead export', async () => {
     const baseFetch = makeFetchImpl();
     fetchApiMock.mockImplementation((url, options = {}) => {
@@ -507,10 +573,10 @@ describe('ContactDetail — current profile contract', () => {
 
     await waitFor(() => expect(patchBodies).toHaveLength(4));
     expect(patchBodies).toEqual([
-      { status: 'Contacted', lifecycleStageKey: 'contacted' },
-      { status: 'Interested', lifecycleStageKey: 'interested' },
-      { status: 'Qualified', lifecycleStageKey: 'qualified' },
-      { status: 'Won', lifecycleStageKey: 'won' },
+      { status: 'Contacted', leadStatusStages: true, lifecycleStageKey: 'contacted' },
+      { status: 'Interested', leadStatusStages: true, lifecycleStageKey: 'interested' },
+      { status: 'Qualified', leadStatusStages: true, lifecycleStageKey: 'qualified' },
+      { status: 'Won', leadStatusStages: true, lifecycleStageKey: 'won' },
     ]);
     expect(within(pipeline).getByRole('button', { name: 'Interested' })).toBeInTheDocument();
     expect(within(pipeline).getByRole('button', { name: 'Qualified' })).toBeInTheDocument();
@@ -544,7 +610,7 @@ describe('ContactDetail — current profile contract', () => {
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/contacts/42', expect.objectContaining({
       method: 'PATCH',
-      body: JSON.stringify({ status: 'Contacted', lifecycleStageKey: 'contacted' }),
+      body: JSON.stringify({ status: 'Contacted', leadStatusStages: true, lifecycleStageKey: 'contacted' }),
     })));
     const groupedButton = within(pipeline).getByRole('button', { name: /Interested \/ Unqualified/ });
     fireEvent.click(groupedButton);
@@ -576,7 +642,7 @@ describe('ContactDetail — current profile contract', () => {
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/contacts/42', expect.objectContaining({
       method: 'PATCH',
-      body: JSON.stringify({ status: 'Unqualified', lifecycleStageKey: 'unqualified', lifecycleTransitionReason: 'Duplicate enquiry' }),
+      body: JSON.stringify({ status: 'Unqualified', leadStatusStages: true, lifecycleStageKey: 'unqualified', lifecycleTransitionReason: 'Duplicate enquiry' }),
     })));
 
     await waitFor(() => expect(within(pipeline).getByRole('button', { name: /Qualified \/ Lost/ })).toBeDisabled());
@@ -604,7 +670,7 @@ describe('ContactDetail — current profile contract', () => {
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/contacts/42', expect.objectContaining({
       method: 'PATCH',
-      body: JSON.stringify({ status: 'Contacted', lifecycleStageKey: 'contacted' }),
+      body: JSON.stringify({ status: 'Contacted', leadStatusStages: true, lifecycleStageKey: 'contacted' }),
     })));
   });
 

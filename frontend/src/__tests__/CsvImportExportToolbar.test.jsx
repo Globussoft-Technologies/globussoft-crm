@@ -747,6 +747,40 @@ describe("CsvImportExportToolbar", () => {
     expect(screen.queryByText(/map its columns to CRM lead fields/i)).not.toBeInTheDocument();
   });
 
+  it("uses theme-aware foregrounds for the selected import card and highlighted mapping controls", async () => {
+    render(<CsvImportExportToolbar entity="contacts" label="Leads" genericLeadWizard skipMeta
+      mappingFields={[{ key: "email", fieldKey: "email", label: "Email", fieldType: "text" }]}
+      endpoints={{ import: "/api/csv/contacts/import.csv" }} />);
+
+    const accentForeground = "var(--accent-text, var(--text-primary, inherit))";
+    fireEvent.click(screen.getByRole("button", { name: /^Import Leads$/i }));
+    const leadCard = screen.getByRole("button", { name: /Leads My file has information about leads/i });
+    expect(leadCard).toHaveAttribute("aria-pressed", "true");
+    expect(leadCard.style.color).toBe(accentForeground);
+    fireEvent.click(leadCard);
+    fireEvent.click(screen.getByRole("button", { name: /^Next$/i }));
+
+    const csv = "email,Department\npriya@example.com,Sales\n";
+    const file = new File([csv], "leads.csv", { type: "text/csv" });
+    Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue(csv) });
+    fireEvent.change(screen.getByLabelText("Select CSV file"), { target: { files: [file] } });
+
+    const unmapped = await screen.findByRole("combobox", { name: "CRM field for Department" });
+    expect(unmapped).toHaveValue("");
+    expect(screen.getByRole("checkbox", { name: "Import Department" })).not.toBeChecked();
+    expect(unmapped.parentElement.querySelector("button").style.color).toBe(accentForeground);
+
+    const mapped = screen.getByRole("combobox", { name: "CRM field for email" });
+    expect(mapped).toHaveValue("email");
+    fireEvent.click(mapped.parentElement.querySelector("button"));
+    const listbox = screen.getByRole("listbox", { name: "CRM field for email options" });
+    const selectedOption = within(listbox).getByRole("option", { name: "Email" });
+    expect(selectedOption).toHaveAttribute("aria-selected", "true");
+    expect(selectedOption.style.color).toBe(accentForeground);
+    fireEvent.click(selectedOption);
+    expect(mapped).toHaveValue("email");
+  });
+
   it("allows selecting the field type in the Generic lead mapping wizard", async () => {
     render(
       <CsvImportExportToolbar

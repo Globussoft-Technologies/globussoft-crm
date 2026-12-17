@@ -412,6 +412,14 @@ const GENERIC_ACCEPTED_CONTACT_STATUSES = [
   ...GENERIC_CONTACT_STATUSES,
   ...LEGACY_CONTACT_STATUSES,
 ];
+
+async function allowedContactStatuses(req, submittedStatus) {
+  if (!isGenericCrmRequest(req)) return LEGACY_CONTACT_STATUSES;
+  if (!submittedStatus || GENERIC_ACCEPTED_CONTACT_STATUSES.includes(submittedStatus)) return GENERIC_ACCEPTED_CONTACT_STATUSES;
+  const raw = await getSetting(req.user.tenantId, KEYS.GENERIC_LEAD_STATUS_STAGES, { coerce: String });
+  const stages = JSON.parse(raw);
+  return [...GENERIC_ACCEPTED_CONTACT_STATUSES, ...stages.flatMap((stage) => stage.options.map((option) => option.status))];
+}
 const WELLNESS_CONTACT_LIFECYCLE_STAGES = {
   new: { label: "New", status: "Lead" },
   contacted: { label: "Contacted", status: "Prospect" },
@@ -3408,7 +3416,7 @@ router.post("/", requireContactOrLeadWrite, async (req, res) => {
     const inputErr = validateContactInput(req.body, {
       isUpdate: false,
       requireEmail,
-      allowedStatuses: isGenericCrmRequest(req) ? GENERIC_ACCEPTED_CONTACT_STATUSES : LEGACY_CONTACT_STATUSES,
+      allowedStatuses: await allowedContactStatuses(req, req.body.status),
     });
     if (inputErr) return res.status(inputErr.status).json(inputErr);
     // #337: persist the trimmed name so we don't leak the user's accidental
@@ -4353,6 +4361,8 @@ const updateContactById = async (req, res) => {
       ? req.body.lifecycleTransitionReason.trim().slice(0, 500)
       : "";
     delete req.body.lifecycleTransitionReason;
+    const usesLeadStatusStages = isGenericCrmRequest(req) && req.body.leadStatusStages === true;
+    delete req.body.leadStatusStages;
     const hasCustomFieldUpdates =
       customFields &&
       typeof customFields === "object" &&
@@ -4374,7 +4384,9 @@ const updateContactById = async (req, res) => {
     // #168: same input checks as create so PUT can't bypass POST validation.
     const inputErr = validateContactInput(req.body, {
       isUpdate: true,
-      allowedStatuses: isGenericCrmRequest(req) ? GENERIC_ACCEPTED_CONTACT_STATUSES : LEGACY_CONTACT_STATUSES,
+      allowedStatuses: isGenericCrmRequest(req) && req.body.status === existing.status
+        ? [...GENERIC_ACCEPTED_CONTACT_STATUSES, existing.status]
+        : await allowedContactStatuses(req, req.body.status),
     });
     if (inputErr) return res.status(inputErr.status).json(inputErr);
     // PRD Gap §1.1a/§1.1d — coerce date strings to Date objects (mirrors POST handler).
@@ -4438,7 +4450,7 @@ const updateContactById = async (req, res) => {
         }
         let stages;
         try {
-          const rawStages = await getSetting(req.user.tenantId, KEYS.GENERIC_CONTACT_LIFECYCLE_STAGES, { coerce: String });
+          const rawStages = await getSetting(req.user.tenantId, usesLeadStatusStages ? KEYS.GENERIC_LEAD_STATUS_STAGES : KEYS.GENERIC_CONTACT_LIFECYCLE_STAGES, { coerce: String });
           stages = typeof rawStages === "string" ? JSON.parse(rawStages) : rawStages;
           lifecycleStagesConfig = Array.isArray(stages) ? stages : [];
         } catch {
@@ -4449,13 +4461,17 @@ const updateContactById = async (req, res) => {
             ? stage.options.map((item, optionIndex) => ({
                 ...item,
                 id: String(item?.id || "").trim(),
-                negative: optionIndex > 0 || item?.negative === true || item?.negative === "true",
+                negative: (!usesLeadStatusStages && optionIndex > 0) || item?.negative === true || item?.negative === "true",
               }))
             : [])
           .find((item) => item.id === lifecycleStageKey);
         if (!option) {
           return res.status(400).json({ error: "Invalid lifecycle stage", code: "INVALID_LIFECYCLE_STAGE" });
         }
+        if (usesLeadStatusStages && updateData.status && option.status !== updateData.status) {
+          return res.status(400).json({ error: 'Status does not match the selected lead stage', code: 'LIFECYCLE_STATUS_MISMATCH' });
+        }
+        if (usesLeadStatusStages) updateData.status = option.status;
         if (option.negative === true && !lifecycleTransitionReason) {
           return res.status(400).json({ error: "A reason is required for a negative lifecycle stage", code: "NEGATIVE_STAGE_REASON_REQUIRED" });
         }
@@ -4830,7 +4846,7 @@ router.post("/import-csv", requireContactOrLeadWrite, async (req, res) => {
         }
         const submittedStatus = String(row.status || "Lead").trim();
         const allowedStatuses = isGenericCrmRequest(req)
-          ? new Set(GENERIC_ACCEPTED_CONTACT_STATUSES)
+          ? new Set(await allowedContactStatuses(req, submittedStatus))
           : ALLOWED_STATUSES;
         if (!allowedStatuses.has(submittedStatus)) {
           errors.push(

@@ -139,6 +139,7 @@ prisma.patient = prisma.patient || {};
 prisma.patient.findFirst = vi.fn().mockResolvedValue(null);
 prisma.tenant = prisma.tenant || {};
 prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: 'wellness' });
+prisma.tenantSetting = { ...(prisma.tenantSetting || {}), findUnique: vi.fn().mockResolvedValue(null) };
 prisma.wallet = prisma.wallet || {};
 prisma.wallet.findFirst = vi.fn().mockResolvedValue(null);
 prisma.webhook = prisma.webhook || {};
@@ -196,6 +197,7 @@ beforeEach(() => {
   prisma.$transaction.mockReset().mockImplementation(async (callback) => callback(prisma));
   prisma.patient.findFirst.mockReset().mockResolvedValue(null);
   prisma.tenant.findUnique.mockReset().mockResolvedValue({ vertical: 'wellness' });
+  prisma.tenantSetting.findUnique.mockReset().mockResolvedValue(null);
   prisma.wallet.findFirst.mockReset().mockResolvedValue(null);
   prisma.webhook.findMany.mockReset().mockResolvedValue([]);
   writeAuditMock.mockReset().mockResolvedValue(undefined);
@@ -203,6 +205,46 @@ beforeEach(() => {
   emitEventMock.mockReset().mockImplementation(() => Promise.resolve());
   deliverWebhooksMock.mockReset().mockResolvedValue(undefined);
   findDuplicateMock.mockReset().mockResolvedValue(null);
+});
+
+describe('custom Generic lead statuses', () => {
+  const stages = [{ id: 'follow-up', title: 'Follow up', options: [{ id: 'follow-up', label: 'Follow up', status: 'Follow up', negative: false }] }];
+
+  test('saves a configured custom status and its stage with tenant-scoped configuration', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic' });
+    prisma.contact.findFirst.mockResolvedValue(prospect);
+    prisma.tenantSetting.findUnique.mockResolvedValue({ value: JSON.stringify(stages) });
+    prisma.contact.update.mockResolvedValue({ ...prospect, status: 'Follow up', lifecycleStageKey: 'follow-up' });
+    const res = await request(makeApp()).patch(`/api/contacts/${CONTACT_ID}`).send({ status: 'Follow up', lifecycleStageKey: 'follow-up', leadStatusStages: true });
+    expect(res.status).toBe(200);
+    expect(prisma.tenantSetting.findUnique).toHaveBeenCalledWith({ where: { tenantId_key: { tenantId: TENANT_ID, key: 'generic.leadStatusStages' } }, select: { value: true } });
+    expect(prisma.contact.update.mock.calls[0][0].data).toMatchObject({ status: 'Follow up', lifecycleStageKey: 'follow-up' });
+    expect(prisma.contact.update.mock.calls[0][0].data).not.toHaveProperty('leadStatusStages');
+  });
+
+  test('rejects a custom status from another tenant or a deleted configuration', async () => {
+    prisma.contact.findFirst.mockResolvedValue(prospect);
+    const res = await request(makeApp()).patch(`/api/contacts/${CONTACT_ID}`).send({ status: 'Follow up' });
+    expect(res.status).toBe(400);
+    expect(prisma.contact.update).not.toHaveBeenCalled();
+  });
+
+  test.each(['travel', 'wellness'])('keeps %s status validation unchanged', async (vertical) => {
+    prisma.contact.findFirst.mockResolvedValue({ ...prospect, assignedToId: USER_ID });
+    const res = await request(makeApp({ vertical })).patch(`/api/contacts/${CONTACT_ID}`).send({ status: 'Follow up' });
+    expect(res.status).toBe(400);
+    expect(prisma.tenantSetting.findUnique).not.toHaveBeenCalled();
+  });
+
+  test('rejects a status which does not match the selected lead stage', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic' });
+    prisma.contact.findFirst.mockResolvedValue(prospect);
+    prisma.tenantSetting.findUnique.mockResolvedValue({ value: JSON.stringify(stages) });
+    const res = await request(makeApp()).patch(`/api/contacts/${CONTACT_ID}`).send({ status: 'Lead', lifecycleStageKey: 'follow-up', leadStatusStages: true });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('LIFECYCLE_STATUS_MISMATCH');
+    expect(prisma.contact.update).not.toHaveBeenCalled();
+  });
 });
 
 describe('PATCH /api/contacts/:id — revert a converted lead', () => {

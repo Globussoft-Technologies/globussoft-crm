@@ -26,6 +26,7 @@ const { roleOrWellnessPermissionForSharedRoute } = require("../middleware/wellne
 const prisma = require("../lib/prisma");
 const { KEYS, DEFAULTS, setSetting } = require("../lib/tenantSettings");
 const { writeAudit } = require("../lib/audit");
+const { validateLeadStatusStages } = require('../lib/genericLeadStatuses');
 const tenantSettingsManageGate = roleOrWellnessPermissionForSharedRoute(
   ["ADMIN"],
   [{ module: "settings", action: "manage" }],
@@ -109,6 +110,9 @@ async function defaultForTenant(tenantId, key) {
 // { ok: true } or { ok: false, code, error } so callers can return 400
 // with a canonical envelope before touching the DB.
 function validateTenantSettingValue(key, rawValue) {
+  if (key === KEYS.GENERIC_LEAD_STATUS_STAGES && !validateLeadStatusStages(rawValue)) {
+    return { ok: false, code: 'INVALID_LEAD_STATUS_STAGES', error: 'Each stage needs a name and at least one status. Status names must be unique and up to 80 characters.' };
+  }
   if (key === KEYS.GENERIC_TRACKING_COOKIE_DOMAINS) {
     let domains;
     try {
@@ -501,7 +505,7 @@ router.put("/:key", verifyToken, tenantSettingsManageGate, async (req, res) => {
       });
     }
 
-    if ([KEYS.GENERIC_CONTACT_LIFECYCLE_STAGES, KEYS.GENERIC_FIELD_CONFIG, KEYS.GENERIC_TASK_ASSIGNMENT_RULES].includes(key) || GENERIC_BILLING_KEYS.has(key)) {
+    if ([KEYS.GENERIC_LEAD_STATUS_STAGES, KEYS.GENERIC_CONTACT_LIFECYCLE_STAGES, KEYS.GENERIC_FIELD_CONFIG, KEYS.GENERIC_TASK_ASSIGNMENT_RULES].includes(key) || GENERIC_BILLING_KEYS.has(key)) {
       const tenant = await prisma.tenant.findUnique({
         where: { id: tenantId },
         select: { vertical: true },

@@ -8,10 +8,10 @@
 // Uses /api/attendance/* endpoints. Dual-vertical (works under both wellness
 // and generic verticals); the route is mounted at /wellness/attendance for
 // the wellness sidebar but the page itself doesn't gate on tenant.vertical.
-import { useEffect, useState, useContext } from 'react';
+import { useEffect, useState, useContext, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Clock, LogIn, LogOut, Calendar, Users, Upload, ClipboardCheck, Check, X, Pencil } from 'lucide-react';
-import { fetchApi } from '../../utils/api';
+import { Clock, LogIn, LogOut, Calendar, Users, Upload, ClipboardCheck, Check, X, Pencil, Eye, ChevronDown } from 'lucide-react';
+import { fetchApi, getAuthToken } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
 import { AuthContext } from '../../App';
 import { usePermissions } from '../../hooks/usePermissions';
@@ -98,6 +98,73 @@ function formatDateRangeLabel(from, to) {
     year: 'numeric',
   });
   return `${format(from)} – ${format(to)}`;
+}
+
+function attendanceStatusLabel(status) {
+  const labels = {
+    AFTER: 'Late',
+    ON_TIME: 'On time',
+    EARLY: 'Early',
+    LATE: 'Late',
+    PRESENT: 'Present',
+    HALF_DAY: 'Half-day',
+    ABSENT: 'Absent',
+    HOLIDAY: 'Holiday',
+  };
+  return labels[status] || (status ? String(status).replaceAll('_', ' ').toLowerCase() : '—');
+}
+
+function attendanceArrivalLabel(status) {
+  if (status === 'AFTER') return 'Late arrival';
+  if (status === 'EARLY') return 'Early arrival';
+  if (status === 'ON_TIME') return 'On time';
+  return '—';
+}
+
+function attendanceDepartureLabel(status) {
+  if (status === 'EARLY') return 'Early logout';
+  if (status === 'LATE') return 'Late logout';
+  if (status === 'ON_TIME') return 'On time';
+  return '—';
+}
+
+function attendancePunctualityClass(status) {
+  if (status === 'AFTER' || status === 'LATE') return 'late';
+  if (status === 'EARLY') return 'early';
+  if (status === 'ON_TIME') return 'present';
+  return 'unknown';
+}
+
+function attendanceWorkedMinutes(row) {
+  if (row.totalMinutes !== null && row.totalMinutes !== undefined) return Number(row.totalMinutes) || 0;
+  if (!row.clockInAt || !row.clockOutAt) return null;
+  const minutes = Math.floor((new Date(row.clockOutAt).getTime() - new Date(row.clockInAt).getTime()) / 60000);
+  return Number.isFinite(minutes) ? Math.max(0, minutes) : null;
+}
+
+function attendancePunchEvents(row) {
+  const events = [];
+  if (row.clockInAt) {
+    const arrival = row.arrivalStatus === 'AFTER' ? 'Late check-in'
+      : row.arrivalStatus === 'EARLY' ? 'Early check-in'
+        : 'Check-in';
+    events.push({
+      label: arrival,
+      at: row.clockInAt,
+      source: row.checkInRecordedVia || row.source || 'manual',
+    });
+  }
+  if (row.clockOutAt) {
+    const departure = row.departureStatus === 'EARLY' ? 'Early logout'
+      : row.departureStatus === 'LATE' ? 'Late logout'
+        : 'Check-out';
+    events.push({
+      label: departure,
+      at: row.clockOutAt,
+      source: row.checkOutRecordedVia || row.source || 'manual',
+    });
+  }
+  return events;
 }
 
 // Turns the backend's geofence error codes (see lib/attendanceGeofence.js)
@@ -686,6 +753,10 @@ function ManagerStaffSnapshot({ attendanceTimezone = '' }) {
   const notify = useNotify();
   const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [selectedStaff, setSelectedStaff] = useState(null);
+  const [staffAttendance, setStaffAttendance] = useState([]);
+  const [staffDetailLoading, setStaffDetailLoading] = useState(false);
+  const staffDetailRequest = useRef(0);
   const todayKey = new Date().toISOString().slice(0, 10);
   const thirtyDaysAgo = (() => {
     const d = new Date();
@@ -695,7 +766,9 @@ function ManagerStaffSnapshot({ attendanceTimezone = '' }) {
   const [exportFrom, setExportFrom] = useState(thirtyDaysAgo);
   const [exportTo, setExportTo] = useState(todayKey);
   const [exportDatePickerOpen, setExportDatePickerOpen] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState('');
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -707,39 +780,79 @@ function ManagerStaffSnapshot({ attendanceTimezone = '' }) {
     return () => { active = false; };
   }, [exportFrom, exportTo]);
 
-  const onExport = async () => {
-    setExporting(true);
+  useEffect(() => {
+    if (!exportMenuOpen) return undefined;
+    const closeOnOutsideClick = (event) => {
+      if (!exportMenuRef.current?.contains(event.target)) setExportMenuOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [exportMenuOpen]);
+
+  const onExport = async (format) => {
+    setExportMenuOpen(false);
+    setExportingFormat(format);
     try {
-      const data = await fetchApi(`/api/attendance/summary?from=${exportFrom}&to=${exportTo}`);
-      const rows = Object.values((data && data.byUser) || {});
-      const header = ['User ID', 'Days', 'Minutes', 'Late', 'Absent', 'Leaves'];
-      const lines = [header.join(',')];
-      for (const r of rows) {
-        lines.push([
-          r.userId ?? '',
-          r.days ?? 0,
-          r.minutes ?? 0,
-          r.late ?? 0,
-          r.absent ?? 0,
-          r.leaves ?? 0,
-        ].join(','));
+      const token = getAuthToken();
+      const response = await fetch(
+        `/api/attendance/export?from=${encodeURIComponent(exportFrom)}&to=${encodeURIComponent(exportTo)}&format=${format}`,
+        { credentials: 'include', headers: token ? { Authorization: `Bearer ${token}` } : {} },
+      );
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || `Attendance export failed (${response.status})`);
       }
-      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+      const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `payroll-${exportFrom}-to-${exportTo}.csv`;
+      a.download = `attendance-${exportFrom}-to-${exportTo}.${format}`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      notify.success(`Payroll CSV exported (${rows.length} rows)`);
+      notify.success(`Attendance ${format.toUpperCase()} exported`);
     } catch (e) {
-      const msg = e && e.body && e.body.error;
-      notify.error(msg || 'Payroll CSV export failed');
+      notify.error(e.message || 'Attendance export failed');
     } finally {
-      setExporting(false);
+      setExportingFormat('');
     }
+  };
+
+  const openStaffDetails = async (staff) => {
+    const requestId = staffDetailRequest.current + 1;
+    staffDetailRequest.current = requestId;
+    setSelectedStaff(staff);
+    setStaffAttendance([]);
+    setStaffDetailLoading(true);
+    try {
+      const data = await fetchApi(
+        `/api/attendance/list?from=${encodeURIComponent(exportFrom)}&to=${encodeURIComponent(exportTo)}&userId=${encodeURIComponent(staff.userId)}`,
+        { silent: true },
+      );
+      if (staffDetailRequest.current === requestId) {
+        setStaffAttendance(Array.isArray(data?.items) ? data.items : []);
+      }
+    } catch (_error) {
+      if (staffDetailRequest.current === requestId) {
+        notify.error('Could not load this staff member’s attendance details');
+      }
+    } finally {
+      if (staffDetailRequest.current === requestId) setStaffDetailLoading(false);
+    }
+  };
+
+  const closeStaffDetails = () => {
+    staffDetailRequest.current += 1;
+    setSelectedStaff(null);
+    setStaffDetailLoading(false);
   };
 
   // Attendance summary for the date range selected above.
@@ -758,26 +871,38 @@ function ManagerStaffSnapshot({ attendanceTimezone = '' }) {
       <div className="attendance-panel-header attendance-team-header">
         <div>
           <h2><Users size={19} aria-hidden="true" /> All Staff — Selected Period</h2>
-          <p>Team attendance totals and payroll records for this period.</p>
+          <p>Team attendance totals and date-wise work records for this period.</p>
         </div>
         <div className="attendance-team-actions">
           <button
             type="button"
             className="attendance-secondary-button"
             onClick={() => setExportDatePickerOpen(true)}
-            aria-label="Select payroll date range"
+            aria-label="Select attendance date range"
           >
             <Calendar size={14} aria-hidden />
             {formatDateRangeLabel(exportFrom, exportTo)}
           </button>
-          <button
-            type="button"
-            className="attendance-secondary-button"
-            onClick={onExport}
-            disabled={exporting}
-          >
-            <Upload size={14} /> Export Payroll CSV
-          </button>
+          <div className="attendance-export-menu" ref={exportMenuRef}>
+            <button
+              type="button"
+              className="attendance-secondary-button"
+              onClick={() => setExportMenuOpen((open) => !open)}
+              disabled={Boolean(exportingFormat)}
+              aria-label="Export attendance"
+              aria-haspopup="menu"
+              aria-expanded={exportMenuOpen}
+            >
+              <Upload size={14} /> {exportingFormat ? 'Exporting…' : 'Export'}
+              <ChevronDown size={13} aria-hidden="true" />
+            </button>
+            {exportMenuOpen && (
+              <div className="attendance-export-menu-list" role="menu" aria-label="Attendance export formats">
+                <button type="button" role="menuitem" onClick={() => onExport('csv')}>CSV</button>
+                <button type="button" role="menuitem" onClick={() => onExport('xlsx')}>Excel (XLSX)</button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
       {exportDatePickerOpen && (
@@ -816,6 +941,7 @@ function ManagerStaffSnapshot({ attendanceTimezone = '' }) {
                   <th>Staff member</th>
                   <th>Days</th>
                   <th>Minutes</th>
+                  <th>Details</th>
                 </tr>
               </thead>
               <tbody>
@@ -831,6 +957,17 @@ function ManagerStaffSnapshot({ attendanceTimezone = '' }) {
                     </td>
                     <td>{u.days}</td>
                     <td>{u.minutes}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="attendance-view-details-button"
+                        aria-label={`View attendance details for ${u.name || u.email || `User #${u.userId}`}`}
+                        title="View date-wise attendance"
+                        onClick={() => openStaffDetails(u)}
+                      >
+                        <Eye size={16} aria-hidden="true" />
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -846,6 +983,114 @@ function ManagerStaffSnapshot({ attendanceTimezone = '' }) {
         </div>
       )}
     </section>
+    {selectedStaff && createPortal(
+      <StaffAttendanceDetailDialog
+        staff={selectedStaff}
+        rows={staffAttendance}
+        loading={staffDetailLoading}
+        from={exportFrom}
+        to={exportTo}
+        attendanceTimezone={attendanceTimezone}
+        onClose={closeStaffDetails}
+      />,
+      document.body,
+    )}
+    </div>
+  );
+}
+
+function StaffAttendanceDetailDialog({ staff, rows, loading, from, to, attendanceTimezone, onClose }) {
+  useEffect(() => {
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [onClose]);
+
+  const totalMinutes = rows.reduce((sum, row) => sum + (attendanceWorkedMinutes(row) || 0), 0);
+
+  return (
+    <div
+      className="attendance-detail-backdrop"
+      role="presentation"
+      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
+    >
+      <section className="attendance-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="attendance-detail-title">
+        <header className="attendance-detail-header">
+          <div>
+            <h2 id="attendance-detail-title">Attendance details</h2>
+            <p>{staff.name || `User #${staff.userId}`}{staff.email ? ` · ${staff.email}` : ''}</p>
+            <small>{formatDateRangeLabel(from, to)}</small>
+          </div>
+          <button type="button" className="attendance-regularization-close" aria-label="Close attendance details" onClick={onClose}>
+            <X size={17} aria-hidden="true" />
+          </button>
+        </header>
+
+        <div className="attendance-detail-stats">
+          <Stat label="Attendance days" value={rows.length} />
+          <Stat label="Total worked" value={fmtMinutes(totalMinutes)} />
+        </div>
+
+        {loading ? (
+          <div className="attendance-empty-state" role="status">Loading attendance details…</div>
+        ) : rows.length === 0 ? (
+          <div className="attendance-empty-state">No attendance rows for this staff member in the selected period.</div>
+        ) : (
+          <div className="attendance-detail-table-wrap">
+            <table className="attendance-table attendance-detail-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Check-in</th>
+                  <th>Check-out</th>
+                  <th>Worked</th>
+                  <th>Status</th>
+                  <th>Arrival</th>
+                  <th>Departure</th>
+                  <th>Punch details</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const statusClassName = String(row.status || 'unknown').toLowerCase().replaceAll('_', '-');
+                  const events = attendancePunchEvents(row);
+                  return (
+                    <tr key={row.id}>
+                      <td>{fmtDate(row.date)}</td>
+                      <td>{fmtTime(row.clockInAt, attendanceTimezone)}</td>
+                      <td>{fmtTime(row.clockOutAt, attendanceTimezone)}</td>
+                      <td>{fmtMinutes(attendanceWorkedMinutes(row))}</td>
+                      <td><span className={`attendance-detail-badge is-${statusClassName}`}>{attendanceStatusLabel(row.status)}</span></td>
+                      <td><span className={`attendance-detail-badge is-${attendancePunctualityClass(row.arrivalStatus)}`}>{attendanceArrivalLabel(row.arrivalStatus)}</span></td>
+                      <td><span className={`attendance-detail-badge is-${attendancePunctualityClass(row.departureStatus)}`}>{attendanceDepartureLabel(row.departureStatus)}</span></td>
+                      <td>
+                        <details className="attendance-punch-details">
+                          <summary>View events ({events.length})</summary>
+                          {events.length ? (
+                            <ol>
+                              {events.map((event, index) => (
+                                <li key={`${row.id}-${index}`}>
+                                  <time>{fmtTime(event.at, attendanceTimezone)}</time>
+                                  <span>{event.label}</span>
+                                  {String(event.source).toLowerCase() !== 'manual' && (
+                                    <small>via {String(event.source).replaceAll('_', ' ').toLowerCase()}</small>
+                                  )}
+                                </li>
+                              ))}
+                            </ol>
+                          ) : <p>No check-in or check-out events recorded.</p>}
+                        </details>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

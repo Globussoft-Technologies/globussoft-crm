@@ -126,9 +126,13 @@ export default function Settings() {
   // from disappearing during the initial render.
   const isGenericVertical = !ctxTenant || !ctxTenant.vertical || ctxTenant.vertical === "generic";
   const supportsOrganizationTimezone = isGenericVertical || ctxTenant?.vertical === "wellness";
-  const supportsTenantSendGrid = isGenericVertical || ctxTenant?.vertical === "travel";
-  const emailProviderEndpoint = isGenericVertical ? "/api/generic/email-provider" : "/api/travel/email-provider";
-  const emailProviderCrmLabel = isGenericVertical ? "Generic CRM" : "Travel CRM";
+  const supportsTenantSendGrid = isGenericVertical || ["travel", "wellness"].includes(ctxTenant?.vertical);
+  const emailProviderEndpoint = isGenericVertical
+    ? "/api/generic/email-provider"
+    : ctxTenant?.vertical === "wellness" ? "/api/wellness/email-provider" : "/api/travel/email-provider";
+  const emailProviderScopeRef = useRef(null);
+  emailProviderScopeRef.current = `${ctxTenant?.id ?? "pending"}:${emailProviderEndpoint}`;
+  const emailProviderCrmLabel = isGenericVertical ? "Generic CRM" : ctxTenant?.vertical === "wellness" ? "Wellness CRM" : "Travel CRM";
   const hasSettingsWorkspace = ["generic", "travel", "wellness"].includes(ctxTenant?.vertical);
   const canManageSettings = hasPermission("settings", "manage");
   const canManageEmailRecipients = ctxTenant?.vertical === "wellness"
@@ -188,6 +192,16 @@ export default function Settings() {
   const [recoveryTotal, setRecoveryTotal] = useState(0);
   const [recoveryTotalPages, setRecoveryTotalPages] = useState(1);
   const recoveryRequestId = useRef(0);
+  const [inviteRoles, setInviteRoles] = useState([]);
+  const [inviteRolesLoading, setInviteRolesLoading] = useState(true);
+  const [inviteRolesError, setInviteRolesError] = useState("");
+  const inviteRolesRequestId = useRef(0);
+  const [newUser, setNewUser] = useState({
+    name: "",
+    email: "",
+    password: "",
+    rbacRoleId: "",
+  });
   // Restore button visibility — gated on the same OR-pair the
   // backend POST /restore endpoint enforces. settings.manage admins
   // can restore even if they don't hold roles.manage (the recovery
@@ -224,12 +238,42 @@ export default function Settings() {
     if (canSeeRecoverySection) loadRecoveryRoles();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canSeeRecoverySection, recoveryPage]);
-  const [newUser, setNewUser] = useState({
-    name: "",
-    email: "",
-    password: "",
-    role: "USER",
-  });
+  const loadInviteRoles = useCallback(async () => {
+    const requestId = ++inviteRolesRequestId.current;
+    setInviteRolesLoading(true);
+    setInviteRolesError("");
+    try {
+      const res = await fetchApi("/api/roles");
+      if (requestId !== inviteRolesRequestId.current) return;
+      const staffRoles = (Array.isArray(res?.roles) ? res.roles : []).filter(
+        (role) =>
+          role?.id != null &&
+          role.userType === "STAFF" &&
+          role.isActive !== false,
+      );
+      setInviteRoles(staffRoles);
+      setNewUser((current) => {
+        if (
+          staffRoles.some(
+            (role) => String(role.id) === String(current.rbacRoleId),
+          )
+        ) {
+          return current;
+        }
+        const defaultRole =
+          staffRoles.find((role) => role.key === "USER") || staffRoles[0];
+        return { ...current, rbacRoleId: defaultRole ? String(defaultRole.id) : "" };
+      });
+    } catch (err) {
+      if (requestId !== inviteRolesRequestId.current) return;
+      setInviteRolesError(err.message || "Could not load organization roles.");
+    } finally {
+      if (requestId === inviteRolesRequestId.current) setInviteRolesLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    loadInviteRoles();
+  }, [loadInviteRoles, ctxTenant?.id, ctxTenant?.vertical]);
   const [tenant, setTenantState] = useState(ctxTenant || null);
   const [tenantSaving, setTenantSaving] = useState(false);
   const [externalReviewUrl, setExternalReviewUrl] = useState("");
@@ -416,10 +460,23 @@ export default function Settings() {
   }, [ctxTenant?.vertical, ctxUser?.role, canManageSettings]);
 
   useEffect(() => {
-    if (!supportsTenantSendGrid || ctxUser?.role !== "ADMIN" || !canManageSettings) return undefined;
+    if (!supportsTenantSendGrid || ctxUser?.role !== "ADMIN" || !canManageSettings) {
+      setTravelEmailStatus(undefined);
+      setTravelEmail({ apiKey: "", fromEmail: "", fromName: "" });
+      setShowTravelEmailKey(false);
+      setTravelEmailLoading(false);
+      setTravelEmailSaving(false);
+      setTravelEmailRemoving(false);
+      return undefined;
+    }
+    let active = true;
     setTravelEmailLoading(true);
+    setTravelEmailStatus(undefined);
+    setTravelEmail({ apiKey: "", fromEmail: "", fromName: "" });
+    setShowTravelEmailKey(false);
     fetchApi(emailProviderEndpoint)
       .then((status) => {
+        if (!active) return;
         setTravelEmailStatus(status || null);
         setTravelEmail((current) => ({
           ...current,
@@ -428,9 +485,16 @@ export default function Settings() {
           fromName: status?.fromName || "",
         }));
       })
-      .catch(() => setTravelEmailStatus(null))
-      .finally(() => setTravelEmailLoading(false));
-  }, [supportsTenantSendGrid, emailProviderEndpoint, ctxUser?.role, canManageSettings]);
+      .catch(() => {
+        if (active) setTravelEmailStatus(null);
+      })
+      .finally(() => {
+        if (active) setTravelEmailLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [supportsTenantSendGrid, emailProviderEndpoint, ctxTenant?.id, ctxUser?.role, canManageSettings]);
 
   // Multi-brand (BrandKit) list — travel vertical only (sub-brands are a
   // travel-only concept; generic/wellness tenants only ever have the
@@ -885,6 +949,7 @@ export default function Settings() {
   const handleSaveTravelEmail = async (e) => {
     e.preventDefault();
     if (isGenericVertical && travelEmailStatus?.configured && !hasEmailProviderChanges) return;
+    const requestScope = emailProviderScopeRef.current;
     setTravelEmailSaving(true);
     try {
       const saved = await fetchApi(emailProviderEndpoint, {
@@ -895,28 +960,33 @@ export default function Settings() {
           fromName: travelEmail.fromName.trim(),
         }),
       });
+      if (emailProviderScopeRef.current !== requestScope) return;
       setTravelEmailStatus(saved);
       setTravelEmail((current) => ({ ...current, apiKey: "", fromEmail: saved.fromEmail || "", fromName: saved.fromName || "" }));
       setShowTravelEmailKey(false);
       notify.success(`${emailProviderCrmLabel} SendGrid settings saved. Emails will now use this account.`);
     } catch (err) {
+      if (emailProviderScopeRef.current !== requestScope) return;
       notify.error(err?.body?.error || err?.message || `Failed to save ${emailProviderCrmLabel} SendGrid settings.`);
     } finally {
-      setTravelEmailSaving(false);
+      if (emailProviderScopeRef.current === requestScope) setTravelEmailSaving(false);
     }
   };
 
   const handleRemoveTravelEmail = async () => {
+    const requestScope = emailProviderScopeRef.current;
     setTravelEmailRemoving(true);
     try {
       const status = await fetchApi(emailProviderEndpoint, { method: "DELETE" });
+      if (emailProviderScopeRef.current !== requestScope) return;
       setTravelEmailStatus(status);
       setTravelEmail({ apiKey: "", fromEmail: "", fromName: "" });
       notify.success(`${emailProviderCrmLabel} SendGrid removed. Emails will use the backend default account.`);
     } catch (err) {
+      if (emailProviderScopeRef.current !== requestScope) return;
       notify.error(err?.body?.error || err?.message || `Failed to remove ${emailProviderCrmLabel} SendGrid settings.`);
     } finally {
-      setTravelEmailRemoving(false);
+      if (emailProviderScopeRef.current === requestScope) setTravelEmailRemoving(false);
     }
   };
 
@@ -1090,12 +1160,33 @@ export default function Settings() {
 
   const handleCreateUser = async (e) => {
     e.preventDefault();
+    const inviteRole = inviteRoles.find(
+      (role) => String(role.id) === String(newUser.rbacRoleId),
+    );
+    if (!inviteRole) {
+      notify.error("Select an active organization role.");
+      return;
+    }
     try {
-      await fetchApi("/api/auth/register", {
+      const legacyRole = ["ADMIN", "MANAGER", "USER"].includes(inviteRole.key)
+        ? inviteRole.key
+        : "USER";
+      await fetchApi("/api/staff", {
         method: "POST",
-        body: JSON.stringify(newUser),
+        body: JSON.stringify({
+          name: newUser.name,
+          email: newUser.email,
+          password: newUser.password,
+          role: legacyRole,
+          rbacRoleId: inviteRole.id,
+        }),
       });
-      setNewUser({ name: "", email: "", password: "", role: "USER" });
+      setNewUser((current) => ({
+        ...current,
+        name: "",
+        email: "",
+        password: "",
+      }));
       notify.success("Team member invited.");
     } catch (err) {
       notify.error("Failed to create user.");
@@ -1453,7 +1544,7 @@ export default function Settings() {
           </div></SettingsSection>
 
           {supportsTenantSendGrid && ctxUser?.role === "ADMIN" && hasPermission("settings", "manage") && (
-            <SettingsSection section="integrations" integration="sendgrid"><div className="card" data-testid={isGenericVertical ? "generic-email-provider-card" : "travel-email-provider-card"} style={{ padding: "clamp(1.25rem, 3vw, 2rem)" }}>
+            <SettingsSection section="integrations" integration="sendgrid"><div className="card" data-testid={isGenericVertical ? "generic-email-provider-card" : ctxTenant?.vertical === "wellness" ? "wellness-email-provider-card" : "travel-email-provider-card"} style={{ padding: "clamp(1.25rem, 3vw, 2rem)" }}>
               <h3 style={{ fontSize: "1.25rem", fontWeight: "600", marginBottom: "0.5rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
                 <Mail size={20} color="var(--accent-color)" /> {emailProviderCrmLabel} Email Delivery (SendGrid)
               </h3>
@@ -1472,11 +1563,11 @@ export default function Settings() {
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <label className="form-label" htmlFor="travel-sendgrid-from-email">Verified sender email</label>
-                      <input id="travel-sendgrid-from-email" type="email" required className="input-field" value={travelEmail.fromEmail} onChange={(e) => setTravelEmail((current) => ({ ...current, fromEmail: e.target.value }))} placeholder={isGenericVertical ? "sales@yourdomain.com" : "meetings@yourdomain.com"} />
+                      <input id="travel-sendgrid-from-email" type="email" required className="input-field" value={travelEmail.fromEmail} onChange={(e) => setTravelEmail((current) => ({ ...current, fromEmail: e.target.value }))} placeholder={isGenericVertical ? "sales@yourdomain.com" : ctxTenant?.vertical === "wellness" ? "hello@yourclinic.com" : "meetings@yourdomain.com"} />
                     </div>
                     <div style={{ minWidth: 0 }}>
                       <label className="form-label" htmlFor="travel-sendgrid-from-name">Sender name</label>
-                      <input id="travel-sendgrid-from-name" type="text" required maxLength="100" className="input-field" value={travelEmail.fromName} onChange={(e) => setTravelEmail((current) => ({ ...current, fromName: e.target.value }))} placeholder={isGenericVertical ? "Your Company" : "Your Travel Company"} />
+                      <input id="travel-sendgrid-from-name" type="text" required maxLength="100" className="input-field" value={travelEmail.fromName} onChange={(e) => setTravelEmail((current) => ({ ...current, fromName: e.target.value }))} placeholder={isGenericVertical ? "Your Company" : ctxTenant?.vertical === "wellness" ? "Your Practice" : "Your Travel Company"} />
                     </div>
                   </div>
                   <p style={{ margin: "0.8rem 0 0", color: "var(--text-secondary)", fontSize: "0.8rem", lineHeight: 1.5 }}>
@@ -1915,19 +2006,45 @@ export default function Settings() {
               />
               <select
                 className="input-field"
-                value={newUser.role}
+                aria-label="Initial role"
+                data-testid="invite-role-select"
+                value={newUser.rbacRoleId}
                 onChange={(e) =>
-                  setNewUser({ ...newUser, role: e.target.value })
+                  setNewUser({ ...newUser, rbacRoleId: e.target.value })
                 }
+                disabled={inviteRolesLoading || inviteRoles.length === 0}
                 style={{ background: "var(--input-bg)", minWidth: 0 }}
               >
-                <option value="USER">Standard Rep</option>
-                <option value="MANAGER">Sales Manager</option>
-                <option value="ADMIN">System Administrator</option>
+                {inviteRolesLoading && <option value="">Loading roles…</option>}
+                {!inviteRolesLoading && inviteRoles.length === 0 && (
+                  <option value="">
+                    {inviteRolesError
+                      ? "Could not load organization roles"
+                      : "No active staff roles available"}
+                  </option>
+                )}
+                {inviteRoles.map((role) => (
+                  <option key={role.id} value={String(role.id)}>
+                    {role.name || role.key}
+                  </option>
+                ))}
               </select>
+              {inviteRolesError && (
+                <p
+                  role="alert"
+                  style={{ color: "var(--danger-color)", margin: 0 }}
+                >
+                  {inviteRolesError}
+                </p>
+              )}
               <button
                 type="submit"
                 className="btn-primary"
+                disabled={
+                  inviteRolesLoading ||
+                  inviteRoles.length === 0 ||
+                  !newUser.rbacRoleId
+                }
                 style={{ gridColumn: "1 / -1" }}
               >
                 Send Invitation & Create Account

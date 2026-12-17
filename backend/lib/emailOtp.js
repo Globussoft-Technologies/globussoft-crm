@@ -38,9 +38,8 @@ async function sendOtpEmail(to, code, purpose, { tenantId = null } = {}) {
     `Enter it to ${what}. The code expires in 10 minutes.\n\n` +
     `If you didn't request this, you can safely ignore this email.`;
 
-  // Customer registration knows which existing Travel tenant the customer
-  // selected. Route those OTPs through the same tenant-aware sender as every
-  // other Travel email so an active BYOK identity is never bypassed.
+  // Customer registration knows the selected existing tenant. Route that
+  // tenant's OTP through the same vertical-aware sender as other system mail.
   if (tenantId) {
     return emailSender.sendEmail({
       tenantId,

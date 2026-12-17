@@ -271,19 +271,19 @@ function resolveFrontendBase(req) {
 // the two modules stay independently testable; promoting both into a shared
 // lib/sendgrid.js is a separate cleanup tracked in TODOS).
 async function sendEmail(toEmail, subject, plainText, html, options = {}) {
-  let vertical = options.vertical;
-  if (!vertical && options.tenantId) {
+  let vertical = options.tenantId ? "" : options.vertical;
+  if (options.tenantId) {
     try {
       const tenant = await prisma.tenant.findUnique({
         where: { id: options.tenantId },
         select: { vertical: true },
       });
-      vertical = tenant?.vertical;
+      vertical = tenant?.vertical || "";
     } catch (_error) {
-      // Preserve the platform-managed recovery path if tenant lookup fails.
+      // Do not select a tenant provider if the tenant's vertical is unknown.
     }
   }
-  if (String(vertical || "").toLowerCase() === "travel") {
+  if (["travel", "wellness"].includes(String(vertical || "").toLowerCase())) {
     return emailSender.sendEmail({
       tenantId: options.tenantId,
       to: toEmail,
@@ -635,7 +635,7 @@ router.post("/", requirePermission("staff", "write"), async (req, res) => {
         return res.status(400).json({ error: "Invalid rbacRoleId." });
       }
       rbacRole = await prisma.role.findFirst({
-        where: { id: roleIdNum, tenantId: req.user.tenantId },
+        where: { id: roleIdNum, tenantId: req.user.tenantId, isActive: true },
       });
       if (!rbacRole) {
         return res

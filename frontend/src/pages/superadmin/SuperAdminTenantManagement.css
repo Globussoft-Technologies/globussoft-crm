@@ -538,6 +538,42 @@
   margin: 0;
 }
 
+.tenant-management-password-field {
+  position: relative;
+  min-width: 0;
+}
+
+.tenant-management-password-field .input-field {
+  padding-right: 2.9rem;
+}
+
+.tenant-management-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 0.65rem;
+  display: inline-grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--text-secondary, #687083);
+  cursor: pointer;
+}
+
+.tenant-management-password-toggle:hover {
+  background: color-mix(in srgb, var(--accent-color, #b98949) 10%, transparent);
+  color: var(--text-primary, #202331);
+}
+
+.tenant-management-password-toggle:focus-visible {
+  outline: 2px solid var(--accent-color, #b98949);
+  outline-offset: 1px;
+}
+
 .tenant-management-create-actions {
   display: flex;
   grid-column: 1 / -1;

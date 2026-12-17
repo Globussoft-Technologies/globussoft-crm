@@ -5,10 +5,11 @@ const { getSetting, KEYS } = require("../lib/tenantSettings");
 // Branding Wave 4 G090 + G097: per-sub-brand brand-kit token interpolation.
 const { renderEmailWithBrand } = require("../lib/emailRender");
 const { resolveSendGridConfig } = require("../services/travelSendGrid");
+const wellnessSendGrid = require("../services/wellnessSendGrid");
 
 const DEFAULT_FROM_EMAIL = process.env.SENDGRID_FROM_EMAIL || "noreply@crm.globusdemos.com";
 
-async function resolveTravelProvider(tenantId) {
+async function resolveTenantEmailProvider(tenantId) {
   let tenant = null;
   try {
     tenant = await prisma.tenant.findUnique({
@@ -18,9 +19,9 @@ async function resolveTravelProvider(tenantId) {
   } catch (_error) {
     return null;
   }
-  return ["generic", "travel"].includes(String(tenant?.vertical || "").toLowerCase())
-    ? resolveSendGridConfig(tenantId)
-    : null;
+  const vertical = String(tenant?.vertical || "").toLowerCase();
+  if (vertical === "wellness") return wellnessSendGrid.resolveSendGridConfig(tenantId);
+  return ["generic", "travel"].includes(vertical) ? resolveSendGridConfig(tenantId) : null;
 }
 
 function senderIdentity(provider, fallbackEmail) {
@@ -83,7 +84,7 @@ async function processScheduledEmails() {
       try {
         // Per-tenant from address (fallback to global default)
         const fromEmail = await getSetting(item.tenantId, KEYS.EMAIL_FROM_ADDRESS, { fallback: DEFAULT_FROM_EMAIL });
-        const travelProvider = await resolveTravelProvider(item.tenantId);
+        const tenantProvider = await resolveTenantEmailProvider(item.tenantId);
 
         // G097: resolve anchor sub-brand from Contact.subBrand →
         // Tenant.defaultSubBrand → null. Drives BrandKit token rendering.
@@ -103,7 +104,7 @@ async function processScheduledEmails() {
           data: {
             subject: renderedSubject,
             body: renderedBody,
-            from: senderIdentity(travelProvider, fromEmail),
+            from: senderIdentity(tenantProvider, fromEmail),
             to: item.to,
             direction: "OUTBOUND",
             read: true,
@@ -127,7 +128,7 @@ async function processScheduledEmails() {
         const baseUrl = process.env.BASE_URL || "https://crm.globusdemos.com";
         const trackedBody = `${renderedBody}\n\n<img src="${baseUrl}/api/communications/track/${trackingId}/open.gif" width="1" height="1" style="display:none" />`;
 
-        const result = await sendViaSendGrid(item.to, renderedSubject, trackedBody, fromEmail, travelProvider);
+        const result = await sendViaSendGrid(item.to, renderedSubject, trackedBody, fromEmail, tenantProvider);
 
         if (result.sent) {
           await prisma.scheduledEmail.update({

@@ -5,7 +5,9 @@ const mocks = vi.hoisted(() => {
   const Module = require("node:module");
   const fromBackend = Module.createRequire(process.cwd() + "/");
   const travelSendGridPath = fromBackend.resolve("./services/travelSendGrid");
+  const wellnessSendGridPath = fromBackend.resolve("./services/wellnessSendGrid");
   const resolveSendGridConfig = vi.fn();
+  const resolveWellnessSendGridConfig = vi.fn();
   Module._cache[travelSendGridPath] = {
     id: travelSendGridPath,
     filename: travelSendGridPath,
@@ -14,9 +16,17 @@ const mocks = vi.hoisted(() => {
     children: [],
     paths: [],
   };
-  return { resolveSendGridConfig };
+  Module._cache[wellnessSendGridPath] = {
+    id: wellnessSendGridPath,
+    filename: wellnessSendGridPath,
+    loaded: true,
+    exports: { resolveSendGridConfig: resolveWellnessSendGridConfig },
+    children: [],
+    paths: [],
+  };
+  return { resolveSendGridConfig, resolveWellnessSendGridConfig };
 });
-const { resolveSendGridConfig } = mocks;
+const { resolveSendGridConfig, resolveWellnessSendGridConfig } = mocks;
 
 const requireCJS = createRequire(import.meta.url);
 const { sendEmail } = requireCJS("../../lib/emailSender");
@@ -26,8 +36,9 @@ const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
   resolveSendGridConfig.mockReset();
+  resolveWellnessSendGridConfig.mockReset();
   globalThis.fetch = vi.fn().mockResolvedValue({ ok: true });
-  prisma.tenant.findUnique = vi.fn();
+  prisma.tenant.findUnique = vi.fn().mockResolvedValue({ vertical: "travel" });
 });
 
 afterEach(() => {
@@ -140,5 +151,30 @@ describe("emailSender tenant SendGrid selection", () => {
     const payload = JSON.parse(globalThis.fetch.mock.calls[0][1].body);
     expect(payload.from.name).toBe("Configured Organization");
     expect(payload.from.name).not.toBe("Lead Person");
+  });
+
+  test("uses only the Wellness tenant provider for Wellness email", async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ id: 22, vertical: "wellness", name: "Acme Clinic" });
+    resolveWellnessSendGridConfig.mockResolvedValue({
+      apiKey: "SG.wellness.key",
+      fromEmail: "appointments@clinic.test",
+      fromName: "Acme Wellness",
+      source: "tenant",
+    });
+
+    const result = await sendEmail({
+      tenantId: 22,
+      to: "patient@example.test",
+      subject: "Appointment",
+      text: "Confirmed",
+      fromName: "Platform Default",
+    });
+
+    expect(resolveWellnessSendGridConfig).toHaveBeenCalledWith(22);
+    expect(resolveSendGridConfig).not.toHaveBeenCalled();
+    const [, options] = globalThis.fetch.mock.calls[0];
+    expect(options.headers.Authorization).toBe("Bearer SG.wellness.key");
+    expect(JSON.parse(options.body).from).toEqual({ email: "appointments@clinic.test", name: "Acme Wellness" });
+    expect(result).toMatchObject({ sent: true, from: "appointments@clinic.test", source: "tenant" });
   });
 });

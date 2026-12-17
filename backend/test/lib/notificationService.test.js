@@ -207,7 +207,7 @@ describe('lib/notificationService — notify', () => {
     expect(global.fetch).toHaveBeenCalled();
   });
 
-  test('email channel: Travel uses tenant delivery while Generic and Wellness remain on the platform provider', async () => {
+  test('email channel: Travel and Wellness use tenant delivery while Generic uses the platform provider', async () => {
     prisma.user.findUnique.mockResolvedValue({ email: 'traveller@example.com' });
     prisma.tenant.findUnique.mockResolvedValue({ vertical: 'travel' });
     const emailHtml = '<table><tr><td>Catalogue details</td></tr></table>';
@@ -229,8 +229,13 @@ describe('lib/notificationService — notify', () => {
       global.fetch.mockReset().mockResolvedValue({ ok: true });
       prisma.tenant.findUnique.mockResolvedValue({ vertical });
       await notify({ userId: 1, tenantId: 73, title: 'CRM update', message: 'Ready', channels: ['db', 'email'] });
-      expect(sendTenantEmail).not.toHaveBeenCalled();
-      expect(global.fetch).toHaveBeenCalledOnce();
+      if (vertical === 'wellness') {
+        expect(sendTenantEmail).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 73, to: 'traveller@example.com', subject: 'CRM update' }));
+        expect(global.fetch).not.toHaveBeenCalled();
+      } else {
+        expect(sendTenantEmail).not.toHaveBeenCalled();
+        expect(global.fetch).toHaveBeenCalledOnce();
+      }
     }
   });
 

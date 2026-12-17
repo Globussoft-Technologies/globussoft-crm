@@ -160,7 +160,12 @@ const FROM_EMAIL = process.env.SENDGRID_FROM_EMAIL || "noreply@crm.globusdemos.c
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
 
 async function sendSurveyEmail(to, subject, textBody, htmlBody, options = {}) {
-  if (String(options.vertical || "").toLowerCase() === "travel") {
+  let vertical = options.tenantId ? null : options.vertical;
+  if (options.tenantId) {
+    const resolution = await resolveTenantVerticalDetailed(options.tenantId);
+    vertical = resolution.lookupFailed ? null : resolution.vertical;
+  }
+  if (["travel", "wellness"].includes(String(vertical || "").toLowerCase())) {
     return sendTenantEmail({
       tenantId: options.tenantId,
       to,

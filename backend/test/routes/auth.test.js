@@ -1444,6 +1444,7 @@ describe('POST /api/auth/forgot-password', () => {
   });
 
   test('sends a Travel tenant password reset through its configured sender', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'travel' });
     prisma.user.findUnique.mockResolvedValue({
       id: 7,
       email: 'advisor@travel.example',
@@ -1465,6 +1466,7 @@ describe('POST /api/auth/forgot-password', () => {
   });
 
   test('sends a Travel portal customer reset through the tenant sender', async () => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'travel' });
     prisma.user.findUnique.mockResolvedValue(null);
     prisma.contact.findFirst.mockResolvedValue({
       id: 81,

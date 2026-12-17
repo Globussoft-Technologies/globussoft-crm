@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import SuperAdminTenantManagement from "../pages/superadmin/SuperAdminTenantManagement";
@@ -28,6 +28,35 @@ beforeEach(() => {
 });
 
 describe("SuperAdminTenantManagement", () => {
+  test("shows and hides the temporary organization password with the eye control", async () => {
+    render(
+      <MemoryRouter>
+        <SuperAdminTenantManagement />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("row", { name: /Organization 01/ })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("group", { name: "Tenant management views" }))
+      .getByRole("button", { name: "Create organization" }));
+
+    const passwordInput = screen.getByLabelText("Temporary password");
+    fireEvent.change(passwordInput, { target: { value: "TempPass#123" } });
+    expect(passwordInput).toHaveAttribute("type", "password");
+    expect(passwordInput).toHaveValue("TempPass#123");
+    expect(screen.getByRole("button", { name: "Show temporary password" }).querySelector("svg"))
+      .toHaveClass("lucide-eye-off");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show temporary password" }));
+    expect(passwordInput).toHaveAttribute("type", "text");
+    const hidePasswordButton = screen.getByRole("button", { name: "Hide temporary password" });
+    expect(hidePasswordButton).toHaveAttribute("aria-pressed", "true");
+    expect(hidePasswordButton.querySelector("svg")).toHaveClass("lucide-eye");
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide temporary password" }));
+    expect(passwordInput).toHaveAttribute("type", "password");
+    expect(screen.getByRole("button", { name: "Show temporary password" })).toHaveAttribute("aria-pressed", "false");
+  });
+
   test("loads more organizations as the table scrolls and has no page controls", async () => {
     render(
       <MemoryRouter>

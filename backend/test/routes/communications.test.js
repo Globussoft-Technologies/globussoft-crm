@@ -117,6 +117,7 @@ delete process.env.SENDGRID_API_KEY;
 
 const communicationsRouter = requireCJS('../../routes/communications');
 const travelSendGrid = requireCJS('../../services/travelSendGrid');
+const wellnessSendGrid = requireCJS('../../services/wellnessSendGrid');
 const {
   parseRecipients, isValidEmail, escapeHtml, linkifyHtml, sanitizeComposeHtml, composeHtmlToText,
   decodeEscapedComposeHtml,
@@ -427,7 +428,7 @@ describe('POST /send-email — Travel SendGrid BYOK identity', () => {
       fromName: 'Acme Travel',
       source: 'tenant',
     });
-    prisma.tenant.findUnique.mockResolvedValueOnce({ emailRetention: true, vertical: 'travel' });
+    prisma.tenant.findUnique.mockResolvedValue({ emailRetention: true, vertical: 'travel' });
 
     const res = await request(makeApp({ tenantId: 73, vertical: 'travel' }))
       .post('/api/communications/send-email')
@@ -450,7 +451,7 @@ describe('POST /send-email — Travel SendGrid BYOK identity', () => {
       fromName: 'Acme Travel',
       source: 'tenant',
     });
-    prisma.tenant.findUnique.mockResolvedValueOnce({ emailRetention: true, vertical: 'travel' });
+    prisma.tenant.findUnique.mockResolvedValue({ emailRetention: true, vertical: 'travel' });
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: false,
       status: 403,
@@ -467,6 +468,31 @@ describe('POST /send-email — Travel SendGrid BYOK identity', () => {
       where: { emailId: 1001, tenantId: 73 },
     });
     expect(prisma.emailMessage.delete).toHaveBeenCalledWith({ where: { id: 1001 } });
+  });
+
+  test('uses the Wellness tenant sender identity without reading Travel credentials', async () => {
+    vi.spyOn(wellnessSendGrid, 'resolveSendGridConfig').mockResolvedValue({
+      apiKey: '',
+      fromEmail: 'appointments@acme-wellness.test',
+      fromName: 'Acme Wellness',
+      source: 'tenant',
+    });
+    const travelResolver = vi.spyOn(travelSendGrid, 'resolveSendGridConfig');
+    prisma.tenant.findUnique.mockResolvedValue({ emailRetention: true, vertical: 'wellness' });
+
+    const res = await request(makeApp({ tenantId: 84, vertical: 'wellness' }))
+      .post('/api/communications/send-email')
+      .send({ to: 'patient@example.com', subject: 'Appointment reminder', body: 'Hello' });
+
+    expect(res.status).toBe(200);
+    expect(wellnessSendGrid.resolveSendGridConfig).toHaveBeenCalledWith(84);
+    expect(travelResolver).not.toHaveBeenCalled();
+    expect(prisma.emailMessage.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        tenantId: 84,
+        from: 'Acme Wellness <appointments@acme-wellness.test>',
+      }),
+    });
   });
 
   test('keeps a Generic CRM email for local tracking when SendGrid is unconfigured', async () => {

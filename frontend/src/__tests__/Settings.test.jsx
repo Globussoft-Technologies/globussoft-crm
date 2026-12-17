@@ -23,8 +23,8 @@
  *      are rendered; clicking one calls setTheme + notify.success.
  *   6. Pipeline Stages are absent because generic CRM manages them from the
  *      Sales Pipelines page.
- *   8. Invite user — submitting the invite form POSTs to /api/auth/register
- *      with the form values.
+ *   8. Invite user — the role picker uses active staff roles from /api/roles,
+ *      and submitting creates the member through /api/staff with that role ID.
  *   9. Loading state — while initial fetches are in-flight, the Organization
  *      card shows "Loading organization details…".
  *  10. Slug field is read-only — its readOnly attribute and the helper text
@@ -37,7 +37,8 @@
  * Backend contracts pinned:
  *   GET  /api/tenants/current             → tenant row
  *   PUT  /api/tenants/current  { name, ownerEmail }
- *   POST /api/auth/register   { name, email, password, role }
+ *   GET  /api/roles           { roles }
+ *   POST /api/staff           { name, email, password, role, rbacRoleId }
  *   GET  /api/wellness/branding           → { logoUrl, brandColor }
  *   GET  /api/notifications/preferences   → NotificationPreference
  *
@@ -145,6 +146,12 @@ const basePrefs = {
   quietHoursEnd: null,
 };
 
+const baseRoles = [
+  { id: 11, key: "USER", name: "User", userType: "STAFF", isActive: true },
+  { id: 12, key: "MANAGER", name: "Manager", userType: "STAFF", isActive: true },
+  { id: 13, key: "ADMIN", name: "Admin", userType: "STAFF", isActive: true },
+];
+
 function buildDefaultFetch(overrides = {}) {
   const tenant = overrides.tenant ?? baseTenant;
   const branding = overrides.branding ?? {
@@ -168,7 +175,9 @@ function buildDefaultFetch(overrides = {}) {
       const body = JSON.parse(opts.body);
       return Promise.resolve({ themeColor: body.themeColor });
     }
-    if (url === "/api/auth/register" && method === "POST")
+    if (url === "/api/roles" || url.startsWith("/api/roles?"))
+      return Promise.resolve({ roles: baseRoles, tenantId: 1 });
+    if (url === "/api/staff" && method === "POST")
       return Promise.resolve({ ok: true });
     if (url === "/api/notifications/preferences" && method === "GET")
       return Promise.resolve(prefs);
@@ -182,6 +191,12 @@ function buildDefaultFetch(overrides = {}) {
           fromEmail: "noreply@crm.test",
           fromName: "",
         },
+      });
+    if (url === "/api/wellness/email-provider" && method === "GET")
+      return Promise.resolve({
+        configured: false,
+        source: "backend",
+        fallback: { configured: true, fromEmail: "noreply@crm.test", fromName: "" },
       });
     if (url === "/api/generic/email-provider" && method === "GET")
       return Promise.resolve({
@@ -221,6 +236,7 @@ describe("<Settings /> — page shell + representative card pin", () => {
     expect(within(nav).queryByRole("button", { name: "Consent templates" }) !== null).toBe(vertical === "wellness");
     expect(within(nav).queryByRole("button", { name: "Clinical role types" }) !== null).toBe(vertical === "wellness");
     expect(screen.queryByTestId("travel-email-provider-card") !== null).toBe(vertical === "travel");
+    expect(screen.queryByTestId("wellness-email-provider-card") !== null).toBe(vertical === "wellness");
     expect(screen.queryByTestId("generic-email-provider-card") !== null).toBe(vertical === "generic");
     expect(screen.queryByTestId("travel-promotional-website-card") !== null).toBe(vertical === "travel");
     expect(screen.queryByTestId("wellness-role-types-card") !== null).toBe(vertical === "wellness");
@@ -240,7 +256,7 @@ describe("<Settings /> — page shell + representative card pin", () => {
     const directory = screen.getByLabelText("Available integrations");
     expect(within(directory).queryByRole("button", { name: /Callified/ }) !== null).toBe(vertical !== "travel");
     expect(screen.queryByRole("heading", { name: "Callified Integration", hidden: true }) !== null).toBe(vertical !== "travel");
-    expect(within(directory).queryByRole("button", { name: /SendGrid/ }) !== null).toBe(vertical !== "wellness");
+    expect(within(directory).queryByRole("button", { name: /SendGrid/ }) !== null).toBe(true);
     expect(within(directory).queryByRole("button", { name: /Google Maps/ }) !== null).toBe(vertical === "generic");
     expect(within(directory).queryByRole("button", { name: /WhatsApp \/ Meta/ }) !== null).toBe(vertical !== "travel");
     for (const [label, path] of [["Gmail", "/gmail"], ["Google Drive", "/travel/trip-knowledge"], ["Google Calendar", "/calendar-sync"]]) {
@@ -253,7 +269,7 @@ describe("<Settings /> — page shell + representative card pin", () => {
       expect(fetchApiMock.mock.calls.some(([url]) => url === "/api/wellness/consent-templates" || url === "/api/wellness/role-types")).toBe(false);
     }
     if (vertical !== "travel") {
-      expect(directory.querySelectorAll(".gs-app-connection")).toHaveLength(vertical === "generic" ? 6 : 3);
+      expect(directory.querySelectorAll(".gs-app-connection")).toHaveLength(vertical === "generic" ? 6 : vertical === "wellness" ? 4 : 3);
       expect(fetchApiMock.mock.calls.some(([url]) => url === "/api/travel/email-provider" || url === "/api/travel/promotional-website" || url === "/api/brand-kits" || url === "/api/travel/dashboard/readiness")).toBe(false);
     }
   }, 10000); // Full settings navigation matrix needs headroom on loaded CI workers.
@@ -267,8 +283,10 @@ describe("<Settings /> — page shell + representative card pin", () => {
     expect(within(nav).queryByRole("button", { name: "Website hosting" })).not.toBeInTheDocument();
     expect(within(nav).queryByRole("button", { name: "AI & generation" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("travel-email-provider-card")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("wellness-email-provider-card")).not.toBeInTheDocument();
     expect(screen.queryByTestId("travel-promotional-website-card")).not.toBeInTheDocument();
     expect(fetchApiMock.mock.calls.some(([url]) => url === "/api/travel/email-provider" || url === "/api/travel/promotional-website")).toBe(false);
+    expect(fetchApiMock.mock.calls.some(([url]) => url === "/api/wellness/email-provider")).toBe(false);
   });
 
   it("does not load unrelated organization APIs for a Product Tours-only Settings role", async () => {
@@ -445,14 +463,14 @@ describe("<Settings /> — page shell + representative card pin", () => {
       if (url === "/api/settings/google-maps") return Promise.resolve({ configured: connected, enabled: connected });
       if (url === "/api/sms/config") return Promise.resolve([{ provider: "twilio", isActive: connected, apiKey: { configured: connected }, authToken: { configured: connected }, senderId: "+15551234567" }]);
       if (url === "/api/whatsapp/config/status") return Promise.resolve({ configured: true, status: { status: connected ? "CONNECTED" : "DISCONNECTED" }, config: {}, ours: {} });
-      if (url === "/api/generic/email-provider") return Promise.resolve({ configured: connected, fallback: { configured: false } });
+      if (url === "/api/generic/email-provider" || url === "/api/wellness/email-provider") return Promise.resolve({ configured: connected, fallback: { configured: false } });
       return defaults(url, opts);
     });
     renderSettings({ authValue: { tenant, user: { role: "ADMIN" }, setTenant: vi.fn() } });
     fireEvent.click(screen.getByRole("button", { name: "Integrations" }));
     const names = vertical === "generic"
       ? ["AdsGPT", "Callified", "WhatsApp / Meta", "Twilio", "Google Maps", "SendGrid"]
-      : vertical === "wellness" ? ["AdsGPT", "Callified", "WhatsApp / Meta"] : ["AdsGPT", "Callified"];
+      : vertical === "wellness" ? ["AdsGPT", "Callified", "WhatsApp / Meta", "SendGrid"] : ["AdsGPT", "Callified"];
     for (const name of names) {
       const tile = screen.getByRole("button", { name: new RegExp(`${name}.*Manage integration`, "i") });
       expect(await within(tile).findByText(connected ? "Connected" : "Not connected")).toBeInTheDocument();
@@ -1209,6 +1227,98 @@ describe("<Settings /> — page shell + representative card pin", () => {
     expect(notifyObj.success).toHaveBeenCalledTimes(successToastCount);
   }, 10000);
 
+  it("configures Wellness SendGrid credentials and sender identity without exposing the API key", async () => {
+    const user = userEvent.setup();
+    const wellnessTenant = { ...baseTenant, vertical: "wellness" };
+    const defaults = buildDefaultFetch({ tenant: wellnessTenant });
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === "/api/wellness/email-provider" && opts?.method === "PUT") {
+        const body = JSON.parse(opts.body);
+        return Promise.resolve({
+          configured: true,
+          source: "tenant",
+          fromEmail: body.fromEmail,
+          fromName: body.fromName,
+          apiKeyLast4: "****1234",
+          fallback: { configured: true, fromEmail: "noreply@crm.test" },
+        });
+      }
+      return defaults(url, opts);
+    });
+
+    renderSettings({ authValue: { tenant: wellnessTenant, user: { role: "ADMIN" }, setTenant: vi.fn() } });
+    await user.click(await screen.findByRole("button", { name: "Integrations" }));
+    await user.click(screen.getByRole("button", { name: /SendGrid.*Manage integration/i }));
+    expect(screen.getByTestId("wellness-email-provider-card")).toBeInTheDocument();
+    expect(fetchApiMock.mock.calls.some(([url]) => url === "/api/generic/email-provider" || url === "/api/travel/email-provider")).toBe(false);
+    fireEvent.change(screen.getByLabelText("SendGrid API key"), { target: { value: "SG.wellness.secret1234" } });
+    fireEvent.change(screen.getByLabelText("Verified sender email"), { target: { value: "appointments@wellness.test" } });
+    fireEvent.change(screen.getByLabelText("Sender name"), { target: { value: "Acme Wellness" } });
+    await user.click(screen.getByRole("button", { name: "Save SendGrid" }));
+
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith(
+      "/api/wellness/email-provider",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({
+          apiKey: "SG.wellness.secret1234",
+          fromEmail: "appointments@wellness.test",
+          fromName: "Acme Wellness",
+        }),
+      }),
+    ));
+    expect(notifyObj.success).toHaveBeenCalledWith(expect.stringMatching(/Wellness CRM SendGrid settings saved/i));
+    expect(screen.getByLabelText("SendGrid API key")).toHaveValue("");
+  }, 10000);
+
+  it("reloads Wellness sender details when the active tenant changes and ignores stale responses", async () => {
+    const user = userEvent.setup();
+    const firstTenant = { ...baseTenant, id: 51, vertical: "wellness" };
+    const secondTenant = { ...baseTenant, id: 52, vertical: "wellness" };
+    let resolveFirstStatus;
+    let providerRequestCount = 0;
+    const firstStatus = new Promise((resolve) => { resolveFirstStatus = resolve; });
+    const defaults = buildDefaultFetch({ tenant: firstTenant });
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === "/api/wellness/email-provider") {
+        providerRequestCount += 1;
+        if (providerRequestCount === 1) return firstStatus;
+        return Promise.resolve({
+          configured: true,
+          source: "tenant",
+          fromEmail: "second@wellness.test",
+          fromName: "Second Practice",
+          apiKeyLast4: "****2222",
+        });
+      }
+      return defaults(url, opts);
+    });
+
+    const settingsPage = (activeTenant) => (
+      <AuthContext.Provider value={{ tenant: activeTenant, user: { role: "ADMIN" }, setTenant: vi.fn() }}>
+        <MemoryRouter><Settings /></MemoryRouter>
+      </AuthContext.Provider>
+    );
+    const view = render(settingsPage(firstTenant));
+    await user.click(await screen.findByRole("button", { name: "Integrations" }));
+    await user.click(screen.getByRole("button", { name: /SendGrid.*Manage integration/i }));
+    view.rerender(settingsPage(secondTenant));
+
+    await waitFor(() => expect(screen.getByLabelText("Verified sender email")).toHaveValue("second@wellness.test"));
+    resolveFirstStatus({
+      configured: true,
+      source: "tenant",
+      fromEmail: "first@wellness.test",
+      fromName: "First Practice",
+      apiKeyLast4: "****1111",
+    });
+    await waitFor(() => {
+      expect(screen.getByLabelText("Verified sender email")).toHaveValue("second@wellness.test");
+      expect(screen.getByLabelText("Sender name")).toHaveValue("Second Practice");
+    });
+    expect(providerRequestCount).toBe(2);
+  }, 10000);
+
   it("switches the transfer form to FTP and uses port 21", async () => {
     const user = userEvent.setup();
     const travelTenant = { ...baseTenant, vertical: "travel" };
@@ -1365,11 +1475,11 @@ describe("<Settings /> — page shell + representative card pin", () => {
   });
 
   // 8 — Invite user POSTs
-  it("submitting the Invite Team Member form POSTs /api/auth/register with the form values", async () => {
+  it("submitting the Invite Team Member form POSTs /api/staff with the selected organization role", async () => {
     const user = userEvent.setup();
     renderSettings();
     await waitFor(() =>
-      expect(screen.getByPlaceholderText(/Full Name/i)).toBeInTheDocument(),
+      expect(screen.getByTestId("invite-role-select")).toHaveValue("11"),
     );
 
     await user.type(screen.getByPlaceholderText(/Full Name/i), "Priya Kapoor");
@@ -1390,14 +1500,15 @@ describe("<Settings /> — page shell + representative card pin", () => {
     await waitFor(() => {
       const posts = fetchApiMock.mock.calls.filter(
         ([url, opts]) =>
-          url === "/api/auth/register" && opts?.method === "POST",
+          url === "/api/staff" && opts?.method === "POST",
       );
       expect(posts.length).toBeGreaterThan(0);
       const body = JSON.parse(posts[0][1].body);
       expect(body.name).toBe("Priya Kapoor");
       expect(body.email).toBe("priya@acme.com");
       expect(body.password).toBe("tempPass123!");
-      expect(body.role).toBe("USER"); // default
+      expect(body.role).toBe("USER"); // legacy access tier for the User role
+      expect(body.rbacRoleId).toBe(11);
     });
   });
 
@@ -1716,7 +1827,7 @@ describe("<Settings /> — extended card coverage", () => {
   });
 
   // 24 — Invite User: role-select changes POST role to MANAGER
-  it("selecting Sales Manager in invite role and submitting POSTs with role=MANAGER", async () => {
+  it("selecting Manager in invite role and submitting POSTs with role=MANAGER and its RBAC role ID", async () => {
     const user = userEvent.setup();
     renderSettings();
     await waitFor(() =>
@@ -1733,15 +1844,13 @@ describe("<Settings /> — extended card coverage", () => {
       "pass1234",
     );
 
-    // The invite-card role select is the one with "Sales Manager" option
-    const roleSelects = screen.getAllByRole("combobox");
-    const inviteRoleSelect = roleSelects.find((sel) =>
-      Array.from(sel.options || []).some(
-        (opt) => opt.value === "MANAGER" && /Sales Manager/i.test(opt.text),
-      ),
+    const inviteRoleSelect = await screen.findByTestId("invite-role-select");
+    await waitFor(() =>
+      expect(
+        within(inviteRoleSelect).getByRole("option", { name: "Manager" }),
+      ).toHaveValue("12"),
     );
-    expect(inviteRoleSelect).toBeTruthy();
-    await user.selectOptions(inviteRoleSelect, "MANAGER");
+    await user.selectOptions(inviteRoleSelect, "12");
 
     await user.click(
       screen.getByRole("button", { name: /Send Invitation & Create Account/i }),
@@ -1750,12 +1859,74 @@ describe("<Settings /> — extended card coverage", () => {
     await waitFor(() => {
       const posts = fetchApiMock.mock.calls.filter(
         ([url, opts]) =>
-          url === "/api/auth/register" && opts?.method === "POST",
+          url === "/api/staff" && opts?.method === "POST",
       );
       expect(posts.length).toBeGreaterThan(0);
       const body = JSON.parse(posts[posts.length - 1][1].body);
       expect(body.role).toBe("MANAGER");
+      expect(body.rbacRoleId).toBe(12);
       expect(body.name).toBe("Vikram Shah");
+    });
+  });
+
+  it("uses Travel CRM staff roles from the organization role API and assigns a custom role by ID", async () => {
+    const user = userEvent.setup();
+    const travelTenant = { ...baseTenant, name: "Travel Stall", vertical: "travel" };
+    const orgRoles = [
+      { id: 21, key: "USER", name: "User", userType: "STAFF", isActive: true },
+      { id: 44, key: "VISA_ADVISOR", name: "Visa Advisor", userType: "STAFF", isActive: true },
+      { id: 45, key: "CUSTOMER", name: "Customer", userType: "CUSTOMER", isActive: true },
+      { id: 46, key: "OLD_STAFF", name: "Archived Role", userType: "STAFF", isActive: false },
+    ];
+    const defaultFetch = buildDefaultFetch({ tenant: travelTenant });
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === "/api/roles" && (opts?.method || "GET") === "GET") {
+        return Promise.resolve({ roles: orgRoles, tenantId: 1 });
+      }
+      return defaultFetch(url, opts);
+    });
+
+    renderSettings({
+      authValue: {
+        user: { role: "ADMIN", isOwner: true, permissions: [] },
+        tenant: travelTenant,
+        setTenant: vi.fn(),
+      },
+    });
+    await user.click(screen.getByRole("button", { name: "Members" }));
+    const roleSelect = await screen.findByTestId("invite-role-select");
+    await waitFor(() => expect(roleSelect).toHaveValue("21"));
+    expect(
+      Array.from(roleSelect.options).map((option) => option.textContent),
+    ).toEqual(["User", "Visa Advisor"]);
+
+    await user.selectOptions(roleSelect, "44");
+    await user.type(screen.getByPlaceholderText(/Full Name/i), "Ravi Mehta");
+    await user.type(
+      screen.getByPlaceholderText(/Email Address/i),
+      "ravi@travelstall.com",
+    );
+    await user.type(
+      screen.getByPlaceholderText(/Temporary Password/i),
+      "tempPass123!",
+    );
+    await user.click(
+      screen.getByRole("button", {
+        name: /Send Invitation & Create Account/i,
+      }),
+    );
+
+    await waitFor(() => {
+      const post = fetchApiMock.mock.calls.find(
+        ([url, opts]) => url === "/api/staff" && opts?.method === "POST",
+      );
+      expect(post).toBeTruthy();
+      expect(JSON.parse(post[1].body)).toMatchObject({
+        name: "Ravi Mehta",
+        email: "ravi@travelstall.com",
+        role: "USER",
+        rbacRoleId: 44,
+      });
     });
   });
 

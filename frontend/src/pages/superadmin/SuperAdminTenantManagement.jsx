@@ -7,6 +7,8 @@ import {
   Check,
   ChevronDown,
   CreditCard,
+  Eye,
+  EyeOff,
   Filter,
   IndianRupee,
   Minimize2,
@@ -99,6 +101,7 @@ function TenantListView() {
   const tableScrollRef = useRef(null);
   const [visibleCount, setVisibleCount] = useState(TENANT_BATCH_SIZE);
   const [creating, setCreating] = useState(false);
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
   const [createForm, setCreateForm] = useState({ organizationName: "", name: "", email: "", password: "", vertical: "generic", themePreference: "system" });
 
   const load = async (nextSearch = search) => {
@@ -147,6 +150,7 @@ function TenantListView() {
         body: JSON.stringify(createForm),
       });
       setCreateForm({ organizationName: "", name: "", email: "", password: "", vertical: "generic", themePreference: "system" });
+      setShowCreatePassword(false);
       setSearch("");
       setVerticalFilter("all");
       setSearchParams({}, { replace: true });
@@ -373,7 +377,19 @@ function TenantListView() {
               <input className="input-field" aria-label="Organization name" placeholder="Organization name" required value={createForm.organizationName} onChange={(event) => setCreateForm((previous) => ({ ...previous, organizationName: event.target.value }))} />
               <input className="input-field" aria-label="Customer full name" placeholder="Customer full name" required value={createForm.name} onChange={(event) => setCreateForm((previous) => ({ ...previous, name: event.target.value }))} />
               <input className="input-field" aria-label="Customer email" type="email" placeholder="Customer email" required value={createForm.email} onChange={(event) => setCreateForm((previous) => ({ ...previous, email: event.target.value }))} />
-              <input className="input-field" aria-label="Temporary password" type="password" minLength={8} placeholder="Temporary password" required value={createForm.password} onChange={(event) => setCreateForm((previous) => ({ ...previous, password: event.target.value }))} />
+              <div className="tenant-management-password-field">
+                <input className="input-field" aria-label="Temporary password" type={showCreatePassword ? "text" : "password"} autoComplete="new-password" minLength={8} placeholder="Temporary password" required value={createForm.password} onChange={(event) => setCreateForm((previous) => ({ ...previous, password: event.target.value }))} />
+                <button
+                  className="tenant-management-password-toggle"
+                  type="button"
+                  aria-label={showCreatePassword ? "Hide temporary password" : "Show temporary password"}
+                  aria-pressed={showCreatePassword}
+                  title={showCreatePassword ? "Hide temporary password" : "Show temporary password"}
+                  onClick={() => setShowCreatePassword((visible) => !visible)}
+                >
+                  {showCreatePassword ? <Eye size={17} aria-hidden="true" /> : <EyeOff size={17} aria-hidden="true" />}
+                </button>
+              </div>
               <select className="input-field" aria-label="Organization vertical" value={createForm.vertical} onChange={(event) => setCreateForm((previous) => ({ ...previous, vertical: event.target.value }))}>
                 <option value="generic">Generic CRM</option>
                 <option value="wellness">Wellness</option>

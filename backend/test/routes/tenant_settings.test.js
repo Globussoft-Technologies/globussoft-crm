@@ -128,6 +128,11 @@ describe('GET /api/tenant-settings/', () => {
         value: 'encrypted-sendgrid-secret',
         category: 'travel-email',
       },
+      {
+        key: 'wellness.email.sendgrid',
+        value: 'encrypted-wellness-sendgrid-secret',
+        category: 'wellness-email',
+      },
     ]);
     const res = await request(makeApp())
       .get('/api/tenant-settings/')
@@ -138,6 +143,7 @@ describe('GET /api/tenant-settings/', () => {
       { key: KEYS.GENERIC_RECAPTCHA_SECRET_KEY, value: '', category: 'general', hasValue: true },
       { key: 'travel.promotionalWebsite.sftp', value: '', category: 'travel-hosting', hasValue: true },
       { key: 'travel.email.sendgrid', value: '', category: 'travel-email', hasValue: true },
+      { key: 'wellness.email.sendgrid', value: '', category: 'wellness-email', hasValue: true },
     ]);
     // defaults map MUST include every canonical key so the UI can render
     // the "currently overridden" badge without a second round trip.
@@ -151,11 +157,13 @@ describe('GET /api/tenant-settings/', () => {
       [KEYS.TRAVEL_RECAPTCHA_SECRET_KEY]: Boolean(DEFAULTS[KEYS.TRAVEL_RECAPTCHA_SECRET_KEY]),
       'travel.promotionalWebsite.sftp': false,
       'travel.email.sendgrid': false,
+      'wellness.email.sendgrid': false,
     });
     expect(JSON.stringify(res.body)).not.toContain('stored-secret');
     expect(JSON.stringify(res.body)).not.toContain('ftp-secret');
     expect(JSON.stringify(res.body)).not.toContain('private-key');
     expect(JSON.stringify(res.body)).not.toContain('encrypted-sendgrid-secret');
+    expect(JSON.stringify(res.body)).not.toContain('encrypted-wellness-sendgrid-secret');
     expect(res.body.allowedKeys).toEqual(expect.arrayContaining(Object.values(KEYS)));
     // tenant scope MUST come from req.user.tenantId, not body.
     expect(prisma.tenantSetting.findMany).toHaveBeenCalledWith(

@@ -33,7 +33,7 @@ import Leads from './Leads';
 import '../components/contact/ContactProfile.css';
 import RichTextNotePreview from '../components/contact/RichTextNotePreview';
 import { genericLeadStatusLabel } from '../utils/genericLeadStatus';
-import { useGenericLeadStatuses } from '../hooks/useGenericLeadStatuses';
+import { DEFAULT_LEAD_STATUS_STAGES, useGenericLeadStatuses } from '../hooks/useGenericLeadStatuses';
 import LeadStatusManager from '../components/LeadStatusManager';
 
 const EDITABLE_TYPES = new Set(['text', 'email', 'phone', 'url', 'number', 'date']);
@@ -79,34 +79,7 @@ const PIPELINE_SEGS = [
   },
 ];
 
-const GENERIC_FIXED_STATUS_SEGS = [
-  { id: 'new', title: 'New', options: [{ id: 'new', label: 'New', backend: 'Lead', negative: false }] },
-  { id: 'contacted', title: 'Contacted', options: [{ id: 'contacted', label: 'Contacted', backend: 'Contacted', negative: false }] },
-  {
-    id: 'interested-unqualified',
-    title: 'Interested / Unqualified',
-    options: [
-      { id: 'interested', label: 'Interested', backend: 'Interested', negative: false },
-      { id: 'unqualified', label: 'Unqualified', backend: 'Unqualified', negative: true },
-    ],
-  },
-  {
-    id: 'qualified-lost',
-    title: 'Qualified / Lost',
-    options: [
-      { id: 'qualified', label: 'Qualified', backend: 'Qualified', negative: false },
-      { id: 'lost', label: 'Lost', backend: 'Lost', negative: true },
-    ],
-  },
-  {
-    id: 'won-churned',
-    title: 'Won / Churned',
-    options: [
-      { id: 'won', label: 'Won', backend: 'Won', negative: false },
-      { id: 'churned', label: 'Churned', backend: 'Churned', negative: true },
-    ],
-  },
-];
+const GENERIC_FIXED_STATUS_SEGS = DEFAULT_LEAD_STATUS_STAGES;
 
 const GENERIC_LIFECYCLE_SETTING_KEY = 'generic.contactLifecycleStages';
 const GENERIC_LIFECYCLE_DRAFT_PREFIX = 'crm:generic-lifecycle-draft:v1';
@@ -370,7 +343,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
   const pendingLifecycleStageIdRef = useRef(null);
   const lifecycleSegments = isWellness ? WELLNESS_PIPELINE_SEGS : isTravel ? TRAVEL_PIPELINE_SEGS : genericLifecycleSegments;
   const statusPipelineSegments = isGenericLeadsDetail ? leadStatuses.stages : isGeneric ? GENERIC_FIXED_STATUS_SEGS : lifecycleSegments;
-  const stageHistorySegments = isGenericLeadsDetail ? leadStatuses.stages : genericLifecycleSegments;
+  const stageHistorySegments = isGeneric ? statusPipelineSegments : genericLifecycleSegments;
   const defaultListPath = location.pathname.startsWith('/leads/') ? '/leads' : '/contacts';
   const detailParams = new URLSearchParams(location.search);
   const queryDetailPage = Number(detailParams.get('page'));
@@ -993,7 +966,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
       ? statusPipelineSegments
         .slice(currentStageIndex + 1, nextStageIndex + 1)
         .map((segment, index, segments) => (
-          index === segments.length - 1 ? opt : (isGenericLeadsDetail ? segment.options.find((option) => !option.negative) : segment.options[0])
+          index === segments.length - 1 ? opt : segment.options.find((option) => !option.negative)
         )).filter(Boolean)
       : [opt];
     changeStatus(opt.backend, opt.id, '', transitionPath);
@@ -1014,7 +987,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
         ? statusPipelineSegments
           .slice(pending.currentStageIndex + 1, pending.nextStageIndex + 1)
           .map((segment, index, segments) => (
-            index === segments.length - 1 ? pending.option : (isGenericLeadsDetail ? segment.options.find((option) => !option.negative) : segment.options[0])
+            index === segments.length - 1 ? pending.option : segment.options.find((option) => !option.negative)
           )).filter(Boolean)
         : [pending.option];
       await changeStatus(pending.option.backend, pending.option.id, reason, transitionPath);
@@ -2475,10 +2448,11 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
                       // A grouped Generic stage shows its selected value in the
                       // bar while its menu continues to offer both choices.
                       // Future stages have no selection and retain the grouped
-                      // placeholder (for example, Interested / Unqualified).
+                      // placeholder (for example, Qualified / Unqualified).
                       const displayTitle = selectedSegmentOption?.label || segmentDisplayTitle(seg);
                       const selectedSegmentIsNegative = Boolean(selectedSegmentOption?.negative);
                       const isBlockedAfterNegative = isGeneric && activeNegative && i > activeSeg;
+                      const stageIsDone = i < activeSeg && (!isGeneric || seg.options.some((option) => !option.negative));
                       const stageButtonTitle = isBlockedAfterNegative
                         ? `Choose a positive status before moving to ${displayTitle}`
                         : `Move to ${displayTitle}`;
@@ -2490,7 +2464,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
                             title={stageButtonTitle}
                             disabled={isBlockedAfterNegative}
                             onClick={() => pickStage(seg.options[0].id || seg.options[0].label)}
-                            className={`cp-chev${stageClass}${i < activeSeg ? ' done' : ''}${i === activeSeg ? ' current' : ''}${selectedSegmentIsNegative ? ' lost' : ''}`}
+                            className={`cp-chev${stageClass}${stageIsDone ? ' done' : ''}${i === activeSeg ? ' current' : ''}${selectedSegmentIsNegative ? ' lost' : ''}`}
                           ><span className="cp-chev-label">{displayTitle}</span></button>
                         ) : (
                           <>
@@ -2499,7 +2473,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
                               title={stageButtonTitle}
                               disabled={isBlockedAfterNegative}
                               onClick={() => setOpenSeg(openSeg === seg.id ? null : seg.id)}
-                              className={`cp-chev${stageClass}${i < activeSeg ? ' done' : ''}${i === activeSeg ? ' current' : ''}${selectedSegmentIsNegative || (i === activeSeg && activeNegative) ? ' lost' : ''}`}
+                              className={`cp-chev${stageClass}${stageIsDone ? ' done' : ''}${i === activeSeg ? ' current' : ''}${selectedSegmentIsNegative || (i === activeSeg && activeNegative) ? ' lost' : ''}`}
                             ><span className="cp-chev-label">{displayTitle}</span> <ChevronDown size={12} /></button>
                             {openSeg === seg.id && (
                               <div className="cp-chev-menu">

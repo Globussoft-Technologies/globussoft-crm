@@ -2,8 +2,9 @@
 const DEFAULT_LEAD_STATUS_STAGES = [
   { id: 'new', title: 'New', options: [{ id: 'new', label: 'New', status: 'Lead', negative: false }] },
   { id: 'contacted', title: 'Contacted', options: [{ id: 'contacted', label: 'Contacted', status: 'Contacted', negative: false }] },
-  { id: 'interested-unqualified', title: 'Interested / Unqualified', options: [{ id: 'interested', label: 'Interested', status: 'Interested', negative: false }, { id: 'unqualified', label: 'Unqualified', status: 'Unqualified', negative: true }] },
-  { id: 'qualified-lost', title: 'Qualified / Lost', options: [{ id: 'qualified', label: 'Qualified', status: 'Qualified', negative: false }, { id: 'lost', label: 'Lost', status: 'Lost', negative: true }] },
+  { id: 'interested', title: 'Interested', options: [{ id: 'interested', label: 'Interested', status: 'Interested', negative: false }] },
+  { id: 'qualified-unqualified', title: 'Qualified / Unqualified', options: [{ id: 'qualified', label: 'Qualified', status: 'Qualified', negative: false }, { id: 'unqualified', label: 'Unqualified', status: 'Unqualified', negative: true }] },
+  { id: 'lost', title: 'Lost', options: [{ id: 'lost', label: 'Lost', status: 'Lost', negative: true }] },
   { id: 'won-churned', title: 'Won / Churned', options: [{ id: 'won', label: 'Won', status: 'Won', negative: false }, { id: 'churned', label: 'Churned', status: 'Churned', negative: true }] },
 ];
 

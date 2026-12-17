@@ -27,35 +27,35 @@ describe('LeadStatusManager', () => {
   it('saves win and junk as custom names without confusing junk with the legacy Unqualified status', async () => {
     render(<LeadStatusManager stages={DEFAULT_LEAD_STATUS_STAGES} scope="tenant-5" onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Add status', exact: true }));
-    fireEvent.change(screen.getByLabelText('Stage 6 status 1 name'), { target: { value: 'win' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Add status to this stage' })[5]);
-    fireEvent.change(screen.getByLabelText('Stage 6 status 2 name'), { target: { value: 'junk' } });
+    fireEvent.change(screen.getByLabelText('Stage 7 status 1 name'), { target: { value: 'win' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add status to this stage' })[6]);
+    fireEvent.change(screen.getByLabelText('Stage 7 status 2 name'), { target: { value: 'junk' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save statuses' }));
     await waitFor(() => expect(fetchApi).toHaveBeenCalledOnce());
     const stages = JSON.parse(JSON.parse(fetchApi.mock.calls[0][1].body).value);
-    expect(stages[5].options[0]).toMatchObject({ label: 'win', status: 'win' });
-    expect(stages[5].options[1]).toMatchObject({ label: 'junk', status: stages[5].options[1].id });
-    expect(stages[5].options[1].status).not.toBe('Unqualified');
+    expect(stages[6].options[0]).toMatchObject({ label: 'win', status: 'win' });
+    expect(stages[6].options[1]).toMatchObject({ label: 'junk', status: stages[6].options[1].id });
+    expect(stages[6].options[1].status).not.toBe('Unqualified');
   });
 
   it('drags a whole grouped stage to a new position and saves that order', async () => {
     measureStageCards();
     const user = userEvent.setup();
     render(<LeadStatusManager stages={DEFAULT_LEAD_STATUS_STAGES} scope="tenant-5" onClose={vi.fn()} />);
-    const handle = screen.getByRole('button', { name: 'Drag stage Interested / Unqualified' });
+    const handle = screen.getByRole('button', { name: 'Drag stage Qualified / Unqualified' });
     handle.focus();
     await user.keyboard('[Space]');
     await waitFor(() => expect(handle).toHaveAttribute('aria-pressed', 'true'));
     await user.keyboard('[ArrowUp]');
     await user.keyboard('[Space]');
-    await waitFor(() => expect(screen.getByLabelText('Stage 2 status 1 name')).toHaveValue('Interested'));
-    expect(screen.getByLabelText('Stage 2 status 2 name')).toHaveValue('Unqualified');
+    await waitFor(() => expect(screen.getByLabelText('Stage 3 status 1 name')).toHaveValue('Qualified'));
+    expect(screen.getByLabelText('Stage 3 status 2 name')).toHaveValue('Unqualified');
     expect(fetchApi).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Save statuses' }));
     await waitFor(() => expect(fetchApi).toHaveBeenCalledOnce());
     const stages = JSON.parse(JSON.parse(fetchApi.mock.calls[0][1].body).value);
-    expect(stages.map((stage) => stage.id)).toEqual(['new', 'interested-unqualified', 'contacted', 'qualified-lost', 'won-churned']);
-    expect(stages[1].options.map((option) => option.status)).toEqual(['Interested', 'Unqualified']);
+    expect(stages.map((stage) => stage.id)).toEqual(['new', 'contacted', 'qualified-unqualified', 'interested', 'lost', 'won-churned']);
+    expect(stages[2].options.map((option) => option.status)).toEqual(['Qualified', 'Unqualified']);
   });
 
   it('cancels a drag with Escape without closing the editor or changing the order', async () => {
@@ -81,9 +81,9 @@ describe('LeadStatusManager', () => {
     try {
       render(<LeadStatusManager stages={DEFAULT_LEAD_STATUS_STAGES} scope="tenant-5" onClose={vi.fn()} />);
       expect(screen.queryByRole('button', { name: 'Move status Interested up' })).toBeNull();
-      expect(screen.getByRole('button', { name: 'Move Interested / Unqualified up' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Move Qualified / Unqualified up' })).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Add status', exact: true }));
-      const input = screen.getByLabelText('Stage 6 status 1 name');
+      const input = screen.getByLabelText('Stage 7 status 1 name');
       expect(input).toHaveFocus();
       expect(input.closest('.cp-stage-manager-row')).toHaveClass('cp-status-manager-new-stage');
       expect(scroll).toHaveBeenCalledWith({ behavior: 'smooth', block: 'nearest' });
@@ -98,15 +98,15 @@ describe('LeadStatusManager', () => {
     render(<LeadStatusManager stages={DEFAULT_LEAD_STATUS_STAGES} scope="tenant-5" onClose={close} />);
     fireEvent.click(screen.getByRole('button', { name: 'Delete stage Contacted' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add status', exact: true }));
-    fireEvent.change(screen.getByLabelText('Stage 5 status 1 name'), { target: { value: 'Follow up' } });
+    fireEvent.change(screen.getByLabelText('Stage 6 status 1 name'), { target: { value: 'Follow up' } });
     fireEvent.click(screen.getByRole('button', { name: 'Move Follow up up' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save statuses' }));
     await waitFor(() => expect(close).toHaveBeenCalledOnce());
     expect(fetchApi).toHaveBeenCalledOnce();
     expect(fetchApi.mock.calls[0][0]).toBe('/api/tenant-settings/generic.leadStatusStages');
     const stages = JSON.parse(JSON.parse(fetchApi.mock.calls[0][1].body).value);
-    expect(stages.map((stage) => stage.title)).toEqual(['New', 'Interested / Unqualified', 'Qualified / Lost', 'Follow up', 'Won / Churned']);
-    expect(stages[3].options[0]).toMatchObject({ label: 'Follow up', status: 'Follow up', negative: false });
+    expect(stages.map((stage) => stage.title)).toEqual(['New', 'Interested', 'Qualified / Unqualified', 'Lost', 'Follow up', 'Won / Churned']);
+    expect(stages[4].options[0]).toMatchObject({ label: 'Follow up', status: 'Follow up', negative: false });
     expect(changed.mock.calls[0][0].detail.scope).toBe('tenant-5');
     window.removeEventListener(LEAD_STATUSES_CHANGED, changed);
   });
@@ -126,7 +126,7 @@ describe('LeadStatusManager', () => {
   it.each(['won', ' WON '])('identifies the duplicate name %s in its toast', (name) => {
     render(<LeadStatusManager stages={DEFAULT_LEAD_STATUS_STAGES} scope="tenant-5" onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Add status', exact: true }));
-    fireEvent.change(screen.getByLabelText('Stage 6 status 1 name'), { target: { value: name } });
+    fireEvent.change(screen.getByLabelText('Stage 7 status 1 name'), { target: { value: name } });
     fireEvent.click(screen.getByRole('button', { name: 'Save statuses' }));
     expect(notify.error).toHaveBeenCalledWith(`The status “${name.trim()}” already exists. Please choose a different name.`);
     expect(fetchApi).not.toHaveBeenCalled();

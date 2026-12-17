@@ -4,6 +4,14 @@ const require = createRequire(import.meta.url);
 const { DEFAULT_LEAD_STATUS_STAGES, validateLeadStatusStages } = require('../../lib/genericLeadStatuses');
 
 describe('generic lead status configuration', () => {
+  it('keeps Interested and Lost standalone and pairs Qualified with Unqualified', () => {
+    expect(DEFAULT_LEAD_STATUS_STAGES.map((stage) => stage.options.map((option) => option.label))).toEqual([
+      ['New'], ['Contacted'], ['Interested'], ['Qualified', 'Unqualified'], ['Lost'], ['Won', 'Churned'],
+    ]);
+    expect(DEFAULT_LEAD_STATUS_STAGES.flatMap((stage) => stage.options).filter((option) => option.negative)
+      .map((option) => option.status)).toEqual(['Unqualified', 'Lost', 'Churned']);
+  });
+
   it('accepts the defaults and a reordered, reduced set with a custom status', () => {
     expect(validateLeadStatusStages(JSON.stringify(DEFAULT_LEAD_STATUS_STAGES))).toBe(true);
     expect(validateLeadStatusStages(JSON.stringify([

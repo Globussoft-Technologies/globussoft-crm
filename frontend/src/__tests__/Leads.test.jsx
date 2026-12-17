@@ -1540,7 +1540,7 @@ describe('Leads Freshsales-style list UI affordances', () => {
       'leads-split-table--compact-count',
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'View' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Customize table' }));
     fireEvent.click(
       within(screen.getByRole('dialog', { name: 'Customize table columns' })).getByRole(
         'button',
@@ -1560,7 +1560,7 @@ describe('Leads Freshsales-style list UI affordances', () => {
     expect(container.querySelector('#leads-secondary-actions')).toHaveClass('is-open');
     const header = container.querySelector('.leads-page-header__actions');
     expect(header).toContainElement(screen.getByRole('button', {name:'Import & export'}));
-    expect(screen.getByRole('button',{name:'View'})).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Customize table'})).toBeInTheDocument();
     expect(screen.getByRole('button',{name:'Automation'})).toBeInTheDocument();
     expect(screen.queryByRole('button',{name:/Bulk actions/})).toBeNull();
   });
@@ -1578,7 +1578,7 @@ describe('Leads Freshsales-style list UI affordances', () => {
       expect(Number.parseInt(comfortableHeights[0], 10)).toBeLessThanOrEqual(64);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'View' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Customize table' }));
     const densityMenu = screen.getByRole('dialog', { name: 'Customize table columns' });
     expect(within(densityMenu).getByRole('button', { name: 'Comfortable' })).toHaveAttribute('aria-pressed', 'true');
 
@@ -1598,7 +1598,7 @@ describe('Leads Freshsales-style list UI affordances', () => {
     firstRender.unmount();
     renderLeads(authValue);
     await screen.findByText('Alice Lead');
-    expect(screen.getByRole('button', { name: 'View' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Customize table' })).toBeInTheDocument();
     expect(document.querySelector('.leads-split-table')).toHaveClass('leads-split-table--density-compact');
   });
 
@@ -6344,7 +6344,7 @@ describe('Leads Web Form column (generic CRM only)', () => {
     renderLeads(genericAuth);
     await screen.findByText('Form Lead');
 
-    fireEvent.click(screen.getByRole('button', { name: 'View' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Customize table' }));
     const btn = screen.getByRole('button', { name: 'Add lead field' });
     expect(btn).toBeInTheDocument();
     fireEvent.click(btn);
@@ -6369,7 +6369,7 @@ describe('Leads Web Form column (generic CRM only)', () => {
     renderLeads(genericAuth);
     await screen.findByText('Form Lead');
 
-    fireEvent.click(screen.getByRole('button', { name: 'View' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Customize table' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add lead field' }));
     const dialog = await screen.findByRole('dialog', { name: /Add Lead Field/i });
     const labelInput = within(dialog).getByPlaceholderText('e.g. Referral Source');
@@ -6654,8 +6654,8 @@ describe('Leads extended Freshsales-parity columns', () => {
       'New',
       'Contacted',
       'Interested',
-      'Unqualified',
       'Qualified',
+      'Unqualified',
       'Lost',
       'Won',
       'Churned',

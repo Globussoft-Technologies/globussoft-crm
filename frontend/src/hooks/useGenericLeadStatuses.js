@@ -8,8 +8,9 @@ export const LEAD_STATUSES_CHANGED = 'crm:lead-statuses-changed';
 export const DEFAULT_LEAD_STATUS_STAGES = [
   { id: 'new', title: 'New', options: [{ id: 'new', label: 'New', backend: 'Lead', negative: false }] },
   { id: 'contacted', title: 'Contacted', options: [{ id: 'contacted', label: 'Contacted', backend: 'Contacted', negative: false }] },
-  { id: 'interested-unqualified', title: 'Interested / Unqualified', options: [{ id: 'interested', label: 'Interested', backend: 'Interested', negative: false }, { id: 'unqualified', label: 'Unqualified', backend: 'Unqualified', negative: true }] },
-  { id: 'qualified-lost', title: 'Qualified / Lost', options: [{ id: 'qualified', label: 'Qualified', backend: 'Qualified', negative: false }, { id: 'lost', label: 'Lost', backend: 'Lost', negative: true }] },
+  { id: 'interested', title: 'Interested', options: [{ id: 'interested', label: 'Interested', backend: 'Interested', negative: false }] },
+  { id: 'qualified-unqualified', title: 'Qualified / Unqualified', options: [{ id: 'qualified', label: 'Qualified', backend: 'Qualified', negative: false }, { id: 'unqualified', label: 'Unqualified', backend: 'Unqualified', negative: true }] },
+  { id: 'lost', title: 'Lost', options: [{ id: 'lost', label: 'Lost', backend: 'Lost', negative: true }] },
   { id: 'won-churned', title: 'Won / Churned', options: [{ id: 'won', label: 'Won', backend: 'Won', negative: false }, { id: 'churned', label: 'Churned', backend: 'Churned', negative: true }] },
 ];
 

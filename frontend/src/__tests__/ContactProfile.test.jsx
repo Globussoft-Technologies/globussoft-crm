@@ -333,7 +333,7 @@ describe('ContactDetail profile', () => {
     });
     renderProfile();
     const panel = within(await screen.findByLabelText('Contact profile'));
-    fireEvent.click(panel.getByRole('button', { name: 'Qualified / Lost' }));
+    fireEvent.click(panel.getByRole('button', { name: 'Qualified / Unqualified' }));
     expect(panel.getByRole('button', { name: 'Qualified' })).toBeTruthy();
     fireEvent.click(panel.getByRole('button', { name: 'Qualified' }));
     await waitFor(() => {
@@ -351,15 +351,16 @@ describe('ContactDetail profile', () => {
     await waitFor(() => expect(panel.getByRole('button', { name: 'Qualified' }).className).toMatch(/current/));
   });
 
-  it('qualified dropdown shows Qualified and red Lost options', async () => {
+  it('pairs Qualified with red Unqualified and keeps Lost standalone', async () => {
     renderProfile();
     const panel = within(await screen.findByLabelText('Contact profile'));
-    fireEvent.click(panel.getByRole('button', { name: 'Qualified / Lost' }));
+    fireEvent.click(panel.getByRole('button', { name: 'Qualified / Unqualified' }));
     expect(panel.getByRole('button', { name: 'Qualified' })).toBeTruthy();
-    expect(panel.getByRole('button', { name: 'Lost' })).toBeTruthy();
+    expect(panel.getByRole('button', { name: 'Unqualified' })).toHaveClass('neg');
+    expect(panel.getByRole('button', { name: 'Lost' })).toHaveClass('cp-generic-status-lost');
   });
 
-  it('requires and submits a reason when a negative stage is selected', async () => {
+  it.each(['Unqualified', 'Lost'])('requires and submits a reason for the negative status %s', async (status) => {
     let currentContact = { ...baseContact };
     fetchApiMock.mockImplementation((url, opts) => {
       if (url === '/api/contacts/7' && opts?.method === 'PATCH') {
@@ -371,8 +372,8 @@ describe('ContactDetail profile', () => {
     });
     renderProfile();
     const panel = within(await screen.findByLabelText('Contact profile'));
-    fireEvent.click(panel.getByRole('button', { name: 'Interested / Unqualified' }));
-    fireEvent.click(panel.getByRole('button', { name: 'Unqualified' }));
+    if (status === 'Unqualified') fireEvent.click(panel.getByRole('button', { name: 'Qualified / Unqualified' }));
+    fireEvent.click(panel.getByRole('button', { name: status }));
 
     const dialog = within(await screen.findByRole('dialog', { name: 'Reason required' }));
     fireEvent.click(dialog.getByRole('button', { name: 'Confirm stage' }));
@@ -383,19 +384,20 @@ describe('ContactDetail profile', () => {
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/contacts/7', expect.objectContaining({ method: 'PATCH' })));
     const patchCalls = fetchApiMock.mock.calls.filter(([_url, options]) => options?.method === 'PATCH');
     expect(JSON.parse(patchCalls.at(-1)[1].body)).toEqual({
-      status: 'Unqualified',
-      lifecycleStageKey: 'unqualified',
+      status,
+      lifecycleStageKey: status.toLowerCase(),
       lifecycleTransitionReason: 'Duplicate and invalid enquiry',
     });
-    await waitFor(() => expect(panel.getByRole('button', { name: 'Unqualified' }).className).toMatch(/lost/));
+    await waitFor(() => expect(panel.getByRole('button', { name: status }).className).toMatch(/lost/));
 
-    expect(panel.getByRole('button', { name: 'Qualified / Lost' })).toBeDisabled();
+    if (status === 'Unqualified') expect(panel.getByRole('button', { name: 'Lost' })).toBeDisabled();
     expect(panel.getByRole('button', { name: 'Won / Churned' })).toBeDisabled();
-    fireEvent.click(panel.getByRole('button', { name: 'Unqualified' }));
     fireEvent.click(panel.getByRole('button', { name: 'Interested' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, go back' }));
 
     await waitFor(() => expect(panel.getByRole('button', { name: 'Interested' }).className).toMatch(/current/));
-    expect(panel.getByRole('button', { name: 'Qualified / Lost' })).toBeEnabled();
+    expect(panel.getByRole('button', { name: 'Qualified / Unqualified' })).toBeEnabled();
+    expect(panel.getByRole('button', { name: 'Lost' })).toBeEnabled();
     expect(panel.getByRole('button', { name: 'Won / Churned' })).toBeEnabled();
   });
 
@@ -435,9 +437,9 @@ describe('ContactDetail profile', () => {
     renderProfile();
     const panel = within(await screen.findByLabelText('Contact profile'));
     expect(panel.getByRole('button', { name: 'Won' }).className).toMatch(/current/);
-    expect(panel.getByRole('button', { name: 'Qualified / Lost' })).toBeInTheDocument();
+    expect(panel.getByRole('button', { name: 'Lost' })).toBeInTheDocument();
     fireEvent.click(panel.getByRole('button', { name: 'Unqualified' }));
-    expect(panel.getByRole('button', { name: 'Interested' })).toBeInTheDocument();
+    expect(panel.getByRole('button', { name: 'Qualified' })).toBeInTheDocument();
     expect(panel.getAllByRole('button', { name: 'Unqualified' })).toHaveLength(2);
   });
 
@@ -445,8 +447,9 @@ describe('ContactDetail profile', () => {
     renderProfile();
     const panel = within(await screen.findByLabelText('Contact profile'));
     expect(panel.queryByRole('button', { name: 'Edit lifecycle stage and status' })).not.toBeInTheDocument();
-    expect(panel.getByRole('button', { name: 'Interested / Unqualified' })).toBeInTheDocument();
-    expect(panel.getByRole('button', { name: 'Qualified / Lost' })).toBeInTheDocument();
+    expect(panel.getByRole('button', { name: 'Interested' })).toBeInTheDocument();
+    expect(panel.getByRole('button', { name: 'Lost' })).toBeInTheDocument();
+    expect(panel.getByRole('button', { name: 'Qualified / Unqualified' })).toBeInTheDocument();
     expect(panel.getByRole('button', { name: 'Won / Churned' })).toBeInTheDocument();
   });
 

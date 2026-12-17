@@ -728,6 +728,23 @@ describe('PUT /api/tenant-settings/:key — additional shapes', () => {
 });
 
 describe('Generic lead status settings', () => {
+  test('returns the new default pairing for a tenant without a saved override', async () => {
+    prisma.tenantSetting.findUnique.mockResolvedValue(null);
+    const key = KEYS.GENERIC_LEAD_STATUS_STAGES;
+    const res = await request(makeApp()).get(`/api/tenant-settings/${key}`)
+      .set('Authorization', `Bearer ${tokenFor('ADMIN', { tenantId: 5 })}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.isOverride).toBe(false);
+    expect(JSON.parse(res.body.value).map((stage) => stage.title)).toEqual([
+      'New', 'Contacted', 'Interested', 'Qualified / Unqualified', 'Lost', 'Won / Churned',
+    ]);
+    expect(res.body.defaultValue).toBe(res.body.value);
+    expect(prisma.tenantSetting.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId_key: { tenantId: 5, key } },
+    }));
+  });
+
   test('persists reordered/custom statuses only under the current tenant', async () => {
     const key = KEYS.GENERIC_LEAD_STATUS_STAGES;
     const value = JSON.stringify([{ id: 'follow-up', title: 'Follow up', options: [{ id: 'follow-up', label: 'Follow up', status: 'Follow up', negative: false }] }]);

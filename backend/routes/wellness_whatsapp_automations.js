@@ -15,6 +15,7 @@ const {
   validateAndNormalizeConfig,
   findOwnerPhoneConflict,
   templateParameters,
+  resolveOrganizationTimezone,
 } = require("../lib/wellnessWhatsAppAutomation");
 const { templateFields, buildAutomationPayload } = require("../lib/wellnessAutomationTemplate");
 const { isTemplateApprovedForCurrentAccount } = require("../lib/whatsappTemplateSyncState");
@@ -93,15 +94,16 @@ router.get("/whatsapp-automations/occasions/:kind/patients", verifyToken, automa
 
 router.get("/whatsapp-automations", verifyToken, automationRead, async (req, res) => {
   try {
-    const [settings, templates] = await Promise.all([
+    const [settings, templates, organizationTimezone] = await Promise.all([
       getAutomationConfig(req.user.tenantId),
       prisma.whatsAppTemplate.findMany({
         where: { tenantId: req.user.tenantId, status: "APPROVED" },
         select: { id: true, name: true, language: true, status: true },
         orderBy: { createdAt: "desc" },
       }),
+      resolveOrganizationTimezone(req.user.tenantId),
     ]);
-    res.json({ settings, templates, serverTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    res.json({ settings, templates, organizationTimezone });
   } catch (error) {
     console.error("[wellness whatsapp automations] load failed:", error.message);
     res.status(500).json({ error: "Failed to load WhatsApp automations", code: "AUTOMATIONS_LOAD_FAILED" });

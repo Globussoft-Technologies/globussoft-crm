@@ -8,9 +8,9 @@
 // Uses /api/attendance/* endpoints. Dual-vertical (works under both wellness
 // and generic verticals); the route is mounted at /wellness/attendance for
 // the wellness sidebar but the page itself doesn't gate on tenant.vertical.
-import { useEffect, useState, useContext, useRef } from 'react';
+import { useEffect, useState, useContext, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Clock, LogIn, LogOut, Calendar, Users, Upload, ClipboardCheck, Check, X, Pencil, Eye, ChevronDown } from 'lucide-react';
+import { Clock, LogIn, LogOut, Calendar, Users, Upload, ClipboardCheck, Check, X, Pencil, Eye, ChevronDown, Search } from 'lucide-react';
 import { fetchApi, getAuthToken } from '../../utils/api';
 import { useNotify } from '../../utils/notify';
 import { AuthContext } from '../../App';
@@ -204,15 +204,59 @@ function statusClass(s) {
 export default function Attendance() {
   const notify = useNotify();
   const { user, tenant } = useContext(AuthContext) || {};
-  const { hasPermission, isReady: permissionsReady } = usePermissions();
+  const {
+    isReady: permissionsReady,
+    isOwner,
+    permissions = [],
+  } = usePermissions();
   const isWellnessTenant = tenant?.vertical === 'wellness';
-  const isManager = isWellnessTenant
-    ? permissionsReady && hasPermission('attendance', 'manage')
-    : user?.role === 'ADMIN' || user?.role === 'MANAGER';
-  const canReviewRegularization = isWellnessTenant
-    && permissionsReady
-    && hasPermission('attendance', 'manage');
+  const hasExactOrLegacyPermission = (module, action, legacy = []) => (
+    isOwner
+    || permissions.includes(`${module}.${action}`)
+    || legacy.some((permission) => permissions.includes(permission))
+    || (permissions.includes('*') && (
+      String(user?.role || '').toUpperCase() === 'ADMIN'
+      || (
+        String(user?.role || '').toUpperCase() === 'MANAGER'
+        && ((module === 'wellness_attendance' && ['read', 'write'].includes(action))
+          || (module === 'wellness_attendance_dashboard' && action === 'read'))
+      )
+    ))
+  );
+  const canSeeMyAttendance = permissionsReady && (
+    !isWellnessTenant
+      ? true
+      : hasExactOrLegacyPermission('wellness_attendance', 'read', ['attendance.read', 'attendance.manage'])
+  );
+  const canPunch = permissionsReady && (
+    !isWellnessTenant
+      ? true
+      : hasExactOrLegacyPermission('wellness_attendance', 'write', ['attendance.write', 'attendance.manage'])
+  );
+  const canRequestCorrection = isWellnessTenant && permissionsReady && (
+    hasExactOrLegacyPermission('wellness_attendance', 'write', ['attendance.write', 'attendance.manage'])
+  );
+  const canSeeTeamAttendance = permissionsReady && (
+    isWellnessTenant
+      ? hasExactOrLegacyPermission('wellness_attendance_dashboard', 'read', ['attendance.manage'])
+      : user?.role === 'ADMIN' || user?.role === 'MANAGER'
+  );
+  const canSeeRegularization = isWellnessTenant && permissionsReady && (
+    hasExactOrLegacyPermission('wellness_attendance_regularization', 'read', ['attendance.manage'])
+  );
+  const canManageRegularization = isWellnessTenant && permissionsReady && (
+    hasExactOrLegacyPermission('wellness_attendance_regularization', 'manage', ['attendance.manage'])
+  );
+  const availableViews = [
+    ...(canSeeTeamAttendance ? ['team'] : []),
+    ...(canSeeMyAttendance ? ['mine'] : []),
+    ...(canSeeRegularization ? ['regularization'] : []),
+  ];
   const [attendanceView, setAttendanceView] = useState('mine');
+  const activeAttendanceView = availableViews.includes(attendanceView)
+    ? attendanceView
+    : (availableViews[0] || null);
+  const showAttendanceTabs = availableViews.length > 0;
 
   const [history, setHistory] = useState([]);
   const [regularizationRequests, setRegularizationRequests] = useState([]);
@@ -229,7 +273,7 @@ export default function Attendance() {
   const [attendanceToday, setAttendanceToday] = useState(localDateKey());
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [geofenceLoading, setGeofenceLoading] = useState(isWellnessTenant);
+  const [geofenceLoading, setGeofenceLoading] = useState(isWellnessTenant && canPunch);
   const [geofenceEnabled, setGeofenceEnabled] = useState(false);
   const [locationPermission, setLocationPermission] = useState('unknown');
   const [permissionLoading, setPermissionLoading] = useState(false);
@@ -253,18 +297,18 @@ export default function Attendance() {
   const averageMinutes = attendanceDays ? Math.round(visibleMinutes / attendanceDays) : 0;
   const countStatus = (statuses) => history.filter((r) => statuses.includes(String(r.status || '').toUpperCase())).length;
 
-  const load = () => {
-    if (!from || !to) return;
+  const load = useCallback(() => {
+    if (!from || !to || !canSeeMyAttendance) return;
     setLoading(true);
     fetchApi(`/api/attendance/me?from=${from}&to=${to}`)
       .then((rows) => setHistory(Array.isArray(rows) ? rows : []))
       .catch(() => setHistory([]))
       .finally(() => setLoading(false));
-  };
-  useEffect(load, [from, to]);
+  }, [from, to, canSeeMyAttendance]);
+  useEffect(load, [load]);
 
   useEffect(() => {
-    if (!isWellnessTenant) return undefined;
+    if (!isWellnessTenant || !canSeeMyAttendance) return undefined;
     let active = true;
     setRegularizationLoading(true);
     fetchApi('/api/attendance/regularization-requests/me')
@@ -278,10 +322,10 @@ export default function Attendance() {
         if (active) setRegularizationLoading(false);
       });
     return () => { active = false; };
-  }, [isWellnessTenant]);
+  }, [isWellnessTenant, canSeeMyAttendance]);
 
   useEffect(() => {
-    if (!isWellnessTenant) {
+    if (!isWellnessTenant || !canPunch) {
       setGeofenceEnabled(false);
       setGeofenceLoading(false);
       return undefined;
@@ -309,10 +353,10 @@ export default function Attendance() {
     return () => {
       active = false;
     };
-  }, [isWellnessTenant]);
+  }, [isWellnessTenant, canPunch]);
 
   useEffect(() => {
-    if (!isWellnessTenant || !geofenceEnabled) {
+    if (!isWellnessTenant || !canPunch || !geofenceEnabled) {
       setLocationPermission('unknown');
       setPermissionLoading(false);
       return undefined;
@@ -356,9 +400,9 @@ export default function Attendance() {
       active = false;
       if (permissionStatusRef) permissionStatusRef.onchange = null;
     };
-  }, [isWellnessTenant, geofenceEnabled]);
+  }, [isWellnessTenant, canPunch, geofenceEnabled]);
 
-  const showLocationStatus = isWellnessTenant && (geofenceLoading || (geofenceEnabled && permissionLoading));
+  const showLocationStatus = isWellnessTenant && canPunch && (geofenceLoading || (geofenceEnabled && permissionLoading));
   const locationDenied = geofenceEnabled && locationPermission === 'denied';
   const showLocationWarning = geofenceEnabled && (locationPermission === 'denied' || locationPermission === 'prompt');
 
@@ -446,23 +490,28 @@ export default function Attendance() {
         </div>
       </header>
 
-      {isManager && (
+      {showAttendanceTabs && (
         <div className="attendance-view-tabs" role="tablist" aria-label="Attendance views">
-          <button id="attendance-tab-mine" type="button" role="tab" aria-selected={attendanceView === 'mine'} aria-controls="attendance-panel-mine" onClick={() => setAttendanceView('mine')}>
-            <Calendar size={16} aria-hidden="true" /> My attendance
-          </button>
-          <button id="attendance-tab-team" type="button" role="tab" aria-selected={attendanceView === 'team'} aria-controls="attendance-panel-team" onClick={() => setAttendanceView('team')}>
-            <Users size={16} aria-hidden="true" /> All Staff
-          </button>
-          {canReviewRegularization && (
-            <button id="attendance-tab-regularization" type="button" role="tab" aria-selected={attendanceView === 'regularization'} aria-controls="attendance-panel-regularization" onClick={() => setAttendanceView('regularization')}>
+          {canSeeMyAttendance && (
+            <button id="attendance-tab-mine" type="button" role="tab" aria-selected={activeAttendanceView === 'mine'} aria-controls="attendance-panel-mine" onClick={() => setAttendanceView('mine')}>
+              <Calendar size={16} aria-hidden="true" /> My attendance
+            </button>
+          )}
+          {canSeeTeamAttendance && (
+            <button id="attendance-tab-team" type="button" role="tab" aria-selected={activeAttendanceView === 'team'} aria-controls="attendance-panel-team" onClick={() => setAttendanceView('team')}>
+              <Users size={16} aria-hidden="true" /> All Staff
+            </button>
+          )}
+          {canSeeRegularization && (
+            <button id="attendance-tab-regularization" type="button" role="tab" aria-selected={activeAttendanceView === 'regularization'} aria-controls="attendance-panel-regularization" onClick={() => setAttendanceView('regularization')}>
               <ClipboardCheck size={16} aria-hidden="true" /> Attendance Regularisation
             </button>
           )}
         </div>
       )}
 
-      <div className="attendance-overview-grid" hidden={canReviewRegularization && attendanceView === 'regularization'}>
+      {activeAttendanceView === 'mine' && canSeeMyAttendance && (
+      <div className="attendance-overview-grid">
       {/* Today's punch card */}
       <section className="attendance-today-card" aria-labelledby="attendance-today-title">
         <div className="attendance-today-heading">
@@ -506,26 +555,28 @@ export default function Attendance() {
               ) : 'Location access will be requested when you mark attendance. Please allow it so wellness geofencing can verify your location.'}
             </div>
           )}
-          <div className="attendance-punch-actions">
-            <button
-              type="button"
-              className="attendance-punch-in"
-              onClick={onClockIn}
-              disabled={busy || isClockedIn || isClockedOut || locationDenied}
-              aria-label="Punch In"
-            >
-              <LogIn size={17} aria-hidden /> Punch In
-            </button>
-            <button
-              type="button"
-              className="attendance-punch-out"
-              onClick={onClockOut}
-              disabled={busy || !isClockedIn || locationDenied}
-              aria-label="Punch Out"
-            >
-              <LogOut size={17} aria-hidden /> Punch Out
-            </button>
-          </div>
+          {canPunch && (
+            <div className="attendance-punch-actions">
+              <button
+                type="button"
+                className="attendance-punch-in"
+                onClick={onClockIn}
+                disabled={busy || isClockedIn || isClockedOut || locationDenied}
+                aria-label="Punch In"
+              >
+                <LogIn size={17} aria-hidden /> Punch In
+              </button>
+              <button
+                type="button"
+                className="attendance-punch-out"
+                onClick={onClockOut}
+                disabled={busy || !isClockedIn || locationDenied}
+                aria-label="Punch Out"
+              >
+                <LogOut size={17} aria-hidden /> Punch Out
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
@@ -538,13 +589,14 @@ export default function Attendance() {
         </dl>
       </section>
       </div>
+      )}
 
-      <section
+      {canSeeMyAttendance && <section
         id="attendance-panel-mine"
         className="attendance-tab-panel"
-        role={isManager ? 'tabpanel' : undefined}
-        aria-labelledby={isManager ? 'attendance-tab-mine' : undefined}
-        hidden={isManager && attendanceView !== 'mine'}
+        role={showAttendanceTabs ? 'tabpanel' : undefined}
+        aria-labelledby={showAttendanceTabs ? 'attendance-tab-mine' : undefined}
+        hidden={activeAttendanceView !== 'mine'}
       >
         <section className="attendance-panel attendance-personal-overview">
           <div className="attendance-panel-header">
@@ -571,7 +623,7 @@ export default function Attendance() {
         {loading ? (
           <div className="attendance-empty-state" role="status">Loading&hellip;</div>
         ) : history.length === 0 ? (
-          <div className="attendance-empty-state">No attendance rows yet. Clock in to get started.</div>
+          <div className="attendance-empty-state">{canPunch ? 'No attendance rows yet. Clock in to get started.' : 'No attendance rows yet.'}</div>
         ) : (
           <TopScrollSync>
           <table className="attendance-table">
@@ -583,7 +635,7 @@ export default function Attendance() {
                 <th>Total</th>
                 <th>Status</th>
                 <th>Source</th>
-                {isWellnessTenant && <th>Action</th>}
+                {canRequestCorrection && <th>Action</th>}
               </tr>
             </thead>
             <tbody>
@@ -601,7 +653,7 @@ export default function Attendance() {
                       </span>
                     </td>
                     <td>{r.source}</td>
-                    {isWellnessTenant && (
+                    {canRequestCorrection && (
                       <td>
                         <button
                           type="button"
@@ -622,7 +674,7 @@ export default function Attendance() {
         )}
         </section>
 
-        {isWellnessTenant && regularizationOpen && createPortal(
+        {canRequestCorrection && regularizationOpen && createPortal(
           <div
             className="attendance-regularization-modal-backdrop"
             onMouseDown={(event) => {
@@ -692,7 +744,7 @@ export default function Attendance() {
           </div>,
           document.body
         )}
-        {isWellnessTenant && regularizationRequests.length > 0 && (
+        {isWellnessTenant && canSeeMyAttendance && regularizationRequests.length > 0 && (
           <section className="attendance-panel attendance-regularization-history" aria-labelledby="attendance-regularization-history-title" aria-live="polite">
             <div className="attendance-panel-header">
               <div>
@@ -722,27 +774,27 @@ export default function Attendance() {
             )}
           </section>
         )}
-      </section>
+      </section>}
 
-      {/* Manager-only: today's staff snapshot */}
-      {isManager && (
+      {/* All Staff view: attendance records for the selected period */}
+      {canSeeTeamAttendance && (
         <div
           id="attendance-panel-team"
-          role="tabpanel"
-          aria-labelledby="attendance-tab-team"
-          hidden={attendanceView !== 'team'}
+          role={showAttendanceTabs ? 'tabpanel' : undefined}
+          aria-labelledby={showAttendanceTabs ? 'attendance-tab-team' : undefined}
+          hidden={activeAttendanceView !== 'team'}
         >
           <ManagerStaffSnapshot attendanceTimezone={attendanceTimezone} />
         </div>
       )}
-      {canReviewRegularization && (
+      {canSeeRegularization && (
         <div
           id="attendance-panel-regularization"
-          role="tabpanel"
-          aria-labelledby="attendance-tab-regularization"
-          hidden={attendanceView !== 'regularization'}
+          role={showAttendanceTabs ? 'tabpanel' : undefined}
+          aria-labelledby={showAttendanceTabs ? 'attendance-tab-regularization' : undefined}
+          hidden={activeAttendanceView !== 'regularization'}
         >
-          {attendanceView === 'regularization' && <RegularizationInbox attendanceTimezone={attendanceTimezone} />}
+          {activeAttendanceView === 'regularization' && <RegularizationInbox attendanceTimezone={attendanceTimezone} canManage={canManageRegularization} />}
         </div>
       )}
     </div>
@@ -768,6 +820,7 @@ function ManagerStaffSnapshot({ attendanceTimezone = '' }) {
   const [exportDatePickerOpen, setExportDatePickerOpen] = useState(false);
   const [exportingFormat, setExportingFormat] = useState('');
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [staffSearch, setStaffSearch] = useState('');
   const exportMenuRef = useRef(null);
 
   useEffect(() => {
@@ -855,15 +908,17 @@ function ManagerStaffSnapshot({ attendanceTimezone = '' }) {
     setStaffDetailLoading(false);
   };
 
-  // Attendance summary for the date range selected above.
-  const present = summary?.present || 0;
-  const halfDay = summary?.halfDay || 0;
-  const late = summary?.late || 0;
-  const absent = summary?.absent || 0;
-  const early = summary?.early || 0;
-  const onTime = summary?.onTime || 0;
-  const total = summary?.totalRows ?? (present + halfDay + late + absent);
-  const totalMinutes = summary?.totalMinutes || 0;
+  const staff = Object.values(summary?.byUser || {}).sort((a, b) => (
+    String(a.name || a.email || a.userId).localeCompare(String(b.name || b.email || b.userId))
+  ));
+  const searchTerm = staffSearch.trim().toLocaleLowerCase();
+  const filteredStaff = searchTerm
+    ? staff.filter((member) => (
+      `${member.name || ''} ${member.email || ''} ${member.userId || ''}`
+        .toLocaleLowerCase()
+        .includes(searchTerm)
+    ))
+    : staff;
 
   return (
     <div className="attendance-manager-panels">
@@ -871,7 +926,7 @@ function ManagerStaffSnapshot({ attendanceTimezone = '' }) {
       <div className="attendance-panel-header attendance-team-header">
         <div>
           <h2><Users size={19} aria-hidden="true" /> All Staff — Selected Period</h2>
-          <p>Team attendance totals and date-wise work records for this period.</p>
+          <p>Search staff and view attendance records for this period.</p>
         </div>
         <div className="attendance-team-actions">
           <button
@@ -917,23 +972,23 @@ function ManagerStaffSnapshot({ attendanceTimezone = '' }) {
           }}
         />
       )}
+      <label className="attendance-team-search">
+        <Search size={16} aria-hidden="true" />
+        <input
+          type="search"
+          aria-label="Search staff"
+          placeholder="Search staff by name or email"
+          value={staffSearch}
+          onChange={(event) => setStaffSearch(event.target.value)}
+        />
+      </label>
       {loading ? (
         <div className="attendance-empty-state" role="status">Loading&hellip;</div>
       ) : !summary ? (
         <div className="attendance-empty-state">No data yet.</div>
       ) : (
         <div>
-          <div className="attendance-summary-grid">
-            <Stat label="Total" value={total} />
-            <Stat label="Absent" value={absent} />
-            <Stat label="Present" value={present} />
-            <Stat label="Early" value={early} />
-            <Stat label="On-Time" value={onTime} />
-            <Stat label="Late" value={late} />
-            <Stat label="Half-day" value={halfDay} />
-            <Stat label="Total minutes" value={totalMinutes} />
-          </div>
-          {Object.keys(summary.byUser || {}).length > 0 ? (
+          {staff.length > 0 && filteredStaff.length > 0 ? (
             <TopScrollSync>
             <table className="attendance-table attendance-team-table">
               <thead>
@@ -945,9 +1000,7 @@ function ManagerStaffSnapshot({ attendanceTimezone = '' }) {
                 </tr>
               </thead>
               <tbody>
-                {Object.values(summary.byUser)
-                  .sort((a, b) => String(a.name || a.email || a.userId).localeCompare(String(b.name || b.email || b.userId)))
-                  .map((u) => (
+                {filteredStaff.map((u) => (
                   <tr key={u.userId}>
                     <td>
                       <div>{u.name || u.email || `User #${u.userId}`}</div>
@@ -973,6 +1026,8 @@ function ManagerStaffSnapshot({ attendanceTimezone = '' }) {
               </tbody>
             </table>
             </TopScrollSync>
+          ) : staff.length > 0 ? (
+            <div className="attendance-empty-state attendance-team-empty">No staff match your search.</div>
           ) : (
             <div className="attendance-empty-state attendance-team-empty">
               {exportFrom === todayKey && exportTo === todayKey
@@ -1095,7 +1150,7 @@ function StaffAttendanceDetailDialog({ staff, rows, loading, from, to, attendanc
   );
 }
 
-function RegularizationInbox({ attendanceTimezone = '' }) {
+function RegularizationInbox({ attendanceTimezone = '', canManage = false }) {
   const notify = useNotify();
   const [requests, setRequests] = useState([]);
   const [statusFilter, setStatusFilter] = useState('PENDING');
@@ -1138,7 +1193,9 @@ function RegularizationInbox({ attendanceTimezone = '' }) {
       <div className="attendance-panel-header attendance-regularization-inbox-header">
         <div>
           <h2 id="attendance-regularization-inbox-title"><ClipboardCheck size={19} aria-hidden="true" /> Attendance Regularization Requests</h2>
-          <p>Admins approve or reject staff corrections with a reason. Approved times update the attendance record.</p>
+          <p>{canManage
+            ? 'Review staff corrections. Approved times update the attendance record.'
+            : 'View staff attendance correction requests and their review status.'}</p>
         </div>
         <label className="attendance-request-filter">
           <span>Show</span>
@@ -1180,7 +1237,7 @@ function RegularizationInbox({ attendanceTimezone = '' }) {
                 </div>
                 <p>{request.reason}</p>
                 {request.reviewNote && <small>Reviewer note: {request.reviewNote}</small>}
-                {request.status === 'PENDING' && (
+                {canManage && request.status === 'PENDING' && (
                   <div className="attendance-regularization-review-actions">
                     <label>
                       <span className="attendance-sr-only">Required decision reason for {request.user?.name || `staff member ${request.userId}`}</span>

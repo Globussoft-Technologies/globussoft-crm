@@ -229,6 +229,7 @@ export function DateRangeModal({ initialStart, initialEnd, onClose, onSave }) {
   return createPortal((
     <div
       onClick={onClose}
+      className="date-range-modal-backdrop"
       style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999 }}
     >
       {/* --bg-color is opaque in every theme; --surface-color is rgba(...,0.6) in
@@ -254,9 +255,9 @@ export function DateRangeModal({ initialStart, initialEnd, onClose, onSave }) {
           </button>
           <button
             type="button"
+            className="date-range-modal-save"
             onClick={() => canSave && onSave(ymd(tempStart), ymd(tempEnd))}
             disabled={!canSave}
-            style={{ background: 'transparent', border: 'none', cursor: canSave ? 'pointer' : 'not-allowed', color: canSave ? 'var(--primary-color, var(--accent-color))' : 'var(--text-secondary)', fontWeight: 600, fontSize: '0.95rem', padding: 0 }}
           >
             Save
           </button>
@@ -278,7 +279,7 @@ export function DateRangeModal({ initialStart, initialEnd, onClose, onSave }) {
           </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-secondary)', borderBottom: '1px solid rgba(255,255,255,0.08)', paddingBottom: '0.4rem', marginBottom: '0.4rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', textAlign: 'center', fontSize: '0.78rem', color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.4rem', marginBottom: '0.4rem' }}>
           {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <div key={i}>{d}</div>)}
         </div>
 
@@ -300,9 +301,9 @@ export function DateRangeModal({ initialStart, initialEnd, onClose, onSave }) {
                     style={{
                       padding: '0.55rem 0',
                       background: selected
-                        ? 'var(--primary-color, var(--accent-color))'
-                        : between ? 'rgba(38, 88, 85, 0.22)' : 'transparent',
-                      color: selected ? '#fff' : 'var(--text-primary)',
+                        ? 'var(--accent-color, var(--primary-color))'
+                        : between ? 'color-mix(in srgb, var(--accent-color, #2563eb) 20%, transparent)' : 'transparent',
+                      color: selected ? 'var(--button-primary-text, #fff)' : 'var(--text-primary)',
                       border: 'none',
                       borderRadius: 6,
                       cursor: 'pointer',

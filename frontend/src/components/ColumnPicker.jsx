@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { SlidersHorizontal, Search, GripVertical, Trash2 } from "lucide-react";
+import { SlidersHorizontal, Search, GripVertical, Trash2, Plus } from "lucide-react";
 import { fetchApi } from "../utils/api";
 import { useNotify } from "../utils/notify";
 
@@ -44,8 +44,17 @@ export default function ColumnPicker({
   const [popoverPos, setPopoverPos] = useState(null);
   const [draggedKey, setDraggedKey] = useState(null);
   const [dropKey, setDropKey] = useState(null);
+  const [dropPlacement, setDropPlacement] = useState(null);
   const [deletingKey, setDeletingKey] = useState(null);
   const [selectedDeleteKeys, setSelectedDeleteKeys] = useState([]);
+  const draftVisibleRef = useRef(draftVisible);
+  draftVisibleRef.current = draftVisible;
+  const dragPointerRef = useRef(null);
+  const dropKeyRef = useRef(null);
+  const dropIsValidRef = useRef(false);
+  const shownRowsRef = useRef(null);
+  const moveVisibleColumnRef = useRef(null);
+  const suppressNextClickRef = useRef(false);
   const wrapRef = useRef(null);
   const triggerRef = useRef(null);
   const popoverRef = useRef(null);
@@ -151,10 +160,24 @@ export default function ColumnPicker({
 
   useEffect(() => {
     if (!open) {
+      dragPointerRef.current = null;
+      dropKeyRef.current = null;
+      dropIsValidRef.current = false;
+      document.body.classList.remove("column-picker-row-dragging");
       setDraggedKey(null);
       setDropKey(null);
+      setDropPlacement(null);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (draggedKey) {
+      document.body.classList.add("column-picker-row-dragging");
+    } else {
+      document.body.classList.remove("column-picker-row-dragging");
+    }
+    return () => document.body.classList.remove("column-picker-row-dragging");
+  }, [draggedKey]);
 
   const computePos = () => {
     const trigger = triggerRef.current;
@@ -216,7 +239,7 @@ export default function ColumnPicker({
   const moveVisibleColumn = (fromKey, toKey = null) => {
     setDraftVisible((prev) => {
       const fromIndex = prev.indexOf(fromKey);
-      if (fromIndex < 0) return prev;
+      if (fromIndex < 0 || fromKey === toKey) return prev;
       const next = [...prev];
       const [moved] = next.splice(fromIndex, 1);
       // A locked edge column is a visual drop zone, not a valid destination.
@@ -244,6 +267,8 @@ export default function ColumnPicker({
       return normalizeColumnOrder(next);
     });
   };
+
+  moveVisibleColumnRef.current = moveVisibleColumn;
 
   const handleDragStart = (key) => (event) => {
     if (!draftVisible.includes(key)) return;
@@ -283,6 +308,116 @@ export default function ColumnPicker({
     setDraggedKey(null);
     setDropKey(null);
   };
+
+  const handlePointerDown = (key, isLocked) => (event) => {
+    if (
+      isLocked ||
+      event.pointerType !== "mouse" ||
+      event.button !== 0 ||
+      !draftVisible.includes(key)
+    ) return;
+    dragPointerRef.current = {
+      key,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+    };
+    suppressNextClickRef.current = false;
+    document.body.classList.add("column-picker-row-dragging");
+    setDraggedKey(key);
+    setDropKey(key);
+    setDropPlacement(null);
+  };
+
+  const handleRowClickCapture = (event) => {
+    if (!suppressNextClickRef.current) return;
+    suppressNextClickRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  useEffect(() => {
+    if (!open) return undefined;
+
+    const updateDropTarget = (event) => {
+      const list = shownRowsRef.current;
+      const target = document.elementFromPoint(event.clientX, event.clientY);
+      if (!list || !target || !list.contains(target)) {
+        dropKeyRef.current = null;
+        dropIsValidRef.current = false;
+        setDropKey(null);
+        setDropPlacement(null);
+        return;
+      }
+      const row = target.closest("[data-column-row]");
+      const key = row && list.contains(row) ? row.dataset.columnRow : null;
+      dropKeyRef.current = key;
+      dropIsValidRef.current = true;
+      setDropKey(key);
+      if (!key) {
+        setDropPlacement("end");
+      } else if (key === dragPointerRef.current?.key) {
+        setDropPlacement(null);
+      } else if (key === "name") {
+        setDropPlacement("after");
+      } else if (key === "actions") {
+        setDropPlacement("before");
+      } else {
+        const keys = draftVisibleRef.current;
+        setDropPlacement(
+          keys.indexOf(dragPointerRef.current?.key) < keys.indexOf(key)
+            ? "after"
+            : "before",
+        );
+      }
+    };
+
+    const onPointerMove = (event) => {
+      const drag = dragPointerRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      if (!drag.active) {
+        const distance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
+        if (distance < 5) return;
+        drag.active = true;
+        setDraggedKey(drag.key);
+      }
+      event.preventDefault();
+      updateDropTarget(event);
+    };
+
+    const finishPointerDrag = (event, cancelled = false) => {
+      const drag = dragPointerRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      if (drag.active && !cancelled) {
+        updateDropTarget(event);
+        if (dropIsValidRef.current && dropKeyRef.current !== drag.key) {
+          moveVisibleColumnRef.current?.(drag.key, dropKeyRef.current);
+        }
+        suppressNextClickRef.current = true;
+        window.setTimeout(() => { suppressNextClickRef.current = false; }, 0);
+      }
+      dragPointerRef.current = null;
+      dropKeyRef.current = null;
+      dropIsValidRef.current = false;
+      document.body.classList.remove("column-picker-row-dragging");
+      setDraggedKey(null);
+      setDropKey(null);
+      setDropPlacement(null);
+    };
+
+    const onPointerUp = (event) => finishPointerDrag(event);
+    const onPointerCancel = (event) => finishPointerDrag(event, true);
+    window.addEventListener("pointermove", onPointerMove, { passive: false });
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerCancel);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerCancel);
+      document.body.classList.remove("column-picker-row-dragging");
+    };
+  }, [open]);
 
   const handleApply = async () => {
     setSaving(true);
@@ -455,6 +590,18 @@ export default function ColumnPicker({
               />
             </div>
           </div>
+          {onManageFields && (
+            <div style={{ padding: "0.5rem 0.75rem", borderBottom: "1px solid var(--border-color)" }}>
+              <button
+                type="button"
+                onClick={() => { setOpen(false); onManageFields(); }}
+                className="btn-secondary"
+                style={{ width: "100%", display: "inline-flex", alignItems: "center", justifyContent: "flex-start", gap: "0.45rem", fontSize: "0.8rem" }}
+              >
+                <Plus size={14} /> Add lead field
+              </button>
+            </div>
+          )}
           <div style={{ overflowY: "auto", flex: 1, minHeight: 0, padding: "0.5rem 0" }}>
             {available.length > 0 && (
               <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", padding: "0.1rem 0.75rem 0.4rem", fontSize: "0.8rem", fontWeight: 600, color: "var(--text-primary)" }}>
@@ -470,17 +617,27 @@ export default function ColumnPicker({
                   Shown in table
                 </div>
                 <div
+                  ref={shownRowsRef}
                   onDragOver={handleDragOver(null)}
                   onDrop={handleDrop(null)}
                   style={{ display: "flex", flexDirection: "column", gap: "0.1rem" }}
                 >
                 {shown.map((c) => {
                   const isLocked = isLockedFn(c);
+                  const isDragging = draggedKey === c.key;
+                  const dragCursor = isDragging ? "grabbing" : "grab";
                   const isDropTarget = dropKey === c.key && draggedKey !== c.key;
+                  const dropIndicator = dropPlacement === "before"
+                    ? "inset 0 3px 0 var(--primary-color, var(--accent-color))"
+                    : "inset 0 -3px 0 var(--primary-color, var(--accent-color))";
                   return (
                     <div
                       key={c.key}
                       data-column-row={c.key}
+                      onPointerDown={handlePointerDown(c.key, isLocked)}
+                      onClickCapture={handleRowClickCapture}
+                      onDragStart={handleDragStart(c.key)}
+                      onDragEnd={handleDragEnd}
                       onDragOver={handleDragOver(c.key)}
                       onDrop={handleDrop(c.key)}
                       style={{
@@ -491,18 +648,16 @@ export default function ColumnPicker({
                         margin: "0 0.35rem",
                         borderRadius: 8,
                         fontSize: "0.88rem",
-                        cursor: isLocked ? "default" : "grab",
+                        cursor: isLocked ? "default" : dragCursor,
                         opacity: isLocked ? 0.7 : 1,
-                        background: isDropTarget ? "color-mix(in srgb, var(--primary-color, var(--accent-color)) 8%, transparent)" : "transparent",
-                        outline: isDropTarget ? "1px solid var(--accent-color)" : "1px solid transparent",
+                        background: isDropTarget ? "color-mix(in srgb, var(--primary-color, var(--accent-color)) 12%, transparent)" : "transparent",
+                        outline: isDropTarget ? "2px solid var(--primary-color, var(--accent-color))" : "1px solid transparent",
+                        boxShadow: isDropTarget ? dropIndicator : "none",
                         transition: "background 120ms ease, outline-color 120ms ease",
                       }}
                     >
                       <button
                         type="button"
-                        draggable={!isLocked}
-                        onDragStart={handleDragStart(c.key)}
-                        onDragEnd={handleDragEnd}
                         disabled={isLocked}
                         aria-label={`Drag ${c.label} column`}
                         title={isLocked ? `${c.label} is fixed` : `Drag to reorder ${c.label}`}
@@ -514,7 +669,7 @@ export default function ColumnPicker({
                           display: "inline-flex",
                           alignItems: "center",
                           justifyContent: "center",
-                          cursor: isLocked ? "not-allowed" : "grab",
+                          cursor: isLocked ? "not-allowed" : dragCursor,
                           flexShrink: 0,
                         }}
                       >
@@ -527,7 +682,7 @@ export default function ColumnPicker({
                           gap: "0.55rem",
                           minWidth: 0,
                           flex: 1,
-                          cursor: isLocked ? "default" : "pointer",
+                          cursor: isLocked ? "default" : dragCursor,
                         }}
                       >
                         <input type="checkbox" checked disabled={isLocked} onChange={() => toggleColumn(c.key)} />
@@ -570,6 +725,12 @@ export default function ColumnPicker({
                     </div>
                   );
                 })}
+                {draggedKey && dropPlacement === "end" && (
+                  <div
+                    aria-hidden="true"
+                    style={{ height: 3, margin: "0.1rem 0.45rem", borderRadius: 999, background: "var(--primary-color, var(--accent-color))" }}
+                  />
+                )}
                 </div>
               </>
             )}
@@ -642,22 +803,18 @@ export default function ColumnPicker({
               <div style={{ padding: "0.75rem", fontSize: "0.85rem", color: "var(--text-secondary)" }}>No matching fields.</div>
             )}
           </div>
-          {(onManageFields || showGenericLeadClearSelection) && (
+          {showGenericLeadClearSelection && hasSelectedDeleteFields && (
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", padding: "0 0.75rem", borderTop: "1px solid var(--border-color)" }}>
-              {onManageFields
-                ? <button type="button" onClick={() => { setOpen(false); onManageFields(); }} style={{ textAlign: 'left', padding: '12px 4px', border: 0, background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer', fontSize: '.78rem' }}>Add lead field</button>
-                : <span />}
-              {showGenericLeadClearSelection && hasSelectedDeleteFields && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedDeleteKeys([])}
-                  className="btn-secondary"
-                  aria-label="Clear selected fields for deletion"
-                  style={{ fontSize: "0.7rem", padding: "0.2rem 0.45rem" }}
-                >
-                  Clear selection
-                </button>
-              )}
+              <span />
+              <button
+                type="button"
+                onClick={() => setSelectedDeleteKeys([])}
+                className="btn-secondary"
+                aria-label="Clear selected fields for deletion"
+                style={{ fontSize: "0.7rem", padding: "0.2rem 0.45rem" }}
+              >
+                Clear selection
+              </button>
             </div>
           )}
           <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", padding: "0.6rem 0.75rem", borderTop: "1px solid var(--border-color)" }}>

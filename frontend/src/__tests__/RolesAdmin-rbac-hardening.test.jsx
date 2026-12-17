@@ -1214,6 +1214,33 @@ describe('tenant page visibility in the permission matrix', () => {
     expect(within(dialog).getByText('Membership plans + tiers')).toBeInTheDocument();
   });
 
+  it('labels the three Attendance permissions exactly like the Attendance tabs', async () => {
+    const modules = [
+      { module: 'wellness_attendance', actions: ['read', 'write'] },
+      { module: 'wellness_attendance_dashboard', actions: ['read'] },
+      { module: 'wellness_attendance_regularization', actions: ['read', 'manage'] },
+    ];
+    const catalog = {
+      catalog: Object.fromEntries(modules.map(({ module, actions }) => [module, actions])),
+      modules,
+      domains: [{ domain: 'Attendance', modules }],
+      vertical: 'wellness',
+    };
+
+    renderPage([ADMIN_ROLE], {
+      '/api/roles/catalog': catalog,
+      '/api/pages/catalog': { catalog: [] },
+    }, 'wellness');
+    fireEvent.click(await screen.findByRole('button', { name: /View permissions for Administrator/i }));
+    const dialog = await screen.findByRole('dialog', { name: /Permissions: Administrator/i });
+
+    expect(within(dialog).getByRole('button', { name: /Attendance.*3 modules/i })).toBeInTheDocument();
+    expect(within(dialog).getByText('My attendance')).toBeInTheDocument();
+    expect(within(dialog).getByText('All Staff')).toBeInTheDocument();
+    expect(within(dialog).getByText('Attendance Regularisation')).toBeInTheDocument();
+    expect(within(dialog).queryByText('wellness attendance dashboard')).not.toBeInTheDocument();
+  });
+
   it('uses separate Travel sidebar names and descriptions for Travel modules', async () => {
     const catalog = {
       catalog: {

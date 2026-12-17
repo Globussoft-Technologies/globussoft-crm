@@ -1,6 +1,6 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { Filter, X, ChevronLeft, Plus, Search, RefreshCw } from "lucide-react";
+import { Filter, X, ChevronLeft, ChevronDown, Plus, Search, RefreshCw, Trash2 } from "lucide-react";
 import { fetchApi } from "../utils/api";
 import CalendarRangePicker from "./CalendarRangePicker";
 import "./FilterPanel.css";
@@ -54,6 +54,31 @@ const displayFieldLabel = (field, label, allowedFieldLabels) =>
     ? "Call Status"
     : allowedFieldLabels?.[field] || label || field;
 
+const readSavedFilterTemplates = (storageKey) => {
+  if (!storageKey || typeof window === "undefined") return [];
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(storageKey) || "[]");
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (template) =>
+            template &&
+            typeof template.id === "string" &&
+            typeof template.name === "string" &&
+            Array.isArray(template.filters) &&
+            template.filters.every(
+              (filter) =>
+                filter &&
+                typeof filter.field === "string" &&
+                typeof filter.operator === "string" &&
+                Array.isArray(filter.values),
+            ),
+        )
+      : [];
+  } catch (_error) {
+    return [];
+  }
+};
+
 export default function FilterPanel({
   fieldsUrl,
   valuesUrl,
@@ -86,6 +111,7 @@ export default function FilterPanel({
   panelClassName = "",
   additionalDefaultFieldKeys = null,
   closeOnOutsideClick = true,
+  savedTemplatesStorageKey = null,
 }) {
   const isSingleFieldMode = Boolean(fieldKey);
   const isFreshsalesLayout = layoutVariant === "freshsales";
@@ -108,16 +134,33 @@ export default function FilterPanel({
   const [summaryDrafts, setSummaryDrafts] = useState({}); // stacked view: { [field]: { label, kind, operator, checked, dateRange } }
   const [summaryValueSearch, setSummaryValueSearch] = useState(""); // shared option search for the stacked view
   const [fieldPickerOpen, setFieldPickerOpen] = useState(false);
+  const [fieldPickerPosition, setFieldPickerPosition] = useState(null);
+  const [activeDrawerTab, setActiveDrawerTab] = useState("filters");
+  const [openSummaryCardId, setOpenSummaryCardId] = useState(null);
   const [expandedSummaryFields, setExpandedSummaryFields] = useState({});
   const [summaryFieldSearches, setSummaryFieldSearches] = useState({});
+  const [savedTemplateState, setSavedTemplateState] = useState(() => ({
+    storageKey: savedTemplatesStorageKey,
+    templates: readSavedFilterTemplates(savedTemplatesStorageKey),
+  }));
+  const [savedTemplateSearch, setSavedTemplateSearch] = useState("");
+  const [saveTemplateOpen, setSaveTemplateOpen] = useState(false);
+  const [saveTemplateName, setSaveTemplateName] = useState("");
+  const [saveTemplateError, setSaveTemplateError] = useState("");
   const wrapRef = useRef(null);
   const triggerRef = useRef(null);
   const panelRef = useRef(null);
+  const fieldPickerTriggerRef = useRef(null);
   const autoOpenOnceRef = useRef(false);
   const freshsalesFieldPickerRequestedRef = useRef(false);
   const freshsalesDefaultsSeededRef = useRef(false);
   const valueRequestSequenceRef = useRef({});
   const valueCacheOpenRef = useRef(false);
+  const savedTemplatesEnabled = Boolean(savedTemplatesStorageKey);
+  const savedTemplates =
+    savedTemplateState.storageKey === savedTemplatesStorageKey
+      ? savedTemplateState.templates
+      : [];
   const allowedFieldKeySet = useMemo(
     () =>
       Array.isArray(allowedFieldKeys) ? new Set(allowedFieldKeys) : null,
@@ -127,6 +170,80 @@ export default function FilterPanel({
     summaryDrafts,
     "webForm",
   );
+
+  useLayoutEffect(() => {
+    if (
+      !fieldPickerOpen ||
+      !savedTemplatesEnabled ||
+      !isFreshsalesLayout ||
+      activeDrawerTab !== "filters"
+    ) {
+      return undefined;
+    }
+
+    const panel = panelRef.current;
+    const trigger = fieldPickerTriggerRef.current;
+    if (!panel || !trigger) return undefined;
+
+    const updatePosition = () => {
+      const panelRect = panel.getBoundingClientRect();
+      const triggerRect = trigger.getBoundingClientRect();
+      const footerRect = panel
+        .querySelector(".filter-panel-footer")
+        ?.getBoundingClientRect();
+      const footerTop = footerRect?.top ?? panelRect.bottom;
+      const spaceBelow = Math.max(0, footerTop - triggerRect.bottom - 8);
+      const spaceAbove = Math.max(0, triggerRect.top - panelRect.top - 8);
+      const openAbove = spaceBelow < 240 && spaceAbove > spaceBelow;
+      const availableSpace = openAbove ? spaceAbove : spaceBelow;
+
+      setFieldPickerPosition({
+        side: openAbove ? "top" : "bottom",
+        top: openAbove ? "auto" : `${triggerRect.bottom - panelRect.top + 8}px`,
+        bottom: openAbove ? `${panelRect.bottom - triggerRect.top + 8}px` : "auto",
+        maxHeight: `${Math.max(160, Math.min(340, availableSpace))}px`,
+      });
+    };
+
+    updatePosition();
+    const scrollContainer = panel.querySelector(".filter-panel-sections");
+    window.addEventListener("resize", updatePosition);
+    scrollContainer?.addEventListener("scroll", updatePosition);
+
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      scrollContainer?.removeEventListener("scroll", updatePosition);
+    };
+  }, [
+    activeDrawerTab,
+    fieldPickerOpen,
+    isFreshsalesLayout,
+    savedTemplatesEnabled,
+  ]);
+
+  useEffect(() => {
+    if (!savedTemplatesStorageKey) return;
+    setSavedTemplateState({
+      storageKey: savedTemplatesStorageKey,
+      templates: readSavedFilterTemplates(savedTemplatesStorageKey),
+    });
+  }, [savedTemplatesStorageKey]);
+
+  useEffect(() => {
+    if (
+      !savedTemplatesStorageKey ||
+      savedTemplateState.storageKey !== savedTemplatesStorageKey ||
+      typeof window === "undefined"
+    ) return;
+    try {
+      window.localStorage.setItem(
+        savedTemplatesStorageKey,
+        JSON.stringify(savedTemplateState.templates),
+      );
+    } catch (_error) {
+      // Saved templates are an enhancement; filters still work if storage is unavailable.
+    }
+  }, [savedTemplateState, savedTemplatesStorageKey]);
 
   const closePanel = useCallback(() => {
     setOpen(false);
@@ -259,8 +376,10 @@ export default function FilterPanel({
       };
     }
     setSummaryDrafts(drafts);
+    setOpenSummaryCardId(savedTemplatesEnabled ? null : list[0]?.field || null);
     setSummaryValueSearch("");
     setActiveField(SUMMARY_VIEW);
+    setActiveDrawerTab("filters");
     setFieldSearch("");
     // Always refetch — the open-effect wipes the value cache, so a
     // closure-cache hit here would render an empty options list.
@@ -271,10 +390,11 @@ export default function FilterPanel({
       ) continue;
       fetchValuesFor(f.field);
     }
-  }, [filters, fetchValuesFor, allowedFieldLabels]);
+  }, [filters, fetchValuesFor, allowedFieldLabels, savedTemplatesEnabled]);
 
   const openFieldPicker = useCallback(() => {
     setOpen(true);
+    setActiveDrawerTab("filters");
     setFieldPickerOpen(false);
     freshsalesFieldPickerRequestedRef.current = false;
     freshsalesDefaultsSeededRef.current = false;
@@ -347,6 +467,7 @@ export default function FilterPanel({
   // "Add filter" always starts from the full field list.
   const openFieldList = useCallback(() => {
     setOpen(true);
+    setActiveDrawerTab("filters");
     freshsalesFieldPickerRequestedRef.current = true;
     if (isFreshsalesLayout) {
       setActiveField(SUMMARY_VIEW);
@@ -395,6 +516,7 @@ export default function FilterPanel({
       });
       setFieldPickerOpen(false);
       setActiveField(SUMMARY_VIEW);
+      setOpenSummaryCardId(fieldMeta.field);
       setFieldSearch("");
       setSummaryFieldSearches((prev) => ({
         ...prev,
@@ -779,6 +901,13 @@ export default function FilterPanel({
 
   const removeSummaryFilter = (field) => {
     onChange((filters || []).filter((f) => f.field !== field));
+    if (openSummaryCardId === field) {
+      setOpenSummaryCardId(
+        savedTemplatesEnabled
+          ? null
+          : Object.keys(summaryDrafts).find((key) => key !== field) || null,
+      );
+    }
     setSummaryDrafts((prev) => {
       if (!prev[field]) return prev;
       const next = { ...prev };
@@ -787,10 +916,9 @@ export default function FilterPanel({
     });
   };
 
-  // Applies every stacked draft at once. A draft cleared to no input is
-  // dropped (same deselect-removes contract as the single-field Apply),
-  // so unticking everything removes that filter.
-  const applySummary = () => {
+  // A draft cleared to no input is dropped (same deselect-removes contract as
+  // the single-field Apply), so unticking everything removes that filter.
+  const buildSummaryFilters = () => {
     const next = [];
     for (const [field, d] of Object.entries(summaryDrafts)) {
       const needsV =
@@ -820,10 +948,19 @@ export default function FilterPanel({
         valueLabels: labels,
       });
     }
+    return next;
+  };
+
+  // Applies every stacked draft at once.
+  const applySummary = () => {
+    const next = buildSummaryFilters();
     onChange(next);
     setOpen(false);
     setActiveField(null);
     setSummaryDrafts({});
+    setOpenSummaryCardId(null);
+    setFieldPickerOpen(false);
+    setSaveTemplateOpen(false);
     setSummaryValueSearch("");
     setExpandedSummaryFields({});
     setSummaryFieldSearches({});
@@ -838,6 +975,7 @@ export default function FilterPanel({
       onChange([]);
       onReset?.();
       setSummaryDrafts({});
+      setOpenSummaryCardId(null);
       setFieldPickerOpen(true);
       freshsalesFieldPickerRequestedRef.current = true;
       freshsalesDefaultsSeededRef.current = true;
@@ -865,6 +1003,77 @@ export default function FilterPanel({
     onChange([]);
   };
 
+  const applyFilterSet = (filterSet) => {
+    onChange(
+      filterSet.map((filter) => ({
+        ...filter,
+        values: Array.isArray(filter.values) ? [...filter.values] : [],
+        valueLabels: Array.isArray(filter.valueLabels) ? [...filter.valueLabels] : [],
+      })),
+    );
+    setOpen(false);
+    setActiveField(null);
+    setSummaryDrafts({});
+    setOpenSummaryCardId(null);
+    setSaveTemplateOpen(false);
+    setFieldPickerOpen(false);
+    onClose?.();
+  };
+
+  const saveCurrentFiltersAsTemplate = (event) => {
+    event.preventDefault();
+    const name = saveTemplateName.trim();
+    const templateFilters = buildSummaryFilters();
+    if (!name) {
+      setSaveTemplateError("Enter a name for this template.");
+      return;
+    }
+    if (templateFilters.length === 0) {
+      setSaveTemplateError("Add at least one filter before saving this template.");
+      return;
+    }
+    if (savedTemplates.some((template) => template.name.toLowerCase() === name.toLowerCase())) {
+      setSaveTemplateError("A template with this name already exists.");
+      return;
+    }
+    const template = {
+      id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+      name: name.slice(0, 80),
+      filters: templateFilters.map((filter) => ({
+        ...filter,
+        values: Array.isArray(filter.values) ? [...filter.values] : [],
+        valueLabels: Array.isArray(filter.valueLabels) ? [...filter.valueLabels] : [],
+      })),
+    };
+    setSavedTemplateState((current) => ({
+      storageKey: savedTemplatesStorageKey,
+      templates: [template, ...(current.storageKey === savedTemplatesStorageKey ? current.templates : [])],
+    }));
+    setSaveTemplateName("");
+    setSaveTemplateError("");
+    applyFilterSet(template.filters);
+  };
+
+  const applySavedFilterTemplate = (template) => applyFilterSet(template.filters);
+
+  const deleteSavedFilterTemplate = (templateId) => {
+    setSavedTemplateState((current) => ({
+      storageKey: savedTemplatesStorageKey,
+      templates: (current.storageKey === savedTemplatesStorageKey ? current.templates : [])
+        .filter((template) => template.id !== templateId),
+    }));
+  };
+
+  const isTemplateNameUnique = (name) =>
+    !savedTemplates.some(
+      (template) => template.name.toLowerCase() === String(name || "").trim().toLowerCase(),
+    );
+  const summaryFiltersForTemplate = buildSummaryFilters();
+  const canSaveCurrentTemplate =
+    summaryFiltersForTemplate.length > 0 &&
+    Boolean(saveTemplateName.trim()) &&
+    isTemplateNameUnique(saveTemplateName);
+
   const backToFieldList = () => setActiveField(null);
 
   // "contains" reads naturally for free-text fields (a substring match),
@@ -888,11 +1097,30 @@ export default function FilterPanel({
     kind === "text" ? TEXT_OPERATOR_LABELS : kind === "number"
       ? { contains: "is", not_contains: "is not", is_empty: "is empty", is_not_empty: "is not empty", gt: "greater than", gte: "at least", lt: "less than", lte: "at most" }
       : EXACT_OPERATOR_LABELS;
+  const renderSummaryOperator = (field, draft, isDate, labels) => (
+    <select
+      className="filter-panel-operator"
+      value={draft.operator}
+      onChange={(event) => setSummaryOperator(field, event.target.value)}
+      aria-label={`${displayFieldLabel(field, draft.label, allowedFieldLabels)} operator`}
+    >
+      {isDate ? (
+        <option value="between">is between</option>
+      ) : (
+        <>
+          <option value="contains">{labels.contains}</option>
+          <option value="not_contains">{labels.not_contains}</option>
+        </>
+      )}
+      <option value="is_not_empty">{labels.is_not_empty} (has any value)</option>
+      <option value="is_empty">{labels.is_empty}</option>
+    </select>
+  );
 
   const buttonActive = isSingleFieldMode
     ? filters.some((f) => f.field === fieldKey)
     : filters.length > 0;
-  const useActiveButtonColors = buttonActive && !isFreshsalesLayout;
+  const useActiveButtonColors = buttonActive && (!isFreshsalesLayout || savedTemplatesEnabled);
   const triggerText = isSingleFieldMode ? "" : triggerLabel;
   const triggerButtonTitle =
     buttonTitle ||
@@ -908,15 +1136,52 @@ export default function FilterPanel({
     isFreshsalesLayout &&
     clearSectionsOnReset &&
     Object.keys(summaryDrafts).length === 0;
+  const hasActiveDraft = (draft) => {
+    if (draft.operator === "is_empty" || draft.operator === "is_not_empty") return true;
+    if (draft.operator === "between") {
+      return Boolean(draft.dateRange?.from || draft.dateRange?.to);
+    }
+    return Array.isArray(draft.checked) && draft.checked.length > 0;
+  };
+  const activeDraftCount = Object.values(summaryDrafts).filter(hasActiveDraft).length;
+  const summarizeDraft = (field, draft) => {
+    if (draft.operator === "is_empty") return "is empty";
+    if (draft.operator === "is_not_empty") return "is not empty";
+    const isRange = draft.operator === "between";
+    const values = isRange
+      ? [draft.dateRange?.from, draft.dateRange?.to].filter(Boolean)
+      : (draft.checked || []).map(
+          (value) => valuesByField[field]?.find((option) => option.value === value)?.label || value,
+        );
+    if (values.length === 0) return isRange ? "Set a range" : "Pick values";
+    const valueText = isRange ? values.join(" – ") : values.join(", ");
+    const operatorText = operatorLabelsFor(draft.kind)[draft.operator] || "is";
+    if (draft.kind === "text" && !isRange) return `${operatorText} “${valueText}”`;
+    return `${operatorText} ${valueText}`;
+  };
+  const summarizeSavedFilter = (filter) => {
+    const label = displayFieldLabel(filter.field, filter.label, allowedFieldLabels);
+    if (filter.operator === "is_empty") return `${label}: empty`;
+    if (filter.operator === "is_not_empty") return `${label}: has any value`;
+    const values = Array.isArray(filter.valueLabels) && filter.valueLabels.length
+      ? filter.valueLabels
+      : Array.isArray(filter.values) ? filter.values.filter(Boolean) : [];
+    if (values.length === 0) return `${label}: not set yet`;
+    const valueText = filter.operator === "between" ? values.join(" – ") : values.join(", ");
+    const modifier = filter.operator === "not_contains" ? "not " : "";
+    return `${label}: ${modifier}${valueText}`;
+  };
 
   const renderFieldOptions = () => {
     const term = fieldSearch.trim().toLowerCase();
     const availableFields = isFreshsalesLayout
-      ? fields.filter(
-          (field) =>
-            !summaryDrafts[field.field] &&
-            !filters.some((filter) => filter.field === field.field),
-        )
+      ? savedTemplatesEnabled
+        ? fields
+        : fields.filter(
+            (field) =>
+              !summaryDrafts[field.field] &&
+              !filters.some((filter) => filter.field === field.field),
+          )
       : fields;
     const visibleFields = term
       ? availableFields.filter((field) =>
@@ -938,7 +1203,7 @@ export default function FilterPanel({
             color: "var(--text-secondary)",
           }}
         >
-          No matching fields.
+        {savedTemplatesEnabled ? "No field matches your search." : "No matching fields."}
         </div>
       );
     }
@@ -965,11 +1230,14 @@ export default function FilterPanel({
           key={field.field}
           type="button"
           className="filter-panel-field-option"
-          onClick={() =>
+          onClick={() => {
+            if (active && savedTemplatesEnabled) return;
             isFreshsalesLayout
               ? addFieldToSummary(field)
-              : chooseField(field.field)
-          }
+              : chooseField(field.field);
+          }}
+          disabled={active && savedTemplatesEnabled}
+          aria-disabled={active && savedTemplatesEnabled ? "true" : undefined}
           style={{
             display: "block",
             width: "100%",
@@ -979,12 +1247,13 @@ export default function FilterPanel({
               ? "var(--subtle-bg, rgba(0,0,0,0.04))"
               : "transparent",
             border: "none",
-            cursor: "pointer",
+            cursor: active && savedTemplatesEnabled ? "default" : "pointer",
             fontSize: "0.87rem",
             color: "var(--text-primary)",
           }}
         >
-          {field.label}
+          <span>{field.label}</span>
+          {active && savedTemplatesEnabled && <span className="filter-panel-field-added">Added</span>}
         </button>
       );
     };
@@ -1043,6 +1312,7 @@ export default function FilterPanel({
             onClick={() => (open ? closePanel() : openFieldPicker())}
             title={triggerButtonTitle}
             aria-label={triggerButtonAriaLabel}
+            className={buttonActive && savedTemplatesEnabled ? "filter-panel-trigger--active" : ""}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -1069,6 +1339,7 @@ export default function FilterPanel({
             {triggerText ? <span>{triggerText}</span> : null}
             {showCountBadge && countBadgeValue > 0 && (
               <span
+                className={savedTemplatesEnabled ? "filter-panel-trigger-count" : undefined}
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
@@ -1097,7 +1368,7 @@ export default function FilterPanel({
               <div
                 className={
                   isFreshsalesLayout
-                    ? "filter-panel-backdrop filter-panel-backdrop--freshsales"
+                    ? `filter-panel-backdrop filter-panel-backdrop--freshsales${savedTemplatesEnabled ? " filter-panel-backdrop--leads" : ""}`
                     : "filter-panel-backdrop"
                 }
                 onMouseDown={isFreshsalesLayout ? closePanel : undefined}
@@ -1123,7 +1394,8 @@ export default function FilterPanel({
                   if (!isFreshsalesLayout || !fieldPickerOpen) return;
                   if (
                     event.target.closest(".filter-panel-field-picker-popover") ||
-                    event.target.closest(".filter-panel-add-filter")
+                    event.target.closest(".filter-panel-add-filter") ||
+                    event.target.closest(".filter-panel-add-filter-wide")
                   ) {
                     return;
                   }
@@ -1178,10 +1450,15 @@ export default function FilterPanel({
                           <ChevronLeft size={16} />
                         </button>
                       )}
-                      <strong style={{ fontSize: "1rem", flex: 1 }}>
+                      <strong id="filter-panel-title" style={{ fontSize: "1rem", flex: 1 }}>
                         Filters
                       </strong>
-                      {isFreshsalesLayout && (
+                      {savedTemplatesEnabled && activeDraftCount > 0 && (
+                        <span className="filter-panel-active-count">
+                          {activeDraftCount} active
+                        </span>
+                      )}
+                      {isFreshsalesLayout && !savedTemplatesEnabled && (
                         <button
                           type="button"
                           className="filter-panel-add-filter"
@@ -1206,8 +1483,44 @@ export default function FilterPanel({
                         <X size={18} />
                       </button>
                     </div>
-                    {isFreshsalesLayout && fieldPickerOpen && (
-                      <div className="filter-panel-field-picker-popover">
+                    {savedTemplatesEnabled && (
+                      <div className="filter-panel-tabs" role="tablist" aria-label="Filter views">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={activeDrawerTab === "filters"}
+                          className={activeDrawerTab === "filters" ? "active" : ""}
+                          onClick={() => setActiveDrawerTab("filters")}
+                        >
+                          Filters
+                          {activeDraftCount > 0 && <span>{activeDraftCount}</span>}
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={activeDrawerTab === "saved"}
+                          className={activeDrawerTab === "saved" ? "active" : ""}
+                          onClick={() => {
+                            setActiveDrawerTab("saved");
+                            setFieldPickerOpen(false);
+                            setSaveTemplateOpen(false);
+                          }}
+                        >
+                          Saved templates
+                          {savedTemplates.length > 0 && <span>{savedTemplates.length}</span>}
+                        </button>
+                      </div>
+                    )}
+                    {isFreshsalesLayout && fieldPickerOpen && (!savedTemplatesEnabled || activeDrawerTab === "filters") && (
+                      <div
+                        className="filter-panel-field-picker-popover"
+                        data-placement={fieldPickerPosition?.side}
+                        style={savedTemplatesEnabled && fieldPickerPosition ? {
+                          top: fieldPickerPosition.top,
+                          bottom: fieldPickerPosition.bottom,
+                          maxHeight: fieldPickerPosition.maxHeight,
+                        } : undefined}
+                      >
                         <div
                           className="filter-panel-field-search"
                           style={{ position: "relative" }}
@@ -1228,7 +1541,7 @@ export default function FilterPanel({
                             onChange={(event) =>
                               setFieldSearch(event.target.value)
                             }
-                            placeholder="Add a field to filter"
+                            placeholder={savedTemplatesEnabled ? "Search fields" : "Add a field to filter"}
                             aria-label="Search fields"
                             style={{
                               width: "100%",
@@ -1287,6 +1600,7 @@ export default function FilterPanel({
                         </div>
                       </div>
                     )}
+                    {(!savedTemplatesEnabled || activeDrawerTab === "filters") && (
                     <div
                       className={
                         isFreshsalesLayout && !summaryHasWebForm
@@ -1329,15 +1643,16 @@ export default function FilterPanel({
                         }}
                       />
                     </div>
+                    )}
                     <div
-                      className="filter-panel-sections"
+                      className={`filter-panel-sections${savedTemplatesEnabled ? " filter-panel-sections--redesigned" : ""}`}
                       style={{
                         overflowY: "auto",
                         flex: 1,
                         minHeight: 0,
                       }}
                     >
-                      {showGenericEmptyState && (
+                      {showGenericEmptyState && !savedTemplatesEnabled && (
                         <div
                           className="filter-panel-empty-state"
                           role="status"
@@ -1351,9 +1666,33 @@ export default function FilterPanel({
                           </p>
                         </div>
                       )}
-                      {Object.entries(summaryDrafts).map(([field, d]) => {
+                      {savedTemplatesEnabled && activeDrawerTab === "filters" && Object.keys(summaryDrafts).length === 0 && (
+                        <div className="filter-panel-empty-state filter-panel-empty-state--compact" role="status">
+                          <span className="filter-panel-empty-state-art" aria-hidden="true">
+                            <Filter size={20} strokeWidth={1.8} />
+                          </span>
+                          <strong>No filters yet</strong>
+                          <p>Start with a popular filter, or pick any field.</p>
+                          <div className="filter-panel-quick-filters">
+                            {[
+                              ["status", "Status"],
+                              ["source", "Source"],
+                              ["assignedToId", "Sales owner"],
+                            ].map(([key, label]) => {
+                              const field = fields.find((item) => item.field === key);
+                              return field ? (
+                                <button key={key} type="button" aria-label={`Quick add ${label} filter`} onClick={() => addFieldToSummary(field)}>
+                                  <Plus size={12} /> {label}
+                                </button>
+                              ) : null;
+                            })}
+                          </div>
+                        </div>
+                      )}
+                      {(!savedTemplatesEnabled || activeDrawerTab === "filters") && Object.entries(summaryDrafts).map(([field, d]) => {
                         const labels = operatorLabelsFor(d.kind);
                         const isDate = d.kind === "date";
+                        const isCardOpen = !savedTemplatesEnabled || openSummaryCardId === field;
                         const isSearchableValueField =
                           SEARCHABLE_VALUE_FIELD_KEYS.has(field);
                         const showChecks =
@@ -1389,6 +1728,7 @@ export default function FilterPanel({
                           : visibleOptions;
                         const displayedOptions =
                           isFreshsalesLayout &&
+                          !savedTemplatesEnabled &&
                           !expandedSummaryFields[field]
                             ? orderedVisibleOptions.slice(0, 3)
                             : orderedVisibleOptions;
@@ -1411,74 +1751,32 @@ export default function FilterPanel({
                         return (
                           <div
                             key={field}
-                            className="filter-panel-section"
-                            style={{
-                              padding: "0.7rem 0.9rem",
-                              borderBottom:
-                                "1px solid var(--border-color, rgba(0,0,0,0.08))",
-                            }}
+                            className={`filter-panel-section${savedTemplatesEnabled ? " filter-panel-section--card" : ""}${savedTemplatesEnabled && isCardOpen ? " is-open" : ""}`}
                           >
                             <div
-                              className="filter-panel-section-heading"
-                              style={{
-                                display: "flex",
-                                alignItems: "center",
-                                gap: "0.4rem",
-                                marginBottom:
-                                  showChecks || showSearchableValues || showRange
-                                    ? "0.5rem"
-                                    : 0,
-                              }}
+                              className={`filter-panel-section-heading${savedTemplatesEnabled ? " filter-panel-section-heading--card" : ""}`}
                             >
-                              <strong
-                                style={{ fontSize: "0.87rem", flex: 1 }}
-                              >
-                                {displayFieldLabel(
-                                  field,
-                                  d.label,
-                                  allowedFieldLabels,
-                                )}
-                              </strong>
-                              <select
-                                className="filter-panel-operator"
-                                value={d.operator}
-                                onChange={(e) =>
-                                  setSummaryOperator(field, e.target.value)
-                                }
-                                aria-label={`${displayFieldLabel(
-                                  field,
-                                  d.label,
-                                  allowedFieldLabels,
-                                )} operator`}
-                                style={{
-                                  padding: "0.3rem 0.5rem",
-                                  borderRadius: 6,
-                                  border:
-                                    "1px solid var(--border-color, rgba(0,0,0,0.12))",
-                                  background: "var(--surface-color, #fff)",
-                                  color: "var(--accent-color)",
-                                  fontSize: "0.82rem",
-                                }}
-                              >
-                                {isDate ? (
-                                  <option value="between">is between</option>
-                                ) : (
-                                  <>
-                                    <option value="contains">
-                                      {labels.contains}
-                                    </option>
-                                    <option value="not_contains">
-                                      {labels.not_contains}
-                                    </option>
-                                  </>
-                                )}
-                                <option value="is_not_empty">
-                                  {labels.is_not_empty} (has any value)
-                                </option>
-                                <option value="is_empty">
-                                  {labels.is_empty}
-                                </option>
-                              </select>
+                              {savedTemplatesEnabled ? (
+                                <button
+                                  type="button"
+                                  className="filter-panel-card-toggle"
+                                  aria-expanded={isCardOpen}
+                                  onClick={() => setOpenSummaryCardId(isCardOpen ? null : field)}
+                                >
+                                  <span className="filter-panel-card-title">
+                                    {displayFieldLabel(field, d.label, allowedFieldLabels)}
+                                  </span>
+                                  <span className="filter-panel-card-summary">
+                                    {summarizeDraft(field, d)}
+                                  </span>
+                                  <ChevronDown size={16} aria-hidden="true" />
+                                </button>
+                              ) : (
+                                <strong style={{ fontSize: "0.87rem", flex: 1 }}>
+                                  {displayFieldLabel(field, d.label, allowedFieldLabels)}
+                                </strong>
+                              )}
+                              {!savedTemplatesEnabled && renderSummaryOperator(field, d, isDate, labels)}
                               <button
                                 type="button"
                                 className="filter-panel-remove-filter"
@@ -1500,6 +1798,14 @@ export default function FilterPanel({
                                 <X size={12} />
                               </button>
                             </div>
+                            {isCardOpen && (
+                              <div className={savedTemplatesEnabled ? "filter-panel-card-body" : undefined}>
+                                {savedTemplatesEnabled && (
+                                  <div className="filter-panel-card-operator">
+                                    <span>Match when</span>
+                                    {renderSummaryOperator(field, d, isDate, labels)}
+                                  </div>
+                                )}
                             {showRange && (
                               <CalendarRangePicker
                                 value={d.dateRange}
@@ -1677,6 +1983,7 @@ export default function FilterPanel({
                                   </label>
                                 ))}
                                 {isFreshsalesLayout &&
+                                  !savedTemplatesEnabled &&
                                   visibleOptions.length > 3 && (
                                     <button
                                       type="button"
@@ -1692,12 +1999,123 @@ export default function FilterPanel({
                                   )}
                               </>
                             )}
+                              </div>
+                            )}
                           </div>
                         );
                       })}
+                      {savedTemplatesEnabled && activeDrawerTab === "filters" && (
+                        <button
+                          ref={fieldPickerTriggerRef}
+                          type="button"
+                          className="filter-panel-add-filter-wide"
+                          onClick={openFieldList}
+                        >
+                          <Plus size={15} /> Add filter
+                        </button>
+                      )}
+                      {savedTemplatesEnabled && activeDrawerTab === "saved" && (
+                        <div className="filter-panel-saved-page" aria-label="Saved filter templates">
+                          <div className="filter-panel-saved-templates-search">
+                            <Search size={14} aria-hidden="true" />
+                            <input
+                              type="search"
+                              value={savedTemplateSearch}
+                              onChange={(event) => setSavedTemplateSearch(event.target.value)}
+                              placeholder="Search saved templates"
+                              aria-label="Search saved filter templates"
+                            />
+                          </div>
+                          <div className="filter-panel-saved-template-list">
+                            {(() => {
+                              const term = savedTemplateSearch.trim().toLowerCase();
+                              const matchingTemplates = savedTemplates.filter((template) => {
+                                if (!term) return true;
+                                const searchable = [template.name, ...template.filters.flatMap((filter) => [
+                                  filter.label,
+                                  ...(Array.isArray(filter.valueLabels) ? filter.valueLabels : []),
+                                  ...(Array.isArray(filter.values) ? filter.values : []),
+                                ])].join(" ").toLowerCase();
+                                return searchable.includes(term);
+                              });
+                              if (matchingTemplates.length === 0) {
+                                return (
+                                  <div className="filter-panel-saved-empty" role="status">
+                                    <strong>{savedTemplates.length === 0 ? "No saved templates yet" : "No templates match"}</strong>
+                                    <span>{savedTemplates.length === 0 ? "Set up some filters, then choose Save as template." : "Try a different name."}</span>
+                                  </div>
+                                );
+                              }
+                              return matchingTemplates.map((template) => (
+                                <article className="filter-panel-template-card" key={template.id}>
+                                  <div className="filter-panel-template-card-top">
+                                    <div className="filter-panel-saved-template-copy">
+                                      <strong title={template.name}>{template.name}</strong>
+                                      <span>{template.filters.length} {template.filters.length === 1 ? "filter" : "filters"}</span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className="filter-panel-saved-template-apply"
+                                      onClick={() => applySavedFilterTemplate(template)}
+                                      aria-label={`Apply saved filter template ${template.name}`}
+                                    >
+                                      Apply
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="filter-panel-saved-template-delete"
+                                      onClick={() => deleteSavedFilterTemplate(template.id)}
+                                      aria-label={`Delete saved filter template ${template.name}`}
+                                      title={`Delete ${template.name}`}
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
+                                  <div className="filter-panel-template-chips">
+                                    {template.filters.map((filter, index) => (
+                                      <span key={`${filter.field}-${index}`}>{summarizeSavedFilter(filter)}</span>
+                                    ))}
+                                  </div>
+                                </article>
+                              ));
+                            })()}
+                          </div>
+                        </div>
+                      )}
                     </div>
+                    {savedTemplatesEnabled && activeDrawerTab === "filters" && saveTemplateOpen && (
+                      <form className="filter-panel-save-template-form" onSubmit={saveCurrentFiltersAsTemplate}>
+                        <strong className="filter-panel-save-template-heading">Save as template</strong>
+                        <label htmlFor="filter-template-name">Template name</label>
+                        <input
+                          id="filter-template-name"
+                          autoFocus
+                          maxLength={80}
+                          value={saveTemplateName}
+                          onChange={(event) => {
+                            setSaveTemplateName(event.target.value);
+                            setSaveTemplateError("");
+                          }}
+                          placeholder="e.g. New website leads"
+                        />
+                        <span className="filter-panel-save-template-helper">
+                          Saves and applies {summaryFiltersForTemplate.length} {summaryFiltersForTemplate.length === 1 ? "filter" : "filters"} you have set.
+                        </span>
+                        {(saveTemplateError || (saveTemplateName.trim() && !isTemplateNameUnique(saveTemplateName) && "A template with this name already exists.")) && (
+                          <p role="alert">
+                            {saveTemplateError || "A template with this name already exists."}
+                          </p>
+                        )}
+                        <div>
+                          <button type="button" onClick={() => setSaveTemplateOpen(false)}>Cancel</button>
+                          <button type="submit" disabled={!canSaveCurrentTemplate} aria-disabled={!canSaveCurrentTemplate}>
+                            Save and apply
+                          </button>
+                        </div>
+                      </form>
+                    )}
                     <div
-                      className="filter-panel-footer"
+                      className={`filter-panel-footer${savedTemplatesEnabled ? " filter-panel-footer--redesigned" : ""}`}
                       style={{
                         padding: "0.6rem 0.9rem",
                         borderTop:
@@ -1717,17 +2135,33 @@ export default function FilterPanel({
                           Reset
                         </button>
                       )}
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        onClick={applySummary}
-                        style={{
-                          fontSize: "0.85rem",
-                          padding: "0.4rem 0.9rem",
-                        }}
-                      >
-                        Apply
-                      </button>
+                      {savedTemplatesEnabled && !saveTemplateOpen && (
+                        <button
+                          type="button"
+                          className="filter-panel-footer-save"
+                          disabled={summaryFiltersForTemplate.length === 0}
+                          aria-disabled={summaryFiltersForTemplate.length === 0}
+                          onClick={() => {
+                            if (summaryFiltersForTemplate.length === 0) return;
+                            setActiveDrawerTab("filters");
+                            setSaveTemplateName("");
+                            setSaveTemplateError("");
+                            setSaveTemplateOpen(true);
+                          }}
+                        >
+                          Save as template
+                        </button>
+                      )}
+                      {(!savedTemplatesEnabled || !saveTemplateOpen) && (
+                        <button
+                          type="button"
+                          className={savedTemplatesEnabled ? "filter-panel-footer-apply" : "btn-primary"}
+                          onClick={applySummary}
+                          style={savedTemplatesEnabled ? undefined : { fontSize: "0.85rem", padding: "0.4rem 0.9rem" }}
+                        >
+                          Apply
+                        </button>
+                      )}
                     </div>
                   </>
                 ) : !isSingleFieldMode && activeField === null ? (

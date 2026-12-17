@@ -242,6 +242,7 @@ const Sidebar = ({
   // empty sidebar during the first 100ms of /auth/me/permissions resolving.
   const {
     hasPermission,
+    hasAnyPermission,
     isReady: permissionsReady,
     error: permissionsError,
     permissions,
@@ -678,6 +679,7 @@ const Sidebar = ({
     managerOnly: requestedManagerOnly,
     wellnessRoles,
     requiredPermission: requestedPermission,
+    requiredAnyPermissions: requestedAnyPermissions,
     count,
     matchPaths = [],
     end = false,
@@ -696,7 +698,10 @@ const Sidebar = ({
     if (canonicalAccess?.userOnly && isManager) return null;
     // Explicit permission grants are authoritative. The role flags are kept
     // only for legacy links that do not yet have a catalog permission.
-    const hasConfiguredPermission = Boolean(requiredPermission);
+    const requiredAnyPermissions = Array.isArray(requestedAnyPermissions)
+      ? requestedAnyPermissions
+      : [];
+    const hasConfiguredPermission = Boolean(requiredPermission) || requiredAnyPermissions.length > 0;
     if (!hasConfiguredPermission && adminOnly && !isAdmin) return null;
     if (!hasConfiguredPermission && managerOnly && !isManager) return null;
     // wellnessRoles gates a link to specific wellnessRole values. Managers
@@ -710,11 +715,13 @@ const Sidebar = ({
     // This is more conservative (hide-by-default) to prevent data leakage if
     // permissions fail to load or are delayed. Once permissions load, show only
     // if the user has explicit permission.
+    const requiredPermissionAllowed = !requiredPermission || (to === "/settings"
+      ? canOpenSettings
+      : hasPermission(requiredPermission.module, requiredPermission.action));
     if (
-      requiredPermission &&
-      (!permissionsReady || (to === "/settings"
-        ? !canOpenSettings
-        : !hasPermission(requiredPermission.module, requiredPermission.action)))
+      (requiredPermission || requiredAnyPermissions.length > 0)
+      && (!permissionsReady || !requiredPermissionAllowed
+        || (requiredAnyPermissions.length > 0 && !hasAnyPermission(requiredAnyPermissions)))
     ) {
       return null;
     }
@@ -836,6 +843,7 @@ const Sidebar = ({
     managerOnly,
     wellnessRoles: linkWellnessRoles,
     requiredPermission: requestedPermission,
+    requiredAnyPermissions: requestedAnyPermissions,
   }) => {
     if (isTenantPageHidden(to, hiddenPagePaths)) return false;
     const canonicalAccess = !isTravel && !isWellness
@@ -844,7 +852,10 @@ const Sidebar = ({
     const requiredPermission = canonicalAccess?.requiredPermission
       || (isTravel ? TRAVEL_SIDEBAR_PERMISSION_BY_PATH[to] : null)
       || requestedPermission;
-    const hasConfiguredPermission = Boolean(requiredPermission);
+    const requiredAnyPermissions = Array.isArray(requestedAnyPermissions)
+      ? requestedAnyPermissions
+      : [];
+    const hasConfiguredPermission = Boolean(requiredPermission) || requiredAnyPermissions.length > 0;
     if (!hasConfiguredPermission && adminOnly && !isAdmin) return false;
     if (!hasConfiguredPermission && managerOnly && !isManager) return false;
     if (
@@ -855,11 +866,13 @@ const Sidebar = ({
       return false;
     // Match linkImplRef logic: hide if requiredPermission set AND
     // (permissions not ready OR user lacks permission)
+    const requiredPermissionAllowed = !requiredPermission || (to === "/settings"
+      ? canOpenSettings
+      : hasPermission(requiredPermission.module, requiredPermission.action));
     if (
-      requiredPermission &&
-      (!permissionsReady || (to === "/settings"
-        ? !canOpenSettings
-        : !hasPermission(requiredPermission.module, requiredPermission.action)))
+      (requiredPermission || requiredAnyPermissions.length > 0)
+      && (!permissionsReady || !requiredPermissionAllowed
+        || (requiredAnyPermissions.length > 0 && !hasAnyPermission(requiredAnyPermissions)))
     ) {
       return false;
     }
@@ -1953,6 +1966,7 @@ function renderWellnessNav({
         label={page.label}
         count={countKey ? counts[countKey] : undefined}
         matchPaths={matchPaths}
+        requiredAnyPermissions={page.requiredAnyPermissions}
       />
     );
   };

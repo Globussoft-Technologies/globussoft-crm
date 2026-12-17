@@ -53,6 +53,205 @@
   cursor: pointer;
 }
 
+.filter-panel-drawer--freshsales .filter-panel-save-template {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  height: 30px;
+  padding: 0 0.45rem;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--popover-bg, #fff);
+  color: var(--primary-color, var(--accent-color));
+  cursor: pointer;
+}
+
+.filter-panel-saved-templates {
+  padding: 0.8rem 0.9rem;
+  border-top: 1px solid var(--border-color, rgba(0, 0, 0, 0.08));
+}
+
+.filter-panel-saved-templates-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.6rem;
+  color: var(--text-primary);
+  font-size: 0.84rem;
+}
+
+.filter-panel-saved-templates-heading span {
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--surface-hover, #f1f3f8);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  text-align: center;
+}
+
+.filter-panel-saved-templates-search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+  border-radius: 6px;
+  background: var(--surface-color, #fff);
+  color: var(--text-secondary);
+}
+
+.filter-panel-saved-templates-search input {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.82rem;
+}
+
+.filter-panel-save-template-form {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0.7rem 0;
+  padding: 0.7rem;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.12));
+  border-radius: 7px;
+  background: var(--surface-color, #fff);
+}
+
+.filter-panel-save-template-form label {
+  color: var(--text-primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.filter-panel-save-template-form > input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem 0.55rem;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
+  border-radius: 5px;
+  background: var(--bg-color, #fff);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.82rem;
+}
+
+.filter-panel-save-template-form p {
+  margin: 0;
+  color: var(--danger-color, #b42318);
+  font-size: 0.75rem;
+}
+
+.filter-panel-save-template-form > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+.filter-panel-save-template-form button {
+  padding: 0.38rem 0.65rem;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.14));
+  border-radius: 5px;
+  background: var(--surface-color, #fff);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.filter-panel-save-template-form button[type="submit"] {
+  border-color: var(--primary-color, var(--accent-color));
+  background: var(--primary-color, var(--accent-color));
+  color: #fff;
+  font-weight: 600;
+}
+
+.filter-panel-saved-template-list {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.55rem;
+}
+
+.filter-panel-saved-template {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.55rem;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.1));
+  border-radius: 7px;
+  background: var(--surface-color, #fff);
+}
+
+.filter-panel-saved-template-copy {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 0.18rem;
+}
+
+.filter-panel-saved-template-copy strong {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-panel-saved-template-copy span {
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+}
+
+.filter-panel-saved-template-apply,
+.filter-panel-saved-template-delete {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.filter-panel-saved-template-apply {
+  padding: 0 0.65rem;
+  background: var(--primary-color, var(--accent-color));
+  color: #fff;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.filter-panel-saved-template-delete {
+  width: 30px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.filter-panel-saved-template-delete:hover,
+.filter-panel-saved-template-delete:focus-visible {
+  background: var(--surface-hover, #f1f3f8);
+  color: var(--danger-color, #b42318);
+}
+
+.filter-panel-saved-templates-empty {
+  margin: 0;
+  padding: 0.65rem 0.1rem 0.3rem;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
 .filter-panel-drawer--freshsales .filter-panel-icon-button {
   padding: 0.25rem !important;
 }
@@ -198,9 +397,11 @@
 }
 
 .filter-panel-drawer--freshsales .filter-panel-operator {
-  padding: 0 !important;
-  border: 0 !important;
-  background: transparent !important;
+  min-height: 32px;
+  padding: 0.35rem 0.6rem !important;
+  border: 1px solid var(--border-color, rgba(0, 0, 0, 0.16)) !important;
+  border-radius: 6px !important;
+  background: var(--surface-color, #fff) !important;
   color: var(--primary-color, var(--accent-color)) !important;
   cursor: pointer;
 }
@@ -407,5 +608,699 @@
     .filter-panel-empty-state {
     min-height: 240px;
     padding: 1.5rem 1.25rem 3rem;
+  }
+}
+
+/* Leads drawer redesign: keep the existing drawer footprint and theme, while
+   making the filter and saved-template views easier to scan. */
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign {
+  --filter-ink: var(--text-primary, #14142b);
+  --filter-muted: var(--text-secondary, #5b5b73);
+  --filter-border: var(--border-color, #e4e4ee);
+  --filter-primary: var(--primary-color, var(--accent-color, #4b4bd8));
+  --filter-primary-soft: color-mix(in srgb, var(--filter-primary) 9%, #fff);
+  border-radius: 20px 0 0 20px !important;
+  box-shadow: -16px 0 42px rgba(20, 20, 43, 0.2) !important;
+  animation: filter-panel-leads-enter 280ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.filter-panel-backdrop--freshsales.filter-panel-backdrop--leads {
+  background: rgba(20, 20, 43, 0.28) !important;
+  animation: filter-panel-leads-scrim 280ms ease both;
+}
+
+@keyframes filter-panel-leads-enter {
+  from { transform: translateX(28px); opacity: 0.8; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes filter-panel-leads-scrim {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-header {
+  min-height: 54px;
+  padding: 0.65rem 1rem !important;
+  border-bottom: 0 !important;
+  color: var(--filter-ink);
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-header strong {
+  font-size: 1.08rem !important;
+  font-weight: 700;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-active-count {
+  flex: 0 0 auto;
+  padding: 0.24rem 0.58rem;
+  border-radius: 999px;
+  background: var(--filter-primary-soft);
+  color: var(--filter-primary);
+  font-size: 0.7rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-icon-button {
+  width: 32px;
+  height: 32px;
+  align-items: center !important;
+  justify-content: center;
+  border-radius: 50% !important;
+  color: var(--filter-muted) !important;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-icon-button:hover {
+  background: var(--surface-hover, #f1f1f7) !important;
+  color: var(--filter-ink) !important;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 0 1rem 0.65rem;
+  padding: 4px;
+  border-radius: 14px;
+  background: #f0f0f7;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-tabs [role="tab"] {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0 0.55rem;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--filter-muted);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-tabs [role="tab"].active {
+  background: #fff;
+  color: var(--filter-ink);
+  box-shadow: 0 1px 4px rgba(20, 20, 43, 0.11);
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-tabs [role="tab"] > span {
+  display: inline-flex;
+  min-width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #dcdce8;
+  color: #5b5b73;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-tabs [role="tab"].active > span {
+  background: var(--filter-primary-soft);
+  color: var(--filter-primary);
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-sections--redesigned {
+  display: flex;
+  flex-direction: column;
+  gap: 0.62rem;
+  padding: 0.55rem 1rem 1rem;
+  overflow-y: auto;
+  background: transparent;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-empty-state--compact {
+  display: flex;
+  min-height: 142px;
+  height: auto;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.85rem 0.6rem;
+  border: 1.5px dashed var(--filter-border);
+  border-radius: 16px;
+  background: #fff;
+  color: var(--filter-ink);
+  text-align: center;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-empty-state--compact .filter-panel-empty-state-art {
+  display: flex;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 0.1rem;
+  border-radius: 50%;
+  background: var(--filter-primary-soft);
+  color: var(--filter-primary);
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-empty-state--compact strong {
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-empty-state--compact p {
+  max-width: 100%;
+  color: var(--filter-muted);
+  font-size: 0.73rem;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-quick-filters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+  margin-top: 0.25rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-quick-filters button {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--filter-border);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--filter-ink);
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-quick-filters button:hover {
+  border-color: var(--filter-primary);
+  background: var(--filter-primary-soft);
+  color: var(--filter-primary);
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-section--card {
+  flex: 0 0 auto;
+  min-width: 0;
+  padding: 0.42rem 0.7rem !important;
+  border: 1px solid var(--filter-border) !important;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: none;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-section--card.is-open {
+  border-color: color-mix(in srgb, var(--filter-primary) 40%, #fff) !important;
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--filter-primary) 8%, transparent);
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-section-heading--card {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem !important;
+  margin: 0 !important;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-card-toggle {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.22rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--filter-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-card-title {
+  flex: 0 0 auto;
+  max-width: 35%;
+  overflow: hidden;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-card-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--filter-muted);
+  font-size: 0.76rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-card-toggle > svg {
+  flex: 0 0 auto;
+  color: var(--filter-muted);
+  transition: transform 150ms ease;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-section--card.is-open .filter-panel-card-toggle > svg {
+  transform: rotate(180deg);
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-section--card .filter-panel-remove-filter {
+  display: inline-flex !important;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  align-items: center !important;
+  justify-content: center;
+  border-radius: 50% !important;
+  background: transparent !important;
+  color: var(--filter-muted) !important;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-section--card .filter-panel-remove-filter:hover {
+  background: #feecea !important;
+  color: #d92d20 !important;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-card-body {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.55rem 0.2rem 0.25rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-card-operator {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--filter-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-card-operator .filter-panel-operator {
+  min-height: 32px;
+  max-width: 100%;
+  padding: 0.3rem 0.55rem !important;
+  border: 1px solid var(--filter-border) !important;
+  border-radius: 8px !important;
+  background: #fff !important;
+  color: var(--filter-primary) !important;
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-value-option {
+  position: relative;
+  display: inline-flex !important;
+  width: auto;
+  min-height: 32px;
+  align-items: center;
+  gap: 0.35rem !important;
+  margin: 0 0.3rem 0.25rem 0;
+  padding: 0.25rem 0.65rem !important;
+  border: 1px solid var(--filter-border);
+  border-radius: 999px;
+  background: #fff !important;
+  color: var(--filter-ink) !important;
+  font-size: 0.74rem !important;
+  font-weight: 500;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-value-option:has(input:checked) {
+  border-color: color-mix(in srgb, var(--filter-primary) 55%, #fff);
+  background: var(--filter-primary-soft) !important;
+  color: var(--filter-primary) !important;
+  font-weight: 700;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-value-option input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--filter-primary);
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-typeahead-control {
+  min-height: 38px;
+  border-radius: 10px;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-add-filter-wide {
+  display: flex;
+  width: 100%;
+  min-height: 38px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin-top: 0.05rem;
+  border: 1.5px dashed color-mix(in srgb, var(--filter-primary) 45%, #fff);
+  border-radius: 999px;
+  background: #fafaff;
+  color: var(--filter-primary);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-add-filter-wide:hover {
+  border-color: var(--filter-primary);
+  background: var(--filter-primary-soft);
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-field-picker-popover {
+  top: auto;
+  bottom: auto;
+  left: 0.9rem;
+  right: 0.9rem;
+  max-height: min(340px, calc(100% - 140px));
+  overflow: hidden;
+  border-radius: 14px;
+  box-shadow: 0 18px 44px rgba(20, 20, 43, 0.22);
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-field-search {
+  margin: 0;
+  padding: 0.65rem !important;
+  border-bottom: 1px solid var(--filter-border) !important;
+  background: #fff;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-field-search input {
+  height: 38px;
+  border: 1px solid var(--filter-border) !important;
+  border-radius: 10px !important;
+  background: #fff !important;
+  font-size: 0.82rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-field-list {
+  max-height: 270px;
+  margin: 0;
+  padding: 0.2rem 0.45rem !important;
+  overflow: auto;
+  border: 0;
+  box-shadow: none;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-field-group-title {
+  padding: 0.55rem 0.65rem 0.3rem;
+  color: var(--filter-muted);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-field-option {
+  display: flex !important;
+  height: 40px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0.65rem !important;
+  border-radius: 8px;
+  font-size: 0.8rem !important;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-field-added {
+  color: var(--filter-muted);
+  font-size: 0.68rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-saved-page {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-saved-templates-search {
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 0 0.7rem;
+  border-radius: 10px;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-saved-templates-search input {
+  height: 38px;
+  font-size: 0.8rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-saved-template-list {
+  display: grid;
+  align-content: start;
+  gap: 0.6rem;
+  min-height: 0;
+  margin-top: 0;
+  overflow-y: auto;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-template-card {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--filter-border);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-template-card-top {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-saved-template-copy strong {
+  font-size: 0.85rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-saved-template-copy span {
+  font-size: 0.72rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-template-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.65rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-template-chips span {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0.23rem 0.48rem;
+  border-radius: 999px;
+  background: var(--filter-primary-soft);
+  color: var(--filter-primary);
+  font-size: 0.67rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-saved-empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.3rem;
+  padding: 2rem 1rem;
+  color: var(--filter-muted);
+  text-align: center;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-saved-empty strong {
+  color: var(--filter-ink);
+  font-size: 0.88rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-saved-empty span {
+  font-size: 0.75rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-saved-template-apply {
+  min-height: 34px;
+  padding: 0 0.8rem;
+  border-radius: 999px;
+  background: var(--filter-primary);
+  font-size: 0.75rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-saved-template-delete {
+  width: 32px;
+  min-height: 32px;
+  border-radius: 50%;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-saved-template-delete:hover {
+  background: #feecea;
+  color: #d92d20;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-save-template-form {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 0.45rem;
+  margin: 0 1rem 0.55rem;
+  padding: 0.7rem 0.8rem;
+  border: 1.5px solid color-mix(in srgb, var(--filter-primary) 38%, #fff);
+  border-radius: 14px;
+  background: #f7f8ff;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-save-template-form > label {
+  color: var(--filter-ink);
+  font-size: 0.77rem;
+  font-weight: 700;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-save-template-heading {
+  color: var(--filter-ink);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-save-template-form > input {
+  min-height: 38px;
+  padding: 0 0.7rem;
+  border-radius: 10px;
+  font-size: 0.8rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-save-template-helper {
+  color: var(--filter-muted);
+  font-size: 0.68rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-save-template-form button {
+  min-height: 32px;
+  border-radius: 999px;
+  padding: 0 0.75rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-save-template-form button[type="submit"] {
+  background: var(--filter-primary);
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-save-template-form button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-footer--redesigned {
+  min-height: 58px;
+  flex: 0 0 auto;
+  gap: 0.45rem;
+  padding: 0.55rem 1rem !important;
+  border-top: 1px solid var(--filter-border) !important;
+  background: #fff;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-reset {
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 0.65rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--filter-primary);
+  font-size: 0.76rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-footer-save,
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-footer-apply {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 0 0.7rem;
+  border: 1px solid var(--filter-border);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--filter-ink);
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-footer-save {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--filter-primary) 42%, #fff);
+  color: var(--filter-primary);
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-footer-apply {
+  min-width: 72px;
+  border: 0;
+  background: var(--filter-primary);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--filter-primary) 22%, transparent);
+  color: #fff;
+  font-size: 0.78rem;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-footer-save:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-reset:hover,
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-footer-save:hover:not(:disabled) {
+  background: var(--filter-primary-soft);
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-trigger--active {
+  border-color: #b9bff0 !important;
+  background: #f4f5ff !important;
+  color: var(--filter-primary, #3d3dc4) !important;
+}
+
+.filter-panel-trigger-count {
+  min-width: 20px !important;
+  height: 20px !important;
+  padding: 0 5px !important;
+  background: var(--primary-color, var(--accent-color, #4b4bd8)) !important;
+  color: #fff !important;
+  font-size: 0.68rem !important;
+  font-weight: 700 !important;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign :is(button, input, select):focus-visible {
+  outline: 2px solid var(--primary-color, var(--accent-color, #4b4bd8));
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filter-panel-drawer--freshsales.filter-panel-leads-redesign,
+  .filter-panel-backdrop--freshsales.filter-panel-backdrop--leads {
+    animation: none;
+  }
+
+  .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-card-toggle > svg {
+    transition: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .filter-panel-drawer--freshsales.filter-panel-leads-redesign {
+    border-radius: 0 !important;
+  }
+
+  .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-footer--redesigned {
+    padding-inline: 0.7rem !important;
+  }
+
+  .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-footer-save {
+    padding-inline: 0.5rem;
+    font-size: 0.65rem;
   }
 }

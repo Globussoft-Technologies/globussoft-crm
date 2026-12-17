@@ -500,6 +500,14 @@ WELLNESS_MODULES.wellness_whatsapp_automations = ["read", "write"];
 // `prescriptions.write` quick-add route; it does not grant catalogue writes.
 WELLNESS_MODULES.wellness_drugs = ["read", "write"];
 
+// Attendance page tabs are independently assignable. The first two modules
+// are generated from the sidebar page specs above; narrow their inherited
+// legacy action sets to the actual tab controls. Regularization review is a
+// separate tab, with manage reserved for approve/reject actions.
+WELLNESS_MODULES.wellness_attendance = ["read", "write"];
+WELLNESS_MODULES.wellness_attendance_dashboard = ["read"];
+WELLNESS_MODULES.wellness_attendance_regularization = ["read", "manage"];
+
 // Per-vertical catalogs (what the matrix renders for each tenant type)
 // ─────────────────────────────────────────────────────────────────────
 const PERMISSION_CATALOG_GENERIC = { ...COMMON_MODULES, ...GENERIC_MODULES };
@@ -644,8 +652,20 @@ const WELLNESS_DOMAINS_BODY = [
     modules: ["products", "inventory", "pos"],
   },
   {
+    domain: "Attendance",
+    modules: [
+      "wellness_attendance",
+      "wellness_attendance_dashboard",
+      "wellness_attendance_regularization",
+    ],
+  },
+  {
     domain: "Staff Self-Service",
-    modules: ["attendance", "leave", "leave_policies"],
+    modules: [
+      "attendance",
+      "leave",
+      "leave_policies",
+    ],
   },
 ];
 

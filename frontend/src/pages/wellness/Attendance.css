@@ -288,7 +288,7 @@
 .attendance-punch-actions button:focus-visible,
 .attendance-view-tabs button:focus-visible,
 .attendance-secondary-button:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--primary-color, var(--accent-color)) 35%, transparent);
+  outline: 3px solid color-mix(in srgb, var(--text-primary) 45%, transparent);
   outline-offset: 2px;
 }
 
@@ -328,7 +328,7 @@
 }
 
 .attendance-view-tabs button[aria-selected="true"] svg {
-  color: var(--primary-color, var(--accent-color));
+  color: var(--text-primary);
 }
 
 .attendance-panel {
@@ -483,6 +483,48 @@
   flex-wrap: wrap;
 }
 
+.attendance-team-search {
+  display: flex;
+  width: min(100%, 420px);
+  min-height: 42px;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0 0 1rem;
+  padding: 0 0.8rem;
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  background: var(--surface-color, #fff);
+  color: var(--text-secondary);
+}
+
+.attendance-team-search:focus-within {
+  border-color: var(--primary-color, var(--accent-color));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color, var(--accent-color)) 16%, transparent);
+}
+
+.attendance-team-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.84rem;
+}
+
+[data-vertical="wellness"] .attendance-team-search input {
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--text-primary) !important;
+  box-shadow: none !important;
+}
+
+.attendance-team-search input::placeholder {
+  color: var(--text-secondary);
+  opacity: 0.8;
+}
+
 .attendance-export-menu {
   position: relative;
 }
@@ -580,11 +622,21 @@
   height: 34px;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border-color);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 28%, transparent);
   border-radius: 8px;
   background: var(--surface-color, #fff);
-  color: var(--primary-color, var(--accent-color));
+  color: var(--text-primary);
+  padding: 0;
+  line-height: 0;
+  appearance: none;
   cursor: pointer;
+}
+
+.attendance-view-details-button svg {
+  display: block;
+  color: currentColor;
+  opacity: 1;
+  stroke: currentColor;
 }
 
 .attendance-view-details-button:hover {
@@ -605,9 +657,7 @@
   align-items: center;
   justify-content: center;
   padding: 1rem;
-  background: rgba(20, 24, 28, 0.5);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: rgba(12, 15, 14, 0.82);
 }
 
 .attendance-detail-dialog {
@@ -619,9 +669,29 @@
   padding: clamp(1rem, 2vw, 1.5rem);
   border: 1px solid var(--border-color);
   border-radius: 16px;
-  background: var(--surface-color, #fff);
+  background: var(--modal-bg, var(--wellness-sidebar-bg, #fff));
+  background-color: var(--modal-bg, var(--wellness-sidebar-bg, #fff));
   color: var(--text-primary);
+  opacity: 1;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  isolation: isolate;
+  --attendance-detail-action-color: var(--primary-color, var(--accent-color));
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.22);
+}
+
+/* Keep app-level semantic header rules from making part of the opaque dialog
+   transparent or giving the title bar a different surface. */
+body[data-vertical] .attendance-detail-dialog .attendance-detail-header {
+  background: var(--modal-bg, var(--wellness-sidebar-bg, #fff)) !important;
+  background-color: var(--modal-bg, var(--wellness-sidebar-bg, #fff)) !important;
+  border: 0 !important;
+}
+
+/* Wellness uses its charcoal primary color for dark-mode surfaces. Keep
+   interactive text on the detail dialog on a high-contrast theme color. */
+html[data-theme="dark"] .attendance-detail-dialog {
+  --attendance-detail-action-color: var(--page-header-count-text, #dbeafe);
 }
 
 .attendance-detail-header {
@@ -711,16 +781,39 @@
   color: #8a600b;
 }
 
+html[data-theme="dark"] .attendance-detail-badge.is-present {
+  background: rgba(16, 185, 129, 0.18);
+  color: #86efac;
+}
+
+html[data-theme="dark"] .attendance-detail-badge.is-late,
+html[data-theme="dark"] .attendance-detail-badge.is-absent {
+  background: rgba(244, 63, 94, 0.18);
+  color: #fda4af;
+}
+
+html[data-theme="dark"] .attendance-detail-badge.is-half-day,
+html[data-theme="dark"] .attendance-detail-badge.is-early {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+
 .attendance-punch-details {
   min-width: 140px;
   color: var(--text-primary);
 }
 
 .attendance-punch-details summary {
-  color: var(--primary-color, var(--accent-color));
+  color: var(--attendance-detail-action-color, var(--primary-color, var(--accent-color)));
   cursor: pointer;
   font-size: 0.75rem;
   font-weight: 650;
+}
+
+.attendance-punch-details summary:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid color-mix(in srgb, var(--attendance-detail-action-color, var(--primary-color, var(--accent-color))) 65%, transparent);
+  outline-offset: 3px;
 }
 
 .attendance-punch-details ol {
@@ -836,9 +929,7 @@
   align-items: center;
   justify-content: center;
   padding: 1rem;
-  background: rgba(20, 24, 28, 0.48);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: rgba(12, 15, 14, 0.82);
 }
 
 .attendance-regularization-modal-backdrop .attendance-regularization-panel {
@@ -847,8 +938,18 @@
   max-height: calc(100vh - 2rem);
   max-height: calc(100dvh - 2rem);
   overflow-y: auto;
-  background: var(--surface-color, #fff);
+  background: var(--modal-bg, #fff);
+  background-color: var(--modal-bg, #fff);
+  opacity: 1;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  isolation: isolate;
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.22);
+}
+
+body[data-vertical] .attendance-regularization-modal-backdrop .attendance-regularization-panel .attendance-panel-header {
+  background: inherit !important;
+  background-color: inherit !important;
 }
 
 .attendance-history-panel .attendance-panel-header {
@@ -866,7 +967,7 @@
   border: 1px solid var(--border-color);
   border-radius: 7px;
   background: var(--surface-color, #fff);
-  color: var(--primary-color, var(--accent-color));
+  color: var(--text-primary);
   font: inherit;
   font-size: 0.76rem;
   font-weight: 650;
@@ -880,6 +981,25 @@
   background: var(--subtle-bg, rgba(0, 0, 0, 0.03));
 }
 
+html[data-theme="dark"] .attendance-row-correction-button:hover {
+  border-color: var(--page-header-count-text, var(--text-primary));
+  background: rgba(255, 255, 255, 0.1);
+}
+
+html[data-theme="dark"] .attendance-detail-dialog .attendance-regularization-close {
+  border-color: color-mix(in srgb, var(--attendance-detail-action-color) 35%, transparent);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+html[data-theme="dark"] .attendance-detail-dialog .attendance-regularization-close:hover {
+  border-color: var(--attendance-detail-action-color);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+html[data-theme="dark"] .attendance-detail-dialog .attendance-regularization-close:focus-visible {
+  outline-color: color-mix(in srgb, var(--attendance-detail-action-color) 70%, transparent);
+}
+
 .attendance-regularization-close {
   width: 36px;
   height: 36px;
@@ -888,7 +1008,7 @@
 
 .attendance-row-correction-button:focus-visible,
 .attendance-regularization-close:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--primary-color, var(--accent-color)) 35%, transparent);
+  outline: 3px solid color-mix(in srgb, var(--text-primary) 45%, transparent);
   outline-offset: 2px;
 }
 

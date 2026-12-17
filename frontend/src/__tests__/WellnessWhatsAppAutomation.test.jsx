@@ -43,9 +43,9 @@ const TEMPLATES = [
   { id: 53, name: 'still_pending', language: 'en_US', status: 'PENDING' },
 ];
 
-function prepareApi(settings = SETTINGS, category = 'bookingConfirmation') {
+function prepareApi(settings = SETTINGS, category = 'bookingConfirmation', organizationTimezone = 'Asia/Kolkata') {
   fetchApiMock.mockImplementation(async (url, options = {}) => {
-    if (url === '/api/wellness/whatsapp-automations' && !options.method) return { settings, serverTimezone: "Asia/Kolkata" };
+    if (url === '/api/wellness/whatsapp-automations' && !options.method) return { settings, organizationTimezone };
     if (url === '/api/wellness/whatsapp-automations/catalogue/serviceReminder') return [
       { id: 11, name: 'Haircut', serviceCategory: { name: 'Hair' } },
       { id: 12, name: 'Facial', category: 'Skin' },
@@ -115,6 +115,24 @@ it.each([
   expect(JSON.parse(options.body).settings).toEqual({
     [title.toLowerCase()]: { enabled: true, templateId: 52, timing, days, sendTime: '17:15' },
   });
+});
+
+it('uses the saved organization timezone for appointment, occasion, and retention send times', async () => {
+  prepareApi(SETTINGS, 'bookingReminder', 'Europe/London');
+  renderPage();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Configure Upcoming booking reminder' }));
+  let dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByLabelText('Send time (Europe/London)')).toBeInTheDocument();
+  fireEvent.click(dialog.getByRole('button', { name: 'Close settings' }));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Configure Birthday' }));
+  dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByLabelText('Send time (Europe/London)')).toBeInTheDocument();
+  fireEvent.click(dialog.getByRole('button', { name: 'Close settings' }));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Add reminder for Service reminder' }));
+  expect(within(screen.getByRole('dialog')).getByLabelText('Send time (Europe/London)')).toBeInTheDocument();
 });
 
 it('pages through eligible patients and retries a failed page', async () => {

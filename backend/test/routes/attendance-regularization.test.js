@@ -1,5 +1,5 @@
 // Attendance regularisation request and manager-review contract.
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import prisma from '../../lib/prisma.js';
 
 prisma.attendance = {
@@ -34,6 +34,12 @@ import jwt from 'jsonwebtoken';
 import { createRequire } from 'node:module';
 
 const requireCJS = createRequire(import.meta.url);
+const permissionMiddleware = requireCJS('../../middleware/requirePermission');
+const originalGetUserPermissions = permissionMiddleware.getUserPermissions;
+const permissionGrants = new Map();
+vi.spyOn(permissionMiddleware, 'getUserPermissions').mockImplementation(async (tenantId, userId) => (
+  permissionGrants.get(`${tenantId}:${userId}`) || new Set()
+));
 const attendanceRouter = requireCJS('../../routes/attendance');
 const JWT_SECRET = process.env.JWT_SECRET || 'enterprise_super_secret_key_2026';
 
@@ -44,10 +50,27 @@ function makeApp() {
   return app;
 }
 
-function authed(method, path, { tenantId = 42, userId = 7, role = 'USER' } = {}) {
+function authed(method, path, { tenantId = 42, userId = 7, role = 'USER', permissions } = {}) {
+  const rolePermissions = permissions || (role === 'ADMIN'
+    ? [
+      'wellness_attendance.read',
+      'wellness_attendance.write',
+      'wellness_attendance_dashboard.read',
+      'wellness_attendance_regularization.read',
+      'wellness_attendance_regularization.manage',
+      'attendance.manage',
+    ]
+    : role === 'MANAGER'
+      ? ['wellness_attendance.read', 'wellness_attendance.write', 'wellness_attendance_dashboard.read']
+      : ['wellness_attendance.read', 'wellness_attendance.write']);
+  permissionGrants.set(`${tenantId}:${userId}`, new Set(rolePermissions));
   const token = jwt.sign({ userId, tenantId, role, isOwner: false, userType: 'STAFF', email: `${userId}@test.local` }, JWT_SECRET, { expiresIn: '1h' });
   return request(makeApp())[method](path).set('Authorization', `Bearer ${token}`);
 }
+
+afterAll(() => {
+  permissionMiddleware.getUserPermissions = originalGetUserPermissions;
+});
 
 const validBody = {
   date: '2026-01-15',
@@ -74,6 +97,39 @@ beforeEach(() => {
 });
 
 describe('wellness attendance regularisation', () => {
+  test('attendance API grants stay scoped to the tab that owns each action', async () => {
+    const myOnly = ['wellness_attendance.read', 'wellness_attendance.write'];
+    const teamRead = await authed('get', '/api/attendance/summary?from=2026-01-01&to=2026-01-31', {
+      userId: 31,
+      permissions: myOnly,
+    });
+    expect(teamRead.status).toBe(403);
+
+    const teamOnly = ['wellness_attendance_dashboard.read'];
+    const personalHistory = await authed('get', '/api/attendance/me', {
+      userId: 32,
+      permissions: teamOnly,
+    });
+    expect(personalHistory.status).toBe(403);
+    const correctionRequest = await authed('post', '/api/attendance/regularization-requests', {
+      userId: 32,
+      permissions: teamOnly,
+    }).send(validBody);
+    expect(correctionRequest.status).toBe(403);
+
+    const reviewReadOnly = ['wellness_attendance_regularization.read'];
+    const inbox = await authed('get', '/api/attendance/regularization-requests', {
+      userId: 33,
+      permissions: reviewReadOnly,
+    });
+    expect(inbox.status).toBe(200);
+    const reviewAction = await authed('patch', '/api/attendance/regularization-requests/301', {
+      userId: 33,
+      permissions: reviewReadOnly,
+    }).send({ decision: 'REJECT', reviewNote: 'Reviewed' });
+    expect(reviewAction.status).toBe(403);
+  });
+
   test('attendance context supplies the timezone and current clinic date for the correction form', async () => {
     const response = await authed('get', '/api/attendance/context', { tenantId: 42, userId: 11 });
     expect(response.status).toBe(200);

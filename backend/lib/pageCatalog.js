@@ -64,6 +64,7 @@ const {
 const {
   WELLNESS_SIDEBAR_PERMISSION_SPECS,
   WELLNESS_SIDEBAR_PERMISSION_BY_PATH,
+  WELLNESS_SIDEBAR_ANY_PERMISSION_BY_PATH,
   WELLNESS_SIDEBAR_LEGACY_PERMISSION_BY_PATH,
 } = require('./wellnessSidebarPermissions');
 
@@ -1683,6 +1684,10 @@ const VERTICAL_PERMISSION_OVERRIDES = {
   ),
 };
 
+const VERTICAL_ANY_PERMISSION_OVERRIDES = {
+  wellness: WELLNESS_SIDEBAR_ANY_PERMISSION_BY_PATH,
+};
+
 function applyVerticalLabel(page, vertical) {
   const overrides = vertical && VERTICAL_LABEL_OVERRIDES[vertical];
   const label = overrides && overrides[page.path];
@@ -1691,13 +1696,21 @@ function applyVerticalLabel(page, vertical) {
 }
 
 function requiredPermissionsFor(page, vertical) {
+  if (requiredAnyPermissionsFor(page, vertical).length > 0) return [];
   return VERTICAL_PERMISSION_OVERRIDES[vertical]?.[page.path] || page.requiredPermissions;
+}
+
+function requiredAnyPermissionsFor(page, vertical) {
+  return VERTICAL_ANY_PERMISSION_OVERRIDES[vertical]?.[page.path]
+    || page.requiredAnyPermissions
+    || [];
 }
 
 function getCatalog() {
   return PAGE_CATALOG.map((p) => ({
     ...p,
     requiredPermissions: p.requiredPermissions.map((perm) => ({ ...perm })),
+    requiredAnyPermissions: (p.requiredAnyPermissions || []).map((perm) => ({ ...perm })),
   }));
 }
 
@@ -1741,6 +1754,7 @@ function getCatalogForVertical(vertical) {
   }).map((p) => ({
     ...applyVerticalLabel(p, vertical),
     requiredPermissions: requiredPermissionsFor(p, vertical).map((perm) => ({ ...perm })),
+    requiredAnyPermissions: requiredAnyPermissionsFor(p, vertical).map((perm) => ({ ...perm })),
   }));
 }
 
@@ -1798,18 +1812,25 @@ function getAccessiblePages(permissionSet, opts = {}) {
     return basePool.map((p) => ({
       ...applyVerticalLabel(p, opts.vertical),
       requiredPermissions: requiredPermissionsFor(p, opts.vertical).map((perm) => ({ ...perm })),
+      requiredAnyPermissions: requiredAnyPermissionsFor(p, opts.vertical).map((perm) => ({ ...perm })),
     }));
   }
   if (!(permissionSet instanceof Set)) return [];
   return basePool.filter((p) => {
     const requiredPermissions = requiredPermissionsFor(p, opts.vertical);
-    if (requiredPermissions.length === 0) return true;
-    return requiredPermissions.every(({ module, action }) =>
+    const requiredAnyPermissions = requiredAnyPermissionsFor(p, opts.vertical);
+    const satisfiesRequired = requiredPermissions.every(({ module, action }) =>
       hasPagePermission(permissionSet, module, action, opts.vertical),
     );
+    const satisfiesAny = requiredAnyPermissions.length === 0
+      || requiredAnyPermissions.some(({ module, action }) =>
+        hasPagePermission(permissionSet, module, action, opts.vertical),
+      );
+    return satisfiesRequired && satisfiesAny;
   }).map((p) => ({
     ...applyVerticalLabel(p, opts.vertical),
     requiredPermissions: requiredPermissionsFor(p, opts.vertical).map((perm) => ({ ...perm })),
+    requiredAnyPermissions: requiredAnyPermissionsFor(p, opts.vertical).map((perm) => ({ ...perm })),
   }));
 }
 
@@ -1823,11 +1844,16 @@ function canAccessPath(path, permissionSet, opts = {}) {
   const page = getPage(path);
   if (opts.isOwner) return true;
   const requiredPermissions = requiredPermissionsFor(page, opts.vertical);
-  if (requiredPermissions.length === 0) return true;
   if (!(permissionSet instanceof Set)) return false;
-  return requiredPermissions.every(({ module, action }) =>
+  const requiredAnyPermissions = requiredAnyPermissionsFor(page, opts.vertical);
+  const satisfiesRequired = requiredPermissions.every(({ module, action }) =>
     hasPagePermission(permissionSet, module, action, opts.vertical),
   );
+  const satisfiesAny = requiredAnyPermissions.length === 0
+    || requiredAnyPermissions.some(({ module, action }) =>
+      hasPagePermission(permissionSet, module, action, opts.vertical),
+    );
+  return satisfiesRequired && satisfiesAny;
 }
 
 module.exports = {

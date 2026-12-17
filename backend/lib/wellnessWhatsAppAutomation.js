@@ -3,6 +3,8 @@
 const prisma = require("./prisma");
 const { eligibleOccasionPatients } = require("./wellnessOccasionPatients");
 const { normalizeGenericWhatsAppThreadPhone } = require("./phoneFormatting");
+const { formatInTenantTZ, parseDateTimeLocalInTZ } = require("./datetime");
+const { KEYS, getSetting, normalizeWorkspaceTimezone } = require("./tenantSettings");
 
 const { buildAutomationPayload, templateParameters } = require("./wellnessAutomationTemplate");
 
@@ -39,6 +41,14 @@ const DAY_FIELDS = Object.freeze({
   packageExpiry: "daysBeforeExpiry",
   membershipExpiry: "daysBeforeExpiry",
 });
+
+async function resolveOrganizationTimezone(tenantId) {
+  const configured = await getSetting(tenantId, KEYS.WELLNESS_ORGANIZATION_TIMEZONE, {
+    coerce: String,
+    fallback: "Asia/Kolkata",
+  });
+  return normalizeWorkspaceTimezone(configured) || "Asia/Kolkata";
+}
 
 // A null itemIds scope follows the whole catalogue, including future additions.
 function reminderTime(value, field, errors) {
@@ -368,13 +378,14 @@ async function enqueueTemplateMessage({ tenantId, patient, phone, templateId, bi
 
 function baseTemplateContext({ patient, visit, tenant, product, sale, membership, packagePlan, daysUntilExpiry }) {
   const date = visit?.visitDate ? new Date(visit.visitDate) : null;
+  const timezone = tenant?.timezone || "Asia/Kolkata";
   return {
     patient: patient || {},
     service: visit?.service || {},
     doctor: visit?.doctor || {},
     appointment: {
-      date: date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" }) : "",
-      time: date && !Number.isNaN(date.getTime()) ? date.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : "",
+      date: date && !Number.isNaN(date.getTime()) ? date.toLocaleDateString("en-IN", { timeZone: timezone }) : "",
+      time: date && !Number.isNaN(date.getTime()) ? date.toLocaleTimeString("en-IN", { timeZone: timezone, hour: "2-digit", minute: "2-digit" }) : "",
       reason: visit?.reason || "",
     },
     business: { name: tenant?.name || "our clinic" },
@@ -388,7 +399,7 @@ function baseTemplateContext({ patient, visit, tenant, product, sale, membership
   };
 }
 
-async function loadVisitContext(tenantId, visitId) {
+async function loadVisitContext(tenantId, visitId, timezoneOverride) {
   const visit = await prisma.visit.findFirst({
     where: { id: Number(visitId), tenantId },
     include: {
@@ -398,7 +409,11 @@ async function loadVisitContext(tenantId, visitId) {
     },
   });
   if (!visit) return null;
-  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, vertical: true } });
+  const [tenant, timezone] = await Promise.all([
+    prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, vertical: true } }),
+    timezoneOverride ? Promise.resolve(timezoneOverride) : resolveOrganizationTimezone(tenantId),
+  ]);
+  if (tenant) tenant.timezone = timezone;
   return { visit, patient: visit.patient, tenant };
 }
 
@@ -430,11 +445,13 @@ async function sendVisitAutomation({ tenantId, automation, visitContext, key, ow
 
 async function processEvent(eventName, payload = {}, tenantId) {
   if (!tenantId) return { sent: 0, skipped: "tenant_missing" };
-  const [tenant, config] = await Promise.all([
+  const [tenant, config, timezone] = await Promise.all([
     prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true, vertical: true } }),
     getAutomationConfig(tenantId),
+    resolveOrganizationTimezone(tenantId),
   ]);
   if (tenant?.vertical !== "wellness") return { sent: 0, skipped: "non_wellness_tenant" };
+  tenant.timezone = timezone;
 
   if (eventName === "patient.created") {
     const patient = await prisma.patient.findFirst({
@@ -455,7 +472,7 @@ async function processEvent(eventName, payload = {}, tenantId) {
   }
 
   if (["visit.scheduled", "appointment.booked"].includes(eventName)) {
-    const visitContext = await loadVisitContext(tenantId, payload.visitId);
+    const visitContext = await loadVisitContext(tenantId, payload.visitId, timezone);
     if (!visitContext) return { sent: 0, skipped: "visit_missing" };
     const results = await sendVisitAutomation({
       tenantId,
@@ -471,7 +488,7 @@ async function processEvent(eventName, payload = {}, tenantId) {
   if (eventName === "visit.cancelled") {
     const branch = cancellationRecipient(payload.cancellationSource);
     if (!branch) return { sent: 0, skipped: "unknown_cancellation_source" };
-    const visitContext = await loadVisitContext(tenantId, payload.visitId);
+    const visitContext = await loadVisitContext(tenantId, payload.visitId, timezone);
     if (!visitContext) return { sent: 0, skipped: "visit_missing" };
     const results = await sendVisitAutomation({
       tenantId,
@@ -486,7 +503,7 @@ async function processEvent(eventName, payload = {}, tenantId) {
   }
 
   if (["visit.completed", "visit.paid", "booking.payment_confirmed"].includes(eventName)) {
-    const visitContext = await loadVisitContext(tenantId, payload.visitId);
+    const visitContext = await loadVisitContext(tenantId, payload.visitId, timezone);
     if (!visitContext) return { sent: 0, skipped: "visit_missing" };
     const { visit } = visitContext;
     // A booking-completed message is sent only after both the visit is
@@ -515,28 +532,32 @@ function cancellationRecipient(source) {
   return null;
 }
 
-function startOfLocalDay(value) {
-  const date = new Date(value);
-  date.setHours(0, 0, 0, 0);
-  return date;
+function shiftCalendarDate(dateKey, offset) {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + offset));
+  return date.toISOString().slice(0, 10);
 }
 
-function dateWindowForDaysAgo(now, days) {
-  const start = startOfLocalDay(now);
-  start.setDate(start.getDate() - days);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
+function dateWindowForDaysAgo(now, days, timezone = "UTC") {
+  const today = formatInTenantTZ(now, timezone, "yyyy-MM-dd");
+  const startDay = shiftCalendarDate(today, -days);
+  const endDay = shiftCalendarDate(startDay, 1);
+  const start = parseDateTimeLocalInTZ(`${startDay}T00:00`, timezone);
+  const end = parseDateTimeLocalInTZ(`${endDay}T00:00`, timezone);
   return { gte: start, lt: end };
 }
 
-function daysUntil(date, now) {
-  return Math.round((startOfLocalDay(date) - startOfLocalDay(now)) / 86400000);
+function daysUntil(date, now, timezone = "UTC") {
+  const dateKey = formatInTenantTZ(date, timezone, "yyyy-MM-dd");
+  const todayKey = formatInTenantTZ(now, timezone, "yyyy-MM-dd");
+  return Math.round((Date.parse(`${dateKey}T00:00:00Z`) - Date.parse(`${todayKey}T00:00:00Z`)) / 86400000);
 }
 
-async function sendOccasionReminders(tenant, kind, rule, now) {
+async function sendOccasionReminders(tenant, kind, rule, now, timezone) {
   // DOB and anniversary store calendar dates in UTC. Compare them with the
-  // server's local calendar day, including before/after offsets.
-  const target = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  // organization's local calendar day, including before/after offsets.
+  const [yearNow, monthNow, dayNow] = formatInTenantTZ(now, timezone, "yyyy-MM-dd").split("-").map(Number);
+  const target = new Date(Date.UTC(yearNow, monthNow - 1, dayNow));
   const offset = rule.timing === "before" ? rule.days : -rule.days;
   target.setUTCDate(target.getUTCDate() + offset);
   const year = target.getUTCFullYear();
@@ -559,21 +580,23 @@ async function sendOccasionReminders(tenant, kind, rule, now) {
 }
 
 async function runScheduledReminders(tenantId, now = new Date()) {
-  const [tenant, config] = await Promise.all([
+  const [tenant, config, timezone] = await Promise.all([
     prisma.tenant.findUnique({ where: { id: tenantId }, select: { id: true, name: true, vertical: true } }),
     getAutomationConfig(tenantId),
+    resolveOrganizationTimezone(tenantId),
   ]);
   if (tenant?.vertical !== "wellness") return { sent: 0, skipped: "non_wellness_tenant" };
+  tenant.timezone = timezone;
   let sent = 0;
 
-  const minute = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+  const minute = formatInTenantTZ(now, timezone, "HH:mm");
   const dueNow = rule => (rule.sendTime || "09:00") === minute;
   for (const kind of OCCASIONS) {
-    if (config[kind].enabled && dueNow(config[kind])) sent += await sendOccasionReminders(tenant, kind, config[kind], now);
+    if (config[kind].enabled && dueNow(config[kind])) sent += await sendOccasionReminders(tenant, kind, config[kind], now, timezone);
   }
 
   if (config.bookingReminder.enabled && dueNow(config.bookingReminder)) {
-    const visitDate = dateWindowForDaysAgo(now, -config.bookingReminder.daysBeforeBooking);
+    const visitDate = dateWindowForDaysAgo(now, -config.bookingReminder.daysBeforeBooking, timezone);
     const visits = await prisma.visit.findMany({
       where: { tenantId, status: "booked", visitDate, patient: { deletedAt: null } },
       include: {
@@ -596,7 +619,7 @@ async function runScheduledReminders(tenantId, now = new Date()) {
   const serviceReminderRules = activeReminders(config, "serviceReminder");
   for (const days of new Set(serviceReminderRules.filter(dueNow).map(rule => rule.days))) {
     const due = serviceReminderRules.filter(rule => rule.days === days);
-    const window = dateWindowForDaysAgo(now, days);
+    const window = dateWindowForDaysAgo(now, days, timezone);
     const visits = await prisma.visit.findMany({
       where: { tenantId, status: "completed", visitDate: window, patient: { deletedAt: null } },
       include: { patient: { select: { id: true, name: true, phone: true, contactId: true } }, service: { select: { id: true, name: true } }, doctor: { select: { name: true } } },
@@ -619,7 +642,7 @@ async function runScheduledReminders(tenantId, now = new Date()) {
   const productReminderRules = activeReminders(config, "productReminder");
   for (const days of new Set(productReminderRules.filter(dueNow).map(rule => rule.days))) {
     const due = productReminderRules.filter(rule => rule.days === days);
-    const window = dateWindowForDaysAgo(now, days);
+    const window = dateWindowForDaysAgo(now, days, timezone);
     const sales = await prisma.sale.findMany({
       where: {
         tenantId,
@@ -660,14 +683,14 @@ async function runScheduledReminders(tenantId, now = new Date()) {
   const packageExpiryRules = activeReminders(config, "packageExpiry");
   if (packageExpiryRules.some(dueNow)) {
     const plans = await prisma.treatmentPlan.findMany({
-      where: { tenantId, status: { in: ["active", "paused"] }, servicePackageId: { not: null }, nextDueAt: { gte: dateWindowForDaysAgo(now, 0).gte, lt: dateWindowForDaysAgo(now, -Math.max(...packageExpiryRules.map(rule => rule.days))).lt } },
+      where: { tenantId, status: { in: ["active", "paused"] }, servicePackageId: { not: null }, nextDueAt: { gte: dateWindowForDaysAgo(now, 0, timezone).gte, lt: dateWindowForDaysAgo(now, -Math.max(...packageExpiryRules.map(rule => rule.days)), timezone).lt } },
       include: {
         patient: { select: { id: true, name: true, phone: true, contactId: true, deletedAt: true } },
         servicePackage: { select: { id: true, name: true, validityDays: true } },
       },
     });
     for (const plan of plans) {
-      const remaining = daysUntil(plan.nextDueAt, now);
+      const remaining = daysUntil(plan.nextDueAt, now, timezone);
       if (plan.patient?.deletedAt) continue;
       const due = packageExpiryRules.filter(rule => rule.id === "legacy" ? remaining <= rule.days : remaining === rule.days);
       for (const rule of matchingReminders(due, [plan.servicePackageId]).filter(dueNow)) {
@@ -687,8 +710,8 @@ async function runScheduledReminders(tenantId, now = new Date()) {
   const membershipExpiryRules = activeReminders(config, "membershipExpiry");
   if (membershipExpiryRules.some(dueNow)) {
     const expiryWindow = {
-      gte: dateWindowForDaysAgo(now, 0).gte,
-      lt: dateWindowForDaysAgo(now, -Math.max(...membershipExpiryRules.map(rule => rule.days))).lt,
+      gte: dateWindowForDaysAgo(now, 0, timezone).gte,
+      lt: dateWindowForDaysAgo(now, -Math.max(...membershipExpiryRules.map(rule => rule.days)), timezone).lt,
     };
     const memberships = await prisma.membership.findMany({
       where: { tenantId, status: "active", endDate: expiryWindow },
@@ -698,7 +721,7 @@ async function runScheduledReminders(tenantId, now = new Date()) {
       },
     });
     for (const membership of memberships) {
-      const remaining = daysUntil(membership.endDate, now);
+      const remaining = daysUntil(membership.endDate, now, timezone);
       if (remaining < 0 || remaining > Math.max(...membershipExpiryRules.map(rule => rule.days)) || membership.patient?.deletedAt) continue;
       const due = membershipExpiryRules.filter(rule => rule.id === "legacy" ? remaining <= rule.days : remaining === rule.days);
       for (const rule of matchingReminders(due, [membership.planId]).filter(dueNow)) {
@@ -748,6 +771,7 @@ module.exports = {
   findOwnerPhoneConflict,
   templateParameters,
   renderTemplateBody,
+  resolveOrganizationTimezone,
   dateWindowForDaysAgo,
   daysUntil,
   getAutomationConfig,

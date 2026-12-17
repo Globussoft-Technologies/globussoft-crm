@@ -86,6 +86,21 @@ describe('PERMISSION_CATALOG shape', () => {
     expect(isValidPermissionForVertical('wellness_working_hours', 'update', 'wellness')).toBe(true);
     expect(isValidPermissionForVertical('wellness_holidays', 'write', 'generic')).toBe(false);
   });
+
+  it('exposes one independently assignable permission module per Attendance tab', () => {
+    const wellness = getCatalogForVertical('wellness');
+    expect(wellness.wellness_attendance).toEqual(['read', 'write']);
+    expect(wellness.wellness_attendance_dashboard).toEqual(['read']);
+    expect(wellness.wellness_attendance_regularization).toEqual(['read', 'manage']);
+
+    const attendance = getGroupedCatalogForVertical('wellness')
+      .find((domain) => domain.domain === 'Attendance');
+    expect(attendance.modules.map((module) => module.module)).toEqual([
+      'wellness_attendance',
+      'wellness_attendance_dashboard',
+      'wellness_attendance_regularization',
+    ]);
+  });
 });
 
 describe('isValidPermission (union surface)', () => {

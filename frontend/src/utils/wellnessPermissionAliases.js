@@ -27,7 +27,6 @@ const WELLNESS_PERMISSION_PAIRS = [
   ["wellness_holidays", "settings"],
   ["wellness_working_hours", "settings"],
   ["wellness_attendance", "attendance"],
-  ["wellness_attendance_dashboard", "reports"],
   ["wellness_leave", "leave"],
   ["wellness_inbox", "communications"],
   ["wellness_whatsapp_chatbox", "whatsapp"],

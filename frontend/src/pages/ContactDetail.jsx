@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
+import { broadcastContactLifecycleUpdate } from '../utils/contactLifecycleEvents';
 import { formatMoney } from '../utils/money';
 import { generatedDealName } from '../utils/dealDisplay';
 import { formatDate, formatDateTime, formatGenericCrmDateTime, formatTimestamp } from '../utils/date';
@@ -886,7 +887,9 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
       status: finalStep.backend,
       ...(isGeneric && finalStep.id ? { lifecycleStageKey: finalStep.id } : {}),
     };
-    setContact({ ...contact, ...optimisticPayload });
+    const optimisticContact = { ...contact, ...optimisticPayload };
+    setContact(optimisticContact);
+    broadcastContactLifecycleUpdate(optimisticContact);
     try {
       let updated = contact;
       for (let index = 0; index < transitionPath.length; index += 1) {
@@ -902,6 +905,11 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
         updated = await patchContact(id, payload);
       }
       setContact(updated);
+      broadcastContactLifecycleUpdate({
+        ...updated,
+        status: updated?.status ?? optimisticPayload.status,
+        lifecycleStageKey: updated?.lifecycleStageKey ?? optimisticPayload.lifecycleStageKey,
+      });
       if (isGeneric) {
         setLifecycleStageSelections((current) => {
           const next = { ...current };
@@ -920,6 +928,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
       notify.success(`Status changed to ${finalStep.label || genericLeadStatusLabel(finalStep.backend)}.`);
     } catch {
       setContact(prev);
+      broadcastContactLifecycleUpdate(prev);
       setLifecycleStageSelections(prevLifecycleStageSelections);
       if (isGeneric) await loadContact().catch(() => {});
       notify.error('Could not update status.');

@@ -22,6 +22,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import ReturnToBanner from "../components/ReturnToBanner";
+import { CONTACT_LIFECYCLE_UPDATED_EVENT } from "../utils/contactLifecycleEvents";
 import {
   UserPlus,
   Search,
@@ -417,7 +418,7 @@ const GENERIC_ROW_EDIT_FIELD_CONFIG = {
   gst: { label: "GSTIN", type: "text" },
   billingStateCode: { label: "Billing State Code", type: "text" },
   campaign: { label: "Callified Campaign", type: "campaign", formKey: "callifiedCampaignId" },
-  callStatus: { label: "Call Status", type: "callStatus", formKey: "callifiedLeadStatus" },
+  callStatus: { label: "Callified Status", type: "callStatus", formKey: "callifiedLeadStatus" },
 };
 const LEADS_PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 const GENERIC_LEADS_PAGE_SIZE_OPTIONS = [10, 15, 25, 50, 100];
@@ -921,7 +922,7 @@ const GENERIC_LEAD_IMPORT_DEFAULT_FIELDS = [
   { key: "overallPickupStatus", label: "Overall Status", fieldType: "text" },
   { key: "subBrand", label: "Sub-brand", fieldType: "text" },
   { key: "campaign", label: "Callified Campaign", fieldType: "text" },
-  { key: "callStatus", label: "Call Status", fieldType: "dropdown" },
+  { key: "callStatus", label: "Callified Status", fieldType: "dropdown" },
   { key: "callifiedAi", label: "Callified AI call", fieldType: "text" },
   { key: "callifiedScore", label: "Callified Score", fieldType: "number" },
 ];
@@ -2035,12 +2036,12 @@ function LeadCallStatusHelp({ lead, maxRetries = 3, retryEnabled = true }) {
       /* ignore */
     }
   }
-  return <SettingsHelp label={`Call status for ${lead.name || "lead"}`}>
+  return <SettingsHelp label={`Callified status for ${lead.name || "lead"}`}>
     {parts.map((part) => <div key={part}>{part}</div>)}
   </SettingsHelp>;
 }
 
-// Canonical call-status values for the generic CRM "Call Status" column.
+// Canonical call-status values for the generic CRM "Callified Status" column.
 // Legacy "hot" / "cold" values are mapped forward so existing rows render
 // correctly without a data migration.
 const CALL_STATUS = {
@@ -2098,6 +2099,30 @@ function normalizeCallStatus(raw) {
     return CALL_STATUS.CONNECTED;
   if (s.includes("yet")) return CALL_STATUS.YET_TO_CALL;
   return CALL_STATUS.YET_TO_CALL;
+}
+
+const CALLIFIED_STATUS_FIELDS = [
+  "callifiedLeadStatus",
+  "callifiedLeadStatusSource",
+  "callifiedLeadStatusReason",
+  "callifiedLeadStatusUpdatedAt",
+];
+
+function mergeCallifiedStatusFields(current, incoming) {
+  if (!current || !incoming) return current;
+  const currentUpdatedAt = Date.parse(current.callifiedLeadStatusUpdatedAt || "");
+  const incomingUpdatedAt = Date.parse(incoming.callifiedLeadStatusUpdatedAt || "");
+  if (
+    Number.isFinite(currentUpdatedAt) &&
+    (!Number.isFinite(incomingUpdatedAt) || currentUpdatedAt > incomingUpdatedAt)
+  ) {
+    return current;
+  }
+  const updates = {};
+  CALLIFIED_STATUS_FIELDS.forEach((field) => {
+    if (incoming[field] !== undefined) updates[field] = incoming[field];
+  });
+  return Object.keys(updates).length ? { ...current, ...updates } : current;
 }
 
 function getCallStatusMeta(raw) {
@@ -3497,6 +3522,8 @@ const Leads = ({ initialListState = null } = {}) => {
   const fetchLeadsRef = useRef(null);
   const refreshLeadsRef = useRef(null);
   const refreshInFlight = useRef(null);
+  const refreshCallifiedStatusRef = useRef(null);
+  const callifiedStatusRefreshInFlight = useRef(null);
   const classifyVisibleLeadsRef = useRef(null);
   const storedLeadsListState = readLeadsPaginationState(
     leadsPaginationStorageKey,
@@ -3821,6 +3848,32 @@ const Leads = ({ initialListState = null } = {}) => {
     if (isTravel) setSubBrandFilter(activeSubBrand || "");
   }, [activeSubBrand, isTravel]);
   const [previewLead, setPreviewLead] = useState(null);
+  useEffect(() => {
+    const applyLifecycleUpdate = (event) => {
+      const update = event.detail;
+      if (update?.id == null) return;
+      const applyToLead = (lead) => {
+        if (!lead || String(lead.id) !== String(update.id)) return lead;
+        return {
+          ...lead,
+          status: update.status,
+          lifecycleStageKey: update.lifecycleStageKey,
+          ...(update.updatedAt ? { updatedAt: update.updatedAt } : {}),
+        };
+      };
+      setLeads((current) => current.map(applyToLead));
+      setPreviewLead(applyToLead);
+    };
+
+    window.addEventListener(
+      CONTACT_LIFECYCLE_UPDATED_EVENT,
+      applyLifecycleUpdate,
+    );
+    return () => window.removeEventListener(
+      CONTACT_LIFECYCLE_UPDATED_EVENT,
+      applyLifecycleUpdate,
+    );
+  }, []);
   const [tableNoteLead, setTableNoteLead] = useState(null);
   const [tableNoteSaving, setTableNoteSaving] = useState(false);
   const [tableNoteImageUploading, setTableNoteImageUploading] = useState(false);
@@ -3842,6 +3895,8 @@ const Leads = ({ initialListState = null } = {}) => {
   // ?filters=<JSON> (backend/routes/contacts.js FILTERABLE_FIELDS) so it
   // isn't bounded by the same ?limit=500 cap fetchLeads already applies.
   const leadFiltersStorageKey = `${LEADS_FILTERS_STORAGE_PREFIX}.${auth?.tenant?.id || "tenant"}.${auth?.user?.userId || auth?.user?.id || "user"}`;
+  // Reusable filter templates persist in this browser, isolated per tenant and user.
+  const leadFilterTemplatesStorageKey = `globuscrm.leads.filter-templates.v1.${auth?.tenant?.id || "tenant"}.${auth?.user?.userId || auth?.user?.id || "user"}`;
   const webFormFromUrl = isGeneric
     ? String(drillParams.get("webForm") || "").trim()
     : "";
@@ -4924,8 +4979,11 @@ const Leads = ({ initialListState = null } = {}) => {
     reportRefreshFailure = false,
     pageOverride,
     filterOverrides = null,
+    callifiedStatusOnly = false,
   } = {}) => {
-    const requestSequence = ++leadRequestSequenceRef.current;
+    const requestSequence = callifiedStatusOnly
+      ? leadRequestSequenceRef.current
+      : ++leadRequestSequenceRef.current;
     if (!background) setLoading(true);
     try {
       const filtersQuery = getLeadFiltersQuery(filterOverrides);
@@ -4952,7 +5010,9 @@ const Leads = ({ initialListState = null } = {}) => {
       if (!isGeneric && !Array.isArray(data)) {
         const totalPages = Math.max(1, Number(data?.totalPages) || 1);
         for (let firstPage = 2; firstPage <= totalPages; firstPage += 4) {
-          if (requestSequence !== leadRequestSequenceRef.current) return rows;
+          if (requestSequence !== leadRequestSequenceRef.current) {
+            return callifiedStatusOnly ? [] : rows;
+          }
           const pageNumbers = Array.from(
             { length: Math.min(4, totalPages - firstPage + 1) },
             (_, index) => firstPage + index,
@@ -4976,7 +5036,22 @@ const Leads = ({ initialListState = null } = {}) => {
           );
         }
       }
-      if (requestSequence !== leadRequestSequenceRef.current) return rows;
+      if (requestSequence !== leadRequestSequenceRef.current) {
+        return callifiedStatusOnly ? [] : rows;
+      }
+      if (callifiedStatusOnly) {
+        const freshById = new Map(rows.map((row) => [String(row.id), row]));
+        setLeads((previousRows) => previousRows.map((previous) =>
+          mergeCallifiedStatusFields(previous, freshById.get(String(previous.id))) || previous,
+        ));
+        setPreviewLead((previous) =>
+          mergeCallifiedStatusFields(
+            previous,
+            previous ? freshById.get(String(previous.id)) : null,
+          ) || previous,
+        );
+        return rows;
+      }
       if (isGeneric) {
         const contactIds = rows
           .map((row) => Number(row.id))
@@ -5066,7 +5141,7 @@ const Leads = ({ initialListState = null } = {}) => {
       }
       return [];
     } finally {
-      if (requestSequence === leadRequestSequenceRef.current) {
+      if (!callifiedStatusOnly && requestSequence === leadRequestSequenceRef.current) {
         setLoading(false);
       }
     }
@@ -5672,13 +5747,15 @@ const Leads = ({ initialListState = null } = {}) => {
     }
   };
 
-  // Both refresh entry points share the same work, including the latest Callified outcomes.
+  // Manual refresh updates the full leads workspace.
   const refreshLeads = async (background) => {
     if (isGeneric && callifiedConfigured && canLeadUpdate) {
       await fetchApi("/api/callified/leads/sync-call-statuses", {
         method: "POST",
         silent: true,
-      }).catch((error) => console.error("[leads] call-status sync failed:", error?.message));
+      }).catch((error) =>
+        console.error("[leads] call-status sync failed:", error?.message),
+      );
     }
     const [freshLeads, , , , freshCustomFields] = await Promise.all([
       fetchLeadsRef.current({ background, reportRefreshFailure: true }),
@@ -5723,7 +5800,49 @@ const Leads = ({ initialListState = null } = {}) => {
     }
   };
 
+  // Automatic refresh is limited to the Callified Status column. Other lead
+  // fields and auxiliary table data remain untouched until a manual refresh.
+  const refreshCallifiedStatuses = async () => {
+    if (isGeneric && callifiedConfigured && canLeadUpdate) {
+      await fetchApi("/api/callified/leads/sync-call-statuses", {
+        method: "POST",
+        silent: true,
+      }).catch((error) => console.error("[leads] call-status sync failed:", error?.message));
+    }
+
+    const freshLeads = await fetchLeadsRef.current({
+      background: true,
+      reportRefreshFailure: true,
+      callifiedStatusOnly: true,
+    });
+    if (!isGeneric || !callifiedConfigured || !canLeadUpdate || !freshLeads?.length) return;
+
+    try {
+      const visibleIds = freshLeads.map((lead) => lead.id).slice(0, 100);
+      const response = await fetchApi(
+        `/api/callified/leads/call-summary?contactIds=${visibleIds.join(",")}`,
+        { silent: true },
+      );
+      const summaries = response?.summaries || {};
+      const called = freshLeads.filter((lead) =>
+        (summaries[lead.id]?.callCount || 0) > 0 ||
+        normalizeCallStatus(lead.callifiedLeadStatus) === CALL_STATUS.CONNECTED,
+      );
+      await classifyVisibleLeadsRef.current?.(called, {
+        force: true,
+        silent: true,
+        summaries,
+        statusOnly: true,
+      });
+    } catch (error) {
+      console.error("[leads] Callified status refresh failed:", error?.message);
+    }
+  };
+
   fetchLeadsRef.current = fetchLeads;
+  const callifiedCallInProgress = callQueueActive || leads.some((lead) =>
+    normalizeCallStatus(lead.callifiedLeadStatus) === CALL_STATUS.CONNECTED,
+  );
   refreshLeadsRef.current = {
     run: (background) => {
       if (!refreshInFlight.current) {
@@ -5733,9 +5852,17 @@ const Leads = ({ initialListState = null } = {}) => {
       }
       return refreshInFlight.current;
     },
-    delay: callQueueActive || leads.some((lead) =>
-      normalizeCallStatus(lead.callifiedLeadStatus) === CALL_STATUS.CONNECTED,
-    ) ? 10_000 : 30_000,
+  };
+  refreshCallifiedStatusRef.current = {
+    run: () => {
+      if (!callifiedStatusRefreshInFlight.current) {
+        callifiedStatusRefreshInFlight.current = refreshCallifiedStatuses().finally(() => {
+          callifiedStatusRefreshInFlight.current = null;
+        });
+      }
+      return callifiedStatusRefreshInFlight.current;
+    },
+    delay: callifiedCallInProgress ? 5_000 : 20_000,
   };
 
   const refreshAll = async () => {
@@ -5754,7 +5881,7 @@ const Leads = ({ initialListState = null } = {}) => {
     let timer;
 
     const schedule = () => {
-      if (!cancelled) timer = window.setTimeout(tick, refreshLeadsRef.current.delay);
+      if (!cancelled) timer = window.setTimeout(tick, refreshCallifiedStatusRef.current.delay);
     };
     const tick = async () => {
       if (cancelled || refreshing) return;
@@ -5764,7 +5891,7 @@ const Leads = ({ initialListState = null } = {}) => {
       }
       refreshing = true;
       try {
-        await refreshLeadsRef.current.run(true);
+        await refreshCallifiedStatusRef.current.run();
       } catch (error) {
         console.error("[leads] automatic refresh failed:", error?.message);
       } finally {
@@ -5784,7 +5911,7 @@ const Leads = ({ initialListState = null } = {}) => {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [isGeneric, canLeadRead, savedAutoRefreshEnabled]);
+  }, [isGeneric, canLeadRead, savedAutoRefreshEnabled, callifiedCallInProgress]);
 
   // Backfill assignment for qualified leads that slipped through without an owner.
   // Handles existing leads created before auto-assignment, transient backend
@@ -5816,7 +5943,12 @@ const Leads = ({ initialListState = null } = {}) => {
   // and post-call flows pick up the latest transcript/score.
   const classifyVisibleLeads = async (leadRows, options = {}) => {
     if (!isGeneric || !callifiedConfigured || !Array.isArray(leadRows)) return;
-    const { force = false, silent = false, summaries = callifiedSummaries } = options;
+    const {
+      force = false,
+      silent = false,
+      summaries = callifiedSummaries,
+      statusOnly = false,
+    } = options;
     const candidates = leadRows.filter((l) => {
       if (!l?.id) return false;
       if (l.callifiedLeadStatusSource === "manual" && l.callifiedLeadStatusReason !== "Manual call in progress.") return false;
@@ -5849,46 +5981,55 @@ const Leads = ({ initialListState = null } = {}) => {
           console.error(`[leads] classify ${lead.id} failed:`, e?.message);
         }
       }
-      // Optimistically merge classification results + auto-assignment into local
-      // state so the Call Status badge and Assigned To column update immediately.
+      // Merge classification results into the matching table fields. Automatic
+      // polling updates only Callified status; the manual refresh path can also
+      // refresh the assigned owner.
       if (resultById.size > 0) {
         setLeads((prev) =>
           prev.map((l) => {
             const r = resultById.get(l.id);
             if (!r) return l;
-            if (l.callifiedLeadStatusUpdatedAt &&
-                (!r.callifiedLeadStatusUpdatedAt || Date.parse(l.callifiedLeadStatusUpdatedAt) > Date.parse(r.callifiedLeadStatusUpdatedAt))) return l;
-            return {
-              ...l,
-              callifiedLeadStatus:
-                r.callifiedLeadStatus ?? l.callifiedLeadStatus,
-              callifiedLeadStatusSource:
-                r.callifiedLeadStatusSource ?? l.callifiedLeadStatusSource,
+            const updated = mergeCallifiedStatusFields(l, {
+              ...r,
               callifiedLeadStatusReason:
-                r.reason ?? l.callifiedLeadStatusReason,
-              callifiedLeadStatusUpdatedAt:
-                r.callifiedLeadStatusUpdatedAt ??
-                l.callifiedLeadStatusUpdatedAt,
-              assignedToId: r.assignedToId ?? l.assignedToId,
-              assignedTo: r.assignedTo ?? l.assignedTo,
-            };
+                r.reason ?? r.callifiedLeadStatusReason,
+            });
+            return statusOnly
+              ? updated
+              : {
+                  ...updated,
+                  assignedToId: r.assignedToId ?? l.assignedToId,
+                  assignedTo: r.assignedTo ?? l.assignedTo,
+                };
           }),
         );
+        setPreviewLead((current) => {
+          const r = current ? resultById.get(current.id) : null;
+          return r
+            ? mergeCallifiedStatusFields(current, {
+                ...r,
+                callifiedLeadStatusReason:
+                  r.reason ?? r.callifiedLeadStatusReason,
+              })
+            : current;
+        });
       }
-      await fetchLeads({ background: true });
-      // The score/call-count badges read from a separate summary cache; refresh
-      // that cache so the Callified Score column updates without a reload.
-      const ids = candidates.map((l) => l.id);
-      try {
-        const d = await fetchApi(
-          `/api/callified/leads/call-summary?contactIds=${ids.join(",")}`,
-        );
-        setCallifiedSummaries((prev) => ({
-          ...(prev || {}),
-          ...(d?.summaries || {}),
-        }));
-      } catch (e) {
-        console.error("[leads] summary refresh failed:", e?.message);
+      if (!statusOnly) {
+        await fetchLeads({ background: true });
+        // The score/call-count badges read from a separate summary cache; refresh
+        // that cache so the Callified Score column updates without a reload.
+        const ids = candidates.map((l) => l.id);
+        try {
+          const d = await fetchApi(
+            `/api/callified/leads/call-summary?contactIds=${ids.join(",")}`,
+          );
+          setCallifiedSummaries((prev) => ({
+            ...(prev || {}),
+            ...(d?.summaries || {}),
+          }));
+        } catch (e) {
+          console.error("[leads] summary refresh failed:", e?.message);
+        }
       }
     } finally {
       if (!silent) setClassifyingLeads((prev) => {
@@ -7446,7 +7587,7 @@ const Leads = ({ initialListState = null } = {}) => {
     setTimeout(() => setCallQueue([]), 4000);
     const freshLeads = await fetchLeads({ background: true });
     if (isGeneric && completed.length > 0 && freshLeads?.length > 0) {
-      // Re-classify the leads we just called so their Call Status updates
+      // Re-classify the leads we just called so their Callified Status updates
       // from the latest transcript/score without requiring a browser reload.
       const dialedIds = new Set(completed.map((c) => c.lead.id));
       classifyVisibleLeads(
@@ -8294,7 +8435,7 @@ const Leads = ({ initialListState = null } = {}) => {
           { key: "plotAssign", label: "Plot Assign" },
           { key: "overallPickupStatus", label: "Overall status" },
           { key: "campaign", label: "Callified Campaign" },
-          { key: "callStatus", label: "Call Status" },
+          { key: "callStatus", label: "Callified Status" },
           { key: "callifiedAi", label: "Callified AI call" },
           { key: "callifiedScore", label: "Callified Score" },
         ]
@@ -8402,7 +8543,7 @@ const Leads = ({ initialListState = null } = {}) => {
       case "callStatus":
         return {
           fieldKey: "callifiedLeadStatus",
-          label: "Call Status",
+          label: "Callified Status",
           kind: "text",
         };
       case "tags":
@@ -11468,7 +11609,7 @@ const Leads = ({ initialListState = null } = {}) => {
                 onChange={(value) => handleLeadStatusChange(lead, value)}
                 options={CALL_STATUS_OPTIONS}
                 disabled={!callifiedConfigured || !canLeadUpdate}
-                ariaLabel={`Call status for ${lead.name || "lead"}`}
+                ariaLabel={`Callified status for ${lead.name || "lead"}`}
                 width="100%"
               />
               {lead.callifiedLeadStatus && normalizeCallStatus(lead.callifiedLeadStatus) !== CALL_STATUS.YET_TO_CALL && <LeadCallStatusHelp
@@ -12526,7 +12667,7 @@ const Leads = ({ initialListState = null } = {}) => {
               buttonTitle="Filter leads"
               buttonAriaLabel="Filter by"
               layoutVariant="freshsales"
-              panelClassName={isGeneric ? "filter-panel-generic" : ""}
+              panelClassName={`filter-panel-leads-redesign${isGeneric ? " filter-panel-generic" : ""}`}
               clearSectionsOnReset={isGeneric}
               promoteAddedSections={isGeneric}
               pinSelectedValues={isGeneric}
@@ -12536,6 +12677,7 @@ const Leads = ({ initialListState = null } = {}) => {
               allowedFieldLabels={visibleLeadFilterFieldLabels}
               allowedFieldDefinitions={leadFilterFieldCatalog}
               allowedValueOptions={isGeneric ? { status: genericLeadStatuses.options } : undefined}
+              savedTemplatesStorageKey={leadFilterTemplatesStorageKey}
               additionalDefaultFieldKeys={
                 isTravel ? TRAVEL_ADDITIONAL_DEFAULT_FILTER_FIELDS : undefined
               }
@@ -13342,7 +13484,7 @@ const Leads = ({ initialListState = null } = {}) => {
                               style={{ marginTop: "0.15rem" }}
                             />
                             <span>
-                              Enable automatic lead refresh
+                              Enable automatic Callified Status refresh
                               <span
                                 style={{
                                   display: "block",
@@ -13352,9 +13494,10 @@ const Leads = ({ initialListState = null } = {}) => {
                                   lineHeight: 1.4,
                                 }}
                               >
-                                Refreshes every 10 seconds during calls and
-                                every 30 seconds otherwise. Manual refresh
-                                remains available.
+                                Only the Callified Status column refreshes
+                                automatically: every 5 seconds during calls
+                                and every 20 seconds otherwise. Manual refresh
+                                updates the full lead list.
                               </span>
                             </span>
                           </label>
@@ -14531,7 +14674,7 @@ const Leads = ({ initialListState = null } = {}) => {
                                       color: meta.color,
                                       backgroundColor: meta.bg,
                                     }}
-                                    aria-label={`Call status for ${lead.name || "lead"}`}
+                                    aria-label={`Callified status for ${lead.name || "lead"}`}
                                   >
                                     {CALL_STATUS_OPTIONS.map((o) => (
                                       <option key={o.value} value={o.value}>
@@ -16678,7 +16821,7 @@ const Leads = ({ initialListState = null } = {}) => {
                       fontSize: "0.8rem",
                     }}
                   >
-                    Call status
+                    Callified status
                   </span>
                   <span
                     style={{

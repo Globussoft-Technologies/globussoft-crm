@@ -417,7 +417,7 @@ describe('tenant page visibility resolution', () => {
       .toMatchObject({ requiredPermissions: [{ module: 'wellness_my_packages', action: 'read' }] });
     expect(pages.some((page) => page.path === '/converted-leads')).toBe(false);
     expect(new Set(Object.keys(filtered))).toEqual(
-      new Set([...targetModules, 'marketing', 'settings_sections']),
+      new Set([...targetModules, 'wellness_attendance_regularization', 'marketing', 'settings_sections']),
     );
     expect(filtered.settings_sections).toContain('clinical_role_types');
   });
@@ -506,6 +506,19 @@ describe('tenant page visibility resolution', () => {
     expect(filtered.wellness_services).toBeDefined();
     expect(filtered.wellness_packages).toBeDefined();
     expect(filtered.wellness_memberships).toBeDefined();
+  });
+
+  it('keeps all Attendance tab permissions tied to the Attendance page visibility setting', () => {
+    const { getCatalogForVertical } = require('../../lib/permissionCatalog');
+    const filtered = visibility.filterPermissionCatalogForTenant(
+      getCatalogForVertical('wellness'),
+      'wellness',
+      ['/wellness/attendance'],
+    );
+
+    expect(filtered.wellness_attendance).toBeUndefined();
+    expect(filtered.wellness_attendance_dashboard).toBeUndefined();
+    expect(filtered.wellness_attendance_regularization).toBeUndefined();
   });
 
   it('removes only the matching Travel permission module when its page is hidden', () => {

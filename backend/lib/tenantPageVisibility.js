@@ -22,6 +22,7 @@ const {
 const {
   WELLNESS_SIDEBAR_PERMISSION_SPECS,
   WELLNESS_SIDEBAR_PERMISSION_BY_PATH,
+  WELLNESS_SIDEBAR_ANY_PERMISSION_BY_PATH,
   WELLNESS_SIDEBAR_LEGACY_PERMISSION_BY_PATH,
 } = require('./wellnessSidebarPermissions');
 
@@ -42,7 +43,12 @@ const TRAVEL_SIDEBAR_PERMISSION_MODULES = new Set(
   Object.values(TRAVEL_SIDEBAR_PERMISSION_BY_PATH).map(({ module }) => module),
 );
 const WELLNESS_SIDEBAR_PERMISSION_MODULES = new Set(
-  Object.values(WELLNESS_SIDEBAR_PERMISSION_BY_PATH).map(({ module }) => module),
+  [
+    ...Object.values(WELLNESS_SIDEBAR_PERMISSION_BY_PATH).map(({ module }) => module),
+    // Attendance Regularisation is a separate permission card for a tab on
+    // the Attendance page, so it has no standalone sidebar destination.
+    'wellness_attendance_regularization',
+  ],
 );
 // Keep Marketing visible as a shared capability. WhatsApp access is managed
 // through the four Wellness page permissions and has no shared role card.
@@ -442,10 +448,14 @@ function getTenantPageVisibilityCatalog(vertical) {
       const page = catalogByPath.get(path) || WELLNESS_SIDEBAR_SYNTHETIC_PAGES[path];
       if (!page) return [];
       const permission = WELLNESS_SIDEBAR_PERMISSION_BY_PATH[path];
+      const requiredAnyPermissions = WELLNESS_SIDEBAR_ANY_PERMISSION_BY_PATH[path] || [];
       return [{
         ...page,
         ...(WELLNESS_PAGE_VISIBILITY_PRESENTATION[path] || {}),
-        requiredPermissions: permission ? [{ ...permission }] : [],
+        requiredPermissions: requiredAnyPermissions.length > 0
+          ? []
+          : permission ? [{ ...permission }] : [],
+        requiredAnyPermissions: requiredAnyPermissions.map((required) => ({ ...required })),
       }];
     });
   }
@@ -504,7 +514,10 @@ function getAccessibleTenantSidebarPages(
     const required = Array.isArray(page.requiredPermissions)
       ? page.requiredPermissions
       : [];
-    return required.every(({ module, action }) => {
+    const requiredAny = Array.isArray(page.requiredAnyPermissions)
+      ? page.requiredAnyPermissions
+      : [];
+    const hasPermission = ({ module, action }) => {
       if (permissionSet.has(`${module}.${action}`)) return true;
       if (vertical !== 'wellness') return false;
 
@@ -520,7 +533,9 @@ function getAccessibleTenantSidebarPages(
         }
         return target.module === module && permissionSet.has(`${legacy.module}.${action}`);
       });
-    });
+    };
+    return required.every(hasPermission)
+      && (requiredAny.length === 0 || requiredAny.some(hasPermission));
   });
 }
 
@@ -649,7 +664,10 @@ function permissionKey(permission) {
 function referencedPermissionKeys(pages) {
   const keys = new Set();
   for (const page of pages) {
-    for (const permission of page.requiredPermissions || []) {
+    for (const permission of [
+      ...(page.requiredPermissions || []),
+      ...(page.requiredAnyPermissions || []),
+    ]) {
       const key = permissionKey(permission);
       if (key) keys.add(key);
     }
@@ -788,6 +806,8 @@ async function isPermissionAvailableForTenant(tenantId, module, _action, { pageP
     const directMatch = (page.requiredPermissions || []).some(
       // Availability is a module-wide ceiling, including mutations. Catalog
       // pages often declare only read; hidden pages must not leave update open.
+      (permission) => permission.module === module,
+    ) || (page.requiredAnyPermissions || []).some(
       (permission) => permission.module === module,
     );
     if (directMatch) return true;

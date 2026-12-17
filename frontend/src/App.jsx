@@ -2742,7 +2742,18 @@ export default function App() {
                         path="wellness/attendance"
                         element={
                           <WellnessOnly>
-                            <WellnessAttendance />
+                            <RoleGuard
+                              requiredAnyPermissions={[
+                                { module: "wellness_attendance", action: "read" },
+                                { module: "wellness_attendance_dashboard", action: "read" },
+                                { module: "wellness_attendance_regularization", action: "read" },
+                                { module: "attendance", action: "read" },
+                                { module: "attendance", action: "manage" },
+                              ]}
+                              feature="Attendance"
+                            >
+                              <WellnessAttendance />
+                            </RoleGuard>
                           </WellnessOnly>
                         }
                       />
@@ -2755,7 +2766,16 @@ export default function App() {
                         path="wellness/attendance-dashboard"
                         element={
                           <WellnessOnly>
-                            <AttendanceDashboard />
+                            <RoleGuard
+                              requiredAnyPermissions={[
+                                { module: "attendance", action: "read" },
+                                { module: "attendance", action: "manage" },
+                                { module: "reports", action: "read" },
+                              ]}
+                              feature="Attendance dashboard"
+                            >
+                              <AttendanceDashboard />
+                            </RoleGuard>
                           </WellnessOnly>
                         }
                       />

@@ -70,30 +70,51 @@ const router = express.Router();
 // the legacy role policy outside Wellness, but use the Wellness permission
 // cards for Wellness staff so custom roles receive the access they were
 // granted in Roles & Permissions.
-const attendanceReadGate = roleOrWellnessPermissionForSharedRoute(
-  ["ADMIN", "MANAGER"],
+const attendanceSelfReadGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER", "USER"],
   [
     { module: "wellness_attendance", action: "read" },
-    { module: "wellness_attendance_dashboard", action: "read" },
     { module: "attendance", action: "read" },
-    { module: "reports", action: "read" },
   ],
 );
-const attendanceWriteGate = roleOrWellnessPermissionForSharedRoute(
-  ["ADMIN"],
+const attendanceSelfWriteGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER", "USER"],
   [
     { module: "wellness_attendance", action: "write" },
-    { module: "wellness_attendance", action: "manage" },
     { module: "attendance", action: "write" },
     { module: "attendance", action: "manage" },
   ],
 );
-const attendanceManageGate = roleOrWellnessPermissionForSharedRoute(
-  ["ADMIN"],
+const attendanceTeamReadGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
   [
-    { module: "wellness_attendance", action: "manage" },
+    { module: "wellness_attendance_dashboard", action: "read" },
     { module: "attendance", action: "manage" },
   ],
+);
+const attendanceRegularizationReadGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN", "MANAGER"],
+  [
+    { module: "wellness_attendance_regularization", action: "read" },
+    { module: "attendance", action: "manage" },
+  ],
+);
+const attendanceRegularizationManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [
+    { module: "wellness_attendance_regularization", action: "manage" },
+    { module: "attendance", action: "manage" },
+  ],
+);
+// Keep bulk import and biometric-device configuration in the legacy admin
+// capability. My Attendance write access only permits the user's own punches.
+const attendanceWriteGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "attendance", action: "manage" }],
+);
+const attendanceManageGate = roleOrWellnessPermissionForSharedRoute(
+  ["ADMIN"],
+  [{ module: "attendance", action: "manage" }],
 );
 
 // Resolve the punching user's tenant vertical + effective geofence set in
@@ -354,7 +375,7 @@ function classifyDeparture(row, timezone = "UTC") {
 // Self-service: clock-in / clock-out
 // ==============================================================
 
-router.post("/clock-in", verifyToken, async (req, res) => {
+router.post("/clock-in", verifyToken, attendanceSelfWriteGate, async (req, res) => {
   try {
     const now = new Date();
     const userId = req.user.userId;
@@ -447,7 +468,7 @@ router.post("/clock-in", verifyToken, async (req, res) => {
   }
 });
 
-router.post("/clock-out", verifyToken, async (req, res) => {
+router.post("/clock-out", verifyToken, attendanceSelfWriteGate, async (req, res) => {
   try {
     const now = new Date();
     const userId = req.user.userId;
@@ -601,7 +622,7 @@ function parseRegularizationBody(body, timezone) {
   };
 }
 
-router.get("/regularization-requests/me", verifyToken, async (req, res) => {
+router.get("/regularization-requests/me", verifyToken, attendanceSelfReadGate, async (req, res) => {
   try {
     if (!(await requireWellnessAttendance(req, res))) return;
     const requests = await prisma.attendanceRegularizationRequest.findMany({
@@ -616,7 +637,7 @@ router.get("/regularization-requests/me", verifyToken, async (req, res) => {
   }
 });
 
-router.post("/regularization-requests", verifyToken, async (req, res) => {
+router.post("/regularization-requests", verifyToken, attendanceSelfWriteGate, async (req, res) => {
   try {
     if (!(await requireWellnessAttendance(req, res))) return;
     const timezone = await resolveAttendanceTimezone(req.user.tenantId);
@@ -660,7 +681,7 @@ router.post("/regularization-requests", verifyToken, async (req, res) => {
   }
 });
 
-router.get("/regularization-requests", verifyToken, attendanceManageGate, async (req, res) => {
+router.get("/regularization-requests", verifyToken, attendanceRegularizationReadGate, async (req, res) => {
   try {
     if (!(await requireWellnessAttendance(req, res))) return;
     const status = String(req.query.status || "PENDING").toUpperCase();
@@ -680,7 +701,7 @@ router.get("/regularization-requests", verifyToken, attendanceManageGate, async 
   }
 });
 
-router.patch("/regularization-requests/:requestId", verifyToken, attendanceManageGate, async (req, res) => {
+router.patch("/regularization-requests/:requestId", verifyToken, attendanceRegularizationManageGate, async (req, res) => {
   try {
     if (!(await requireWellnessAttendance(req, res))) return;
     const requestId = Number.parseInt(req.params.requestId, 10);
@@ -770,7 +791,7 @@ router.patch("/regularization-requests/:requestId", verifyToken, attendanceManag
 // History: own + staff
 // ==============================================================
 
-router.get("/me", verifyToken, async (req, res) => {
+router.get("/me", verifyToken, attendanceSelfReadGate, async (req, res) => {
   try {
     // #665: reject inverted / invalid date ranges with a 400 instead of silently
     // returning an empty result.
@@ -796,7 +817,7 @@ router.get("/me", verifyToken, async (req, res) => {
   }
 });
 
-router.get("/context", verifyToken, async (req, res) => {
+router.get("/context", verifyToken, attendanceSelfWriteGate, async (req, res) => {
   try {
     const tenantId = req.user.tenantId;
     const userId = req.user.userId;
@@ -814,7 +835,7 @@ router.get("/context", verifyToken, async (req, res) => {
   }
 });
 
-router.get("/staff/:userId", verifyToken, attendanceReadGate, async (req, res) => {
+router.get("/staff/:userId", verifyToken, attendanceTeamReadGate, async (req, res) => {
   try {
     const userId = parseInt(req.params.userId);
     if (!Number.isFinite(userId)) {
@@ -856,7 +877,7 @@ router.get("/staff/:userId", verifyToken, attendanceReadGate, async (req, res) =
   }
 });
 
-router.get("/summary", verifyToken, attendanceReadGate, async (req, res) => {
+router.get("/summary", verifyToken, attendanceTeamReadGate, async (req, res) => {
   try {
     // #665: reject inverted / invalid date ranges (this endpoint already requires
     // both from + to, but the existing DATE_RANGE_REQUIRED check below catches
@@ -1070,7 +1091,7 @@ router.get("/summary", verifyToken, attendanceReadGate, async (req, res) => {
 // employee name + arrival/departure punctuality labels (derived server-side
 // so the UI doesn't have to re-implement classifyPunctuality / classifyDeparture).
 // Used by the Attendance Dashboard table.
-router.get("/list", verifyToken, attendanceReadGate, async (req, res) => {
+router.get("/list", verifyToken, attendanceTeamReadGate, async (req, res) => {
   try {
     const dv = validateDateRange({ from: req.query.from, to: req.query.to });
     if (dv.error) return res.status(dv.error.status).json(dv.error);
@@ -1131,7 +1152,7 @@ router.get("/list", verifyToken, attendanceReadGate, async (req, res) => {
 // Declared BEFORE the /:id family below so :id="by-month" cannot reach
 // them. Same convention as /summary.
 // ==============================================================
-router.get("/by-month", verifyToken, attendanceReadGate, async (req, res) => {
+router.get("/by-month", verifyToken, attendanceTeamReadGate, async (req, res) => {
   try {
     const take = Math.min(parseInt(req.query.limit, 10) || 12, 60);
     const skip = parseInt(req.query.offset, 10) || 0;
@@ -1488,7 +1509,7 @@ router.get("/import-template", verifyToken, attendanceWriteGate, (req, res) => {
   }
 });
 
-router.get("/export", verifyToken, attendanceReadGate, async (req, res) => {
+router.get("/export", verifyToken, attendanceTeamReadGate, async (req, res) => {
   try {
     const dv = validateDateRange({ from: req.query.from, to: req.query.to });
     if (dv.error) return res.status(dv.error.status).json(dv.error);
@@ -1851,7 +1872,7 @@ router.delete("/:id", verifyToken, attendanceManageGate, async (req, res) => {
 // Biometric devices: admin CRUD + webhook
 // ==============================================================
 
-router.get("/devices", verifyToken, attendanceReadGate, async (req, res) => {
+router.get("/devices", verifyToken, attendanceManageGate, async (req, res) => {
   try {
     const items = await prisma.biometricDevice.findMany({
       where: tenantWhere(req),

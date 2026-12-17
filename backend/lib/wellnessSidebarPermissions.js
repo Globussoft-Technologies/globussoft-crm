@@ -69,7 +69,7 @@ const WELLNESS_SIDEBAR_PERMISSION_SPECS = [
   [
     "/wellness/attendance-dashboard",
     "wellness_attendance_dashboard",
-    "reports",
+    null,
     "read",
   ],
   ["/wellness/leave", "wellness_leave", "leave", "read"],
@@ -193,6 +193,26 @@ const WELLNESS_SIDEBAR_PERMISSION_BY_PATH = Object.fromEntries(
   ]),
 );
 
+// Attendance is a tabbed page: any one tab grant makes the single sidebar
+// destination available. Keep the legacy shared grants during migration.
+const WELLNESS_SIDEBAR_ANY_PERMISSION_BY_PATH = {
+  "/wellness/attendance": [
+    { module: "wellness_attendance", action: "read" },
+    { module: "wellness_attendance_dashboard", action: "read" },
+    { module: "wellness_attendance_regularization", action: "read" },
+    { module: "attendance", action: "read" },
+    { module: "attendance", action: "manage" },
+  ],
+  // The older KPI/import dashboard remains a separate legacy surface. The
+  // All Staff tab grant must not expose it; its existing broad grants remain
+  // compatible until that route is retired.
+  "/wellness/attendance-dashboard": [
+    { module: "attendance", action: "read" },
+    { module: "attendance", action: "manage" },
+    { module: "reports", action: "read" },
+  ],
+};
+
 const WELLNESS_SIDEBAR_LEGACY_PERMISSION_BY_PATH = Object.fromEntries(
   WELLNESS_SIDEBAR_PERMISSION_SPECS.map(
     ([path, , legacyModule, legacyAction]) => [
@@ -205,5 +225,6 @@ const WELLNESS_SIDEBAR_LEGACY_PERMISSION_BY_PATH = Object.fromEntries(
 module.exports = {
   WELLNESS_SIDEBAR_PERMISSION_SPECS,
   WELLNESS_SIDEBAR_PERMISSION_BY_PATH,
+  WELLNESS_SIDEBAR_ANY_PERMISSION_BY_PATH,
   WELLNESS_SIDEBAR_LEGACY_PERMISSION_BY_PATH,
 };

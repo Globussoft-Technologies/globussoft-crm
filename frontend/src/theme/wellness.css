@@ -29,6 +29,7 @@
      Use the charcoal so it matches the dark pill from the reference site. */
   --accent-bg:         #1F2220;
   --accent-text:       #F5F1E8;        /* cream — hero white heading text */
+  --button-primary-text: #1F2220;      /* readable foreground on the gold action fill */
 
   --bronze-color:      #B98D5E;        /* awards bronze — sidebar section labels */
 

@@ -334,6 +334,39 @@ html[data-theme="dark"] .generic-import-wizard {
   -webkit-backdrop-filter: none;
 }
 
+/* Shared date range dialog actions need a visible enabled and disabled state
+   in both global themes. The accent fill keeps Save distinct from the dialog
+   surface even when the selected range is opened in dark mode. */
+.date-range-modal-save {
+  min-height: 36px;
+  padding: 0 0.85rem;
+  border: 1px solid var(--accent-color, #2563eb);
+  border-radius: 8px;
+  background: var(--accent-color, #2563eb);
+  color: var(--button-primary-text, #fff);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.date-range-modal-save:not(:disabled):hover {
+  filter: brightness(0.94);
+}
+
+.date-range-modal-save:disabled {
+  border-color: var(--border-color, #d1d5db);
+  background: var(--subtle-bg, transparent);
+  color: var(--text-secondary, #6b7280);
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.date-range-modal-save:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent-color, #2563eb) 40%, transparent);
+  outline-offset: 2px;
+}
+
 [data-theme="dark"] .generic-import-wizard > div[style*="position: absolute"],
 html[data-theme="dark"]
   .generic-import-wizard
@@ -7588,6 +7621,13 @@ body[data-vertical="generic"] .column-picker-popover--generic-leads {
   max-height: calc(100dvh - 1.5rem) !important;
   font-size: 0.875rem;
   overflow: hidden;
+}
+
+body.column-picker-row-dragging,
+body.column-picker-row-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
 }
 
 body[data-vertical="generic"]

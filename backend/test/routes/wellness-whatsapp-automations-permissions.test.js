@@ -154,6 +154,21 @@ describe('Wellness WhatsApp automation authorization', () => {
     expect(res.body.settings).toBeTruthy();
   });
 
+  test('returns the configured organization timezone for automation send-time controls', async () => {
+    permissionModule.getUserPermissions = vi.fn(async () => new Set(['wellness_whatsapp_automations.read']));
+    prisma.tenantSetting.findUnique.mockImplementation(async ({ where }) => (
+      where.tenantId_key.key === 'wellness.organization.timezone' ? { value: 'Europe/London' } : null
+    ));
+
+    const res = await request(makeApp())
+      .get('/api/wellness/whatsapp-automations')
+      .set('Authorization', bearer({ wellnessRole: 'automation_operator' }));
+
+    expect(res.status).toBe(200);
+    expect(res.body.organizationTimezone).toBe('Europe/London');
+    expect(res.body).not.toHaveProperty('serverTimezone');
+  });
+
   test('a doctor with whatsapp.read cannot view patient occasion lists', async () => {
     permissionModule.getUserPermissions = vi.fn(async () => new Set(['whatsapp.read']));
 

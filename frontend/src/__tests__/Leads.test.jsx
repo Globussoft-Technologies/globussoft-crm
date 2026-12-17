@@ -2233,7 +2233,7 @@ describe('Leads Freshsales-style list UI affordances', () => {
             { key: 'phone', label: 'Phone' },
             { key: 'email', label: 'Email' },
             { key: 'campaign', label: 'Callified Campaign' },
-            { key: 'callStatus', label: 'Call Status' },
+            { key: 'callStatus', label: 'Callified Status' },
             { key: 'callifiedAi', label: 'Callified AI call' },
             { key: 'callifiedScore', label: 'Callified Score' },
             { key: 'source', label: 'Source' },
@@ -2255,7 +2255,7 @@ describe('Leads Freshsales-style list UI affordances', () => {
         th.textContent.replace(/\s+/g, ' ').trim(),
       );
       expect(headers).toEqual([
-        'Name', 'Phone', 'Email', 'Callified Campaign', 'Call Status',
+        'Name', 'Phone', 'Email', 'Callified Campaign', 'Callified Status',
         'Callified AI call', 'Callified Score', 'Source', 'Web Form',
         'Created', 'Last Updated', 'Actions',
       ]);
@@ -3551,10 +3551,6 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     renderLeads(ADMIN_AUTH);
     await waitFor(() => expect(screen.getByText('Alice Smith')).toBeInTheDocument());
     const filterButton = screen.getByRole('button', { name: /^Filter by$/i });
-    const filterButtonColors = {
-      background: filterButton.style.background,
-      color: filterButton.style.color,
-    };
     fetchApiMock.mockClear();
 
     fireEvent.click(screen.getByRole('button', { name: /Open Source column menu/i }));
@@ -3579,17 +3575,17 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
       ]);
     });
 
-    expect(screen.getByRole('button', { name: /^Filter by$/i })).toHaveStyle(filterButtonColors);
+    expect(screen.getByRole('button', { name: /^Filter by$/i })).toHaveClass('filter-panel-trigger--active');
     fireEvent.click(screen.getByRole('button', { name: /^Filter by$/i }));
     const filtersDialog = await screen.findByRole('dialog', { name: /^Filters$/i });
     const genericBackdrop = document.querySelector('.filter-panel-backdrop--freshsales');
     expect(genericBackdrop).toHaveStyle({ background: 'transparent' });
 
     fireEvent.click(within(filtersDialog).getByRole('button', { name: /Add filter/i }));
-    expect(within(filtersDialog).getByPlaceholderText('Add a field to filter')).toBeInTheDocument();
+    expect(within(filtersDialog).getByPlaceholderText('Search fields')).toBeInTheDocument();
 
     fireEvent.mouseDown(filtersDialog.querySelector('.filter-panel-sections'));
-    expect(within(filtersDialog).queryByPlaceholderText('Add a field to filter')).toBeNull();
+    expect(within(filtersDialog).queryByPlaceholderText('Search fields')).toBeNull();
     expect(filtersDialog).toBeInTheDocument();
   });
 
@@ -3637,6 +3633,9 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
 
     fireEvent.click(restoredFilterButton);
     const restoredDialog = await screen.findByRole('dialog', { name: /^Filters$/i });
+    const restoredSourceSection = within(restoredDialog).getByText('Source').closest('.filter-panel-section');
+    expect(restoredSourceSection.querySelector('.filter-panel-card-toggle')).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(restoredSourceSection.querySelector('.filter-panel-card-toggle'));
     expect(within(restoredDialog).getByRole('checkbox', { name: 'Organic' })).toBeChecked();
   });
 
@@ -3733,13 +3732,16 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     expect(screen.getByRole('dialog', { name: /Filters/i })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: /Add filter/i })).toBeInTheDocument();
     expect(dialog.querySelectorAll('.filter-panel-section')).toHaveLength(0);
-    expect(within(dialog).queryByPlaceholderText('Add a field to filter')).toBeNull();
+    expect(within(dialog).queryByPlaceholderText('Search fields')).toBeNull();
     expect(within(dialog).getByRole('status')).toHaveTextContent(
-      'Add filters to narrow down the contacts you want to see.',
+      'No filters yet',
     );
 
     fireEvent.click(within(dialog).getByRole('button', { name: /Add filter/i }));
-    expect(within(dialog).getByPlaceholderText('Add a field to filter')).toBeInTheDocument();
+    expect(within(dialog).getByPlaceholderText('Search fields')).toBeInTheDocument();
+    const fieldPicker = dialog.querySelector('.filter-panel-field-picker-popover');
+    expect(fieldPicker.style.top).toMatch(/px$/);
+    expect(fieldPicker.style.bottom).toBe('auto');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Source' }));
     expect(dialog.querySelectorAll('.filter-panel-section')).toHaveLength(1);
     expect(
@@ -3747,7 +3749,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
         'Add filters to narrow down the contacts you want to see.',
       ),
     ).toBeNull();
-    expect(within(dialog).queryByPlaceholderText('Add a field to filter')).toBeNull();
+    expect(within(dialog).queryByPlaceholderText('Search fields')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: /Add filter/i }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Status' }));
     fireEvent.click(within(dialog).getByRole('button', { name: /Add filter/i }));
@@ -3757,30 +3759,31 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     fireEvent.click(within(dialog).getByRole('button', { name: /Add filter/i }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Email' }));
 
-    expect(within(dialog).queryByPlaceholderText('Add a field to filter')).toBeNull();
+    expect(within(dialog).queryByPlaceholderText('Search fields')).toBeNull();
     expect(within(dialog).getByText('Email')).toBeInTheDocument();
     expect(within(dialog).getByText('Source')).toBeInTheDocument();
     expect(within(dialog).getByText('Status')).toBeInTheDocument();
     expect(within(dialog).getByText('Assigned To')).toBeInTheDocument();
     expect(
-      Array.from(dialog.querySelectorAll('.filter-panel-section strong')).map((node) => node.textContent),
+      Array.from(dialog.querySelectorAll('.filter-panel-card-title')).map((node) => node.textContent),
     ).toEqual(['Email', 'Assigned To', 'Status', 'Source']);
     expect(within(dialog).getByRole('button', { name: /^Apply$/i })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: /^Reset$/i })).toBeInTheDocument();
 
     const sourceSection = within(dialog).getByText('Source').closest('.filter-panel-section');
-    expect(await within(sourceSection).findAllByRole('checkbox')).toHaveLength(3);
-    fireEvent.click(within(sourceSection).getByRole('button', { name: 'Show more' }));
+    fireEvent.click(sourceSection.querySelector('.filter-panel-card-toggle'));
+    expect(await within(sourceSection).findAllByRole('checkbox')).toHaveLength(4);
     expect(within(sourceSection).getAllByRole('checkbox')).toHaveLength(4);
     fireEvent.click(within(sourceSection).getByRole('checkbox', { name: 'Email' }));
     expect(
       within(sourceSection).getAllByRole('checkbox').map((checkbox) => checkbox.parentElement.textContent.trim()),
     ).toEqual(['Email', 'Organic', 'Referral', 'Website']);
-    fireEvent.click(within(sourceSection).getByRole('button', { name: 'Show less' }));
-    expect(within(sourceSection).getAllByRole('checkbox')).toHaveLength(3);
     expect(within(sourceSection).getAllByRole('checkbox')[0]).toHaveAccessibleName('Email');
     fireEvent.click(within(sourceSection).getByRole('checkbox', { name: 'Email' }));
 
+    const emailSection = Array.from(dialog.querySelectorAll('.filter-panel-section'))
+      .find((section) => section.querySelector('.filter-panel-card-title')?.textContent === 'Email');
+    fireEvent.click(emailSection.querySelector('.filter-panel-card-toggle'));
     expect(await within(dialog).findByText('Please enter 2 or more characters')).toBeInTheDocument();
     const emailValueSearch = await within(dialog).findByRole('textbox', { name: 'Search Email values' });
     fireEvent.change(emailValueSearch, { target: { value: 'k' } });
@@ -3820,6 +3823,8 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     fireEvent.click(screen.getByRole('button', { name: /^Filter by$/i }));
     const draftDialog = await screen.findByRole('dialog', { name: /Filters/i });
     const draftEmailSection = within(draftDialog).getByText('Email').closest('.filter-panel-section');
+    const draftEmailToggle = draftEmailSection.querySelector('.filter-panel-card-toggle');
+    if (draftEmailToggle.getAttribute('aria-expanded') === 'false') fireEvent.click(draftEmailToggle);
     expect(await within(draftEmailSection).findByText('ka2348319@gmail.com')).toBeInTheDocument();
     expect(
       within(draftEmailSection).getByRole('button', { name: 'Remove ka2348319@gmail.com' }),
@@ -3829,7 +3834,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     expect(within(draftDialog).queryByRole('button', { name: 'Email' })).toBeNull();
     fireEvent.click(within(draftDialog).getByRole('button', { name: 'Name' }));
     expect(
-      Array.from(draftDialog.querySelectorAll('.filter-panel-section strong')).map((node) => node.textContent),
+      Array.from(draftDialog.querySelectorAll('.filter-panel-card-title')).map((node) => node.textContent),
     ).toEqual(['Name', 'Email', 'Assigned To', 'Status', 'Source']);
     fireEvent.click(within(draftDialog).getByRole('button', { name: /^Apply$/i }));
 
@@ -3863,7 +3868,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
 
     await waitFor(() => {
       expect(within(reopenedDialog).queryByText('ka2348319@gmail.com')).toBeNull();
-      expect(within(reopenedDialog).getByPlaceholderText('Add a field to filter')).toBeInTheDocument();
+      expect(within(reopenedDialog).getByPlaceholderText('Search fields')).toBeInTheDocument();
       expect(within(reopenedDialog).getByRole('button', { name: 'Email' })).toBeInTheDocument();
       expect(within(reopenedDialog).getByRole('button', { name: 'Source' })).toBeInTheDocument();
       expect(within(reopenedDialog).getByRole('button', { name: 'Status' })).toBeInTheDocument();
@@ -3874,13 +3879,127 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     fireEvent.click(screen.getByRole('button', { name: /^Filter by$/i }));
     const emptyDialog = await screen.findByRole('dialog', { name: /Filters/i });
     expect(emptyDialog.querySelectorAll('.filter-panel-section')).toHaveLength(0);
-    expect(within(emptyDialog).queryByText('Source')).toBeNull();
-    expect(within(emptyDialog).queryByText('Status')).toBeNull();
-    expect(within(emptyDialog).queryByText('Assigned To')).toBeNull();
-    expect(within(emptyDialog).queryByPlaceholderText('Add a field to filter')).toBeNull();
+    expect(within(emptyDialog).getByRole('button', { name: 'Quick add Source filter' })).toBeInTheDocument();
+    expect(within(emptyDialog).getByRole('button', { name: 'Quick add Status filter' })).toBeInTheDocument();
+    expect(within(emptyDialog).getByRole('button', { name: 'Quick add Sales owner filter' })).toBeInTheDocument();
+    expect(within(emptyDialog).queryByPlaceholderText('Search fields')).toBeNull();
     expect(within(emptyDialog).getByRole('status')).toHaveTextContent(
-      'Add filters to narrow down the contacts you want to see.',
+      'No filters yet',
     );
+  });
+
+  it('saves and applies draft lead filters as named templates', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/contacts/filter-fields' && opts?.silent === true) {
+        return Promise.resolve({
+          fields: [{ field: 'source', label: 'Source', kind: 'text' }],
+        });
+      }
+      if (typeof url === 'string' && url.startsWith('/api/contacts/filter-values/source')) {
+        return Promise.resolve({ values: [{ value: 'Organic', label: 'Organic' }] });
+      }
+      return leadsFetchMock(url, opts);
+    });
+    renderLeads(ADMIN_AUTH);
+    await screen.findByText('Alice Smith');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Filter by$/i }));
+    const filterDialog = await screen.findByRole('dialog', { name: /^Filters$/i });
+    fireEvent.click(within(filterDialog).getByRole('tab', { name: /Saved templates/i }));
+    expect(within(filterDialog).getByLabelText('Search saved filter templates')).toBeInTheDocument();
+    fireEvent.click(within(filterDialog).getByRole('tab', { name: /^Filters/i }));
+    fireEvent.click(within(filterDialog).getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(await within(filterDialog).findByRole('button', { name: 'Source' }));
+    fireEvent.click(await within(filterDialog).findByRole('checkbox', { name: 'Organic' }));
+    expect(within(filterDialog).getByRole('button', { name: 'Save as template' })).toBeEnabled();
+    fireEvent.click(within(filterDialog).getByRole('button', { name: 'Save as template' }));
+    expect(within(filterDialog).queryByRole('button', { name: /^Apply$/i })).toBeNull();
+    expect(within(filterDialog).queryByRole('button', { name: 'Save as template' })).toBeNull();
+    fireEvent.change(within(filterDialog).getByLabelText('Template name'), {
+      target: { value: 'Organic leads' },
+    });
+    fireEvent.click(within(filterDialog).getByRole('button', { name: 'Save and apply' }));
+
+    const templatesStorageKey = 'globuscrm.leads.filter-templates.v1.1.1';
+    await waitFor(() => {
+      expect(JSON.parse(window.localStorage.getItem(templatesStorageKey))).toMatchObject([
+        {
+          name: 'Organic leads',
+          filters: [{ field: 'source', operator: 'contains', values: ['Organic'] }],
+        },
+      ]);
+    });
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Filter by$/i })).toHaveTextContent('1'));
+    await waitFor(() => {
+      const filteredCall = fetchApiMock.mock.calls.find(
+        ([url, opts]) =>
+          typeof url === 'string' &&
+          url.startsWith('/api/contacts?status=Lead&page=1&limit=10') &&
+          !opts &&
+          url.includes('filters='),
+      );
+      expect(filteredCall).toBeDefined();
+      const filtersParam = new URL(filteredCall[0], 'http://localhost').searchParams.get('filters');
+      expect(JSON.parse(filtersParam)).toEqual([
+        { field: 'source', operator: 'contains', values: ['Organic'] },
+      ]);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Filter by$/i }));
+    const appliedDialog = await screen.findByRole('dialog', { name: /^Filters$/i });
+    fireEvent.click(within(appliedDialog).getByRole('tab', { name: /Saved templates/i }));
+    expect(within(appliedDialog).getByRole('button', { name: /^Reset$/i })).toBeInTheDocument();
+    expect(within(appliedDialog).getByRole('button', { name: 'Save as template' })).toBeInTheDocument();
+    expect(within(appliedDialog).getByRole('button', { name: /^Apply$/i })).toBeInTheDocument();
+    const templateSearch = within(appliedDialog).getByRole('searchbox', {
+      name: 'Search saved filter templates',
+    });
+    fireEvent.change(templateSearch, { target: { value: 'no matching template' } });
+    expect(within(appliedDialog).getByText('No templates match')).toBeInTheDocument();
+    fireEvent.change(templateSearch, { target: { value: 'organic' } });
+    fetchApiMock.mockClear();
+    fireEvent.click(within(appliedDialog).getByRole('button', {
+      name: 'Apply saved filter template Organic leads',
+    }));
+
+    await waitFor(() => {
+      const filteredCall = fetchApiMock.mock.calls.find(
+        ([url, opts]) =>
+          typeof url === 'string' &&
+          url.startsWith('/api/contacts?status=Lead&page=1&limit=10') &&
+          !opts &&
+          url.includes('filters='),
+      );
+      expect(filteredCall).toBeDefined();
+      const filtersParam = new URL(filteredCall[0], 'http://localhost').searchParams.get('filters');
+      expect(JSON.parse(filtersParam)).toEqual([
+        { field: 'source', operator: 'contains', values: ['Organic'] },
+      ]);
+    });
+  });
+
+  it('restores saved lead-filter templates for the same tenant and user', async () => {
+    window.localStorage.setItem(
+      'globuscrm.leads.filter-templates.v1.1.1',
+      JSON.stringify([
+        {
+          id: 'organic-source',
+          name: 'Organic leads',
+          filters: [
+            { field: 'source', label: 'Source', operator: 'contains', values: ['Organic'] },
+          ],
+        },
+      ]),
+    );
+    renderLeads(ADMIN_AUTH);
+    await screen.findByText('Alice Smith');
+    fireEvent.click(screen.getByRole('button', { name: /^Filter by$/i }));
+    const filterDialog = await screen.findByRole('dialog', { name: /^Filters$/i });
+    fireEvent.click(within(filterDialog).getByRole('tab', { name: /Saved templates/i }));
+
+    expect(within(filterDialog).getByRole('button', {
+      name: 'Apply saved filter template Organic leads',
+    })).toBeInTheDocument();
   });
 
   it('offers Lead ID in the Generic CRM filter field picker', async () => {
@@ -3905,7 +4024,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     fireEvent.click(screen.getByRole('button', { name: /^Filter by$/i }));
     const dialog = await screen.findByRole('dialog', { name: /^Filters$/i });
     fireEvent.click(within(dialog).getByRole('button', { name: /Add filter/i }));
-    fireEvent.change(within(dialog).getByPlaceholderText('Add a field to filter'), { target: { value: 'lead' } });
+    fireEvent.change(within(dialog).getByPlaceholderText('Search fields'), { target: { value: 'lead' } });
     expect(within(dialog).getByRole('button', { name: 'Lead ID' })).toBeInTheDocument();
   });
 
@@ -3958,7 +4077,6 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Status' }));
     expect(await within(dialog).findByRole('checkbox', { name: 'New' })).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Show more' }));
     expect(within(dialog).getByRole('checkbox', { name: 'Churned' })).toBeInTheDocument();
     expect(within(dialog).queryByRole('checkbox', { name: 'Tenant Custom Stage' })).toBeNull();
   });
@@ -4571,6 +4689,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     fireEvent.click(await screen.findByRole('button', { name: 'Filter by' }));
     const dialog = await screen.findByRole('dialog', { name: /^Filters$/i });
     const callStatusSection = within(dialog).getByText('Call Status').closest('.filter-panel-section');
+    fireEvent.click(callStatusSection.querySelector('.filter-panel-card-toggle'));
     fireEvent.click(await within(callStatusSection).findByRole('checkbox', { name: 'Junk' }));
     fireEvent.click(within(dialog).getByRole('button', { name: /^Apply$/i }));
 
@@ -5507,7 +5626,7 @@ describe('Leads — Callified campaign column + bulk dial + call summary', () =>
     await waitFor(() => expect(screen.getByText('Alice Smith')).toBeInTheDocument());
 
     expect(screen.getByLabelText(/Assign Callified campaign for Alice Smith/i)).toBeEnabled();
-    expect(screen.getByLabelText(/Call status for Alice Smith/i)).toBeEnabled();
+    expect(screen.getByLabelText(/Callified status for Alice Smith/i)).toBeEnabled();
     expect(screen.getByRole('button', { name: /Automation/i })).toBeEnabled();
     expect(screen.getByRole('button', { name: /^Bulk dial$/i })).toBeEnabled();
   });
@@ -5734,7 +5853,7 @@ describe('Leads — Callified campaign column + bulk dial + call summary', () =>
     expect(screen.getByText(/Auto Dial New Leads/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Enable automatic dialing for new leads/i)).toBeInTheDocument();
     expect(screen.getByText(/Automatic Refresh/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Enable automatic lead refresh/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Enable automatic Callified Status refresh/i)).toBeInTheDocument();
     expect(screen.getByText(/Retry unanswered calls/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Enable automatic DNP retries/i)).toBeInTheDocument();
     expect(screen.getByText(/Retry pending leads/i)).toBeInTheDocument();
@@ -5820,7 +5939,7 @@ describe('Leads — Callified campaign column + bulk dial + call summary', () =>
     fetchApiMock.mockClear();
 
     fireEvent.click(screen.getByRole('button', { name: /Automation/i }));
-    const toggle = screen.getByLabelText(/Enable automatic lead refresh/i);
+    const toggle = screen.getByLabelText(/Enable automatic Callified Status refresh/i);
     expect(toggle.checked).toBe(true);
 
     fireEvent.click(toggle);
@@ -5909,7 +6028,7 @@ describe('Leads — Callified campaign column + bulk dial + call summary', () =>
     });
   });
 
-  it('automatically refreshes the same data and called leads as manual refresh', async () => {
+  it('automatically refreshes Callified status without reloading other lead workspace data', async () => {
     renderLeads(ADMIN_AUTH);
     await screen.findByText('Alice Smith');
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
@@ -5921,14 +6040,15 @@ describe('Leads — Callified campaign column + bulk dial + call summary', () =>
         const urls = fetchApiMock.mock.calls.map(([url]) => url);
         expect(urls).toEqual(expect.arrayContaining([
           '/api/callified/leads/sync-call-statuses',
-          '/api/staff',
-          '/api/lead-custom-fields',
-          '/api/callified/auto-campaign-rules',
           '/api/callified/leads/11/classify',
         ]));
         expect(urls.some((url) => url.startsWith('/api/contacts?status=Lead'))).toBe(true);
         expect(urls.some((url) => url.startsWith('/api/callified/leads/call-summary?'))).toBe(true);
       });
+      const urls = fetchApiMock.mock.calls.map(([url]) => url);
+      expect(urls).not.toContain('/api/staff');
+      expect(urls).not.toContain('/api/lead-custom-fields');
+      expect(urls).not.toContain('/api/callified/auto-campaign-rules');
       expect(notifySuccess).not.toHaveBeenCalledWith('Refreshed');
     } finally {
       visibility.mockRestore();
@@ -5949,7 +6069,7 @@ describe('Leads — Callified campaign column + bulk dial + call summary', () =>
       return callifiedFetchMock(url, options);
     });
     renderLeads(ADMIN_AUTH);
-    const status = () => screen.getByLabelText('Call status for Alice Smith');
+    const status = () => screen.getByLabelText('Callified status for Alice Smith');
     await waitFor(() => expect(status()).toBeEnabled());
     fireEvent.click(status());
     fireEvent.click(await screen.findByRole('option', { name: 'Junk' }));
@@ -5984,7 +6104,7 @@ describe('Leads — Callified campaign column + bulk dial + call summary', () =>
     });
     renderLeads(ADMIN_AUTH);
     const readTooltip = async () => {
-      fireEvent.mouseEnter(await screen.findByRole('button', { name: 'Call status for Alice Smith help' }));
+      fireEvent.mouseEnter(await screen.findByRole('button', { name: 'Callified status for Alice Smith help' }));
       return screen.findByRole('tooltip');
     };
     const hint = await readTooltip();

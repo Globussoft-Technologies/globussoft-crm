@@ -119,7 +119,7 @@ export default function RetentionReminders({ timezone, automation, value, templa
         <button className="wa-auto-save" disabled={saving || !draft.name.trim() || !draft.templateId}>Save reminder</button></div>
     </form> : <div className="wa-rule-form">
       {rules.map(rule => <div className="wa-rule-row" key={rule.id}><div><strong>{rule.name}</strong>
-        <small>{rule.days} days {automation.trigger.toLowerCase()} at {rule.sendTime || '09:00'} ({timezone || 'server time'}) · {rule.itemIds === null ? 'All ' + label : rule.itemIds.length + ' ' + label}</small></div>
+      <small>{rule.days} days {automation.trigger.toLowerCase()} at {rule.sendTime || '09:00'} ({timezone || 'UTC'}) · {rule.itemIds === null ? 'All ' + label : rule.itemIds.length + ' ' + label}</small></div>
         {deleteId === rule.id ? <>
           <span>Delete this reminder?</span>
           <button type="button" className="wa-auto-secondary" disabled={saving} onClick={() => setDeleteId(null)}>Cancel</button>

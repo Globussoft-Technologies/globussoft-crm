@@ -89,7 +89,8 @@
   ],
 
   "totals": {
-    "all-js-maxKB": 12000,
+    "all-js-maxKB": 12050,
+    "//travel-tally-gst-js": "2026-12-17: the Travel Tally financial workflows and GST accounting feature adds route-level screens, export builders, and shared accounting helpers. CI measures 12005.3 KB JS and a fresh Node 24 Windows build measures 12011.8 KB; raise the aggregate cap to 12050 KB to retain reviewable headroom while preserving every per-chunk limit.",
     "//lead-trash-js": "Commit 21d6a797 adds a lazy Lead Trash page and expands Generic Leads and shared UI without a new runtime dependency. Linux CI measures 11963.1 KB and a fresh Windows production build measures 11969.7 KB of aggregate JS. The 12000 KB cap leaves 30.3 KB above the larger build; per-chunk limits are unchanged.",
     "//generic-lead-status-editor-js": "2026-12-17: Generic lead status customization adds tenant settings, a stage editor, and pointer/keyboard stage reordering using the existing dnd-kit dependency. The production build measures 11954.1 KB total JS; retain 5.9 KB headroom without changing per-chunk caps.",
     "//pr1758-generic-ui-polish-js": "PR #1758 expands existing lazy Generic CRM pages and shared UI without adding a runtime dependency. Linux CI measures 11902.3 KB and a fresh Windows production build measures 11908.8 KB of aggregate JS; raise the cap by 50 KB to retain 41.2 KB against the larger measurement. Per-chunk limits remain unchanged.",

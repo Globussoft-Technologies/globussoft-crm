@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NotifyProvider, useNotify } from '../utils/notify';
+import { AuthContext } from '../appContexts';
 
 /**
  * frontend/src/utils/notify.jsx — toast + modal context (alert/confirm/prompt replacements)
@@ -50,6 +51,25 @@ describe('useNotify — outside <NotifyProvider> (fallback)', () => {
 });
 
 describe('useNotify — inside <NotifyProvider>', () => {
+  it('uses solid colored toast bars for Generic CRM only', async () => {
+    const apiRef = { current: null };
+    const { rerender } = render(
+      <AuthContext.Provider value={{ tenant: { vertical: 'generic' } }}>
+        <NotifyProvider><Consumer apiRef={apiRef} /></NotifyProvider>
+      </AuthContext.Provider>,
+    );
+    act(() => apiRef.current.error('Import failed'));
+    const toast = (await screen.findByText('Import failed')).closest('[data-notify-toast]');
+    expect(toast).toHaveStyle({ background: '#f42b26', color: '#fff' });
+    expect(toast.parentElement).toHaveStyle({ position: 'fixed', zIndex: '20000' });
+    expect(toast.parentElement.parentElement).toBe(document.body);
+    rerender(
+      <AuthContext.Provider value={{ tenant: { vertical: 'wellness' } }}>
+        <NotifyProvider><Consumer apiRef={apiRef} /></NotifyProvider>
+      </AuthContext.Provider>,
+    );
+    expect(toast).not.toHaveStyle({ background: '#f42b26' });
+  });
   it('notify.success renders a status toast with the supplied message', async () => {
     const apiRef = { current: null };
     render(

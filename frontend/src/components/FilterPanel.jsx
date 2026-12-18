@@ -1644,6 +1644,18 @@ export default function FilterPanel({
                       />
                     </div>
                     )}
+                    {savedTemplatesEnabled && activeDrawerTab === "filters" && (
+                      <div className="filter-panel-add-filter-pinned">
+                        <button
+                          ref={fieldPickerTriggerRef}
+                          type="button"
+                          className="filter-panel-add-filter-wide"
+                          onClick={openFieldList}
+                        >
+                          <Plus size={15} /> Add filter
+                        </button>
+                      </div>
+                    )}
                     <div
                       className={`filter-panel-sections${savedTemplatesEnabled ? " filter-panel-sections--redesigned" : ""}`}
                       style={{
@@ -2004,16 +2016,6 @@ export default function FilterPanel({
                           </div>
                         );
                       })}
-                      {savedTemplatesEnabled && activeDrawerTab === "filters" && (
-                        <button
-                          ref={fieldPickerTriggerRef}
-                          type="button"
-                          className="filter-panel-add-filter-wide"
-                          onClick={openFieldList}
-                        >
-                          <Plus size={15} /> Add filter
-                        </button>
-                      )}
                       {savedTemplatesEnabled && activeDrawerTab === "saved" && (
                         <div className="filter-panel-saved-page" aria-label="Saved filter templates">
                           <div className="filter-panel-saved-templates-search">

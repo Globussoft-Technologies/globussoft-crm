@@ -1011,7 +1011,7 @@ body[data-vertical="generic"] .lead-tags-popover--generic .lead-tags-popover-act
   color: var(--text-primary) !important;
 }
 .leads-group-selection-backdrop { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 20px; background: rgba(22, 24, 46, .42); }
-.leads-group-selection-dialog { width: min(100%, 460px); padding: 24px; border: 1px solid var(--border-color, #dde1eb); border-radius: 14px; background: #fff; opacity: 1; box-shadow: 0 20px 60px rgba(22, 24, 46, .22); }
+.leads-group-selection-dialog { width: min(100%, 460px); padding: 24px; border: 1px solid var(--border-color, #dde1eb); border-radius: 14px; background: var(--modal-bg, var(--bg-color, #fff)); color: var(--text-primary); opacity: 1; box-shadow: 0 20px 60px rgba(22, 24, 46, .22); }
 .leads-group-selection-dialog h2 { margin: 0; font-size: 18px; color: var(--text-primary); }
 .leads-group-selection-dialog p { margin: 10px 0 22px; color: var(--text-secondary); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .leads-group-selection-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }

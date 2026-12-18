@@ -142,6 +142,35 @@ async function getProfile() {
 }
 
 describe('ContactDetail — current profile contract', () => {
+  it('shows a newly saved note in the lead field without refreshing', async () => {
+    const noteUpdates = [];
+    const onNoteUpdate = (event) => noteUpdates.push(event.detail);
+    window.addEventListener('crm:contact-note-updated', onNoteUpdate);
+    const previousPrefs = window.localStorage.getItem('cp-overview-prefs');
+    window.localStorage.setItem('cp-overview-prefs', JSON.stringify({ visibleFields: { note: true }, fieldOrder: ['note'] }));
+    const initialFetch = makeFetchImpl();
+    fetchApiMock.mockImplementation((url, options) => {
+      if (url === '/api/contacts/42/activities' && options?.method === 'POST') {
+        return Promise.resolve({ id: 999, type: 'Note', description: 'Fresh lead note', createdAt: new Date().toISOString() });
+      }
+      return initialFetch(url, options);
+    });
+    try {
+      renderPage({ listType: 'leads', vertical: 'generic', renderBackdrop: false });
+      const profile = await getProfile();
+      fireEvent.click(profile.getByRole('button', { name: 'Note' }));
+      const dialog = screen.getByRole('dialog', { name: 'Add note' });
+      fireEvent.input(within(dialog).getByRole('textbox', { name: 'Note content' }), { target: { innerHTML: 'Fresh lead note' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
+      await waitFor(() => expect(profile.getByText('Fresh lead note')).toBeInTheDocument());
+      expect(noteUpdates).toEqual([expect.objectContaining({ contactId: '42', activity: expect.objectContaining({ description: 'Fresh lead note' }) })]);
+      expect(fetchApiMock.mock.calls.filter(([url]) => /^\/api\/contacts\/42\/activities\?/.test(url))).toHaveLength(1);
+    } finally {
+      window.removeEventListener('crm:contact-note-updated', onNoteUpdate);
+      if (previousPrefs === null) window.localStorage.removeItem('cp-overview-prefs');
+      else window.localStorage.setItem('cp-overview-prefs', previousPrefs);
+    }
+  });
   it('uses side arrows to navigate overflowing lead statuses by the available width', async () => {
     const width = vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function () { return this.classList.contains('cp-pipeline') ? 320 : 0; });
     const scrollWidth = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function () { return this.classList.contains('cp-pipeline') ? 1800 : 0; });
@@ -286,6 +315,29 @@ describe('ContactDetail — current profile contract', () => {
     }));
     await waitFor(() => expect(within(picker).queryByText('VIP', { exact: true })).toBeNull());
     expect(profile.queryByText('VIP', { exact: true })).toBeNull();
+  });
+
+  it('broadcasts a saved Generic lead tag to the leads table', async () => {
+    const tagUpdates = [];
+    const onTagUpdate = (event) => tagUpdates.push(event.detail);
+    window.addEventListener('crm:contact-tags-updated', onTagUpdate);
+    const baseFetch = makeFetchImpl({ contact: { kind: 'ok', data: { ...BASE_CONTACT, tags: ['VIP'] } } });
+    fetchApiMock.mockImplementation((url, options = {}) => {
+      if (url === '/api/contacts/tags') return Promise.resolve({ tags: [{ name: 'VIP', color: '#2563eb' }, { name: 'Prospect', color: '#059669' }] });
+      if (url === '/api/contacts/42' && options.method === 'PATCH') return Promise.resolve({ ...BASE_CONTACT, tags: ['VIP', 'Prospect'] });
+      return baseFetch(url, options);
+    });
+    try {
+      renderPage({ vertical: 'generic', listType: 'leads', renderBackdrop: false });
+      const profile = await getProfile();
+      fireEvent.click(await profile.findByRole('button', { name: '+ Add tag' }));
+      const picker = await screen.findByRole('dialog', { name: 'Tag selector' });
+      fireEvent.click(within(picker).getByText('Prospect', { exact: true }));
+      fireEvent.click(within(picker).getByRole('button', { name: 'Apply tags' }));
+      await waitFor(() => expect(tagUpdates).toEqual([{ contactId: '42', tags: ['VIP', 'Prospect'] }]));
+    } finally {
+      window.removeEventListener('crm:contact-tags-updated', onTagUpdate);
+    }
   });
 
   it('shows the owner without a reassignment control for a read-only travel role', async () => {

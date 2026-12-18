@@ -22,7 +22,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import ReturnToBanner from "../components/ReturnToBanner";
-import { CONTACT_LIFECYCLE_UPDATED_EVENT } from "../utils/contactLifecycleEvents";
+import { CONTACT_LIFECYCLE_UPDATED_EVENT, CONTACT_NOTE_UPDATED_EVENT, CONTACT_TAGS_UPDATED_EVENT } from "../utils/contactLifecycleEvents";
 import {
   UserPlus,
   Search,
@@ -3596,6 +3596,7 @@ const Leads = ({ initialListState = null } = {}) => {
     isGeneric ? initialPageSize : GENERIC_LEADS_PAGE_SIZE,
   );
   const [customLeadsPageSizeOpen, setCustomLeadsPageSizeOpen] = useState(false);
+  const leadsPageSizeSelectRef = useRef(null);
   const [customLeadsPageSizeDraft, setCustomLeadsPageSizeDraft] = useState("");
   const [customLeadsPageSizeError, setCustomLeadsPageSizeError] = useState("");
   const [leadPagination, setLeadPagination] = useState({
@@ -3910,6 +3911,34 @@ const Leads = ({ initialListState = null } = {}) => {
       CONTACT_LIFECYCLE_UPDATED_EVENT,
       applyLifecycleUpdate,
     );
+  }, []);
+  useEffect(() => {
+    const applyNoteUpdate = (event) => {
+      const { contactId, activity } = event.detail || {};
+      if (contactId == null || !activity?.id) return;
+      const applyToLead = (lead) => {
+        if (!lead || String(lead.id) !== String(contactId)) return lead;
+        const activities = (lead.activities || []).filter((item) => String(item.id) !== String(activity.id));
+        return { ...lead, activities: [activity, ...activities] };
+      };
+      setLeads((current) => current.map(applyToLead));
+      setPreviewLead(applyToLead);
+    };
+    window.addEventListener(CONTACT_NOTE_UPDATED_EVENT, applyNoteUpdate);
+    return () => window.removeEventListener(CONTACT_NOTE_UPDATED_EVENT, applyNoteUpdate);
+  }, []);
+  useEffect(() => {
+    const applyTagsUpdate = (event) => {
+      const { contactId, tags } = event.detail || {};
+      if (contactId == null || tags == null) return;
+      const applyToLead = (lead) => lead && String(lead.id) === String(contactId)
+        ? { ...lead, tags }
+        : lead;
+      setLeads((current) => current.map(applyToLead));
+      setPreviewLead(applyToLead);
+    };
+    window.addEventListener(CONTACT_TAGS_UPDATED_EVENT, applyTagsUpdate);
+    return () => window.removeEventListener(CONTACT_TAGS_UPDATED_EVENT, applyTagsUpdate);
   }, []);
   const [tableNoteLead, setTableNoteLead] = useState(null);
   const [tableNoteSaving, setTableNoteSaving] = useState(false);
@@ -16565,6 +16594,7 @@ const Leads = ({ initialListState = null } = {}) => {
                 </label>
                 <select
                   id="leads-page-size"
+                  ref={leadsPageSizeSelectRef}
                   value={pageSizeSelectValue}
                   onChange={(e) => {
                     if (e.target.value === "custom") {
@@ -16679,9 +16709,14 @@ const Leads = ({ initialListState = null } = {}) => {
                     className="btn-secondary"
                     aria-label="Change custom rows per page"
                     onClick={() => {
-                      setCustomLeadsPageSizeDraft(String(currentLeadsPageSize));
-                      setCustomLeadsPageSizeError("");
-                      setCustomLeadsPageSizeOpen(true);
+                      const select = leadsPageSizeSelectRef.current;
+                      if (!select) return;
+                      select.focus();
+                      if (typeof select.showPicker === "function") {
+                        select.showPicker();
+                      } else {
+                        select.click();
+                      }
                     }}
                     style={{ padding: "0.35rem 0.55rem" }}
                   >

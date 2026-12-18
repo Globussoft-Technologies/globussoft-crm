@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
-import { broadcastContactLifecycleUpdate } from '../utils/contactLifecycleEvents';
+import { broadcastContactLifecycleUpdate, broadcastContactNoteUpdate, broadcastContactTagsUpdate } from '../utils/contactLifecycleEvents';
 import { formatMoney } from '../utils/money';
 import { generatedDealName } from '../utils/dealDisplay';
 import { formatDate, formatDateTime, formatGenericCrmDateTime, formatTimestamp } from '../utils/date';
@@ -847,6 +847,9 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
     try {
       const updated = await patchContact(id, data);
       setContact(updated);
+      if (Object.prototype.hasOwnProperty.call(data, 'tags')) {
+        broadcastContactTagsUpdate(id, updated.tags ?? data.tags);
+      }
       fetchScore(id)
         .then((score) => setLiveScore(score?.liveComputedScore ?? updated.aiScore ?? null))
         .catch(() => setLiveScore(updated.aiScore ?? null));
@@ -1532,9 +1535,15 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
       const richPayload = isGeneric
         ? { description: html, richDescriptionBase64: encodeRichTextHtml(html) }
         : { description: html };
-      const activity = editingNote
+      const savedActivity = editingNote
         ? await patchActivity(id, editingNote.id, richPayload)
         : await postActivity(id, { type: 'Note', ...richPayload });
+      const activity = {
+        ...savedActivity,
+        type: savedActivity?.type || 'Note',
+        description: savedActivity?.description || html,
+        createdAt: savedActivity?.createdAt || new Date().toISOString(),
+      };
       notify.success(editingNote ? 'Note updated.' : 'Note added.');
       setNoteComposerOpen(false);
       setEditingNote(null);
@@ -1543,16 +1552,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
       setOverviewActivities((current) => editingNote
         ? current.map((item) => (item.id === activity.id ? activity : item))
         : [activity, ...current]);
-      setContact((current) => {
-        if (!current) return current;
-        const activities = current.activities || [];
-        return {
-          ...current,
-          activities: editingNote
-            ? activities.map((item) => (item.id === activity.id ? activity : item))
-            : [activity, ...activities],
-        };
-      });
+      broadcastContactNoteUpdate(id, activity);
     } catch {
       notify.error(editingNote ? 'Failed to update note.' : 'Failed to add note.');
     } finally {

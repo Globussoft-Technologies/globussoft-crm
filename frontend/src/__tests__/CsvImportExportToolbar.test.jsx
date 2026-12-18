@@ -211,7 +211,7 @@ describe("CsvImportExportToolbar", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Manage lead statuses' }));
     expect(await screen.findByRole('dialog', { name: 'Customize lead statuses' })).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Add status', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add stage', exact: true }));
     fireEvent.change(screen.getByLabelText('Stage 7 status 1 name'), { target: { value: 'Awaiting review' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save statuses' }));
 

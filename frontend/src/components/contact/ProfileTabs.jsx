@@ -16,6 +16,7 @@ import { FormRow, Modal, Stars } from './ProfileWidgets';
 import { isRichTextMarkup, richTextToPlainText, RichText } from '../../utils/richText';
 import RichTextNotePreview from './RichTextNotePreview';
 import { AuthContext } from '../../appContexts';
+import { useEffectiveBrand } from '../../hooks/useEffectiveBrand';
 
 const DEFAULT_GENERIC_DEAL_STAGES = ['New Lead', 'Contracted', 'Negotiation', 'Won', 'Lost'];
 const WHATSAPP_STATUS_REFRESH_MS = 10_000;
@@ -108,8 +109,12 @@ export function DetailsTab({ contact, staff, refresh }) {
 }
 
 export function ConversationsTab({ contact, contactId, onOpenAction, hideSms = false, showWhatsapp = false, richText = false }) {
+  const { tenant } = useContext(AuthContext) || {};
+  const { effective: effectiveBrand } = useEffectiveBrand(null, tenant?.id);
+  const genericLogo = effectiveBrand?.logoUrl || tenant?.logoUrl || '/globussoft-logo-pdf.png';
   const [filter, setFilter] = useState('all');
   const [openedEmail, setOpenedEmail] = useState(null);
+  const showAutomationBrand = richText && openedEmail?.direction === 'OUTBOUND' && /^seq-/.test(openedEmail?.threadId || '');
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -131,7 +136,7 @@ export function ConversationsTab({ contact, contactId, onOpenAction, hideSms = f
             id: `email-${m.id}`, channel: 'email', direction: m.direction || 'OUTBOUND',
             body: m.body || m.snippet || '', subject: m.subject || t.subject,
             personName: m.contactName || m.name || contact.name,
-            from: m.from, to: m.to,
+            from: m.from, to: m.to, threadId: m.threadId || t.threadId,
             createdAt: m.createdAt || t.lastAt,
           });
         }
@@ -262,7 +267,10 @@ export function ConversationsTab({ contact, contactId, onOpenAction, hideSms = f
           <div className="cp-email-detail-address"><strong>{openedEmail.from || openedEmail.personName || contact.name}</strong>{openedEmail.to && <span>to {openedEmail.to}</span>}</div>
           <h4>{openedEmail.subject || '(No subject)'}</h4>
           <time>{formatDateTime(openedEmail.createdAt)}</time>
-          <div className="cp-email-detail-body">{isRichTextMarkup(openedEmail.body) ? <RichText value={openedEmail.body} /> : openedEmail.body || '(empty body)'}</div>
+          {showAutomationBrand && (
+            <div className="cp-email-detail-brand"><img src={genericLogo} alt={`${tenant?.name || 'Organization'} logo`} /></div>
+          )}
+          <div className={`cp-email-detail-body${showAutomationBrand ? ' cp-email-detail-body--branded' : ''}`} style={{ whiteSpace: isRichTextMarkup(openedEmail.body, true) ? 'normal' : 'pre-wrap' }}>{isRichTextMarkup(openedEmail.body, true) ? <RichText value={openedEmail.body} emailLayout /> : openedEmail.body || '(empty body)'}</div>
         </div>
       </Modal>}
     </div>

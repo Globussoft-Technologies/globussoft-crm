@@ -36,7 +36,7 @@ function applySavedOrder(rows, orderedIds, { unrankedFirst = false } = {}) {
 async function requireGenericTenant(req, res) {
   const tenant = await prisma.tenant.findUnique({
     where: { id: req.user.tenantId },
-    select: { id: true, name: true, vertical: true },
+    select: { id: true, name: true, vertical: true, ownerEmail: true },
   });
   if ((tenant?.vertical || "generic") !== "generic") {
     res.status(404).json({ error: "Generic CRM template metadata is not available for this vertical", code: "GENERIC_ONLY" });
@@ -100,6 +100,7 @@ router.get("/personalization-fields", async (req, res) => {
       { key: "contact.tags", label: "Tags", group: "Contact" },
       { key: "sender.name", label: "Sender Name", group: "Sender Details" },
       { key: "sender.email", label: "Sender Email", group: "Sender Details" },
+      { key: "organization.email", label: "Organization Email", group: "Sender Details" },
       { key: "sender.company", label: "Sender Company", group: "Sender Details" },
       { key: "enrollmentId", label: "Enrollment ID", group: "Campaign" },
       { key: "sequenceId", label: "Sequence ID", group: "Campaign" },
@@ -187,13 +188,13 @@ router.post("/preview", async (req, res) => {
       email: sample.email,
       phone: sample.phone,
       company: sample.company,
-      organization: { name: tenant.name || '' },
-      tenant: { name: tenant.name || '' },
+      organization: { name: tenant.name || '', email: tenant.ownerEmail || '' },
+      tenant: { name: tenant.name || '', email: tenant.ownerEmail || '' },
       customFields: (sample.leadCustomFieldValues || []).map(value => ({
         key: value.field?.fieldKey, label: value.field?.label,
         value: value.valueText ?? value.valueNumber ?? value.valueDate ?? value.valueBool ?? '',
       })),
-      sender: { name: tenant.name || '', email: '', company: tenant.name || '' },
+      sender: { name: tenant.name || '', email: tenant.ownerEmail || '', company: tenant.name || '' },
       enrollmentId: null,
       sequenceId: null,
     };

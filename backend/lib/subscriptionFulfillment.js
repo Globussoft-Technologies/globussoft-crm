@@ -221,6 +221,7 @@ async function fulfillSubscriptionOrder({
     tenantId, subscriptionId: subscription.id,
     title: 'CRM subscription purchased',
     message: `Your organization purchased the ${subscription.planName} plan. ${newStatus === 'SCHEDULED' ? 'The new period is scheduled to begin after your current plan ends.' : 'Your new plan is active.'}`,
+    emailEvent: 'purchased', subscription,
   });
 
   return { alreadyExists: false, subscription, expenseRecorded, posExpenseRecorded };

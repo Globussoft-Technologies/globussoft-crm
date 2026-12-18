@@ -413,6 +413,7 @@ async function sendContactNotifications({ form, settings, contact, submissionId,
           subject: emailTemplate?.subject ? renderContactNotification(emailTemplate.subject, contact, form) : `Thanks for contacting ${form.name}`,
           text: emailBody,
           ...(emailHtml ? { html: emailHtml } : {}),
+          includeTenantLogo: Boolean(emailTemplate?.body),
         });
         result.email = sent?.sent
           ? { sent: true }

@@ -135,6 +135,42 @@ describe('Generic CRM Lead Trash', () => {
     await waitFor(() => expect(restoredIds).toEqual([8, 7]));
   });
 
+  it('keeps the restore loader until every selected lead finishes and reports the count', async () => {
+    const pending = [];
+    fetchApi.mockImplementation((url) => {
+      if (url === '/api/table-column-prefs/leadTrash') return Promise.resolve({ availableColumns: [{ key: 'name', label: 'Name' }], visible: ['name'] });
+      if (url.includes('/restore')) return new Promise((resolve) => pending.push(resolve));
+      return Promise.resolve({ items: [{ id: 8, name: 'Newest copy', email: 'same@example.com', emailGroupChildren: [{ id: 7, name: 'Earlier copy', email: 'same@example.com' }] }], total: 1, leadTotal: 2 });
+    });
+    render(<LeadTrash />);
+    await screen.findByText('Newest copy');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all deleted leads on this page' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore selected (2)' }));
+    expect(screen.getByRole('status', { name: 'Restoring leads' })).toHaveTextContent('0 of 2 restored');
+    expect(notify.success).not.toHaveBeenCalled();
+    pending[0]({ restored: true });
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Restoring leads' })).toHaveTextContent('1 of 2 restored'));
+    expect(notify.success).not.toHaveBeenCalled();
+    pending[1]({ restored: true });
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Restoring leads' })).not.toBeInTheDocument());
+    expect(notify.success).toHaveBeenCalledWith('2 leads restored');
+  });
+
+  it('restores all deleted leads beyond the current page without selecting them', async () => {
+    fetchApi.mockImplementation((url) => {
+      if (url === '/api/table-column-prefs/leadTrash') return Promise.resolve({ availableColumns: [{ key: 'name', label: 'Name' }], visible: ['name'] });
+      if (url.includes('/restore')) return Promise.resolve({ restored: true });
+      if (url.includes('groupEmail=1')) return Promise.resolve({ items: [{ id: 7, name: 'Page lead' }], total: 3, leadTotal: 3 });
+      return Promise.resolve({ items: [{ id: 7, name: 'Page lead' }, { id: 8, name: 'Other page lead' }, { id: 9, name: 'Last page lead' }], total: 3 });
+    });
+    render(<LeadTrash />);
+    await screen.findByText('Page lead');
+    expect(screen.queryByRole('button', { name: 'Select all 3 deleted leads' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Restore all (3)' }));
+    await waitFor(() => expect(notify.success).toHaveBeenCalledWith('3 leads restored'));
+    expect(fetchApi.mock.calls.filter(([url]) => url.includes('/restore')).map(([url]) => Number(url.split('/')[4]))).toEqual([7, 8, 9]);
+  });
+
   it('filters deleted leads by a custom date range', async () => {
     render(<LeadTrash />);
     await screen.findByText('Old lead');

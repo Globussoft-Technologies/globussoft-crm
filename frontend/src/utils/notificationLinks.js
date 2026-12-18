@@ -3,6 +3,17 @@ export function resolveNotificationLink(notification, vertical) {
   const entityType = String(notification?.entityType || '').toLowerCase();
   const entityId = Number(notification?.entityId);
 
+  // Subscription notifications created before the deep link was added still
+  // have /settings stored in the database. Open the relevant settings panel.
+  if (
+    (entityType === 'subscription' || entityType === 'tenant-management')
+    && /subscription/i.test(String(notification?.title || ''))
+    && typeof link === 'string'
+    && /^\/settings(?:\/?|\?section=general)$/.test(link)
+  ) {
+    return '/settings?section=subscription';
+  }
+
   if (
     entityType === 'traveldiagnostic'
     && Number.isInteger(entityId)

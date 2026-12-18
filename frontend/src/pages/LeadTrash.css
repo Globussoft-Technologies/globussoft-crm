@@ -77,6 +77,10 @@ body[data-vertical="generic"] .lead-trash-heading { margin-bottom: 12px; }
 .lead-trash-pagination button { padding: 7px 10px; border: 1px solid var(--border-color, #d9deea); border-radius: 7px; background: #fff; cursor: pointer; }
 .lead-trash-pagination button:disabled { opacity: .45; cursor: default; }
 .lead-trash-dialog-backdrop { position: fixed; inset: 0; z-index: 1200; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(20, 25, 45, .48); }
+.lead-trash-restore-backdrop { position: fixed; inset: 0; z-index: 1300; display: grid; place-items: center; background: rgba(20, 25, 45, .42); }
+.lead-trash-restore-progress { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 220px; padding: 24px; border-radius: 12px; background: var(--card-bg, #fff); color: var(--text-primary, #17172b); box-shadow: 0 16px 40px rgba(20, 25, 45, .2); }
+.lead-trash-restore-spinner { color: var(--primary-color, var(--accent-color)); animation: lead-trash-restore-spin 1s linear infinite; }
+@keyframes lead-trash-restore-spin { to { transform: rotate(-360deg); } }
 .lead-trash-dialog { box-sizing: border-box; width: min(100%, 960px); max-height: calc(100vh - 40px); display: flex; flex-direction: column; padding: 24px; border: 1px solid #d9deea; border-radius: 14px; background: var(--card-bg, #fff); box-shadow: 0 20px 60px rgba(20, 25, 45, .22); color: var(--text-primary, #17172b); }
 .lead-trash-compare { min-height: 0; overflow: auto; margin-top: 16px; border: 1px solid #d9deea; border-radius: 8px; }
 .lead-trash-compare-head, .lead-trash-compare-row { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(240px, 2fr) minmax(240px, 2fr); min-width: 650px; }

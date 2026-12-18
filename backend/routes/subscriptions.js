@@ -524,6 +524,8 @@ router.patch('/:id/cancel', verifyToken, verifyRole(['ADMIN']), async (req, res)
       tenantId, subscriptionId: updated.id,
       title: 'CRM subscription cancelled',
       message: `Your organization's ${subscription.planName} subscription has been cancelled.`,
+      emailEvent: 'cancelled', subscription: updated,
+      accessUntil: remainingCoverage?.endDate || null,
     });
 
     res.json({

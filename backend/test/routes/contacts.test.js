@@ -417,6 +417,40 @@ describe('GET /api/contacts/:id/attachments/:attachId/preview', () => {
 });
 
 describe('GET /api/contacts — list', () => {
+  test('duplicateOnly filters before pagination and keeps both matching rows', async () => {
+    prisma.contact.findMany.mockResolvedValueOnce([
+      { id: 1, email: 'same@example.com', phone: null, name: 'A', company: null },
+      { id: 2, email: 'SAME@example.com', phone: null, name: 'B', company: null },
+      { id: 3, email: 'solo@example.com', phone: null, name: 'C', company: null },
+    ]).mockResolvedValueOnce([
+      { ...SAMPLE_CONTACT, id: 2, email: 'SAME@example.com' },
+      { ...SAMPLE_CONTACT, id: 1, email: 'same@example.com' },
+    ]);
+    prisma.contact.count.mockResolvedValueOnce(2);
+    const res = await request(makeApp()).get('/api/contacts?status=Lead&duplicateOnly=1&page=1&limit=10');
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(2);
+    expect(res.body.duplicateOnly).toBe(true);
+    expect(res.body.data.map((row) => row.id)).toEqual([2, 1]);
+    expect(prisma.contact.findMany.mock.calls[1][0].where.AND).toContainEqual({ id: { in: [1, 2] } });
+  });
+
+  test('duplicateOnly keeps matching emails in one expandable group', async () => {
+    prisma.contact.findMany.mockResolvedValueOnce([
+      { id: 1, email: 'same@example.com', phone: null, name: 'A', company: null },
+      { id: 2, email: 'same@example.com', phone: null, name: 'B', company: null },
+    ]).mockResolvedValueOnce([]).mockResolvedValueOnce([
+      { ...SAMPLE_CONTACT, id: 2, email: 'same@example.com', createdAt: new Date('2026-12-16') },
+      { ...SAMPLE_CONTACT, id: 1, email: 'same@example.com', createdAt: new Date('2026-12-15') },
+    ]);
+    prisma.contact.groupBy.mockResolvedValueOnce([{ email: 'same@example.com' }]);
+    prisma.contact.count.mockResolvedValueOnce(2).mockResolvedValueOnce(0);
+    const res = await request(makeApp()).get('/api/contacts?status=Lead&duplicateOnly=1&groupEmail=1&page=1&limit=10');
+    expect(res.status).toBe(200);
+    expect(res.body.total).toBe(1);
+    expect(res.body.leadTotal).toBe(2);
+    expect(res.body.data[0].emailGroupChildren.map((row) => row.id)).toEqual([1]);
+  });
   test('groups same-email Generic leads across pages with the newest as parent', async () => {
     prisma.contact.groupBy.mockResolvedValueOnce([
       { email: 'same@example.com', _max: { createdAt: new Date('2026-12-16') } },

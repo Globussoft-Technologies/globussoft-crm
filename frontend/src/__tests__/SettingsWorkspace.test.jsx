@@ -1,7 +1,15 @@
 import { useEffect, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render as rtlRender, screen, within } from "@testing-library/react";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import SettingsWorkspace, { SettingsSection } from "../components/settings/SettingsWorkspace";
+
+const render = (ui) => rtlRender(<MemoryRouter>{ui}</MemoryRouter>);
+
+function NavigateToSubscription() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate('/settings?section=subscription')}>Open subscription notification</button>;
+}
 
 function DraftForm({ onMount, onSave }) {
   const [value, setValue] = useState("");
@@ -22,6 +30,12 @@ function Fixture({ enabled = true, canManage = true, onMount = () => {}, onSave 
 }
 
 describe("Generic settings workspace", () => {
+  it("opens My Subscription when the route changes while Settings is mounted", () => {
+    render(<><NavigateToSubscription /><SettingsWorkspace enabled><SettingsSection section="general"><p>General panel</p></SettingsSection><SettingsSection section="subscription"><p>Subscription panel</p></SettingsSection></SettingsWorkspace></>);
+    fireEvent.click(screen.getByRole('button', { name: 'Open subscription notification' }));
+    expect(screen.getByText('Subscription panel')).toBeVisible();
+    expect(screen.getByText('General panel')).not.toBeVisible();
+  });
   it("navigates through the narrow-screen picker without losing an organization draft", () => {
     render(<Fixture />);
     fireEvent.change(screen.getByLabelText("Organization name"), { target: { value: "Unsaved workspace" } });
@@ -140,7 +154,7 @@ describe("Generic settings workspace", () => {
   it("falls back safely when permissions remove the active section", () => {
     const view = render(<Fixture />);
     fireEvent.click(screen.getByRole("button", { name: "Role recovery" }));
-    view.rerender(<Fixture canManage={false} />);
+    view.rerender(<MemoryRouter><Fixture canManage={false} /></MemoryRouter>);
     expect(screen.getByLabelText("Organization name")).toBeVisible();
     expect(screen.getByRole("heading", { name: "General", level: 2 })).toBeVisible();
   });
@@ -150,7 +164,7 @@ describe("Generic settings workspace", () => {
     const view = render(panels(true));
     fireEvent.click(screen.getByRole("button", { name: /Google Maps.*Manage integration/i }));
     expect(screen.getByText("Maps form")).toBeVisible();
-    view.rerender(panels(false));
+    view.rerender(<MemoryRouter>{panels(false)}</MemoryRouter>);
     expect(screen.getByRole("button", { name: /Callified.*Manage integration/i })).toBeVisible();
     expect(screen.queryByRole("button", { name: "All integrations" })).not.toBeInTheDocument();
   });

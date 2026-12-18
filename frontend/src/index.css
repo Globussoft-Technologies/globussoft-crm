@@ -4999,6 +4999,156 @@ body[data-vertical="generic"]
   scrollbar-gutter: stable;
 }
 
+body[data-vertical="generic"] .generic-template-editor-mode-tabs {
+  display: flex;
+  gap: 14px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+body[data-vertical="generic"] .generic-template-editor-mode-tabs button {
+  padding: 7px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+body[data-vertical="generic"] .generic-template-editor-mode-tabs button.active {
+  border-bottom-color: var(--primary-color, var(--accent-color));
+  color: var(--primary-color, var(--accent-color));
+}
+
+body[data-vertical="generic"] .generic-template-html-editor {
+  box-sizing: border-box;
+  width: 100%;
+  flex: 1 0 auto;
+  min-height: clamp(420px, 55vh, 600px);
+  padding: 16px;
+  resize: vertical;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--card-bg, #fff);
+  color: var(--text-primary);
+  font: 13px/1.5 monospace;
+}
+
+/* Imported email HTML often carries spacer rows and fixed heights. Keep the
+   Visual Editor compact without changing the HTML saved from the other tab. */
+body[data-vertical="generic"] .generic-template-visual-editor p,
+body[data-vertical="generic"] .generic-template-visual-editor div,
+body[data-vertical="generic"] .generic-template-visual-editor table,
+body[data-vertical="generic"] .generic-template-visual-editor tr,
+body[data-vertical="generic"] .generic-template-visual-editor td {
+  min-height: 0 !important;
+  height: auto !important;
+}
+
+body[data-vertical="generic"] .generic-template-visual-editor p {
+  margin-top: 0 !important;
+  margin-bottom: 10px !important;
+}
+
+body[data-vertical="generic"] .generic-template-visual-editor div,
+body[data-vertical="generic"] .generic-template-visual-editor table {
+  margin-top: 0 !important;
+  margin-bottom: 8px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+body[data-vertical="generic"] .generic-template-visual-editor td {
+  padding-top: 3px !important;
+  padding-bottom: 3px !important;
+}
+
+body[data-vertical="generic"] .generic-template-visual-editor br + br {
+  display: none;
+}
+
+body[data-vertical="generic"] .generic-template-live-preview {
+  min-width: 0;
+  min-height: 430px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+body[data-vertical="generic"] .generic-template-live-preview__heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: .8rem;
+}
+
+body[data-vertical="generic"] .generic-template-live-preview__heading small {
+  display: block;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+body[data-vertical="generic"] .generic-template-live-preview__modes {
+  display: flex;
+  gap: 4px;
+}
+
+body[data-vertical="generic"] .generic-template-live-preview__modes button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 2px 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: .72rem;
+  cursor: pointer;
+}
+
+body[data-vertical="generic"] .generic-template-live-preview__modes button.active {
+  border-color: var(--primary-color, var(--accent-color));
+  color: var(--primary-color, var(--accent-color));
+}
+
+body[data-vertical="generic"] .generic-template-live-preview__canvas {
+  display: flex;
+  justify-content: center;
+  flex: 1;
+  min-height: 380px;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  background: var(--surface-hover);
+}
+
+body[data-vertical="generic"] .generic-template-live-preview__canvas iframe {
+  width: 100%;
+  min-height: 380px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: #fff;
+}
+
+body[data-vertical="generic"] .generic-template-live-preview__canvas iframe.mobile {
+  width: min(100%, 280px);
+}
+
+@media (max-width: 1050px) {
+  body[data-vertical="generic"] .generic-template-modal__layout--email-preview {
+    grid-template-columns: minmax(0, 1fr) 220px !important;
+  }
+  body[data-vertical="generic"] .generic-template-modal__layout--html {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  body[data-vertical="generic"] .generic-template-live-preview {
+    grid-column: 1 / -1;
+  }
+}
+
 body[data-vertical="generic"]
   .generic-template-modal
   .generic-template-modal__footer {
@@ -5020,6 +5170,50 @@ body[data-vertical="generic"] .generic-template-modal.card::before,
 body[data-vertical="generic"] .generic-template-modal.card:hover::before {
   display: none !important;
   content: none !important;
+}
+
+body[data-vertical="generic"] .generic-template-preview-modal.card,
+body[data-vertical="generic"] .generic-template-preview-modal.card:hover {
+  transform: none !important;
+  transition: none !important;
+  border-color: var(--border-color);
+  box-shadow: none !important;
+}
+
+body[data-vertical="generic"] .generic-template-preview-modal.card::before,
+body[data-vertical="generic"] .generic-template-preview-modal.card:hover::before {
+  display: none !important;
+  content: none !important;
+}
+
+body[data-vertical="generic"] .generic-template-modal__search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--input-bg);
+}
+
+body[data-vertical="generic"] .generic-template-modal__search-wrap svg {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+}
+
+body[data-vertical="generic"] .generic-template-modal__search-wrap .input-field {
+  min-width: 0;
+  width: 100%;
+  padding: 9px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body[data-vertical="generic"] .generic-template-modal__search-wrap:focus-within {
+  border-color: var(--accent-color);
 }
 
 body[data-vertical="generic"]

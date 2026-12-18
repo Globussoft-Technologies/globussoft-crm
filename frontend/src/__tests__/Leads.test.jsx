@@ -1,3 +1,6 @@
+// Use the shared contexts without importing the application's route tree.
+vi.mock('../App', () => import('../appContexts'));
+
 /**
  * Leads.jsx  client-side hardening tests for the Create-Lead form (#557 / HI-08)
  * + vertical-aware Lead form for the wellness tenant (#600)
@@ -6893,6 +6896,38 @@ describe('Leads extended Freshsales-parity columns', () => {
       '/api/contacts/201',
       expect.objectContaining({ method: 'PUT' }),
     );
+  });
+
+  it.each(['not required', 'NOT REQUIRED'])('recognizes saved %s as the configured status in the table and edit dialog', async (status) => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (typeof url === 'string' && url.startsWith('/api/contacts?status=Lead') && !opts) {
+        return Promise.resolve([{ ...EXTENDED_LEAD, status }]);
+      }
+      if (url === '/api/tenant-settings/generic.leadStatusStages') {
+        return Promise.resolve({ value: JSON.stringify([{ id: 'not-required', title: 'Not required', options: [
+          { id: 'not-required', label: 'Not required', status: 'Not required', negative: false },
+        ] }]) });
+      }
+      if (url === '/api/table-column-prefs/leads' && !opts) {
+        return Promise.resolve({ visible: ['name', 'status', 'lifecycleStage', 'actions'], availableColumns: [
+          { key: 'name', label: 'Name', lockedVisible: true },
+          { key: 'status', label: 'Status' }, { key: 'lifecycleStage', label: 'Status' },
+          { key: 'actions', label: 'Actions', lockedVisible: true },
+        ] });
+      }
+      return leadsFetchMock(url, opts);
+    });
+    renderLeads(genericAuth);
+    const selects = await screen.findAllByRole('combobox', { name: 'Edit Status for Aarav Sharma' });
+    await waitFor(() => selects.forEach((select) => {
+      expect(select).toHaveValue('Not required');
+      expect(within(select).queryByRole('option', { name: /\(current\)/ })).not.toBeInTheDocument();
+    }));
+    expect(fetchApiMock.mock.calls.some(([, opts]) => ['PUT', 'PATCH'].includes(opts?.method))).toBe(false);
+    fireEvent.click(screen.getByTitle('Edit lead'));
+    const editor = within(screen.getByRole('dialog', { name: 'Edit Lead' }));
+    expect(editor.getByLabelText('Status')).toHaveValue('Not required');
+    expect(editor.queryByRole('option', { name: /\(current\)/ })).not.toBeInTheDocument();
   });
 
   it('keeps a CRM status edit in the same lead list', async () => {

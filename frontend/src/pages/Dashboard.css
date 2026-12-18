@@ -1595,7 +1595,8 @@ body:has(.dashboard-page) .app-main > main.generic-page-content {
   position: relative;
 }
 
-.dashboard-scroll-hint--more::after {
+.dashboard-scroll-hint--more::after,
+.dashboard-scroll-hint-label {
   position: absolute;
   right: 0;
   bottom: 0;
@@ -1612,6 +1613,19 @@ body:has(.dashboard-page) .app-main > main.generic-page-content {
   letter-spacing: 0.01em;
   line-height: 1;
   pointer-events: none;
+}
+
+.dashboard-scroll-hint-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dashboard-scroll-hint-wrap > .dashboard-scroll-hint {
+  flex: 1 1 auto;
 }
 
 /* Laptop fallback: keep the same mixed-grid behavior as the wide layout while
@@ -2659,6 +2673,8 @@ body[data-vertical="generic"] .dashboard-leads-by-owner-card {
 
 .dashboard-leads-by-owner-tooltip-target {
   display: inline-block;
+  width: fit-content;
+  min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4085,6 +4101,17 @@ body[data-vertical="generic"] .dashboard-deal-outcome-card .dashboard-default-pi
 .dashboard-deals-by-owner-table th {
   color: var(--text-secondary);
   font-weight: 700;
+}
+
+.dashboard-deals-by-owner-table .dashboard-owner-tooltip-target {
+  display: inline-block;
+  width: fit-content;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
 }
 
 .dashboard-deals-by-owner-table td:nth-child(2),
@@ -6145,6 +6172,75 @@ body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid:is(.dashbo
 
 body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing .dashboard-card-drag-handle {
   touch-action: none;
+}
+
+/* All-time labels use their natural width until the actual heading needs
+   more room. Flex shrinking then wraps only at the space, never mid-word. */
+body[data-vertical="generic"] .dashboard-page :is(
+  .dashboard-masonry-grid > [data-dashboard-card] > div:has(> h3 + .dashboard-time-label > .dashboard-time-period),
+  .dashboard-masonry-grid > a[data-dashboard-card] .card > div:has(> h3 + .dashboard-time-label > .dashboard-time-period),
+  .dashboard-default-panel-head:has(> .dashboard-time-label > .dashboard-time-period),
+  .dashboard-pipeline-card-header:has(.dashboard-time-period),
+  .dashboard-kpi-heading:has(> .dashboard-kpi-period),
+  .dashboard-default-actions-head:has(> .dashboard-default-kpi-period)
+) {
+  flex-wrap: nowrap !important;
+  min-width: 0;
+}
+
+body[data-vertical="generic"] .dashboard-page :is(
+  .dashboard-masonry-grid > [data-dashboard-card] > div:has(> .dashboard-time-label > .dashboard-time-period) > h3,
+  .dashboard-masonry-grid > a[data-dashboard-card] .card > div:has(> .dashboard-time-label > .dashboard-time-period) > h3,
+  .dashboard-default-panel-head:has(> .dashboard-time-label > .dashboard-time-period) > div:first-child,
+  .dashboard-pipeline-card-header:has(.dashboard-time-period) > div:first-child,
+  .dashboard-kpi-heading:has(> .dashboard-kpi-period) > .dashboard-kpi-title-row,
+  .dashboard-default-actions-head:has(> .dashboard-default-kpi-period) > h2
+) {
+  flex: 1 1 max-content !important;
+  min-width: 0 !important;
+  max-width: 100%;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-pipeline-card-header:has(.dashboard-time-period) > div:last-child {
+  display: flex !important;
+  flex: 0 1 auto;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-time-label:has(> .dashboard-time-period),
+body[data-vertical="generic"] .dashboard-page :is(.dashboard-time-period, .dashboard-kpi-period, .dashboard-default-kpi-period) {
+  flex: 0 1 max-content !important;
+  min-width: min-content !important;
+  max-width: none !important;
+  overflow: visible;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: normal !important;
+  text-overflow: clip;
+  text-align: right !important;
+  line-height: 1.2;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-default-actions-head:has(> .dashboard-default-kpi-period) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-default-actions-head > .dashboard-default-kpi-period {
+  position: static;
+}
+
+body[data-vertical="generic"] .dashboard-page .dashboard-masonry-grid-editing :is(
+  div:has(> h3 + .dashboard-time-label > .dashboard-time-period),
+  .dashboard-pipeline-card-header:has(.dashboard-time-period),
+  .dashboard-default-panel-head:has(> .dashboard-time-label > .dashboard-time-period),
+  .dashboard-kpi-heading:has(> .dashboard-kpi-period),
+  .dashboard-default-actions-head:has(> .dashboard-default-kpi-period)
+) {
+  /* The 24px drag handle sits against the card's outer upper-right corner. */
+  padding-right: 16px !important;
+  box-sizing: border-box;
 }
 
 /* Short medium/form lists take only their content height in the fixed layout;

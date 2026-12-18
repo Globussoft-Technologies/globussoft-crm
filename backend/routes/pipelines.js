@@ -233,6 +233,9 @@ router.post("/", ...genericPipelineWriteOrAdmin, async (req, res) => {
     if (!name || !name.trim()) {
       return res.status(400).json({ error: "Pipeline name is required" });
     }
+    if (isGenericCrm(req) && name.length > 30) {
+      return res.status(400).json({ error: "Pipeline name cannot exceed 30 characters.", code: "PIPELINE_NAME_TOO_LONG" });
+    }
     if (isGenericCrm(req) && !/^[A-Za-z ]+$/.test(name.trim())) {
       return res.status(400).json({ error: "Pipeline name can contain only letters and spaces.", code: "PIPELINE_NAME_LETTERS_ONLY" });
     }
@@ -494,6 +497,9 @@ router.put("/:id", ...genericPipelineWriteOrAdmin, async (req, res) => {
 
     const { name, description } = req.body || {};
     const data = {};
+    if (isGenericCrm(req) && typeof name === "string" && name.length > 30) {
+      return res.status(400).json({ error: "Pipeline name cannot exceed 30 characters.", code: "PIPELINE_NAME_TOO_LONG" });
+    }
     if (isGenericCrm(req) && typeof name === "string" && name.trim() && !/^[A-Za-z ]+$/.test(name.trim())) {
       return res.status(400).json({ error: "Pipeline name can contain only letters and spaces.", code: "PIPELINE_NAME_LETTERS_ONLY" });
     }

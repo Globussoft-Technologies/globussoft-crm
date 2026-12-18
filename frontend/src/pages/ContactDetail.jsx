@@ -2233,7 +2233,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
               ? 'Patient details'
               : isWellness && t.key === 'deals'
                 ? 'Appointments'
-                : t.label;
+                : isGenericLeadsDetail && t.key === 'details' ? 'Lead details' : t.label;
             return (
               <button
                 key={t.key}

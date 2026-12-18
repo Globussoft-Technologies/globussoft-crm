@@ -774,6 +774,34 @@ describe('Generic lead status settings', () => {
   });
 });
 
+describe('Generic task assignment rule name validation', () => {
+  const key = KEYS.GENERIC_TASK_ASSIGNMENT_RULES;
+  const ruleFor = (name) => ({ id: 'rule-one', name, isActive: true, isDefault: true, mappings: [{ assignerRole: 'ADMIN', assigneeRole: 'MANAGER' }] });
+
+  test.each(['@@@', '12345', '  123 !!!  ', '😀'])('rejects names without letters: %s', async (name) => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic' });
+    const res = await request(makeApp()).put(`/api/tenant-settings/${key}`)
+      .set('Authorization', `Bearer ${tokenFor()}`).send({ value: JSON.stringify([ruleFor(name)]) });
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ error: 'Rule name cannot contain only numbers or symbols. Include at least one letter.', code: 'INVALID_TASK_ASSIGNMENT_RULES' });
+    expect(prisma.tenantSetting.upsert).not.toHaveBeenCalled();
+  });
+
+  test.each(['Rule #123', 'नियम 123'])('accepts names with a letter: %s', async (name) => {
+    prisma.tenant.findUnique.mockResolvedValue({ vertical: 'generic' });
+    const value = JSON.stringify([ruleFor(name)]);
+    prisma.tenantSetting.findUnique.mockResolvedValue(null);
+    prisma.tenantSetting.upsert.mockResolvedValue({ id: 30, key, value, category: 'task-assignment' });
+    const res = await request(makeApp()).put(`/api/tenant-settings/${key}`)
+      .set('Authorization', `Bearer ${tokenFor()}`).send({ value });
+    expect(res.status).toBe(200);
+    expect(prisma.tenantSetting.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId_key: { tenantId: 1, key } },
+      create: expect.objectContaining({ value }),
+    }));
+  });
+});
+
 describe('DELETE /api/tenant-settings/:key — RBAC gate', () => {
   test('USER role cannot DELETE (403 RBAC_DENIED) and never touches DB', async () => {
     const res = await request(makeApp())

@@ -1,3 +1,6 @@
+// Use the shared contexts without importing the application's route tree.
+vi.mock('../App', () => import('../appContexts'));
+
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -206,6 +209,7 @@ describe('ContactDetail — current profile contract', () => {
     fireEvent.click(customize);
     const manager = within(screen.getByRole('dialog', { name: 'Customize lead statuses' }));
     fireEvent.click(manager.getByRole('button', { name: 'Delete stage Contacted' }));
+    await waitFor(() => expect(manager.queryByDisplayValue('Contacted')).not.toBeInTheDocument());
     fireEvent.click(manager.getByRole('button', { name: 'Add status', exact: true }));
     fireEvent.change(manager.getByLabelText('Stage 6 status 1 name'), { target: { value: 'Follow up' } });
     fireEvent.click(manager.getByRole('button', { name: 'Move Follow up up' }));
@@ -215,6 +219,18 @@ describe('ContactDetail — current profile contract', () => {
     expect(pipeline.queryByRole('button', { name: 'Contacted' })).toBeNull();
     expect(pipeline.getAllByRole('button').map((button) => button.textContent)).toEqual(['New', 'Interested', 'Qualified / Unqualified ', 'Lost', 'Follow up', 'Won / Churned ']);
     expect(fetchApiMock).toHaveBeenCalledWith('/api/tenant-settings/generic.leadStatusStages', expect.objectContaining({ method: 'PUT' }));
+  });
+
+  it('recognizes a configured generic status despite different capitalization in the saved lead', async () => {
+    const baseFetch = makeFetchImpl({ contact: { kind: 'ok', data: { ...BASE_CONTACT, status: 'not required' } } });
+    fetchApiMock.mockImplementation((url, options) => url === '/api/tenant-settings/generic.leadStatusStages'
+      ? Promise.resolve({ value: JSON.stringify([{ id: 'not-required', title: 'Not required', options: [
+        { id: 'not-required', label: 'Not required', status: 'Not required', negative: false },
+      ] }]) }) : baseFetch(url, options));
+    renderPage({ listType: 'leads', vertical: 'generic', renderBackdrop: false });
+    const pipeline = within(await screen.findByRole('group', { name: 'Lead status stages' }));
+    expect(await pipeline.findByRole('button', { name: 'Not required' })).toHaveClass('current');
+    expect(screen.queryByText(/^Current:/)).not.toBeInTheDocument();
   });
 
   it('loads saved generic lead statuses and keeps an existing deleted status visible', async () => {
@@ -954,7 +970,7 @@ describe('ContactDetail — current profile contract', () => {
         expect(profile.getAllByText('Added from the Leads table').length).toBeGreaterThanOrEqual(2);
       });
 
-      fireEvent.click(profile.getByRole('button', { name: 'Contact details' }));
+      fireEvent.click(profile.getByRole('button', { name: 'Lead details' }));
       const basicSection = profile.getByRole('button', { name: 'Collapse Basic information' }).closest('.cd-detail-section');
       const noteField = within(basicSection).getByText('Note').closest('.cd-basic-field');
       expect(within(noteField).getByText('Added from the Leads table')).toBeInTheDocument();
@@ -1002,7 +1018,7 @@ describe('ContactDetail — current profile contract', () => {
       expect(within(dialog).getByRole('img', { name: 'note attachment' })).toBeInTheDocument();
       fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
 
-      fireEvent.click(profile.getByRole('button', { name: 'Contact details' }));
+      fireEvent.click(profile.getByRole('button', { name: 'Lead details' }));
       const basicSection = profile.getByRole('button', { name: 'Collapse Basic information' }).closest('.cd-detail-section');
       const contactNoteField = within(basicSection).getByText('Note').closest('.cd-basic-field');
       fireEvent.click(within(contactNoteField).getByRole('button', { name: 'View details' }));
@@ -1175,7 +1191,8 @@ describe('ContactDetail — current profile contract', () => {
     renderPage({ vertical: 'generic', listType: 'leads', renderBackdrop: false });
     const profile = await getProfile();
 
-    fireEvent.click(profile.getByRole('button', { name: 'Contact details' }));
+    fireEvent.click(profile.getByRole('button', { name: 'Lead details' }));
+    expect(profile.getByRole('heading', { name: 'Lead details' })).toBeInTheDocument();
 
     const sourceField = profile.getByText('Source', { selector: '.cd-basic-field > span' }).closest('.cd-basic-field');
     const whatsappField = profile.getByText('WhatsApp Number', { selector: '.cd-basic-field > span' }).closest('.cd-basic-field');

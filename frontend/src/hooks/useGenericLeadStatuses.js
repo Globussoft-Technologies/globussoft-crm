@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
 import { AuthContext } from '../appContexts';
 import { fetchApi } from '../utils/api';
-import { genericLeadStatusLabel, genericLeadStatusValue } from '../utils/genericLeadStatus';
+import { findGenericLeadStatusOption, genericLeadStatusLabel, genericLeadStatusValue } from '../utils/genericLeadStatus';
 
 export const LEAD_STATUS_SETTING_KEY = 'generic.leadStatusStages';
 export const LEAD_STATUSES_CHANGED = 'crm:lead-statuses-changed';
@@ -63,6 +63,7 @@ export function useGenericLeadStatuses(enabled) {
   }, [enabled, scope]);
   const stages = state.scope === scope ? state.stages : DEFAULT_LEAD_STATUS_STAGES;
   const options = stages.flatMap((stage) => stage.options.map((option) => ({ value: option.backend, label: option.label })));
-  const label = (status) => options.find((option) => option.value === genericLeadStatusValue(status))?.label || genericLeadStatusLabel(status);
-  return { stages, options, label, scope, ready: state.scope === scope && state.ready, error: state.error };
+  const label = (status) => findGenericLeadStatusOption(status, options)?.label || genericLeadStatusLabel(status);
+  const value = (status) => findGenericLeadStatusOption(status, options)?.value || genericLeadStatusValue(status);
+  return { stages, options, label, value, scope, ready: state.scope === scope && state.ready, error: state.error };
 }

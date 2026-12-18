@@ -165,6 +165,39 @@ function makeApp() {
   return app;
 }
 
+describe.each(['post', 'put'])('%s pipeline name length', (method) => {
+  test.each([
+    ['generic', 30, true],
+    ['generic', 31, false],
+    ['wellness', 51, true],
+    ['travel', 51, true],
+  ])('%s accepts length %i: %s', async (vertical, length, accepted) => {
+    const name = 'A'.repeat(length);
+    const pipeline = { id: 50, name, tenantId: 1, isDefault: false };
+    prisma.pipeline.findFirst.mockResolvedValue({ ...pipeline, name: 'Old Name' });
+    prisma.pipeline.count.mockResolvedValue(1);
+    prisma.pipelineStage.findFirst.mockResolvedValue({ id: 7, name: 'New', tenantId: 1 });
+    prisma.pipeline.create.mockResolvedValue(pipeline);
+    prisma.pipeline.update.mockResolvedValue(pipeline);
+
+    const body = { name };
+    if (method === 'post' && vertical === 'generic') body.stages = [{ stageId: 7 }];
+    const res = await request(makeApp())[method](method === 'post' ? '/api/pipelines' : '/api/pipelines/50')
+      .set('Authorization', makeBearer({ vertical }))
+      .send(body);
+
+    expect(res.status).toBe(accepted ? (method === 'post' ? 201 : 200) : 400);
+    const write = method === 'post' ? prisma.pipeline.create : prisma.pipeline.update;
+    if (accepted) {
+      expect(write).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ name }) }));
+    } else {
+      expect(res.body.code).toBe('PIPELINE_NAME_TOO_LONG');
+      expect(res.body.error).toBe('Pipeline name cannot exceed 30 characters.');
+      expect(write).not.toHaveBeenCalled();
+    }
+  });
+});
+
 beforeEach(() => {
   prisma.$transaction.mockClear();
   prisma.pipeline.findMany.mockReset();

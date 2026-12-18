@@ -1852,6 +1852,7 @@ export default function Inbox({
                 />
                 <button
                   type="button"
+                  className="inbox-attach-files"
                   onClick={() => composeFileInputRef.current?.click()}
                   disabled={composeAttachments.length >= MAX_ATTACHMENTS}
                   style={{
@@ -1859,10 +1860,7 @@ export default function Inbox({
                     alignItems: "center",
                     gap: "0.4rem",
                     padding: "0.4rem 0.75rem",
-                    background: "transparent",
-                    border: "1px solid var(--border-color)",
                     borderRadius: "6px",
-                    color: "var(--text-secondary)",
                     fontSize: "0.8rem",
                     cursor:
                       composeAttachments.length >= MAX_ATTACHMENTS ? "not-allowed" : "pointer",

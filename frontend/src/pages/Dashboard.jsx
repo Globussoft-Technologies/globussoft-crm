@@ -239,7 +239,7 @@ function DashboardDateTooltip({ label }) {
   </>;
 }
 
-function DashboardActionButton({ tooltip, tooltipClassName, inlineTooltip = false, children, onPointerEnter, onPointerLeave, onMouseEnter, onMouseLeave, onFocus, onBlur, ...props }) {
+function DashboardActionButton({ tooltip, tooltipClassName, inlineTooltip = false, dismissOnScroll = false, children, onPointerEnter, onPointerLeave, onMouseEnter, onMouseLeave, onFocus, onBlur, ...props }) {
   const buttonRef = useRef(null);
   const tooltipRef = useRef(null);
   const [tooltipPosition, setTooltipPosition] = useState(null);
@@ -248,6 +248,16 @@ function DashboardActionButton({ tooltip, tooltipClassName, inlineTooltip = fals
     if (rect) setTooltipPosition({ left: rect.left + rect.width / 2, top: rect.bottom + 8, aboveTop: rect.top - 8, placement: 'below' });
   };
   const hideTooltip = () => setTooltipPosition(null);
+  useEffect(() => {
+    if (!dismissOnScroll || !tooltipPosition) return undefined;
+    const hide = () => setTooltipPosition(null);
+    window.addEventListener('scroll', hide, true);
+    window.addEventListener('resize', hide);
+    return () => {
+      window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('resize', hide);
+    };
+  }, [dismissOnScroll, tooltipPosition]);
   useEffect(() => {
     if (!tooltipPosition || !tooltipRef.current) return;
     const tooltipRect = tooltipRef.current.getBoundingClientRect();
@@ -586,7 +596,7 @@ function DashboardBarList({ rows, valueKey, labelKey, formatValue, variant = 'de
   </div>;
 }
 
-function DashboardScrollHint({ children, className = '', style }) {
+function DashboardScrollHint({ children, className = '', style, fixedHint = false }) {
   const scrollRef = useRef(null);
   const [showMore, setShowMore] = useState(false);
   useEffect(() => {
@@ -611,7 +621,9 @@ function DashboardScrollHint({ children, className = '', style }) {
       window.removeEventListener('resize', update);
     };
   }, [children]);
-  return <div ref={scrollRef} className={`dashboard-scroll-hint ${className}${showMore ? ' dashboard-scroll-hint--more' : ''}`} style={style}>{children}</div>;
+  const list = <div ref={scrollRef} className={`dashboard-scroll-hint ${className}${showMore && !fixedHint ? ' dashboard-scroll-hint--more' : ''}`} style={style}>{children}</div>;
+  if (!fixedHint) return list;
+  return <div className="dashboard-scroll-hint-wrap">{list}{showMore && <span className="dashboard-scroll-hint-label" aria-hidden="true">Scroll for more ↓</span>}</div>;
 }
 
 function DashboardHorizontalScroll({ children, className = '', style }) {
@@ -655,7 +667,7 @@ function DashboardTooltipCell({ value, onTooltipEnter, onTooltipLeave }) {
   return <span className="dashboard-recent-lead-cell" aria-label={text} onPointerEnter={show} onFocus={show} onPointerLeave={hide} onBlur={onTooltipLeave}><span className="dashboard-tooltip-cell-text">{text}</span></span>;
 }
 
-function DashboardMediumList({ rows, navigate }) {
+function DashboardMediumList({ rows, navigate, generic = false }) {
   const [open, setOpen] = useState(false);
   const filterRef = useRef(null);
   const mediumRows = useMemo(
@@ -722,13 +734,13 @@ function DashboardMediumList({ rows, navigate }) {
         </div>
       </div>}
     </div>
-    {!visibleRows.length ? <p className="dashboard-default-empty dashboard-medium-filter-empty">No selected mediums. Choose one above.</p> : <DashboardScrollHint className="dashboard-medium-list dashboard-medium-list-scroll">
+    {!visibleRows.length ? <p className="dashboard-default-empty dashboard-medium-filter-empty">No selected mediums. Choose one above.</p> : <DashboardScrollHint className="dashboard-medium-list dashboard-medium-list-scroll" fixedHint={generic}>
       {visibleRows.map((row) => {
         const label = String(row.label).trim();
         const value = Number(row?.value) || 0;
         return <div key={label} className="dashboard-medium-row">
           <div className="dashboard-medium-row-heading">
-            <button type="button" className="dashboard-medium-row-label" title={label} aria-label={`View leads from ${label}`} onClick={() => navigate(leadsPathForMedium(label))}>{label}</button>
+            {generic ? <DashboardActionButton type="button" className="dashboard-medium-row-label" tooltip={label} dismissOnScroll aria-label={`View leads from ${label}`} onClick={() => navigate(leadsPathForMedium(label))}>{label}</DashboardActionButton> : <button type="button" className="dashboard-medium-row-label" title={label} aria-label={`View leads from ${label}`} onClick={() => navigate(leadsPathForMedium(label))}>{label}</button>}
             <strong className="dashboard-medium-row-count">{value}</strong>
           </div>
         </div>;
@@ -801,13 +813,13 @@ function DashboardWebFormList({ rows, navigate, generic = false }) {
         </div>
       </div>}
     </div>
-    {!visibleRows.length ? <p className="dashboard-default-empty dashboard-medium-filter-empty">No selected web forms. Choose one above.</p> : <DashboardScrollHint className="dashboard-medium-list dashboard-medium-list-scroll">
+    {!visibleRows.length ? <p className="dashboard-default-empty dashboard-medium-filter-empty">No selected web forms. Choose one above.</p> : <DashboardScrollHint className="dashboard-medium-list dashboard-medium-list-scroll" fixedHint={generic}>
       {visibleRows.map((row) => {
         const label = String(row.label).trim();
         const value = Number(row?.value) || 0;
         return <div key={label} className="dashboard-medium-row">
           <div className="dashboard-medium-row-heading">
-            <button type="button" className="dashboard-medium-row-label" title={label} aria-label={`View leads from ${label}`} onClick={() => navigate(leadsPathForWebForm(label))}>{label}</button>
+            {generic ? <DashboardActionButton type="button" className="dashboard-medium-row-label" tooltip={label} dismissOnScroll aria-label={`View leads from ${label}`} onClick={() => navigate(leadsPathForWebForm(label))}>{label}</DashboardActionButton> : <button type="button" className="dashboard-medium-row-label" title={label} aria-label={`View leads from ${label}`} onClick={() => navigate(leadsPathForWebForm(label))}>{label}</button>}
             <strong className="dashboard-medium-row-count">{value}</strong>
           </div>
         </div>;
@@ -894,14 +906,22 @@ function DashboardRecentLeads({ rows, showCountSelector = false, fixedVisibleLea
 
 function DashboardNewLeadsNotContactedTable({ leads }) {
   const [hoveredTooltip, setHoveredTooltip] = useState(null);
+  const tooltipRef = useRef(null);
   const showTooltip = (event, value) => {
     const rect = event.currentTarget.getBoundingClientRect();
     setHoveredTooltip({
       text: value,
-      left: Math.max(8, Math.min(window.innerWidth - 368, rect.left)),
+      left: Math.max(8, rect.left),
+      anchorLeft: Math.max(8, rect.left),
       top: Math.max(8, rect.top - 8),
     });
   };
+  useLayoutEffect(() => {
+    if (!hoveredTooltip || !tooltipRef.current) return;
+    const width = tooltipRef.current.getBoundingClientRect().width;
+    const left = Math.max(8, Math.min(window.innerWidth - width - 8, hoveredTooltip.anchorLeft));
+    if (left !== hoveredTooltip.left) setHoveredTooltip((current) => current === hoveredTooltip ? { ...current, left } : current);
+  }, [hoveredTooltip]);
   const daysSinceCreated = (createdAt) => {
     const timestamp = Date.parse(createdAt || '');
     if (!Number.isFinite(timestamp)) return '—';
@@ -935,7 +955,7 @@ function DashboardNewLeadsNotContactedTable({ leads }) {
       </tr>)}</tbody>
     </table>}
   </DashboardHorizontalScroll>
-  {hoveredTooltip && typeof document !== 'undefined' && createPortal(<div className="dashboard-recent-lead-tooltip" role="tooltip" style={{ left: hoveredTooltip.left, top: hoveredTooltip.top }}>{hoveredTooltip.text}</div>, document.body)}
+  {hoveredTooltip && typeof document !== 'undefined' && createPortal(<div ref={tooltipRef} className="dashboard-recent-lead-tooltip" role="tooltip" style={{ left: hoveredTooltip.left, top: hoveredTooltip.top }}>{hoveredTooltip.text}</div>, document.body)}
   </>;
 }
 
@@ -1181,17 +1201,72 @@ function DashboardDealOutcomeCard({ title, stage, count, pipelines, selectedPipe
   </section>;
 }
 
+function pointerIsOverDashboardText(element, clientX, clientY) {
+  if (!element?.isConnected || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
+  const bounds = element.getBoundingClientRect();
+  if (clientX < bounds.left || clientX > bounds.right || clientY < bounds.top || clientY > bounds.bottom) return false;
+  const range = element.ownerDocument.createRange();
+  range.selectNodeContents(element);
+  const textRects = typeof range.getClientRects === 'function' ? Array.from(range.getClientRects()) : [bounds];
+  return textRects.some((rect) => clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom);
+}
+
 function DashboardDealsByOwner({ rows, pipelines, selectedPipelineId, onPipelineChange, navigate, moneyOptions, currency, containerProps = {}, children, ...itemProps }) {
   const [hoveredTooltip, setHoveredTooltip] = useState(null);
+  const tooltipTargetRef = useRef(null);
+  const tooltipRef = useRef(null);
   const selectedPipelineName = pipelines.find((pipeline) => String(pipeline.id) === String(selectedPipelineId))?.name || 'No pipeline selected';
-  const showTooltip = (event, text, anchorOverride = null) => {
-    const pointerTarget = typeof document !== 'undefined' && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)
-      ? document.elementFromPoint(event.clientX, event.clientY)
-      : null;
-    const anchor = anchorOverride || pointerTarget?.closest?.('td') || event.target?.closest?.('td') || event.currentTarget;
-    const rect = anchor.getBoundingClientRect();
-    setHoveredTooltip({ text, left: Math.max(8, Math.min(window.innerWidth - 368, rect.left)), top: Math.max(8, rect.top - 8) });
+  const hideTooltip = () => {
+    tooltipTargetRef.current = null;
+    setHoveredTooltip(null);
   };
+  const showTooltip = (event, text) => {
+    if (!pointerIsOverDashboardText(event.currentTarget, event.clientX, event.clientY)) {
+      hideTooltip();
+      return;
+    }
+    tooltipTargetRef.current = event.currentTarget;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const left = Math.max(8, rect.left);
+    const top = Math.max(8, rect.top - 8);
+    setHoveredTooltip((current) => current?.text === text && current.anchorLeft === left && current.top === top ? current : { text, left, anchorLeft: left, top });
+  };
+  useLayoutEffect(() => {
+    if (!hoveredTooltip || !tooltipRef.current) return;
+    const width = tooltipRef.current.getBoundingClientRect().width;
+    const left = Math.max(8, Math.min(window.innerWidth - width - 8, hoveredTooltip.anchorLeft));
+    if (left !== hoveredTooltip.left) setHoveredTooltip((current) => current === hoveredTooltip ? { ...current, left } : current);
+  }, [hoveredTooltip]);
+  useEffect(() => {
+    if (!hoveredTooltip) return undefined;
+    const hide = () => {
+      tooltipTargetRef.current = null;
+      setHoveredTooltip(null);
+    };
+    const checkPointer = (event) => {
+      const target = tooltipTargetRef.current;
+      if (!target?.contains(event.target) || !pointerIsOverDashboardText(target, event.clientX, event.clientY)) hide();
+    };
+    document.addEventListener('pointermove', checkPointer);
+    document.addEventListener('mousemove', checkPointer);
+    document.addEventListener('mouseleave', hide);
+    document.addEventListener('pointerleave', hide);
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('scroll', hide, true);
+    window.addEventListener('resize', hide);
+    window.addEventListener('blur', hide);
+    return () => {
+      document.removeEventListener('pointermove', checkPointer);
+      document.removeEventListener('mousemove', checkPointer);
+      document.removeEventListener('mouseleave', hide);
+      document.removeEventListener('pointerleave', hide);
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('resize', hide);
+      window.removeEventListener('blur', hide);
+    };
+  }, [hoveredTooltip]);
+  const tooltipText = (value) => <span className="dashboard-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, String(value))} onMouseEnter={(event) => showTooltip(event, String(value))} onPointerMove={(event) => showTooltip(event, String(value))} onMouseMove={(event) => showTooltip(event, String(value))} onPointerLeave={hideTooltip} onMouseLeave={hideTooltip}>{value}</span>;
   const { className = '', style = {}, ...restContainerProps } = containerProps;
   const { className: injectedClassName = '', style: injectedStyle = {}, ...injectedProps } = itemProps;
   return <section {...restContainerProps} {...injectedProps} className={`dashboard-default-panel dashboard-deals-by-owner-card card ${className} ${injectedClassName}`} style={{ ...style, ...injectedStyle }}>
@@ -1209,39 +1284,77 @@ function DashboardDealsByOwner({ rows, pipelines, selectedPipelineId, onPipeline
           <col style={{ width: '12%' }} />
           <col style={{ width: '40%' }} />
         </colgroup>
-        <thead><tr>{['#.', 'Name', 'Deals', 'Total amount'].map((heading) => <th key={heading} onPointerEnter={(event) => showTooltip(event, heading)} onMouseEnter={(event) => showTooltip(event, heading)} onFocus={(event) => showTooltip(event, heading)} onPointerLeave={() => setHoveredTooltip(null)} onMouseLeave={() => setHoveredTooltip(null)} onBlur={() => setHoveredTooltip(null)}>{heading}</th>)}</tr></thead>
+        <thead><tr>{['#.', 'Name', 'Deals', 'Total amount'].map((heading) => <th key={heading}>{tooltipText(heading)}</th>)}</tr></thead>
         <tbody>{rows.map((row, index) => {
           const path = dashboardDealOwnerPath(selectedPipelineId, row.ownerId);
           const rowValues = [index + 1 + '.', row.name, Number(row.count) || 0, formatMoneyCompact(Number(row.totalAmount) || 0, { ...moneyOptions, currency })];
-          const rowContent = rowValues.map((value, valueIndex) => <td key={`${row.ownerId || 'unassigned'}-${valueIndex}`} style={valueIndex === 0 ? { width: 34, minWidth: 34, whiteSpace: 'nowrap' } : undefined} onPointerEnter={(event) => showTooltip(event, String(value))} onMouseEnter={(event) => showTooltip(event, String(value))} onFocus={(event) => showTooltip(event, String(value))} onPointerLeave={() => setHoveredTooltip(null)} onMouseLeave={() => setHoveredTooltip(null)} onBlur={() => setHoveredTooltip(null)}>{value}</td>);
+          const rowContent = rowValues.map((value, valueIndex) => <td key={`${row.ownerId || 'unassigned'}-${valueIndex}`} style={valueIndex === 0 ? { width: 34, minWidth: 34, whiteSpace: 'nowrap' } : undefined}>{tooltipText(value)}</td>);
           return row.ownerId === null || row.ownerId === undefined
             ? <tr key="unassigned">{rowContent}</tr>
             : <tr key={row.ownerId} role="button" tabIndex={0} data-href={path} aria-label={`View deals for ${row.name}`} onClick={() => navigate(path)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); navigate(path); } }} className="table-row-hover" style={{ cursor: 'pointer' }}>{rowContent}</tr>;
         })}</tbody>
       </table>
     </DashboardScrollHint>}
-    {hoveredTooltip && typeof document !== 'undefined' && createPortal(<div className="dashboard-recent-lead-tooltip" role="tooltip" style={{ left: hoveredTooltip.left, top: hoveredTooltip.top }}>{hoveredTooltip.text}</div>, document.body)}
+    {hoveredTooltip && typeof document !== 'undefined' && createPortal(<div ref={tooltipRef} className="dashboard-recent-lead-tooltip" role="tooltip" style={{ left: hoveredTooltip.left, top: hoveredTooltip.top }}>{hoveredTooltip.text}</div>, document.body)}
     {children}
   </section>;
 }
 
 export function DashboardLeadsBySalesOwner({ rows = [], navigate, preset = 'all', customRange, containerProps = {}, children, ...itemProps }) {
   const [hoveredTooltip, setHoveredTooltip] = useState(null);
-  const showTooltip = (event, text, anchorOverride = null) => {
-    const eventCell = event.clientX > 0 && event.clientY > 0 ? anchorOverride : event.target?.closest?.('td');
-    const anchor = eventCell || anchorOverride || event.currentTarget;
-    const rect = anchor.getBoundingClientRect();
+  const tooltipTargetRef = useRef(null);
+  const hideTooltip = () => {
+    tooltipTargetRef.current = null;
+    setHoveredTooltip(null);
+  };
+  const showTooltip = (event, value) => {
+    if (!pointerIsOverDashboardText(event.currentTarget, event.clientX, event.clientY)) {
+      hideTooltip();
+      return;
+    }
+    tooltipTargetRef.current = event.currentTarget;
+    const text = String(value);
+    const rect = event.currentTarget.getBoundingClientRect();
     // Estimate the rendered tooltip width from its content so short headers
     // are positioned beside the text instead of being treated as 360px wide.
     const tooltipWidth = Math.min(360, Math.max(60, text.length * 7 + 20), window.innerWidth - 16);
     const placeLeft = rect.right + tooltipWidth + 16 > window.innerWidth;
-    setHoveredTooltip({
+    const next = {
       text,
       left: placeLeft ? Math.max(8, rect.left - 8) : Math.min(window.innerWidth - tooltipWidth - 8, rect.right + 8),
       top: Math.max(8, rect.top + rect.height / 2),
       transform: placeLeft ? 'translate(-100%, -50%)' : 'translateY(-50%)',
-    });
+    };
+    setHoveredTooltip((current) => current?.text === next.text && current.left === next.left && current.top === next.top && current.transform === next.transform ? current : next);
   };
+  useEffect(() => {
+    if (!hoveredTooltip) return undefined;
+    const hide = () => {
+      tooltipTargetRef.current = null;
+      setHoveredTooltip(null);
+    };
+    const checkPointer = (event) => {
+      const target = tooltipTargetRef.current;
+      if (!target?.contains(event.target) || !pointerIsOverDashboardText(target, event.clientX, event.clientY)) hide();
+    };
+    document.addEventListener('pointermove', checkPointer);
+    document.addEventListener('mousemove', checkPointer);
+    document.addEventListener('mouseleave', hide);
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('scroll', hide, true);
+    window.addEventListener('resize', hide);
+    window.addEventListener('blur', hide);
+    return () => {
+      document.removeEventListener('pointermove', checkPointer);
+      document.removeEventListener('mousemove', checkPointer);
+      document.removeEventListener('mouseleave', hide);
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('resize', hide);
+      window.removeEventListener('blur', hide);
+    };
+  }, [hoveredTooltip]);
+  const tooltipText = (value) => <span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, value)} onMouseEnter={(event) => showTooltip(event, value)} onPointerMove={(event) => showTooltip(event, value)} onMouseMove={(event) => showTooltip(event, value)} onPointerLeave={hideTooltip} onMouseLeave={hideTooltip}>{value}</span>;
   const { className = '', style = {}, ...restContainerProps } = containerProps;
   const { className: injectedClassName = '', style: injectedStyle = {}, ...injectedProps } = itemProps;
   const assignedRows = rows.filter((row) => row.ownerId !== null && row.ownerId !== undefined);
@@ -1251,11 +1364,11 @@ export function DashboardLeadsBySalesOwner({ rows = [], navigate, preset = 'all'
     </div>
     {!assignedRows.length ? <p className="dashboard-default-empty">No leads by sales owner.</p> : <DashboardHorizontalScroll className="dashboard-leads-by-owner-scroll" style={{ overflowX: 'auto', minWidth: 0 }}>
       <table className="dashboard-leads-by-owner-table" style={{ width: '100%', minWidth: 0, borderCollapse: 'collapse', tableLayout: 'fixed', fontSize: 12 }}>
-        <thead><tr><th style={{ textAlign: 'left' }}><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, 'Sales owner')} onMouseEnter={(event) => showTooltip(event, 'Sales owner')} onMouseLeave={() => setHoveredTooltip(null)}>Sales owner</span></th><th style={{ textAlign: 'left' }}><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, 'Email')} onMouseEnter={(event) => showTooltip(event, 'Email')} onMouseLeave={() => setHoveredTooltip(null)}>Email</span></th><th><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, 'Assigned')} onMouseEnter={(event) => showTooltip(event, 'Assigned')} onMouseLeave={() => setHoveredTooltip(null)}>Assigned</span></th><th><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, 'Connected')} onMouseEnter={(event) => showTooltip(event, 'Connected')} onMouseLeave={() => setHoveredTooltip(null)}>Connected</span></th><th><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, 'Not connected')} onMouseEnter={(event) => showTooltip(event, 'Not connected')} onMouseLeave={() => setHoveredTooltip(null)}>Not connected</span></th><th aria-label="Actions" /></tr></thead>
+        <thead><tr>{['Sales owner', 'Email', 'Assigned', 'Connected', 'Not connected'].map((heading, index) => <th key={heading} style={index < 2 ? { textAlign: 'left' } : undefined}>{tooltipText(heading)}</th>)}<th aria-label="Actions" /></tr></thead>
         <tbody>{assignedRows.map((row) => {
-          const content = <><td><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, row.name)} onMouseEnter={(event) => showTooltip(event, row.name)} onFocus={(event) => showTooltip(event, row.name)} onMouseLeave={() => setHoveredTooltip(null)} onBlur={() => setHoveredTooltip(null)}>{row.name}</span></td><td><span className="dashboard-leads-by-owner-tooltip-target" onPointerEnter={(event) => showTooltip(event, row.email || '—')} onMouseEnter={(event) => showTooltip(event, row.email || '—')} onFocus={(event) => showTooltip(event, row.email || '—')} onMouseLeave={() => setHoveredTooltip(null)} onBlur={() => setHoveredTooltip(null)}>{row.email || '—'}</span></td><td>{Number(row.total) || 0}</td><td>{Number(row.connected) || 0}</td><td>{Number(row.left) || 0}</td></>;
+          const content = <>{[row.name, row.email || '—', Number(row.total) || 0, Number(row.connected) || 0, Number(row.left) || 0].map((value, index) => <td key={index}>{tooltipText(value)}</td>)}</>;
           const path = `/leads?assignee=${encodeURIComponent(row.ownerId)}`;
-          return <tr key={row.ownerId} role="button" tabIndex={0} aria-label={`Filter leads for ${row.name}`} data-href={path} onClick={() => navigate(path)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); navigate(path); } }} onPointerLeave={() => setHoveredTooltip(null)} className="table-row-hover" style={{ cursor: 'pointer' }}>{content}<td><DashboardActionButton type="button" className="dashboard-leads-by-owner-view" aria-label={`View leads for ${row.name}`} tooltip={`View leads for ${row.name}`} onClick={(event) => { event.stopPropagation(); navigate(path); }}><Eye size={15} aria-hidden="true" /></DashboardActionButton></td></tr>;
+          return <tr key={row.ownerId} role="button" tabIndex={0} aria-label={`Filter leads for ${row.name}`} data-href={path} onClick={() => navigate(path)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); navigate(path); } }} onPointerLeave={hideTooltip} className="table-row-hover" style={{ cursor: 'pointer' }}>{content}<td><DashboardActionButton type="button" className="dashboard-leads-by-owner-view" aria-label={`View leads for ${row.name}`} tooltip={`View leads for ${row.name}`} onClick={(event) => { event.stopPropagation(); navigate(path); }}><Eye size={15} aria-hidden="true" /></DashboardActionButton></td></tr>;
         })}</tbody>
       </table>
     </DashboardHorizontalScroll>}
@@ -1344,7 +1457,7 @@ function DefaultGenericDashboardLayout({ enabledWidgetKeys, kpis, pipelineRows, 
         {hasLowerRightWidgets && <div className="dashboard-default-column">
       {hasMedium && <section className="dashboard-default-panel dashboard-default-medium-panel card" aria-labelledby="dashboard-default-medium-title">
         <div className="dashboard-default-panel-head"><div><h2 id="dashboard-default-medium-title">Leads by Medium</h2><span>All-time lead sources</span></div><Activity size={18} aria-hidden="true" /></div>
-        <DashboardMediumList rows={leadMediums} navigate={navigate} />
+        <DashboardMediumList rows={leadMediums} navigate={navigate} generic />
       </section>}
       {hasForm && <section className="dashboard-default-panel dashboard-default-medium-panel dashboard-web-form-card card" aria-labelledby="dashboard-default-form-title">
         <div className="dashboard-default-panel-head"><div><h2 id="dashboard-default-form-title">Leads by Form</h2><span>All-time web-form leads</span></div><Activity size={18} aria-hidden="true" /></div>
@@ -2321,13 +2434,14 @@ export default function Dashboard() {
     if (!root) return undefined;
     root.querySelectorAll('[title], [data-tooltip]').forEach((element) => {
       const value = element.getAttribute('title') || element.getAttribute('data-tooltip');
-      if (!value || value.trim() === '?' || element.hasAttribute('data-tooltip')) {
+      if (!value || value.trim() === '?') {
         if (value?.trim() === '?') {
           element.removeAttribute('title');
           element.removeAttribute('data-tooltip');
         }
         return;
       }
+      if (element.getAttribute('data-tooltip') === value) return;
       element.setAttribute('data-tooltip', value);
       element.removeAttribute('title');
     });
@@ -2599,7 +2713,7 @@ export default function Dashboard() {
       {(showLeadsByMedium || showLeadsByForm || showLeadsByStatus || showTopCustomer) && <>
         {showLeadsByMedium && panelDatePresets('generic-leads-by-medium').map((preset, index) => <div key={`generic-leads-by-medium-${preset}-${index}`} data-dashboard-size-key="generic-leads-by-medium" className="card dashboard-medium-card dashboard-lead-widget" {...dashboardDragProps('generic-leads-by-medium')} style={{ ...dashboardPresetTone(preset), padding: '1.5rem', gridColumn: 'span 4', order: widgetOrder('generic-leads-by-medium'), cursor: isLayoutEditing ? 'grab' : 'default', display: 'flex', flexDirection: 'column' }}>
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: '1rem' }}><h3 style={{ fontSize: '1.1rem', fontWeight: 600, margin: 0 }}><DashboardMarqueeText always title={dashboardWidgetHeading('Leads by Medium', preset)}>{dashboardWidgetHeading('Leads by Medium', preset)}</DashboardMarqueeText></h3><DashboardTimeLabel preset={preset} customRange={configuredCustomRange('generic-leads-by-medium')} /></div>
-          <DashboardMediumList rows={dashboardRowsForPreset({ [preset]: widgetLeadStatsFor('generic-leads-by-medium', preset) }, preset, 'byMedium', leadMediums)} navigate={navigate} />
+          <DashboardMediumList rows={dashboardRowsForPreset({ [preset]: widgetLeadStatsFor('generic-leads-by-medium', preset) }, preset, 'byMedium', leadMediums)} navigate={navigate} generic />
         </div>)}
         {showLeadsByForm && panelDatePresets('generic-leads-by-form').map((preset, index) => <div key={`generic-leads-by-form-${preset}-${index}`} data-dashboard-size-key="generic-leads-by-form" className="card dashboard-medium-card dashboard-web-form-card dashboard-lead-widget" {...dashboardDragProps('generic-leads-by-form')} style={{ ...dashboardPresetTone(preset), padding: '1.5rem', gridColumn: 'span 4', order: widgetOrder('generic-leads-by-form'), cursor: isLayoutEditing ? 'grab' : 'default', display: 'flex', flexDirection: 'column' }}>
           <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: '1rem' }}><h3 style={{ fontSize: '1.1rem', fontWeight: 600, margin: 0 }}><DashboardMarqueeText always title={dashboardWidgetHeading('Leads by Form', preset)}>{dashboardWidgetHeading('Leads by Form', preset)}</DashboardMarqueeText></h3><DashboardTimeLabel preset={preset} customRange={configuredCustomRange('generic-leads-by-form')} /></div>

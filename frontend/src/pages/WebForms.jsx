@@ -3556,7 +3556,7 @@ function _TravelCustomizationEditor({ form, selection, onSelectionChange, applyD
   );
 }
 
-function GenericLiveCustomizationEditor({ form, fields, selection, onSelectionChange, applyDraft, logoUploadRef, uploadingLogo, onLogoUpload }) {
+function GenericLiveCustomizationEditor({ form, fields, selection, onSelectionChange, applyDraft, logoUploadRef, uploadingLogo, onLogoUpload, dismissAutofillOnScroll = false }) {
   const style = form.style;
   const livePreviewFrameRef = useRef(null);
   const [previewDevice, setPreviewDevice] = useState("desktop");
@@ -3566,6 +3566,31 @@ function GenericLiveCustomizationEditor({ form, fields, selection, onSelectionCh
   const previewViewportWidth = getWebFormPreviewViewportWidth(previewDevice);
   const formTitle = form.settings?.formTitle ?? form.formTitle ?? form.name ?? "";
   const [previewValues, setPreviewValues] = useState({});
+
+  useEffect(() => {
+    if (!dismissAutofillOnScroll) return undefined;
+    const frame = livePreviewFrameRef.current;
+    let previewWindow = null;
+    const dismissAutofill = () => {
+      // The preview is served from this app's origin. Blurring only its active
+      // field dismisses browser autofill without changing values or editor focus.
+      const activeField = frame?.contentDocument?.activeElement;
+      if (activeField?.matches('input, textarea, select, [contenteditable="true"]')) activeField.blur();
+    };
+    const bindPreviewScroll = () => {
+      previewWindow?.removeEventListener("scroll", dismissAutofill, true);
+      previewWindow = frame?.contentWindow;
+      previewWindow?.addEventListener("scroll", dismissAutofill, true);
+    };
+    window.addEventListener("scroll", dismissAutofill, true);
+    frame?.addEventListener("load", bindPreviewScroll);
+    bindPreviewScroll();
+    return () => {
+      window.removeEventListener("scroll", dismissAutofill, true);
+      frame?.removeEventListener("load", bindPreviewScroll);
+      previewWindow?.removeEventListener("scroll", dismissAutofill, true);
+    };
+  }, [dismissAutofillOnScroll]);
 
   useEffect(() => {
     setCustomCssDraft(String(style.customCss || ""));
@@ -5719,7 +5744,7 @@ function FieldCard({ field, index, leadFields, scope, onChange, onMove, onRemove
                 <span style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>Field type</span>
 
                 {formScope === "generic" && !isConditionalField && !isConditionalParentCandidate ? (
-                  <div className="input-field" aria-label={`Field type for ${field.label || field.sourceKey || `field ${index + 1}`}`} title="Field type cannot be changed" style={{ display: "flex", alignItems: "center", height: 34, boxSizing: "border-box", padding: "0 12px", color: "var(--text-secondary, #6b7280)", background: "var(--surface-muted, var(--input-bg, #f5f6f8))", cursor: "not-allowed" }}>
+                  <div className="input-field wf-field-type-readonly" aria-label={`Field type for ${field.label || field.sourceKey || `field ${index + 1}`}`} title="Field type cannot be changed" style={{ display: "flex", alignItems: "center", height: 34, boxSizing: "border-box", padding: "0 12px", color: "var(--text-secondary, #6b7280)", background: "var(--surface-muted, var(--input-bg, #f5f6f8))", cursor: "not-allowed" }}>
                     <span>{FIELD_TYPE_OPTIONS.find((item) => item.value === field.fieldType)?.label || field.fieldType}</span>
                   </div>
                 ) : <select
@@ -7572,6 +7597,11 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
   const [folderToDelete, setFolderToDelete] = useState(null);
   const [deletingFolder, setDeletingFolder] = useState(false);
   const [movingFormId, setMovingFormId] = useState(null);
+  const [existingFormFolder, setExistingFormFolder] = useState(null);
+  const [existingFormIds, setExistingFormIds] = useState([]);
+  const [addingExistingForms, setAddingExistingForms] = useState(false);
+  const createdFormFolderRef = useRef(null);
+  const pendingFolderFormRouteRef = useRef(null);
   const [openFormMenuId, setOpenFormMenuId] = useState(null);
   const [formMenuPosition, setFormMenuPosition] = useState({});
   const [creatingFolderForFormId, setCreatingFolderForFormId] = useState(null);
@@ -7807,6 +7837,12 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
   useEffect(() => {
     if (!navigateForm || loading) return;
+    // Generic creation and folder Save update the view before navigation finishes.
+    // Do not restore the previous view while its old URL is still being rendered.
+    if (pendingFolderFormRouteRef.current) {
+      if (routeFormId !== pendingFolderFormRouteRef.current.formId) return;
+      pendingFolderFormRouteRef.current = null;
+    }
     if (!routeFormId) {
       const storedDraft = readWebFormDraft(draftStorageKey);
       if (builderOpen && dirty && selectedForm?.id && String(storedDraft?.formId) === String(selectedForm.id)) {
@@ -10166,6 +10202,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
     clearWebFormDraft(draftStorageKey);
     setSelectedForm(normalizeForm(form, leadFields));
+    createdFormFolderRef.current = null;
 
 
 
@@ -10252,6 +10289,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
     setBuilderOpen(false);
 
     setDirty(false);
+    createdFormFolderRef.current = null;
 
   };
 
@@ -10449,6 +10487,10 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
       const normalized = normalizeForm(created, leadFields);
+      createdFormFolderRef.current = canViewFormLeads && folders.some((folder) => String(folder.id) === activeFolderId)
+        ? { formId: String(normalized.id), folderId: activeFolderId }
+        : null;
+      if (navigateForm && canViewFormLeads) pendingFolderFormRouteRef.current = { formId: String(normalized.id) };
 
 
 
@@ -11058,6 +11100,14 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
       clearWebFormDraft(draftStorageKey);
       setSaveStatus("saved");
       if (mode === "manual") notify.success("Form saved");
+      if (mode === "manual" && canViewFormLeads && createdFormFolderRef.current?.formId === formId) {
+        if (navigateForm) pendingFolderFormRouteRef.current = { formId: null };
+        setActiveFolderId(createdFormFolderRef.current.folderId);
+        createdFormFolderRef.current = null;
+        setSearch("");
+        setBuilderOpen(false);
+        openFormRoute(null);
+      }
 
 
 
@@ -11558,6 +11608,24 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
     if (!form || form.folderId === folder.id) return;
     const moved = await moveForm(form, String(folder.id));
     if (moved && activeFolderId !== "all") setActiveFolderId(String(folder.id));
+  };
+
+  const addExistingFormToFolder = async (event) => {
+    event.preventDefault();
+    if (!existingFormFolder || addingExistingForms || movingFormId !== null) return;
+    const selectedForms = forms.filter((form) => existingFormIds.includes(String(form.id)) && form.folderId !== existingFormFolder.id);
+    if (!selectedForms.length) return;
+    setAddingExistingForms(true);
+    try {
+      const failedIds = [];
+      for (const form of selectedForms) {
+        if (!await moveForm(form, String(existingFormFolder.id))) failedIds.push(String(form.id));
+      }
+      setExistingFormIds(failedIds);
+      if (!failedIds.length) setExistingFormFolder(null);
+    } finally {
+      setAddingExistingForms(false);
+    }
   };
 
   const createFolderForForm = async (event, form) => {
@@ -13474,6 +13542,13 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
 
 
+        /* Generic CRM fixed field types follow the active light/dark input palette. */
+        body[data-vertical="generic"] .web-form-builder-generic .input-field.wf-field-type-readonly {
+          background: var(--input-bg) !important;
+          color: var(--text-secondary) !important;
+          opacity: 1;
+        }
+
         .web-form-builder .input-field::placeholder {
 
 
@@ -14543,12 +14618,23 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
         .wf-folder-editor { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
         .wf-folder-editor .input-field { width: min(100%, 260px); }
         .wf-folder-manage { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-        .wf-folder-delete-overlay { position: fixed; inset: 0; z-index: 20010; display: grid; place-items: center; padding: 16px; background: rgba(3, 6, 16, 0.55); }
-        .wf-folder-delete-dialog { width: min(100%, 540px); padding: 24px; border: 1px solid var(--border-color); border-radius: 14px; background: var(--surface-color); color: var(--text-primary); box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28); }
+        .wf-folder-delete-overlay { position: fixed; inset: 0; z-index: 20010; display: grid; place-items: center; padding: 16px; background: var(--overlay-bg); }
+        .wf-folder-delete-dialog { width: min(100%, 540px); padding: 24px; border: 1px solid var(--border-color); border-radius: 14px; background: var(--modal-bg); color: var(--text-primary); box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28); }
         .wf-folder-delete-dialog h3 { margin: 0 0 10px; }
         .wf-folder-delete-dialog p { margin: 0 0 20px; color: var(--text-secondary); }
         .wf-folder-delete-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
         .wf-folder-delete-actions .wf-delete-folder-and-forms { background: #e44b45; border-color: #e44b45; color: #fff; }
+        .wf-folder-add-overlay { position: fixed; inset: 0; z-index: 20010; display: grid; place-items: center; padding: 16px; background: var(--overlay-bg); }
+        .wf-folder-add-dialog { width: min(100%, 540px); padding: 24px; box-sizing: border-box; border: 1px solid var(--border-color); border-radius: 14px; background: var(--modal-bg); color: var(--text-primary); box-shadow: 0 24px 70px rgba(0, 0, 0, 0.28); }
+        .wf-folder-add-dialog h3 { margin: 0 0 10px; }
+        .wf-folder-add-dialog p { margin: 0 0 20px; color: var(--text-secondary); }
+        .wf-folder-add-list { min-width: 0; max-height: min(320px, 40vh); overflow-y: auto; margin: 0 0 20px; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 8px; }
+        .wf-folder-add-list legend { padding: 0 4px; }
+        .wf-folder-add-option { display: flex; align-items: center; gap: 10px; padding: 8px 0; cursor: pointer; text-align: left; }
+        .wf-folder-add-option input { flex-shrink: 0; accent-color: var(--primary-color, var(--accent-color)); }
+        .wf-folder-add-option span { min-width: 0; overflow-wrap: anywhere; }
+        .wf-folder-add-actions, .wf-library-empty-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
+        .wf-folder-add-actions { justify-content: flex-end; }
         .wf-form-status-actions { display: flex; align-items: center; gap: 8px; }
         .wf-form-menu { position: relative; }
         .wf-form-menu-trigger { display: grid; place-items: center; flex: 0 0 30px; width: 30px; height: 30px; box-sizing: border-box; border: 1px solid var(--border-color); border-radius: 9px; background: var(--surface-color); color: var(--text-primary); cursor: pointer; transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease; }
@@ -21622,7 +21708,12 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
               <div style={{ width: 64, height: 64, borderRadius: 18, background: "rgba(91,107,255,0.16)", display: "grid", placeItems: "center", margin: "0 auto 12px", color: "#5b6bff" }}><ListChecks size={28} /></div>
               <h3>{search.trim() ? "No matching forms" : forms.length ? "No forms here yet" : "Create your first form"}</h3>
               <p>{search.trim() ? "Try a different search term." : forms.length && canViewFormLeads ? "Move a form here using its folder menu, or create a new form here." : forms.length ? "Create a new form to get started." : "Add contact fields, lead fields, custom inputs, and styling rules. The builder generates an embed snippet you can paste anywhere."}</p>
-              <button type="button" className="btn-primary" onClick={createForm}><Plus size={16} style={{ marginRight: 6, verticalAlign: "middle" }} />New form</button>
+              <div className="wf-library-empty-actions">
+                <button type="button" className="btn-primary" onClick={createForm}><Plus size={16} style={{ marginRight: 6, verticalAlign: "middle" }} />New form</button>
+                {canViewFormLeads && folders.some((folder) => String(folder.id) === activeFolderId) && (
+                  <button type="button" className="btn-secondary" disabled={!forms.some((form) => String(form.folderId) !== activeFolderId)} onClick={() => { setExistingFormIds([]); setExistingFormFolder(folders.find((folder) => String(folder.id) === activeFolderId)); }}><Plus size={16} aria-hidden="true" />Add existing form</button>
+                )}
+              </div>
             </div>
           ) : (
             <div className="wf-library-grid">
@@ -21723,6 +21814,26 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
           navigateForm(`/leads/${contactId}`);
         } : undefined}
       />}
+      {existingFormFolder && typeof document !== "undefined" ? createPortal(
+        <div className="wf-folder-add-overlay">
+          <form className="wf-folder-add-dialog" role="dialog" aria-modal="true" aria-labelledby="wf-folder-add-title" aria-describedby="wf-folder-add-description" onSubmit={addExistingFormToFolder} onKeyDown={(event) => { if (event.key === "Escape" && !addingExistingForms) setExistingFormFolder(null); }}>
+            <h3 id="wf-folder-add-title">Add existing form</h3>
+            <p id="wf-folder-add-description">Select forms to move into &quot;{existingFormFolder.name}&quot;.</p>
+            <fieldset className="wf-folder-add-list" disabled={addingExistingForms}>
+              <legend>Existing forms</legend>
+              {forms.filter((form) => form.folderId !== existingFormFolder.id).map((form, index) => (
+                <label key={form.id} className="wf-folder-add-option">
+                  <input type="checkbox" autoFocus={index === 0} checked={existingFormIds.includes(String(form.id))} onChange={(event) => { const checked = event.target.checked; setExistingFormIds((current) => checked ? [...current, String(form.id)] : current.filter((id) => id !== String(form.id))); }} />
+                  <span>{form.name}</span>
+                </label>
+              ))}
+            </fieldset>
+            <div className="wf-folder-add-actions">
+              <button type="button" className="btn-secondary" disabled={addingExistingForms} onClick={() => setExistingFormFolder(null)}>Cancel</button>
+              <button type="submit" className="btn-primary" disabled={!existingFormIds.length || addingExistingForms}>{addingExistingForms ? "Adding..." : `Add to folder${existingFormIds.length ? ` (${existingFormIds.length})` : ""}`}</button>
+            </div>
+          </form>
+        </div>, document.body) : null}
       {folderToDelete && typeof document !== "undefined" ? createPortal(
         <div className="wf-folder-delete-overlay">
           <div className="wf-folder-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="wf-folder-delete-title" aria-describedby="wf-folder-delete-description" onKeyDown={(event) => { if (event.key === "Escape" && !deletingFolder) setFolderToDelete(null); }}>
@@ -21850,7 +21961,7 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
                  </div>
                   </Section>
                  <Section id="wf-style" step={2} title="Customize text and colors" subtitle="Tune the copy, logo, font, colors, or add your own CSS so the embedded form matches your brand.">
-                    {selectedForm.scope === "generic" ? <GenericLiveCustomizationEditor form={selectedForm} fields={builderFields} selection={genericStyleSelection} onSelectionChange={setGenericStyleSelection} applyDraft={applyDraft} logoUploadRef={logoUploadRef} uploadingLogo={uploadingLogo} onLogoUpload={handleLogoUpload} /> : null}
+                    {selectedForm.scope === "generic" ? <GenericLiveCustomizationEditor form={selectedForm} fields={builderFields} selection={genericStyleSelection} onSelectionChange={setGenericStyleSelection} applyDraft={applyDraft} logoUploadRef={logoUploadRef} uploadingLogo={uploadingLogo} onLogoUpload={handleLogoUpload} dismissAutofillOnScroll={canViewFormLeads} /> : null}
                     {selectedForm.scope === "travel" ? <div className="web-form-builder-generic wf-travel-live-preview-scope"><GenericLiveCustomizationEditor form={selectedForm} fields={builderFields} selection={genericStyleSelection} onSelectionChange={setGenericStyleSelection} applyDraft={applyDraft} logoUploadRef={logoUploadRef} uploadingLogo={uploadingLogo} onLogoUpload={handleLogoUpload} /></div> : null}
                     {selectedForm.scope !== "generic" && selectedForm.scope !== "travel" ? <div className="wf-style-block">
                      <div className="wf-style-kicker">Logo and form text</div>

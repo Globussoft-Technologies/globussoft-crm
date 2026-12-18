@@ -1,3 +1,6 @@
+// Use the shared contexts without importing the application's route tree.
+vi.mock('../App', () => import('../appContexts'));
+
 /**
  * Dashboard.test.jsx — vitest coverage for the generic Dashboard KPI tiles.
  *
@@ -72,6 +75,35 @@ function renderDashboard(userOverride, initialEntry = '/dashboard') {
 }
 
 describe('<Dashboard />', () => {
+  it('updates the Total Deals tooltip when its initial zero is replaced by the loaded value', async () => {
+    const storageKey = 'generic-dashboard-customization:99988:1';
+    const widgets = [{ widgetKey: 'generic-total-deals', position: 0, isEnabled: true, datePresets: ['all'] }];
+    localStorage.setItem(storageKey, JSON.stringify(widgets));
+    localStorage.setItem(`${storageKey}:view-mode`, 'custom');
+    let finishStats;
+    const pendingStats = new Promise((resolveStats) => { finishStats = resolveStats; });
+    fetchApi.mockImplementation((url) => {
+      if (url === '/api/widgets/me') return Promise.resolve({ role: { id: 1, key: 'ADMIN' }, widgets, permittedWidgets: [{ key: 'generic-total-deals', title: 'Total Deals' }] });
+      if (url.startsWith('/api/deals/stats')) return pendingStats;
+      return Promise.resolve([]);
+    });
+    const { unmount } = renderDashboard({ tenant: { id: 99988, vertical: 'generic' } });
+    try {
+      const heading = await screen.findByText('Total Deals');
+      const card = heading.closest('.card');
+      const value = card.querySelector('h2');
+      await waitFor(() => expect(value).toHaveAttribute('data-tooltip', '0'));
+      finishStats({ totalDeals: 8 });
+      await waitFor(() => expect(value).toHaveTextContent(/^8$/));
+      expect(value).toHaveAttribute('data-tooltip', '8');
+      expect(value).not.toHaveAttribute('title');
+    } finally {
+      unmount();
+      localStorage.removeItem(storageKey);
+      localStorage.removeItem(`${storageKey}:view-mode`);
+    }
+  });
+
   it.each(['default', 'custom'])('removes retired cards from %s layouts, saved drafts, and customization', async (mode) => {
     const retired = [
       { key: 'generic-expected-revenue', title: 'Expected Revenue' },
@@ -143,12 +175,59 @@ describe('<Dashboard />', () => {
     const ownerRow = screen.getByRole('button', { name: 'Filter leads for Priya Sharma' });
     expect(ownerRow).toHaveTextContent('4');
     expect(ownerRow).toHaveTextContent('2');
-    fireEvent.pointerEnter(screen.getByText('priya@example.com'));
+    const emailText = screen.getByText('priya@example.com');
+    vi.spyOn(emailText, 'getBoundingClientRect').mockReturnValue({ left: 10, right: 160, top: 10, bottom: 30, height: 20 });
+    fireEvent.pointerEnter(emailText, { clientX: 20, clientY: 20 });
     expect(screen.getByRole('tooltip')).toHaveTextContent('priya@example.com');
     fireEvent.click(ownerRow);
     expect(navigate).toHaveBeenCalledWith('/leads?assignee=7');
     fireEvent.click(screen.getByRole('button', { name: 'View leads for Priya Sharma' }));
     expect(navigate).toHaveBeenCalledWith('/leads?assignee=7');
+  });
+
+  it('consistently triggers sales-owner lead tooltips on every heading and value, only over text', () => {
+    const navigate = vi.fn();
+    render(<DashboardLeadsBySalesOwner rows={[
+      { ownerId: 7, name: 'Priya Sharma', email: 'priya@example.com', total: 4, connected: 3, left: 1 },
+    ]} navigate={navigate} />);
+    const targets = Array.from(document.querySelectorAll('.dashboard-leads-by-owner-tooltip-target'));
+    expect(targets).toHaveLength(10);
+    for (const target of targets) vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({ left: 100, right: 300, top: 100, bottom: 120, height: 20 });
+    const rangeSpy = vi.spyOn(document, 'createRange').mockImplementation(() => ({
+      selectNodeContents: vi.fn(),
+      getClientRects: () => [{ left: 100, right: 160, top: 104, bottom: 116 }],
+    }));
+    try {
+      for (const target of targets) {
+        for (let repeat = 0; repeat < 2; repeat += 1) {
+          fireEvent.pointerEnter(target, { clientX: 120, clientY: 110 });
+          expect(screen.getByRole('tooltip')).toHaveTextContent(target.textContent);
+          fireEvent.pointerLeave(target);
+          expect(screen.queryByRole('tooltip')).toBeNull();
+          fireEvent.mouseEnter(target, { clientX: 250, clientY: 110 });
+          expect(screen.queryByRole('tooltip')).toBeNull();
+          fireEvent.mouseMove(target, { clientX: 120, clientY: 110 });
+          expect(screen.getByRole('tooltip')).toHaveTextContent(target.textContent);
+          fireEvent.mouseMove(target, { clientX: 250, clientY: 110 });
+          expect(screen.queryByRole('tooltip')).toBeNull();
+        }
+        fireEvent.pointerEnter(target, { clientX: 120, clientY: 110 });
+        fireEvent.scroll(window);
+        expect(screen.queryByRole('tooltip')).toBeNull();
+      }
+      fireEvent.mouseEnter(targets[0], { clientX: 120, clientY: 110 });
+      fireEvent.mouseMove(document.body, { clientX: 500, clientY: 400 });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      const row = screen.getByRole('button', { name: 'Filter leads for Priya Sharma' });
+      fireEvent.click(row);
+      fireEvent.keyDown(row, { key: 'Enter' });
+      fireEvent.keyDown(row, { key: ' ' });
+      fireEvent.click(screen.getByRole('button', { name: 'View leads for Priya Sharma' }));
+      expect(navigate).toHaveBeenCalledTimes(4);
+      expect(navigate.mock.calls.every(([path]) => path === '/leads?assignee=7')).toBe(true);
+    } finally {
+      rangeSpy.mockRestore();
+    }
   });
 
   it('shows an empty state when no sales-owner lead rows exist', () => {
@@ -365,6 +444,47 @@ describe('<Dashboard />', () => {
     expect(css).toMatch(/\.dashboard-page \.dashboard-default-medium-panel:hover[\s\S]*box-shadow: none !important/);
     expect(css).toMatch(/\.dashboard-page \.dashboard-default-medium-panel \.dashboard-medium-row[\s\S]*width: 100%/);
     expect(css).toMatch(/\.dashboard-medium-list-scroll[\s\S]*scrollbar-gutter: auto[\s\S]*scrollbar-width: none/);
+  });
+
+  it.each(['Form', 'Medium'])('keeps %s label tooltips outside the scroller and anchors the hint to its viewport', async (kind) => {
+    fetchApi.mockImplementation((url) => {
+      if (url.startsWith('/api/lead-reports/overview')) return Promise.resolve({
+        byWebForm: [{ label: 'Priya enquiry', value: 3 }, { label: 'Arjun enquiry', value: 2 }],
+        byMedium: [{ label: 'Priya campaign', value: 3 }, { label: 'Arjun campaign', value: 2 }],
+      });
+      return Promise.resolve([]);
+    });
+    renderDashboard({ tenant: { id: 99987, vertical: 'generic' } });
+    const label = kind === 'Form' ? 'Priya enquiry' : 'Priya campaign';
+    const button = await screen.findByRole('button', { name: `View leads from ${label}` });
+    const list = button.closest('.dashboard-medium-list-scroll');
+    const viewport = list.parentElement;
+    expect(viewport).toHaveClass('dashboard-scroll-hint-wrap');
+    Object.defineProperty(list, 'clientHeight', { configurable: true, value: 80 });
+    vi.spyOn(list, 'getBoundingClientRect').mockImplementation(() => ({ top: 0 }));
+    Array.from(list.children).forEach((row, index) => {
+      vi.spyOn(row, 'getBoundingClientRect').mockImplementation(() => ({ bottom: (index + 1) * 50 - list.scrollTop }));
+    });
+    fireEvent.resize(window);
+    const hint = within(viewport).getByText('Scroll for more ↓');
+    expect(hint.parentElement).toBe(viewport);
+    expect(list).not.toContainElement(hint);
+    expect(button).not.toHaveAttribute('data-tooltip');
+    expect(button).not.toHaveAttribute('title');
+    list.scrollTop = 10;
+    fireEvent.mouseEnter(button);
+    expect(screen.getByRole('tooltip')).toHaveTextContent(label);
+    expect(screen.getByRole('tooltip').parentElement).toBe(document.body);
+    fireEvent.scroll(list);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(list.scrollTop).toBe(10);
+    expect(within(viewport).getByText('Scroll for more ↓')).toBe(hint);
+    fireEvent.mouseEnter(button);
+    fireEvent.scroll(window);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    list.scrollTop = 20;
+    fireEvent.scroll(list);
+    expect(within(viewport).queryByText('Scroll for more ↓')).toBeNull();
   });
 
   it('keeps medium filter controls interactive while dashboard cards are draggable', () => {
@@ -995,8 +1115,26 @@ describe('<Dashboard />', () => {
     fireEvent.pointerEnter(emailCell);
     expect(await screen.findByRole('tooltip')).toHaveTextContent('new@example.com');
     fireEvent.pointerLeave(emailCell);
-    fireEvent.pointerEnter(screen.getByRole('columnheader', { name: 'Days since created' }).firstChild);
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Days since created');
+    const daysHeading = screen.getByRole('columnheader', { name: 'Days since created' }).firstChild;
+    const textLeft = window.innerWidth - 120;
+    const headingRectSpy = vi.spyOn(daysHeading, 'getBoundingClientRect').mockReturnValue({ left: textLeft, top: 300 });
+    let tooltipWidth = 100;
+    const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    const tooltipRectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+      return this.matches('.dashboard-recent-lead-tooltip') ? { width: tooltipWidth } : originalRect.call(this);
+    });
+    try {
+      for (const width of [100, 160]) {
+        tooltipWidth = width;
+        fireEvent.pointerEnter(daysHeading);
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('Days since created');
+        expect(screen.getByRole('tooltip')).toHaveStyle({ left: `${Math.min(textLeft, window.innerWidth - width - 8)}px`, top: '292px' });
+        fireEvent.pointerLeave(daysHeading);
+      }
+    } finally {
+      headingRectSpy.mockRestore();
+      tooltipRectSpy.mockRestore();
+    }
     const tableRows = screen.getByText('Older Lead').closest('tbody').querySelectorAll('tr');
     expect(tableRows[0]).toHaveTextContent('Older Lead');
     expect(screen.getByRole('button', { name: 'View new leads' })).toHaveAttribute(
@@ -1190,6 +1328,81 @@ describe('<Dashboard />', () => {
       .toHaveTextContent('Sales Pipeline');
     expect(screen.getByRole('combobox', { name: 'Sales owner pipeline' })).toHaveValue('7');
     expect(screen.getByRole('button', { name: 'View deals for Alex Sales' })).toHaveAttribute('data-href', '/pipeline?pipelineId=7&ownerId=11');
+    const table = document.querySelector('.dashboard-deals-by-owner-table');
+    const nameHeading = within(table).getByText('Name');
+    const nameCell = nameHeading.closest('th');
+    const dealsHeading = within(table).getByText('Deals');
+    const amountHeading = within(table).getByText('Total amount');
+    const ownerText = within(table).getByText('Alex Sales');
+    const textRects = new Map([
+      [nameHeading, { left: 100, right: 132, top: 108, bottom: 122 }],
+      [dealsHeading, { left: 410, right: 444, top: 108, bottom: 122 }],
+      [ownerText, { left: 100, right: 170, top: 148, bottom: 162 }],
+      [amountHeading, { left: window.innerWidth - 90, right: window.innerWidth - 12, top: 108, bottom: 122 }],
+    ]);
+    for (const [element, rect] of textRects) {
+      // Deliberately wider than the text, so whitespace must not trigger a tip.
+      vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({ left: rect.left, right: rect.left + 300, top: rect.top - 8, bottom: rect.bottom + 8 });
+    }
+    const rangeSpy = vi.spyOn(document, 'createRange').mockImplementation(() => {
+      let element;
+      return { selectNodeContents: (node) => { element = node; }, getClientRects: () => [textRects.get(element)] };
+    });
+    let tooltipWidth = 80;
+    const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    const tooltipRectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+      return this.matches('.dashboard-recent-lead-tooltip') ? { width: tooltipWidth } : originalRect.call(this);
+    });
+    try {
+      for (const width of [80, 140]) {
+        tooltipWidth = width;
+        const textLeft = textRects.get(amountHeading).left;
+        fireEvent.mouseEnter(amountHeading, { clientX: textLeft + 5, clientY: 115 });
+        expect(screen.getByRole('tooltip')).toHaveTextContent(/^Total amount$/);
+        expect(screen.getByRole('tooltip')).toHaveStyle({ left: `${Math.min(textLeft, window.innerWidth - width - 8)}px`, top: '92px' });
+        fireEvent.mouseLeave(amountHeading);
+      }
+      fireEvent.mouseEnter(nameCell);
+      fireEvent.focus(nameCell);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.mouseEnter(nameHeading, { clientX: 250, clientY: 115 });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.mouseMove(nameHeading, { clientX: 120, clientY: 128 });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.mouseMove(nameHeading, { clientX: 120, clientY: 115 });
+      expect(screen.getByRole('tooltip')).toHaveTextContent(/^Name$/);
+      fireEvent.mouseMove(nameHeading, { clientX: 250, clientY: 115 });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.mouseEnter(nameHeading, { clientX: 120, clientY: 115 });
+      fireEvent.mouseLeave(nameHeading, { relatedTarget: nameCell });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.pointerEnter(dealsHeading, { clientX: 425, clientY: 115 });
+      expect(screen.getByRole('tooltip')).toHaveTextContent(/^Deals$/);
+      fireEvent.pointerLeave(dealsHeading, { relatedTarget: nameCell });
+      fireEvent.pointerEnter(nameCell);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.mouseEnter(ownerText.closest('td'));
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.mouseEnter(ownerText, { clientX: 120, clientY: 155 });
+      expect(screen.getByRole('tooltip')).toHaveTextContent(/^Alex Sales$/);
+      fireEvent.scroll(table.closest('.dashboard-scroll-hint'));
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.mouseEnter(nameHeading, { clientX: 120, clientY: 115 });
+      fireEvent.scroll(window);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.mouseEnter(nameHeading, { clientX: 120, clientY: 115 });
+      fireEvent.mouseMove(document.body, { clientX: 600, clientY: 400 });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.mouseEnter(nameHeading, { clientX: 120, clientY: 115 });
+      fireEvent.mouseLeave(document);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      fireEvent.mouseEnter(nameHeading, { clientX: 120, clientY: 115 });
+      fireEvent.blur(window);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    } finally {
+      rangeSpy.mockRestore();
+      tooltipRectSpy.mockRestore();
+    }
   });
 
   it('keeps the missed-call lead aggregate while skipping the removed contact summary request', async () => {

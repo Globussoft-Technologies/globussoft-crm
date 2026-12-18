@@ -11189,7 +11189,7 @@ const Leads = ({ initialListState = null } = {}) => {
           // Generic CRM Status is the backend Contact.status field. It is
           // intentionally independent from lifecycleStageKey.
           value: isGeneric
-            ? genericLeadStatusValue(lead.status)
+            ? genericLeadStatuses.value(lead.status)
             : (configuredStage?.label || lead.status || "Lead"),
           type: "select",
           alwaysSelect: isGeneric && canLeadUpdate,
@@ -11232,7 +11232,7 @@ const Leads = ({ initialListState = null } = {}) => {
           field: "status",
           label: "Status",
           value: isGeneric
-            ? genericLeadStatusValue(lead.status)
+            ? genericLeadStatuses.value(lead.status)
             : (lead.status || "Lead"),
           type: "select",
           alwaysSelect: isGeneric && canLeadUpdate,
@@ -17964,9 +17964,10 @@ const Leads = ({ initialListState = null } = {}) => {
                   };
                   let control;
                   if (field.type === "status") {
+                    const statusValue = genericLeadStatuses.value(editForm[formKey]);
                     control = (
-                      <select id={inputId} className="input-field" value={editForm[formKey]} onChange={(event) => setValue(event.target.value)}>
-                        {editForm[formKey] && !genericLeadStatuses.options.some((option) => option.value === editForm[formKey]) && <option value={editForm[formKey]} disabled>{genericLeadStatuses.label(editForm[formKey])} (current)</option>}
+                      <select id={inputId} className="input-field" value={statusValue} onChange={(event) => setValue(event.target.value)}>
+                        {editForm[formKey] && !genericLeadStatuses.options.some((option) => option.value === statusValue) && <option value={statusValue} disabled>{genericLeadStatuses.label(editForm[formKey])} (current)</option>}
                         {genericLeadStatuses.options.map((option) => (
                           <option key={option.value} value={option.value}>{option.label}</option>
                         ))}

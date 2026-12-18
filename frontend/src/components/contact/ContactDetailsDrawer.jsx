@@ -721,7 +721,7 @@ export default function ContactDetailsDrawer({ contact, latestNote, onClose, onA
         <div className="cd-content">
           <div className="cd-content-toolbar">
             <div className="cd-title-row">
-              <h3>{isWellness ? 'Patient details' : 'Contact details'}</h3>
+              <h3>{isWellness ? 'Patient details' : genericLeadView ? 'Lead details' : 'Contact details'}</h3>
             </div>
 
             {isGeneric ? (

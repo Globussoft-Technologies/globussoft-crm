@@ -1456,6 +1456,30 @@ router.post("/contacts/import.csv", CONTACT_WRITE, contactImportUpload, async (r
         });
       }
     }
+    // Reject unknown Generic lead statuses before creating fields or writing
+    // any rows, so a mixed file cannot be partially imported.
+    if (isGeneric) {
+      const normalizeStatus = (value) => {
+        const key = String(value ?? "").trim().toLowerCase();
+        return ({ new: "lead", prospect: "contacted", customer: "won", junk: "unqualified" })[key] || key;
+      };
+      const stages = JSON.parse(await getSetting(req.user.tenantId, KEYS.GENERIC_LEAD_STATUS_STAGES, { coerce: String }));
+      const allowedStatuses = new Set(stages.flatMap((stage) => stage.options.flatMap((option) => (
+        [normalizeStatus(option.status), normalizeStatus(option.label)]
+      ))));
+      const unknownStatuses = new Map();
+      for (const sourceRow of rows) {
+        const mappedRow = Object.fromEntries(Object.entries(mapping).map(([source, target]) => [target, sourceRow[source]]));
+        const value = String(getSpreadsheetValue({ ...sourceRow, ...mappedRow }, ["status", "Status"])).trim();
+        if (value && !allowedStatuses.has(normalizeStatus(value))) unknownStatuses.set(normalizeStatus(value), value);
+      }
+      if (unknownStatuses.size) {
+        return res.status(400).json({
+          error: `Unknown lead status(es): ${[...unknownStatuses.values()].join(", ")}. Please manage your lead statuses first, then import again.`,
+          code: "UNKNOWN_LEAD_STATUSES",
+        });
+      }
+    }
     let lifecycleOptions = [];
     if (isGeneric) lifecycleOptions = await loadGenericLifecycleOptions(req.user.tenantId, mapping);
     let mappingFieldTypes = {};

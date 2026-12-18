@@ -29,6 +29,9 @@ import { Upload, Download, X, FileText, AlertTriangle, CheckCircle2, ChevronDown
 import { fetchApi, getAuthToken } from "../../utils/api";
 import { useNotify } from "../../utils/notify";
 import { sanitizeGenericCrmPhoneInput, validateGenericCrmPhone } from "../../utils/genericCrmPhoneValidation";
+import { useGenericLeadStatuses } from "../../hooks/useGenericLeadStatuses";
+import { usePermissions } from "../../hooks/usePermissions";
+import LeadStatusManager from "../LeadStatusManager";
 
 const ENTITY_LABELS = {
   services: "Services",
@@ -1459,6 +1462,42 @@ export default function CsvImportExportToolbar({
 
 // -- Import modal --------------------------------------------------
 
+function LeadImportStatusWarning({ message, canCustomize, onClose, onManage }) {
+  const { hasPermission, isReady } = usePermissions();
+  const canManage = canCustomize && isReady && hasPermission("settings", "manage");
+  const dialogRef = useRef(null);
+  useEffect(() => {
+    const previousFocus = document.activeElement;
+    dialogRef.current?.focus();
+    return () => previousFocus?.focus?.();
+  }, []);
+
+  return (
+    <div style={{ position: "fixed", inset: 0, zIndex: 1200, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, background: "rgba(0,0,0,0.5)" }} onClick={(event) => event.stopPropagation()}>
+      <div ref={dialogRef} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby="lead-import-status-warning-title" aria-describedby="lead-import-status-warning-message"
+        style={{ width: "min(520px, 100%)", maxHeight: "90vh", overflowY: "auto", padding: "1.5rem", borderRadius: 14, background: "var(--modal-bg, #ffffff)", color: "var(--text-primary)", border: "1px solid var(--border-color)", boxShadow: "0 20px 55px rgba(0,0,0,0.3)" }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") { event.stopPropagation(); onClose(); }
+          if (event.key === "Tab") {
+            const buttons = Array.from(dialogRef.current.querySelectorAll("button"));
+            const first = buttons[0];
+            const last = buttons[buttons.length - 1];
+            if (event.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) { event.preventDefault(); last?.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+          }
+        }}>
+        <h3 id="lead-import-status-warning-title" style={{ display: "flex", alignItems: "center", gap: 8, margin: 0 }}><AlertTriangle size={22} style={{ color: "var(--warning-color, #d97706)" }} />Manage lead statuses before importing</h3>
+        <p id="lead-import-status-warning-message" style={{ lineHeight: 1.5, overflowWrap: "anywhere" }}>{message}</p>
+        {canCustomize && isReady && !canManage && <p style={{ color: "var(--text-secondary)" }}>Ask an administrator to manage these lead statuses.</p>}
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: "1.25rem" }}>
+          <button type="button" onClick={onClose} style={secondaryBtnStyle}>Back to mapping</button>
+          {canManage && <button type="button" onClick={onManage} style={primaryBtnStyle}>Manage lead statuses</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ImportModal({
   entity,
   label,
@@ -1483,6 +1522,10 @@ function ImportModal({
   const notify = useNotify();
   const fileInputRef = useRef(null);
   const previewScrollRef = useRef(null);
+  const validateLeadStatuses = genericCrm && genericLeadWizard && entity === "contacts";
+  const leadStatuses = useGenericLeadStatuses(validateLeadStatuses);
+  const [showStatusWarning, setShowStatusWarning] = useState(false);
+  const [showLeadStatusManager, setShowLeadStatusManager] = useState(false);
   // Retain all parsed values for option inference; the ten-row preview is
   // presentation only and must not define the imported field's option set.
   const importRowsRef = useRef([]);
@@ -1555,6 +1598,30 @@ function ImportModal({
   ), 0);
 
   const availableMappingFields = buildAvailableMappingFields(mappingFields, dynamicLeadFields, genericLeadWizard);
+  const statusHeaders = validateLeadStatuses ? previewHeaders.filter((header) => (
+    !excludedHeaders.includes(header)
+    && (normalizeMappingIdentity(header) === "status" || mappingSelections[header] === "status")
+  )) : [];
+  const normalizeStatus = (value) => {
+    const key = String(value ?? "").trim().toLowerCase();
+    return ({ new: "lead", prospect: "contacted", customer: "won", junk: "unqualified" })[key] || key;
+  };
+  const allowedStatuses = new Set(leadStatuses.options.flatMap((option) => (
+    [normalizeStatus(option.value), normalizeStatus(option.label)]
+  )));
+  const unknownStatuses = statusHeaders.length ? [...new Map(importRowsRef.current.flatMap((row) => (
+    statusHeaders.map((header) => String(row[header] ?? "").trim())
+      .filter((value) => value && !allowedStatuses.has(normalizeStatus(value)))
+      .map((value) => [normalizeStatus(value), value])
+  ))).values()] : [];
+  const statusWarning = statusHeaders.length && (!leadStatuses.ready || leadStatuses.error)
+    ? "Lead statuses could not be verified. Please reload and try again."
+    : unknownStatuses.length
+      ? `Unknown lead status(es): ${unknownStatuses.join(", ")}. Please manage your lead statuses first, then import again.`
+      : "";
+  useEffect(() => {
+    if (!statusWarning) setShowStatusWarning(false);
+  }, [statusWarning]);
   const sortedMappingFields = [...availableMappingFields].sort((left, right) => (
     getMappingFieldLabel(left).localeCompare(getMappingFieldLabel(right), undefined, { sensitivity: "base" })
   ));
@@ -2226,6 +2293,7 @@ function ImportModal({
 
   const goToFinalize = () => {
     if (!file) return;
+    if (statusWarning) { setShowStatusWarning(true); return; }
 
     if (unmatchedStaffMembers.length) {
       setShowOwnerWarning(true);
@@ -2275,6 +2343,7 @@ function ImportModal({
 
   const doImport = async () => {
     if (!file) return;
+    if (statusWarning) { setShowStatusWarning(true); return; }
 
     if (unmatchedStaffMembers.length) {
       setShowOwnerWarning(true);
@@ -2647,6 +2716,13 @@ function ImportModal({
         zIndex: 1000,
       }}
     >
+      {showStatusWarning && statusWarning && <LeadImportStatusWarning
+        message={statusWarning}
+        canCustomize={leadStatuses.ready && !leadStatuses.error}
+        onClose={() => setShowStatusWarning(false)}
+        onManage={() => { setShowStatusWarning(false); setShowLeadStatusManager(true); }}
+      />}
+      {showLeadStatusManager && <LeadStatusManager stages={leadStatuses.stages} scope={leadStatuses.scope} onClose={() => setShowLeadStatusManager(false)} />}
       {showOwnerWarning && (
         <div
           role="alertdialog"
@@ -2878,6 +2954,7 @@ function ImportModal({
       <div
         className={`glass${genericLeadWizard ? ` generic-import-wizard generic-import-wizard--step-${wizardStep}` : ""}`}
         data-testid={genericLeadWizard ? "generic-import-modal" : undefined}
+        {...(showStatusWarning || showLeadStatusManager ? { inert: "", "aria-hidden": true } : {})}
         style={{
           maxWidth: genericLeadWizard ? (wizardStep === 4 ? 1000 : wizardStep === 3 ? 920 : 620) : 720,
           width: genericLeadWizard ? `min(${wizardStep === 4 ? 1000 : wizardStep === 3 ? 920 : 620}px, 94%)` : "92%",

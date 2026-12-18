@@ -222,6 +222,9 @@ function validateTenantSettingValue(key, rawValue) {
       if (!id || id.length > 80 || ids.has(id) || !name || name.length > 100 || mappings.length < 1 || mappings.length > 50 || typeof rule?.isActive !== "boolean" || (rule?.isDefault !== undefined && typeof rule.isDefault !== "boolean")) {
         return { ok: false, code: "INVALID_TASK_ASSIGNMENT_RULES", error: "Each rule needs a unique name, active state, and at least one role mapping." };
       }
+      if (!/\p{L}/u.test(name)) {
+        return { ok: false, code: "INVALID_TASK_ASSIGNMENT_RULES", error: "Rule name cannot contain only numbers or symbols. Include at least one letter." };
+      }
       for (const mapping of mappings) {
         const assignerRole = String(mapping?.assignerRole || "").trim();
         const assigneeRole = String(mapping?.assigneeRole || "").trim();

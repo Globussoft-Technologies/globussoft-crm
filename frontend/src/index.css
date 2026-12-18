@@ -2442,6 +2442,14 @@ button {
 /* Campaign layout cards contain a label and multi-line description. Give the
    copy enough width to wrap inside each card instead of spilling into its
    neighbours when the modal is viewed at laptop or narrow desktop widths. */
+.landing-site-generate-modal__title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.4rem;
+}
+
 .landing-site-generate-layout-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
@@ -5395,6 +5403,16 @@ body[data-vertical="generic"]
 }
 .inbox-refresh-spin { animation: inbox-refresh-spin 0.8s linear infinite; }
 .inbox-refresh-status { color: var(--text-secondary); font-size: 0.75rem; white-space: nowrap; }
+.inbox-attach-files {
+  background: transparent;
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+}
+.inbox-attach-files:hover:not(:disabled) {
+  background: var(--accent-bg);
+  border-color: var(--accent-color);
+  color: var(--accent-color);
+}
 @keyframes inbox-refresh-spin { to { transform: rotate(360deg); } }
 
 .input-field {
@@ -13821,6 +13839,41 @@ body[data-vertical="generic"] .tasks-header-search--generic {
   max-width: 320px;
 }
 
+.task-create-close,
+.landing-site-generate-modal__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid #fca5a5;
+  border-radius: 8px;
+  background: #fee2e2;
+  color: #b91c1c;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.task-create-close:hover,
+.landing-site-generate-modal__close:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+  color: #fff;
+}
+
+.task-create-close:focus-visible,
+.landing-site-generate-modal__close:focus-visible {
+  outline: 2px solid #ef4444;
+  outline-offset: 3px;
+}
+
+.landing-site-generate-modal__close:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 body[data-vertical="generic"] .task-rules-modal {
   display: flex;
   flex-direction: column;
@@ -13896,6 +13949,7 @@ body[data-vertical="generic"] .task-rules-modal__footer {
 body[data-vertical="generic"] .tasks-filterbar--generic .input-field {
   flex: 0 0 clamp(98px, 6.7vw, 112px);
   width: clamp(98px, 6.7vw, 112px);
+  height: clamp(38px, 3vw, 46px);
   min-width: 0;
   box-sizing: border-box;
   padding-inline: 0.45rem;
@@ -13927,7 +13981,15 @@ body[data-vertical="generic"] .tasks-priority-picker summary {
 }
 
 body[data-vertical="generic"] .tasks-priority-picker summary::-webkit-details-marker { display: none; }
+body[data-vertical="generic"] .tasks-filterbar--generic .tasks-priority-picker summary[role="button"] {
+  width: 100%;
+  box-sizing: border-box;
+  line-height: normal !important;
+}
 body[data-vertical="generic"] .tasks-priority-picker summary:focus-visible { outline: 2px solid var(--accent-color, #4f46e5); }
+body[data-vertical="generic"] .tasks-priority-picker summary.tasks-filterbar__field--active {
+  border-color: var(--accent-color, #4f46e5);
+}
 
 body[data-vertical="generic"] .tasks-priority-picker__menu {
   position: absolute;
@@ -13953,8 +14015,9 @@ body[data-vertical="generic"] .tasks-priority-picker__option {
 }
 
 body[data-vertical="generic"] .tasks-priority-picker__option:hover,
-body[data-vertical="generic"] .tasks-priority-picker__option:focus-visible {
-  background: var(--priority-bg, rgba(79, 70, 229, 0.08));
+body[data-vertical="generic"] .tasks-priority-picker__option:focus-visible,
+body[data-vertical="generic"] .tasks-priority-picker__option[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent-color, #4f46e5) 18%, var(--input-bg, #fff));
   color: var(--priority-color, var(--text-primary));
   outline: none;
 }

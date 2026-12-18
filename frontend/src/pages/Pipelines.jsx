@@ -105,7 +105,7 @@ const Pipelines = () => {
       setAvailableStages([]);
       setError(e.message || 'Failed to load pipeline stages');
     }).finally(() => setLoadingStages(false));
-    setForm({ name: p.name || '', description: p.description || '', isDefault: !!p.isDefault });
+    setForm({ name: isGeneric ? (p.name || '').slice(0, 30) : p.name || '', description: p.description || '', isDefault: !!p.isDefault });
     setError('');
     setNameError('');
     setShowModal(true);
@@ -170,6 +170,7 @@ const Pipelines = () => {
 
   const handleSave = async () => {
     if (!form.name.trim()) { setError('Pipeline name is required'); return; }
+    if (isGeneric && form.name.length > 30) { setNameError('Pipeline name cannot exceed 30 characters.'); setError(''); return; }
     if (isGeneric && !/^[A-Za-z ]+$/.test(form.name.trim())) { setError('Pipeline name can contain only letters and spaces.'); return; }
     const normalizedPipelineName = form.name.trim().toLowerCase();
     if (pipelines.some((pipeline) => pipeline.id !== editing?.id && String(pipeline.name || '').trim().toLowerCase() === normalizedPipelineName)) {
@@ -508,11 +509,37 @@ const Pipelines = () => {
                   type="text"
                   placeholder="e.g. Enterprise Sales"
                   value={form.name}
-                  onChange={(e) => { setForm({ ...form, name: e.target.value }); if (isGeneric) setNameError(''); }}
+                  maxLength={isGeneric ? 30 : undefined}
+                  onChange={(e) => {
+                    const name = e.target.value;
+                    setForm({ ...form, name: isGeneric ? name.slice(0, 30) : name });
+                    if (isGeneric) setNameError(name.length > 30 ? 'Pipeline name cannot exceed 30 characters.' : '');
+                  }}
+                  onKeyDown={(e) => {
+                    if (!isGeneric || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+                    const input = e.currentTarget;
+                    if (input.value.length - (input.selectionEnd - input.selectionStart) >= 30) {
+                      e.preventDefault();
+                      setNameError('Pipeline name cannot exceed 30 characters.');
+                    }
+                  }}
+                  onPaste={(e) => {
+                    if (!isGeneric) return;
+                    const input = e.currentTarget;
+                    const text = e.clipboardData.getData('text');
+                    const remaining = 30 - (input.value.length - (input.selectionEnd - input.selectionStart));
+                    if (text.length > remaining) {
+                      e.preventDefault();
+                      const name = input.value.slice(0, input.selectionStart) + text.slice(0, Math.max(0, remaining)) + input.value.slice(input.selectionEnd);
+                      setForm({ ...form, name });
+                      setNameError('Pipeline name cannot exceed 30 characters.');
+                    }
+                  }}
                   onBlur={(e) => {
                     if (!isGeneric) return;
+                    if (e.target.value.length === 30 && nameError === 'Pipeline name cannot exceed 30 characters.') return;
                     const value = e.target.value.trim();
-                    setNameError(!value ? 'Pipeline name is required' : !/^[A-Za-z ]+$/.test(value) ? 'Pipeline name can contain only letters and spaces.' : '');
+                    setNameError(!value ? 'Pipeline name is required' : e.target.value.length > 30 ? 'Pipeline name cannot exceed 30 characters.' : !/^[A-Za-z ]+$/.test(value) ? 'Pipeline name can contain only letters and spaces.' : '');
                   }}
                   disabled={Boolean(editing?.isDefault && isGeneric)}
                   autoFocus

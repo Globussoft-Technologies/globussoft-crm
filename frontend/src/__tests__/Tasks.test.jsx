@@ -1,3 +1,6 @@
+// Use the shared contexts without importing the application's route tree.
+vi.mock('../App', () => import('../appContexts'));
+
 /**
  * Tasks.test.jsx — vitest + RTL coverage for the agent task-queue page
  * (frontend/src/pages/Tasks.jsx).
@@ -43,6 +46,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 // Tasks reads `?create=1&type=…` via useSearchParams (the Lead Reports
 // "Meetings & Visits" report deep-links into its create drawer), so the SUT
 // needs a router context — which is how it always mounts in App.jsx.
@@ -400,6 +404,7 @@ describe('<Tasks /> — page surface', () => {
   it('Completed log shows a polished completion timestamp, note, and lead details', async () => {
     renderTasks();
     fireEvent.click(screen.getByRole('button', { name: 'Task History' }));
+    expect(screen.getByRole('dialog', { name: 'Completed Task' })).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getAllByText('Completed onboarding').length).toBeGreaterThanOrEqual(1);
     });
@@ -683,6 +688,46 @@ describe('<Tasks /> — page surface', () => {
     expect(localStorage.getItem('generic-task-rules-draft:1:1')).toBeNull();
   });
 
+  it.each(['@@@', '12345', '  123 !!!  ', '😀'])('rejects a task assignment rule name without a letter: %s', async (invalidName) => {
+    renderTasks();
+    await screen.findByText('Q3 Renewal Call');
+    fireEvent.click(screen.getByRole('button', { name: 'Task Rules' }));
+    const name = await screen.findByRole('textbox', { name: 'Rule name' });
+    fireEvent.change(name, { target: { value: invalidName } });
+    fireEvent.blur(name);
+    expect(screen.getByRole('alert')).toHaveTextContent('Rule name cannot contain only numbers or symbols. Include at least one letter.');
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(name).toHaveAttribute('aria-describedby', 'task-rule-name-error');
+    fireEvent.click(screen.getByRole('button', { name: 'Save rule mapping' }));
+    expect(screen.getByText('No dynamic rules created.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save rule' }));
+    expect(screen.getByRole('dialog', { name: 'Task assignment rules' })).toBeInTheDocument();
+    expect(fetchApiMock.mock.calls.some(([url, opts]) => url.includes('generic.taskAssignmentRules') && opts?.method === 'PUT')).toBe(false);
+    fireEvent.change(name, { target: { value: 'Rule #123' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(name).not.toHaveAttribute('aria-invalid');
+  });
+
+  it.each(['Rule #123', 'नियम 123'])('saves task assignment names containing a letter: %s', async (validName) => {
+    renderTasks();
+    await screen.findByText('Q3 Renewal Call');
+    fireEvent.click(screen.getByRole('button', { name: 'Task Rules' }));
+    const name = await screen.findByRole('textbox', { name: 'Rule name' });
+    fireEvent.change(name, { target: { value: validName } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save rule mapping' }));
+    expect(screen.getByText(validName)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: `Edit ${validName}` }));
+    fireEvent.change(name, { target: { value: '123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update rule mapping' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Rule name cannot contain only numbers or symbols. Include at least one letter.');
+    expect(screen.getByText(validName)).toBeInTheDocument();
+    fireEvent.change(name, { target: { value: validName } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save rule' }));
+    await waitFor(() => expect(notifySuccess).toHaveBeenCalledWith('Task assignment rules saved.'));
+    const [, request] = fetchApiMock.mock.calls.find(([url, opts]) => url.includes('generic.taskAssignmentRules') && opts?.method === 'PUT');
+    expect(JSON.parse(JSON.parse(request.body).value)[0].name).toBe(validName);
+  });
+
   it('form has separate required date and time inputs for Generic CRM due date', async () => {
     renderTasks();
     await waitFor(() => screen.getByText('Q3 Renewal Call'));
@@ -908,6 +953,38 @@ describe('<Tasks /> — queue filters', () => {
     expect(screen.queryByText('Low priority cleanup')).not.toBeInTheDocument();
   });
 
+  it('supports arrow navigation, selection, and dismissing the priority filter with the keyboard', async () => {
+    const user = userEvent.setup();
+    renderTasks();
+    await screen.findByText('Q3 Renewal Call');
+    const filter = screen.getByLabelText('Filter by priority');
+    filter.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('button', { name: 'Any priority', exact: true })).toHaveFocus();
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(screen.getByRole('button', { name: 'High', exact: true })).toHaveFocus();
+    await user.keyboard('{ArrowUp}{Enter}');
+    expect(filter).toHaveTextContent('Critical');
+    expect(filter).toHaveFocus();
+    expect(filter.closest('details')).not.toHaveAttribute('open');
+    expect(screen.queryByText('High priority follow-up')).not.toBeInTheDocument();
+    await user.keyboard('{ArrowUp}');
+    expect(screen.getByRole('button', { name: 'Critical', exact: true })).toHaveFocus();
+    await user.keyboard('{End}');
+    expect(screen.getByRole('button', { name: 'Low', exact: true })).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('button', { name: 'Any priority', exact: true })).toHaveFocus();
+    await user.keyboard('{Home}{Escape}');
+    expect(filter).toHaveFocus();
+    expect(filter.closest('details')).not.toHaveAttribute('open');
+    expect(filter).toHaveTextContent('Critical');
+    await user.keyboard('{ArrowDown}{End} ');
+    expect(filter).toHaveTextContent('Low');
+    await user.keyboard('{ArrowDown}{Tab}');
+    expect(filter.closest('details')).not.toHaveAttribute('open');
+    expect(screen.getByLabelText('Filter by type')).toHaveFocus();
+  });
+
   it('colours each Generic CRM priority filter choice and its selected value', async () => {
     renderTasks();
     await screen.findByText('Q3 Renewal Call');
@@ -919,6 +996,11 @@ describe('<Tasks /> — queue filters', () => {
       expect(option).toHaveStyle({ '--priority-color': colour });
       fireEvent.click(option);
       expect(filter).toHaveStyle({ color: colour });
+      expect(filter).toHaveClass('tasks-filterbar__field--active');
+      fireEvent.click(filter);
+      expect(screen.getByRole('button', { name: priority, exact: true })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getAllByRole('button', { pressed: true }).filter((button) => button.classList.contains('tasks-priority-picker__option'))).toHaveLength(1);
+      fireEvent.click(filter);
     }
   });
 
@@ -928,6 +1010,7 @@ describe('<Tasks /> — queue filters', () => {
     choosePriority('Critical');
     expect(screen.queryByText('High priority follow-up')).not.toBeInTheDocument();
     choosePriority('Any priority');
+    expect(screen.getByLabelText('Filter by priority')).not.toHaveClass('tasks-filterbar__field--active');
     expect(screen.getByText('High priority follow-up')).toBeInTheDocument();
   });
 

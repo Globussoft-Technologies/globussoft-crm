@@ -6,6 +6,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { LEAD_STATUS_SETTING_KEY, LEAD_STATUSES_CHANGED, normalizeLeadStatusStages } from '../hooks/useGenericLeadStatuses';
+import './contact/ContactProfile.css';
 import './LeadStatusManager.css';
 
 const restrictToVerticalAxis = ({ transform }) => ({ ...transform, x: 0 });
@@ -75,6 +76,20 @@ export default function LeadStatusManager({ stages, scope, onClose }) {
     setDraft((current) => stageIndex === null
       ? [...current, { id: option.id, title: '', options: [option] }]
       : current.map((stage, index) => index !== stageIndex ? stage : { ...stage, options: [...stage.options, option] }));
+  };
+  const deleteStatus = async (stage, option = null) => {
+    const names = (option ? [option] : stage.options).map((item) => item.label.trim() || 'Unnamed status').join(' / ');
+    const confirmed = await notify.confirm({
+      title: !option && stage.options.length > 1 ? 'Delete status stage' : 'Delete status',
+      message: `Delete "${names}"? Existing leads keep their saved status. This change applies when you save statuses.`,
+      confirmText: 'Delete',
+      cancelText: 'Cancel',
+      destructive: true,
+    });
+    if (!confirmed) return;
+    setDraft((current) => option
+      ? current.map((item) => item.id !== stage.id || item.options.length <= 1 ? item : { ...item, options: item.options.filter((value) => value.id !== option.id) })
+      : current.length > 1 ? current.filter((item) => item.id !== stage.id) : current);
   };
   const save = async () => {
     const cleaned = draft.map((stage) => ({
@@ -157,12 +172,12 @@ export default function LeadStatusManager({ stages, scope, onClose }) {
                     <div className="cp-stage-manager-outcome" key={option.id}>
                       <label className="cp-stage-manager-field"><span>Status name</span><input className="cp-input" data-option-id={option.id} aria-label={`Stage ${index + 1} status ${optionIndex + 1} name`} maxLength={80} value={option.label} onChange={(event) => updateOption(index, optionIndex, { label: event.target.value })} /></label>
                       <label className="cp-status-manager-negative"><input type="checkbox" checked={option.negative} onChange={(event) => updateOption(index, optionIndex, { negative: event.target.checked })} /> Requires a reason</label>
-                      {stage.options.length > 1 && <button type="button" className="cp-icon-btn" aria-label={`Delete status ${option.label}`} onClick={() => setDraft((current) => current.map((item, itemIndex) => itemIndex !== index ? item : { ...item, options: item.options.filter((_, valueIndex) => valueIndex !== optionIndex) }))}><Trash2 size={14} /></button>}
+                      {stage.options.length > 1 && <button type="button" className="cp-icon-btn" aria-label={`Delete status ${option.label}`} onClick={() => deleteStatus(stage, option)}><Trash2 size={14} /></button>}
                     </div>
                   ))}
                   {stage.options.length < 5 && <button type="button" className="cp-stage-manager-add-condition" onClick={() => addStatus(index)}><Plus size={13} /> Add status to this stage</button>}
                 </div>
-                <button type="button" className="cp-icon-btn cp-stage-manager-delete" aria-label={`Delete stage ${stage.options.map((option) => option.label).join(' / ') || 'new status'}`} disabled={draft.length === 1} onClick={() => setDraft((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={15} /></button>
+                <button type="button" className="cp-icon-btn cp-stage-manager-delete" aria-label={`Delete stage ${stage.options.map((option) => option.label).join(' / ') || 'new status'}`} disabled={draft.length === 1} onClick={() => deleteStatus(stage)}><Trash2 size={15} /></button>
               </>}
               </SortableLeadStage>
             ))}

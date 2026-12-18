@@ -37,6 +37,18 @@ export function genericLeadStatusValue(status) {
   return GENERIC_LEAD_STATUS_VALUES[label] || String(status || "").trim() || "Lead";
 }
 
+export function findGenericLeadStatusOption(status, options) {
+  const key = String(status || "").trim().toLowerCase();
+  const normalize = (value) => String(value || "").trim().toLowerCase();
+  // Prefer configured values/names before resolving legacy CRM aliases.
+  const configured = options.find((option) => normalize(option.value) === key)
+    || options.find((option) => normalize(option.label) === key);
+  if (configured) return configured;
+  const legacy = Object.keys(LEGACY_GENERIC_STATUS_LABELS).find((value) => normalize(value) === key);
+  const value = normalize(genericLeadStatusValue(legacy || status));
+  return options.find((option) => normalize(option.value) === value) || null;
+}
+
 export const GENERIC_LEAD_STATUS_EDIT_OPTIONS = Object.freeze(
   GENERIC_LEAD_STATUS_OPTIONS.map((label) => ({
     value: GENERIC_LEAD_STATUS_VALUES[label],

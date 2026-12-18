@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Link, useNavigate } from 'react-router-dom';
 
-import { PanelTop, Plus, Copy, Trash2, Globe, FileEdit, Sparkles, ExternalLink, LayoutGrid, Megaphone, Calendar } from 'lucide-react';
+import { PanelTop, Plus, Copy, Trash2, Globe, FileEdit, Sparkles, ExternalLink, LayoutGrid, Megaphone, Calendar, X } from 'lucide-react';
 
 import { fetchApi } from '../utils/api';
 
@@ -1085,11 +1085,22 @@ export default function LandingSites() {
           >
 
             <div className="landing-site-generate-modal__header">
-            <h3 id="landing-site-generate-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 800, marginBottom: '0.4rem', fontSize: '1.2rem' }}>
+            <div className="landing-site-generate-modal__title-row">
+            <h3 id="landing-site-generate-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 800, margin: 0, fontSize: '1.2rem' }}>
 
               <Megaphone size={20} style={{ color: '#4f46e5' }} /> Generate Landing Site
 
             </h3>
+            <button
+              type="button"
+              className="landing-site-generate-modal__close"
+              aria-label="Close"
+              onClick={() => setShowGenerateModal(false)}
+              disabled={generating}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+            </div>
 
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: '1.1rem' }}>
 

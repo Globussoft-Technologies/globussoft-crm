@@ -3604,12 +3604,14 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     expect(screen.queryByRole('form', {
       name: 'Set custom rows per page',
     })).toBeNull();
+    const rowsSelect = screen.getByLabelText('Rows per page');
+    rowsSelect.showPicker = vi.fn();
     fireEvent.click(screen.getByRole('button', {
       name: 'Change custom rows per page',
     }));
-    expect(screen.getByRole('spinbutton', {
-      name: 'Custom rows per page',
-    })).toHaveValue(37);
+    expect(rowsSelect.showPicker).toHaveBeenCalledOnce();
+    expect(rowsSelect).toHaveFocus();
+    expect(screen.queryByRole('form', { name: 'Set custom rows per page' })).toBeNull();
   });
 
   it('renders seeded leads with name + email + company + lead-score badge', async () => {
@@ -3883,6 +3885,9 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     expect(within(dialog).getByRole('status')).toHaveTextContent(
       'No filters yet',
     );
+    expect(within(dialog).getByRole('button', { name: /Add filter/i }).compareDocumentPosition(within(dialog).getByRole('status')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: /Add filter/i }).closest('.filter-panel-sections')).toBeNull();
+    expect(dialog.querySelector('.filter-panel-sections')).toContainElement(within(dialog).getByRole('status'));
 
     fireEvent.click(within(dialog).getByRole('button', { name: /Add filter/i }));
     expect(within(dialog).getByPlaceholderText('Search fields')).toBeInTheDocument();

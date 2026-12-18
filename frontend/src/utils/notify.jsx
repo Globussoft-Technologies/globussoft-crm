@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { registerGlobalNotify } from './api';
+import { AuthContext } from '../appContexts';
 
 /**
  * useNotify — drop-in replacement for window.alert / confirm / prompt.
@@ -26,6 +27,7 @@ const NotifyContext = createContext(null);
 let _idSeq = 0;
 
 export function NotifyProvider({ children }) {
+  const { tenant } = useContext(AuthContext);
   const [toasts, setToasts] = useState([]);
   const [modal, setModal] = useState(null); // { kind, title, message, defaultValue, resolve, ... }
   const modalQueueRef = useRef([]);
@@ -87,6 +89,7 @@ export function NotifyProvider({ children }) {
     const success = (message, opts) => pushToast('success', message, opts);
     const error = (message, opts) => pushToast('error', message, opts);
     const info = (message, opts) => pushToast('info', message, opts);
+    const warning = (message, opts) => pushToast('warning', message, opts);
 
     // confirm: accepts a string OR an options object.
     //   notify.confirm('Delete?')
@@ -128,7 +131,7 @@ export function NotifyProvider({ children }) {
       });
     };
 
-    return { success, error, info, confirm, prompt };
+    return { success, error, info, warning, confirm, prompt };
   }, [pushToast, openModal]);
 
   // #275: register the toast API with utils/api.js so fetchApi can surface
@@ -141,7 +144,7 @@ export function NotifyProvider({ children }) {
   return (
     <NotifyContext.Provider value={api}>
       {children}
-      <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      <ToastStack toasts={toasts} onDismiss={dismissToast} generic={tenant?.vertical === 'generic'} />
       <ModalSlot modal={modal} close={closeModal} />
     </NotifyContext.Provider>
   );
@@ -156,6 +159,7 @@ export function useNotify() {
       success: (m) => console.warn('[notify.success]', m),
       error: (m) => console.warn('[notify.error]', m),
       info: (m) => console.warn('[notify.info]', m),
+      warning: (m) => console.warn('[notify.warning]', m),
       confirm: (input) => Promise.resolve(window.confirm(typeof input === 'string' ? input : input?.message || '')),
       prompt: (a, b) => {
         const cfg = typeof a === 'string' ? { message: a, defaultValue: b ?? '' } : (a || {});
@@ -174,9 +178,16 @@ const TOAST_COLORS = {
   info: { bg: 'rgba(59,130,246,0.12)', border: 'rgba(59,130,246,0.4)', text: '#3b82f6', icon: 'i' },
 };
 
-function ToastStack({ toasts, onDismiss }) {
+const GENERIC_TOAST_COLORS = {
+  success: { bg: '#00b94b', icon: '✓' },
+  error: { bg: '#f42b26', icon: '×' },
+  info: { bg: '#b600b9', icon: 'i' },
+  warning: { bg: '#ff9f1c', icon: '!' },
+};
+
+function ToastStack({ toasts, onDismiss, generic }) {
   if (toasts.length === 0) return null;
-  return (
+  return createPortal((
     // #399: bumped `top` from 24px (~1.5rem) to 80px (~5rem) so the toast
     // stack clears the global header in the top-right (Notifications bell,
     // profile menu, Logout). Prior placement overlapped those controls and
@@ -192,6 +203,7 @@ function ToastStack({ toasts, onDismiss }) {
     >
       {toasts.map((t) => {
         const c = TOAST_COLORS[t.kind] || TOAST_COLORS.info;
+        const genericColor = generic ? GENERIC_TOAST_COLORS[t.kind] || GENERIC_TOAST_COLORS.info : null;
         return (
           <div
             key={t.id}
@@ -199,26 +211,27 @@ function ToastStack({ toasts, onDismiss }) {
             data-notify-toast={t.kind}
             style={{
               pointerEvents: 'auto',
-              background: c.bg,
-              border: `1px solid ${c.border}`,
-              color: t.kind === 'info' ? 'var(--toast-info-text, var(--text-primary, #111827))' : c.text,
-              padding: '0.75rem 1rem',
-              borderRadius: 10,
+              background: genericColor?.bg || c.bg,
+              border: genericColor ? '1px solid transparent' : `1px solid ${c.border}`,
+              color: genericColor ? '#fff' : t.kind === 'info' ? 'var(--toast-info-text, var(--text-primary, #111827))' : c.text,
+              padding: genericColor ? '0.95rem 1.1rem' : '0.75rem 1rem',
+              borderRadius: genericColor ? 4 : 10,
               boxShadow: '0 6px 24px rgba(0,0,0,0.18)',
               display: 'flex', alignItems: 'flex-start', gap: '0.65rem',
-              fontSize: '0.9rem',
-              backdropFilter: 'blur(8px)',
+              fontSize: genericColor ? '0.95rem' : '0.9rem',
+              backdropFilter: genericColor ? undefined : 'blur(8px)',
             }}
           >
             <span
               aria-hidden="true"
               style={{
                 width: 22, height: 22, borderRadius: '50%',
-                background: c.iconColor || c.text, color: '#fff', fontSize: '0.75rem', fontWeight: 700,
+                background: genericColor ? '#fff' : c.iconColor || c.text,
+                color: genericColor ? genericColor.bg : '#fff', fontSize: '0.75rem', fontWeight: 700,
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
                 flexShrink: 0, marginTop: 1,
               }}
-            >{c.icon}</span>
+            >{genericColor?.icon || c.icon}</span>
             {t.onClick ? (
               <button
                 type="button"
@@ -239,7 +252,7 @@ function ToastStack({ toasts, onDismiss }) {
               aria-label="Dismiss notification"
               style={{
                 background: 'transparent', border: 'none', cursor: 'pointer',
-                color: 'var(--text-secondary, #6b7280)', fontSize: '1rem', padding: 0,
+                color: genericColor ? '#fff' : 'var(--text-secondary, #6b7280)', fontSize: '1rem', padding: 0,
                 lineHeight: 1,
               }}
             >×</button>
@@ -247,7 +260,7 @@ function ToastStack({ toasts, onDismiss }) {
         );
       })}
     </div>
-  );
+  ), document.body);
 }
 
 function ModalSlot({ modal, close }) {

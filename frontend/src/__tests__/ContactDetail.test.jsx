@@ -1233,7 +1233,7 @@ describe('ContactDetail — current profile contract', () => {
       id: 80,
       type: 'Note',
       description: 'Detailed note <img src="/note.png" alt="attachment">',
-      createdAt: '2026-10-21T06:15:00.000Z',
+      createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
       contactId: 42,
       userId: 7,
     };

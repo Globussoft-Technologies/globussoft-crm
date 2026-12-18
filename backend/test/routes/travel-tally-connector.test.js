@@ -25,7 +25,7 @@ prisma.revokedToken.findUnique = vi.fn();
 prisma.integration = { findUnique: vi.fn(), upsert: vi.fn() };
 prisma.auditLog = { create: vi.fn(), findFirst: vi.fn() };
 prisma.travelTallySyncLog = { findMany: vi.fn(), create: vi.fn() };
-prisma.travelTallyCostCentre = { updateMany: vi.fn() };
+prisma.travelTallyCostCentre = { findMany: vi.fn(), updateMany: vi.fn() };
 
 const connectorStatusSpy = vi.spyOn(tallyConnectorBridge, "getConnectorStatus");
 const sendTallyJobSpy = vi.spyOn(tallyConnectorBridge, "sendTallyJob");
@@ -55,6 +55,7 @@ beforeEach(() => {
   prisma.auditLog.findFirst.mockReset().mockResolvedValue(null);
   prisma.travelTallySyncLog.findMany.mockReset().mockResolvedValue([]);
   prisma.travelTallySyncLog.create.mockReset().mockResolvedValue({ id: 1 });
+  prisma.travelTallyCostCentre.findMany.mockReset().mockResolvedValue([{ id: 4, code: "TRIP-1", name: "TRIP-1" }]);
   prisma.travelTallyCostCentre.updateMany.mockReset().mockResolvedValue({ count: 1 });
   connectorStatusSpy.mockReset().mockReturnValue({ online: false });
   sendTallyJobSpy.mockReset();
@@ -327,7 +328,27 @@ describe("travel Tally connector routes", () => {
     expect(response.body.success).toBe(true);
     expect(sendTallyJobSpy).toHaveBeenCalledTimes(2);
     expect(prisma.travelTallyCostCentre.updateMany).toHaveBeenCalledWith({
-      where: { tenantId: 1, code: { in: ["TRIP-1"] } },
+      where: { tenantId: 1, id: { in: [4] } },
+      data: { voucherSyncStatus: "SYNCED", lastVoucherSyncAt: expect.any(Date) },
+    });
+  });
+
+  test("matches a TMC voucher display name to its stored cost centre", async () => {
+    prisma.travelTallyCostCentre.findMany.mockResolvedValue([{ id: 13, code: "TMC-TRIP-13", name: "bangalore-26 - bangalore" }]);
+    connectorStatusSpy.mockReturnValue({ online: true });
+    sendTallyJobSpy
+      .mockResolvedValueOnce({ responseXml: "<ENVELOPE></ENVELOPE>" })
+      .mockResolvedValueOnce({ responseXml: "<RESPONSE><CREATED>1</CREATED><ALTERED>0</ALTERED><ERRORS>0</ERRORS><EXCEPTIONS>0</EXCEPTIONS></RESPONSE>" });
+    const vouchersXml = REFERENCED_VOUCHER_XML.replace("TRIP-1", "Paid - bangalore-26 — bangalore");
+
+    const response = await request(makeApp())
+      .post("/api/travel/tally/connector/push")
+      .set(auth())
+      .send({ vouchersXml });
+
+    expect(response.status).toBe(200);
+    expect(prisma.travelTallyCostCentre.updateMany).toHaveBeenCalledWith({
+      where: { tenantId: 1, id: { in: [13] } },
       data: { voucherSyncStatus: "SYNCED", lastVoucherSyncAt: expect.any(Date) },
     });
   });

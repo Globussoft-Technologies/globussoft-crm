@@ -13,6 +13,53 @@
   animation: fadeIn 0.4s ease-out;
 }
 
+/* Travel invoice create/edit dialog. Kept with the finance page styles. */
+.invoices-admin-dialog {
+  box-sizing: border-box;
+  overscroll-behavior: contain;
+}
+
+.invoices-admin-dialog__card {
+  box-sizing: border-box;
+  width: min(768px, 100%);
+  min-width: 0;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px 16px;
+  border-radius: 16px;
+}
+
+.invoices-admin-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 20px;
+}
+
+.invoices-admin-dialog__actions button {
+  padding: 10px 24px;
+}
+
+@media (max-width: 600px) {
+  .invoices-admin-dialog {
+    padding: 8px !important;
+  }
+
+  .invoices-admin-dialog__card {
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+    padding: 16px 12px;
+  }
+
+  .invoices-admin-dialog__actions button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 10px 8px;
+  }
+}
+
 /* Payments is a dense seven-column ledger. Keep it fluid inside the actual
    content pane (which can be much narrower than the browser viewport), so a
    sidebar or split layout does not create an artificial horizontal scrollbar. */

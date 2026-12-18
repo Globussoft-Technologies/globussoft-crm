@@ -142,7 +142,7 @@ if (!BUCKET_NAME) {
  * @param {string} fileName - Original filename
  * @param {string} mimeType - MIME type (e.g. 'image/jpeg')
  * @param {string} subfolder - Subfolder in bucket (e.g. 'avatars', 'prescriptions')
- * @param {{ contentDisposition?: string }} [opts] - Optional S3 object options.
+ * @param {{ contentDisposition?: string, requireCloud?: boolean }} [opts] - Optional S3 object options.
  *   contentDisposition: e.g. 'attachment; filename="brochure.pdf"' so the
  *   object DOWNLOADS instead of opening inline in the browser. Omit it for
  *   images/videos that must render/play inline on the page.
@@ -168,6 +168,7 @@ async function uploadFile(
     .replace(/[^a-z0-9.-]/g, "_")
     .substring(0, 50);
   if (!BUCKET_NAME) {
+    if (opts.requireCloud) throw new Error('Cloud storage is required for this upload.');
     return uploadFileToLocal(fileBody, fileName, mimeType, subfolder);
   }
   // Ensure subfolder path includes all segments (e.g., "brochures/123" not just "brochures")
@@ -203,7 +204,7 @@ async function uploadFile(
     const fileUrl = `${S3_BASE_URL}/${fileKey}`;
     return fileUrl;
   } catch (error) {
-    if (localUploadFallbackEnabled() && isCredentialFailure(error)) {
+    if (!opts.requireCloud && localUploadFallbackEnabled() && isCredentialFailure(error)) {
       console.warn("⚠️ Cloud storage credentials were rejected; using local upload fallback outside production.");
       return uploadFileToLocal(fileBody, fileName, mimeType, subfolder);
     }

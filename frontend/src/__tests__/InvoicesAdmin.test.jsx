@@ -261,6 +261,11 @@ function renderPage({ role = 'ADMIN' } = {}) {
   );
 }
 
+async function chooseCustomer(name) {
+  fireEvent.focus(await screen.findByRole('combobox', { name: 'Customer' }));
+  fireEvent.click(await screen.findByRole('option', { name: new RegExp(name) }));
+}
+
 beforeEach(() => {
   fetchApiMock.mockReset();
   notifyError.mockReset();
@@ -699,18 +704,59 @@ describe('<InvoicesAdmin /> — row rendering', () => {
 });
 
 describe('<InvoicesAdmin /> — new-invoice modal', () => {
+  it('stays open when the backdrop is clicked and closes on Cancel', async () => {
+    renderPage();
+    await screen.findByText('TINV-2026-0001');
+    fireEvent.click(screen.getByRole('button', { name: /New Invoice/i }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Create Invoice' });
+    expect(dialog.parentElement).toBe(document.body);
+    expect(dialog).toHaveClass('invoices-admin-dialog');
+    fireEvent.click(dialog);
+    expect(dialog).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Create Invoice' })).not.toBeInTheDocument();
+  });
+
+  it('searches customers in the popup', async () => {
+    renderPage();
+    await screen.findByText('TINV-2026-0001');
+    fireEvent.click(screen.getByRole('button', { name: /New Invoice/i }));
+
+    const customer = await screen.findByRole('combobox', { name: 'Customer' });
+    fireEvent.focus(customer);
+    fireEvent.change(customer, { target: { value: 'missing' } });
+    expect(await screen.findByText('No matches')).toBeInTheDocument();
+    fireEvent.change(customer, { target: { value: 'Seven' } });
+    fireEvent.click(await screen.findByRole('option', { name: /Seven/ }));
+    expect(customer).toHaveValue('Seven');
+  });
+
+  it('opens the invoice form in a popup and closes it with Escape', async () => {
+    renderPage();
+    await screen.findByText('TINV-2026-0001');
+    fireEvent.click(screen.getByRole('button', { name: /New Invoice/i }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Create Invoice' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).toContainElement(screen.getByLabelText(/^Customer$/i));
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Create Invoice' })).not.toBeInTheDocument();
+  });
+
   it('includes the selected tripId in the create payload', async () => {
     renderPage();
     await screen.findByText('TINV-2026-0001');
     fireEvent.click(screen.getByRole('button', { name: /New Invoice/i }));
 
-    fireEvent.change(await screen.findByLabelText(/^Customer$/i), { target: { value: '7' } });
+    await chooseCustomer('Seven');
     fireEvent.click(screen.getByRole('button', { name: /^Trip$/i }));
     fireEvent.click(await screen.findByRole('option', { name: /TMC-0501/i }));
     fireEvent.change(screen.getByLabelText(/^Total amount$/i), { target: { value: '12500.50' } });
     fireEvent.change(screen.getByLabelText(/^Due date$/i), { target: { value: '2026-12-31' } });
     fetchApiMock.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create Invoice$/ }));
 
     await waitFor(() => {
       const post = fetchApiMock.mock.calls.find(
@@ -719,6 +765,18 @@ describe('<InvoicesAdmin /> — new-invoice modal', () => {
       expect(post).toBeTruthy();
       expect(JSON.parse(post[1].body)).toMatchObject({ contactId: 7, tripId: 501 });
     });
+  });
+
+  it('renders trip choices above the scrolling invoice dialog', async () => {
+    renderPage();
+    await screen.findByText('TINV-2026-0001');
+    fireEvent.click(screen.getByRole('button', { name: /New Invoice/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Trip$/i }));
+
+    const choices = await screen.findByRole('listbox', { name: 'Trips' });
+    expect(choices.parentElement).toBe(document.body);
+    expect(choices).toHaveStyle({ position: 'fixed' });
+    expect(screen.getByRole('option', { name: /TMC-0501/i })).toBeInTheDocument();
   });
 
   it('preselects an existing trip while editing and sends null when it is cleared', async () => {
@@ -777,10 +835,10 @@ describe('<InvoicesAdmin /> — new-invoice modal', () => {
     expect(await screen.findByRole('option', { name: /LEGACY-TRIP.*Older Goa/i })).toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole('option', { name: /LEGACY-TRIP.*Older Goa/i }));
-    fireEvent.change(screen.getByLabelText(/^Customer$/i), { target: { value: '7' } });
+    await chooseCustomer('Seven');
     fireEvent.change(screen.getByLabelText(/^Total amount$/i), { target: { value: '25000' } });
     fireEvent.change(screen.getByLabelText(/^Due date$/i), { target: { value: '2026-12-31' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create Invoice$/ }));
 
     await waitFor(() => {
       const post = fetchApiMock.mock.calls.find(
@@ -826,14 +884,15 @@ describe('<InvoicesAdmin /> — new-invoice modal', () => {
     const contactInput = await screen.findByLabelText(/^Customer$/i);
     const totalInput = screen.getByLabelText(/^Total amount$/i);
     const dueInput = screen.getByLabelText(/^Due date$/i);
-    fireEvent.change(contactInput, { target: { value: '7' } });
+    expect(contactInput).toHaveAttribute('placeholder', 'Search customer...');
+    await chooseCustomer('Seven');
     fireEvent.change(totalInput, { target: { value: '12500.50' } });
     // Pin a fixed-string future dueDate per CLAUDE.md cron-learning
     // 2026-05-07 wave-9 (TZ-window flake-class avoidance).
     fireEvent.change(dueInput, { target: { value: '2026-12-31' } });
     fetchApiMock.mockClear();
     // The submit button is the green "Save" button inside the form.
-    const saveBtn = screen.getByRole('button', { name: /^Save$/ });
+    const saveBtn = screen.getByRole('button', { name: /^Create Invoice$/ });
     fireEvent.click(saveBtn);
     await waitFor(() => {
       const post = fetchApiMock.mock.calls.find(
@@ -941,10 +1000,10 @@ describe('<InvoicesAdmin /> — new-invoice modal', () => {
     renderPage();
     await screen.findByText('TINV-2026-0001');
     fireEvent.click(screen.getByRole('button', { name: /New Invoice/i }));
-    fireEvent.change(await screen.findByLabelText(/^Customer$/i), { target: { value: '888' } });
+    await chooseCustomer('Duplicate Contact');
     fireEvent.change(screen.getByLabelText(/^Total amount$/i), { target: { value: '120000' } });
     fireEvent.change(screen.getByLabelText(/^Due date$/i), { target: { value: '2026-12-31' } });
-    fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create Invoice$/ }));
     await waitFor(() => {
       expect(notifyInfo).toHaveBeenCalled();
     });
@@ -986,7 +1045,7 @@ describe('<InvoicesAdmin /> — new-invoice modal', () => {
     renderPage();
     await screen.findByText('TINV-2026-0001');
     fireEvent.click(screen.getByRole('button', { name: /New Invoice/i }));
-    fireEvent.change(await screen.findByLabelText(/^Customer$/i), { target: { value: '888' } });
+    await chooseCustomer('Double Contact');
     fireEvent.change(screen.getByLabelText(/^Total amount$/i), { target: { value: '120000' } });
     fireEvent.change(screen.getByLabelText(/^Due date$/i), { target: { value: '2026-12-31' } });
     const form = screen.getByLabelText(/^Total amount$/i).closest('form');

@@ -1228,6 +1228,70 @@ html[data-theme="dark"][data-vertical="travel"],
   color: var(--text-primary) !important;
 }
 
+/* Travel expense bill picker: keep the native input hidden and present a
+ * compact, theme-matched control with a readable filename. */
+[data-vertical="travel"] .expense-bill-upload {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+[data-vertical="travel"] .expense-bill-upload__label {
+  line-height: 1.25;
+}
+
+[data-vertical="travel"] .expense-bill-upload__control {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0.35rem 0.75rem 0.35rem 0.35rem;
+  box-sizing: border-box;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--surface-color);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+[data-vertical="travel"] .expense-bill-upload__control:hover,
+[data-vertical="travel"] .expense-bill-upload:focus-within .expense-bill-upload__control {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 3px var(--accent-glow), var(--shadow-sm);
+}
+
+[data-vertical="travel"] .expense-bill-upload__button {
+  flex: 0 0 auto;
+  padding: 0.58rem 1rem;
+  border-radius: 999px;
+  background: var(--primary-color);
+  color: var(--accent-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+[data-vertical="travel"] .expense-bill-upload__filename {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-vertical="travel"] .expense-bill-upload__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Review settings modal: keep the light-mode page bright while preserving the
  * stronger scrim and travel-dark surfaces in dark mode. */
 [data-vertical="travel"] .review-settings-backdrop {

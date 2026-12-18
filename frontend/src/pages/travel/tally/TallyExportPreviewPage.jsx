@@ -159,9 +159,13 @@ export default function TallyExportPreviewPage() {
           status: "Quoted",
           ledgerType: "quote",
           subBrand: row.subBrand || effectiveSubBrand,
+          createdAt: ledgerData?.quoteCreatedAtById?.[row.quoteId] || row.createdAt,
         }])).values()];
       const allCombinedTrips = [...combinedTrips, ...quoteTrips].filter((row) =>
         effectiveSubBrand === "all" || row.subBrand === effectiveSubBrand,
+      ).sort((a, b) =>
+        ((Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
+        || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }),
       );
       const foundTrip = allCombinedTrips.find((row) => String(row.id) === String(tripId));
       setAllTrips(allCombinedTrips);
@@ -217,11 +221,11 @@ export default function TallyExportPreviewPage() {
     [pageSize, safePage, visibleRows],
   );
   useEffect(() => {
-    if (currentPage === safePage) return;
+    if (loading || tripId || currentPage === safePage) return;
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set("page", String(safePage));
     setSearchParams(nextParams, { replace: true });
-  }, [currentPage, safePage, searchParams, setSearchParams]);
+  }, [currentPage, loading, safePage, searchParams, setSearchParams, tripId]);
   const buildTripExport = () => {
     if (!summary) return;
     const exportDate = master.to || master.from || trip.startDate || trip.fromDate || trip.createdAt || new Date().toISOString();

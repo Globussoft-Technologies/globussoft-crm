@@ -243,8 +243,15 @@ export default function SearchableSelect({
           setActiveIndex(0);
           if (!open) setOpen(true);
         }}
-        onMouseDown={() => {
-          if (!open) openList();
+        onMouseDown={(e) => {
+          if (open) {
+            // Let the trigger act as a true toggle. Preventing the default
+            // focus transition keeps the field closed after the click.
+            e.preventDefault();
+            close();
+          } else {
+            openList();
+          }
         }}
         onFocus={() => {
           if (!open) openList();

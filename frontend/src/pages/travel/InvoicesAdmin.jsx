@@ -39,6 +39,7 @@
 // mode allows any starting status (Draft is the sensible default).
 
 import { useEffect, useRef, useState, useContext } from "react";
+import { createPortal } from "react-dom";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useNavigate } from "react-router-dom";
 import { Receipt, Plus, Pencil, Trash2, FileDown, Ban, CreditCard, HandCoins, Link2, History, Upload, ArrowUpDown, ChevronUp, ChevronDown, Search } from "lucide-react";
@@ -57,6 +58,7 @@ import { useActiveSubBrand } from "../../utils/subBrand";
 import { useBrandKit, brandPrimaryColor } from "../../hooks/useBrandKit";
 import { AuthContext } from "../../App";
 import CountBadge from "../../components/CountBadge";
+import SearchableSelect from "../../components/ui/SearchableSelect";
 
 const SUB_BRANDS = [
   { value: "all", label: "All sub-brands" },
@@ -142,29 +144,54 @@ function TripCombobox({
   loading,
   total,
   onLoadMore,
+  fieldStyle = inputStyle,
 }) {
   const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState(null);
   const rootRef = useRef(null);
+  const listRef = useRef(null);
   const searchRef = useRef(null);
   const selectedTrip = trips.find((trip) => String(trip.id) === String(value)) || tripsById[value];
-  const selectedLabel = selectedTrip ? tripLabel(selectedTrip) : value ? `Trip #${value}` : "No trip linked";
+  const selectedLabel = selectedTrip ? tripLabel(selectedTrip) : value ? `Trip #${value}` : "Search trip...";
 
   useEffect(() => {
     if (!open) return undefined;
+    const updatePosition = () => {
+      const rect = rootRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const below = window.innerHeight - rect.bottom - 12;
+      const above = rect.top - 12;
+      const showAbove = below < 240 && above > below;
+      setPosition({
+        left: rect.left,
+        width: rect.width,
+        maxHeight: Math.min(360, Math.max(80, showAbove ? above : below)),
+        ...(showAbove ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }),
+      });
+    };
     const handleOutsideClick = (event) => {
-      if (!rootRef.current?.contains(event.target)) setOpen(false);
+      if (!rootRef.current?.contains(event.target) && !listRef.current?.contains(event.target)) setOpen(false);
     };
     const handleEscape = (event) => {
       if (event.key === "Escape") setOpen(false);
     };
     document.addEventListener("mousedown", handleOutsideClick);
     document.addEventListener("keydown", handleEscape);
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    updatePosition();
     searchRef.current?.focus();
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
       document.removeEventListener("keydown", handleEscape);
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
     };
   }, [open]);
+
+  useEffect(() => {
+    if (open && position && rootRef.current?.contains(document.activeElement)) searchRef.current?.focus();
+  }, [open, position]);
 
   const selectTrip = (nextValue) => {
     onChange(nextValue);
@@ -181,7 +208,7 @@ function TripCombobox({
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
         style={{
-          ...inputStyle,
+          ...fieldStyle,
           width: "100%",
           boxSizing: "border-box",
           display: "flex",
@@ -197,25 +224,30 @@ function TripCombobox({
         </span>
         <ChevronDown size={16} aria-hidden style={{ flex: "0 0 auto" }} />
       </button>
-      {open && (
+      {open && position && createPortal(
         <div
+          ref={listRef}
           role="listbox"
           aria-label="Trips"
           style={{
-            position: "absolute",
-            zIndex: 20,
-            top: "calc(100% + 6px)",
-            left: 0,
-            right: 0,
+            position: "fixed",
+            zIndex: 1200,
+            ...position,
             padding: 8,
+            boxSizing: "border-box",
             border: "1px solid var(--border-color, rgba(148, 163, 184, .35))",
-            borderRadius: 10,
+            borderRadius: 8,
             background: "var(--popover-bg, var(--modal-bg, #fff))",
             opacity: 1,
             backdropFilter: "none",
             boxShadow: "0 14px 30px rgba(15, 23, 42, .18)",
-            maxHeight: "min(360px, calc(100vh - 180px))",
             overflowY: "auto",
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              setOpen(false);
+            }
           }}
         >
           <div className="search-with-leading-icon" style={{ marginBottom: 6 }}>
@@ -227,7 +259,7 @@ function TripCombobox({
               onChange={(event) => onSearchChange(event.target.value)}
               placeholder="Search trip code or destination…"
               aria-label="Search trips"
-              style={{ ...inputStyle, boxSizing: "border-box" }}
+              style={{ ...fieldStyle, boxSizing: "border-box" }}
             />
           </div>
           <button
@@ -262,7 +294,7 @@ function TripCombobox({
               Load more trips
             </button>
           )}
-        </div>
+        </div>, document.body
       )}
     </div>
   );
@@ -1412,7 +1444,26 @@ export default function InvoicesAdmin() {
         <button type="button" onClick={resetFilters} style={secondaryBtn}>Reset filters</button>
       </div>
 
-      {showForm && editingTds && editingTds.totalTds > 0 && (
+      {showForm && createPortal(
+        <div
+          className="invoices-admin-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label={editingId ? "Edit Invoice" : "Create Invoice"}
+          style={{ ...modalOverlay, overflowY: "auto" }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !saving) { setShowForm(false); resetForm(); }
+          }}
+        >
+          <div className="glass invoices-admin-dialog__card" style={{ background: "var(--modal-bg, var(--surface-color))", border: "1px solid var(--border-color)" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingBottom: 20, borderBottom: "1px solid var(--border-color)" }}>
+              <h2 style={{ margin: 0, fontSize: "1.15rem", fontWeight: 600, display: "flex", alignItems: "center", gap: 10 }}>
+                <Receipt size={18} color="var(--primary-color, var(--accent-color))" aria-hidden />
+                {editingId ? "Edit Invoice" : "Create Invoice"}
+              </h2>
+              <button type="button" autoFocus onClick={() => { setShowForm(false); resetForm(); }} aria-label="Close invoice form" style={iconBtn}>×</button>
+            </div>
+      {editingTds && editingTds.totalTds > 0 && (
         // Slice 22 — TDS withholding tiles. Rendered ONLY when the edit
         // modal is open against an Issued/Paid invoice that actually has
         // TDS lines (totalTds > 0). Hidden for Draft / Voided / Partial
@@ -1449,144 +1500,80 @@ export default function InvoicesAdmin() {
         </div>
       )}
 
-      {showForm && (
-        <form
-          onSubmit={handleSubmit}
-          className="glass"
-          style={{
-            padding: 16,
-            marginBottom: 16,
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))",
-            gap: 10,
-            alignItems: "end",
-            position: "relative",
-            zIndex: 30,
-          }}
-        >
-          <select
-            required
-            value={form.contactId}
-            onChange={(e) => setForm({ ...form, contactId: e.target.value })}
-            style={inputStyle}
-            aria-label="Customer"
-          >
-            <option value="">Select customer *</option>
-            {/* Editing an invoice whose contact isn't in the loaded page (or
-                a >500-row tenant) keeps the existing selection visible. */}
-            {form.contactId &&
-              !customers.some((c) => String(c.id) === String(form.contactId)) && (
-                <option value={form.contactId}>
-                  {Object.prototype.hasOwnProperty.call(contactsById, form.contactId)
-                    ? contactsById[form.contactId]?.name || "Deleted account"
-                    : "Loading contact..."}
-                </option>
-              )}
-            {customers.map((c) => (
-              <option key={c.id} value={String(c.id)}>
-                {(c.name || `Contact #${c.id}`) + (c.email ? ` — ${c.email}` : "")}
-              </option>
-            ))}
-          </select>
-          <div style={{ display: "grid", gap: 6 }}>
-            <TripCombobox
-              value={form.tripId}
-              onChange={(tripId) => setForm({ ...form, tripId })}
-              trips={trips}
-              tripsById={tripsById}
-              search={tripSearch}
-              onSearchChange={setTripSearch}
-              loading={tripLoading}
-              total={tripTotal}
-              onLoadMore={loadMoreTrips}
-            />
+            <form onSubmit={handleSubmit}>
+              <section style={invoiceFormSection}>
+                <h3 style={invoiceFormHeading}>Customer &amp; Trip Details</h3>
+                <div style={invoiceFormGrid}>
+                  <label style={invoiceFormLabel}>
+                    Sub-brand *
+                    {lockedBrand ? (
+                      <input type="text" value={subBrandShortLabel(lockedBrand)} readOnly disabled aria-label="Sub-brand (locked to your assigned brand)" style={invoiceFormInput} />
+                    ) : (
+                      <select value={form.subBrand} onChange={(e) => setForm({ ...form, subBrand: e.target.value })} style={invoiceFormInput} aria-label="Sub-brand">
+                        {myBrands.map((b) => <option key={b} value={b}>{subBrandShortLabel(b)}</option>)}
+                      </select>
+                    )}
+                  </label>
+                  <label style={invoiceFormLabel}>
+                    Customer *
+                    <SearchableSelect
+                      required
+                      allowClear={false}
+                      ariaLabel="Customer"
+                      placeholder="Search customer..."
+                      value={form.contactId}
+                      onChange={(contactId) => setForm({ ...form, contactId })}
+                      options={[
+                        ...(form.contactId && !customers.some((c) => String(c.id) === String(form.contactId))
+                          ? [{ value: form.contactId, label: contactsById[form.contactId]?.name || "Loading contact..." }]
+                          : []),
+                        ...customers.map((c) => ({ value: String(c.id), label: c.name || `Contact #${c.id}`, hint: c.email || "" })),
+                      ]}
+                      style={invoiceFormInput}
+                    />
+                  </label>
+                  <div style={invoiceFormLabel}>
+                    <span>Trip</span>
+                    <TripCombobox value={form.tripId} onChange={(tripId) => setForm({ ...form, tripId })} trips={trips} tripsById={tripsById} search={tripSearch} onSearchChange={setTripSearch} loading={tripLoading} total={tripTotal} onLoadMore={loadMoreTrips} fieldStyle={invoiceFormInput} />
+                  </div>
+                  <label style={invoiceFormLabel}>
+                    Quote ID (Optional)
+                    <input placeholder="Enter quote ID" type="number" value={form.quoteId} onChange={(e) => setForm({ ...form, quoteId: e.target.value })} style={invoiceFormInput} aria-label="Quote ID" />
+                  </label>
+                </div>
+              </section>
+              <section style={invoiceFormSection}>
+                <h3 style={invoiceFormHeading}>Invoice Details</h3>
+                <div style={invoiceFormGrid}>
+                  <label style={invoiceFormLabel}>
+                    Total Amount *
+                    <input placeholder="Enter amount" required type="number" step="0.01" value={form.totalAmount} onChange={(e) => setForm({ ...form, totalAmount: e.target.value })} style={invoiceFormInput} aria-label="Total amount" />
+                  </label>
+                  <label style={invoiceFormLabel}>
+                    Currency *
+                    <input placeholder="Currency" required type="text" maxLength={3} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })} style={invoiceFormInput} aria-label="Currency" />
+                  </label>
+                  <label style={invoiceFormLabel}>
+                    Due Date *
+                    <input type="date" required min={editingId ? undefined : tomorrowISO()} value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} {...pickerOnlyProps} style={{ ...invoiceFormInput, cursor: "pointer" }} aria-label="Due date" title="Due date" />
+                  </label>
+                  <label style={invoiceFormLabel}>
+                    Status
+                    <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} style={invoiceFormInput} aria-label="Status">
+                      {statusOptionsForModal().map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                    </select>
+                  </label>
+                </div>
+              </section>
+              <div className="invoices-admin-dialog__actions">
+                <button type="button" onClick={() => { setShowForm(false); resetForm(); }} style={{ ...secondaryBtn, padding: undefined }}>Cancel</button>
+                <button type="submit" disabled={saving} style={{ ...primaryBtnBranded, padding: undefined, justifyContent: "center" }}>
+                  {saving ? "Saving…" : editingId ? "Save Changes" : "Create Invoice"}
+                </button>
+              </div>
+            </form>
           </div>
-          <input
-            placeholder="Total amount *"
-            required
-            type="number"
-            step="0.01"
-            value={form.totalAmount}
-            onChange={(e) => setForm({ ...form, totalAmount: e.target.value })}
-            style={inputStyle}
-            aria-label="Total amount"
-          />
-          <input
-            placeholder="Currency *"
-            required
-            type="text"
-            maxLength={3}
-            value={form.currency}
-            onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })}
-            style={inputStyle}
-            aria-label="Currency"
-          />
-          <input
-            type="date"
-            required
-            min={editingId ? undefined : tomorrowISO()}
-            value={form.dueDate}
-            onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
-            {...pickerOnlyProps}
-            style={{ ...inputStyle, cursor: "pointer" }}
-            aria-label="Due date"
-            title="Due date"
-          />
-          <select
-            value={form.status}
-            onChange={(e) => setForm({ ...form, status: e.target.value })}
-            style={inputStyle}
-            aria-label="Status"
-          >
-            {statusOptionsForModal().map((s) => (
-              <option key={s.value} value={s.value}>{s.label}</option>
-            ))}
-          </select>
-          <input
-            placeholder="Quote ID (optional)"
-            type="number"
-            value={form.quoteId}
-            onChange={(e) => setForm({ ...form, quoteId: e.target.value })}
-            style={inputStyle}
-            aria-label="Quote ID"
-          />
-          {lockedBrand ? (
-            // Single-brand user: auto-selected, not editable. The value is
-            // already pinned in form.subBrand via defaultSubBrandFor (create)
-            // or the record's own subBrand (edit).
-            <input
-              type="text"
-              value={subBrandShortLabel(lockedBrand)}
-              readOnly
-              disabled
-              aria-label="Sub-brand (locked to your assigned brand)"
-              style={{ ...inputStyle, opacity: 0.7, cursor: "not-allowed" }}
-            />
-          ) : (
-            <select
-              value={form.subBrand}
-              onChange={(e) => setForm({ ...form, subBrand: e.target.value })}
-              style={inputStyle}
-              aria-label="Sub-brand"
-            >
-              {myBrands.map((b) => (
-                <option key={b} value={b}>{subBrandShortLabel(b)}</option>
-              ))}
-            </select>
-          )}
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="submit" disabled={saving} style={{ ...primaryBtn, background: "var(--success-color, var(--primary-color))" }}>
-              {saving ? "Saving…" : editingId ? "Save Changes" : "Save"}
-            </button>
-            <button
-              type="button"
-              onClick={() => { setShowForm(false); resetForm(); }}
-              style={secondaryBtn}
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
+        </div>, document.body
       )}
 
       <div
@@ -2364,6 +2351,39 @@ const inputStyle = {
   color: "var(--text-primary)",
   fontSize: 13,
   outline: "none",
+};
+const invoiceFormSection = {
+  padding: "20px 0",
+  borderBottom: "1px solid var(--border-color)",
+};
+const invoiceFormHeading = {
+  margin: "0 0 16px",
+  fontSize: 15,
+  fontWeight: 600,
+  color: "var(--text-primary)",
+};
+const invoiceFormGrid = {
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))",
+  gap: "16px 12px",
+};
+const invoiceFormLabel = {
+  display: "grid",
+  gap: 6,
+  minWidth: 0,
+  color: "var(--text-primary)",
+  fontSize: 13,
+  fontWeight: 600,
+};
+const invoiceFormInput = {
+  ...inputStyle,
+  width: "100%",
+  height: 42,
+  boxSizing: "border-box",
+  borderRadius: 8,
+  padding: "9px 16px",
+  fontSize: 14,
+  fontWeight: 400,
 };
 const selectStyle = {
   padding: "6px 10px",

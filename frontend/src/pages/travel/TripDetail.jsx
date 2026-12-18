@@ -6451,6 +6451,23 @@ function RoomCard({
 
 // ─── Payment plan tab ────────────────────────────────────────────────
 
+const DEFAULT_TRIP_GST_RATE = 5; // Matches the backend tour_package rate.
+
+function inclusiveGstPerPerson(amount, rate) {
+  const totalCents = Math.round((Number(amount) || 0) * 100);
+  const percent = Number(rate) || 0;
+  const baseCents = Math.round((totalCents * 100) / (100 + percent));
+  return {
+    base: baseCents / 100,
+    gst: (totalCents - baseCents) / 100,
+    total: totalCents / 100,
+  };
+}
+
+function formatTripMoney(amount) {
+  return `₹${amount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 export function PaymentTab({
   trip,
   notify,
@@ -6468,6 +6485,7 @@ export function PaymentTab({
   // Editor state — always editable. Hydrated from the loaded plan; an
   // empty plan starts blank.
   const [graceDays, setGraceDays] = useState(0);
+  const [gstRate, setGstRate] = useState(DEFAULT_TRIP_GST_RATE);
   const [editInstalments, setEditInstalments] = useState([]);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -6502,6 +6520,7 @@ export function PaymentTab({
         setInstalments(ins);
         if (p) {
           setGraceDays(p.graceDays ?? 0);
+          setGstRate(p.gstRate ?? DEFAULT_TRIP_GST_RATE);
           let parsed = [];
           try {
             parsed = JSON.parse(p.instalmentsJson || "[]");
@@ -6511,6 +6530,7 @@ export function PaymentTab({
           setEditInstalments(Array.isArray(parsed) ? parsed : []);
         } else {
           setGraceDays(0);
+          setGstRate(DEFAULT_TRIP_GST_RATE);
           setEditInstalments([]);
         }
       })
@@ -6608,6 +6628,10 @@ export function PaymentTab({
   };
 
   const onSave = async () => {
+    if (gstRate === "" || !Number.isFinite(Number(gstRate)) || Number(gstRate) < 0 || Number(gstRate) > 100) {
+      notify.error("GST rate must be between 0 and 100");
+      return;
+    }
     if (editInstalments.length === 0) {
       notify.error("Add at least one instalment");
       return;
@@ -6645,6 +6669,7 @@ export function PaymentTab({
         body: JSON.stringify({
           instalmentsJson: JSON.stringify(editInstalments),
           graceDays: Number(graceDays) || 0,
+          gstRate: Number(gstRate),
         }),
       });
       onChange?.();
@@ -6743,6 +6768,7 @@ export function PaymentTab({
     (sum, it) => sum + (Number(it.amount) || 0),
     0,
   );
+  const gstBreakdown = inclusiveGstPerPerson(total, gstRate);
 
   if (loading) return <div style={empty}>Loading&hellip;</div>;
   return (
@@ -7051,6 +7077,33 @@ export function PaymentTab({
           </div>
         </section>
       )}
+
+      <section aria-label="GST per Person breakdown" style={{ ...listShell, padding: 16, marginBottom: 20 }}>
+        <h3 style={{ margin: "0 0 6px", fontSize: 14 }}>GST per Person</h3>
+        <p style={{ margin: "0 0 14px", fontSize: 12, color: "var(--text-secondary)" }}>
+          GST is included in the instalment total; changing the rate extracts a new split without increasing the amount due.
+        </p>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 210px), 1fr))", gap: 12 }}>
+          <div><div style={{ fontSize: 12, color: "var(--text-secondary)" }}>Base Amount per Person</div><strong>{formatTripMoney(gstBreakdown.base)}</strong></div>
+          <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+            {readOnly ? <><div>GST Rate (%)</div><strong style={{ color: "var(--text-primary)", fontSize: 14 }}>{gstRate}%</strong></> : <label>
+              GST Rate (%)
+              <input
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                value={gstRate}
+                onChange={(event) => { markEditorDirty(); setGstRate(event.target.value); }}
+                aria-label="GST Rate (%)"
+                style={{ ...input, display: "block", width: 100, marginTop: 4 }}
+              />
+            </label>}
+          </div>
+          <div><div style={{ fontSize: 12, color: "var(--text-secondary)" }}>GST Amount per Person</div><strong>{formatTripMoney(gstBreakdown.gst)}</strong></div>
+          <div><div style={{ fontSize: 12, color: "var(--text-secondary)" }}>Total Amount per Person (Including GST)</div><strong>{formatTripMoney(gstBreakdown.total)}</strong></div>
+        </div>
+      </section>
 
       <div
         style={{

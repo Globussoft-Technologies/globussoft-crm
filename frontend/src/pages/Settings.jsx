@@ -277,6 +277,7 @@ export default function Settings() {
   const [tenant, setTenantState] = useState(ctxTenant || null);
   const [tenantSaving, setTenantSaving] = useState(false);
   const [externalReviewUrl, setExternalReviewUrl] = useState("");
+  const [companyProfile, setCompanyProfile] = useState({ address: "", gstin: "" });
   const [promotionalWebsite, setPromotionalWebsite] = useState("");
   const [promotionalSftp, setPromotionalSftp] = useState({
     protocol: "sftp",
@@ -377,6 +378,9 @@ export default function Settings() {
         .catch(() => {
           /* tenant setting may not be reachable */
         });
+      if (ctxTenant?.vertical === "travel") fetchApi("/api/travel/company-profile", { silent: true }).then((res) => {
+        setCompanyProfile({ address: res?.companyProfile?.address || "", gstin: res?.companyProfile?.gstin || "" });
+      }).catch(() => {});
       fetchApi("/api/tenants/current", { silent: true })
         .then((res) => {
           setTenantState(res);
@@ -863,6 +867,7 @@ export default function Settings() {
         }
       }
       setExternalReviewUrl(reviewUrl);
+      if (ctxTenant?.vertical === "travel") await fetchApi("/api/travel/company-profile", { method: "PUT", body: JSON.stringify({ companyName: tenant.name, address: companyProfile.address, gstin: companyProfile.gstin }) });
       notify.success("Organization details updated");
     } catch (err) {
       notify.error(err?.message || "Failed to update organization");
@@ -1325,6 +1330,16 @@ export default function Settings() {
                     }
                   />
                 </div>
+                {ctxTenant?.vertical === "travel" && <>
+                  <div style={{ gridColumn: "1 / -1", minWidth: 0 }}>
+                    <label style={{ display: "block", marginBottom: "0.4rem", fontSize: "0.875rem", color: "var(--text-secondary)" }}>Company address for invoices</label>
+                    <textarea className="input-field" rows={2} value={companyProfile.address} onChange={(e) => setCompanyProfile({ ...companyProfile, address: e.target.value })} placeholder="Company address" />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <label style={{ display: "block", marginBottom: "0.4rem", fontSize: "0.875rem", color: "var(--text-secondary)" }}>Company GSTIN</label>
+                    <input className="input-field" maxLength={15} value={companyProfile.gstin} onChange={(e) => setCompanyProfile({ ...companyProfile, gstin: e.target.value.toUpperCase() })} placeholder="15-character GSTIN" />
+                  </div>
+                </>}
                 <div style={{ minWidth: 0 }}>
                   <label
                     style={{

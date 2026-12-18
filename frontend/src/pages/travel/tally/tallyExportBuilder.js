@@ -1,4 +1,4 @@
-import { getInvoiceAmount, getTripLedgerRows, toTallyAmount } from "./tallyMath";
+import { toTallyAmount } from "./tallyMath";
 
 const dateOnly = (value) => {
   if (!value) return "";
@@ -139,6 +139,24 @@ const tripCostCentreNameForRow = (row, trips) =>
 const shouldAllocateCostCentre = (sourceTag) =>
   !/supplier payment/i.test(String(sourceTag || ""));
 
+export const salesVoucherBreakdown = (row) => {
+  const grossCents = Math.round(toTallyAmount(row[7] || row[6]) * 100);
+  const split = [
+    ["Output CGST", row[13]], ["Output SGST", row[14]], ["Output IGST", row[15]],
+  ].map(([ledger, amount]) => ({ ledger, cents: Math.round(toTallyAmount(amount) * 100) }));
+  const splitCents = split.reduce((sum, entry) => sum + entry.cents, 0);
+  const totalGstCents = Math.round(toTallyAmount(row[11]) * 100);
+  if (splitCents > totalGstCents) throw new Error(`GST components exceed total GST for ${row[5] || "invoice"}`);
+  const taxEntries = [
+    { ledger: "GST Payable", cents: totalGstCents - splitCents },
+    ...split,
+    { ledger: "TCS Collected", cents: Math.round(toTallyAmount(row[12]) * 100) },
+  ].filter((entry) => entry.cents > 0);
+  const taxableCents = grossCents - taxEntries.reduce((sum, entry) => sum + entry.cents, 0);
+  if (taxableCents < 0) throw new Error(`Tax exceeds invoice total for ${row[5] || "invoice"}`);
+  return { gross: grossCents / 100, taxable: taxableCents / 100, taxEntries: taxEntries.map((entry) => ({ ledger: entry.ledger, amount: entry.cents / 100 })) };
+};
+
 const voucherRowToXml = (row, index, { educationalMode = false, alterExistingReceipts = false } = {}) => {
   const [
     date,
@@ -170,17 +188,6 @@ const voucherRowToXml = (row, index, { educationalMode = false, alterExistingRec
     : billReference
       ? "Agst Ref"
       : "On Account";
-  if (voucherType === "Receipt" || voucherType === "Payment") {
-    console.debug("[tally-export] bill link", {
-      voucherType,
-      voucherNumber,
-      party: counterLedger,
-      sourceReference: reference,
-      billReference: billReference || null,
-      billType,
-    });
-  }
-
   // Educational Mode remains available for test companies that only accept
   // first-of-month dates. Regular exports use the source accounting date.
   const safeDate = educationalMode
@@ -199,7 +206,11 @@ const voucherRowToXml = (row, index, { educationalMode = false, alterExistingRec
   const actionAttributes = shouldAlter
     ? ` DATE="${xmlCell(originalDate || dateOnly(new Date().toISOString()))}" TAGNAME="Voucher Number" TAGVALUE="${xmlCell(voucherNumber)}" ACTION="Alter"`
     : ` DATE="${safeDate}" ACTION="Create"`;
-  return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${xmlCell(voucherType)}"${actionAttributes} OBJVIEW="Accounting Voucher View"><DATE>${safeDate}</DATE><VOUCHERTYPENAME>${xmlCell(voucherType)}</VOUCHERTYPENAME><VOUCHERNUMBER>${xmlCell(voucherNumber)}</VOUCHERNUMBER><PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW><ISINVOICE>No</ISINVOICE><REFERENCE>${xmlCell(reference)}</REFERENCE><NARRATION>${xmlCell(fullNarration)}</NARRATION>${ledgerEntryXml({ ledger, amount: primaryAmount, costCentre: allocatePrimaryLedger ? allocatedCostCentre : "", costCentreCategory })}${ledgerEntryXml({ ledger: counterLedger, amount: -primaryAmount, isParty: counterIsParty, billReference: billReference || (voucherType === "Sales" || voucherType === "Purchase" ? voucherNumber : ""), billType })}</VOUCHER></TALLYMESSAGE>`;
+  const breakdown = voucherType === "Sales" ? salesVoucherBreakdown(row) : null;
+  const base = breakdown?.taxable ?? amount;
+  const primaryLedger = ledgerEntryXml({ ledger, amount: debitAmount ? -amount : base, costCentre: allocatePrimaryLedger ? allocatedCostCentre : "", costCentreCategory });
+  const taxLedgers = (breakdown?.taxEntries || []).map(({ ledger: taxLedger, amount: value }) => ledgerEntryXml({ ledger: taxLedger, amount: value })).join("");
+  return `<TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${xmlCell(voucherType)}"${actionAttributes} OBJVIEW="Accounting Voucher View"><DATE>${safeDate}</DATE><VOUCHERTYPENAME>${xmlCell(voucherType)}</VOUCHERTYPENAME><VOUCHERNUMBER>${xmlCell(voucherNumber)}</VOUCHERNUMBER><PERSISTEDVIEW>Accounting Voucher View</PERSISTEDVIEW><ISINVOICE>No</ISINVOICE><REFERENCE>${xmlCell(reference)}</REFERENCE><NARRATION>${xmlCell(fullNarration)}</NARRATION>${primaryLedger}${taxLedgers}${ledgerEntryXml({ ledger: counterLedger, amount: -primaryAmount, isParty: counterIsParty, billReference: billReference || (voucherType === "Sales" || voucherType === "Purchase" ? voucherNumber : ""), billType })}</VOUCHER></TALLYMESSAGE>`;
 };
 
 export const buildTallyXml = ({ companyName, voucherRows, educationalMode = false, alterExistingReceipts = false }) => {
@@ -235,6 +246,11 @@ export const buildTallyMastersXml = ({ companyName, voucherRows }) => {
   rows.forEach((row) => {
     const source = String(row[9] || "").toLowerCase();
     if (row[2]) ledgerParents.set(row[2], null);
+    if (row[1] === "Sales" && toTallyAmount(row[11]) > toTallyAmount(row[13]) + toTallyAmount(row[14]) + toTallyAmount(row[15]) + 0.005) ledgerParents.set("GST Payable", "Duties & Taxes");
+    if (row[1] === "Sales" && toTallyAmount(row[12]) > 0) ledgerParents.set("TCS Collected", "Duties & Taxes");
+    if (row[1] === "Sales" && toTallyAmount(row[13]) > 0) ledgerParents.set("Output CGST", "Duties & Taxes");
+    if (row[1] === "Sales" && toTallyAmount(row[14]) > 0) ledgerParents.set("Output SGST", "Duties & Taxes");
+    if (row[1] === "Sales" && toTallyAmount(row[15]) > 0) ledgerParents.set("Output IGST", "Duties & Taxes");
     if (row[3]) {
       if (source.includes("supplier")) ledgerParents.set(row[3], "Sundry Creditors");
       else if (source.includes("customer")) ledgerParents.set(row[3], "Sundry Debtors");
@@ -252,7 +268,7 @@ export const buildTallyMastersXml = ({ companyName, voucherRows }) => {
           : "Sales Accounts");
     const costCentres = rows.some((row) =>
       row[2] === name && String(row[4] || "").trim() && shouldAllocateCostCentre(row[9]));
-    return masterLedgerXml({ name, parent, billWise: Boolean(ledgerParents.get(name)), costCentres });
+    return masterLedgerXml({ name, parent, billWise: ["Sundry Debtors", "Sundry Creditors"].includes(ledgerParents.get(name)), costCentres });
   }).join("");
   const builtInVoucherTypes = new Set(["Sales", "Receipt", "Purchase", "Payment", "Journal", "Credit Note", "Debit Note"]);
   const voucherTypeXml = [...new Set(rows.map((row) => row[1]).filter((name) => name && !builtInVoucherTypes.has(name)))].map(masterVoucherTypeXml).join("");
@@ -358,7 +374,6 @@ export const buildVoucherRows = ({
   payments = [],
   payables,
   trips,
-  tripTaxes,
   master,
   selectedSubBrandLabel,
   ledgerRows,
@@ -399,6 +414,11 @@ export const buildVoucherRows = ({
     narration,
     sourceTag = "",
     billReference = "",
+    gstAmount = 0,
+    tcsAmount = 0,
+    cgstAmount = 0,
+    sgstAmount = 0,
+    igstAmount = 0,
     useReference = false,
   }) => {
     const voucher = getVoucherDefinition(voucherTypes, voucherId, voucherId);
@@ -422,6 +442,11 @@ export const buildVoucherRows = ({
       narration || voucher.narrationTemplate,
       sourceTag,
       billReference,
+      gstAmount,
+      tcsAmount,
+      cgstAmount,
+      sgstAmount,
+      igstAmount,
     ]);
     return voucherReference;
   };
@@ -432,15 +457,14 @@ export const buildVoucherRows = ({
     // below remains limited to money actually received and settles this bill.
     // Keep the received amount as a fallback for legacy rows without totals,
     // and never let the exported bill be smaller than an already received sum.
-    const invoiceAmount = Math.max(
-      receivedAmount,
-      toTallyAmount(row.invoiceTotal ?? row.invoiceAmount),
-    );
+    const invoiceAmount = toTallyAmount(row.invoiceTotal ?? row.invoiceAmount ?? receivedAmount);
     const tripName = tripCostCentreName(row);
     const customerName = row.name || "Customer";
     const invoiceReference = row.reference || "";
     let salesBillReference = "";
-    if (invoiceAmount) {
+    const fullyPaid = String(row.status || "").toLowerCase() === "paid" &&
+      receivedAmount + 0.005 >= invoiceAmount;
+    if (invoiceAmount && fullyPaid && !row.taxBlockedReason) {
       salesBillReference = pushVoucherRow({
         voucherId: "sales",
         date: dateOnly(row.transactionDate || master.to || master.from),
@@ -451,6 +475,11 @@ export const buildVoucherRows = ({
         credit: invoiceAmount.toFixed(2),
         narration: `${selectedSubBrandLabel} sales invoice`,
         sourceTag: "Customer invoice",
+        gstAmount: toTallyAmount(row.gstAmount),
+        tcsAmount: toTallyAmount(row.tcsAmount),
+        cgstAmount: toTallyAmount(row.cgstAmount),
+        sgstAmount: toTallyAmount(row.sgstAmount),
+        igstAmount: toTallyAmount(row.igstAmount),
         useReference: true,
       });
     }
@@ -465,21 +494,9 @@ export const buildVoucherRows = ({
         reference: `REC-PAY-${payment.paymentId}`,
         ledger: payment.ledger === "cash" ? cashLedgerName : ledgerName("customerPayment", "Bank Ledger"),
       }))
-      : receivedAmount
-        ? [{
-          amount: receivedAmount,
-          date: row.transactionDate || master.to || master.from,
-          reference: row.reference ? `REC-${row.reference}` : row.paymentReference || `${customerName}-RECEIPT`,
-          ledger: cashLedgerName,
-        }]
-        : [];
+      : [];
 
     receiptEvents.forEach((receipt) => {
-      if (!salesBillReference) {
-        const error = new Error(`Receipt ${receipt.reference} has no linked sales invoice reference for ${customerName}`);
-        error.code = "TALLY_BILL_NOT_FOUND";
-        throw error;
-      }
       pushVoucherRow({
         voucherId: "receipt",
         date: dateOnly(receipt.date || master.to || master.from),
@@ -488,9 +505,9 @@ export const buildVoucherRows = ({
         trip: tripName,
         reference: receipt.reference,
         debit: receipt.amount.toFixed(2),
-        narration: `${selectedSubBrandLabel} customer receipt`,
+        narration: `${selectedSubBrandLabel} customer receipt | Invoice ${invoiceReference}`,
         sourceTag: "Customer receipt",
-        billReference: salesBillReference,
+        billReference: salesBillReference || "",
         useReference: true,
       });
     });
@@ -579,38 +596,6 @@ export const buildVoucherRows = ({
       sourceTag: "Common expense balance",
     });
   }
-
-  getTripLedgerRows({ trips, customers, tripTaxes }).forEach((trip) => {
-    const taxRows = [
-      {
-        ledger: ledgerName("travelInvoice", "Sales Ledger"),
-        counterLedger: ledgerName("outputGst", "GST Payable"),
-        amount: trip.gst,
-      },
-      {
-        ledger: ledgerName("tcsCollected", "TCS Collected"),
-        counterLedger: selectedSubBrandLabel,
-        amount: trip.tcs,
-      },
-    ];
-
-    taxRows.forEach(({ ledger, counterLedger, amount }) => {
-      if (!amount) return;
-
-      pushVoucherRow({
-        voucherId: "taxJournal",
-        date: dateOnly(master.to || master.from),
-        ledger,
-        party: counterLedger,
-        trip: tripDisplayCostCentreName(trip),
-        reference: `${ledger.toUpperCase().replace(/\s+/g, "-")}-${trip.id}`,
-        debit: amount.toFixed(2),
-        narration: `${ledger} for ${trip.label}`,
-        sourceTag: "Tax journal",
-        useReference: true,
-      });
-    });
-  });
 
   return rows;
 };

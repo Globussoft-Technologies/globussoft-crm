@@ -35,7 +35,10 @@ import TripwiseLedgerView from "./tally/TripwiseLedgerView";
 import {
   getInvoiceAmount,
   getTripLedgerRows,
+  getTripSales,
+  getTripTaxAmounts,
   getTripTaxTotals,
+  rowMatchesTrip,
 } from "./tally/tallyMath";
 import { useTravelTallyLedgerMappings } from "./tally/useTravelTallyLedgerMappings";
 import { useTravelTallyLedgers } from "./tally/useTravelTallyLedgers";
@@ -1049,6 +1052,7 @@ export default function Tally({ initialStep = 0 }) {
             gst={gst}
             customFields={customFields}
             customers={visibleCustomers}
+            payments={paymentDetails.filter((payment) => visibleCustomers.some((customer) => Number(customer.id) === Number(payment.invoiceId)))}
             suppliers={tripSuppliers}
             commonRows={visibleSuppliers}
             payables={visiblePayables}
@@ -1215,9 +1219,7 @@ function TripProfitLossWithTrips({
     ]),
   );
   customers.forEach((row) => {
-    const current = row.itineraryId
-      ? grouped.get(String(row.itineraryId))
-      : null;
+    const current = grouped.get(row.itineraryId ? String(row.itineraryId) : row.tripId ? `tmc-${row.tripId}` : row.quoteId ? `quote-${row.quoteId}` : "");
     if (current) {
       current.sales += Number(row.amount || 0);
       if (row.transactionDate) {
@@ -1226,9 +1228,7 @@ function TripProfitLossWithTrips({
     }
   });
   payables.forEach((row) => {
-    const current = row.itineraryId
-      ? grouped.get(String(row.itineraryId))
-      : null;
+    const current = grouped.get(row.itineraryId ? String(row.itineraryId) : row.tripId ? `tmc-${row.tripId}` : row.quoteId ? `quote-${row.quoteId}` : "");
     if (current) {
       current.expenses += Number(row.amount || 0);
       if (row.transactionDate) {
@@ -1237,10 +1237,7 @@ function TripProfitLossWithTrips({
     }
   });
   const tripRows = [...grouped.values()].map((row) => {
-    const gstRate = Number(tripTaxes[row.key]?.gstRate || 0);
-    const tcsRate = Number(tripTaxes[row.key]?.tcsRate || 0);
-    const gst = (row.sales * gstRate) / 100;
-    const tcs = (row.sales * tcsRate) / 100;
+    const { gst, tcs } = getTripTaxAmounts({ sales: getTripSales(customers, row.key), tripId: row.key, tripTaxes, customers });
     const dates = [...row.dates].sort();
     return {
       ...row,
@@ -1486,13 +1483,13 @@ function CumulativeReportCard({
   const activeTripIds = new Set(activeTrips.map((trip) => String(trip.id)));
   const reportCustomers = allTripsReport
     ? customers
-    : customers.filter((row) => activeTripIds.has(String(row.itineraryId)));
+    : customers.filter((row) => [...activeTripIds].some((id) => rowMatchesTrip(row, id)));
   const reportSuppliers = allTripsReport
     ? suppliers.filter((row) => !isBankStatementRow(row))
     : suppliers.filter(
         (row) =>
           !isBankStatementRow(row) &&
-          activeTripIds.has(String(row.itineraryId)),
+          [...activeTripIds].some((id) => rowMatchesTrip(row, id)),
       );
   const sales = salesOverride != null
     ? Number(salesOverride)
@@ -1523,22 +1520,7 @@ function CumulativeReportCard({
     borderBottom: "1px solid var(--border-color, rgba(148,163,184,.1))",
   };
   const reportTrips = allTripsReport ? trips : activeTrips;
-  const gst = reportTrips.reduce((sum, trip) => {
-    const amount = customers
-      .filter((row) => String(row.itineraryId) === String(trip.id))
-      .reduce((total, row) => total + getInvoiceAmount(row), 0);
-    return (
-      sum + (amount * Number(tripTaxes[String(trip.id)]?.gstRate || 0)) / 100
-    );
-  }, 0);
-  const tcs = reportTrips.reduce((sum, trip) => {
-    const amount = customers
-      .filter((row) => String(row.itineraryId) === String(trip.id))
-      .reduce((total, row) => total + getInvoiceAmount(row), 0);
-    return (
-      sum + (amount * Number(tripTaxes[String(trip.id)]?.tcsRate || 0)) / 100
-    );
-  }, 0);
+  const { gst, tcs } = getTripTaxTotals({ trips: reportTrips, customers, tripTaxes });
   const profit = sales - expenses - gst - tcs;
   return (
       <div style={{ ...card, padding: 16, marginTop: 14 }}>
@@ -1614,6 +1596,7 @@ function LedgerPreview({
   accounts,
   customFields,
   customers,
+  payments = [],
   suppliers,
   commonRows = [],
   payables = [],
@@ -1834,6 +1817,7 @@ function LedgerPreview({
       <TallyExportActions
         accounts={accounts}
         customers={customers}
+        payments={payments}
         commonRows={commonRows}
         payables={payables}
         trips={trips}

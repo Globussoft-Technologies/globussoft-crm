@@ -25,3 +25,12 @@ describe("Tally voucher summary profit/loss", () => {
     expect(summary.accrualProfit).toBe(254638.5);
   });
 });
+
+it("keeps TMC trip GST separate from an itinerary with the same numeric id", () => {
+  const rows = getTripLedgerRows({
+    trips: [{ id: 8, destination: "Other itinerary" }, { id: "tmc-8", destination: "School trip" }],
+    customers: [{ tripId: 8, invoiceTotal: 30000, amount: 0, gstRetrieved: true, gstAmount: 1428.57 }],
+  });
+  expect(rows[0]).toMatchObject({ invoicedSales: 0, gst: 0 });
+  expect(rows[1]).toMatchObject({ invoicedSales: 30000, gst: 1428.57 });
+});

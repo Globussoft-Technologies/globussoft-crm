@@ -45,6 +45,10 @@ prisma.travelTallyMapping = {
 };
 prisma.travelTallySyncQueue = {
   findMany: vi.fn(),
+  findFirst: vi.fn(),
+  findUnique: vi.fn(),
+  updateMany: vi.fn(),
+  upsert: vi.fn(),
 };
 prisma.travelTallyCostCentre = {
   findMany: vi.fn(),
@@ -54,6 +58,7 @@ prisma.travelTallySyncLog = {
   ...(prisma.travelTallySyncLog || {}),
   findMany: vi.fn(),
 };
+prisma.tripPaymentPlan = { ...(prisma.tripPaymentPlan || {}), findMany: vi.fn() };
 prisma.itinerary = { ...(prisma.itinerary || {}), findMany: vi.fn(), findFirst: vi.fn() };
 prisma.tmcTrip = { ...(prisma.tmcTrip || {}), findMany: vi.fn(), findFirst: vi.fn() };
 prisma.travelQuote = { ...(prisma.travelQuote || {}), findMany: vi.fn(), findFirst: vi.fn() };
@@ -102,6 +107,7 @@ beforeEach(() => {
     vertical: "travel",
     name: "Travel Test",
     slug: "travel-test",
+    gstStateCode: "KA",
   });
   prisma.user.findUnique.mockReset().mockResolvedValue({ role: "ADMIN", subBrandAccess: null });
   prisma.revokedToken.findUnique.mockReset().mockResolvedValue(null);
@@ -125,8 +131,13 @@ beforeEach(() => {
   prisma.travelTallyTaxMaster.findMany.mockResolvedValue([]);
   prisma.travelTallyMapping.findMany.mockResolvedValue([]);
   prisma.travelTallySyncQueue.findMany.mockResolvedValue([]);
+  prisma.travelTallySyncQueue.findFirst.mockResolvedValue(null);
+  prisma.travelTallySyncQueue.findUnique.mockResolvedValue(null);
+  prisma.travelTallySyncQueue.updateMany.mockResolvedValue({ count: 0 });
+  prisma.travelTallySyncQueue.upsert.mockImplementation(async ({ create }) => ({ id: 1, ...create }));
   prisma.travelTallyCostCentre.findMany.mockResolvedValue([]);
   prisma.travelTallySyncLog.findMany.mockResolvedValue([]);
+  prisma.tripPaymentPlan.findMany.mockReset().mockResolvedValue([]);
   prisma.travelTallyCostCentre.upsert.mockImplementation(async ({ create }) => ({ id: create.sourceId, ...create }));
   prisma.itinerary.findMany.mockReset().mockResolvedValue([]);
   prisma.itinerary.findFirst.mockReset();
@@ -134,6 +145,131 @@ beforeEach(() => {
   prisma.tmcTrip.findFirst.mockReset();
   prisma.travelQuote.findMany.mockReset().mockResolvedValue([]);
   prisma.travelQuote.findFirst.mockReset();
+});
+
+test("TMC ledger extracts plan GST from the invoice gross total", async () => {
+  const invoice = {
+    id: 22, invoiceNum: "TINV-22", subBrand: "tmc", tripId: 8, participantId: null,
+    itineraryId: null, quoteId: null, status: "Issued", totalAmount: 30000,
+    currency: "INR", contactId: 9, createdAt: new Date("2026-12-01T00:00:00Z"),
+    tcsAmount: null, totalTaxAmount: null, cgstAmount: null, sgstAmount: null, igstAmount: null,
+    cgstPercent: null, sgstPercent: null, igstPercent: null, schedule: [], quote: null,
+  };
+  for (const name of ["travelInvoice", "expense", "commissionData", "travelSupplierPayable", "payment", "contact", "tripParticipant", "tripInstalmentPayment"]) {
+    prisma[name] = { ...(prisma[name] || {}), findMany: vi.fn().mockResolvedValue([]) };
+  }
+  prisma.travelInvoice.findMany.mockResolvedValue([invoice]);
+  prisma.tripPaymentPlan.findMany.mockResolvedValue([{ tripId: 8, gstRate: 5 }]);
+  prisma.tmcTrip.findMany.mockResolvedValue([{ id: 8, tripCode: "SCHOOL-8", destination: "Singapore", status: "confirmed" }]);
+
+  const response = await request(makeApp()).get("/api/travel/tally/ledger?subBrand=tmc&itineraryId=tmc-8").set(auth());
+
+  expect(response.status).toBe(200);
+  expect(response.body.customerDetails).toEqual([expect.objectContaining({
+    invoiceTotal: 30000, taxableAmount: 28571.43, gstAmount: 1428.57,
+    gstRate: 5, gstRetrieved: true,
+  })]);
+  expect(response.body.tripFinancialSummary).toMatchObject({ sales: 30000, gst: 1428.57 });
+  expect(prisma.tripPaymentPlan.findMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: { tripId: { in: [8] }, trip: { is: { tenantId: 1 } } },
+  }));
+
+  prisma.travelInvoice.findMany.mockResolvedValue([{ ...invoice, totalTaxAmount: 900 }]);
+  const persisted = await request(makeApp()).get("/api/travel/tally/ledger?subBrand=tmc&itineraryId=tmc-8").set(auth());
+  expect(persisted.status).toBe(200);
+  expect(persisted.body.customerDetails[0]).toMatchObject({ gstAmount: 900, taxableAmount: 29100 });
+});
+
+test("TMC Tally queue credits GST from the gross invoice without adding tax", async () => {
+  prisma.travelInvoice = { ...(prisma.travelInvoice || {}), findMany: vi.fn().mockResolvedValue([{
+    id: 22, invoiceNum: "TINV-22", subBrand: "tmc", tripId: 8, itineraryId: null,
+    contactId: 9, totalAmount: 30000, currency: "INR", status: "Paid",
+    createdAt: new Date("2026-12-01T00:00:00Z"), totalTaxAmount: null,
+    cgstAmount: null, sgstAmount: null, igstAmount: null, tcsAmount: null,
+  }]) };
+  for (const name of ["travelSupplierPayable", "commissionData", "payment"]) {
+    prisma[name] = { ...(prisma[name] || {}), findMany: vi.fn().mockResolvedValue([]) };
+  }
+  prisma.tripPaymentPlan.findMany.mockResolvedValue([{ tripId: 8, gstRate: 5 }]);
+  prisma.contact = { ...(prisma.contact || {}), findMany: vi.fn().mockResolvedValue([{ id: 9, billingStateCode: "KA" }]) };
+
+  const prepared = await request(makeApp()).post("/api/travel/tally/sync-queue/prepare").set(auth()).send({ subBrand: "tmc" });
+  expect(prepared.status).toBe(200);
+  const queued = prisma.travelTallySyncQueue.upsert.mock.calls[0][0].create;
+  const payload = JSON.parse(queued.payloadJson);
+  expect(payload).toMatchObject({ totalAmount: 30000, taxableAmount: 28571.43, totalGstAmount: 1428.57, gstAmount: 0, cgstAmount: 714.29, sgstAmount: 714.28, gstRate: 5 });
+
+  prisma.travelTallySyncQueue.findFirst.mockResolvedValue({ id: 1, ...queued });
+  prisma.travelInvoice.findFirst = vi.fn().mockResolvedValue({ id: 22, subBrand: "tmc", tripId: 8, contactId: 9, totalAmount: 30000, status: "Paid" });
+  prisma.contact.findFirst = vi.fn().mockResolvedValue({ billingStateCode: "KA" });
+  prisma.travelTallyMapping.findFirst.mockResolvedValue(null);
+  const preview = await request(makeApp()).get("/api/travel/tally/sync-queue/1/preview").set(auth());
+  expect(preview.status).toBe(200);
+  expect(preview.body.payload.accountingLines).toEqual([
+    { ledger: "Customer #9", debit: 30000, credit: 0 },
+    { ledger: "Sales Ledger", debit: 0, credit: 28571.43 },
+    { ledger: "Output CGST", debit: 0, credit: 714.29 },
+    { ledger: "Output SGST", debit: 0, credit: 714.28 },
+  ]);
+  expect(preview.body.payload.totalDebit).toBe(30000);
+  expect(preview.body.payload.totalCredit).toBe(30000);
+  prisma.travelInvoice.findFirst.mockResolvedValue({ status: "Partial" });
+  const stale = await request(makeApp()).get("/api/travel/tally/sync-queue/1/preview").set(auth());
+  expect(stale.status).toBe(409);
+  expect(stale.body.code).toBe("INVOICE_NOT_FULLY_PAID");
+});
+
+test("TMC legacy trip uses 5 percent GST from the trip without requiring states", async () => {
+  const invoice = { id: 62, invoiceNum: "TINV-62", subBrand: "tmc", tripId: 13, itineraryId: null,
+    contactId: 9, totalAmount: 30000, currency: "INR", status: "Paid", createdAt: new Date("2026-12-01T00:00:00Z"),
+    totalTaxAmount: null, cgstAmount: null, sgstAmount: null, igstAmount: null, tcsAmount: null };
+  prisma.travelInvoice = { ...(prisma.travelInvoice || {}), findMany: vi.fn().mockResolvedValue([invoice]) };
+  for (const name of ["travelSupplierPayable", "commissionData", "payment"]) {
+    prisma[name] = { ...(prisma[name] || {}), findMany: vi.fn().mockResolvedValue([]) };
+  }
+  prisma.tripPaymentPlan.findMany.mockResolvedValue([]);
+  prisma.contact = { ...(prisma.contact || {}), findMany: vi.fn().mockResolvedValue([{ id: 9, billingStateCode: null }]) };
+  prisma.tenant.findUnique.mockResolvedValue({ id: 1, vertical: "travel", gstStateCode: null });
+  const ready = await request(makeApp()).post("/api/travel/tally/sync-queue/prepare").set(auth()).send({ subBrand: "tmc" });
+  expect(ready.status).toBe(200);
+  const payload = JSON.parse(prisma.travelTallySyncQueue.upsert.mock.calls[0][0].create.payloadJson);
+  expect(payload).toMatchObject({ totalAmount: 30000, taxableAmount: 28571.43, gstAmount: 1428.57, cgstAmount: 0, sgstAmount: 0, igstAmount: 0, gstRate: 5 });
+});
+
+test("Tally queue holds partial Sales and prepares only verified invoice receipts until paid", async () => {
+  const invoice = { id: 51, invoiceNum: "TINV-51", subBrand: "tmc", tripId: 8, itineraryId: null,
+    participantId: 11, contactId: 9, totalAmount: 30000, currency: "INR", status: "Partial",
+    createdAt: new Date("2026-12-01T00:00:00Z"), totalTaxAmount: null,
+    cgstAmount: null, sgstAmount: null, igstAmount: null, tcsAmount: null };
+  prisma.travelInvoice = { ...(prisma.travelInvoice || {}), findMany: vi.fn().mockResolvedValue([invoice]) };
+  prisma.travelSupplierPayable = { ...(prisma.travelSupplierPayable || {}), findMany: vi.fn().mockResolvedValue([]) };
+  prisma.commissionData = { ...(prisma.commissionData || {}), findMany: vi.fn().mockResolvedValue([]) };
+  prisma.payment = { ...(prisma.payment || {}), findMany: vi.fn().mockResolvedValue([
+    { id: 101, invoiceId: 51, status: "SUCCESS", amount: 10000, currency: "INR", gateway: "razorpay", gatewayId: "pay-101", metadata: JSON.stringify({ kind: "tmc-instalment", tripId: 8, participantId: 11, travelInvoiceId: 51 }) },
+    { id: 102, invoiceId: 51, status: "FAILED", amount: 20000, currency: "INR", gateway: "razorpay", metadata: JSON.stringify({ travelInvoiceId: 51 }) },
+  ]) };
+  prisma.tripPaymentPlan.findMany.mockResolvedValue([{ tripId: 8, gstRate: 5 }]);
+  prisma.contact = { ...(prisma.contact || {}), findMany: vi.fn().mockResolvedValue([{ id: 9, billingStateCode: "KA" }]) };
+
+  const partial = await request(makeApp()).post("/api/travel/tally/sync-queue/prepare").set(auth()).send({ subBrand: "tmc" });
+  expect(partial.status).toBe(200);
+  expect(prisma.travelTallySyncQueue.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "CANCELLED" } }));
+  expect(prisma.travelTallySyncQueue.upsert).toHaveBeenCalledTimes(1);
+  const receipt = prisma.travelTallySyncQueue.upsert.mock.calls[0][0].create;
+  expect(receipt).toMatchObject({ sourceType: "TRAVEL_INVOICE_PAYMENT", sourceId: 101, reference: "REC-PAY-101", tripId: 8 });
+  expect(JSON.parse(receipt.payloadJson)).toMatchObject({ invoiceId: 51, invoiceNum: "TINV-51", billReference: null, costCentreCode: "TMC-TRIP-8" });
+
+  invoice.status = "Paid";
+  prisma.payment.findMany.mockResolvedValue([
+    { id: 101, invoiceId: 51, status: "SUCCESS", amount: 10000, currency: "INR", gateway: "razorpay", metadata: JSON.stringify({ travelInvoiceId: 51 }) },
+    { id: 103, invoiceId: 51, status: "SUCCESS", amount: 20000, currency: "INR", gateway: "razorpay", metadata: JSON.stringify({ travelInvoiceId: 51 }) },
+  ]);
+  prisma.travelTallySyncQueue.upsert.mockClear();
+  const paid = await request(makeApp()).post("/api/travel/tally/sync-queue/prepare").set(auth()).send({ subBrand: "tmc" });
+  expect(paid.status).toBe(200);
+  const entries = prisma.travelTallySyncQueue.upsert.mock.calls.map(([args]) => args.create);
+  expect(entries.filter((entry) => entry.transactionType === "SALES")).toHaveLength(1);
+  expect(entries.filter((entry) => entry.transactionType === "RECEIPT")).toHaveLength(2);
 });
 
 describe("travel Tally cost centre sources", () => {
@@ -153,7 +289,7 @@ describe("travel Tally cost centre sources", () => {
     expect(response.body.pagination).toEqual({ page: 1, limit: 50, hasMore: false });
     expect(response.body.sourcePagination).toEqual({ page: 1, limit: 100, hasMore: false });
     expect(prisma.itinerary.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { tenantId: 1 },
+      where: { tenantId: 1, status: { in: ["draft", "sent", "revised", "accepted", "advance_paid", "fully_paid"] } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: 0,
       take: 101,

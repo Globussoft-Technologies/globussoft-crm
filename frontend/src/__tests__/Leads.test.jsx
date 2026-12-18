@@ -2150,6 +2150,59 @@ describe('Leads Freshsales-style list UI affordances', () => {
     });
   });
 
+  it('shows a Travel Lead phone error inline and saves only an allowed number', async () => {
+    renderLeads({
+      ...authValue,
+      tenant: { id: 2, vertical: 'travel', name: 'Travel CRM' },
+    });
+
+    await screen.findByText('Alice Lead');
+    fireEvent.click(screen.getByLabelText('Edit Phone for Alice Lead'));
+    const phoneInput = screen.getByLabelText('Edit Phone for Alice Lead');
+    fetchApiMock.mockClear();
+
+    fireEvent.change(phoneInput, { target: { value: '546yhttbjm^s*' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid phone number');
+    fireEvent.keyDown(phoneInput, { key: 'Enter' });
+    expect(fetchApiMock).not.toHaveBeenCalledWith('/api/contacts/101', expect.objectContaining({ method: 'PUT' }));
+    expect(phoneInput).toHaveValue('546yhttbjm^s*');
+
+    fireEvent.change(phoneInput, { target: { value: '+91 98765 43210' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.keyDown(phoneInput, { key: 'Enter' });
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/contacts/101', expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({ phone: '+91 98765 43210' }),
+    })));
+  });
+
+  it('accepts only letters and spaces in Travel School Names inline', async () => {
+    renderLeads({
+      ...authValue,
+      tenant: { id: 2, vertical: 'travel', name: 'Travel CRM' },
+    });
+
+    await screen.findByText('Alice Lead');
+    fireEvent.click(screen.getByLabelText('Edit School Name for Alice Lead'));
+    const schoolInput = screen.getByLabelText('Edit School Name for Alice Lead');
+    fetchApiMock.mockClear();
+
+    for (const invalidName of ['12345', '@#$', 'sdkfhui$hd9', 'dsjf678123']) {
+      fireEvent.change(schoolInput, { target: { value: invalidName } });
+      expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid school name');
+      fireEvent.keyDown(schoolInput, { key: 'Enter' });
+      expect(fetchApiMock).not.toHaveBeenCalledWith('/api/contacts/101', expect.objectContaining({ method: 'PUT' }));
+    }
+
+    fireEvent.change(schoolInput, { target: { value: 'St Marys School' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.keyDown(schoolInput, { key: 'Enter' });
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/contacts/101', expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({ company: 'St Marys School' }),
+    })));
+  });
+
   it('keeps Name and Actions fixed and hides unchecked Callified columns', async () => {
     fetchApiMock.mockImplementation((url, opts) => {
       if (typeof url === 'string' && url === '/api/table-column-prefs/leads' && !opts) {

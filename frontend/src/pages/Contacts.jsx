@@ -184,6 +184,7 @@ const Contacts = () => {
   const [csvRows, setCsvRows] = useState([]);
   const [csvHeaders, setCsvHeaders] = useState([]);
   const [importResult, setImportResult] = useState(null);
+  const [importFileError, setImportFileError] = useState('');
   const [importing, setImporting] = useState(false);
 
   const [staff, setStaff] = useState([]);
@@ -784,14 +785,34 @@ const Contacts = () => {
   const handleFileSelect = (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    const fileInput = e.target;
+    const isCsv = /\.csv$/i.test(file.name);
     const isExcel = /\.xlsx?$/i.test(file.name);
+    if (!isCsv && !isExcel) {
+      setImportFileError('Invalid file type. Please upload a CSV or Excel file.');
+      fileInput.value = '';
+      return;
+    }
+    setImportFileError('');
     const reader = new FileReader();
+    reader.onerror = () => {
+      setImportFileError('Unable to read this file. Please try another CSV or Excel file.');
+      fileInput.value = '';
+    };
     reader.onload = async (ev) => {
-      const rows = isExcel ? await parseExcel(ev.target.result) : parseCSV(ev.target.result);
-      if (rows.length > 0) {
+      try {
+        const rows = isExcel ? await parseExcel(ev.target.result) : parseCSV(ev.target.result);
+        if (!rows.length) {
+          setImportFileError('The selected file is empty or has no readable rows.');
+          fileInput.value = '';
+          return;
+        }
         setCsvHeaders(Object.keys(rows[0]));
         setCsvRows(rows);
         setImportResult(null);
+      } catch {
+        setImportFileError('Unable to read this file. Please upload a valid CSV or Excel file.');
+        fileInput.value = '';
       }
     };
     if (isExcel) reader.readAsArrayBuffer(file);
@@ -2030,8 +2051,8 @@ const Contacts = () => {
         )}
       </div>
       {showImportModal && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'var(--catalogue-modal-backdrop)', backdropFilter: 'blur(5px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
-          <div className="card" style={{ padding: '2rem', width: '600px', maxHeight: '80vh', overflowY: 'auto' }}>
+        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(15, 23, 42, 0.48)', backdropFilter: 'blur(2px)', WebkitBackdropFilter: 'blur(2px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
+          <div role="document" style={{ position: 'relative', boxSizing: 'border-box', padding: '2rem', width: 'min(600px, calc(100vw - 32px))', maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto', overflowX: 'hidden', border: '1px solid var(--border-color)', borderRadius: 16, boxShadow: '0 12px 36px rgba(0, 0, 0, 0.2)', background: 'var(--modal-bg, var(--surface-color, #fff))', color: 'var(--text-primary)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
               <h3 style={{ fontSize: '1.25rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <FileSpreadsheet size={20} color="var(--accent-color)" /> Import CSV/Excel
@@ -2044,9 +2065,11 @@ const Contacts = () => {
                 <Download size={32} style={{ color: 'var(--text-secondary)', marginBottom: '0.5rem' }} />
                 <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>Click to select a .csv or .xlsx/.xls file</p>
                 <p style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', marginTop: '0.25rem' }}>Expected columns: name, email, company, title, status</p>
-                <input type="file" accept=".csv,.xlsx,.xls" onChange={handleFileSelect} style={{ display: 'none' }} />
+                <input type="file" accept=".csv,.xlsx,.xls" onChange={handleFileSelect} style={{ display: 'none' }} aria-label="Select CSV or Excel file" />
               </label>
             </div>
+
+            {importFileError && <p role="alert" style={{ margin: '-0.75rem 0 1rem', color: '#dc2626', fontSize: '0.875rem', fontWeight: 600 }}>{importFileError}</p>}
 
             {csvRows.length > 0 && !importResult && (() => {
               // #154: validate each row up front so the user sees what'll be rejected.
@@ -2066,15 +2089,15 @@ const Contacts = () => {
                       )}{invalidCount === 0 && <span style={{ color: 'var(--success-color)' }}>0 invalid</span>}. Previewing first {Math.min(5, csvRows.length)}:
                     </p>
                   </div>
-                  <div style={{ overflowX: 'auto', marginBottom: '1.5rem' }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
+                  <div style={{ minWidth: 0, maxWidth: '100%', overflowX: 'auto', overflowY: 'hidden', marginBottom: '1.5rem' }}>
+                    <table style={{ width: 'max-content', minWidth: '100%', tableLayout: 'auto', borderCollapse: 'collapse', fontSize: '0.8rem' }}>
                       <thead>
                         <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
-                          <th style={{ padding: '0.5rem', textAlign: 'left', color: 'var(--text-secondary)', fontWeight: '500', width: 32 }}>#</th>
+                          <th style={{ padding: '0.35rem', textAlign: 'left', color: 'var(--text-secondary)', fontWeight: '500', width: 28, whiteSpace: 'nowrap' }}>#</th>
                           {csvHeaders.map(h => (
-                            <th key={h} style={{ padding: '0.5rem', textAlign: 'left', color: 'var(--text-secondary)', fontWeight: '500' }}>{h}</th>
+                            <th key={h} style={{ padding: '0.35rem', textAlign: 'left', color: 'var(--text-secondary)', fontWeight: '500', whiteSpace: 'nowrap' }}>{h}</th>
                           ))}
-                          <th style={{ padding: '0.5rem', textAlign: 'left', color: 'var(--text-secondary)', fontWeight: '500' }}>status</th>
+                          <th style={{ padding: '0.35rem', textAlign: 'left', color: 'var(--text-secondary)', fontWeight: '500', whiteSpace: 'nowrap' }}>status</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -2083,11 +2106,11 @@ const Contacts = () => {
                           const bad = issues.length > 0;
                           return (
                             <tr key={i} style={{ borderBottom: '1px solid var(--border-color)', background: bad ? 'rgba(239,68,68,0.05)' : undefined }}>
-                              <td style={{ padding: '0.5rem', color: bad ? '#ef4444' : 'var(--text-secondary)' }}>{i + 1}</td>
+                              <td style={{ padding: '0.35rem', color: bad ? '#ef4444' : 'var(--text-secondary)', verticalAlign: 'top' }}>{i + 1}</td>
                               {csvHeaders.map(h => (
-                                <td key={h} style={{ padding: '0.5rem', color: 'var(--text-primary)' }}>{row[h]}</td>
+                                <td key={h} style={{ padding: '0.35rem', color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>{row[h]}</td>
                               ))}
-                              <td style={{ padding: '0.5rem', color: bad ? '#ef4444' : '#10b981', fontSize: '0.75rem' }}>
+                              <td style={{ padding: '0.35rem', color: bad ? '#ef4444' : '#10b981', fontSize: '0.75rem', whiteSpace: 'nowrap' }}>
                                 {bad ? issues.join('; ') : 'OK'}
                               </td>
                             </tr>
@@ -2101,7 +2124,7 @@ const Contacts = () => {
                     disabled={importing || allInvalid}
                     className="btn-primary"
                     title={allInvalid ? 'No valid rows to import' : ''}
-                    style={{ width: '100%', opacity: (importing || allInvalid) ? 0.5 : 1, cursor: allInvalid ? 'not-allowed' : 'pointer' }}
+                    style={{ width: '100%', overflow: 'hidden', opacity: (importing || allInvalid) ? 0.5 : 1, cursor: allInvalid ? 'not-allowed' : 'pointer' }}
                   >
                     {importing ? 'Importing...' : `Import ${validCount} valid Contact${validCount !== 1 ? 's' : ''}${invalidCount > 0 ? ` (${invalidCount} skipped)` : ''}`}
                   </button>

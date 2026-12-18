@@ -42,6 +42,10 @@ function fakePrisma() {
       },
     },
     travelTallySyncQueue: {
+      findUnique: async ({ where }) => {
+        const key = where.tenantId_sourceType_sourceId_transactionType;
+        return queue.find((row) => row.tenantId === key.tenantId && row.sourceType === key.sourceType && row.sourceId === key.sourceId && row.transactionType === key.transactionType) || null;
+      },
       upsert: async ({ where, update, create }) => {
         const key = where.tenantId_sourceType_sourceId_transactionType;
         const found = queue.find((row) => row.tenantId === key.tenantId && row.sourceType === key.sourceType && row.sourceId === key.sourceId && row.transactionType === key.transactionType);
@@ -148,6 +152,9 @@ describe("travel Tally masters", () => {
     });
     expect(db.queue).toHaveLength(1);
     expect(db.queue[0].status).toBe("PENDING");
+    db.queue[0].status = "SYNCED";
+    await enqueueTransaction({ prismaClient: db, tenantId: 7, sourceType: "TRAVEL_INVOICE", sourceId: 12, transactionType: "SALES", amount: 1500, voucherType: "SALES" });
+    expect(db.queue[0].status).toBe("SYNCED");
   });
 
   it("builds balanced debit and credit preview lines", () => {

@@ -268,7 +268,7 @@ export default function LedgerManager({
               ))}
             </select>
           </label>
-          <div style={{ display: "flex", alignItems: "end", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "end", gap: 8, minWidth: 0 }}>
             <TallyWriteGate><button
               type="button"
               onClick={saveLedger}
@@ -279,6 +279,9 @@ export default function LedgerManager({
                 background: "#5b7cfa",
                 color: "white",
                 fontWeight: 700,
+                whiteSpace: "nowrap",
+                minWidth: "max-content",
+                lineHeight: 1.2,
               }}
             >Save Ledger</button></TallyWriteGate>
             <button

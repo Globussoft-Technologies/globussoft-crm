@@ -22185,12 +22185,12 @@ function WebFormsContent({ scope = "generic", formLocation = null, navigateForm 
 
       {showPreview && selectedForm ? (
         <div style={modalShellStyle()}>
-          <div style={modalCardStyle(1120)}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "1rem 1.1rem", borderBottom: "1px solid var(--border-color, rgba(255,255,255,0.08))" }}>
+          <div style={{ ...modalCardStyle(1120), overflow: "hidden", background: "var(--modal-bg, var(--surface-color, #fff))", color: "var(--text-primary, #182033)", border: "1px solid var(--border-color, rgba(148, 163, 184, 0.35))", boxShadow: "0 20px 60px rgba(15, 23, 42, 0.22)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0.75rem 1.1rem", borderBottom: "1px solid var(--border-color, rgba(148, 163, 184, 0.25))" }}>
               <strong>Preview</strong>
-              <button type="button" className="btn-secondary" onClick={() => setShowPreview(false)}><X size={16} /></button>
+              <button type="button" className="btn-secondary" aria-label="Close preview" onClick={() => setShowPreview(false)}><X size={16} /></button>
             </div>
-            <div style={{ padding: 16 }}>
+            <div style={{ padding: 16, overflow: "hidden", borderRadius: "0 0 17px 17px" }}>
                 <iframe ref={previewFrameRef} title="Web form preview" src={previewSrc} allow="geolocation *" style={{ width: "100%", height: "auto", minHeight: 0, border: 0, display: "block", background: "transparent" }} />
             </div>
           </div>

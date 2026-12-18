@@ -5830,17 +5830,19 @@ router.get(
         }).catch(() => null)
         : null;
 
-      const [trip, itinerary] = await Promise.all([
+      const [trip, itinerary, tripPaymentPlan] = await Promise.all([
         invoice.tripId && prisma.tmcTrip?.findFirst
           ? prisma.tmcTrip.findFirst({ where: { id: invoice.tripId, tenantId: req.travelTenant.id },
             select: { tripCode: true, destination: true, departDate: true, returnDate: true } }).catch(() => null) : null,
         invoice.itineraryId && prisma.itinerary?.findFirst
           ? prisma.itinerary.findFirst({ where: { id: invoice.itineraryId, tenantId: req.travelTenant.id },
             select: { destination: true, startDate: true, endDate: true, pax: true } }).catch(() => null) : null,
+        invoice.tripId && prisma.tripPaymentPlan?.findUnique
+          ? prisma.tripPaymentPlan.findUnique({ where: { tripId: invoice.tripId }, select: { gstRate: true } }).catch(() => null) : null,
       ]);
       const participant = invoice.participantId && trip && prisma.tripParticipant?.findFirst
         ? await prisma.tripParticipant.findFirst({ where: { id: invoice.participantId, tripId: invoice.tripId },
-          select: { fullName: true } }).catch(() => null) : null;
+          select: { fullName: true, parentName: true } }).catch(() => null) : null;
 
       let pdfBuffer;
       try {
@@ -5852,6 +5854,7 @@ router.get(
             contactName: contact?.name || null,
             contactEmail: contact?.email || null,
             contactPhone: contact?.phone || null,
+            payerName: contact?.name || participant?.parentName || null,
             contactCompany: contact?.company || null,
             contactGstin: contact?.gst || null,
             destination: trip?.destination || itinerary?.destination || null,
@@ -5862,6 +5865,7 @@ router.get(
             placeOfSupplyInterstate: tenant?.gstStateCode && (invoice.placeOfSupply || contact?.billingStateCode || contact?.stateCode)
               ? isInterstateSupply(tenant.gstStateCode, invoice.placeOfSupply || contact.billingStateCode || contact.stateCode)
               : false,
+            tripPaymentPlan,
           },
           lines,
           tenant,

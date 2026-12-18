@@ -11,7 +11,8 @@ export const tripDisplayName = (trip) =>
 export const rowMatchesTrip = (row, tripId) => {
   const id = String(tripId);
   if (id.startsWith("quote-")) return String(row.quoteId || "") === id.slice(6);
-  return String(row.itineraryId) === id || String(row.tripId) === id.replace(/^tmc-/, "");
+  if (id.startsWith("tmc-")) return String(row.tripId || "") === id.slice(4);
+  return String(row.itineraryId || "") === id;
 };
 
 export const getTripSales = (customers, tripId) =>

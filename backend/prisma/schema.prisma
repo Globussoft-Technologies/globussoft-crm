@@ -9318,6 +9318,7 @@ model TripPaymentPlan {
   tripId          Int      @unique
   instalmentsJson String   @db.Text // [{dueDate, amount, reminderDays}]
   graceDays       Int      @default(0)
+  gstRate         Float?   // Percent; instalment amounts are GST-inclusive
   trip            TmcTrip  @relation(fields: [tripId], references: [id], onDelete: Cascade)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt

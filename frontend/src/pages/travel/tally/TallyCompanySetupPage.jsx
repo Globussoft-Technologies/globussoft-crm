@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import TallyMasterSection from "./TallyMasterSection";
 import TallySectionNav, { TallyWriteGate } from "./TallySectionNav";
 import { useTravelTallyMaster } from "./useTravelTallyMaster";
+import { fetchApi } from "../../../utils/api";
 
 export default function TallyCompanySetupPage() {
   const navigate = useNavigate();
@@ -21,6 +22,28 @@ export default function TallyCompanySetupPage() {
     initializedEditing.current = true;
     setEditing(!isConfigured);
   }, [masterHydrated, isConfigured]);
+
+  // Keep the Tally company identity aligned with the shared Travel
+  // Organization profile. Accounting-only fields remain Tally-specific.
+  useEffect(() => {
+    if (!masterHydrated) return;
+    fetchApi("/api/travel/company-profile", { silent: true })
+      .then((data) => {
+        const profile = data?.companyProfile || {};
+        if (!master.companyName.trim() && profile.companyName) updateMaster("companyName")(profile.companyName);
+        if (!master.address.trim() && profile.address) updateMaster("address")(profile.address);
+        if (!master.gstin.trim() && profile.gstin) updateMaster("gstin")(profile.gstin);
+      })
+      .catch(() => {
+        // Keep Tally's saved values if the shared profile cannot be read.
+      });
+    // updateMaster is a render-scoped setter factory from the existing hook.
+    // The hydration flag is the intended one-time trigger here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // master is intentionally read from the hydrated snapshot; this effect
+    // must run once so later edits in Company Setup are not overwritten.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [masterHydrated]);
 
   const persistCompanySetup = async () => {
     const validationError = validateMasterStep();

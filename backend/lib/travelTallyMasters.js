@@ -309,6 +309,15 @@ async function enqueueTransaction({
   mappingStatus = "READY",
 }) {
   if (!prismaClient.travelTallySyncQueue) return null;
+  const existing = await prismaClient.travelTallySyncQueue.findUnique({
+    where: { tenantId_sourceType_sourceId_transactionType: {
+      tenantId,
+      sourceType: clean(sourceType).toUpperCase(),
+      sourceId: Number(sourceId),
+      transactionType: clean(transactionType).toUpperCase(),
+    } },
+  });
+  if (existing?.status === "SYNCED") return existing;
   return prismaClient.travelTallySyncQueue.upsert({
     where: {
       tenantId_sourceType_sourceId_transactionType: {

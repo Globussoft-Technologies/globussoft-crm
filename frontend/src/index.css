@@ -2518,10 +2518,13 @@ body[data-vertical="generic"]
 
 /* Travel Tally: cost-centres master page */
 .tally-cost-centres-page {
-  width: min(100% - 48px, 1392px);
+  width: min(100%, 1392px);
   max-width: 1392px;
   margin: 0 auto;
-  padding: 24px 0 48px;
+  padding: 24px 24px 48px;
+  box-sizing: border-box;
+  min-width: 0;
+  overflow-x: clip;
   background: var(--bg-color, #f0f2f5);
   color: var(--text-primary, #24213a);
 }
@@ -2642,6 +2645,42 @@ body[data-vertical="generic"]
   white-space: nowrap;
 }
 
+.tally-cost-centres-view-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border-color, #d7d9e1);
+  border-radius: 8px;
+  background: var(--surface-color, #fff);
+  color: var(--text-primary, #29304a);
+  cursor: pointer;
+}
+
+.tally-cost-centres-view-button svg {
+  display: block;
+  flex: none;
+  margin: 0;
+}
+
+.tally-cost-centres-action-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.tally-cost-centres-table th:last-child {
+  text-align: center;
+}
+
+.tally-cost-centres-view-button:hover {
+  border-color: var(--accent-color, #5b7cfa);
+  color: var(--accent-color, #5b7cfa);
+}
+
 .tally-cost-centres-table th:nth-child(1),
 .tally-cost-centres-table td:nth-child(1) {
   width: 60px;
@@ -2661,8 +2700,10 @@ body[data-vertical="generic"]
 
 @media (max-width: 760px) {
   .tally-cost-centres-page {
-    width: min(100% - 32px, 1392px);
+    width: 100%;
     padding-top: 16px;
+    padding-right: 16px;
+    padding-left: 16px;
   }
 
   .tally-cost-centres-page > h1 {
@@ -2742,11 +2783,13 @@ body[data-vertical="generic"]
   border: 1px solid var(--border-color, #dfe1e6);
   border-radius: 16px;
   background: var(--surface-color, #fff);
-  overflow: hidden;
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .tally-cost-centres-table {
   width: 100%;
+  min-width: 850px;
   max-width: none;
   table-layout: fixed;
   font-size: 13px;
@@ -2842,6 +2885,145 @@ body[data-vertical="generic"]
 .tally-cost-centres-pagination button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+.tally-cost-centres-dialog-backdrop {
+  position: fixed;
+  z-index: 1200;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  box-sizing: border-box;
+  background: rgba(16, 24, 40, .38);
+}
+
+.tally-cost-centres-financials {
+  display: block;
+  width: min(980px, 100%);
+  max-height: min(84vh, 820px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 24px;
+  border: 1px solid var(--border-color, #dfe1e6);
+  border-radius: 16px;
+  background: #fff;
+  color: var(--text-primary, #24213a);
+  line-height: 1.45;
+  box-shadow: 0 24px 80px rgba(20, 30, 55, .24);
+}
+
+.tally-cost-centres-financials-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.tally-cost-centres-financials-header h2 {
+  margin: 4px 0;
+  font-size: 21px;
+}
+
+.tally-cost-centres-financials-header p,
+.tally-cost-centres-financials-summary {
+  display: block;
+  margin: 4px 0;
+}
+
+.tally-cost-centres-financials-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.tally-cost-centres-financials-totals > div {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--surface-hover, #f3f4f6);
+}
+
+.tally-cost-centres-financials-totals span,
+.tally-cost-centres-financials-table small {
+  color: var(--text-secondary, #5d6373);
+  font-size: 12px;
+}
+
+.tally-cost-centres-financials-table-wrap {
+  overflow-x: auto;
+}
+
+.tally-cost-centres-financials-table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+
+.tally-cost-centres-financials-table th,
+.tally-cost-centres-financials-table td {
+  padding: 11px 10px;
+  border-bottom: 1px solid var(--border-color, #e1e3e7);
+  white-space: nowrap;
+}
+
+.tally-cost-centres-financials-table td:first-child {
+  white-space: normal;
+}
+
+.tally-cost-centres-financials-table small {
+  display: block;
+  margin-top: 3px;
+}
+
+.tally-cost-centres-payment-status {
+  display: inline-flex;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #f3eee7;
+  color: #976c23;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.tally-cost-centres-payment-status--paid {
+  background: #e5f2ed;
+  color: #168061;
+}
+
+.tally-cost-centres-payment-status--partial {
+  background: #fff4d6;
+  color: #946200;
+}
+
+.tally-cost-centres-invoice {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--border-color, #dfe1e6);
+  border-radius: 10px;
+}
+
+.tally-cost-centres-financials h3 {
+  margin: 8px 0;
+}
+
+@media (max-width: 600px) {
+  .tally-cost-centres-financials {
+    padding: 16px;
+  }
+
+  .tally-cost-centres-financials-totals {
+    grid-template-columns: 1fr;
+  }
+}
+
+html[data-theme="dark"] .tally-cost-centres-financials {
+  background: #1e293b;
 }
 
 html[data-theme="dark"] .tally-cost-centres-page {

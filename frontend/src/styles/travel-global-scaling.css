@@ -1057,6 +1057,19 @@ body[data-vertical="travel"]
   font-size: clamp(0.52rem, 1.35cqw, 0.8rem) !important;
 }
 
+/* The search input sits inside a padded control. Keep the theme's control
+   height on the outer border, so it lines up with the selects. */
+.tally-export-trips-page .tally-export-search-control {
+  height: var(--travel-ui-control-height);
+}
+
+body[data-vertical="travel"] .travel-app-shell .travel-content-frame #tally-trip-search {
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  padding: 0 !important;
+}
+
 .tally-export-trips-page .tally-export-search-control svg {
   width: clamp(11px, 1.8cqw, 15px);
   height: clamp(11px, 1.8cqw, 15px);

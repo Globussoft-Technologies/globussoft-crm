@@ -65,7 +65,7 @@ export default function TallySyncHistoryPage() {
   const statuses = [...new Set(history.map((row) => row.status).filter(Boolean))].sort();
   const sourceTypes = [...new Set(history.map((row) => row.sourceType).filter(Boolean))].sort();
 
-  return <main className="tally-sync-page" style={{ padding: 24, maxWidth: 1280, margin: "0 auto" }}>
+  return <main className="tally-sync-page tally-sync-history-page" style={{ padding: 24, maxWidth: 1280, margin: "0 auto" }}>
     <TallySectionNav />
     <div className="tally-sync-header">
       <div>
@@ -108,6 +108,25 @@ export default function TallySyncHistoryPage() {
             </tr>;
           }) : <tr><td className="tally-sync-empty" colSpan="7">No sync activity matches these filters.</td></tr>}</tbody>
         </table>
+      </div>
+      <div className="tally-history-mobile-list">
+        {filteredHistory.length ? filteredHistory.map((row) => {
+          const createdAt = new Date(row.createdAt);
+          return <article className="tally-history-mobile-row" key={row.id}>
+            <div className="tally-history-mobile-row__heading">
+              <strong>{referenceFor(row)}</strong>
+              <span className="tally-status-pill" style={{ color: STATUS_COLORS[row.status] || "var(--text-secondary)", borderColor: STATUS_COLORS[row.status] || "var(--border-color)" }}>{humanize(row.status)}</span>
+            </div>
+            {row.queue?.partyName && <p className="tally-history-mobile-row__party">{row.queue.partyName}</p>}
+            <dl className="tally-history-mobile-row__details">
+              <div><dt>Date and time</dt><dd>{createdAt.toLocaleDateString("en-IN")} · {createdAt.toLocaleTimeString("en-IN")}</dd></div>
+              <div><dt>Source</dt><dd>{humanize(row.sourceType)}</dd></div>
+              <div><dt>Voucher</dt><dd>{humanize(row.voucherType)}</dd></div>
+              <div><dt>Tally voucher</dt><dd>{row.tallyVoucherNumber || row.tallyVoucherId || "—"}</dd></div>
+            </dl>
+            <button className="btn-secondary tally-history-mobile-row__action" type="button" onClick={() => setSelected(row)}>View details</button>
+          </article>;
+        }) : <p className="tally-sync-empty">No sync activity matches these filters.</p>}
       </div>
     </section>
 

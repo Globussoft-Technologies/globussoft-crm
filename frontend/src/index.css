@@ -3985,6 +3985,101 @@ html[data-theme="dark"] .tally-cost-centres-pagination {
   white-space: nowrap;
 }
 
+.tally-history-mobile-list {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .tally-sync-history-page {
+    min-width: 0;
+    padding: 12px !important;
+  }
+
+  .tally-sync-history-page .tally-sync-card,
+  .tally-sync-history-page .tally-sync-card-heading {
+    min-width: 0;
+  }
+
+  .tally-sync-history-page .tally-sync-table-wrap {
+    display: none;
+  }
+
+  .tally-sync-history-page .tally-history-mobile-list {
+    display: block;
+  }
+
+  .tally-history-mobile-row {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    padding: 14px;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .tally-history-mobile-row__heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .tally-history-mobile-row__heading > strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .tally-history-mobile-row__party {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+  }
+
+  .tally-history-mobile-row__details {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin: 0;
+  }
+
+  .tally-history-mobile-row__details > div {
+    min-width: 0;
+  }
+
+  .tally-history-mobile-row__details dt {
+    color: var(--text-secondary);
+    font-size: 0.7rem;
+    font-weight: 600;
+  }
+
+  .tally-history-mobile-row__details dd {
+    margin: 3px 0 0;
+    color: var(--text-primary);
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+  }
+
+  .tally-history-mobile-row__action {
+    justify-self: start;
+  }
+
+  .tally-history-overlay {
+    padding: 12px;
+  }
+
+  .tally-history-modal {
+    box-sizing: border-box;
+    min-width: 0;
+    max-height: calc(100dvh - 24px);
+  }
+
+  .tally-history-modal-header {
+    flex-wrap: wrap;
+  }
+}
+
 .tally-history-overlay {
   position: fixed;
   inset: 0;

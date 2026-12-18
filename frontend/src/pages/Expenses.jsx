@@ -757,9 +757,9 @@ export default function Expenses() {
   };
   const replacePaymentProofs = async (expense, payment, files) => {
     try {
-      if (!await uploadPaymentProofs(expense.id, payment.id, files, true)) return;
+      if (!await uploadPaymentProofs(expense.id, payment.id, files, Boolean(payment.proofs?.length || payment.proofUrl))) return;
       await openExpenseDetails(expense);
-      notify.success('Payment proofs replaced');
+      notify.success('Payment proofs updated');
     } catch (error) { notify.error(error.message || 'Failed to replace payment proofs'); }
   };
   const recordPayment = async (event) => {
@@ -1376,8 +1376,8 @@ export default function Expenses() {
               <strong>Description</strong><span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{selectedExpense.description || '—'}</span>
               <strong>Created</strong><span>{isGeneric ? formatGenericCreatedAt(selectedExpense.createdAt, tenant?.timezone) : (selectedExpense.createdAt ? formatDate(selectedExpense.createdAt) : '—')}</span>
               {isTravel && <><strong>Payment History</strong><div className="expense-payment-history">
-                {selectedExpense.payments?.length ? selectedExpense.payments.map(payment => {
-                  const proofs = payment.proofs?.length ? payment.proofs : payment.proofUrl ? [{ url: payment.proofUrl, name: 'Payment proof' }] : [];
+                {selectedExpense.payments?.length ? selectedExpense.payments.map((payment, paymentIndex) => {
+                  const proofs = payment.proofs?.length ? payment.proofs : payment.proofUrl ? [{ url: payment.proofUrl, name: 'Payment proof' }] : paymentIndex === 0 && selectedExpense.pdfUrl ? [{ url: selectedExpense.pdfUrl, name: selectedExpense.pdfFileName || 'Payment proof' }] : [];
                   return <div key={payment.id} className={`expense-payment-history__entry${payment.status === 'CANCELLED' ? ' expense-payment-history__entry--cancelled' : ''}`}>
                     <div className="expense-payment-history__main"><strong>{formatExpenseAmount(payment.amount, selectedExpense.currency)}</strong><span>{payment.method === 'upi' ? 'UPI' : payment.method[0].toUpperCase() + payment.method.slice(1)} · {formatDate(payment.paidAt)}</span>{payment.status === 'CANCELLED' && <span className="expense-payment-history__cancelled">Cancelled</span>}</div>
                     {payment.transactionRef && <div className="expense-payment-history__meta">Ref: {payment.transactionRef}</div>}

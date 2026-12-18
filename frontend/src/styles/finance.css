@@ -60,6 +60,77 @@
   }
 }
 
+/* Tally ledger filters adapt to the available content width beside the sidebar. */
+.tally-ledger-filter-shell {
+  container-type: inline-size;
+  margin: 16px 0 20px;
+}
+
+.tally-ledger-filters {
+  display: grid;
+  grid-template-columns: minmax(240px, 2fr) repeat(5, minmax(0, 1fr));
+  align-items: end;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--surface-color);
+}
+
+.tally-ledger-filters__field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* The shared Travel filter rule gives search labels a compact width. This
+   grid needs the search label to fill its column like the other fields. */
+.travel-app-shell .travel-content-frame .tally-ledger-filters > .tally-ledger-filters__search {
+  width: 100% !important;
+}
+
+.tally-ledger-filters :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  background: var(--input-bg, var(--modal-bg));
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.tally-ledger-filters :is(input, select):focus-visible {
+  outline: 2px solid var(--primary-color, var(--accent-color));
+  outline-offset: 2px;
+}
+
+@container (max-width: 1040px) {
+  .tally-ledger-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 680px) {
+  .tally-ledger-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 430px) {
+  .tally-ledger-filters {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+}
+
 /* Payments is a dense seven-column ledger. Keep it fluid inside the actual
    content pane (which can be much narrower than the browser viewport), so a
    sidebar or split layout does not create an artificial horizontal scrollbar. */

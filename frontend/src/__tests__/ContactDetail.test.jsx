@@ -1228,7 +1228,7 @@ describe('ContactDetail — current profile contract', () => {
     expect(await profile.findByText('No activities recorded yet.')).toBeInTheDocument();
   });
 
-  it('keeps Generic note text, View details, edit, and exact time in one row', async () => {
+  it('wraps Generic overview notes and places author, time, and actions below the full text', async () => {
     const note = {
       id: 80,
       type: 'Note',
@@ -1247,10 +1247,32 @@ describe('ContactDetail — current profile contract', () => {
     const row = editButton.closest('.cp-generic-note-list-item');
     expect(row).not.toBeNull();
     expect(within(row).getByRole('button', { name: 'View details' })).toBeInTheDocument();
-    const timestamp = row.querySelector('time');
+    expect(row.querySelector('.cp-generic-note-body')).toHaveTextContent('Detailed note');
+    const collapseButton = within(row).getByRole('button', { name: 'Collapse comment' });
+    expect(collapseButton).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(collapseButton);
+    expect(within(row).getByRole('button', { name: 'Expand comment' })).toHaveAttribute('aria-expanded', 'false');
+    expect(row.querySelector('.cp-generic-note-preview')).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: 'Expand comment' }));
+    expect(row.querySelector('.cp-generic-note-preview')).toHaveTextContent('Detailed note');
+    const meta = row.querySelector('.cp-generic-note-meta');
+    expect(meta).toHaveTextContent('User #7');
+    expect(meta).toContainElement(editButton);
+    const timestamp = meta.querySelector('time');
     expect(timestamp).toHaveAttribute('datetime', note.createdAt);
-    expect(timestamp).toHaveTextContent(/\d{1,2}:\d{2}/);
-    expect(timestamp).not.toHaveTextContent(/ago|just now/i);
+    expect(timestamp).toHaveAttribute('title');
+    expect(timestamp).toHaveTextContent(/ago|just now/i);
+
+    const css = readFileSync(path.resolve(__dirname, '../components/contact/ContactProfile.css'), 'utf8');
+    const noteContentRule = css.match(/\.cp-generic-note-list-item \.cp-generic-note-content:not\(\.cp-generic-note-content--image\)\s*\{([^}]*)\}/)?.[1] || '';
+    expect(noteContentRule).toMatch(/overflow:\s*visible/);
+    expect(noteContentRule).toMatch(/white-space:\s*normal/);
+    expect(noteContentRule).not.toMatch(/white-space:\s*nowrap/);
+
+    const overviewScrollRule = css.match(/body\[data-vertical="generic"\] \.cp-ov-side \.cp-timeline\s*\{([^}]*)\}/)?.[1] || '';
+    expect(overviewScrollRule).toMatch(/overflow-y:\s*auto/);
+    expect(overviewScrollRule).toMatch(/flex:\s*1 1 0/);
+    expect(overviewScrollRule).toMatch(/min-height:\s*180px/);
   });
 
   it('opens the note editor from the pencil and persists the updated note', async () => {

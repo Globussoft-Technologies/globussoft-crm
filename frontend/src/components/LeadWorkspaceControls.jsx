@@ -93,11 +93,19 @@ function LeadBulkTagPicker({ tags = [], tagColors = {}, disabled, onAddTags, onC
     const place = () => {
       const rect = triggerRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const width = Math.min(280, window.innerWidth - 16);
+      const width = Math.min(280, Math.max(0, window.innerWidth - 16));
+      const preferredHeight = 420;
+      const below = Math.max(0, window.innerHeight - rect.bottom - 14);
+      const above = Math.max(0, rect.top - 14);
+      const openAbove = below < preferredHeight && above > below;
+      const availableHeight = openAbove ? above : below;
       setPosition({
         left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
-        bottom: window.innerHeight - rect.top + 6,
         width,
+        maxHeight: Math.min(preferredHeight, availableHeight),
+        ...(openAbove
+          ? { bottom: window.innerHeight - rect.top + 6 }
+          : { top: rect.bottom + 6 }),
       });
     };
     const outside = (event) => {
@@ -178,6 +186,7 @@ function LeadBulkTagPicker({ tags = [], tagColors = {}, disabled, onAddTags, onC
       type="button"
       className="lead-selection-picker"
       aria-label="Add tags to selected leads"
+      title="Add tags to selected leads"
       aria-haspopup="dialog"
       aria-expanded={open}
       disabled={disabled}
@@ -191,11 +200,11 @@ function LeadBulkTagPicker({ tags = [], tagColors = {}, disabled, onAddTags, onC
         role="dialog"
         aria-label="Add tags to selected leads"
         className="lead-workspace-popover lead-bulk-tag-picker"
-        style={{ position: 'fixed', zIndex: 1250, boxSizing: 'border-box', overflow: 'hidden', ...position }}
+        style={{ position: 'fixed', zIndex: 1250, boxSizing: 'border-box', overflow: 'auto', ...position }}
       >
         <strong>Add tags</strong>
         <p>Existing tags on the selected leads will be kept.</p>
-        {onCreateTag && <div className="lead-bulk-tag-create" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        {onCreateTag && <div className="lead-bulk-tag-create" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
           <input
             className="input-field"
             type="text"
@@ -212,12 +221,12 @@ function LeadBulkTagPicker({ tags = [], tagColors = {}, disabled, onAddTags, onC
               }
             }}
           />
-          <button className="btn-secondary" type="button" onClick={() => void createTag()} disabled={!newTagName.trim() || creating}>
+          <button className="btn-secondary" type="button" style={{ padding: '0.6rem 0.75rem' }} onClick={() => void createTag()} disabled={!newTagName.trim() || creating}>
             {creating ? 'Creatingâ€¦' : 'Create tag'}
           </button>
         </div>}
         {createError && <small className="lead-bulk-tag-error" role="alert">{createError}</small>}
-        <div className="lead-bulk-tag-options" style={{ maxHeight: 220, overflow: 'auto' }}>
+        <div className="lead-bulk-tag-options" style={{ maxHeight: 220, overflow: 'auto', marginTop: 8 }}>
           {availableTags.map((tag) => <div className="lead-bulk-tag-option" style={{ display: 'flex', alignItems: 'center', gap: 6 }} key={tag}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
               <input
@@ -242,11 +251,12 @@ function LeadBulkTagPicker({ tags = [], tagColors = {}, disabled, onAddTags, onC
           </div>)}
           {availableTags.length === 0 && <small>No saved tags yet. Create one above.</small>}
         </div>
-        <div className="lead-bulk-tag-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-          <button className="btn-secondary" type="button" onClick={() => { setOpen(false); setSelected([]); }}>Cancel</button>
+        <div className="lead-bulk-tag-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 }}>
+          <button className="btn-secondary" type="button" style={{ padding: '0.6rem 0.75rem' }} onClick={() => { setOpen(false); setSelected([]); }}>Cancel</button>
           <button
             type="button"
             className="lead-workspace-dial"
+            style={{ padding: '8px 0.75rem' }}
             disabled={selected.length === 0}
             onClick={() => {
               const next = [...selected];
@@ -269,19 +279,19 @@ export function LeadSelectionBar({ inline = false, progress, count, totalResults
   const actionsDisabled = busy || selectingAll;
   const bar = <div className={`lead-selection-bar${inline ? " lead-selection-bar--inline" : ""}`} role="toolbar" aria-label="Selected lead actions">
     <strong aria-live="polite">{count} selected</strong>
-    {(selectingAll || totalResults > count) && <button type="button" onClick={onSelectAll} disabled={actionsDisabled}>{selectingAll ? 'Selecting all results…' : `Select all ${totalResults} results`}</button>}
+    {(selectingAll || totalResults > count) && <button type="button" title={selectingAll ? 'Selecting all results' : `Select all ${totalResults} results`} onClick={onSelectAll} disabled={actionsDisabled}>{selectingAll ? 'Selecting all results…' : `Select all ${totalResults} results`}</button>}
     {progress && <div className="lead-bulk-progress" role="status"><span>Updating {progress.done} / {progress.total}</span><div role="progressbar" aria-label="Bulk action progress" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}><span style={{ width: `${Math.min(100, progress.total ? progress.done / progress.total * 100 : 0)}%` }} /></div></div>}
     <button type="button" aria-label="Clear lead selection" title="Clear selection" onClick={onClear} disabled={busy}><X size={15} /></button>
     <span className="lead-selection-divider" />
-    {canDial && <button type="button" className="lead-workspace-dial" onClick={onDial} disabled={actionsDisabled || exceedsDialLimit}><Phone size={14} /> Dial</button>}
-    {canDial && onSchedule && <button type="button" onClick={onSchedule} disabled={actionsDisabled || exceedsDialLimit}><Clock size={14} /> Schedule</button>}
+    {canDial && <button type="button" className="lead-workspace-dial" title="Dial selected leads" onClick={onDial} disabled={actionsDisabled || exceedsDialLimit}><Phone size={14} /> Dial</button>}
+    {canDial && onSchedule && <button type="button" title="Schedule selected leads" onClick={onSchedule} disabled={actionsDisabled || exceedsDialLimit}><Clock size={14} /> Schedule</button>}
     {canDial && exceedsDialLimit && <small className="lead-selection-limit">Dial and Schedule support up to 1,000 selected leads.</small>}
     {canUpdate && <>
-      <ScrollableSelect ariaLabel="Assign campaign to selected leads" className="lead-selection-picker" value="" placeholder="Assign campaign" options={[{ value: '__clear', label: 'No campaign' }, ...campaigns.map((campaign) => ({ value: String(campaign.id), label: campaign.name || `Campaign ${campaign.id}` }))]} onChange={(value) => onAssignCampaign(value === '__clear' ? null : value)} disabled={actionsDisabled} width={145} />
+      <ScrollableSelect ariaLabel="Assign campaign to selected leads" title="Assign campaign to selected leads" containerStyle={{ flex: "0 0 auto" }} className="lead-selection-picker" value="" placeholder="Assign campaign" options={[{ value: '__clear', label: 'No campaign' }, ...campaigns.map((campaign) => ({ value: String(campaign.id), label: campaign.name || `Campaign ${campaign.id}` }))]} onChange={(value) => onAssignCampaign(value === '__clear' ? null : value)} disabled={actionsDisabled} width={155} />
       {onAddTags && <LeadBulkTagPicker tags={tags} tagColors={tagColors} onAddTags={onAddTags} onCreateTag={onCreateTag} onDeleteTag={onDeleteTag} disabled={actionsDisabled} />}
-      <ScrollableSelect ariaLabel="Assign staff to selected leads" className="lead-selection-picker" value="" placeholder="Assign to staff" options={[{ value: '__clear', label: 'Unassigned' }, ...staff.map((member) => ({ value: String(member.id), label: member.name || member.email }))]} onChange={(value) => onAssignStaff(value === '__clear' ? null : value)} disabled={actionsDisabled} width={140} />
+      <ScrollableSelect ariaLabel="Assign staff to selected leads" title="Assign staff to selected leads" className="lead-selection-picker" value="" placeholder="Assign to staff" options={[{ value: '__clear', label: 'Unassigned' }, ...staff.map((member) => ({ value: String(member.id), label: member.name || member.email }))]} onChange={(value) => onAssignStaff(value === '__clear' ? null : value)} disabled={actionsDisabled} width={140} />
     </>}
-    {canDelete && <><span className="lead-selection-divider" /><button type="button" className="lead-selection-delete" onClick={onDelete} disabled={actionsDisabled}><Trash2 size={14} /> Delete</button></>}
+    {canDelete && <><span className="lead-selection-divider" /><button type="button" className="lead-selection-delete" title="Delete selected leads" onClick={onDelete} disabled={actionsDisabled}><Trash2 size={14} /> Delete</button></>}
   </div>;
   return inline ? bar : createPortal(bar, document.body);
 }

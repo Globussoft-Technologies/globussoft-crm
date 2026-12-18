@@ -44,6 +44,11 @@ it('adds multiple saved tags between campaign and staff actions without replacin
   const campaign = screen.getByRole('button', { name: 'Assign campaign to selected leads' });
   const tagButton = screen.getByRole('button', { name: 'Add tags to selected leads' });
   const staff = screen.getByRole('button', { name: 'Assign staff to selected leads' });
+  expect(campaign).toHaveAttribute('title', 'Assign campaign to selected leads');
+  expect(campaign).toHaveStyle({ width: '155px' });
+  expect(campaign.parentElement).toHaveStyle({ flex: '0 0 auto' });
+  expect(tagButton).toHaveAttribute('title', 'Add tags to selected leads');
+  expect(staff).toHaveAttribute('title', 'Assign staff to selected leads');
   expect(campaign.compareDocumentPosition(tagButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(tagButton.compareDocumentPosition(staff) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
@@ -55,6 +60,77 @@ it('adds multiple saved tags between campaign and staff actions without replacin
 
   expect(addTags).toHaveBeenCalledExactlyOnceWith(['VIP', 'Strategic']);
   expect(screen.queryByRole('dialog', { name: 'Add tags to selected leads' })).toBeNull();
+});
+
+it('provides tooltips for selected-lead header actions', () => {
+  render(<LeadSelectionBar
+    count={2}
+    totalResults={20}
+    onSelectAll={vi.fn()}
+    canDial
+    onDial={vi.fn()}
+    onSchedule={vi.fn()}
+    canUpdate
+    campaigns={[]}
+    staff={[]}
+    tags={[]}
+    onAddTags={vi.fn()}
+    canDelete
+    onDelete={vi.fn()}
+    onClear={vi.fn()}
+  />);
+
+  expect(screen.getByRole('button', { name: 'Select all 20 results' })).toHaveAttribute('title', 'Select all 20 results');
+  expect(screen.getByRole('button', { name: 'Clear lead selection' })).toHaveAttribute('title', 'Clear selection');
+  expect(screen.getByRole('button', { name: 'Dial' })).toHaveAttribute('title', 'Dial selected leads');
+  expect(screen.getByRole('button', { name: 'Schedule' })).toHaveAttribute('title', 'Schedule selected leads');
+  expect(screen.getByRole('button', { name: 'Delete' })).toHaveAttribute('title', 'Delete selected leads');
+});
+
+it('opens the bulk tag picker below its trigger when there is room', async () => {
+  render(<LeadSelectionBar count={1} canUpdate tags={['VIP']} onAddTags={vi.fn()} />);
+  const trigger = screen.getByRole('button', { name: 'Add tags to selected leads' });
+  const rectSpy = vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
+    left: 700, right: 820, top: 90, bottom: 126, width: 120, height: 36,
+  });
+
+  fireEvent.click(trigger);
+  const dialog = await screen.findByRole('dialog', { name: 'Add tags to selected leads' });
+
+  expect(dialog.style.top).toBe('132px');
+  expect(dialog.style.bottom).toBe('');
+  expect(dialog.style.width).toBe('280px');
+  expect(dialog.style.maxHeight).toBe('420px');
+  rectSpy.mockRestore();
+});
+
+it('keeps the bulk tag picker at its original width and its inner buttons compact', async () => {
+  render(<LeadSelectionBar count={1} canUpdate tags={[]} onAddTags={vi.fn()} onCreateTag={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Add tags to selected leads' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add tags to selected leads' });
+
+  expect(dialog).toHaveStyle({ width: '280px' });
+  expect(within(dialog).getByRole('button', { name: 'Create tag' })).toHaveStyle({ padding: '0.6rem 0.75rem' });
+  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveStyle({ padding: '0.6rem 0.75rem' });
+  expect(within(dialog).getByRole('button', { name: 'Add tags' })).toHaveStyle({ padding: '8px 0.75rem' });
+  expect(dialog.querySelector('.lead-bulk-tag-create')).toHaveStyle({ gap: '8px', marginBottom: '8px' });
+  expect(dialog.querySelector('.lead-bulk-tag-actions')).toHaveStyle({ gap: '8px', marginTop: '8px' });
+});
+
+it('opens the bulk tag picker above its trigger when the lower viewport is short', async () => {
+  render(<LeadSelectionBar count={1} canUpdate tags={['VIP']} onAddTags={vi.fn()} />);
+  const trigger = screen.getByRole('button', { name: 'Add tags to selected leads' });
+  const rectSpy = vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({
+    left: 700, right: 820, top: 690, bottom: 726, width: 120, height: 36,
+  });
+
+  fireEvent.click(trigger);
+  const dialog = await screen.findByRole('dialog', { name: 'Add tags to selected leads' });
+
+  expect(dialog.style.top).toBe('');
+  expect(dialog.style.bottom).toBe('84px');
+  expect(dialog.style.maxHeight).toBe('420px');
+  rectSpy.mockRestore();
 });
 
 it('creates a new saved tag from the bulk picker and selects it for applying', async () => {

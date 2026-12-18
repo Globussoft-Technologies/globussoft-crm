@@ -28,6 +28,8 @@ export default function ScrollableSelect({
   disabled = false,
   compact = false,
   className = "",
+  containerStyle = {},
+  title,
   searchable = false,
   searchPlaceholder = "Search options…",
 }) {
@@ -135,7 +137,7 @@ export default function ScrollableSelect({
   };
 
   return (
-    <div ref={wrapRef} style={{ position: "relative", display: "inline-block", minWidth: 0, maxWidth: "100%" }}>
+    <div ref={wrapRef} style={{ position: "relative", display: "inline-block", minWidth: 0, maxWidth: "100%", ...containerStyle }}>
       {open && searchable ? (
         <input
           ref={triggerRef}
@@ -172,6 +174,7 @@ export default function ScrollableSelect({
           aria-expanded={open}
           aria-controls={open ? listboxId : undefined}
           aria-label={ariaLabel}
+          title={selected?.label || title || ariaLabel}
           disabled={disabled}
           style={triggerStyle}
         >

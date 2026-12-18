@@ -54,7 +54,7 @@ describe('LeadStatusManager', () => {
       id: 'lord', title: 'Lord', options: [{ id: 'lord', label: 'Lord', backend: 'Lord', negative: false }],
     }];
     render(<LeadStatusManager stages={stages} scope="tenant-5" onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add status', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add stage', exact: true }));
     fireEvent.change(screen.getByLabelText('Stage 8 status 1 name'), { target: { value: name } });
     fireEvent.click(screen.getByRole('button', { name: 'Save statuses' }));
     expect(notify.error).toHaveBeenCalledWith(`The status “${name}” already exists. Please choose a different name.`);
@@ -63,7 +63,7 @@ describe('LeadStatusManager', () => {
 
   it('saves win and junk as custom names without confusing junk with the legacy Unqualified status', async () => {
     render(<LeadStatusManager stages={DEFAULT_LEAD_STATUS_STAGES} scope="tenant-5" onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add status', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add stage', exact: true }));
     fireEvent.change(screen.getByLabelText('Stage 7 status 1 name'), { target: { value: 'win' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Add status to this stage' })[6]);
     fireEvent.change(screen.getByLabelText('Stage 7 status 2 name'), { target: { value: 'junk' } });
@@ -119,7 +119,7 @@ describe('LeadStatusManager', () => {
       render(<LeadStatusManager stages={DEFAULT_LEAD_STATUS_STAGES} scope="tenant-5" onClose={vi.fn()} />);
       expect(screen.queryByRole('button', { name: 'Move status Interested up' })).toBeNull();
       expect(screen.getByRole('button', { name: 'Move Qualified / Unqualified up' })).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Add status', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: 'Add stage', exact: true }));
       const input = screen.getByLabelText('Stage 7 status 1 name');
       expect(input).toHaveFocus();
       expect(input.closest('.cp-stage-manager-row')).toHaveClass('cp-status-manager-new-stage');
@@ -135,7 +135,7 @@ describe('LeadStatusManager', () => {
     render(<LeadStatusManager stages={DEFAULT_LEAD_STATUS_STAGES} scope="tenant-5" onClose={close} />);
     fireEvent.click(screen.getByRole('button', { name: 'Delete stage Contacted' }));
     await waitFor(() => expect(screen.queryByDisplayValue('Contacted')).not.toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Add status', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add stage', exact: true }));
     fireEvent.change(screen.getByLabelText('Stage 6 status 1 name'), { target: { value: 'Follow up' } });
     fireEvent.click(screen.getByRole('button', { name: 'Move Follow up up' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save statuses' }));
@@ -163,7 +163,7 @@ describe('LeadStatusManager', () => {
 
   it.each(['won', ' WON '])('identifies the duplicate name %s in its toast', (name) => {
     render(<LeadStatusManager stages={DEFAULT_LEAD_STATUS_STAGES} scope="tenant-5" onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add status', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add stage', exact: true }));
     fireEvent.change(screen.getByLabelText('Stage 7 status 1 name'), { target: { value: name } });
     fireEvent.click(screen.getByRole('button', { name: 'Save statuses' }));
     expect(notify.error).toHaveBeenCalledWith(`The status “${name.trim()}” already exists. Please choose a different name.`);

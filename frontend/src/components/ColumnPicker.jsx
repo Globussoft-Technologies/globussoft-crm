@@ -65,6 +65,7 @@ export default function ColumnPicker({
     "name",
     "phone",
     "email",
+    "status",
     "campaign",
     "callStatus",
     "callifiedAi",

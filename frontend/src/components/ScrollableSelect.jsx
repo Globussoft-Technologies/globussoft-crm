@@ -31,6 +31,8 @@ export default function ScrollableSelect({
   containerStyle = {},
   title,
   searchable = false,
+  tabletIcon,
+  tabletLabel,
   searchPlaceholder = "Search options…",
 }) {
   const [open, setOpen] = useState(false);
@@ -178,9 +180,11 @@ export default function ScrollableSelect({
           disabled={disabled}
           style={triggerStyle}
         >
+          {tabletIcon && <span className="lead-tablet-action-icon" aria-hidden="true">{tabletIcon}</span>}
           <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {selected ? selected.label : (placeholder || "Select…")}
           </span>
+          {tabletLabel && <span className="lead-tablet-action-label">{tabletLabel}</span>}
           <ChevronDown size={14} style={{ flexShrink: 0, color: "var(--text-secondary)" }} />
         </button>
       )}

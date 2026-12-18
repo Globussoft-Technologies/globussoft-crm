@@ -2736,8 +2736,8 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
                           <div className="cp-timeline-title" style={!isWellness && !isTravel ? { whiteSpace: 'pre-wrap' } : undefined}>
                             {isGeneric && a.type === 'Note' ? (
                               <div className="cp-generic-note-list-item">
-                                <span className="cp-generic-note-bullet" aria-hidden="true">•</span>
-                                <div className="cp-generic-note-body">
+                                <div className={`cp-generic-note-body${collapsedOverviewNoteIds.has(a.id) ? ' cp-generic-note-body--collapsed' : ''}`}>
+                                  <RichTextNotePreview value={a.description || ''} />
                                   <div className="cp-generic-note-toggle-row">
                                     <button
                                       type="button"
@@ -2755,11 +2755,10 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
                                       <ChevronDown size={14} aria-hidden="true" />
                                     </button>
                                   </div>
-                                  {!collapsedOverviewNoteIds.has(a.id) && <RichTextNotePreview value={a.description || ''} />}
                                   <div className="cp-generic-note-meta">
                                     <span className="cp-generic-note-attribution">
-                                      {authorOf(a)} <span aria-hidden="true">•</span>
-                                      <time dateTime={a.createdAt} title={formatDateTime(a.createdAt)}>{timeAgo(a.createdAt)}</time>
+                                      {authorOf(a)} <span aria-hidden="true">&middot;</span>
+                                      <time dateTime={a.createdAt} title={formatGenericCrmDateTime(a.createdAt)}>{formatGenericCrmDateTime(a.createdAt)}</time>
                                     </span>
                                     <span className="cp-generic-note-actions">
                                       <button type="button" className="cp-note-edit" onClick={() => openNoteEditor(a)} aria-label={`Edit note ${a.description || a.id}`} title="Edit note"><Pencil size={11} /></button>

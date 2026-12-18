@@ -210,7 +210,7 @@ describe('ContactDetail — current profile contract', () => {
     const manager = within(screen.getByRole('dialog', { name: 'Customize lead statuses' }));
     fireEvent.click(manager.getByRole('button', { name: 'Delete stage Contacted' }));
     await waitFor(() => expect(manager.queryByDisplayValue('Contacted')).not.toBeInTheDocument());
-    fireEvent.click(manager.getByRole('button', { name: 'Add status', exact: true }));
+    fireEvent.click(manager.getByRole('button', { name: 'Add stage', exact: true }));
     fireEvent.change(manager.getByLabelText('Stage 6 status 1 name'), { target: { value: 'Follow up' } });
     fireEvent.click(manager.getByRole('button', { name: 'Move Follow up up' }));
     fireEvent.click(manager.getByRole('button', { name: 'Save statuses' }));
@@ -1321,8 +1321,10 @@ describe('ContactDetail — current profile contract', () => {
     expect(collapseButton).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(collapseButton);
     expect(within(row).getByRole('button', { name: 'Expand comment' })).toHaveAttribute('aria-expanded', 'false');
-    expect(row.querySelector('.cp-generic-note-preview')).toBeNull();
+    expect(row.querySelector('.cp-generic-note-body')).toHaveClass('cp-generic-note-body--collapsed');
+    expect(row.querySelector('.cp-generic-note-preview')).toHaveTextContent('Detailed note');
     fireEvent.click(within(row).getByRole('button', { name: 'Expand comment' }));
+    expect(row.querySelector('.cp-generic-note-body')).not.toHaveClass('cp-generic-note-body--collapsed');
     expect(row.querySelector('.cp-generic-note-preview')).toHaveTextContent('Detailed note');
     const meta = row.querySelector('.cp-generic-note-meta');
     expect(meta).toHaveTextContent('User #7');
@@ -1330,7 +1332,7 @@ describe('ContactDetail — current profile contract', () => {
     const timestamp = meta.querySelector('time');
     expect(timestamp).toHaveAttribute('datetime', note.createdAt);
     expect(timestamp).toHaveAttribute('title');
-    expect(timestamp).toHaveTextContent(/ago|just now/i);
+    expect(timestamp).toHaveTextContent(formatGenericCrmDateTime(note.createdAt));
 
     const css = readFileSync(path.resolve(__dirname, '../components/contact/ContactProfile.css'), 'utf8');
     const noteContentRule = css.match(/\.cp-generic-note-list-item \.cp-generic-note-content:not\(\.cp-generic-note-content--image\)\s*\{([^}]*)\}/)?.[1] || '';

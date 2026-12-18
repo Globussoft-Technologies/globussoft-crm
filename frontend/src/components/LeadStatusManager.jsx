@@ -184,7 +184,7 @@ export default function LeadStatusManager({ stages, scope, onClose }) {
           </div>
           </SortableContext>
           </DndContext>
-          <div className="cp-stage-manager-footer"><button type="button" className="cp-action-btn" disabled={draft.length >= 20} onClick={() => addStatus()}><Plus size={13} /> Add status</button><div className="cp-btn-row">
+          <div className="cp-stage-manager-footer"><button type="button" className="cp-action-btn" disabled={draft.length >= 20} onClick={() => addStatus()}><Plus size={13} /> Add stage</button><div className="cp-btn-row">
             <button type="button" className="cp-action-btn" onClick={onClose}>Cancel</button>
             <button type="button" className="cp-action-btn cp-action-primary" onClick={save}>{saving ? 'Saving…' : 'Save statuses'}</button>
           </div></div>

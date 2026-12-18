@@ -748,14 +748,15 @@ a.cp-soc:hover { border-color: currentColor; }
 .cp-timeline-meta { font-size: 0.7rem; color: var(--text-secondary); margin-bottom: 0.15rem; }
 .cp-generic-note-list-item { display: flex; align-items: flex-start; gap: 0.45rem; min-width: 0; }
 .cp-generic-note-bullet { flex: 0 0 auto; margin-top: 0.05rem; color: var(--primary-color, var(--accent-color)); font-size: 1rem; line-height: 1.25; }
-.cp-generic-note-body { flex: 1 1 0%; min-width: 0; }
-.cp-generic-note-toggle-row { display: flex; justify-content: flex-end; margin: -0.15rem 0 0.2rem; }
+.cp-generic-note-body { position: relative; flex: 1 1 0%; min-width: 0; }
+.cp-generic-note-toggle-row { position: absolute; top: 0; right: 0; display: flex; }
 .cp-generic-note-toggle { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--border-color); border-radius: 5px; background: var(--surface-color, #fff); color: var(--text-secondary); cursor: pointer; }
 .cp-generic-note-toggle:hover { border-color: var(--primary-color, var(--accent-color)); color: var(--primary-color, var(--accent-color)); }
 .cp-generic-note-toggle svg { transition: transform 0.15s ease; }
 .cp-generic-note-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .cp-generic-note-preview { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
-.cp-generic-note-list-item .cp-generic-note-preview { display: block; width: 100%; min-width: 0; }
+.cp-generic-note-list-item .cp-generic-note-preview { display: block; width: 100%; min-width: 0; padding-right: 32px; box-sizing: border-box; }
+.cp-generic-note-body--collapsed .cp-generic-note-preview { max-height: 1.5em; overflow: hidden; }
 .cp-generic-note-list-item .cp-generic-note-content:not(.cp-generic-note-content--image) { display: block; flex: 0 0 auto; width: 100%; min-width: 0; max-width: 100%; max-height: none; overflow: visible; overflow-wrap: anywhere; word-break: break-word; text-overflow: clip; white-space: normal; -webkit-line-clamp: unset; line-clamp: unset; }
 .cp-generic-note-list-item .cp-generic-note-content:not(.cp-generic-note-content--image) > * { max-width: 100%; overflow: visible; overflow-wrap: anywhere; word-break: break-word; text-overflow: clip; white-space: normal; }
 .cp-generic-note-list-item .cp-note-extend { display: inline-flex; margin-top: 0.35rem; }

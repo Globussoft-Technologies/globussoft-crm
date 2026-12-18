@@ -1695,3 +1695,11 @@ body[data-vertical="generic"] .leads-page-root--generic .leads-page-header__acti
     width: 100% !important;
   }
 }
+
+body[data-vertical="generic"] .leads-page-root--generic .lead-selection-bar--inline .crm-select-trigger.lead-selection-picker {
+  background: transparent !important;
+}
+
+body[data-vertical="generic"] .leads-page-root--generic .lead-selection-bar--inline .crm-select-trigger.lead-selection-picker:is(:hover, :focus-visible, [aria-expanded="true"]):not(:disabled) {
+  background: var(--surface-hover) !important;
+}

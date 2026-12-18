@@ -3889,7 +3889,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     expect(dialog).toHaveClass('filter-panel-drawer--freshsales');
     fireEvent.mouseDown(document.body);
     expect(screen.getByRole('dialog', { name: /Filters/i })).toBeInTheDocument();
-    expect(within(dialog).getAllByRole('button', { name: /^Add filter$/i })[0]).toBeInTheDocument();
+    expect(within(dialog).getAllByRole('button', { name: /^Add filter$/i })).toHaveLength(1);
     expect(dialog.querySelectorAll('.filter-panel-section')).toHaveLength(0);
     expect(within(dialog).queryByPlaceholderText('Search fields')).toBeNull();
     expect(within(dialog).getByRole('status')).toHaveTextContent(

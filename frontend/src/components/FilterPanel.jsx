@@ -1658,18 +1658,6 @@ export default function FilterPanel({
                       />
                     </div>
                     )}
-                    {savedTemplatesEnabled && activeDrawerTab === "filters" && (
-                      <div className="filter-panel-add-filter-pinned">
-                        <button
-                          ref={fieldPickerTriggerRef}
-                          type="button"
-                          className="filter-panel-add-filter-wide"
-                          onClick={openFieldList}
-                        >
-                          <Plus size={15} /> Add filter
-                        </button>
-                      </div>
-                    )}
                     <div
                       className={`filter-panel-sections${savedTemplatesEnabled ? " filter-panel-sections--redesigned" : ""}`}
                       style={{

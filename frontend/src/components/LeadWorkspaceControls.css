@@ -45,8 +45,7 @@
   background: var(--surface-hover) !important;
   border-color: var(--text-secondary) !important;
 }
-.lead-selection-bar .lead-selection-picker svg { transform: rotate(180deg); }
-.lead-selection-bar .lead-selection-picker[aria-expanded="true"] svg { transform: none; }
+.lead-selection-bar .lead-selection-picker > svg { transform: none; }
 .lead-selection-bar button.lead-selection-delete {
   color: var(--toast-error-text, var(--danger-color));
   border-color: color-mix(in srgb, var(--danger-color) 45%, var(--border-color));

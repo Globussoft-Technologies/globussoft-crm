@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Phone, Clock, ChevronDown, X, Trash2, Tags } from 'lucide-react';
+import { Phone, Clock, ChevronDown, X, Trash2, Tags, ListChecks, Send, UserRound, SquareCheck } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import ScrollableSelect from './ScrollableSelect';
 import { LEAD_DIAL_STATUSES } from '../utils/leadDialStatuses';
@@ -192,7 +192,7 @@ function LeadBulkTagPicker({ tags = [], tagColors = {}, disabled, onAddTags, onC
       disabled={disabled}
       onClick={() => setOpen((current) => !current)}
     >
-      <Tags size={14} /> Add tags <ChevronDown size={13} />
+      <Tags size={14} /> <span className="lead-tag-action-text">Add tags</span><span className="lead-tablet-action-label">Add tag</span> <ChevronDown size={13} />
     </button>
     {open && position && createPortal(
       <div
@@ -274,24 +274,24 @@ function LeadBulkTagPicker({ tags = [], tagColors = {}, disabled, onAddTags, onC
   </>;
 }
 
-export function LeadSelectionBar({ inline = false, progress, count, totalResults, selectingAll, onSelectAll, canDial, canUpdate, canDelete, busy, staff = [], campaigns = [], tags = [], tagColors = {}, onClear, onDial, onSchedule, onAssignStaff, onAssignCampaign, onAddTags, onCreateTag, onDeleteTag, onDelete }) {
+export function LeadSelectionBar({ inline = false, iconOnlyDelete = false, progress, count, totalResults, selectingAll, onSelectAll, canDial, canUpdate, canDelete, busy, staff = [], campaigns = [], tags = [], tagColors = {}, onClear, onDial, onSchedule, onAssignStaff, onAssignCampaign, onAddTags, onCreateTag, onDeleteTag, onDelete }) {
   const exceedsDialLimit = count > 1000;
   const actionsDisabled = busy || selectingAll;
   const bar = <div className={`lead-selection-bar${inline ? " lead-selection-bar--inline" : ""}`} role="toolbar" aria-label="Selected lead actions">
-    <strong aria-live="polite">{count} selected</strong>
-    {(selectingAll || totalResults > count) && <button type="button" title={selectingAll ? 'Selecting all results' : `Select all ${totalResults} results`} onClick={onSelectAll} disabled={actionsDisabled}>{selectingAll ? 'Selecting all results…' : `Select all ${totalResults} results`}</button>}
+    <strong aria-live="polite"><SquareCheck className="lead-tablet-action-icon" size={14} /><span className="lead-selection-count-text">{count} selected</span></strong>
+    {(selectingAll || totalResults > count) && <button type="button" title={selectingAll ? 'Selecting all results' : `Select all ${totalResults} results`} aria-label={selectingAll ? 'Selecting all results' : `Select all ${totalResults} results`} onClick={onSelectAll} disabled={actionsDisabled}><ListChecks className="lead-tablet-action-icon" size={14} /><span className="lead-select-all-text">{selectingAll ? 'Selecting all results…' : `Select all ${totalResults} results`}</span><span className="lead-tablet-action-label">Select all</span></button>}
     {progress && <div className="lead-bulk-progress" role="status"><span>Updating {progress.done} / {progress.total}</span><div role="progressbar" aria-label="Bulk action progress" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}><span style={{ width: `${Math.min(100, progress.total ? progress.done / progress.total * 100 : 0)}%` }} /></div></div>}
-    <button type="button" aria-label="Clear lead selection" title="Clear selection" onClick={onClear} disabled={busy}><X size={15} /></button>
+    <button type="button" aria-label="Clear lead selection" title="Clear selection" onClick={onClear} disabled={busy}><X size={15} /><span className="lead-tablet-action-label">Clear</span></button>
     <span className="lead-selection-divider" />
-    {canDial && <button type="button" className="lead-workspace-dial" title="Dial selected leads" onClick={onDial} disabled={actionsDisabled || exceedsDialLimit}><Phone size={14} /> Dial</button>}
-    {canDial && onSchedule && <button type="button" title="Schedule selected leads" onClick={onSchedule} disabled={actionsDisabled || exceedsDialLimit}><Clock size={14} /> Schedule</button>}
+    {canDial && <button type="button" className="lead-workspace-dial" title="Dial selected leads" onClick={onDial} disabled={actionsDisabled || exceedsDialLimit}><Phone size={14} /><span>Dial</span></button>}
+    {canDial && onSchedule && <button type="button" title="Schedule selected leads" onClick={onSchedule} disabled={actionsDisabled || exceedsDialLimit}><Clock size={14} /><span>Schedule</span></button>}
     {canDial && exceedsDialLimit && <small className="lead-selection-limit">Dial and Schedule support up to 1,000 selected leads.</small>}
     {canUpdate && <>
-      <ScrollableSelect ariaLabel="Assign campaign to selected leads" title="Assign campaign to selected leads" containerStyle={{ flex: "0 0 auto" }} className="lead-selection-picker" value="" placeholder="Assign campaign" options={[{ value: '__clear', label: 'No campaign' }, ...campaigns.map((campaign) => ({ value: String(campaign.id), label: campaign.name || `Campaign ${campaign.id}` }))]} onChange={(value) => onAssignCampaign(value === '__clear' ? null : value)} disabled={actionsDisabled} width={155} />
+      <ScrollableSelect ariaLabel="Assign campaign to selected leads" title="Assign campaign to selected leads" containerStyle={{ flex: "0 0 auto" }} className="lead-selection-picker" value="" placeholder="Assign campaign" tabletIcon={<Send size={14} />} tabletLabel="Campaign" options={[{ value: '__clear', label: 'No campaign' }, ...campaigns.map((campaign) => ({ value: String(campaign.id), label: campaign.name || `Campaign ${campaign.id}` }))]} onChange={(value) => onAssignCampaign(value === '__clear' ? null : value)} disabled={actionsDisabled} width={155} />
       {onAddTags && <LeadBulkTagPicker tags={tags} tagColors={tagColors} onAddTags={onAddTags} onCreateTag={onCreateTag} onDeleteTag={onDeleteTag} disabled={actionsDisabled} />}
-      <ScrollableSelect ariaLabel="Assign staff to selected leads" title="Assign staff to selected leads" className="lead-selection-picker" value="" placeholder="Assign to staff" options={[{ value: '__clear', label: 'Unassigned' }, ...staff.map((member) => ({ value: String(member.id), label: member.name || member.email }))]} onChange={(value) => onAssignStaff(value === '__clear' ? null : value)} disabled={actionsDisabled} width={140} />
+      <ScrollableSelect ariaLabel="Assign staff to selected leads" title="Assign staff to selected leads" className="lead-selection-picker" value="" placeholder="Assign to staff" tabletIcon={<UserRound size={14} />} tabletLabel="Add staff" options={[{ value: '__clear', label: 'Unassigned' }, ...staff.map((member) => ({ value: String(member.id), label: member.name || member.email }))]} onChange={(value) => onAssignStaff(value === '__clear' ? null : value)} disabled={actionsDisabled} width={140} />
     </>}
-    {canDelete && <><span className="lead-selection-divider" /><button type="button" className="lead-selection-delete" title="Delete selected leads" onClick={onDelete} disabled={actionsDisabled}><Trash2 size={14} /> Delete</button></>}
+    {canDelete && <><span className="lead-selection-divider" /><button type="button" className="lead-selection-delete" title="Delete selected leads" aria-label={iconOnlyDelete ? 'Delete selected leads' : undefined} onClick={onDelete} disabled={actionsDisabled}><Trash2 size={14} /> {!iconOnlyDelete && 'Delete'}<span className="lead-tablet-action-label" aria-hidden="true">Delete</span></button></>}
   </div>;
   return inline ? bar : createPortal(bar, document.body);
 }

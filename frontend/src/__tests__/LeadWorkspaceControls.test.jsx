@@ -29,6 +29,22 @@ it('assigns a selected staff member directly from the floating bar', async () =>
   expect(assign).toHaveBeenCalledWith('8');
 });
 
+it('shows generic bulk edit actions directly in the selected row', () => {
+  render(<LeadSelectionBar inline iconOnlyDelete count={2} canUpdate campaigns={[{ id: 10, name: 'Growth' }]} staff={[{ id: 8, name: 'Priya Nair' }]} onAssignCampaign={vi.fn()} onAssignStaff={vi.fn()} onAddTags={vi.fn()} />);
+  const toolbar = screen.getByRole('toolbar', { name: 'Selected lead actions' });
+  expect(within(toolbar).getByRole('button', { name: 'Assign campaign to selected leads' })).toBeInTheDocument();
+  expect(within(toolbar).getByRole('button', { name: 'Add tags to selected leads' })).toBeInTheDocument();
+  expect(within(toolbar).getByRole('button', { name: 'Assign staff to selected leads' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Bulk edit selected leads' })).not.toBeInTheDocument();
+});
+
+it('shows an icon-only delete action for generic selected leads', () => {
+  render(<LeadSelectionBar inline iconOnlyDelete count={2} canDelete onDelete={vi.fn()} />);
+  const button = screen.getByRole('button', { name: 'Delete selected leads' });
+  expect(button).toHaveAttribute('title', 'Delete selected leads');
+  expect(button.querySelector('.lead-tablet-action-label')).toHaveTextContent('Delete');
+});
+
 it('adds multiple saved tags between campaign and staff actions without replacing either action', async () => {
   const addTags = vi.fn();
   render(<LeadSelectionBar

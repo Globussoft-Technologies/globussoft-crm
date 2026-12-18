@@ -12651,7 +12651,7 @@ const Leads = ({ initialListState = null } = {}) => {
         <div
           className={
             isGeneric
-              ? "leads-toolbar-shell leads-controls-toolbar"
+              ? `leads-toolbar-shell leads-controls-toolbar${showGenericSelectionActions ? " leads-toolbar-shell--selection" : ""}`
               : isTravel
                 ? "travel-leads-search-toolbar"
                 : isWellness
@@ -12739,7 +12739,7 @@ const Leads = ({ initialListState = null } = {}) => {
               />
             </div>
 
-            <FilterPanel
+            {!showGenericSelectionActions && <FilterPanel
               fieldsUrl={includesAllCrmStatuses ? "/api/contacts/filter-fields" : "/api/contacts/filter-fields?status=Lead"}
               valuesUrl={(field) =>
                 includesAllCrmStatuses
@@ -12847,6 +12847,19 @@ const Leads = ({ initialListState = null } = {}) => {
               allowedFieldDefinitions={leadFilterFieldCatalog}
               allowedValueOptions={isGeneric ? { status: genericLeadStatuses.options } : undefined}
               savedTemplatesStorageKey={leadFilterTemplatesStorageKey}
+              extraFilterControl={isGeneric ? (
+                <label style={{ display: "flex", alignItems: "center", gap: 8, padding: "0.75rem 0.15rem", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={duplicateOnly}
+                    onChange={() => {
+                      setLeads([]);
+                      setDuplicateOnly((value) => !value);
+                    }}
+                  />
+                  Show duplicates
+                </label>
+              ) : null}
               additionalDefaultFieldKeys={
                 isTravel ? TRAVEL_ADDITIONAL_DEFAULT_FILTER_FIELDS : undefined
               }
@@ -12857,21 +12870,7 @@ const Leads = ({ initialListState = null } = {}) => {
                 padding: "0 0.85rem",
                 fontSize: "0.85rem",
               }}
-            />
-            {isGeneric && (
-              <button
-                type="button"
-                className="btn-secondary"
-                aria-pressed={duplicateOnly}
-                onClick={() => {
-                  setLeads([]);
-                  setDuplicateOnly((value) => !value);
-                }}
-                style={{ ...compactToolbarButtonStyle, height: 38, padding: "0 0.85rem", fontSize: "0.85rem", whiteSpace: "nowrap", ...(duplicateOnly ? { color: "var(--primary-color, var(--accent-color))", borderColor: "var(--primary-color, var(--accent-color))" } : {}) }}
-              >
-                {duplicateOnly ? "Duplicates only · Show all" : "Show duplicates"}
-              </button>
-            )}
+            />}
             {isTravel && (
               <div
                 ref={setTravelActionsToolbarHost}
@@ -12884,6 +12883,7 @@ const Leads = ({ initialListState = null } = {}) => {
           {showGenericSelectionActions && (
             <LeadSelectionBar
               inline
+              iconOnlyDelete
               progress={bulkProgress}
               count={selectedLeads.length}
               totalResults={leadPagination.filtersQuery === leadFiltersQuery ? leadPagination.total : 0}

@@ -155,7 +155,7 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     navigateMock.mockReset();
   });
 
-  it('shows only duplicate results when the Generic CRM button is active', async () => {
+  it('shows only duplicate results when the Generic CRM filter is active', async () => {
     fetchApiMock.mockImplementation((url, opts) => {
       if (url.startsWith('/api/contacts?status=Lead')) {
         const duplicate = url.includes('duplicateOnly=1');
@@ -175,7 +175,9 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     renderLeads({ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 1, vertical: 'generic' }, loading: false });
     expect(await screen.findByText('Other lead')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Manage duplicates' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Show duplicates' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show duplicates' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close filters' }));
     await waitFor(() => expect(screen.getByText('Duplicate lead')).toBeInTheDocument());
     expect(screen.queryByText('Other lead')).not.toBeInTheDocument();
     expect(screen.queryByText('Matching lead')).not.toBeInTheDocument();
@@ -190,7 +192,8 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Collapse leads for same@example.com' }));
     expect(screen.queryByText('Matching lead')).not.toBeInTheDocument();
     expect(fetchApiMock.mock.calls.some(([url]) => url.includes('duplicateOnly=1') && url.includes('groupEmail=1'))).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: /Show all/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show duplicates' }));
     await waitFor(() => expect(screen.getByText('Other lead')).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Manage duplicates' })).not.toBeInTheDocument();
   });
@@ -209,7 +212,9 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     });
     renderLeads({ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 1, vertical: 'generic' }, loading: false });
     await screen.findByText('Kept lead');
-    fireEvent.click(screen.getByRole('button', { name: 'Show duplicates' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show duplicates' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close filters' }));
     fireEvent.click(screen.getByRole('button', { name: 'Manage duplicates' }));
     await screen.findByRole('dialog', { name: 'Manage all duplicate leads' });
     fireEvent.click(screen.getByRole('button', { name: 'Merge duplicates' }));
@@ -238,7 +243,9 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     });
     renderLeads({ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 1, vertical: 'generic' }, loading: false });
     await screen.findByText('Kept lead');
-    fireEvent.click(screen.getByRole('button', { name: 'Show duplicates' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show duplicates' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close filters' }));
     fireEvent.click(screen.getByRole('button', { name: 'Manage duplicates' }));
     await screen.findByRole('dialog', { name: 'Manage all duplicate leads' });
     fireEvent.click(screen.getByRole('button', { name: 'Delete duplicates' }));

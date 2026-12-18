@@ -219,13 +219,18 @@ function getDefaultVisibleColumns(tableKey, vertical) {
   // the CRM team. The broader catalog remains available through the picker.
   if (vertical === "generic" && tableKey === "leads") {
     return [
-      "name", "phone", "email", "campaign", "callStatus", "callifiedAi",
+      "name", "phone", "email", "status", "campaign", "callStatus", "callifiedAi",
       "callifiedScore", "source", "webForm", "createdAt", "lastUpdated",
       "actions",
     ];
   }
   return getBuiltinColumns(tableKey, vertical).map((c) => c.key);
 }
+
+const PREVIOUS_GENERIC_LEADS_DEFAULT = [
+  "name", "phone", "email", "campaign", "callStatus", "callifiedAi",
+  "callifiedScore", "source", "webForm", "createdAt", "lastUpdated", "actions",
+];
 
 const CUSTOM_FIELD_KEY_PREFIX = "cf_";
 const CUSTOM_FIELD_FILTER_KIND = {
@@ -289,6 +294,10 @@ router.get("/:tableKey", async (req, res) => {
       // Drop any saved key that no longer exists (deleted custom field) —
       // read-time filter only, doesn't rewrite the stored preference.
       visible = normalizeVisibleColumnsForTable(saved, available);
+      if (tableKey === "leads" && res.locals.tenantVertical === "generic" &&
+          JSON.stringify(visible) === JSON.stringify(PREVIOUS_GENERIC_LEADS_DEFAULT)) {
+        visible = getDefaultVisibleColumns(tableKey, res.locals.tenantVertical);
+      }
     } else {
       // First-ever load for this user/table — default to every builtin
       // column visible, no custom-field columns (opt-in, matches the

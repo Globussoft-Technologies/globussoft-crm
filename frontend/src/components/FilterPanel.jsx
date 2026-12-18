@@ -112,6 +112,7 @@ export default function FilterPanel({
   additionalDefaultFieldKeys = null,
   closeOnOutsideClick = true,
   savedTemplatesStorageKey = null,
+  extraFilterControl = null,
 }) {
   const isSingleFieldMode = Boolean(fieldKey);
   const isFreshsalesLayout = layoutVariant === "freshsales";
@@ -1511,6 +1512,19 @@ export default function FilterPanel({
                         </button>
                       </div>
                     )}
+                    {savedTemplatesEnabled && activeDrawerTab === "filters" && (
+                      <div className="filter-panel-fixed-controls">
+                        <button
+                          ref={fieldPickerTriggerRef}
+                          type="button"
+                          className="filter-panel-add-filter-wide"
+                          onClick={openFieldList}
+                        >
+                          <Plus size={15} /> Add filter
+                        </button>
+                        {extraFilterControl}
+                      </div>
+                    )}
                     {isFreshsalesLayout && fieldPickerOpen && (!savedTemplatesEnabled || activeDrawerTab === "filters") && (
                       <div
                         className="filter-panel-field-picker-popover"
@@ -1664,6 +1678,7 @@ export default function FilterPanel({
                         minHeight: 0,
                       }}
                     >
+                      {!savedTemplatesEnabled && extraFilterControl}
                       {showGenericEmptyState && !savedTemplatesEnabled && (
                         <div
                           className="filter-panel-empty-state"

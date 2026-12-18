@@ -502,6 +502,10 @@ describe("ColumnPicker reorder", () => {
     await screen.findByRole("dialog", { name: "Customize table columns" });
 
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect([...screen.getByRole("dialog", { name: "Customize table columns" }).querySelectorAll("[data-column-row]")]
+      .map((row) => row.getAttribute("data-column-row")).slice(0, 5)).toEqual([
+      "name", "phone", "email", "status", "campaign",
+    ]);
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
     await waitFor(() => {
@@ -514,6 +518,7 @@ describe("ColumnPicker reorder", () => {
               "name",
               "phone",
               "email",
+              "status",
               "campaign",
               "callStatus",
               "callifiedAi",

@@ -10,7 +10,7 @@
 
 .filter-panel-drawer--freshsales.filter-panel-generic {
   width: clamp(360px, 24vw, 420px) !important;
-  top: 78px !important;
+  top: 58px !important;
   bottom: 48px !important;
   box-sizing: border-box;
   font-size: 0.875rem;
@@ -31,6 +31,10 @@
 .filter-panel-backdrop--freshsales {
   top: 78px !important;
   background: transparent !important;
+}
+
+.filter-panel-backdrop--freshsales.filter-panel-backdrop--leads {
+  top: 58px !important;
 }
 
 .filter-panel-drawer--freshsales .filter-panel-header {
@@ -748,6 +752,11 @@ html[data-theme="light"] .filter-panel-drawer--freshsales.filter-panel-leads-red
   padding: 0.55rem 1rem 1rem;
   overflow-y: auto;
   background: transparent;
+}
+
+.filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-fixed-controls {
+  flex: 0 0 auto;
+  padding: 0.15rem 1rem 0.35rem;
 }
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-empty-state--compact {

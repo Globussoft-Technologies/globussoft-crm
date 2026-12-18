@@ -78,6 +78,32 @@ test('Generic Lead Trash offers the lead catalog and persists its own layout', a
 });
 
 describe('GET /api/table-column-prefs/:tableKey — leads catalog', () => {
+  test('generic Leads defaults to Status in fourth position after Email', async () => {
+    const res = await request(makeApp()).get('/api/table-column-prefs/leads');
+
+    expect(res.status).toBe(200);
+    expect(res.body.visible.slice(0, 5)).toEqual([
+      'name', 'phone', 'email', 'status', 'campaign',
+    ]);
+    expect(res.body.availableColumns.find((column) => column.key === 'status').label).toBe('Status');
+  });
+
+  test('upgrades only the previous generic Leads default layout', async () => {
+    const oldDefault = [
+      'name', 'phone', 'email', 'campaign', 'callStatus', 'callifiedAi',
+      'callifiedScore', 'source', 'webForm', 'createdAt', 'lastUpdated', 'actions',
+    ];
+    prisma.tableColumnPreference.findUnique.mockResolvedValueOnce({ visibleJson: JSON.stringify(oldDefault) });
+    const upgraded = await request(makeApp()).get('/api/table-column-prefs/leads');
+    expect(upgraded.body.visible.slice(0, 5)).toEqual(['name', 'phone', 'email', 'status', 'campaign']);
+
+    const customized = [...oldDefault];
+    customized.splice(3, 1);
+    prisma.tableColumnPreference.findUnique.mockResolvedValueOnce({ visibleJson: JSON.stringify(customized) });
+    const preserved = await request(makeApp()).get('/api/table-column-prefs/leads');
+    expect(preserved.body.visible).toEqual(customized);
+  });
+
   test('leads availableColumns contains the Web Form column right after Source', async () => {
     const res = await request(makeApp()).get('/api/table-column-prefs/leads');
 
@@ -132,7 +158,7 @@ describe('GET /api/table-column-prefs/:tableKey — leads catalog', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.visible).toEqual([
-      'name', 'phone', 'email', 'campaign', 'callStatus', 'callifiedAi',
+      'name', 'phone', 'email', 'status', 'campaign', 'callStatus', 'callifiedAi',
       'callifiedScore', 'source', 'webForm', 'createdAt', 'lastUpdated',
       'actions',
     ]);

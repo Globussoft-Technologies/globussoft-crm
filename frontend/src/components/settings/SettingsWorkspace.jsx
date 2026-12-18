@@ -1,4 +1,5 @@
-import { Children, createContext, isValidElement, useContext, useRef, useState } from "react";
+import { Children, createContext, isValidElement, useContext, useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import {
   ArrowLeft, ArrowRight, Bell, Bot, Building2, ChevronRight, Code2,
   Mail, MapPin, Palette, PhoneCall,
@@ -69,8 +70,14 @@ export function SettingsSection({ section, integration, className = "", children
 }
 
 export default function SettingsWorkspace({ enabled, vertical = "generic", integrationExtras = null, integrationStatuses = {}, allowedSections = null, allowedSurfaces = null, children }) {
+  const location = useLocation();
   const [section, setSection] = useState(() => new URLSearchParams(window.location.search).get('section') || 'general');
   const [integration, setIntegration] = useState(() => new URLSearchParams(window.location.search).get('integration'));
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    setSection(params.get('section') || 'general');
+    setIntegration(params.get('integration'));
+  }, [location.search]);
   const [query, setQuery] = useState("");
   const contentRef = useRef(null);
   const scrollRef = useRef(null);

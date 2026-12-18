@@ -6,6 +6,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { fetchApi } from '../utils/api';
 import { useNotify } from '../utils/notify';
 import { AuthContext } from '../appContexts';
+import { useEffectiveBrand } from '../hooks/useEffectiveBrand';
 import GenericWhatsAppTemplates from './GenericWhatsAppTemplates';
 
 const TEMPLATE_CHANNELS = [
@@ -33,6 +34,36 @@ function getWhatsAppSyncErrorMessage(error) {
 const TEMPLATE_DRAFT_PREFIX = 'globuscrm:campaign-template-draft:v1';
 const GENERIC_SYSTEM_CATEGORY_PREFIX = 'System: Generic CRM:';
 const GENERIC_SMS_MESSAGE_LIMIT = 150;
+
+function normalizeEmailMarkup(value) {
+  let html = String(value || '');
+  if (/^\s*&(?:amp;)?lt;(?:!doctype|html|body|table|div|p)\b/i.test(html)) {
+    const decoder = document.createElement('textarea');
+    for (let attempt = 0; attempt < 2 && /^\s*&(?:amp;)?lt;/i.test(html); attempt += 1) {
+      decoder.innerHTML = html;
+      html = decoder.value;
+    }
+  }
+  return html;
+}
+
+function emailLivePreviewHtml(body, tenant, organizationEmail, effectiveLogoUrl) {
+  const escape = (value) => String(value || '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+  const rawLogo = String(effectiveLogoUrl || tenant?.logoUrl || '').trim();
+  const logo = (/^https?:\/\//i.test(rawLogo) || /^\/(?!\/)/.test(rawLogo)) ? rawLogo : '/globussoft-logo-pdf.png';
+  const brandName = escape(tenant?.name || 'Your organization');
+  const email = escape(organizationEmail || tenant?.ownerEmail || '');
+  const message = normalizeEmailMarkup(body)
+    .replace(/\{\{\s*contact\.name\s*\}\}/gi, 'Sample Contact')
+    .replace(/\{\{\s*organization\.name\s*\}\}/gi, brandName)
+    .replace(/\{\{\s*organization\.email\s*\}\}/gi, email);
+  const brand = `<div class="brand">${logo ? `<img src="${escape(logo)}" alt="${brandName} logo">` : `<strong>${brandName}</strong>`}</div>`;
+  const documentHtml = /^\s*(?:<!doctype|<html|<head|<body)\b/i.test(message)
+    ? new DOMParser().parseFromString(message, 'text/html') : null;
+  const content = documentHtml ? documentHtml.body.innerHTML : message;
+  const styles = documentHtml ? [...documentHtml.head.querySelectorAll('style')].map(style => style.outerHTML).join('') : '';
+  return `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#fff;color:#273449;font:14px/1.6 Arial,sans-serif}.brand{padding:22px;text-align:center;border-bottom:1px solid #e8eaf0}.brand img{max-width:190px;max-height:64px;object-fit:contain}.brand strong{font-size:18px}.brand small{display:block;margin-top:5px;color:#677187}.message{padding:26px 22px;overflow-wrap:anywhere}.message:empty:before{content:'Your email message will appear here';color:#8390a3}</style>${styles}</head><body>${brand}<div class="message">${content}</div></body></html>`;
+}
 
 function SortableTemplateCard({ template, index, total, disabled, onMove, children }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: String(template.id), disabled });
@@ -85,6 +116,7 @@ function isGenericSystemTemplate(template) {
 const SENDER_DETAIL_FIELDS = [
   { key: 'sender.name', label: 'Sender Name', group: 'Sender Details' },
   { key: 'sender.email', label: 'Sender Email', group: 'Sender Details' },
+  { key: 'organization.email', label: 'Organization Email', group: 'Sender Details' },
   { key: 'sender.company', label: 'Sender Company', group: 'Sender Details' },
 ];
 const DEFAULT_PERSONALIZATION_FIELDS = [
@@ -164,12 +196,25 @@ function isExistingMetaTemplateError(error) {
 }
 
 function toEditorHtml(value, fields) {
-  let html = String(value || '');
+  let html = normalizeEmailMarkup(value);
+  if (/^\s*(?:<!doctype|<html|<head|<body)\b/i.test(html)) {
+    html = new DOMParser().parseFromString(html, 'text/html').body.innerHTML;
+  }
   fields.forEach(field => {
     const escapedKey = field.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     html = html.replace(new RegExp(`\\{\\{\\s*${escapedKey}\\s*\\}\\}`, 'g'), `<span data-template-variable="${field.key}" contenteditable="false">[${field.label}]</span>`);
   });
   return html;
+}
+
+function compactVisualEmailHtml(html) {
+  const container = document.createElement('div');
+  container.innerHTML = html;
+  [...container.querySelectorAll('p, div, tr')].reverse().forEach(element => {
+    const visibleText = (element.textContent || '').replace(/\u00a0/g, ' ').trim();
+    if (!visibleText && !element.querySelector('img, svg, hr, video, iframe')) element.remove();
+  });
+  return container.innerHTML;
 }
 
 function fromEditorHtml(element) {
@@ -253,6 +298,7 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
   const notify = useNotify();
   const { tenant, user } = useContext(AuthContext);
   const tenantId = tenant?.id || user?.tenantId;
+  const { effective: effectiveBrand } = useEffectiveBrand(null, tenantId);
   const userId = user?.userId || user?.id || user?.email;
   const [templates, setTemplates] = useState([]);
   const [templatePage, setTemplatePage] = useState(1);
@@ -265,6 +311,9 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
   const [loading, setLoading] = useState(true);
   const [templateLoadError, setTemplateLoadError] = useState('');
   const [editor, setEditor] = useState(null);
+  const [livePreviewMode, setLivePreviewMode] = useState('desktop');
+  const [organizationEmail, setOrganizationEmail] = useState('');
+  const [emailEditorMode, setEmailEditorMode] = useState('visual');
   const [whatsAppRefreshKey, setWhatsAppRefreshKey] = useState(0);
   const [syncingWhatsAppTemplates, setSyncingWhatsAppTemplates] = useState(false);
   const [reorderingTemplates, setReorderingTemplates] = useState(false);
@@ -291,6 +340,7 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   useEffect(() => () => { templateRequest.current += 1; }, []);
+  useEffect(() => { if (!editor) setEmailEditorMode('visual'); }, [editor]);
 
   const removeTemplateDraft = (template) => {
     if (!template || template.id) return;
@@ -448,7 +498,9 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
     Promise.all([
       fetchApi('/api/email-templates/personalization-fields', { silent: true }).catch(() => ({ fields: [] })),
       fetchApi('/api/contacts?fields=summary&limit=100', { silent: true }).catch(() => ({ data: [] })),
-    ]).then(([fieldResponse, contactResponse]) => {
+      (tenant?.vertical || 'generic') === 'generic' ? fetchApi('/api/tenants/current', { silent: true }).catch(() => null) : Promise.resolve(null),
+    ]).then(([fieldResponse, contactResponse, currentTenant]) => {
+      setOrganizationEmail(currentTenant?.ownerEmail || tenant?.ownerEmail || user?.email || '');
       const availableFields = Array.isArray(fieldResponse) ? fieldResponse : (fieldResponse?.fields || []);
       const baseFields = availableFields.length > SENDER_DETAIL_FIELDS.length
         ? availableFields
@@ -459,7 +511,7 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
       setContacts(rows);
       if (rows[0]?.id) setPreviewContactId(String(rows[0].id));
     });
-  }, []);
+  }, [tenant?.vertical, tenant?.ownerEmail, user?.email]);
 
   useEffect(() => {
     if (!editor || !editorRef.current) {
@@ -471,10 +523,12 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
     if (editorIdentityRef.current !== identity) {
       editorRef.current.innerHTML = editor.whatsappBusinessTemplate
         ? toWhatsAppEditorHtml(editor.body, templateFields, parseWhatsAppVariableMapping(editor.whatsappVariableMapping))
-        : toEditorHtml(editor.body, templateFields);
+        : (editor.channel === 'EMAIL' && (tenant?.vertical || 'generic') === 'generic'
+          ? compactVisualEmailHtml(toEditorHtml(editor.body, templateFields))
+          : toEditorHtml(editor.body, templateFields));
       editorIdentityRef.current = identity;
     }
-  }, [editor, fields]);
+  }, [editor, fields, emailEditorMode]);
 
   const insertVariable = (field, target = personalizationTarget) => {
     let placeholder = `{{${field.key}}}`;
@@ -490,6 +544,8 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
     }
     if (target === 'subject') {
       setEditor(current => ({ ...current, subject: `${current.subject || ''}${placeholder}` }));
+    } else if (showGenericEmailLivePreview && emailEditorMode === 'html') {
+      setEditor(current => ({ ...current, body: `${current.body || ''}${placeholder}` }));
     } else if (editorRef.current) {
       editorRef.current.focus();
       const label = editor?.whatsappBusinessTemplate ? field.label : field.label;
@@ -662,7 +718,7 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
         name: editor.name.trim(),
         subject: editor.subject.trim(),
         category: editor.category?.trim() || 'General',
-      body: editor.body,
+      body: showGenericEmailLivePreview ? normalizeEmailMarkup(editor.body) : editor.body,
       channel: editor.channel || 'EMAIL',
       };
       if (editor.id) {
@@ -765,6 +821,7 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
   const messagePartCount = messageRangeLimit
     ? Math.max(1, Math.ceil(messagePlainText.length / messageRangeLimit))
     : 1;
+  const showGenericEmailLivePreview = editor?.channel === 'EMAIL' && (tenant?.vertical || 'generic') === 'generic';
   const previewChannelLabel = preview?.source?.channel === 'SMS' ? 'SMS' : preview?.source?.channel === 'WHATSAPP' ? 'WhatsApp' : 'Email';
   const selectedPreviewContact = contacts.find(contact => String(contact.id) === String(previewContactId));
   const normalizedPreviewContactQuery = previewContactQuery.trim().toLowerCase();
@@ -888,12 +945,12 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
       </>}
 
       {editor && <div className="generic-template-backdrop" onClick={() => { setEditor(null); onEmbeddedClose?.(); }} style={modalBackdropStyle}>
-        <div role="dialog" aria-label={editor.id ? 'Edit campaign template' : 'Create campaign template'} onClick={event => event.stopPropagation()} className="card modal generic-template-scrollbar generic-template-modal" style={templateEditorModalStyle}>
+        <div role="dialog" aria-label={editor.id ? 'Edit campaign template' : 'Create campaign template'} onClick={event => event.stopPropagation()} className="card modal generic-template-scrollbar generic-template-modal" style={showGenericEmailLivePreview ? { ...templateEditorModalStyle, maxWidth: '1280px' } : templateEditorModalStyle}>
           <div className="generic-template-modal__header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
             <h3 style={{ margin: 0 }}>{editor.id ? 'Edit Template' : 'New Template'}</h3>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>{!editor.id && <button type="button" className="btn-secondary" onClick={clearTemplateDraft}>Clear draft</button>}<button type="button" onClick={() => { setEditor(null); onEmbeddedClose?.(); }} aria-label="Close" style={iconButtonStyle}><X size={20} /></button></div>
           </div>
-          <div className="generic-template-modal__layout" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 220px', gap: '1rem', minHeight: '430px' }}>
+          <div className={`generic-template-modal__layout${showGenericEmailLivePreview ? ' generic-template-modal__layout--email-preview' : ''}${showGenericEmailLivePreview && emailEditorMode === 'html' ? ' generic-template-modal__layout--html' : ''}`} style={{ display: 'grid', gridTemplateColumns: showGenericEmailLivePreview ? (emailEditorMode === 'html' ? 'minmax(0, 1fr) minmax(280px, 350px)' : 'minmax(0, 1fr) 220px minmax(280px, 350px)') : 'minmax(0, 1fr) 220px', gap: '1rem', minHeight: '430px' }}>
             <div className="generic-template-modal__editor" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               <div className="generic-template-modal__fields" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 160px', gap: '0.75rem' }}>
                 <label style={fieldLabelStyle}><span>Template Name <span aria-hidden="true" style={requiredMarkStyle}>*</span></span><input aria-label="Template Name" className="input-field" value={editor.name} onChange={e => setEditor({ ...editor, name: e.target.value })} placeholder="Template name" />{editor.whatsappBusinessTemplate && <small role="status" style={{ color: metaNameNeedsSuggestion ? '#d97706' : 'var(--text-secondary)', lineHeight: 1.35 }}>{metaNameNeedsSuggestion ? <>Meta names use lowercase letters, numbers, and underscores. Suggested: <button type="button" onClick={() => setEditor(current => ({ ...current, name: metaNameSuggestion }))} style={inlineSuggestionButtonStyle}>Use {metaNameSuggestion}</button></> : editor.name ? 'Meta-compatible template name.' : 'Use lowercase letters, numbers, and underscores, for example pickup_plot_selection.'}</small>}</label>
@@ -904,8 +961,10 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
               {editor.whatsappBusinessTemplate && <div style={{ display: 'grid', gap: '0.45rem' }}><p style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', margin: 0 }}>Meta approval is required before sending. Use the personalization fields to insert lead values.{editor.whatsappIncludesSelectionLink && <> The pickup/plot link is included in this default template as <code>{'{{7}}'}</code>.</>}</p><div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', padding: '0.55rem 0.65rem', border: '1px solid var(--border-color)', borderRadius: 8, background: 'var(--subtle-bg-2)' }}><span style={{ color: pickupPlotLinkNeedsFix ? '#d97706' : 'var(--text-secondary)', fontSize: '0.78rem' }}>{pickupPlotLinkNeedsFix ? 'The pickup/plot link is duplicated or is the last part of the message.' : pickupPlotLinkIndex ? `Pickup / Plot Selection Link is included as {{${pickupPlotLinkIndex}}}.` : 'Building a plot-selection sequence?'}</span><button type="button" className="btn-secondary" disabled={Boolean(pickupPlotLinkIndex && !pickupPlotLinkNeedsFix)} onClick={addPickupPlotLink} style={{ fontSize: '0.76rem', padding: '0.35rem 0.55rem' }}>{pickupPlotLinkNeedsFix ? 'Fix pickup/plot link' : pickupPlotLinkIndex ? 'Pickup/plot link added' : 'Add Pickup / Plot Selection Link'}</button></div></div>}
               {aiDraftError && <div role="alert" style={{ display: 'flex', alignItems: 'flex-start', gap: '0.7rem', padding: '0.9rem 1rem', border: '1px solid #f2b547', borderRadius: 8, background: 'rgba(251, 191, 36, 0.12)', color: 'var(--text-primary)' }}><span aria-hidden="true" style={{ color: '#d97706', fontSize: '1.2rem', lineHeight: 1 }}>×</span><div><strong style={{ display: 'block', marginBottom: '0.25rem' }}>AI access is not configured yet</strong><span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>{aiDraftError}</span></div></div>}
               <div style={{ ...fieldLabelStyle, display: 'block', marginBottom: '-0.4rem' }}>Message <span aria-hidden="true" style={requiredMarkStyle}>*</span></div>
+              {showGenericEmailLivePreview && <div className="generic-template-editor-mode-tabs" role="tablist" aria-label="Email editor mode"><button type="button" role="tab" aria-selected={emailEditorMode === 'visual'} className={emailEditorMode === 'visual' ? 'active' : ''} onClick={() => setEmailEditorMode('visual')}>Visual Editor</button><button type="button" role="tab" aria-selected={emailEditorMode === 'html'} className={emailEditorMode === 'html' ? 'active' : ''} onClick={() => { setPersonalizationOpen(false); setEmailEditorMode('html'); }}>HTML Editor</button></div>}
               <div style={toolbarStyle}>
                 <button type="button" className="btn-secondary" onClick={writeWithAi} disabled={generating} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}><Sparkles size={15} /> {generating ? 'Writing...' : 'Write with AI'}</button>
+                {(!showGenericEmailLivePreview || emailEditorMode === 'visual') && <>
                 <button type="button" style={toolbarButtonStyle} onClick={() => runCommand('bold')} aria-label="Bold"><Bold size={15} /></button>
                 <button type="button" style={toolbarButtonStyle} onClick={() => runCommand('italic')} aria-label="Italic"><Italic size={15} /></button>
                 <button type="button" style={toolbarButtonStyle} onClick={() => runCommand('underline')} aria-label="Underline"><Underline size={15} /></button>
@@ -914,10 +973,23 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
                 <button type="button" style={toolbarButtonStyle} onClick={() => runCommand('justifyRight')} aria-label="Align right"><AlignRight size={15} /></button>
                 <select aria-label="Font size" style={toolbarSelectStyle} defaultValue="3" onChange={e => runCommand('fontSize', e.target.value)}><option value="2">Small</option><option value="3">Normal</option><option value="5">Large</option><option value="7">Huge</option></select>
                 <button type="button" style={toolbarButtonStyle} onClick={() => { const url = window.prompt('Enter link URL'); if (url) runCommand('createLink', url); }} aria-label="Insert link"><Link size={15} /></button>
-                {!editor.whatsappBusinessTemplate && <button type="button" className="btn-secondary" onClick={() => { setPersonalizationTarget('body'); setPersonalizationOpen(open => !open); }}>Insert Personalization</button>}
+                </>}
+                {!showGenericEmailLivePreview && !editor.whatsappBusinessTemplate && <button type="button" className="btn-secondary" onClick={() => { setPersonalizationTarget('body'); setPersonalizationOpen(open => !open); }}>Insert Personalization</button>}
               </div>
               {personalizationOpen && <div className="generic-template-modal__picker" style={personalizationMenuStyle}>{Object.entries(groupedFields).map(([group, groupFields]) => <div key={group}><strong style={{ display: 'block', margin: '0.2rem 0 0.3rem' }}>{group}</strong>{groupFields.map(field => <button type="button" key={field.key} onClick={() => insertVariable(field)} style={variableButtonStyle}>{field.label}</button>)}</div>)}</div>}
-              <div ref={editorRef} contentEditable role="textbox" aria-label={editor.whatsappBusinessTemplate ? 'WhatsApp message' : 'Email body'} onFocus={() => setPersonalizationTarget('body')} onInput={() => setEditor(current => ({ ...current, body: fromEditorHtml(editorRef.current) }))} data-placeholder={editor.whatsappBusinessTemplate ? 'Write your WhatsApp message here...' : 'Write your email here...'} style={richEditorStyle} />
+              {showGenericEmailLivePreview && emailEditorMode === 'html'
+                ? <textarea aria-label="Email HTML" className="generic-template-html-editor" value={editor.body || ''} onFocus={() => setPersonalizationTarget('body')} onChange={event => setEditor(current => ({ ...current, body: event.target.value }))} spellCheck={false} />
+                : <div ref={editorRef} className={showGenericEmailLivePreview ? 'generic-template-visual-editor' : undefined} contentEditable role="textbox" aria-label={editor.whatsappBusinessTemplate ? 'WhatsApp message' : 'Email body'} onFocus={() => setPersonalizationTarget('body')} onPaste={event => {
+                  if (!showGenericEmailLivePreview) return;
+                  const pasted = event.clipboardData?.getData('text/plain') || '';
+                  if (!/^\s*(?:<!doctype|<html|<body|<table)\b/i.test(pasted)) return;
+                  event.preventDefault();
+                  const markup = compactVisualEmailHtml(new DOMParser().parseFromString(pasted, 'text/html').body.innerHTML);
+                  editorRef.current.focus();
+                  if (typeof document.execCommand === 'function') document.execCommand('insertHTML', false, markup);
+                  else editorRef.current.insertAdjacentHTML('beforeend', markup);
+                  setEditor(current => ({ ...current, body: fromEditorHtml(editorRef.current) }));
+                }} onInput={() => setEditor(current => ({ ...current, body: fromEditorHtml(editorRef.current) }))} data-placeholder={editor.whatsappBusinessTemplate ? 'Write your WhatsApp message here...' : 'Write your email here...'} style={showGenericEmailLivePreview ? { ...richEditorStyle, whiteSpace: 'normal' } : richEditorStyle} />}
               {messageRangeLimit && <div aria-label="Message range" aria-live="polite" style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
                 <span>{messagePlainText.length}/{messageRangeLimit} characters per message</span>
                 <span>{messagePartCount} {messagePartCount === 1 ? 'message' : 'messages'}</span>
@@ -927,10 +999,10 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
               </div>}
               {messageRangeLimit && <small style={{ color: 'var(--text-secondary)' }}>Part count is an estimate. Links stay intact and may use a longer standalone message.</small>}
             </div>
-            <aside className="generic-template-scrollbar generic-template-modal__personalization" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            {(!showGenericEmailLivePreview || emailEditorMode === 'visual') && <aside className="generic-template-scrollbar generic-template-modal__personalization" style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}><h4 style={{ fontSize: '0.85rem', margin: 0 }}>Personalization</h4><span style={{ color: 'var(--text-secondary)', fontSize: '0.7rem' }}>{editorFields.length} tags</span></div>
               <span style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>{editor.whatsappBusinessTemplate ? 'Choose a CRM field to insert it as a Meta placeholder. Its value is filled when sending.' : 'Fields come from Generic CRM backend metadata.'}</span>
-              <label style={{ position: 'relative', display: 'flex', alignItems: 'center' }}><input className={`input-field${personalizationQuery ? '' : ' generic-template-modal__search'}`} value={personalizationQuery} onChange={event => setPersonalizationQuery(event.target.value)} placeholder="Filter merge fields..." aria-label="Filter merge fields" style={{ width: '100%', paddingLeft: personalizationQuery ? undefined : 38 }} />{!personalizationQuery && <Search size={14} aria-hidden="true" style={{ position: 'absolute', left: 12, color: 'var(--text-secondary)', pointerEvents: 'none' }} />}</label>
+              <label className="generic-template-modal__search-wrap"><Search size={14} aria-hidden="true" /><input className="input-field" value={personalizationQuery} onChange={event => setPersonalizationQuery(event.target.value)} placeholder="Filter merge fields..." aria-label="Filter merge fields" /></label>
               {personalizationGroups.length > 0 && <>
                 <select className="input-field generic-template-modal__group-select" value={activePersonalizationGroup} onChange={event => setPersonalizationGroup(event.target.value)} aria-label="Personalization field group">{personalizationGroups.map(group => <option key={group} value={group}>{group}</option>)}</select>
                 <button type="button" className="input-field generic-template-modal__group-trigger" aria-label="Personalization field group" aria-expanded={groupDropdownOpen} aria-haspopup="listbox" onClick={() => setGroupDropdownOpen(open => !open)}>{activePersonalizationGroup}<ChevronDown size={16} /></button>
@@ -943,7 +1015,11 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
               {editorFields.length > 0 && !activePersonalizationFields.length && <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>No matching personalization fields.</span>}
               {!editorFields.length && <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>No personalization fields available.</span>}
               {editor.whatsappBusinessTemplate && editor.whatsappIncludesSelectionLink && <p style={{ margin: 'auto 0 0', color: 'var(--text-secondary)', fontSize: '0.75rem' }}>Pickup / plot link <code>{'{{7}}'}</code><br />Included only in this default; system-generated.</p>}
-            </aside>
+            </aside>}
+            {showGenericEmailLivePreview && <aside className="generic-template-live-preview" aria-label="Email live preview">
+              <div className="generic-template-live-preview__heading"><div><strong>Live preview</strong><small>{editor.subject || 'Email subject'}</small></div><div className="generic-template-live-preview__modes"><button type="button" className={livePreviewMode === 'desktop' ? 'active' : ''} onClick={() => setLivePreviewMode('desktop')}>Desktop</button><button type="button" className={livePreviewMode === 'mobile' ? 'active' : ''} onClick={() => setLivePreviewMode('mobile')}>Mobile</button></div></div>
+              <div className="generic-template-live-preview__canvas"><iframe title="Generic email live preview" sandbox="allow-same-origin" srcDoc={emailLivePreviewHtml(editor.body, tenant, organizationEmail, effectiveBrand?.logoUrl)} className={livePreviewMode === 'mobile' ? 'mobile' : ''} /></div>
+            </aside>}
           </div>
           <div className="generic-template-modal__footer" style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', marginTop: '1rem' }}>
             <button type="button" className="btn-secondary" onClick={previewTemplate} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}><Eye size={15} /> Preview</button>
@@ -952,7 +1028,7 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
         </div>
       </div>}
       {preview && <div onClick={() => { setPreview(null); setPreviewContactOpen(false); setPreviewContactQuery(''); }} style={modalBackdropStyle}>
-        <div role="dialog" aria-label={`Preview ${previewChannelLabel} template`} onClick={event => event.stopPropagation()} className="card modal" style={{ ...modalStyle, maxWidth: '760px' }}>
+        <div role="dialog" aria-label={`Preview ${previewChannelLabel} template`} onClick={event => event.stopPropagation()} className="card modal generic-template-preview-modal" style={{ ...modalStyle, maxWidth: '760px', boxSizing: 'border-box', overflowX: 'hidden' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><h3 style={{ margin: 0 }}>Preview {previewChannelLabel}</h3><button type="button" onClick={() => { setPreview(null); setPreviewContactOpen(false); setPreviewContactQuery(''); }} aria-label="Close preview" style={iconButtonStyle}><X size={20} /></button></div>
           <label style={{ ...fieldLabelStyle, marginTop: '1rem', marginBottom: '1rem' }}>Preview as
             <div style={{ position: 'relative' }}>
@@ -967,7 +1043,7 @@ export default function GenericCampaignTemplates({ embeddedCreateChannel = '', i
             </div>
           </label>
           {preview.subject && <p style={{ fontWeight: 600, marginBottom: '0.75rem' }}>{preview.subject}</p>}
-          <iframe title="Rendered template preview" sandbox="" srcDoc={preview.body || '<p>No content</p>'} style={{ width: '100%', minHeight: '360px', border: '1px solid var(--border-color)', borderRadius: 8, background: 'var(--input-bg, var(--surface-color))' }} />
+          <iframe title="Rendered template preview" sandbox="" srcDoc={previewChannelLabel === 'Email' && (tenant?.vertical || 'generic') === 'generic' ? emailLivePreviewHtml(preview.body || '<p>No content</p>', tenant, organizationEmail, effectiveBrand?.logoUrl) : (preview.body || '<p>No content</p>')} style={{ display: 'block', boxSizing: 'border-box', width: '100%', minHeight: '360px', border: '1px solid var(--border-color)', borderRadius: 8, background: 'var(--input-bg, var(--surface-color))' }} />
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem' }}><button type="button" className="btn-secondary" onClick={() => { setPreview(null); setPreviewContactOpen(false); }}>Close</button></div>
         </div>
       </div>}

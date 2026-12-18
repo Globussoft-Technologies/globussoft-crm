@@ -150,6 +150,98 @@ describe('Leads  Create Lead form client-side hardening (#557)', () => {
     navigateMock.mockReset();
   });
 
+  it('shows only duplicate results when the Generic CRM button is active', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url.startsWith('/api/contacts?status=Lead')) {
+        const duplicate = url.includes('duplicateOnly=1');
+        return Promise.resolve({
+          data: duplicate
+            ? [{ id: 2, name: 'Duplicate lead', email: 'same@example.com', status: 'Lead', emailGroupChildren: [{ id: 1, name: 'Matching lead', email: 'same@example.com', status: 'Lead' }] }]
+            : [{ id: 3, name: 'Other lead', email: 'other@example.com', status: 'Lead' }],
+          total: 1,
+          leadTotal: 1,
+          totalPages: 1,
+          page: 1,
+          ...(duplicate ? { duplicateOnly: true } : {}),
+        });
+      }
+      return defaultFetchMock(url, opts);
+    });
+    renderLeads({ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 1, vertical: 'generic' }, loading: false });
+    expect(await screen.findByText('Other lead')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Manage duplicates' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show duplicates' }));
+    await waitFor(() => expect(screen.getByText('Duplicate lead')).toBeInTheDocument());
+    expect(screen.queryByText('Other lead')).not.toBeInTheDocument();
+    expect(screen.queryByText('Matching lead')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Expand leads for same@example.com' })).toHaveAttribute('title', '2 duplicate leads based on email');
+    fireEvent.click(screen.getByRole('button', { name: 'Expand leads for same@example.com' }));
+    expect(screen.getByText('Matching lead')).toBeInTheDocument();
+    expect(document.querySelector('.leads-split-table')).not.toHaveClass('leads-split-table--compact-count');
+    fireEvent.click(screen.getByRole('button', { name: 'Manage duplicates' }));
+    expect(await screen.findByRole('button', { name: 'Merge duplicates' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete duplicates' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse leads for same@example.com' }));
+    expect(screen.queryByText('Matching lead')).not.toBeInTheDocument();
+    expect(fetchApiMock.mock.calls.some(([url]) => url.includes('duplicateOnly=1') && url.includes('groupEmail=1'))).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /Show all/i }));
+    await waitFor(() => expect(screen.getByText('Other lead')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Manage duplicates' })).not.toBeInTheDocument();
+  });
+
+  it('merges every duplicate group after confirmation', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url.startsWith('/api/contacts?status=Lead')) return Promise.resolve({
+        data: [
+          { id: 2, name: 'Kept lead', email: 'same@example.com', status: 'Lead', emailGroupChildren: [{ id: 1, name: 'Duplicate lead', email: 'same@example.com', status: 'Lead' }] },
+          { id: 4, name: 'Second kept lead', email: 'other@example.com', status: 'Lead', emailGroupChildren: [{ id: 3, name: 'Second duplicate', email: 'other@example.com', status: 'Lead' }] },
+        ],
+        total: 2, leadTotal: 4, totalPages: 1, page: 1,
+        ...(url.includes('duplicateOnly=1') ? { duplicateOnly: true } : {}),
+      });
+      return defaultFetchMock(url, opts);
+    });
+    renderLeads({ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 1, vertical: 'generic' }, loading: false });
+    await screen.findByText('Kept lead');
+    fireEvent.click(screen.getByRole('button', { name: 'Show duplicates' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Manage duplicates' }));
+    await screen.findByRole('dialog', { name: 'Manage all duplicate leads' });
+    fireEvent.click(screen.getByRole('button', { name: 'Merge duplicates' }));
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/contacts/merge', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ primaryId: 2, secondaryIds: [1] }),
+    })));
+    await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/contacts/merge', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ primaryId: 4, secondaryIds: [3] }),
+    })));
+  });
+
+  it('moves all duplicate children to Lead Trash while keeping group parents', async () => {
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/contacts/bulk-delete') return Promise.resolve({ deleted: 1 });
+      if (url.startsWith('/api/contacts?status=Lead')) return Promise.resolve({
+        data: [
+          { id: 2, name: 'Kept lead', email: 'same@example.com', status: 'Lead', emailGroupChildren: [{ id: 1, name: 'Duplicate lead', email: 'same@example.com', status: 'Lead' }] },
+          { id: 4, name: 'Second kept lead', email: 'other@example.com', status: 'Lead', emailGroupChildren: [{ id: 3, name: 'Second duplicate', email: 'other@example.com', status: 'Lead' }] },
+        ],
+        total: 2, leadTotal: 4, totalPages: 1, page: 1,
+        ...(url.includes('duplicateOnly=1') ? { duplicateOnly: true } : {}),
+      });
+      return defaultFetchMock(url, opts);
+    });
+    renderLeads({ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 1, vertical: 'generic' }, loading: false });
+    await screen.findByText('Kept lead');
+    fireEvent.click(screen.getByRole('button', { name: 'Show duplicates' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Manage duplicates' }));
+    await screen.findByRole('dialog', { name: 'Manage all duplicate leads' });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete duplicates' }));
+    await waitFor(() => expect(fetchApiMock.mock.calls.some(([url, opts]) =>
+      url === '/api/contacts/bulk-delete' && opts?.method === 'DELETE' && JSON.stringify(JSON.parse(opts.body).contactIds) === '[1,3]'
+    )).toBe(true));
+  });
+
   it('shows a Generic CRM sales-owner URL filter as active', async () => {
     renderLeads(
       { user: { userId: 1, role: 'ADMIN' }, tenant: { id: 1, vertical: 'generic' }, loading: false },

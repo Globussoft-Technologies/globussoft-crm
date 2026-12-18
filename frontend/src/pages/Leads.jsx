@@ -3447,6 +3447,7 @@ const Leads = ({ initialListState = null } = {}) => {
     hasLegacyRenderAccess ||
     (permissionsReady && hasPermission("settings", "manage"));
   const [leads, setLeads] = useState([]);
+  const [duplicateOnly, setDuplicateOnly] = useState(false);
   const [genericLifecycleOptions, setGenericLifecycleOptions] = useState([]);
   useEffect(() => {
     if (!isGeneric) return undefined;
@@ -3611,6 +3612,8 @@ const Leads = ({ initialListState = null } = {}) => {
   const [selectedLeads, setSelectedLeads] = useState([]);
   const [groupSelectionLead, setGroupSelectionLead] = useState(null);
   const [groupDeleteLead, setGroupDeleteLead] = useState(null);
+  const [duplicateActionBusy, setDuplicateActionBusy] = useState(false);
+  const [duplicateGroups, setDuplicateGroups] = useState(null);
   const [manualSelectionGroups, setManualSelectionGroups] = useState(() => new Set());
   const [expandedEmailGroups, setExpandedEmailGroups] = useState(() => new Set());
   const [seenEmailGroups, setSeenEmailGroups] = useState(() => {
@@ -4992,7 +4995,7 @@ const Leads = ({ initialListState = null } = {}) => {
     const crmStatusQs = includesAllCrmStatuses
       ? "&includeCrmStatuses=true"
       : "";
-    return `${genericSearchQs}${campaignSearchQs}${genericFilterQs}${filtersQs}${crmStatusQs}`;
+    return `${genericSearchQs}${campaignSearchQs}${genericFilterQs}${filtersQs}${crmStatusQs}${isGeneric && duplicateOnly ? "&duplicateOnly=1" : ""}`;
   };
 
   const leadFiltersQuery = getLeadFiltersQuery();
@@ -5033,6 +5036,9 @@ const Leads = ({ initialListState = null } = {}) => {
       const data = await fetchApi(
         `/api/contacts?status=Lead${paginationQs}${genericSortQs}${filtersQuery}`,
       );
+      if (isGeneric && duplicateOnly && data?.duplicateOnly !== true) {
+        throw new Error("Duplicate filtering is unavailable. Restart the local backend and try again.");
+      }
       let rows = Array.isArray(data)
         ? data
         : Array.isArray(data?.data)
@@ -5168,8 +5174,13 @@ const Leads = ({ initialListState = null } = {}) => {
         return mergedRows;
       });
       return mergedRows;
-    } catch {
+    } catch (error) {
       if (reportRefreshFailure) throw new Error("Failed to refresh leads");
+      if (requestSequence === leadRequestSequenceRef.current && isGeneric && duplicateOnly) {
+        setLeads([]);
+        setLeadPagination((previous) => ({ ...previous, total: 0, leadTotal: 0, totalPages: 1, page: 1 }));
+        notify.error(error?.message || "Failed to load duplicate leads");
+      }
       if (requestSequence === leadRequestSequenceRef.current && !background) {
         notify.error("Failed to load leads");
       }
@@ -7734,6 +7745,7 @@ const Leads = ({ initialListState = null } = {}) => {
   };
 
   const resetFilters = () => {
+    setDuplicateOnly(false);
     setNameStartsWith("");
     setSourceFilter("");
     setSubBrandFilter("");
@@ -9843,6 +9855,74 @@ const Leads = ({ initialListState = null } = {}) => {
       );
   const emailGroupKey = useCallback((lead) => `${auth?.tenant?.id || lead.tenantId}:${String(lead.email).toLowerCase()}`, [auth?.tenant?.id]);
   const emailGroupIds = (lead) => [lead.id, ...(lead.emailGroupChildren || []).map((child) => child.id)].map(String);
+  const openDuplicateManagement = async () => {
+    if (duplicateActionBusy) return;
+    setDuplicateActionBusy(true);
+    try {
+      const groups = [];
+      let page = 1;
+      let totalPages = 1;
+      do {
+        const data = await fetchApi(`/api/contacts?status=Lead&includeCrmStatuses=true&duplicateOnly=1&groupEmail=1&page=${page}&limit=500`, { silent: true });
+        if (data?.duplicateOnly !== true) throw new Error("Duplicate filtering is unavailable. Restart the local backend and try again.");
+        groups.push(...(data.data || []).filter((lead) => lead.emailGroupChildren?.length > 0));
+        totalPages = Number(data.totalPages) || 1;
+        page += 1;
+      } while (page <= totalPages);
+      setDuplicateGroups(groups);
+    } catch (error) {
+      notify.error(error?.body?.error || error?.message || "Failed to load duplicate groups");
+    } finally {
+      setDuplicateActionBusy(false);
+    }
+  };
+  const handleDuplicateGroupAction = async (action) => {
+    const groups = duplicateGroups || [];
+    const secondaryIds = groups.flatMap((lead) => lead.emailGroupChildren.map((child) => child.id));
+    if (!secondaryIds.length || duplicateActionBusy) return;
+    const merge = action === "merge";
+    const ok = await notify.confirm({
+      title: merge ? "Merge all duplicate leads?" : "Delete all duplicate leads?",
+      message: merge
+        ? `Merge ${secondaryIds.length} duplicate leads across ${groups.length} groups? Each group's parent lead will be kept. History will move to the kept leads, and this cannot be undone from this page.`
+        : `Move ${secondaryIds.length} duplicate leads across ${groups.length} groups to Lead Trash? Each group's parent lead will be kept.`,
+      confirmText: merge ? "Merge all" : "Delete all duplicates",
+      cancelText: "Cancel",
+      destructive: true,
+    });
+    if (!ok) return;
+    setDuplicateActionBusy(true);
+    let mergedGroups = 0;
+    try {
+      if (merge) {
+        for (const lead of groups) {
+          await fetchApi("/api/contacts/merge", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ primaryId: lead.id, secondaryIds: lead.emailGroupChildren.map((child) => child.id) }),
+          });
+          mergedGroups += 1;
+        }
+      } else {
+        await runLeadBatches("/api/contacts/bulk-delete", "DELETE", secondaryIds, {}, setBulkProgress);
+      }
+      setExpandedEmailGroups(new Set());
+      setDuplicateGroups(null);
+      notify.success(merge ? "Duplicate leads merged" : "Duplicate leads moved to Lead Trash");
+      if (!merge) await fetchLeads({ background: true });
+    } catch (error) {
+      notify.error(mergedGroups
+        ? `${mergedGroups} group${mergedGroups === 1 ? "" : "s"} merged before the next group failed. Refresh the duplicate list before retrying.`
+        : error?.body?.error || error?.message || `Failed to ${action} duplicate leads`);
+    } finally {
+      if (mergedGroups) {
+        setDuplicateGroups(null);
+        await fetchLeads({ background: true });
+      }
+      setDuplicateActionBusy(false);
+      setBulkProgress(null);
+    }
+  };
   const markEmailGroupSeen = (lead) => {
     const next = { ...seenEmailGroups, [emailGroupKey(lead)]: emailGroupIds(lead) };
     setSeenEmailGroups(next);
@@ -11934,6 +12014,11 @@ const Leads = ({ initialListState = null } = {}) => {
             }}
           >
             {isGeneric && <span ref={setGenericTransferHost} className="leads-transfer-host" />}
+            {isGeneric && duplicateOnly && (canLeadUpdate || canLeadDelete) && (
+              <button type="button" className="btn-secondary" onClick={openDuplicateManagement} disabled={duplicateActionBusy}>
+                {duplicateActionBusy ? "Loading duplicates…" : "Manage duplicates"}
+              </button>
+            )}
             {!isGeneric && (<button
               type="button"
               className="btn-secondary"
@@ -12742,6 +12827,20 @@ const Leads = ({ initialListState = null } = {}) => {
                 fontSize: "0.85rem",
               }}
             />
+            {isGeneric && (
+              <button
+                type="button"
+                className="btn-secondary"
+                aria-pressed={duplicateOnly}
+                onClick={() => {
+                  setLeads([]);
+                  setDuplicateOnly((value) => !value);
+                }}
+                style={{ ...compactToolbarButtonStyle, height: 38, padding: "0 0.85rem", fontSize: "0.85rem", whiteSpace: "nowrap", ...(duplicateOnly ? { color: "var(--primary-color, var(--accent-color))", borderColor: "var(--primary-color, var(--accent-color))" } : {}) }}
+              >
+                {duplicateOnly ? "Duplicates only · Show all" : "Show duplicates"}
+              </button>
+            )}
             {isTravel && (
               <div
                 ref={setTravelActionsToolbarHost}
@@ -13843,7 +13942,7 @@ const Leads = ({ initialListState = null } = {}) => {
           </div>
         </div>
         <div
-          className={`leads-split-table${isGeneric ? ` leads-split-table--no-topbar leads-split-table--density-${leadTableDensity}${!loading && filteredLeads.length > 0 && filteredLeads.length <= 10 ? " leads-split-table--compact-count" : ""}${!loading && filteredLeads.length === 0 ? " leads-split-table--empty" : ""}` : isTravel ? " leads-split-table--no-topbar leads-split-table--density-compact leads-split-table--travel-generic" : isWellness ? `leads-split-table--wellness-sticky leads-split-table--density-compact${!loading && filteredLeads.length > 0 && paginatedLeads.length <= 10 ? " leads-split-table--compact-count" : ""}` : ""}`}
+          className={`leads-split-table${isGeneric ? ` leads-split-table--no-topbar leads-split-table--density-${leadTableDensity}${!loading && expandedEmailGroups.size === 0 && leadTableRows.length > 0 && leadTableRows.length <= 10 ? " leads-split-table--compact-count" : ""}${!loading && filteredLeads.length === 0 ? " leads-split-table--empty" : ""}` : isTravel ? " leads-split-table--no-topbar leads-split-table--density-compact leads-split-table--travel-generic" : isWellness ? `leads-split-table--wellness-sticky leads-split-table--density-compact${!loading && filteredLeads.length > 0 && paginatedLeads.length <= 10 ? " leads-split-table--compact-count" : ""}` : ""}`}
           onWheel={
             usesSplitLeadTableLayout
               ? (event) => {
@@ -14111,7 +14210,7 @@ const Leads = ({ initialListState = null } = {}) => {
                                   {Array.isArray(seenEmailGroups[emailGroupKey(lead)]) && emailGroupIds(lead).some((id) => !seenEmailGroups[emailGroupKey(lead)].includes(id)) && <span className="leads-email-group-new" aria-label="New submission">+</span>}
                                   <button type="button" className="leads-email-group-toggle"
                                     aria-label={`${expandedEmailGroups.has(lead.id) ? 'Collapse' : 'Expand'} leads for ${lead.email}`}
-                                    title={`${lead.emailGroupChildren.length + 1} leads with this email`}
+                                    title={`${lead.emailGroupChildren.length + 1} duplicate leads based on email`}
                                     aria-expanded={expandedEmailGroups.has(lead.id)}
                                     onClick={(event) => {
                                       event.stopPropagation();
@@ -18098,18 +18197,19 @@ const Leads = ({ initialListState = null } = {}) => {
             zIndex: 2000,
             display: "grid",
             placeItems: "center",
-            background: "rgba(15, 23, 42, 0.42)",
+            background: "rgba(15, 23, 42, 0.58)",
             backdropFilter: "blur(2px)",
           }}
         >
           <div
+            className="leads-bulk-delete-progress"
             style={{
               minWidth: "min(320px, calc(100vw - 2rem))",
               padding: "1.5rem 1.75rem",
               borderRadius: 14,
-              background: "var(--surface-color, #fff)",
               boxShadow: "0 18px 48px rgba(0, 0, 0, 0.28)",
               textAlign: "center",
+              userSelect: "none",
             }}
           >
             <RefreshCw
@@ -18127,6 +18227,21 @@ const Leads = ({ initialListState = null } = {}) => {
         </div>
       )}
 
+      {isGeneric && duplicateGroups && (
+        <div className="leads-group-selection-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !duplicateActionBusy) setDuplicateGroups(null);
+        }}>
+          <div className="leads-group-selection-dialog" role="dialog" aria-modal="true" aria-labelledby="leads-duplicate-actions-title">
+            <h2 id="leads-duplicate-actions-title">Manage all duplicate leads</h2>
+            <p>{duplicateGroups.length} duplicate group{duplicateGroups.length === 1 ? "" : "s"} with {duplicateGroups.reduce((sum, lead) => sum + lead.emailGroupChildren.length, 0)} extra lead{duplicateGroups.reduce((sum, lead) => sum + lead.emailGroupChildren.length, 0) === 1 ? "" : "s"}. One parent lead in each group will be kept.</p>
+            <div className="leads-group-selection-actions">
+              {canLeadUpdate && <button type="button" className="btn-secondary" disabled={duplicateActionBusy || duplicateGroups.length === 0} onClick={() => handleDuplicateGroupAction("merge")}>Merge duplicates</button>}
+              {canLeadDelete && <button type="button" className="btn-danger" disabled={duplicateActionBusy || duplicateGroups.length === 0} onClick={() => handleDuplicateGroupAction("delete")}>Delete duplicates</button>}
+              <button type="button" className="btn-secondary" disabled={duplicateActionBusy} onClick={() => setDuplicateGroups(null)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
       {isGeneric && groupDeleteLead && (
         <div className="leads-group-selection-backdrop" role="presentation" onMouseDown={(event) => {
           if (event.target === event.currentTarget) setGroupDeleteLead(null);

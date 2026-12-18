@@ -267,15 +267,15 @@ function buildContextForEnrollment(enrollment) {
   if (isGeneric) {
     const deal = c.deals?.[0] || {};
     Object.assign(context, {
-      organization: { name: enrollment.sequence?.tenant?.name || '' },
-      tenant: { name: enrollment.sequence?.tenant?.name || '' },
+      organization: { name: enrollment.sequence?.tenant?.name || '', email: enrollment.sequence?.tenant?.ownerEmail || '' },
+      tenant: { name: enrollment.sequence?.tenant?.name || '', email: enrollment.sequence?.tenant?.ownerEmail || '' },
       companyName: enrollment.sequence?.tenant?.name || '',
       company_name: enrollment.sequence?.tenant?.name || '',
       organizationName: enrollment.sequence?.tenant?.name || '',
       customFields,
       contact_name: c.name || '',
       sender_name: enrollment.sequence?.tenant?.name || '',
-      sender: { name: enrollment.sequence?.tenant?.name || '', email: '', company: enrollment.sequence?.tenant?.name || '' },
+      sender: { name: enrollment.sequence?.tenant?.name || '', email: enrollment.sequence?.tenant?.ownerEmail || '', company: enrollment.sequence?.tenant?.name || '' },
     deal_name: deal.name || deal.title || deal.dealName || '',
     deal,
     invoice: c.invoices?.[0] ? { ...c.invoices[0], number: c.invoices[0].invoiceNum } : {},
@@ -879,7 +879,7 @@ async function executeReceiverAction(action, enrollment, ctx, stepId = null) {
     data: { subject, body, from: sequenceSenderIdentity(emailProvider), to: enrollment.contact.email, direction: 'OUTBOUND', contactId: enrollment.contact.id, tenantId: enrollment.tenantId, threadId: `seq-${enrollment.id}`, read: true },
   });
   const trackedBody = await addGenericEmailTracking(outbound.id, body, enrollment.tenantId);
-  const delivery = await sendEmail({ tenantId: enrollment.tenantId, to: enrollment.contact.email, subject, text: body, html: trackedBody });
+  const delivery = await sendEmail({ tenantId: enrollment.tenantId, to: enrollment.contact.email, subject, text: body, html: trackedBody, includeTenantLogo: true });
   if (!delivery.sent && String(delivery.reason || '').startsWith('sendgrid_')) {
     await prisma.emailTracking.updateMany({ where: { emailId: outbound.id, type: 'open' }, data: { type: 'bounce' } }).catch(() => {});
   }
@@ -1013,6 +1013,7 @@ async function processStep(step, enrollment) {
         subject,
         text: body,
         html: trackedBody,
+        includeTenantLogo: Boolean(step.emailTemplate),
         attachments: attachments
           .filter(attachment => attachment?.kind === 'flyer' && Buffer.isBuffer(attachment.buffer))
           .map(attachment => ({
@@ -1022,9 +1023,9 @@ async function processStep(step, enrollment) {
           })),
       });
       if (delivery.sent) await recordGenericCampaignDelivery(enrollment, firstSequenceEmail);
-      if (!delivery.sent && String(delivery.reason || '').startsWith('sendgrid_')) {
-        console.error(`[GenericCampaign] Email delivery failed for ${to}: ${delivery.reason || 'unknown_error'}`);
-        if (outboundMessage?.id) {
+      if (!delivery.sent) {
+        console.error(`[GenericCampaign] Email delivery failed for ${to}: ${delivery.reason || 'unknown_error'}${delivery.message ? ` (${delivery.message})` : ''}`);
+        if (outboundMessage?.id && typeof prisma.emailTracking.updateMany === 'function') {
           await prisma.emailTracking.updateMany({ where: { emailId: outboundMessage.id, type: 'open' }, data: { type: 'bounce' } }).catch(() => {});
         }
       }
@@ -1674,7 +1675,7 @@ const tickSequenceEngine = async () => {
     const enrollments = await prisma.sequenceEnrollment.findMany({
       where: { id: { in: ids }, lockedBy: claimId },
       include: {
-        sequence: { include: { tenant: { select: { vertical: true, name: true } }, campaigns: { select: { id: true, status: true, channel: true, scheduleFilters: true, sequenceId: true }, orderBy: { createdAt: 'desc' } }, steps: { include: { emailTemplate: true }, orderBy: { position: 'asc' } } } },
+        sequence: { include: { tenant: { select: { vertical: true, name: true, ownerEmail: true } }, campaigns: { select: { id: true, status: true, channel: true, scheduleFilters: true, sequenceId: true }, orderBy: { createdAt: 'desc' } }, steps: { include: { emailTemplate: true }, orderBy: { position: 'asc' } } } },
         contact: { include: {
           leadCustomFieldValues: { include: { field: { select: { fieldKey: true, label: true } } } },
           deals: { orderBy: { createdAt: 'desc' }, take: 1 },

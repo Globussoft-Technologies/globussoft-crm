@@ -502,6 +502,8 @@ async function superAdminCancelPlatformSubscription({ tenantId, superAdminUserna
     tenantId, subscriptionId: updated.id, entityType: "tenant-management",
     title: "Your CRM subscription has been cancelled",
     message: "Your organization's CRM subscription has been cancelled by the platform administrator.",
+    emailEvent: "cancelled", subscription: updated,
+    accessUntil: remainingCoverage?.endDate || null,
   });
 
   return updated;

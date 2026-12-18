@@ -25,6 +25,7 @@ const {
 } = require("../lib/validators");
 const { writeAudit, diffFields } = require("../lib/audit");
 const { matchingContactIds, distinctValues } = require("../lib/leadDerivedFilters");
+const { leadDuplicateIds } = require("../lib/leadDuplicateIds");
 const { markFirstResponseIfNeeded } = require("../lib/leadSla");
 const {
   normalizePhone,
@@ -2148,6 +2149,16 @@ router.get("/", async (req, res) => {
       }
       where.createdAt = { ...(from ? { gte: from } : {}), ...(to ? (dateOnlyTo ? { lt: to } : { lte: to }) : {}) };
     }
+    if (req.query.duplicateOnly === "1") {
+      if (!isGenericCrmRequest(req)) {
+        return res.status(400).json({ error: "Duplicate lead filter is available for Generic CRM only", code: "INVALID_FILTER" });
+      }
+      const candidates = await prisma.contact.findMany({
+        where: { tenantId: req.user.tenantId, deletedAt: null },
+        select: { id: true, email: true, phone: true, name: true, company: true },
+      });
+      where.AND = [...(where.AND || []), { id: { in: leadDuplicateIds(candidates) } }];
+    }
     // ?count=1 — sidebar badge polls: return { total } only, skip full fetch.
     if (req.query.count === "1") {
       const total = await prisma.contact.count({ where });
@@ -2349,6 +2360,7 @@ router.get("/", async (req, res) => {
     return res.json({
       data: resultRows,
       total,
+      ...(req.query.duplicateOnly === "1" ? { duplicateOnly: true } : {}),
       ...(groupEmail ? { leadTotal } : {}),
       page: effPage,
       limit,

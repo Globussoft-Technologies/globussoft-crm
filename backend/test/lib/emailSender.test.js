@@ -47,6 +47,45 @@ afterEach(() => {
 });
 
 describe("emailSender tenant SendGrid selection", () => {
+  test("adds the Generic organization logo only for template emails", async () => {
+    resolveSendGridConfig.mockResolvedValue({ apiKey: "SG.generic.key", fromEmail: "verified@generic.test", source: "tenant" });
+    prisma.tenant.findUnique.mockResolvedValue({ id: 91, vertical: "generic", name: "NovaCrest", logoUrl: "/uploads/branding/tenant-91/logo.png" });
+    await sendEmail({ tenantId: 91, to: "lead@example.test", subject: "Hello", html: "<p>Body</p>", includeTenantLogo: true });
+    const branded = JSON.parse(globalThis.fetch.mock.calls[0][1].body).content[1].value;
+    expect(branded).toContain('src="https://crm.globusdemos.com/api/uploads/branding/tenant-91/logo.png"');
+    expect(branded).toContain('<p>Body</p>');
+    globalThis.fetch.mockClear();
+    await sendEmail({ tenantId: 91, to: "lead@example.test", subject: "Hello", html: "<p>Body</p>" });
+    expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body).content[1].value).toBe('<p>Body</p>');
+  });
+
+  test("uses the GlobusCRM logo without showing the organization email when no custom logo exists", async () => {
+    resolveSendGridConfig.mockResolvedValue({ apiKey: "SG.generic.key", fromEmail: "verified@generic.test", source: "tenant" });
+    prisma.tenant.findUnique.mockResolvedValue({ id: 91, vertical: "generic", name: "Org", ownerEmail: "owner@example.test", logoUrl: null });
+    await sendEmail({ tenantId: 91, to: "lead@example.test", subject: "Hello", html: "<p>Body</p>", includeTenantLogo: true });
+    const html = JSON.parse(globalThis.fetch.mock.calls[0][1].body).content[1].value;
+    expect(html).toContain('/globussoft-logo-pdf.png');
+    expect(html).not.toContain('owner@example.test');
+  });
+
+  test("uses the uploaded effective Brand Kit logo for Generic template email", async () => {
+    const brandResolver = requireCJS('../../lib/brandResolver');
+    const lookup = vi.spyOn(brandResolver, 'resolveEffectiveBrand').mockResolvedValue({ logoUrl: '/uploads/brand-kits/91/logo.png' });
+    resolveSendGridConfig.mockResolvedValue({ apiKey: "SG.generic.key", fromEmail: "verified@generic.test", source: "tenant" });
+    prisma.tenant.findUnique.mockResolvedValue({ id: 91, vertical: "generic", name: "Org", logoUrl: null });
+    await sendEmail({ tenantId: 91, to: "lead@example.test", subject: "Hello", html: "<p>Body</p>", includeTenantLogo: true });
+    expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body).content[1].value).toContain('/api/uploads/brand-kits/91/logo.png');
+    lookup.mockRestore();
+  });
+
+  test("keeps full HTML documents intact when adding the organization header", async () => {
+    resolveSendGridConfig.mockResolvedValue({ apiKey: "SG.generic.key", fromEmail: "verified@generic.test", source: "tenant" });
+    prisma.tenant.findUnique.mockResolvedValue({ id: 91, vertical: "generic", name: "Org", logoUrl: null });
+    await sendEmail({ tenantId: 91, to: "lead@example.test", subject: "Hello", html: '<html><head><style>p{color:blue}</style></head><body><p>Body</p></body></html>', includeTenantLogo: true });
+    const html = JSON.parse(globalThis.fetch.mock.calls[0][1].body).content[1].value;
+    expect(html).toMatch(/^<html><head>/);
+    expect(html).toContain('<body><div style="text-align:center');
+  });
   test("uses tenant credentials and sender identity when tenantId is supplied", async () => {
     resolveSendGridConfig.mockResolvedValue({
       apiKey: "SG.tenant.key",

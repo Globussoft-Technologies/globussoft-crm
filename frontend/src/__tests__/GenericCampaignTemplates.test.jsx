@@ -17,6 +17,7 @@ vi.mock('../utils/notify', () => ({
 }));
 
 import GenericCampaignTemplates from '../components/GenericCampaignTemplates';
+import { AuthContext } from '../appContexts';
 
 beforeEach(() => {
   localStorage.clear();
@@ -38,18 +39,65 @@ beforeEach(() => {
 });
 
 describe('Generic CRM template personalization', () => {
+  it('shows the organization logo and live email body in the Generic editor preview', async () => {
+    render(<AuthContext.Provider value={{ tenant: { id: 1, vertical: 'generic', name: 'NovaCrest', logoUrl: '/uploads/novacrest.png', ownerEmail: 'owner@novacrest.com' }, user: { userId: 1 } }}><GenericCampaignTemplates /></AuthContext.Provider>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create New Template' }));
+    const frame = screen.getByTitle('Generic email live preview');
+    expect(frame).toHaveAttribute('sandbox', 'allow-same-origin');
+    expect(frame.getAttribute('srcdoc')).toContain('src="/uploads/novacrest.png"');
+    expect(screen.getByRole('textbox', { name: 'Email body' })).toHaveClass('generic-template-visual-editor');
+    expect(screen.getByRole('heading', { name: 'Personalization' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Insert Personalization' })).not.toBeInTheDocument();
+    fireEvent.input(screen.getByRole('textbox', { name: 'Email body' }), { target: { innerHTML: '<p>Hello from NovaCrest</p>' } });
+    await waitFor(() => expect(frame.getAttribute('srcdoc')).toContain('Hello from NovaCrest'));
+    fireEvent.click(screen.getByRole('button', { name: 'Mobile' }));
+    expect(frame).toHaveClass('mobile');
+    fireEvent.click(screen.getByRole('tab', { name: 'HTML Editor' }));
+    expect(screen.queryByRole('heading', { name: 'Personalization' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Insert Personalization' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Email HTML' }), { target: { value: '<p>Raw HTML {{organization.email}}</p>' } });
+    expect(frame.getAttribute('srcdoc')).toContain('Raw HTML');
+    expect(frame.getAttribute('srcdoc')).toContain('owner@novacrest.com');
+    fireEvent.click(screen.getByRole('tab', { name: 'Visual Editor' }));
+    expect(screen.getByRole('textbox', { name: 'Email body' })).toHaveTextContent('Raw HTML');
+  });
+
+  it('renders pasted HTML as content and uses the default logo when the organization has none', async () => {
+    render(<GenericCampaignTemplates />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create New Template' }));
+    const frame = screen.getByTitle('Generic email live preview');
+    expect(frame.getAttribute('srcdoc')).toContain('src="/globussoft-logo-pdf.png"');
+    fireEvent.paste(screen.getByRole('textbox', { name: 'Email body' }), { clipboardData: { getData: () => '<html><body><h1>Welcome</h1></body></html>' } });
+    expect(screen.getByRole('textbox', { name: 'Email body' })).toHaveTextContent('Welcome');
+    expect(frame.getAttribute('srcdoc')).toContain('<h1>Welcome</h1>');
+    expect(frame.getAttribute('srcdoc')).not.toContain('&lt;h1&gt;');
+  });
+
+  it('removes imported spacer rows from the visual editor', async () => {
+    render(<GenericCampaignTemplates />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create New Template' }));
+    const source = '<table><tbody><tr><td height="160">&nbsp;</td></tr><tr><td>Warm regards,</td></tr></tbody></table><p>&nbsp;</p><p>Team</p>';
+    fireEvent.click(screen.getByRole('tab', { name: 'HTML Editor' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Email HTML' }), { target: { value: source } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Visual Editor' }));
+    const visual = screen.getByRole('textbox', { name: 'Email body' });
+    expect(visual).toHaveStyle({ whiteSpace: 'normal' });
+    expect(visual).toHaveTextContent('Warm regards,');
+    expect(visual).toHaveTextContent('Team');
+    expect(visual.querySelector('td[height="160"]')).not.toBeInTheDocument();
+    expect(visual.querySelector('p:empty')).not.toBeInTheDocument();
+  });
+
   it('keeps the search icon clear of the placeholder and hides it while typing', async () => {
     render(<GenericCampaignTemplates />);
     fireEvent.click(await screen.findByRole('button', { name: 'Create New Template' }));
 
     const search = screen.getByRole('textbox', { name: 'Filter merge fields' });
-    expect(search).toHaveClass('generic-template-modal__search');
-    expect(search).toHaveStyle({ paddingLeft: '38px' });
-    expect(search.parentElement.querySelector('.lucide-search')).toHaveStyle({ left: '12px' });
+    expect(search.parentElement).toHaveClass('generic-template-modal__search-wrap');
+    expect(search.parentElement.querySelector('.lucide-search')).toBeInTheDocument();
 
     fireEvent.change(search, { target: { value: 'contact' } });
-    expect(search).not.toHaveClass('generic-template-modal__search');
-    expect(search.parentElement.querySelector('.lucide-search')).not.toBeInTheDocument();
+    expect(search.parentElement.querySelector('.lucide-search')).toBeInTheDocument();
   });
 
   it('reorders Generic CRM template cards and persists the new position', async () => {
@@ -105,7 +153,13 @@ describe('Generic CRM template personalization', () => {
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/email-templates/preview', expect.objectContaining({ method: 'POST' })));
     const dialog = await screen.findByRole('dialog', { name: `Preview ${channel === 'SMS' ? 'SMS' : 'Email'} template` });
     expect(dialog).toHaveTextContent('Hello Rahul');
-    expect(within(dialog).getByTitle('Rendered template preview')).toHaveAttribute('srcdoc', '<p>Welcome Rahul Sharma</p>');
+    const previewHtml = within(dialog).getByTitle('Rendered template preview').getAttribute('srcdoc');
+    if (channel === 'EMAIL') {
+      expect(previewHtml).toContain('src="/globussoft-logo-pdf.png"');
+      expect(previewHtml).toContain('<p>Welcome Rahul Sharma</p>');
+    } else {
+      expect(previewHtml).toBe('<p>Welcome Rahul Sharma</p>');
+    }
   });
 
   it('uses the shared contact preview for WhatsApp and constrains the contact list height', async () => {

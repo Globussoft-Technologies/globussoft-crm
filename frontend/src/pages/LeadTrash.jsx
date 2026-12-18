@@ -134,6 +134,25 @@ function columnValue(lead, key) {
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 
+function trashListParams({ page, limit, search, dateFilter, dateFrom, dateTo, groupEmail = false }) {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit), search });
+  if (groupEmail) params.set('groupEmail', '1');
+  if (dateFilter === 'today' || dateFilter === 'last7') {
+    const from = new Date();
+    from.setHours(0, 0, 0, 0);
+    if (dateFilter === 'last7') from.setDate(from.getDate() - 6);
+    params.set('deletedFrom', from.toISOString());
+  } else if (dateFilter === 'custom') {
+    if (dateFrom) params.set('deletedFrom', new Date(`${dateFrom}T00:00:00`).toISOString());
+    if (dateTo) {
+      const end = new Date(`${dateTo}T00:00:00`);
+      end.setDate(end.getDate() + 1);
+      params.set('deletedBefore', end.toISOString());
+    }
+  }
+  return params;
+}
+
 export default function LeadTrash() {
   const notify = useNotify();
   const { hasPermission } = usePermissions();
@@ -146,7 +165,9 @@ export default function LeadTrash() {
   const [manualGroups, setManualGroups] = useState(() => new Set());
   const [page, setPage] = useState(1);
   const [busyId, setBusyId] = useState(null);
+  const [restoreProgress, setRestoreProgress] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
+  const [loadingAll, setLoadingAll] = useState(false);
   const [restoreConflict, setRestoreConflict] = useState(null);
   const [fieldSources, setFieldSources] = useState({});
   const [columns, setColumns] = useState(FALLBACK_COLUMNS);
@@ -170,6 +191,7 @@ export default function LeadTrash() {
     ...(expandedGroups.has(lead.id) ? (lead.emailGroupChildren || []).map((member) => ({ lead: member, child: true })) : []),
   ]);
   const allPageSelected = pageLeads.length > 0 && pageLeads.every((lead) => selectedIds.includes(lead.id));
+  const selectedCount = selectedIds.length;
   const middleWidth = middleColumns.reduce((width, { key }) => width + (key === 'email' ? 300 : 180), 0);
   const syncTableScroll = (event) => {
     if (!horizontalScrollRef.current) return;
@@ -206,21 +228,7 @@ export default function LeadTrash() {
 
   const load = useCallback(async () => {
     try {
-      const params = new URLSearchParams({ page: String(page), limit: String(limit), search, groupEmail: '1' });
-      const startOfDay = (date) => new Date(`${date}T00:00:00`).toISOString();
-      if (dateFilter === 'today' || dateFilter === 'last7') {
-        const from = new Date();
-        from.setHours(0, 0, 0, 0);
-        if (dateFilter === 'last7') from.setDate(from.getDate() - 6);
-        params.set('deletedFrom', from.toISOString());
-      } else if (dateFilter === 'custom') {
-        if (dateFrom) params.set('deletedFrom', startOfDay(dateFrom));
-        if (dateTo) {
-          const end = new Date(`${dateTo}T00:00:00`);
-          end.setDate(end.getDate() + 1);
-          params.set('deletedBefore', end.toISOString());
-        }
-      }
+      const params = trashListParams({ page, limit, search, dateFilter, dateFrom, dateTo, groupEmail: true });
       const result = await fetchApi(`/api/contacts/trash/list?${params}`);
       setItems(result.items || []);
       setTotal(result.total || 0);
@@ -231,15 +239,40 @@ export default function LeadTrash() {
   }, [page, limit, search, dateFilter, dateFrom, dateTo, notify]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [search, dateFilter, dateFrom, dateTo]);
+
+  const restoreAll = async () => {
+    if (loadingAll || restoreProgress) return;
+    setLoadingAll(true);
+    try {
+      const leads = [];
+      let nextPage = 1;
+      let totalPages = 1;
+      do {
+        const params = trashListParams({ page: nextPage, limit: 100, search, dateFilter, dateFrom, dateTo });
+        const result = await fetchApi(`/api/contacts/trash/list?${params}`, { silent: true });
+        leads.push(...(result.items || []));
+        totalPages = Math.ceil((result.total || 0) / 100);
+        nextPage += 1;
+      } while (nextPage <= totalPages);
+      setLoadingAll(false);
+      await restoreMany(leads);
+      setSelectedIds([]);
+    } catch (error) {
+      notify.error(error?.message || 'Failed to restore all deleted leads');
+    } finally {
+      setLoadingAll(false);
+    }
+  };
 
   const restore = async (lead) => {
     setBusyId(lead.id);
     try {
       const result = await fetchApi(`/api/contacts/trash/${lead.id}/restore`, { method: 'POST', silent: true });
-      notify.success(result.merged ? 'Existing lead updated from trash' : 'Lead restored');
       setSelectedIds((current) => current.filter((id) => id !== lead.id));
-      await load();
-      return true;
+      return result;
     } catch (error) {
       if (error?.data?.code === 'RESTORE_DUPLICATE_LEAD') {
         const existing = error.data.existingContact;
@@ -256,6 +289,24 @@ export default function LeadTrash() {
       return false;
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const restoreMany = async (leads) => {
+    if (restoreProgress || !leads.length) return;
+    setRestoreProgress({ total: leads.length, completed: 0 });
+    let restored = 0;
+    try {
+      for (const lead of leads) {
+        const result = await restore(lead);
+        if (!result) break;
+        restored += 1;
+        setRestoreProgress({ total: leads.length, completed: restored });
+      }
+      await load();
+      if (restored) notify.success(`${restored} lead${restored === 1 ? '' : 's'} restored`);
+    } finally {
+      setRestoreProgress(null);
     }
   };
 
@@ -280,9 +331,8 @@ export default function LeadTrash() {
   };
 
   const restoreSelected = async () => {
-    for (const lead of pageLeads.filter((item) => selectedIds.includes(item.id))) {
-      if (!(await restore(lead))) break;
-    }
+    await restoreMany(selectedIds.map((id) => pageLeads.find((lead) => lead.id === id) || { id }));
+    setSelectedIds([]);
   };
 
   const applyColumns = async () => {
@@ -307,7 +357,7 @@ export default function LeadTrash() {
         <span className="lead-trash-count">{leadTotal} deleted {leadTotal === 1 ? 'lead' : 'leads'}</span>
       </div>
       <section className="lead-trash-card" aria-label="Deleted leads">
-        <div className="lead-trash-card-header"><label className="lead-trash-search"><Search size={17} /><input aria-label="Search deleted leads" placeholder="Search deleted leads..." value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></label><div className="lead-trash-tools">{canRestore && selectedIds.length > 0 && <button type="button" className="lead-trash-restore" disabled={busyId !== null} onClick={restoreSelected}><RotateCcw size={14} /> Restore selected ({selectedIds.length})</button>}<select className="lead-trash-date-filter" aria-label="Filter by deletion date" value={dateFilter} onChange={(event) => { setDateFilter(event.target.value); setPage(1); }}><option value="all">All dates</option><option value="today">Today</option><option value="last7">Last 7 days</option><option value="custom">Custom range</option></select>{dateFilter === 'custom' && <div className="lead-trash-date-range"><label>From <input type="date" aria-label="Deleted from" value={dateFrom} max={dateTo || undefined} onChange={(event) => { setDateFrom(event.target.value); setPage(1); }} /></label><label>To <input type="date" aria-label="Deleted to" value={dateTo} min={dateFrom || undefined} onChange={(event) => { setDateTo(event.target.value); setPage(1); }} /></label></div>}<div className="lead-trash-view-wrap">
+        <div className="lead-trash-card-header"><label className="lead-trash-search"><Search size={17} /><input aria-label="Search deleted leads" placeholder="Search deleted leads..." value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></label><div className="lead-trash-tools">{canRestore && selectedCount > 0 && <button type="button" className="lead-trash-restore" disabled={busyId !== null || restoreProgress !== null || loadingAll} onClick={restoreSelected}><RotateCcw size={14} /> Restore selected ({selectedCount})</button>}{canRestore && leadTotal > 0 && <button type="button" className="lead-trash-restore" disabled={loadingAll || restoreProgress !== null} onClick={restoreAll}><RotateCcw size={14} /> Restore all ({leadTotal})</button>}<select className="lead-trash-date-filter" aria-label="Filter by deletion date" value={dateFilter} onChange={(event) => { setDateFilter(event.target.value); setPage(1); }}><option value="all">All dates</option><option value="today">Today</option><option value="last7">Last 7 days</option><option value="custom">Custom range</option></select>{dateFilter === 'custom' && <div className="lead-trash-date-range"><label>From <input type="date" aria-label="Deleted from" value={dateFrom} max={dateTo || undefined} onChange={(event) => { setDateFrom(event.target.value); setPage(1); }} /></label><label>To <input type="date" aria-label="Deleted to" value={dateTo} min={dateFrom || undefined} onChange={(event) => { setDateTo(event.target.value); setPage(1); }} /></label></div>}<div className="lead-trash-view-wrap">
           <button type="button" className="lead-trash-view" aria-expanded={viewOpen} onClick={() => { setDraftColumns(visibleColumns); setViewOpen(!viewOpen); }}><SlidersHorizontal size={15} /> View</button>
           {viewOpen && <div className="lead-trash-view-panel">
             <div className="lead-trash-view-label">ROW DENSITY</div>
@@ -322,7 +372,7 @@ export default function LeadTrash() {
           <div className="lead-trash-table-viewport" ref={tableViewportRef} onScroll={syncTableScroll}>
             <table className="lead-trash-table" style={{ width: `calc(var(--lead-trash-name-width) + ${middleWidth}px + var(--lead-trash-action-width))` }}>
               <colgroup><col style={{ width: 'var(--lead-trash-name-width)' }} />{middleColumns.map(({ key }) => <col key={key} style={{ width: key === 'email' ? 300 : 180 }} />)}<col style={{ width: 'var(--lead-trash-action-width)' }} /></colgroup>
-              <thead><tr><th scope="col">{canRestore && <input type="checkbox" aria-label="Select all deleted leads on this page" checked={allPageSelected} onChange={() => setSelectedIds((current) => allPageSelected ? current.filter((id) => !pageLeads.some((lead) => lead.id === id)) : [...new Set([...current, ...pageLeads.map((lead) => lead.id)])])} />}Name</th>{middleColumns.map(({ key, label }) => <th key={key} scope="col">{label}</th>)}<th scope="col">Action</th></tr></thead>
+              <thead><tr><th scope="col">{canRestore && <input type="checkbox" aria-label="Select all deleted leads on this page" disabled={loadingAll || restoreProgress !== null} checked={allPageSelected} onChange={() => setSelectedIds((current) => allPageSelected ? current.filter((id) => !pageLeads.some((lead) => lead.id === id)) : [...new Set([...current, ...pageLeads.map((lead) => lead.id)])])} />}Name</th>{middleColumns.map(({ key, label }) => <th key={key} scope="col">{label}</th>)}<th scope="col">Action</th></tr></thead>
               <tbody>{tableRows.map(({ lead, child }) => <tr key={lead.id} className={child ? 'lead-trash-group-child' : undefined}>
                 <td className="lead-trash-name">
                   {child && <span className="lead-trash-group-indent" aria-hidden="true" />}
@@ -338,9 +388,9 @@ export default function LeadTrash() {
                   })}>{lead.emailGroupChildren.length + 1}<ChevronRight size={12} /></button>}
                 </td>
                 {middleColumns.map(({ key }) => <td key={key}>{columnValue(lead, key)}</td>)}
-                <td>{canRestore ? <button type="button" className="lead-trash-restore" disabled={busyId === lead.id} onClick={() => {
+                <td>{canRestore ? <button type="button" className="lead-trash-restore" disabled={loadingAll || restoreProgress !== null} onClick={() => {
                   if (!child && lead.emailGroupChildren?.length) setGroupChoice({ lead, action: 'restore' });
-                  else restore(lead);
+                  else restoreMany([lead]);
                 }}><RotateCcw size={14} /> {busyId === lead.id ? 'Restoring…' : 'Restore'}</button> : '—'}</td>
               </tr>)}</tbody>
             </table>
@@ -357,6 +407,13 @@ export default function LeadTrash() {
           <button type="button" aria-label="Next page" disabled={page * limit >= total} onClick={() => setPage(page + 1)}>›</button></div>
         </div>
       </section>
+      {(restoreProgress || loadingAll) && <div className="lead-trash-restore-backdrop" role="status" aria-live="polite" aria-label="Restoring leads">
+        <div className="lead-trash-restore-progress">
+          <RotateCcw size={24} className="lead-trash-restore-spinner" aria-hidden="true" />
+          <strong>{loadingAll ? 'Preparing all deleted leads…' : 'Restoring leads…'}</strong>
+          {restoreProgress && <span>{restoreProgress.completed} of {restoreProgress.total} restored</span>}
+        </div>
+      </div>}
       {groupChoice && <div className="lead-trash-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setGroupChoice(null); }}>
         <div className="lead-trash-group-dialog" role="dialog" aria-modal="true" aria-labelledby="lead-trash-group-title">
           <h2 id="lead-trash-group-title">{groupChoice.action === 'restore' ? 'Restore leads with this email' : 'Select leads with this email'}</h2>
@@ -371,7 +428,7 @@ export default function LeadTrash() {
             <button type="button" onClick={async () => {
               const members = [groupChoice.lead, ...groupChoice.lead.emailGroupChildren];
               if (groupChoice.action === 'select') setSelectedIds((current) => [...new Set([...current, ...members.map((lead) => lead.id)])]);
-              else for (const member of members) { if (!(await restore(member))) break; }
+              else await restoreMany(members);
               setGroupChoice(null);
             }}>{groupChoice.action === 'restore' ? 'Restore' : 'Select'} all {groupChoice.lead.emailGroupChildren.length + 1} leads</button>
           </div>

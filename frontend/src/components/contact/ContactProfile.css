@@ -736,7 +736,10 @@ a.cp-soc:hover { border-color: currentColor; }
 .cp-email-detail-address { display: grid; gap: 0.2rem; overflow-wrap: anywhere; }
 .cp-email-detail-address span, .cp-email-detail > time { color: var(--text-secondary); font-size: 0.8rem; }
 .cp-email-detail h4 { margin: 1rem 0 0.3rem; font-size: 1.2rem; overflow-wrap: anywhere; }
+.cp-email-detail-brand { margin-top: 1.25rem; padding: 22px; text-align: center; border-bottom: 1px solid #e8eaf0; background: #fff; }
+.cp-email-detail-brand img { display: inline-block; max-width: 190px; max-height: 64px; object-fit: contain; }
 .cp-email-detail-body { margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--border-color); color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+.cp-email-detail-body--branded { margin-top: 0; padding: 26px 22px; border-top: 0; background: #fff; }
 .cp-email-detail-body img { max-width: 100%; height: auto; }
 .cp-timeline { display: flex; flex-direction: column; gap: 0.9rem; }
 .cp-timeline-item { display: flex; gap: 0.7rem; font-size: 0.83rem; }

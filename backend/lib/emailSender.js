@@ -20,7 +20,7 @@ function recipientList(value) {
   return recipients.length ? recipients : undefined;
 }
 
-async function sendEmail({ tenantId = null, to, cc = [], bcc = [], subject, text, html, attachments = [], fromName = null }) {
+async function sendEmail({ tenantId = null, to, cc = [], bcc = [], subject, text, html, attachments = [], fromName = null, includeTenantLogo = false }) {
   if (!to || !subject) {
     return { sent: false, reason: "missing_to_or_subject" };
   }
@@ -30,7 +30,7 @@ async function sendEmail({ tenantId = null, to, cc = [], bcc = [], subject, text
     if (tenantId) {
       tenant = await prisma.tenant.findUnique({
         where: { id: tenantId },
-        select: { name: true, vertical: true },
+        select: { name: true, vertical: true, logoUrl: true, ownerEmail: true },
       });
       if (!tenant) {
         return { sent: false, reason: "tenant_sendgrid_config_invalid", source: "tenant" };
@@ -65,6 +65,25 @@ async function sendEmail({ tenantId = null, to, cc = [], bcc = [], subject, text
     : String(fromName || provider.fromName || "").trim();
   if (!configuredSenderName && tenant?.vertical === "generic") configuredSenderName = String(tenant.name || "").trim();
   const senderName = configuredSenderName;
+  let brandedHtml = html || (text || subject).replace(/\n/g, "<br>");
+  if (includeTenantLogo && tenant?.vertical === "generic") {
+    let effectiveLogo = null;
+    try {
+      effectiveLogo = (await require('./brandResolver').resolveEffectiveBrand(tenantId, null))?.logoUrl || null;
+    } catch (error) {
+      console.error('[Email] Effective brand lookup failed:', error.message);
+    }
+    const rawLogo = String(effectiveLogo || tenant.logoUrl || "").trim();
+    const publicBase = String(process.env.PUBLIC_BASE_URL || process.env.FRONTEND_URL || "https://crm.globusdemos.com").replace(/\/+$/, "");
+    const safeBase = /^https:\/\/[^/]+$/i.test(publicBase) ? publicBase : "https://crm.globusdemos.com";
+    const logoUrl = /^https:\/\//i.test(rawLogo) ? rawLogo : /^\/(?!\/)/.test(rawLogo) ? `${safeBase}${rawLogo.replace(/^\/uploads\//, "/api/uploads/")}` : `${safeBase}/globussoft-logo-pdf.png`;
+    const escapedName = String(tenant.name || "GlobusCRM").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+    const escapedLogo = logoUrl.replace(/[&"<>]/g, (char) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[char]);
+    const brandHeader = `<div style="text-align:center;padding:20px;border-bottom:1px solid #e8eaf0">${escapedLogo ? `<img src="${escapedLogo}" alt="${escapedName} logo" style="max-width:190px;max-height:64px">` : `<strong>${escapedName}</strong>`}</div>`;
+    brandedHtml = /<body\b[^>]*>/i.test(brandedHtml)
+      ? brandedHtml.replace(/<body\b[^>]*>/i, (openingTag) => `${openingTag}${brandHeader}`)
+      : `${brandHeader}${brandedHtml}`;
+  }
   const payload = {
     personalizations: [personalization],
     from: {
@@ -74,7 +93,7 @@ async function sendEmail({ tenantId = null, to, cc = [], bcc = [], subject, text
     subject,
     content: [
       { type: "text/plain", value: text || subject },
-      { type: "text/html", value: html || (text || subject).replace(/\n/g, "<br>") },
+      { type: "text/html", value: brandedHtml },
     ],
   };
   if (Array.isArray(attachments) && attachments.length) {

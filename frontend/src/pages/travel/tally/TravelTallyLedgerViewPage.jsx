@@ -80,9 +80,6 @@ export default function TravelTallyLedgerViewPage() {
   const [search, setSearch] = useState("");
   const [amountMin, setAmountMin] = useState("");
   const [amountMax, setAmountMax] = useState("");
-  const [paymentMode, setPaymentMode] = useState("");
-  const [ledgerFilter, setLedgerFilter] = useState("");
-  const [voucherTypeFilter, setVoucherTypeFilter] = useState("");
   const [mappedExpenseCategory, setMappedExpenseCategory] = useState("");
   const [customLedgerType, setCustomLedgerType] = useState("");
   const selectedLedgerId = customLedgerId || searchParams.get("ledgerId");
@@ -215,7 +212,6 @@ export default function TravelTallyLedgerViewPage() {
         params.set("itineraryId", selectedTripId);
       }
     }
-    if (paymentMode) params.set("paymentMode", paymentMode);
     setLoading(true);
     fetchApi(`/api/travel/tally/ledger?${params}`)
       .then((data) => {
@@ -260,7 +256,7 @@ export default function TravelTallyLedgerViewPage() {
     return () => {
       cancelled = true;
     };
-  }, [master.subBrand, master.tripId, master.from, master.to, paymentMode]);
+  }, [master.subBrand, master.tripId, master.from, master.to]);
 
   const visibleTrips = master.tripId
     ? [...trips, ...quoteTrips].filter((trip) => String(trip.id) === String(master.tripId))
@@ -288,8 +284,6 @@ export default function TravelTallyLedgerViewPage() {
     const haystack = [row.name, row.reference, row.tripName, row.description, row.category, row.paymentReference]
       .filter(Boolean).join(" ").toLowerCase();
     const amount = Number(row.amount || row.totalAmount || 0);
-    const rowLedger = String(row.ledger || row.category || "").toLowerCase();
-    const rowVoucher = String(row.voucherType || (ledgerView === "sales" || ledgerView === "customers" ? "SALES" : ledgerView === "purchase" || ledgerView === "suppliers" ? "PURCHASE" : ledgerView === "salary" || ledgerView === "office-expenses" || ledgerView === "trip-expenses" ? "PAYMENT" : "")).toLowerCase();
     const rowDate = row.transactionDate || row.createdAt || row.date || row.paidAt;
     const dateValue = rowDate ? new Date(rowDate).getTime() : null;
     const fromValue = master.from ? new Date(`${master.from}T00:00:00`).getTime() : null;
@@ -298,11 +292,8 @@ export default function TravelTallyLedgerViewPage() {
       && (fromValue == null || (dateValue != null && dateValue >= fromValue))
       && (toValue == null || (dateValue != null && dateValue <= toValue))
       && (!master.tripId || !rowTripKey(row) || rowTripKey(row) === String(master.tripId))
-      && (!ledgerFilter || rowLedger.includes(ledgerFilter.toLowerCase()))
-      && (!voucherTypeFilter || rowVoucher === voucherTypeFilter.toLowerCase())
       && (amountMin === "" || amount >= Number(amountMin))
-      && (amountMax === "" || amount <= Number(amountMax))
-      && (!paymentMode || normalizePaymentMode(row.paymentMode) === paymentMode);
+      && (amountMax === "" || amount <= Number(amountMax));
   });
   const filteredCustomers = filterRows(visibleCustomers);
   const filteredPayables = filterRows(visiblePayables);
@@ -364,9 +355,6 @@ export default function TravelTallyLedgerViewPage() {
     search,
     amountMin,
     amountMax,
-    paymentMode,
-    ledgerFilter,
-    voucherTypeFilter,
     filteredCustomers,
     filteredPayables,
     filteredSuppliers,
@@ -394,31 +382,21 @@ export default function TravelTallyLedgerViewPage() {
             Loading filtered records...
           </p>
         )}
-        <div style={filterGrid}>
-          <input style={{ ...filterControl, ...searchControl }} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search party, trip, reference" aria-label="Search ledger" />
-          <label style={filterLabel}>From<input style={filterControl} type="date" value={master.from || ""} onChange={(event) => updateMaster("from")(event.target.value)} aria-label="Ledger date from" /></label>
-          <label style={filterLabel}>To<input style={filterControl} type="date" value={master.to || ""} onChange={(event) => updateMaster("to")(event.target.value)} aria-label="Ledger date to" /></label>
-          <label style={filterLabel}>Trip<select style={filterControl} value={master.tripId || ""} onChange={(event) => updateMaster("tripId")(event.target.value)} aria-label="Ledger trip"><option value="">All trips</option>{allLedgerTrips.map((trip) => <option key={trip.id} value={trip.id}>{trip.tripCode || `TRIP-${trip.id}`} - {trip.destination || "Trip"}</option>)}</select></label>
-          <input style={filterControl} value={ledgerFilter} onChange={(event) => setLedgerFilter(event.target.value)} placeholder="Ledger" aria-label="Filter ledger" />
-          <select style={filterControl} value={voucherTypeFilter} onChange={(event) => setVoucherTypeFilter(event.target.value)} aria-label="Filter voucher type"><option value="">All voucher types</option><option value="SALES">Sales</option><option value="PURCHASE">Purchase</option><option value="RECEIPT">Receipt</option><option value="PAYMENT">Payment</option><option value="JOURNAL">Journal</option></select>
-          <input style={filterControl} type="number" min="0" value={amountMin} onChange={(event) => setAmountMin(event.target.value)} placeholder="Minimum amount" aria-label="Minimum amount" />
-          <input style={filterControl} type="number" min="0" value={amountMax} onChange={(event) => setAmountMax(event.target.value)} placeholder="Maximum amount" aria-label="Maximum amount" />
-          <select style={filterControl} value={paymentMode} onChange={(event) => setPaymentMode(event.target.value)} aria-label="Payment mode"><option value="">All payment methods</option><option value="cash">Cash</option><option value="upi">UPI</option><option value="neft">NEFT / bank transfer</option><option value="manual">Other manual</option></select>
+        <div className="tally-ledger-filter-shell">
+          <div className="tally-ledger-filters" role="group" aria-label="Ledger filters">
+            <label className="tally-ledger-filters__field tally-ledger-filters__search">
+              <span>Search</span>
+              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Party, trip, or reference" aria-label="Search ledger" />
+            </label>
+            <label className="tally-ledger-filters__field">From<input type="date" value={master.from || ""} onChange={(event) => updateMaster("from")(event.target.value)} aria-label="Ledger date from" /></label>
+            <label className="tally-ledger-filters__field">To<input type="date" value={master.to || ""} onChange={(event) => updateMaster("to")(event.target.value)} aria-label="Ledger date to" /></label>
+            <label className="tally-ledger-filters__field">Trip<select value={master.tripId || ""} onChange={(event) => updateMaster("tripId")(event.target.value)} aria-label="Ledger trip"><option value="">All trips</option>{allLedgerTrips.map((trip) => <option key={trip.id} value={trip.id}>{trip.tripCode || `TRIP-${trip.id}`} - {trip.destination || "Trip"}</option>)}</select></label>
+            <label className="tally-ledger-filters__field">Minimum amount<input type="number" min="0" value={amountMin} onChange={(event) => setAmountMin(event.target.value)} placeholder="0.00" aria-label="Minimum amount" /></label>
+            <label className="tally-ledger-filters__field">Maximum amount<input type="number" min="0" value={amountMax} onChange={(event) => setAmountMax(event.target.value)} placeholder="0.00" aria-label="Maximum amount" /></label>
+          </div>
         </div>
       </section>
       {selectedView}
     </main>
   );
 }
-
-const normalizePaymentMode = (value) => {
-  const mode = String(value || "cash").toLowerCase().replace(/\s+/g, "_");
-  if (mode === "bank_transfer") return "neft";
-  if (["cheque", "rtgs", "wire"].includes(mode)) return "manual";
-  return mode;
-};
-
-const filterGrid = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", alignItems: "end", gap: 10, marginTop: 14, marginBottom: 20, padding: 12, border: "1px solid var(--border-color, rgba(148,163,184,.2))", borderRadius: 12, background: "rgba(255,255,255,.035)" };
-const filterControl = { width: "100%", height: 40, minHeight: 40, boxSizing: "border-box", padding: "9px 11px", border: "1px solid var(--border-color, rgba(148,163,184,.3))", borderRadius: 9, background: "var(--input-bg, rgba(255,255,255,.7))", color: "var(--text-primary)", fontSize: 13, outline: "none" };
-const searchControl = { gridColumn: "span 2", minWidth: 220, alignSelf: "end", boxShadow: "0 0 0 3px rgba(91,124,250,.08)" };
-const filterLabel = { display: "grid", gap: 5, color: "var(--text-secondary)", fontSize: 11, fontWeight: 600 };

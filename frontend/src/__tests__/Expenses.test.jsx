@@ -397,7 +397,7 @@ describe('<Expenses /> — page surface', () => {
     expect(fetchApiMock.mock.calls.some(([url, options]) => url === '/api/expenses' && options?.method === 'POST')).toBe(false);
   });
 
-  it('keeps the Travel expense detail view free of the bill PDF block', async () => {
+  it('shows the initial uploaded PDF with the first Travel payment, without a separate bill row', async () => {
     const row = {
       id: 93, title: 'TMC bus bill', amount: 1200, status: 'Approved',
       currency: 'INR', notes: '{}', pdfUrl: 'https://files.example.test/tmc-bus-bill.pdf',
@@ -405,7 +405,7 @@ describe('<Expenses /> — page surface', () => {
     };
     fetchApiMock.mockImplementation((url) => {
       if (url.startsWith('/api/expenses?')) return Promise.resolve([row]);
-      if (url === '/api/expenses/93') return Promise.resolve({ ...row, payments: [] });
+      if (url === '/api/expenses/93') return Promise.resolve({ ...row, payments: [{ id: 1, amount: 1200, method: 'cash', paidAt: '2026-12-18', status: 'ACTIVE' }] });
       if (url.startsWith('/api/travel/quotes')) return Promise.resolve({ quotes: [] });
       if (url.startsWith('/api/travel/trips')) return Promise.resolve({ trips: [] });
       return Promise.resolve({});
@@ -416,9 +416,40 @@ describe('<Expenses /> — page surface', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Expense details for TMC bus bill' });
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith('/api/expenses/93', { silent: true }));
-    expect(within(dialog).queryByText('Bill PDF')).toBeNull();
-    expect(within(dialog).queryByText(row.pdfUrl)).toBeNull();
-    expect(within(dialog).queryByRole('link', { name: row.pdfFileName })).toBeNull();
+    expect(within(dialog).queryByText('Bill PDF')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'View payment proof' })).toHaveAttribute('href', row.pdfUrl);
+    expect(within(dialog).getByRole('link', { name: 'View payment proof' })).toHaveAttribute('title', row.pdfFileName);
+    expect(within(dialog).queryByTitle('Expense PDF preview')).not.toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('Replace proofs for payment 1'), {
+      target: { files: [new File(['replacement'], 'replacement.pdf', { type: 'application/pdf' })] },
+    });
+    await waitFor(() => expect(fetchApiMock.mock.calls.some(([url]) => url === '/api/expenses/93/payments/1/proofs')).toBe(true));
+  });
+
+  it('uploads a bill PDF when creating a Travel expense with its first payment', async () => {
+    fetchApiMock.mockImplementation((url, options) => {
+      if (url.startsWith('/api/expenses?')) return Promise.resolve([]);
+      if (url === '/api/expenses' && options?.method === 'POST') return Promise.resolve({ id: 93, status: 'Approved' });
+      if (url === '/api/expenses/93/pdf' && options?.method === 'POST') return Promise.resolve({ pdfUrl: 'https://files.example.test/first-bill.pdf' });
+      if (url.startsWith('/api/travel/quotes')) return Promise.resolve({ quotes: [] });
+      if (url.startsWith('/api/travel/trips')) return Promise.resolve({ trips: [] });
+      return Promise.resolve({});
+    });
+    renderTravelExpenses();
+    await openCreateExpenseForm();
+    const dialog = screen.getByRole('dialog', { name: 'Create Expense' });
+    const pdf = new File(['bill'], 'first-bill.pdf', { type: 'application/pdf' });
+    fireEvent.change(within(dialog).getByPlaceholderText('Enter expense title'), { target: { value: 'First payment bill' } });
+    fireEvent.change(dialog.querySelector('input[type="date"]'), { target: { value: '2026-12-18' } });
+    fireEvent.change(dialog.querySelector('input[required][type="number"]'), { target: { value: '100' } });
+    fireEvent.change(within(dialog).getAllByPlaceholderText('0.00')[0], { target: { value: '40' } });
+    fireEvent.change(within(dialog).getByLabelText('Upload bill'), { target: { files: [pdf] } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create Expense' }));
+
+    await waitFor(() => {
+      const upload = fetchApiMock.mock.calls.find(([url]) => url === '/api/expenses/93/pdf');
+      expect(upload?.[1].body.get('document')).toBe(pdf);
+    });
   });
 
   it('uses a searchable TMC trip selector in the new trip expense form', async () => {

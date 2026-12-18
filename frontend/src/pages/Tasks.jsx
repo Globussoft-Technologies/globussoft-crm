@@ -306,6 +306,11 @@ export default function Tasks() {
   const [taskRules, setTaskRules] = useState([]);
   const [taskRuleDraft, setTaskRuleDraft] = useState(emptyTaskRuleDraft);
   const [taskRuleNameTouched, setTaskRuleNameTouched] = useState(false);
+  const taskRuleNameError = taskRuleDraft.name.trim().length > 50
+    ? 'Rule name must be 50 characters or fewer.'
+    : taskRuleDraft.name.trim() && !/\p{L}/u.test(taskRuleDraft.name)
+      ? 'Rule name cannot contain only numbers or symbols. Include at least one letter.'
+      : '';
   const savedTaskRulesRef = useRef([]);
   useEffect(() => {
     if (!showTaskRules || !ruleDraftKey) return;
@@ -539,7 +544,7 @@ export default function Tasks() {
         || taskRuleDraft.mappings.some((mapping) => mapping.assignerRole !== 'ADMIN' || mapping.assigneeRole !== 'MANAGER'),
       );
       if (hasDraftContent) {
-        if (taskRuleDraft.name.trim().length > 50) {
+        if (taskRuleNameError) {
           setTaskRuleNameTouched(true);
           return;
         }
@@ -575,7 +580,7 @@ export default function Tasks() {
   };
 
   const addTaskRule = () => {
-    if (taskRuleDraft.name.trim().length > 50) {
+    if (taskRuleNameError) {
       setTaskRuleNameTouched(true);
       return;
     }
@@ -1237,8 +1242,35 @@ export default function Tasks() {
             />
           </label>}
 
-          {isGeneric ? <details className="tasks-priority-picker">
-            <summary aria-label="Filter by priority" style={filters.priority ? { color: PRIORITY_CONFIG[filters.priority]?.color, fontWeight: 600 } : undefined}>
+          {isGeneric ? <details className="tasks-priority-picker"
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+            }}
+            onKeyDown={(event) => {
+              const picker = event.currentTarget;
+              const trigger = picker.querySelector('summary');
+              if (event.key === 'Escape') {
+                if (picker.open) {
+                  event.preventDefault();
+                  picker.open = false;
+                  trigger.focus();
+                }
+                return;
+              }
+              if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+              event.preventDefault();
+              const options = [...picker.querySelectorAll('button')];
+              const currentIndex = options.indexOf(document.activeElement);
+              const selectedIndex = options.findIndex((option) => option.getAttribute('aria-pressed') === 'true');
+              let nextIndex;
+              if (event.key === 'Home') nextIndex = 0;
+              else if (event.key === 'End') nextIndex = options.length - 1;
+              else if (currentIndex < 0) nextIndex = Math.max(0, selectedIndex);
+              else nextIndex = (currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+              picker.open = true;
+              options[nextIndex]?.focus();
+            }}>
+            <summary role="button" aria-label="Filter by priority" className={`input-field${filters.priority ? ' tasks-filterbar__field--active' : ''}`} style={filters.priority ? { color: PRIORITY_CONFIG[filters.priority]?.color, fontWeight: 600 } : undefined}>
               {filters.priority || 'Any priority'} <ChevronDown size={14} />
             </summary>
             <div className="tasks-priority-picker__menu">
@@ -1246,9 +1278,12 @@ export default function Tasks() {
                 <button key={priority} type="button" className="tasks-priority-picker__option"
                   style={priority ? { '--priority-color': PRIORITY_CONFIG[priority].color, '--priority-bg': PRIORITY_CONFIG[priority].bg } : undefined}
                   aria-current={filters.priority === priority ? 'true' : undefined}
+                  aria-pressed={filters.priority === priority}
                   onClick={(event) => {
                     setFilters((f) => ({ ...f, priority }));
-                    event.currentTarget.closest('details').open = false;
+                    const picker = event.currentTarget.closest('details');
+                    picker.open = false;
+                    picker.querySelector('summary').focus();
                   }}>
                   {priority || 'Any priority'}
                 </button>
@@ -1510,7 +1545,7 @@ export default function Tasks() {
             <div className="card task-history-modal" style={{ width: 'min(900px, 100%)', height: 'min(720px, calc(100vh - 3rem))', maxHeight: 'calc(100vh - 3rem)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--modal-bg, #fff)', padding: '1.5rem' }}>
               <div style={{ display: 'flex', flex: '0 0 auto', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', marginBottom: '1.25rem' }}>
                 <h2 id="task-history-title" style={{ fontSize: '1.2rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
-                  <CheckCircle2 size={20} color="var(--success-color)" /> Completed Log
+                  <CheckCircle2 size={20} color="var(--success-color)" /> Completed Task
                 </h2>
                 <button type="button" onClick={() => setShowTaskHistory(false)} className="btn-secondary" aria-label="Close task history" style={{ padding: '0.4rem' }}>
                   <X size={16} />
@@ -1569,8 +1604,8 @@ export default function Tasks() {
               <div className="task-rules-modal__body">
               <div style={{ borderBottom: '1px solid var(--border-color)', paddingBottom: '1rem', marginBottom: '1rem' }}>
                 <strong style={{ display: 'block', marginBottom: '0.65rem', fontSize: '0.85rem' }}>{taskRules.some((rule) => rule.id === taskRuleDraft.id) ? 'Edit assignment rule' : 'Add assignment rule'}</strong>
-                <input value={taskRuleDraft.name} aria-label="Rule name" aria-invalid={taskRuleNameTouched && taskRuleDraft.name.trim().length > 50 ? 'true' : undefined} aria-describedby={taskRuleNameTouched && taskRuleDraft.name.trim().length > 50 ? 'task-rule-name-error' : undefined} onBlur={() => setTaskRuleNameTouched(true)} onChange={(e) => setTaskRuleDraft({ ...taskRuleDraft, name: e.target.value })} placeholder="Rule name" style={{ ...modalInputStyle, width: '100%', boxSizing: 'border-box', marginBottom: '0.6rem' }} />
-                {taskRuleNameTouched && taskRuleDraft.name.trim().length > 50 && <div id="task-rule-name-error" role="alert" style={{ color: '#dc2626', fontSize: '0.78rem', marginBottom: '0.6rem' }}>Rule name must be 50 characters or fewer.</div>}
+                <input value={taskRuleDraft.name} aria-label="Rule name" aria-invalid={taskRuleNameTouched && taskRuleNameError ? 'true' : undefined} aria-describedby={taskRuleNameTouched && taskRuleNameError ? 'task-rule-name-error' : undefined} onBlur={() => setTaskRuleNameTouched(true)} onChange={(e) => setTaskRuleDraft({ ...taskRuleDraft, name: e.target.value })} placeholder="Rule name" style={{ ...modalInputStyle, width: '100%', boxSizing: 'border-box', marginBottom: '0.6rem' }} />
+                {taskRuleNameTouched && taskRuleNameError && <div id="task-rule-name-error" role="alert" style={{ color: '#dc2626', fontSize: '0.78rem', marginBottom: '0.6rem' }}>{taskRuleNameError}</div>}
                 <div className="task-rule-mapping-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '0.5rem', fontSize: '0.75rem', fontWeight: 700, marginBottom: '0.35rem' }}><span>Who can assign</span><span>Whom can assign</span><span /></div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>{taskRuleDraft.mappings.map((mapping, index) => <div className="task-rule-mapping-grid" key={`draft-mapping-${index}`} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '0.5rem', alignItems: 'center' }}><select value={mapping.assignerRole} onChange={(e) => updateTaskRuleMapping(index, 'assignerRole', e.target.value)} style={modalInputStyle}>{genericRoleOptions.map((option) => <option key={option} value={option}>{genericRoleLabel(option)}</option>)}</select><select value={mapping.assigneeRole} onChange={(e) => updateTaskRuleMapping(index, 'assigneeRole', e.target.value)} style={modalInputStyle}>{genericTargetRoleOptions.map((option) => <option key={option} value={option}>{genericRoleLabel(option)}</option>)}</select><button type="button" onClick={() => removeTaskRuleMapping(index)} className="btn-secondary" aria-label="Remove role mapping" style={{ padding: '0.4rem', color: '#ef4444' }} disabled={taskRuleDraft.mappings.length === 1}><Trash2 size={13} /></button></div>)}</div>
                 <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', marginTop: '0.6rem' }}><button type="button" onClick={addTaskRuleMapping} className="btn-secondary" style={{ whiteSpace: 'nowrap' }}><Plus size={14} /> Add mapping</button><button type="button" onClick={addTaskRule} className="btn-secondary" style={{ whiteSpace: 'nowrap' }}>{taskRules.some((rule) => rule.id === taskRuleDraft.id) ? <><Save size={14} /> Update rule mapping</> : <><Save size={14} /> Save rule mapping</>}</button></div>
@@ -1956,10 +1991,7 @@ export default function Tasks() {
                 type="button"
                 onClick={closeCreate}
                 aria-label="Close"
-                style={{
-                  background: 'transparent', border: 'none', color: 'var(--text-secondary)',
-                  cursor: 'pointer', padding: 4, display: 'flex', alignItems: 'center', borderRadius: 6,
-                }}
+                className="task-create-close"
               >
                 <X size={18} />
               </button>

@@ -15,11 +15,10 @@
  * Each test that creates state cleans up after itself.
  */
 const { test, expect } = require('@playwright/test');
+const { pipelineTag } = require('./pipeline-fixtures');
 
 const BASE_URL = process.env.BASE_URL || 'https://crm.globusdemos.com';
 const API = `${BASE_URL}/api`;
-const pipelineTag = (label) => `${label} ${[...String(Date.now())]
-  .map((digit) => String.fromCharCode(65 + Number(digit))).join('')}`;
 
 const ADMIN_EMAIL = 'admin@globussoft.com';
 const ADMIN_PASSWORD = 'password123';

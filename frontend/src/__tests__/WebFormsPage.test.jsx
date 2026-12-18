@@ -1,5 +1,8 @@
+// Use the shared contexts without importing the application's route tree.
+vi.mock('../App', () => import('../appContexts'));
+
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { StrictMode } from 'react';
+import { Profiler, StrictMode } from 'react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import postcss from 'postcss';
 
@@ -429,6 +432,49 @@ describe('WebForms builder page', () => {
     expect(builder.querySelector('.wf-builder-scroll-thumb')).toBeInTheDocument();
     expect(window.getComputedStyle(builder.querySelector('.wf-builder-scroll-rail')).display).toBe('none');
     expect(builder.querySelector('.wf-share-bar').parentElement).toHaveClass('wf-builder-workspace');
+  });
+
+  test.each(['page', 'container', 'preview'])('dismisses live preview autofill on %s scroll without changing its value', async (surface) => {
+    const view = renderPage({ ...FORM_FIXTURE, scope: 'generic' });
+    await openBuilder();
+    const frame = screen.getByTitle('Web form live preview');
+    const previewDocument = frame.contentDocument;
+    previewDocument.open();
+    previewDocument.write('<html><body><input value="Priya Sharma"></body></html>');
+    previewDocument.close();
+    fireEvent.load(frame);
+    const input = previewDocument.querySelector('input');
+    input.focus();
+    expect(previewDocument.activeElement).toBe(input);
+    const blur = vi.spyOn(input, 'blur');
+    const target = surface === 'preview' ? frame.contentWindow : surface === 'container' ? document.querySelector('.wf-builder-content-scroll') : window;
+    fireEvent.scroll(target);
+    expect(blur).toHaveBeenCalledTimes(1);
+    expect(previewDocument.activeElement).not.toBe(input);
+    expect(input.value).toBe('Priya Sharma');
+    const editorField = screen.getAllByDisplayValue('Brand intake')[0];
+    editorField.focus();
+    fireEvent.scroll(window);
+    expect(document.activeElement).toBe(editorField);
+    view.unmount();
+    fireEvent.scroll(window);
+    expect(blur).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(['wellness', 'travel'])('preserves preview focus during scrolling outside Generic CRM (%s)', async (vertical) => {
+    if (vertical === 'travel') renderTravelPage();
+    else renderPage({ ...FORM_FIXTURE, scope: 'generic' }, undefined, { user: { userId: 1, role: 'ADMIN' }, tenant: { id: 14, vertical } });
+    await openBuilder();
+    const frame = screen.getByTitle('Web form live preview');
+    const previewDocument = frame.contentDocument;
+    previewDocument.open();
+    previewDocument.write('<html><body><input value="Priya Sharma"></body></html>');
+    previewDocument.close();
+    fireEvent.load(frame);
+    const input = previewDocument.querySelector('input');
+    input.focus();
+    fireEvent.scroll(window);
+    expect(previewDocument.activeElement).toBe(input);
   });
 
   test('keeps the step rail beside the editor on laptop screens and stacks it only on phones', async () => {
@@ -2266,6 +2312,219 @@ test('All Folders searches folders without adding them to the toolbar', async ()
   fireEvent.click(toggle);
   expect(folders.getByLabelText('Search folders')).toHaveValue('');
   expect(folders.getByRole('button', { name: /Campaigns.*0/ })).toBeInTheDocument();
+});
+
+test.each([[null, false, false, false], [9, true, false, false], [null, true, true, false], [9, true, false, true]])('folder creation returns after Save (folder: %s, routed: %s, empty action: %s, retry: %s)', async (folderId, routed, emptyAction, failNextSave) => {
+  const shouldRetry = failNextSave;
+  const builderActions = () => within(document.querySelector('.wf-page-header'));
+  const committedViews = [];
+  const recordView = () => {
+    const view = document.querySelector('.wf-builder-shell') ? 'builder' : 'library';
+    if (committedViews.at(-1) !== view) committedViews.push(view);
+  };
+  installFetchMock({ ...FORM_FIXTURE, folderId });
+  const baseFetch = fetchApiMock.getMockImplementation();
+  fetchApiMock.mockImplementation((url, opts) => {
+    if (url === '/api/forms/folders' && !opts) return Promise.resolve([{ id: 9, name: 'Campaigns' }]);
+    if (url === '/api/forms/202' && opts?.method === 'PUT') {
+      if (failNextSave) { failNextSave = false; return Promise.reject(new Error('Save failed')); }
+      return Promise.resolve({ ...FORM_FIXTURE, id: 202, folderId: 9, ...JSON.parse(opts.body) });
+    }
+    return baseFetch(url, opts);
+  });
+  const page = <AuthContext.Provider value={{ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 14, vertical: 'generic' } }}><WebForms /></AuthContext.Provider>;
+  const profiledPage = <Profiler id="folder-form" onRender={recordView}>{page}</Profiler>;
+  render(routed ? <MemoryRouter initialEntries={['/forms']}>{profiledPage}<NavigationProbe /></MemoryRouter> : profiledPage);
+  await screen.findByText('Brand intake');
+  const toolbar = within(screen.getByLabelText('Form folders'));
+  fireEvent.click(toolbar.getByRole('button', { name: 'All Folders' }));
+  fireEvent.click(toolbar.getByRole('button', { name: new RegExp(`Campaigns.*${folderId ? 1 : 0}`) }));
+  const folderActions = within(document.querySelector('.wf-folder-manage'));
+  expect(folderActions.getByRole('button', { name: 'Rename' })).toBeEnabled();
+  expect(folderActions.getByRole('button', { name: 'Delete folder' })).toBeEnabled();
+  expect(folderActions.queryByRole('button', { name: 'New form' })).toBeNull();
+  const actions = emptyAction ? within(document.querySelector('.wf-library-empty')) : within(document.querySelector('.wf-page-actions'));
+  committedViews.length = 0;
+  committedViews.push('library');
+  fireEvent.click(actions.getByRole('button', { name: 'New form' }));
+  await waitFor(() => expect(notifySuccess).toHaveBeenCalledWith('Form created'));
+  const [, request] = fetchApiMock.mock.calls.find(([url, opts]) => url === '/api/forms' && opts?.method === 'POST');
+  expect(JSON.parse(request.body)).toMatchObject({ scope: 'generic', folderId: 9 });
+  if (routed) await waitFor(() => expect(screen.getByTestId('navigation-probe-path')).toHaveTextContent('/forms?form=202'));
+  await waitFor(() => expect(document.querySelector('.wf-builder-shell')).toBeInTheDocument());
+  expect(committedViews).toEqual(['library', 'builder']);
+  if (!routed) {
+    fireEvent.click(builderActions().getByRole('checkbox', { name: 'Auto save this form' }));
+    fireEvent.change(screen.getByDisplayValue('Name'), { target: { value: 'Full name' } });
+    await waitFor(() => expect(screen.getByText('All changes saved')).toBeInTheDocument());
+    expect(document.querySelector('.wf-builder-shell')).toBeInTheDocument();
+    fireEvent.click(builderActions().getByRole('checkbox', { name: 'Auto save this form' }));
+    await waitFor(() => expect(fetchApiMock.mock.calls.some(([url, opts]) => url === '/api/forms/202' && opts?.method === 'PUT' && JSON.parse(opts.body).settings.autoSaveEnabled === false)).toBe(true));
+  }
+  const [nameField] = screen.getAllByDisplayValue(JSON.parse(request.body).name);
+  fireEvent.change(nameField, { target: { value: 'Priya enquiry' } });
+  committedViews.length = 0;
+  committedViews.push('builder');
+  fireEvent.click(builderActions().getByRole('button', { name: /^Save$/ }));
+  if (shouldRetry) {
+    await waitFor(() => expect(notifyError).toHaveBeenCalledWith('Save failed'));
+    expect(document.querySelector('.wf-builder-shell')).toBeInTheDocument();
+    fireEvent.click(builderActions().getByRole('button', { name: /^Save$/ }));
+  }
+  if (routed) await waitFor(() => expect(screen.getByTestId('navigation-probe-path')).toHaveTextContent(/^\/forms$/));
+  await waitFor(() => expect(document.querySelector('.wf-builder-shell')).toBeNull());
+  expect(committedViews).toEqual(['builder', 'library']);
+  expect(document.querySelector('.wf-folder-manage')).toHaveTextContent('Campaigns');
+  const savedCard = screen.getByText('Priya enquiry').closest('.wf-library-card');
+  expect(savedCard).toHaveTextContent('Folder: Campaigns');
+  if (routed) expect(screen.getByTestId('navigation-probe-path')).toHaveTextContent(/^\/forms$/);
+  fireEvent.click(within(savedCard).getByRole('button', { name: 'Open builder' }));
+  const reopenedName = await screen.findAllByDisplayValue('Priya enquiry');
+  fireEvent.change(reopenedName[0], { target: { value: 'Priya enquiry updated' } });
+  notifySuccess.mockClear();
+  fireEvent.click(builderActions().getByRole('button', { name: /^Save$/ }));
+  await waitFor(() => expect(notifySuccess).toHaveBeenCalledWith('Form saved'));
+  expect(document.querySelector('.wf-builder-shell')).toBeInTheDocument();
+});
+
+test.each(['generic', 'wellness', 'travel'])('creating outside a Generic folder keeps the builder open after Save (%s)', async (vertical) => {
+  const committedViews = [];
+  const recordView = () => {
+    const view = document.querySelector('.wf-builder-shell') ? 'builder' : 'library';
+    if (committedViews.at(-1) !== view) committedViews.push(view);
+  };
+  installFetchMock();
+  const baseFetch = fetchApiMock.getMockImplementation();
+  const scopeQuery = vertical === 'travel' ? '?scope=travel' : '';
+  fetchApiMock.mockImplementation((url, opts) => {
+    const method = opts?.method || 'GET';
+    if (url === `/api/forms${scopeQuery}` && method === 'GET') return Promise.resolve([FORM_FIXTURE]);
+    if (url === `/api/forms${scopeQuery}` && method === 'POST') return Promise.resolve({ ...FORM_FIXTURE, id: 202, ...JSON.parse(opts.body) });
+    if (url === `/api/forms/202${scopeQuery}` && method === 'PUT') return Promise.resolve({ ...FORM_FIXTURE, id: 202, ...JSON.parse(opts.body) });
+    return baseFetch(url, opts);
+  });
+  const page = <Profiler id="new-form" onRender={recordView}><AuthContext.Provider value={{ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 14, vertical } }}><WebForms scope={vertical === 'travel' ? 'travel' : 'generic'} /></AuthContext.Provider></Profiler>;
+  render(<MemoryRouter initialEntries={[vertical === 'travel' ? '/travel/forms' : '/forms']}>{page}<NavigationProbe /></MemoryRouter>);
+  await screen.findByText('Brand intake');
+  committedViews.length = 0;
+  committedViews.push('library');
+  fireEvent.click(screen.getByRole('button', { name: 'New form' }));
+  await waitFor(() => expect(notifySuccess).toHaveBeenCalledWith('Form created'));
+  const [, request] = fetchApiMock.mock.calls.find(([url, opts]) => url === `/api/forms${scopeQuery}` && opts?.method === 'POST');
+  expect(JSON.parse(request.body)).not.toHaveProperty('folderId');
+  await waitFor(() => expect(screen.getByTestId('navigation-probe-path')).toHaveTextContent('form=202'));
+  await waitFor(() => expect(document.querySelector('.wf-builder-shell')).toBeInTheDocument());
+  if (vertical === 'generic') expect(committedViews).toEqual(['library', 'builder']);
+  fireEvent.change(screen.getAllByDisplayValue(JSON.parse(request.body).name)[0], { target: { value: 'Priya enquiry' } });
+  fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+  await waitFor(() => expect(notifySuccess).toHaveBeenCalledWith('Form saved'));
+  expect(document.querySelector('.wf-builder-shell')).toBeInTheDocument();
+});
+
+async function openExistingFormPicker({ folderId = null, failMove = false, extraForms = [], moveResponse, routed = false } = {}) {
+  installFetchMock({ ...FORM_FIXTURE, folderId });
+  const baseFetch = fetchApiMock.getMockImplementation();
+  fetchApiMock.mockImplementation((url, opts) => {
+    if (url === '/api/forms' && (!opts?.method || opts.method === 'GET')) return Promise.resolve([{ ...FORM_FIXTURE, folderId }, ...extraForms]);
+    if (url === '/api/forms/folders' && !opts) return Promise.resolve([{ id: 9, name: 'Campaigns' }, { id: 10, name: 'Projects' }]);
+    if (/^\/api\/forms\/\d+\/folder$/.test(url) && opts?.method === 'PUT') {
+      if (moveResponse) return moveResponse(url);
+      return failMove && url === '/api/forms/101/folder' ? Promise.reject(new Error('Move failed')) : Promise.resolve({});
+    }
+    return baseFetch(url, opts);
+  });
+  const page = <AuthContext.Provider value={{ user: { userId: 1, role: 'ADMIN' }, tenant: { id: 14, vertical: 'generic' } }}><WebForms /></AuthContext.Provider>;
+  render(routed ? <MemoryRouter initialEntries={['/forms']}>{page}<NavigationProbe /></MemoryRouter> : page);
+  await screen.findByText('Brand intake');
+  expect(screen.queryByRole('button', { name: 'Add existing form' })).toBeNull();
+  const toolbar = within(screen.getByLabelText('Form folders'));
+  fireEvent.click(toolbar.getByRole('button', { name: 'All Folders' }));
+  fireEvent.click(toolbar.getByRole('button', { name: /Campaigns.*0/ }));
+  const emptyState = within(document.querySelector('.wf-library-empty'));
+  expect(emptyState.getByRole('button', { name: 'New form' })).toBeEnabled();
+  fireEvent.click(emptyState.getByRole('button', { name: 'Add existing form' }));
+  return within(screen.getByRole('dialog', { name: 'Add existing form' }));
+}
+
+test.each([[null, false], [10, false], [null, true]])('an empty folder can add an existing form from folder %s (routed: %s)', async (folderId, routed) => {
+  const picker = await openExistingFormPicker({ folderId, routed });
+  expect(picker.getByRole('button', { name: 'Add to folder' })).toBeDisabled();
+  fireEvent.click(picker.getByRole('checkbox', { name: 'Brand intake' }));
+  fireEvent.click(picker.getByRole('button', { name: 'Add to folder (1)' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add existing form' })).toBeNull());
+  expect(fetchApiMock).toHaveBeenCalledWith('/api/forms/101/folder', { method: 'PUT', body: JSON.stringify({ folderId: 9 }) });
+  expect(screen.getByText('Brand intake')).toBeInTheDocument();
+  expect(screen.getByText('Folder: Campaigns')).toBeInTheDocument();
+  expect(document.querySelector('.wf-folder-manage')).toHaveTextContent('Campaigns');
+  expect(document.querySelector('.wf-builder-shell')).toBeNull();
+  if (routed) expect(screen.getByTestId('navigation-probe-path')).toHaveTextContent(/^\/forms$/);
+  expect(fetchApiMock.mock.calls.filter(([, opts]) => opts?.method && opts.method !== 'GET')).toHaveLength(1);
+});
+
+test.each(['Cancel', 'Escape'])('the existing form picker can close via %s without moving forms', async (action) => {
+  const picker = await openExistingFormPicker();
+  fireEvent.click(picker.getByRole('checkbox', { name: 'Brand intake' }));
+  if (action === 'Escape') fireEvent.keyDown(picker.getByRole('checkbox'), { key: 'Escape' });
+  else fireEvent.click(picker.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('dialog', { name: 'Add existing form' })).toBeNull();
+  expect(fetchApiMock).not.toHaveBeenCalledWith('/api/forms/101/folder', expect.anything());
+  fireEvent.click(screen.getByRole('button', { name: 'Add existing form' }));
+  expect(screen.getByRole('checkbox', { name: 'Brand intake' })).not.toBeChecked();
+});
+
+test('the existing form picker stays open and preserves the selection when moving fails', async () => {
+  const picker = await openExistingFormPicker({ failMove: true });
+  fireEvent.click(picker.getByRole('checkbox', { name: 'Brand intake' }));
+  fireEvent.click(picker.getByRole('button', { name: 'Add to folder (1)' }));
+  await waitFor(() => expect(notifyError).toHaveBeenCalledWith('Move failed'));
+  expect(picker.getByRole('checkbox', { name: 'Brand intake' })).toBeChecked();
+  expect(picker.getByRole('button', { name: 'Add to folder (1)' })).toBeEnabled();
+  expect(screen.queryByText('Folder: Campaigns')).toBeNull();
+});
+
+test('the existing form picker adds multiple selected forms and leaves unchecked forms alone', async () => {
+  const picker = await openExistingFormPicker({ extraForms: [
+    { ...FORM_FIXTURE, id: 102, name: 'Priya enquiry', folderId: 10 },
+    { ...FORM_FIXTURE, id: 103, name: 'Arjun enquiry', folderId: null },
+  ] });
+  fireEvent.click(picker.getByRole('checkbox', { name: 'Brand intake' }));
+  fireEvent.click(picker.getByRole('checkbox', { name: 'Arjun enquiry' }));
+  fireEvent.click(picker.getByRole('checkbox', { name: 'Arjun enquiry' }));
+  fireEvent.click(picker.getByRole('checkbox', { name: 'Priya enquiry' }));
+  fireEvent.click(picker.getByRole('button', { name: 'Add to folder (2)' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add existing form' })).toBeNull());
+  for (const id of [101, 102]) expect(fetchApiMock).toHaveBeenCalledWith(`/api/forms/${id}/folder`, { method: 'PUT', body: JSON.stringify({ folderId: 9 }) });
+  expect(fetchApiMock).not.toHaveBeenCalledWith('/api/forms/103/folder', expect.anything());
+  expect(screen.getAllByText('Folder: Campaigns')).toHaveLength(2);
+});
+
+test('the existing form picker retains only failed forms for retry after a partial batch', async () => {
+  const picker = await openExistingFormPicker({ failMove: true, extraForms: [{ ...FORM_FIXTURE, id: 102, name: 'Priya enquiry', folderId: null }] });
+  fireEvent.click(picker.getByRole('checkbox', { name: 'Brand intake' }));
+  fireEvent.click(picker.getByRole('checkbox', { name: 'Priya enquiry' }));
+  fireEvent.click(picker.getByRole('button', { name: 'Add to folder (2)' }));
+  await waitFor(() => expect(picker.queryByRole('checkbox', { name: 'Priya enquiry' })).toBeNull());
+  expect(picker.getByRole('checkbox', { name: 'Brand intake' })).toBeChecked();
+  expect(picker.getByRole('button', { name: 'Add to folder (1)' })).toBeEnabled();
+  fireEvent.click(picker.getByRole('button', { name: 'Add to folder (1)' }));
+  await waitFor(() => expect(fetchApiMock.mock.calls.filter(([url]) => url === '/api/forms/101/folder')).toHaveLength(2));
+  expect(fetchApiMock.mock.calls.filter(([url]) => url === '/api/forms/102/folder')).toHaveLength(1);
+});
+
+test('the existing form picker prevents changes and dismissal while a batch is being added', async () => {
+  let finishMove;
+  const pendingMove = new Promise((resolve) => { finishMove = resolve; });
+  const picker = await openExistingFormPicker({ moveResponse: () => pendingMove });
+  const checkbox = picker.getByRole('checkbox', { name: 'Brand intake' });
+  fireEvent.click(checkbox);
+  fireEvent.click(picker.getByRole('button', { name: 'Add to folder (1)' }));
+  expect(checkbox).toBeDisabled();
+  expect(picker.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  expect(picker.getByRole('button', { name: 'Adding...' })).toBeDisabled();
+  fireEvent.keyDown(checkbox, { key: 'Escape' });
+  expect(screen.getByRole('dialog', { name: 'Add existing form' })).toBeInTheDocument();
+  await act(async () => { finishMove({}); });
+  expect(screen.queryByRole('dialog', { name: 'Add existing form' })).toBeNull();
 });
 
 test.each([

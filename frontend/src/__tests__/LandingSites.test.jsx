@@ -1,8 +1,11 @@
 ﻿import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthContext } from '../App';
+
+// Use the shared contexts without importing the application's route tree.
+vi.mock('../App', () => import('../appContexts'));
 
 const fetchApiMock = vi.fn();
 vi.mock('../utils/api', () => ({
@@ -218,6 +221,42 @@ describe('<LandingSites /> wellness generate modal', () => {
     expect(sectorField).toHaveValue('wellness');
     expect(sectorField).toHaveAttribute('readOnly');
     expect(screen.queryByRole('combobox', { name: /Sector/i })).not.toBeInTheDocument();
+  });
+
+  it.each(['generic', 'wellness'])('closes the %s generation modal from its header without submitting', async (vertical) => {
+    const user = userEvent.setup();
+    renderPage(vertical);
+    await user.click((await screen.findAllByRole('button', { name: /Generate Landing Site/i }))[0]);
+    const dialog = screen.getByRole('dialog', { name: 'Generate Landing Site' });
+    const close = within(dialog).getByRole('button', { name: 'Close', exact: true });
+    expect(close.closest('.landing-site-generate-modal__header')).toBeInTheDocument();
+    await user.click(close);
+    expect(screen.queryByRole('dialog', { name: 'Generate Landing Site' })).not.toBeInTheDocument();
+    expect(fetchApiMock).not.toHaveBeenCalledWith('/api/landing-sites/generate', expect.anything());
+    expect(navigateMock).not.toHaveBeenCalled();
+  });
+
+  it('disables the header close button until generation finishes', async () => {
+    let finishGeneration;
+    fetchApiMock.mockImplementation((url, opts) => {
+      if (url === '/api/landing-sites/generate' && opts?.method === 'POST') {
+        return new Promise((resolve) => { finishGeneration = resolve; });
+      }
+      return defaultFetchMock(url, opts);
+    });
+    const user = userEvent.setup();
+    renderPage('wellness');
+    await user.click((await screen.findAllByRole('button', { name: /Generate Landing Site/i }))[0]);
+    await user.type(screen.getByLabelText(/Campaign name/i), 'Rooted Wellness Camp');
+    await user.type(screen.getByLabelText(/Campaign goal/i), 'collect registrations');
+    await user.type(screen.getByLabelText(/Audience/i), 'members');
+    await user.click(screen.getByRole('button', { name: /^Generate$/i }));
+    const close = within(screen.getByRole('dialog', { name: 'Generate Landing Site' })).getByRole('button', { name: 'Close', exact: true });
+    expect(close).toBeDisabled();
+    await user.click(close);
+    expect(screen.getByRole('dialog', { name: 'Generate Landing Site' })).toBeInTheDocument();
+    await act(async () => finishGeneration({ page: { id: 99 }, generation: { stub: false, verdict: 'passed' } }));
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith('/landing-sites/builder/99?ai=1'));
   });
 
   it('posts sectorKey=wellness when generating from the wellness modal', async () => {

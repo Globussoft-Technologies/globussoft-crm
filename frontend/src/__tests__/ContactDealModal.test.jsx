@@ -1,3 +1,6 @@
+// Use the shared contexts without importing the application's route tree.
+vi.mock('../App', () => import('../appContexts'));
+
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -131,7 +134,7 @@ describe('DealModal — add deal drawer', () => {
     renderModal();
     expect(await screen.findByText('Add deal')).toBeTruthy();
     expect(screen.getByLabelText('Deal name')).toBeTruthy();
-    expect(screen.getByLabelText('Contact type')).toBeTruthy();
+    expect(screen.getByLabelText('Lead type')).toBeTruthy();
     const dealKind = screen.getByLabelText('Deal type');
     expect(dealKind).toBeTruthy();
     expect(within(dealKind).getByRole('option', { name: 'One-Time Deal' })).toBeTruthy();

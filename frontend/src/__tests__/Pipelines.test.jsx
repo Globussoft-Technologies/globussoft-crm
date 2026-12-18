@@ -1,3 +1,6 @@
+// Use the shared contexts without importing the application's route tree.
+vi.mock('../App', () => import('../appContexts'));
+
 /**
  * Pipelines.test.jsx — vitest + RTL coverage for the sales-pipeline CRUD
  * admin page (frontend/src/pages/Pipelines.jsx).
@@ -39,6 +42,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 const fetchApiMock = vi.fn();
 vi.mock('../utils/api', () => ({
@@ -133,6 +137,83 @@ describe('<Pipelines /> — sales-pipeline admin page', () => {
     notifyInfo.mockReset();
     confirmMock.mockReset();
     confirmMock.mockResolvedValue(true);
+  });
+
+  it.each(['generic', 'wellness', 'travel'])('limits pipeline names to 30 characters only for Generic CRM (%s)', async (vertical) => {
+    render(<AuthContext.Provider value={{ tenant: { vertical } }}><Pipelines /></AuthContext.Provider>);
+    await screen.findByText('Default Pipeline');
+    fireEvent.click(screen.getByRole('button', { name: /Create Pipeline/i }));
+    const input = screen.getByPlaceholderText(/e\.g\. Enterprise Sales/i);
+    if (vertical === 'generic') expect(input).toHaveAttribute('maxlength', '30');
+    else expect(input).not.toHaveAttribute('maxlength');
+    fireEvent.change(input, { target: { value: 'A'.repeat(31) } });
+    expect(input.value).toHaveLength(vertical === 'generic' ? 30 : 31);
+    fireEvent.click(screen.getByRole('button', { name: /^Cancel$/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^Edit$/i })[1]);
+    const editInput = screen.getByPlaceholderText(/e\.g\. Enterprise Sales/i);
+    if (vertical === 'generic') expect(editInput).toHaveAttribute('maxlength', '30');
+    else expect(editInput).not.toHaveAttribute('maxlength');
+
+    fireEvent.change(editInput, { target: { value: 'A'.repeat(30) } });
+    fireEvent.blur(editInput);
+    expect(screen.queryByText('Pipeline name cannot exceed 30 characters.')).not.toBeInTheDocument();
+    // Verify the controlled value is capped even when an event bypasses native maxLength.
+    fireEvent.change(editInput, { target: { value: 'A'.repeat(31) } });
+    expect(editInput.value).toHaveLength(vertical === 'generic' ? 30 : 31);
+    if (vertical === 'generic') {
+      expect(screen.getByRole('alert')).toHaveTextContent('Pipeline name cannot exceed 30 characters.');
+      expect(screen.getAllByText('Pipeline name cannot exceed 30 characters.')).toHaveLength(1);
+      expect(fetchApiMock.mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false);
+      fireEvent.change(editInput, { target: { value: 'A'.repeat(29) } });
+      fireEvent.blur(editInput);
+      expect(screen.queryByText('Pipeline name cannot exceed 30 characters.')).not.toBeInTheDocument();
+    } else {
+      expect(screen.queryByText('Pipeline name cannot exceed 30 characters.')).not.toBeInTheDocument();
+    }
+  });
+
+  it.each(['generic', 'wellness', 'travel'])('caps existing overlong names in the editor only for Generic CRM (%s)', async (vertical) => {
+    const name = 'A'.repeat(80);
+    fetchApiMock.mockImplementation((url, options) => url === '/api/pipelines' && !options?.method
+      ? Promise.resolve([{ id: 99, name, isDefault: false }])
+      : defaultFetchMock(url, options));
+    render(<AuthContext.Provider value={{ tenant: { vertical } }}><Pipelines /></AuthContext.Provider>);
+    await screen.findByText(name);
+    fireEvent.click(screen.getByRole('button', { name: /^Edit$/i }));
+    expect(screen.getByPlaceholderText(/e\.g\. Enterprise Sales/i).value).toHaveLength(vertical === 'generic' ? 30 : 80);
+    expect(fetchApiMock.mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false);
+  });
+
+  it('blocks typing and pasted text beyond 30 characters in the Generic CRM name field', async () => {
+    const user = userEvent.setup();
+    render(<Pipelines />);
+    await screen.findByText('Default Pipeline');
+    await user.click(screen.getByRole('button', { name: /Create Pipeline/i }));
+    const input = screen.getByPlaceholderText(/e\.g\. Enterprise Sales/i);
+    await user.type(input, 'A'.repeat(35));
+    expect(input).toHaveValue('A'.repeat(30));
+    expect(screen.getByRole('alert')).toHaveTextContent('Pipeline name cannot exceed 30 characters.');
+    await user.tab();
+    expect(screen.getByRole('alert')).toHaveTextContent('Pipeline name cannot exceed 30 characters.');
+    await user.clear(input);
+    await user.paste('B'.repeat(80));
+    expect(input).toHaveValue('B'.repeat(30));
+    expect(screen.getByRole('alert')).toHaveTextContent('Pipeline name cannot exceed 30 characters.');
+    await user.tab();
+    expect(screen.getByRole('alert')).toHaveTextContent('Pipeline name cannot exceed 30 characters.');
+    await user.click(input);
+    // user-event's maxLength check ignores selected text, so exercise replacement
+    // key acceptance directly and dispatch the resulting browser change.
+    input.setSelectionRange(0, 1);
+    expect(fireEvent.keyDown(input, { key: 'C' })).toBe(true);
+    fireEvent.change(input, { target: { value: 'C' + 'B'.repeat(29) } });
+    expect(input).toHaveValue('C' + 'B'.repeat(29));
+    expect(screen.queryByText('Pipeline name cannot exceed 30 characters.')).not.toBeInTheDocument();
+    input.setSelectionRange(0, 2);
+    expect(fireEvent.paste(input, { clipboardData: { getData: () => 'DD' } })).toBe(true);
+    fireEvent.change(input, { target: { value: 'DD' + 'B'.repeat(28) } });
+    expect(input).toHaveValue('DD' + 'B'.repeat(28));
+    expect(screen.queryByText('Pipeline name cannot exceed 30 characters.')).not.toBeInTheDocument();
   });
 
   it('renders the heading + Create Pipeline header button', async () => {

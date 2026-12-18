@@ -1754,8 +1754,8 @@ export function DealModal({ contact, deal, onClose, onDone, defaultToWon = false
         }}>
           <div className="cp-deal-body">
             {isGeneric && <label className="cp-deal-field">
-              <span>Contact type <b>*</b></span>
-              <select aria-label="Contact type" className="cp-input" value={contactType} onChange={(event) => changeContactType(event.target.value)}>
+              <span>Lead type <b>*</b></span>
+              <select aria-label="Lead type" className="cp-input" value={contactType} onChange={(event) => changeContactType(event.target.value)}>
                 <option value="lead">New Customer</option>
                 <option value="customer">Existing Customer</option>
               </select>

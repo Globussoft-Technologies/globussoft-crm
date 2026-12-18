@@ -1,7 +1,11 @@
+// Use the shared contexts without importing the application's route tree.
+vi.mock('../App', () => import('../appContexts'));
+
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act, within } from "@testing-library/react";
 import CsvImportExportToolbar, { formatImportedLeadTimestamp, importReportBaseName } from "../components/wellness/CsvImportExportToolbar";
 import * as XLSX from "xlsx";
+import { AuthContext } from '../appContexts';
 
 const { fetchApiMock } = vi.hoisted(() => ({
   fetchApiMock: vi.fn(),
@@ -104,6 +108,183 @@ afterEach(() => {
 });
 
 describe("CsvImportExportToolbar", () => {
+  const renderStatusImport = (genericCrm = true, role = 'ADMIN') => render(
+    <AuthContext.Provider value={{ user: { userId: 7, role }, tenant: { id: 12, vertical: genericCrm ? 'generic' : 'wellness' } }}>
+    <CsvImportExportToolbar entity="contacts" label="Leads" genericLeadWizard genericCrm={genericCrm} skipMeta
+      formats={['csv', 'xlsx']}
+      mappingFields={[{ key: 'name', label: 'Name' }, { key: 'status', label: 'Status' }]}
+      endpoints={{ import: '/api/csv/contacts/import.csv' }} />
+    </AuthContext.Provider>,
+  );
+
+  const uploadStatuses = async (statuses, format = 'csv') => {
+    fireEvent.click(screen.getByRole('button', { name: /^Import Leads$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Next$/i }));
+    const rows = [['name', 'Status'], ...statuses.map((status) => ['Priya Sharma', status])];
+    let file;
+    if (format === 'xlsx') {
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), 'Leads');
+      const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' });
+      file = new File([buffer], 'leads.xlsx');
+      Object.defineProperty(file, 'arrayBuffer', { value: async () => buffer });
+    } else {
+      const csv = rows.map((row) => row.join(',')).join('\n');
+      file = new File([csv], 'leads.csv', { type: 'text/csv' });
+      Object.defineProperty(file, 'text', { value: async () => csv });
+    }
+    fireEvent.change(screen.getByLabelText('Select CSV or Excel file'), { target: { files: [file] } });
+    await screen.findByRole('checkbox', { name: 'Import Status' });
+  };
+
+  it.each(['csv', 'xlsx'])('warns and blocks Generic %s imports for unknown statuses beyond the preview rows', async (format) => {
+    fetchApiMock.mockResolvedValue({});
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ imported: 11, errors: [] }) });
+    renderStatusImport();
+    await uploadStatuses([...Array(10).fill('New'), 'Awaiting review'], format);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Import Status' }).parentElement).not.toHaveClass('generic-import-status-warning-row');
+    expect(screen.getByLabelText('Mapped Status')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Review unknown statuses for Status' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Manage lead statuses' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page to see preview' }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(/Awaiting review.*manage your lead statuses first/);
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to mapping' }));
+
+    // An excluded status column is not imported and must not block the file.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Import Status' }));
+    expect(screen.getByRole('checkbox', { name: 'Import Status' }).parentElement).not.toHaveClass('generic-import-status-warning-row');
+    expect(screen.getByRole('button', { name: 'Go to next page to see preview' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page to see preview' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Import', exact: true }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/csv/contacts/import.csv', expect.objectContaining({ method: 'POST' })));
+    const formData = fetchMock.mock.calls[0][1].body;
+    expect(JSON.parse(formData.get('mapping'))).not.toHaveProperty('Status');
+    const uploadedCsv = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(formData.get('file'));
+    });
+    expect(uploadedCsv).not.toContain('Status');
+    expect(uploadedCsv).not.toContain('Awaiting review');
+  });
+
+  it.each(['pending', 'failed'])('blocks import when status verification is %s', async (state) => {
+    let finishLoading;
+    fetchApiMock.mockImplementation((url) => {
+      if (url === '/api/tenant-settings/generic.leadStatusStages') {
+        return state === 'failed' ? Promise.reject(new Error('Settings unavailable'))
+          : new Promise((resolve) => { finishLoading = resolve; });
+      }
+      return Promise.resolve({});
+    });
+    renderStatusImport();
+    await uploadStatuses(['New']);
+    const next = screen.getByRole('button', { name: 'Go to next page to see preview' });
+    next.focus();
+    fireEvent.click(next);
+    const warning = await screen.findByRole('alertdialog');
+    expect(warning).toHaveAccessibleName('Manage lead statuses before importing');
+    expect(warning).toHaveAccessibleDescription('Lead statuses could not be verified. Please reload and try again.');
+    expect(warning).toHaveFocus();
+    expect(screen.getByTestId('generic-import-modal')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.queryByRole('button', { name: 'Manage lead statuses' })).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.keyDown(warning, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(next).toHaveFocus();
+    expect(screen.getByTestId('generic-import-modal')).not.toHaveAttribute('aria-hidden');
+    if (finishLoading) await act(async () => finishLoading({}));
+  });
+
+  it('opens the existing status editor from the warning and continues the same import after saving', async () => {
+    fetchApiMock.mockResolvedValue({});
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ imported: 1, errors: [] }) });
+    renderStatusImport();
+    await uploadStatuses(['Awaiting review']);
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page to see preview' }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Awaiting review');
+    fireEvent.click(screen.getByRole('button', { name: 'Manage lead statuses' }));
+    expect(await screen.findByRole('dialog', { name: 'Customize lead statuses' })).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add status', exact: true }));
+    fireEvent.change(screen.getByLabelText('Stage 7 status 1 name'), { target: { value: 'Awaiting review' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save statuses' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Customize lead statuses' })).not.toBeInTheDocument());
+    expect(fetchApiMock).toHaveBeenCalledWith('/api/tenant-settings/generic.leadStatusStages', expect.objectContaining({ method: 'PUT' }));
+    expect(screen.getByRole('checkbox', { name: 'Import Status' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Import Status' }).parentElement).not.toHaveClass('generic-import-status-warning-row');
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page to see preview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/csv/contacts/import.csv', expect.objectContaining({ method: 'POST' })));
+  });
+
+  it('keeps the import blocked when the status editor is cancelled', async () => {
+    fetchApiMock.mockResolvedValue({});
+    renderStatusImport();
+    await uploadStatuses(['Awaiting review']);
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page to see preview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Manage lead statuses' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
+    expect(screen.getByLabelText('Mapped Status')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page to see preview' }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Awaiting review');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('retains status-management permissions in the import warning', async () => {
+    fetchApiMock.mockResolvedValue({});
+    renderStatusImport(true, 'USER');
+    await uploadStatuses(['Awaiting review']);
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page to see preview' }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Ask an administrator');
+    expect(screen.queryByRole('button', { name: 'Manage lead statuses' })).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps blank, configured, and legacy Generic statuses importable', async () => {
+    fetchApiMock.mockResolvedValue({});
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ imported: 8, errors: [] }) });
+    renderStatusImport();
+    await uploadStatuses(['', 'New', 'Lead', 'Contacted', 'Qualified', 'Prospect', 'Customer', 'Junk']);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go to next page to see preview' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page to see preview' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Import', exact: true }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/csv/contacts/import.csv', expect.objectContaining({ method: 'POST' })));
+  });
+
+  it.each(['csv', 'xlsx'])('matches configured custom status names regardless of capitalization in %s imports', async (format) => {
+    const stages = ['Lord', 'Not required', 'Bad'].map((label, index) => ({
+      id: `custom-${index}`, title: label,
+      options: [{ id: `custom-${index}`, label, status: `saved-${index}`, negative: false }],
+    }));
+    fetchApiMock.mockImplementation(async (url) => url === '/api/tenant-settings/generic.leadStatusStages'
+      ? { value: JSON.stringify(stages) } : {});
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ imported: 7, errors: [] }) });
+    renderStatusImport();
+    await uploadStatuses(['Lord', 'lord', 'LORD', 'not required', 'NOT REQUIRED', 'bad', 'BAD'], format);
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next page to see preview' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Import', exact: true }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/csv/contacts/import.csv', expect.objectContaining({ method: 'POST' })));
+  });
+
+  it('does not apply Generic status warnings to other import flows', async () => {
+    fetchApiMock.mockResolvedValue({});
+    renderStatusImport(false);
+    await uploadStatuses(['Awaiting review']);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go to next page to see preview' })).toBeEnabled();
+    expect(fetchApiMock).not.toHaveBeenCalledWith('/api/tenant-settings/generic.leadStatusStages', expect.anything());
+  });
+
   it("uses an opt-in Leads download filename without changing the contacts endpoint", async () => {
     let downloadedName = "";
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function captureDownload() {

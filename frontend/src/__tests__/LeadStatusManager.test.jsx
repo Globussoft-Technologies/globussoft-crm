@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import LeadStatusManager from '../components/LeadStatusManager';
@@ -6,9 +6,9 @@ import { DEFAULT_LEAD_STATUS_STAGES, LEAD_STATUSES_CHANGED } from '../hooks/useG
 
 const fetchApi = vi.fn();
 vi.mock('../utils/api', () => ({ fetchApi: (...args) => fetchApi(...args) }));
-const notify = { success: vi.fn(), error: vi.fn() };
+const notify = { success: vi.fn(), error: vi.fn(), confirm: vi.fn() };
 vi.mock('../utils/notify', () => ({ useNotify: () => notify }));
-beforeEach(() => { fetchApi.mockReset().mockResolvedValue({}); notify.error.mockReset(); });
+beforeEach(() => { fetchApi.mockReset().mockResolvedValue({}); notify.error.mockReset(); notify.confirm.mockReset().mockResolvedValue(true); });
 afterEach(() => { vi.restoreAllMocks(); });
 
 // jsdom has no layout; give the real drag sensors measurable stage cards.
@@ -24,6 +24,43 @@ function measureStageCards() {
 }
 
 describe('LeadStatusManager', () => {
+  it.each([
+    ['Delete stage Contacted', 'Contacted', true],
+    ['Delete stage Contacted', 'Contacted', false],
+    ['Delete status Unqualified', 'Unqualified', true],
+    ['Delete status Unqualified', 'Unqualified', false],
+    ['Delete stage Qualified / Unqualified', 'Qualified', true],
+    ['Delete stage Qualified / Unqualified', 'Qualified', false],
+  ])('requests confirmation for %s and honors the answer %s %s', async (button, label, confirmed) => {
+    let resolveConfirmation;
+    notify.confirm.mockImplementation(() => new Promise((resolve) => { resolveConfirmation = resolve; }));
+    render(<LeadStatusManager stages={DEFAULT_LEAD_STATUS_STAGES} scope="tenant-5" onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: button, exact: true }));
+    expect(notify.confirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: button === 'Delete stage Qualified / Unqualified' ? 'Delete status stage' : 'Delete status',
+      message: expect.stringContaining(label), confirmText: 'Delete', cancelText: 'Cancel', destructive: true,
+    }));
+    expect(screen.getByDisplayValue(label)).toBeInTheDocument();
+    expect(fetchApi).not.toHaveBeenCalled();
+    await act(async () => resolveConfirmation(confirmed));
+    if (confirmed) expect(screen.queryByDisplayValue(label)).not.toBeInTheDocument();
+    else expect(screen.getByDisplayValue(label)).toBeInTheDocument();
+    if (button === 'Delete status Unqualified') expect(screen.getByDisplayValue('Qualified')).toBeInTheDocument();
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
+
+  it.each(['lord', 'LORD', 'LoRd'])('treats custom status name %s as the existing Lord status', (name) => {
+    const stages = [...DEFAULT_LEAD_STATUS_STAGES, {
+      id: 'lord', title: 'Lord', options: [{ id: 'lord', label: 'Lord', backend: 'Lord', negative: false }],
+    }];
+    render(<LeadStatusManager stages={stages} scope="tenant-5" onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add status', exact: true }));
+    fireEvent.change(screen.getByLabelText('Stage 8 status 1 name'), { target: { value: name } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save statuses' }));
+    expect(notify.error).toHaveBeenCalledWith(`The status “${name}” already exists. Please choose a different name.`);
+    expect(fetchApi).not.toHaveBeenCalled();
+  });
+
   it('saves win and junk as custom names without confusing junk with the legacy Unqualified status', async () => {
     render(<LeadStatusManager stages={DEFAULT_LEAD_STATUS_STAGES} scope="tenant-5" onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Add status', exact: true }));
@@ -97,6 +134,7 @@ describe('LeadStatusManager', () => {
     window.addEventListener(LEAD_STATUSES_CHANGED, changed);
     render(<LeadStatusManager stages={DEFAULT_LEAD_STATUS_STAGES} scope="tenant-5" onClose={close} />);
     fireEvent.click(screen.getByRole('button', { name: 'Delete stage Contacted' }));
+    await waitFor(() => expect(screen.queryByDisplayValue('Contacted')).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Add status', exact: true }));
     fireEvent.change(screen.getByLabelText('Stage 6 status 1 name'), { target: { value: 'Follow up' } });
     fireEvent.click(screen.getByRole('button', { name: 'Move Follow up up' }));

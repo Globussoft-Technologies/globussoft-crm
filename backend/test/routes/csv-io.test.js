@@ -1067,6 +1067,119 @@ describe('POST /api/csv/contacts/import.csv with XLSX', () => {
     ]);
   });
 
+  test.each(['csv', 'xlsx'])('blocks the entire Generic %s import for an unconfigured lead status before any writes', async (format) => {
+    const headers = ['name', 'Status', 'Department'];
+    const rows = [['Priya Sharma', 'New', 'Sales'], ['Arjun Patel', 'Awaiting review', 'Sales']];
+    const file = format === 'xlsx' ? toXlsxBuffer(headers, rows)
+      : Buffer.from([headers, ...rows].map((row) => row.join(',')).join('\n'));
+    const res = await request(makeApp())
+      .post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({ name: 'name', Status: 'status', Department: 'cf_department' }))
+      .attach('file', file, { filename: `leads.${format}` });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({
+      code: 'UNKNOWN_LEAD_STATUSES',
+      error: expect.stringMatching(/Awaiting review.*manage your lead statuses first/),
+    });
+    expect(prisma.contact.create).not.toHaveBeenCalled();
+    expect(prisma.contact.update).not.toHaveBeenCalled();
+    expect(prisma.leadCustomFieldDefinition.create).not.toHaveBeenCalled();
+    expect(prisma.genericImportHistory.create).not.toHaveBeenCalled();
+  });
+
+  test('allows a mapped custom status after it is configured for the importing tenant', async () => {
+    const app = makeApp({ tenantId: 12 });
+    const importFile = () => request(app).post('/api/csv/contacts/import.csv')
+      .field('mapping', JSON.stringify({ name: 'name', Stage: 'status' }))
+      .attach('file', Buffer.from('name,Stage\nPriya Sharma,Awaiting review\n'), { filename: 'leads.csv' });
+    expect((await importFile()).status).toBe(400);
+    prisma.tenantSetting.findUnique.mockImplementation(async ({ where }) => (
+      where.tenantId_key.key === 'generic.leadStatusStages' && where.tenantId_key.tenantId === 12
+        ? { value: JSON.stringify([{ id: 'review', title: 'Review', options: [{ id: 'review', label: 'Awaiting review', status: 'Awaiting review', negative: false }] }]) }
+        : null
+    ));
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 103 });
+    const res = await importFile();
+    expect(res.status).toBe(200);
+    expect(res.body.imported).toBe(1);
+    expect(prisma.contact.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ tenantId: 12, status: 'Awaiting review' }),
+    }));
+  });
+
+  test('does not accept a status configured only for another tenant', async () => {
+    prisma.tenantSetting.findUnique.mockImplementation(async ({ where }) => (
+      where.tenantId_key.key === 'generic.leadStatusStages' && where.tenantId_key.tenantId === 12
+        ? { value: JSON.stringify([{ id: 'review', title: 'Review', options: [{ id: 'review', label: 'Awaiting review', status: 'Awaiting review', negative: false }] }]) }
+        : null
+    ));
+    const res = await request(makeApp({ tenantId: 13 })).post('/api/csv/contacts/import.csv')
+      .set('Content-Type', 'text/csv')
+      .send('name,status\nPriya Sharma,Awaiting review\n');
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('UNKNOWN_LEAD_STATUSES');
+    expect(prisma.tenantSetting.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      where: { tenantId_key: { tenantId: 13, key: 'generic.leadStatusStages' } },
+    }));
+    expect(prisma.contact.create).not.toHaveBeenCalled();
+    expect(prisma.contact.update).not.toHaveBeenCalled();
+    expect(prisma.genericImportHistory.create).not.toHaveBeenCalled();
+  });
+
+  test('reports each unknown status once regardless of capitalization and whitespace', async () => {
+    const res = await request(makeApp()).post('/api/csv/contacts/import.csv')
+      .set('Content-Type', 'text/csv')
+      .send('name,status\nPriya Sharma,Awaiting review\nArjun Patel, AWAITING REVIEW \nVikram Mehta,Needs approval\n');
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({
+      code: 'UNKNOWN_LEAD_STATUSES',
+      error: 'Unknown lead status(es): AWAITING REVIEW, Needs approval. Please manage your lead statuses first, then import again.',
+    });
+    expect(prisma.contact.create).not.toHaveBeenCalled();
+  });
+
+  test('keeps blank statuses and legacy Generic status values importable', async () => {
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 104 });
+    const res = await request(makeApp()).post('/api/csv/contacts/import.csv')
+      .set('Content-Type', 'text/csv')
+      .send('name,status\nPriya Sharma,\nArjun Patel,Lead\nVikram Mehta,Prospect\nAsha Patel,Customer\nRiya Sharma,Junk\n');
+    expect(res.status).toBe(200);
+    expect(res.body.imported).toBe(5);
+  });
+
+  test.each(['csv', 'xlsx'])('accepts configured custom status names with any capitalization in Generic %s imports', async (format) => {
+    const stages = ['Lord', 'Not required', 'Bad'].map((label, index) => ({
+      id: `custom-${index}`, title: label,
+      options: [{ id: `custom-${index}`, label, status: `saved-${index}`, negative: false }],
+    }));
+    prisma.tenantSetting.findUnique.mockImplementation(async ({ where }) => (
+      where.tenantId_key.key === 'generic.leadStatusStages' ? { value: JSON.stringify(stages) } : null
+    ));
+    prisma.contact.findFirst.mockResolvedValue(null);
+    prisma.contact.create.mockResolvedValue({ id: 105 });
+    const headers = ['name', 'Status'];
+    const rows = ['Lord', 'lord', 'LORD', 'not required', 'NOT REQUIRED', 'bad', 'BAD']
+      .map((status) => ['Priya Sharma', status]);
+    const file = format === 'xlsx' ? toXlsxBuffer(headers, rows)
+      : Buffer.from([headers, ...rows].map((row) => row.join(',')).join('\n'));
+    const res = await request(makeApp()).post('/api/csv/contacts/import.csv')
+      .attach('file', file, { filename: `leads.${format}` });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ imported: 7, skipped: 0, errors: [] });
+  });
+
+  test.each(['wellness', 'travel'])('keeps the existing contact status validation for %s imports', async (vertical) => {
+    const res = await request(makeApp({ vertical })).post('/api/csv/contacts/import.csv')
+      .set('Content-Type', 'text/csv')
+      .send('name,email,status\nPriya Sharma,priya@example.com,Awaiting review\n');
+    expect(res.status).toBe(200);
+    expect(res.body.errors[0].reason).toMatch(/invalid status/);
+    expect(prisma.tenantSetting.findUnique).not.toHaveBeenCalled();
+  });
+
   test('keeps a stale Status mapping independent from lifecycle stage', async () => {
     prisma.contact.findFirst.mockResolvedValue(null);
     prisma.contact.create.mockResolvedValue({ id: 102 });

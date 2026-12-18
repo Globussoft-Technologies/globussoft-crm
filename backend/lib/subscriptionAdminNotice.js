@@ -27,7 +27,7 @@ async function notifySubscriptionAdmins({ tenantId, subscriptionId, title, messa
           const html = emailEvent && subscription
             ? subscriptionEmailTemplate({ event: emailEvent, adminName: admin.name, subscription, accessUntil })
             : undefined;
-          await sendEmail({ tenantId, to: admin.email, subject: title, text: message, ...(html ? { html } : {}) });
+          await sendEmail({ tenantId, to: admin.email, subject: title, text: message, useBackendProvider: true, ...(html ? { html } : {}) });
         } catch (error) {
           console.error('[subscriptionAdminNotice] email failed:', error);
         }

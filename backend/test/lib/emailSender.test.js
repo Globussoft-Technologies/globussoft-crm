@@ -47,6 +47,16 @@ afterEach(() => {
 });
 
 describe("emailSender tenant SendGrid selection", () => {
+  test("uses only backend SendGrid for platform subscription email", async () => {
+    resolveSendGridConfig.mockResolvedValue({
+      apiKey: "SG.platform.key", fromEmail: "billing@crm.test", fromName: "Globus CRM", source: "backend",
+    });
+    await sendEmail({ tenantId: 91, to: "admin@example.test", subject: "Subscription purchased", useBackendProvider: true });
+    expect(resolveSendGridConfig).toHaveBeenCalledWith(null);
+    expect(prisma.tenant.findUnique).not.toHaveBeenCalled();
+    expect(globalThis.fetch.mock.calls[0][1].headers.Authorization).toBe("Bearer SG.platform.key");
+    expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body).from).toEqual({ email: "billing@crm.test", name: "Globus CRM" });
+  });
   test("adds the Generic organization logo only for template emails", async () => {
     resolveSendGridConfig.mockResolvedValue({ apiKey: "SG.generic.key", fromEmail: "verified@generic.test", source: "tenant" });
     prisma.tenant.findUnique.mockResolvedValue({ id: 91, vertical: "generic", name: "NovaCrest", logoUrl: "/uploads/branding/tenant-91/logo.png" });

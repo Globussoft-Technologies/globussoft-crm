@@ -617,11 +617,23 @@
   --filter-ink: var(--text-primary, #14142b);
   --filter-muted: var(--text-secondary, #5b5b73);
   --filter-border: var(--border-color, #e4e4ee);
+  --filter-surface: var(--modal-bg, var(--surface-color, #fff));
+  --filter-control-surface: var(--input-bg, var(--filter-surface));
   --filter-primary: var(--primary-color, var(--accent-color, #4b4bd8));
-  --filter-primary-soft: color-mix(in srgb, var(--filter-primary) 9%, #fff);
+  --filter-primary-soft: color-mix(in srgb, var(--filter-primary) 10%, var(--filter-surface));
+  --filter-tab-surface: color-mix(in srgb, var(--filter-border) 38%, var(--filter-surface));
   border-radius: 20px 0 0 20px !important;
   box-shadow: -16px 0 42px rgba(20, 20, 43, 0.2) !important;
   animation: filter-panel-leads-enter 280ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+html[data-theme="dark"] .filter-panel-drawer--freshsales.filter-panel-leads-redesign,
+html:not([data-theme="light"]) .filter-panel-drawer--freshsales.filter-panel-leads-redesign {
+  color-scheme: dark;
+}
+
+html[data-theme="light"] .filter-panel-drawer--freshsales.filter-panel-leads-redesign {
+  color-scheme: light;
 }
 
 .filter-panel-backdrop--freshsales.filter-panel-backdrop--leads {
@@ -683,7 +695,7 @@
   margin: 0 1rem 0.65rem;
   padding: 4px;
   border-radius: 14px;
-  background: #f0f0f7;
+  background: var(--filter-tab-surface);
 }
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-tabs [role="tab"] {
@@ -705,7 +717,7 @@
 }
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-tabs [role="tab"].active {
-  background: #fff;
+  background: var(--filter-surface);
   color: var(--filter-ink);
   box-shadow: 0 1px 4px rgba(20, 20, 43, 0.11);
 }
@@ -718,8 +730,8 @@
   justify-content: center;
   padding: 0 4px;
   border-radius: 999px;
-  background: #dcdce8;
-  color: #5b5b73;
+  background: color-mix(in srgb, var(--filter-border) 62%, var(--filter-surface));
+  color: var(--filter-muted);
   font-size: 0.68rem;
   font-weight: 700;
 }
@@ -749,7 +761,7 @@
   padding: 0.85rem 0.6rem;
   border: 1.5px dashed var(--filter-border);
   border-radius: 16px;
-  background: #fff;
+  background: var(--filter-surface);
   color: var(--filter-ink);
   text-align: center;
 }
@@ -793,7 +805,7 @@
   padding: 0 0.6rem;
   border: 1px solid var(--filter-border);
   border-radius: 999px;
-  background: #fff;
+  background: var(--filter-surface);
   color: var(--filter-ink);
   font: inherit;
   font-size: 0.72rem;
@@ -813,12 +825,12 @@
   padding: 0.42rem 0.7rem !important;
   border: 1px solid var(--filter-border) !important;
   border-radius: 14px;
-  background: #fff;
+  background: var(--filter-surface);
   box-shadow: none;
 }
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-section--card.is-open {
-  border-color: color-mix(in srgb, var(--filter-primary) 40%, #fff) !important;
+  border-color: color-mix(in srgb, var(--filter-primary) 40%, var(--filter-surface)) !important;
   box-shadow: 0 3px 12px color-mix(in srgb, var(--filter-primary) 8%, transparent);
 }
 
@@ -887,8 +899,8 @@
 }
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-section--card .filter-panel-remove-filter:hover {
-  background: #feecea !important;
-  color: #d92d20 !important;
+  background: color-mix(in srgb, var(--danger-color, #d92d20) 14%, var(--filter-surface)) !important;
+  color: var(--danger-color, #d92d20) !important;
 }
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-card-body {
@@ -912,8 +924,8 @@
   padding: 0.3rem 0.55rem !important;
   border: 1px solid var(--filter-border) !important;
   border-radius: 8px !important;
-  background: #fff !important;
-  color: var(--filter-primary) !important;
+  background: var(--filter-control-surface) !important;
+  color: var(--filter-ink) !important;
   font: inherit;
   font-size: 0.76rem;
   cursor: pointer;
@@ -930,14 +942,14 @@
   padding: 0.25rem 0.65rem !important;
   border: 1px solid var(--filter-border);
   border-radius: 999px;
-  background: #fff !important;
+  background: var(--filter-surface) !important;
   color: var(--filter-ink) !important;
   font-size: 0.74rem !important;
   font-weight: 500;
 }
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-value-option:has(input:checked) {
-  border-color: color-mix(in srgb, var(--filter-primary) 55%, #fff);
+  border-color: color-mix(in srgb, var(--filter-primary) 55%, var(--filter-surface));
   background: var(--filter-primary-soft) !important;
   color: var(--filter-primary) !important;
   font-weight: 700;
@@ -963,9 +975,9 @@
   justify-content: center;
   gap: 0.4rem;
   margin-top: 0.05rem;
-  border: 1.5px dashed color-mix(in srgb, var(--filter-primary) 45%, #fff);
+  border: 1.5px dashed color-mix(in srgb, var(--filter-primary) 45%, var(--filter-surface));
   border-radius: 999px;
-  background: #fafaff;
+  background: color-mix(in srgb, var(--filter-primary) 3%, var(--filter-surface));
   color: var(--filter-primary);
   font: inherit;
   font-size: 0.78rem;
@@ -993,15 +1005,16 @@
   margin: 0;
   padding: 0.65rem !important;
   border-bottom: 1px solid var(--filter-border) !important;
-  background: #fff;
+  background: var(--filter-surface);
 }
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-field-search input {
   height: 38px;
   border: 1px solid var(--filter-border) !important;
   border-radius: 10px !important;
-  background: #fff !important;
+  background: var(--filter-control-surface) !important;
   font-size: 0.82rem;
+  color: var(--filter-ink) !important;
 }
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-field-list {
@@ -1071,7 +1084,7 @@
   padding: 0.75rem;
   border: 1px solid var(--filter-border);
   border-radius: 14px;
-  background: #fff;
+  background: var(--filter-surface);
 }
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-template-card-top {
@@ -1141,8 +1154,8 @@
 }
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-saved-template-delete:hover {
-  background: #feecea;
-  color: #d92d20;
+  background: color-mix(in srgb, var(--danger-color, #d92d20) 14%, var(--filter-surface));
+  color: var(--danger-color, #d92d20);
 }
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-save-template-form {
@@ -1151,9 +1164,9 @@
   gap: 0.45rem;
   margin: 0 1rem 0.55rem;
   padding: 0.7rem 0.8rem;
-  border: 1.5px solid color-mix(in srgb, var(--filter-primary) 38%, #fff);
+  border: 1.5px solid color-mix(in srgb, var(--filter-primary) 38%, var(--filter-surface));
   border-radius: 14px;
-  background: #f7f8ff;
+  background: color-mix(in srgb, var(--filter-primary) 5%, var(--filter-surface));
 }
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-save-template-form > label {
@@ -1201,7 +1214,7 @@
   gap: 0.45rem;
   padding: 0.55rem 1rem !important;
   border-top: 1px solid var(--filter-border) !important;
-  background: #fff;
+  background: var(--filter-surface);
 }
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-reset {
@@ -1225,7 +1238,7 @@
   padding: 0 0.7rem;
   border: 1px solid var(--filter-border);
   border-radius: 999px;
-  background: #fff;
+  background: var(--filter-surface);
   color: var(--filter-ink);
   font: inherit;
   font-size: 0.7rem;
@@ -1235,7 +1248,7 @@
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-footer-save {
   border-style: dashed;
-  border-color: color-mix(in srgb, var(--filter-primary) 42%, #fff);
+  border-color: color-mix(in srgb, var(--filter-primary) 42%, var(--filter-surface));
   color: var(--filter-primary);
 }
 
@@ -1259,8 +1272,8 @@
 }
 
 .filter-panel-drawer--freshsales.filter-panel-leads-redesign .filter-panel-trigger--active {
-  border-color: #b9bff0 !important;
-  background: #f4f5ff !important;
+  border-color: color-mix(in srgb, var(--filter-primary, #3d3dc4) 36%, var(--filter-border, #b9bff0)) !important;
+  background: var(--filter-primary-soft) !important;
   color: var(--filter-primary, #3d3dc4) !important;
 }
 

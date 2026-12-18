@@ -38,6 +38,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import Leads from '../pages/Leads';
 import { AuthContext } from '../App';
 
@@ -6769,6 +6771,13 @@ describe('Leads extended Freshsales-parity columns', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit Note for Note Lead' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add note' });
     expect(within(dialog).getByText('Note Lead')).toBeInTheDocument();
+    const fontSizeSelect = within(dialog).getByRole('combobox', { name: 'Font size' });
+    expect(fontSizeSelect).toHaveValue('3');
+    const leadsCss = readFileSync(path.resolve(__dirname, '../pages/Leads.css'), 'utf8');
+    const fontSizeSelectRule = leadsCss.match(/\.lead-note-toolbar select\s*\{([^}]*)\}/)?.[1] || '';
+    const fontSizeSelectPaddingRule = leadsCss.match(/\.app-shell \.app-main > main \.lead-note-toolbar select\s*\{([^}]*)\}/)?.[1] || '';
+    expect(fontSizeSelectRule).toMatch(/width:\s*64px/);
+    expect(fontSizeSelectPaddingRule).toMatch(/padding:\s*0\s+18px\s+0\s+6px\s*!important/);
     expect(within(dialog).queryByRole('button', { name: 'Bulleted list' })).toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Numbered list' })).toBeNull();
     expect(within(dialog).getByRole('button', { name: 'Align right' })).toBeInTheDocument();

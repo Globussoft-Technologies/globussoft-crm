@@ -490,6 +490,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
   const [contact, setContact] = useState(null);
   const [liveScore, setLiveScore] = useState(null);
   const [overviewActivities, setOverviewActivities] = useState([]);
+  const [collapsedOverviewNoteIds, setCollapsedOverviewNoteIds] = useState(() => new Set());
   const [overviewActivityPage, setOverviewActivityPage] = useState(1);
   const [overviewActivityTotal, setOverviewActivityTotal] = useState(0);
   const [overviewActivityTotalPages, setOverviewActivityTotalPages] = useState(1);
@@ -2735,13 +2736,37 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
                           <div className="cp-timeline-title" style={!isWellness && !isTravel ? { whiteSpace: 'pre-wrap' } : undefined}>
                             {isGeneric && a.type === 'Note' ? (
                               <div className="cp-generic-note-list-item">
-                                <span className="cp-generic-note-bullet" aria-hidden="true">â€¢</span>
-                                <RichTextNotePreview value={a.description || ''} />
-                                <button type="button" className="cp-note-edit" onClick={() => openNoteEditor(a)} aria-label={`Edit note ${a.description || a.id}`} title="Edit note"><Pencil size={11} /></button>
-                                <button type="button" className="cp-note-edit cp-note-delete" onClick={() => deleteGenericNote(a)} aria-label={`Delete note ${a.description || a.id}`} title="Delete note" disabled={deletingNoteId === a.id}><Trash2 size={11} /></button>
-                                <time dateTime={a.createdAt} title={formatDateTime(a.createdAt)}>
-                                  {formatTimestamp(a.createdAt, { hour: 'numeric', minute: '2-digit' })}
-                                </time>
+                                <span className="cp-generic-note-bullet" aria-hidden="true">•</span>
+                                <div className="cp-generic-note-body">
+                                  <div className="cp-generic-note-toggle-row">
+                                    <button
+                                      type="button"
+                                      className="cp-generic-note-toggle"
+                                      aria-label={collapsedOverviewNoteIds.has(a.id) ? 'Expand comment' : 'Collapse comment'}
+                                      aria-expanded={!collapsedOverviewNoteIds.has(a.id)}
+                                      title={collapsedOverviewNoteIds.has(a.id) ? 'Expand comment' : 'Collapse comment'}
+                                      onClick={() => setCollapsedOverviewNoteIds((current) => {
+                                        const next = new Set(current);
+                                        if (next.has(a.id)) next.delete(a.id);
+                                        else next.add(a.id);
+                                        return next;
+                                      })}
+                                    >
+                                      <ChevronDown size={14} aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                  {!collapsedOverviewNoteIds.has(a.id) && <RichTextNotePreview value={a.description || ''} />}
+                                  <div className="cp-generic-note-meta">
+                                    <span className="cp-generic-note-attribution">
+                                      {authorOf(a)} <span aria-hidden="true">•</span>
+                                      <time dateTime={a.createdAt} title={formatDateTime(a.createdAt)}>{timeAgo(a.createdAt)}</time>
+                                    </span>
+                                    <span className="cp-generic-note-actions">
+                                      <button type="button" className="cp-note-edit" onClick={() => openNoteEditor(a)} aria-label={`Edit note ${a.description || a.id}`} title="Edit note"><Pencil size={11} /></button>
+                                      <button type="button" className="cp-note-edit cp-note-delete" onClick={() => deleteGenericNote(a)} aria-label={`Delete note ${a.description || a.id}`} title="Delete note" disabled={deletingNoteId === a.id}><Trash2 size={11} /></button>
+                                    </span>
+                                  </div>
+                                </div>
                               </div>
                             ) : (
                               <>

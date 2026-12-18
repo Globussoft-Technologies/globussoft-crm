@@ -81,6 +81,24 @@
 .lead-selection-bar{width:max-content;max-width:calc(100vw - 32px);justify-content:flex-start;gap:8px;padding:8px 12px}.lead-selection-bar strong{margin:0 6px 0 2px}.lead-selection-bar .lead-selection-divider{margin:0 3px}.lead-selection-bar button{white-space:nowrap;min-height:34px;flex-shrink:0}.lead-selection-bar .lead-selection-picker{padding-inline:10px!important}.lead-selection-bar .lead-selection-delete{padding-inline:10px!important}.lead-selection-bar .lead-workspace-dial{padding:8px 12px}.lead-selection-bar .lead-bulk-progress{flex-basis:100%;order:10}
 @media(max-width:720px){.lead-selection-bar{width:calc(100vw - 24px);max-width:none;gap:6px;justify-content:flex-start}.lead-selection-bar .lead-selection-divider{display:none}}
 
+/* Keep the Leads search, filter, and selected-action controls on one size. */
+.leads-page-root--generic .leads-controls-search > button {
+  box-sizing: border-box;
+  height: 40px;
+  min-height: 40px;
+  line-height: 1.1;
+}
+.leads-page-root--generic .lead-selection-bar--inline > button,
+.leads-page-root--generic .lead-selection-bar--inline .lead-selection-picker {
+  box-sizing: border-box;
+  height: 40px;
+  min-height: 40px;
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: 0.85rem;
+  line-height: 1.1;
+}
+
 /* Keep match fields and rule actions in separate rows. */
 .campaign-rule-card {
   padding: 10px;

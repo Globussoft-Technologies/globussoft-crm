@@ -5719,7 +5719,7 @@ function FieldCard({ field, index, leadFields, scope, onChange, onMove, onRemove
                 <span style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>Field type</span>
 
                 {formScope === "generic" && !isConditionalField && !isConditionalParentCandidate ? (
-                  <div className="input-field" aria-label={`Field type for ${field.label || field.sourceKey || `field ${index + 1}`}`} title="Field type cannot be changed" style={{ display: "flex", alignItems: "center", height: 34, boxSizing: "border-box", padding: "0 12px", color: "var(--text-secondary, #6b7280)", background: "var(--surface-secondary, #f5f6f8)", cursor: "not-allowed" }}>
+                  <div className="input-field" aria-label={`Field type for ${field.label || field.sourceKey || `field ${index + 1}`}`} title="Field type cannot be changed" style={{ display: "flex", alignItems: "center", height: 34, boxSizing: "border-box", padding: "0 12px", color: "var(--text-secondary, #6b7280)", background: "var(--surface-muted, var(--input-bg, #f5f6f8))", cursor: "not-allowed" }}>
                     <span>{FIELD_TYPE_OPTIONS.find((item) => item.value === field.fieldType)?.label || field.fieldType}</span>
                   </div>
                 ) : <select

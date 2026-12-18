@@ -12672,6 +12672,7 @@ const Leads = ({ initialListState = null } = {}) => {
                 alignItems: "center",
                 gap: 6,
                 padding: "0 8px",
+                height: 40,
                 border: "1px solid var(--border-color)",
                 borderRadius: 8,
                 background: "var(--surface-hover)",
@@ -12822,7 +12823,8 @@ const Leads = ({ initialListState = null } = {}) => {
               }
               buttonStyle={{
                 ...compactToolbarButtonStyle,
-                height: 38,
+                height: 40,
+                boxSizing: "border-box",
                 padding: "0 0.85rem",
                 fontSize: "0.85rem",
               }}

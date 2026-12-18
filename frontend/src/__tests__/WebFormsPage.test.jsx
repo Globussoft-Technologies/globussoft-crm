@@ -870,6 +870,9 @@ describe('WebForms builder page', () => {
     expect(screen.queryByRole('combobox', { name: 'Field type for Name' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Field type for Name')).toHaveAttribute('title', 'Field type cannot be changed');
     expect(screen.getByLabelText('Field type for Name')).toHaveStyle({ height: '34px' });
+    expect(screen.getByLabelText('Field type for Name').style.background).toBe(
+      'var(--surface-muted, var(--input-bg, #f5f6f8))',
+    );
     expect(screen.getByLabelText('Field type for Name').querySelector('svg')).not.toBeInTheDocument();
 
     const nameLabel = screen.getByDisplayValue('Name');

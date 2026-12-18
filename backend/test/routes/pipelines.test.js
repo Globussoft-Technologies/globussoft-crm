@@ -157,6 +157,7 @@ auditModule.writeAudit = writeAuditMock;
 auditModule.diffFields = diffFieldsMock;
 
 const pipelinesRouter = requireCJS('../../routes/pipelines');
+const { pipelineTag } = requireCJS('../../../e2e/tests/pipeline-fixtures');
 
 function makeApp() {
   const app = express();
@@ -164,6 +165,59 @@ function makeApp() {
   app.use('/api/pipelines', pipelinesRouter);
   return app;
 }
+
+describe('Generic pipeline E2E fixture names', () => {
+  test('keeps truncated fixture names distinct when generated in the same millisecond', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2030, 0, 1));
+    let names;
+    try {
+      names = [pipelineTag('E E Atomic Pipeline Create'), pipelineTag('E E Atomic Pipeline Update')];
+    } finally {
+      clock.mockRestore();
+    }
+    expect(names[0]).not.toBe(names[1]);
+    const existingPipelines = [];
+    prisma.pipeline.findMany.mockImplementation(async () => [...existingPipelines]);
+    prisma.pipeline.count.mockResolvedValue(1);
+    prisma.pipelineStage.findFirst.mockResolvedValue({ id: 7, name: 'New', tenantId: 1 });
+    prisma.pipeline.create.mockImplementation(async ({ data }) => {
+      const pipeline = { ...data, id: 50 + existingPipelines.length };
+      existingPipelines.push(pipeline);
+      return pipeline;
+    });
+
+    for (const name of names) {
+      const res = await request(makeApp()).post('/api/pipelines')
+        .set('Authorization', makeBearer())
+        .send({ name, stages: [{ stageId: 7 }] });
+
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      expect(res.body.name).toBe(name);
+    }
+  });
+
+  test.each(['E E Audit', 'E E Atomic Pipeline', 'E E Audit Default', 'Audit Create', 'Audit Update', 'Audit Delete'])('accepts the generated %s fixture through the real route', async (label) => {
+    const name = pipelineTag(label);
+    prisma.pipeline.findMany.mockResolvedValue([]);
+    prisma.pipeline.count.mockResolvedValue(1);
+    prisma.pipelineStage.findFirst.mockResolvedValue({ id: 7, name: 'New', tenantId: 1 });
+    prisma.pipeline.create.mockResolvedValue({ id: 50, name, tenantId: 1, isDefault: false });
+
+    const res = await request(makeApp()).post('/api/pipelines')
+      .set('Authorization', makeBearer())
+      .send({ name, stages: [{ stageId: 7 }] });
+
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body.name).toBe(name);
+    expect(writeAuditMock).toHaveBeenCalledWith(
+      'Pipeline', 'CREATE', 50, 7, 1,
+      expect.objectContaining({ name }),
+    );
+    expect(prisma.pipelineStageAssignment.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ pipelineId: 50, stageId: 7, position: 0 }),
+    }));
+  });
+});
 
 describe.each(['post', 'put'])('%s pipeline name length', (method) => {
   test.each([

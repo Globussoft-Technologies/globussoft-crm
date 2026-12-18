@@ -490,7 +490,7 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
   const [contact, setContact] = useState(null);
   const [liveScore, setLiveScore] = useState(null);
   const [overviewActivities, setOverviewActivities] = useState([]);
-  const [collapsedOverviewNoteIds, setCollapsedOverviewNoteIds] = useState(() => new Set());
+  const [expandedOverviewNoteIds, setExpandedOverviewNoteIds] = useState(() => new Set());
   const [overviewActivityPage, setOverviewActivityPage] = useState(1);
   const [overviewActivityTotal, setOverviewActivityTotal] = useState(0);
   const [overviewActivityTotalPages, setOverviewActivityTotalPages] = useState(1);
@@ -2736,16 +2736,16 @@ export default function ContactDetail({ renderBackdrop = true } = {}) {
                           <div className="cp-timeline-title" style={!isWellness && !isTravel ? { whiteSpace: 'pre-wrap' } : undefined}>
                             {isGeneric && a.type === 'Note' ? (
                               <div className="cp-generic-note-list-item">
-                                <div className={`cp-generic-note-body${collapsedOverviewNoteIds.has(a.id) ? ' cp-generic-note-body--collapsed' : ''}`}>
+                                <div className={`cp-generic-note-body${expandedOverviewNoteIds.has(a.id) ? '' : ' cp-generic-note-body--collapsed'}`}>
                                   <RichTextNotePreview value={a.description || ''} />
                                   <div className="cp-generic-note-toggle-row">
                                     <button
                                       type="button"
                                       className="cp-generic-note-toggle"
-                                      aria-label={collapsedOverviewNoteIds.has(a.id) ? 'Expand comment' : 'Collapse comment'}
-                                      aria-expanded={!collapsedOverviewNoteIds.has(a.id)}
-                                      title={collapsedOverviewNoteIds.has(a.id) ? 'Expand comment' : 'Collapse comment'}
-                                      onClick={() => setCollapsedOverviewNoteIds((current) => {
+                                      aria-label={expandedOverviewNoteIds.has(a.id) ? 'Collapse comment' : 'Expand comment'}
+                                      aria-expanded={expandedOverviewNoteIds.has(a.id)}
+                                      title={expandedOverviewNoteIds.has(a.id) ? 'Collapse comment' : 'Expand comment'}
+                                      onClick={() => setExpandedOverviewNoteIds((current) => {
                                         const next = new Set(current);
                                         if (next.has(a.id)) next.delete(a.id);
                                         else next.add(a.id);

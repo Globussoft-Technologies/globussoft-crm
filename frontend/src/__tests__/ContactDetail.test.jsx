@@ -1309,7 +1309,7 @@ describe('ContactDetail — current profile contract', () => {
     fetchApiMock.mockImplementation(makeFetchImpl({
       activities: { kind: 'ok', data: { data: [note], total: 1, page: 1, limit: 5, totalPages: 1 } },
     }));
-    renderPage({ vertical: 'generic' });
+    const page = renderPage({ vertical: 'generic' });
     const profile = await getProfile();
 
     const editButton = await profile.findByRole('button', { name: `Edit note ${note.description}` });
@@ -1317,9 +1317,6 @@ describe('ContactDetail — current profile contract', () => {
     expect(row).not.toBeNull();
     expect(within(row).getByRole('button', { name: 'View details' })).toBeInTheDocument();
     expect(row.querySelector('.cp-generic-note-body')).toHaveTextContent('Detailed note');
-    const collapseButton = within(row).getByRole('button', { name: 'Collapse comment' });
-    expect(collapseButton).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(collapseButton);
     expect(within(row).getByRole('button', { name: 'Expand comment' })).toHaveAttribute('aria-expanded', 'false');
     expect(row.querySelector('.cp-generic-note-body')).toHaveClass('cp-generic-note-body--collapsed');
     expect(row.querySelector('.cp-generic-note-preview')).toHaveTextContent('Detailed note');
@@ -1333,6 +1330,12 @@ describe('ContactDetail — current profile contract', () => {
     expect(timestamp).toHaveAttribute('datetime', note.createdAt);
     expect(timestamp).toHaveAttribute('title');
     expect(timestamp).toHaveTextContent(formatGenericCrmDateTime(note.createdAt));
+    page.unmount();
+    renderPage({ vertical: 'generic' });
+    const reopenedProfile = await getProfile();
+    const reopenedRow = (await reopenedProfile.findByRole('button', { name: `Edit note ${note.description}` })).closest('.cp-generic-note-list-item');
+    expect(within(reopenedRow).getByRole('button', { name: 'Expand comment' })).toHaveAttribute('aria-expanded', 'false');
+    expect(reopenedRow.querySelector('.cp-generic-note-body')).toHaveClass('cp-generic-note-body--collapsed');
 
     const css = readFileSync(path.resolve(__dirname, '../components/contact/ContactProfile.css'), 'utf8');
     const noteContentRule = css.match(/\.cp-generic-note-list-item \.cp-generic-note-content:not\(\.cp-generic-note-content--image\)\s*\{([^}]*)\}/)?.[1] || '';

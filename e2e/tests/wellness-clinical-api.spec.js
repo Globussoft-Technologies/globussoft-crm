@@ -1140,11 +1140,11 @@ test.describe('Wellness API — POST /visits/:id/consumptions', () => {
 
   test('201 adds a consumption line', async ({ request }) => {
     const res = await authPost(request, `/api/wellness/visits/${visitId}/consumptions`, {
-      productName: 'Lidocaine 2%',
+      productName: `${RUN_TAG}_Lidocaine_2pct`,
       qty: 2,
       unitCost: 150,
     });
-    expect(res.status()).toBe(201);
+    expect(res.status(), await res.text()).toBe(201);
     const body = await res.json();
     expect(body.qty).toBe(2);
     expect(parseFloat(body.unitCost)).toBe(150);

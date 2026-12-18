@@ -20,14 +20,16 @@ function recipientList(value) {
   return recipients.length ? recipients : undefined;
 }
 
-async function sendEmail({ tenantId = null, to, cc = [], bcc = [], subject, text, html, attachments = [], fromName = null, includeTenantLogo = false }) {
+async function sendEmail({ tenantId = null, to, cc = [], bcc = [], subject, text, html, attachments = [], fromName = null, includeTenantLogo = false, useBackendProvider = false }) {
   if (!to || !subject) {
     return { sent: false, reason: "missing_to_or_subject" };
   }
   let provider;
   let tenant = null;
   try {
-    if (tenantId) {
+    if (useBackendProvider) {
+      provider = await resolveSendGridConfig(null);
+    } else if (tenantId) {
       tenant = await prisma.tenant.findUnique({
         where: { id: tenantId },
         select: { name: true, vertical: true, logoUrl: true, ownerEmail: true },

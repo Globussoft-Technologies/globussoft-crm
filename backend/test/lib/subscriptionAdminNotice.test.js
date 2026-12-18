@@ -32,7 +32,7 @@ describe('CRM subscription admin delivery', () => {
       expect.objectContaining({ tenantId: 8, userId: 5, entityId: 31, link: '/settings?section=subscription' }),
     ] });
     expect(sendEmail).toHaveBeenCalledTimes(2);
-    expect(sendEmail).toHaveBeenCalledWith({ tenantId: 8, to: 'admin@example.com', subject: 'Plan purchased', text: 'Enterprise is active.' });
+    expect(sendEmail).toHaveBeenCalledWith({ tenantId: 8, to: 'admin@example.com', subject: 'Plan purchased', text: 'Enterprise is active.', useBackendProvider: true });
   });
 
   test('email delivery still runs if saving the bell notification fails', async () => {
@@ -40,6 +40,7 @@ describe('CRM subscription admin delivery', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await expect(notifySubscriptionAdmins({ tenantId: 8, subscriptionId: 31, title: 'Cancelled', message: 'Cancelled.' })).resolves.toBeUndefined();
     expect(sendEmail).toHaveBeenCalledTimes(2);
+    expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ subject: 'Cancelled', useBackendProvider: true }));
     vi.restoreAllMocks();
   });
 

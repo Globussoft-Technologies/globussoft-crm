@@ -187,8 +187,10 @@ describe('<LandingPageBuilder /> — travel additions', () => {
     expect(heroFont).toHaveValue('Classic serif');
     await user.click(heroFont);
     expect(screen.getByRole('option', { name: 'Use page default' })).toBeInTheDocument();
-    await user.type(heroFont, 'friendly');
+    await user.keyboard('friendly');
+    expect(screen.getByRole('option', { name: 'Friendly sans' })).toBeInTheDocument();
     await user.keyboard('{Enter}');
+    expect(heroFont).toHaveValue('Friendly sans');
     await user.click(screen.getByRole('button', { name: /^Save/ }));
 
     await waitFor(() => expect(fetchApiMock).toHaveBeenCalledWith(

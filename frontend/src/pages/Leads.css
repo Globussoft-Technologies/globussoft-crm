@@ -1695,12 +1695,3 @@ body[data-vertical="generic"] .leads-page-root--generic .leads-page-header__acti
     width: 100% !important;
   }
 }
-
-/* Bulk assignment triggers stay white while their menus are open. */
-body[data-vertical="generic"] .leads-page-root--generic .lead-selection-bar--inline .lead-selection-picker {
-  background: #fff !important;
-}
-
-body[data-vertical="generic"] .leads-page-root--generic .lead-selection-bar--inline .lead-selection-picker:hover:not(:disabled) {
-  background: #f1f3f6 !important;
-}

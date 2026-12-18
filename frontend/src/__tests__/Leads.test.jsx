@@ -1722,7 +1722,7 @@ describe('Leads Freshsales-style list UI affordances', () => {
     expect(document.querySelector('.filter-panel-backdrop--freshsales')).toHaveStyle({
       background: 'transparent',
     });
-    expect(within(travelFilterDialog).getByRole('button', { name: /Add filter/i })).toBeInTheDocument();
+    expect(within(travelFilterDialog).getAllByRole('button', { name: /^Add filter$/i })[0]).toBeInTheDocument();
     expect(
       within(travelFilterDialog).queryByText(
         'Add filters to narrow down the contacts you want to see.',
@@ -3740,7 +3740,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     const genericBackdrop = document.querySelector('.filter-panel-backdrop--freshsales');
     expect(genericBackdrop).toHaveStyle({ background: 'transparent' });
 
-    fireEvent.click(within(filtersDialog).getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(within(filtersDialog).getAllByRole('button', { name: /^Add filter$/i })[0]);
     expect(within(filtersDialog).getByPlaceholderText('Search fields')).toBeInTheDocument();
 
     fireEvent.mouseDown(filtersDialog.querySelector('.filter-panel-sections'));
@@ -3889,17 +3889,17 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     expect(dialog).toHaveClass('filter-panel-drawer--freshsales');
     fireEvent.mouseDown(document.body);
     expect(screen.getByRole('dialog', { name: /Filters/i })).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: /Add filter/i })).toBeInTheDocument();
+    expect(within(dialog).getAllByRole('button', { name: /^Add filter$/i })[0]).toBeInTheDocument();
     expect(dialog.querySelectorAll('.filter-panel-section')).toHaveLength(0);
     expect(within(dialog).queryByPlaceholderText('Search fields')).toBeNull();
     expect(within(dialog).getByRole('status')).toHaveTextContent(
       'No filters yet',
     );
-    expect(within(dialog).getByRole('button', { name: /Add filter/i }).compareDocumentPosition(within(dialog).getByRole('status')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: /Add filter/i }).closest('.filter-panel-sections')).toBeNull();
+    expect(within(dialog).getAllByRole('button', { name: /^Add filter$/i })[0].compareDocumentPosition(within(dialog).getByRole('status')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(dialog).getAllByRole('button', { name: /^Add filter$/i })[0].closest('.filter-panel-sections')).toBeNull();
     expect(dialog.querySelector('.filter-panel-sections')).toContainElement(within(dialog).getByRole('status'));
 
-    fireEvent.click(within(dialog).getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(within(dialog).getAllByRole('button', { name: /^Add filter$/i })[0]);
     expect(within(dialog).getByPlaceholderText('Search fields')).toBeInTheDocument();
     const fieldPicker = dialog.querySelector('.filter-panel-field-picker-popover');
     expect(fieldPicker.style.top).toMatch(/px$/);
@@ -3912,13 +3912,13 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
       ),
     ).toBeNull();
     expect(within(dialog).queryByPlaceholderText('Search fields')).toBeNull();
-    fireEvent.click(within(dialog).getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(within(dialog).getAllByRole('button', { name: /^Add filter$/i })[0]);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Status' }));
-    fireEvent.click(within(dialog).getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(within(dialog).getAllByRole('button', { name: /^Add filter$/i })[0]);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Assigned To' }));
     const assignedSection = within(dialog).getByText('Assigned To').closest('.filter-panel-section');
     expect(await within(assignedSection).findByRole('checkbox', { name: 'Unassigned' })).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(within(dialog).getAllByRole('button', { name: /^Add filter$/i })[0]);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Email' }));
 
     expect(within(dialog).queryByPlaceholderText('Search fields')).toBeNull();
@@ -3992,7 +3992,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
       within(draftEmailSection).getByRole('button', { name: 'Remove ka2348319@gmail.com' }),
     ).toBeInTheDocument();
 
-    fireEvent.click(within(draftDialog).getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(within(draftDialog).getAllByRole('button', { name: /^Add filter$/i })[0]);
     expect(within(draftDialog).queryByRole('button', { name: 'Email' })).toBeNull();
     fireEvent.click(within(draftDialog).getByRole('button', { name: 'Name' }));
     expect(
@@ -4070,7 +4070,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     fireEvent.click(within(filterDialog).getByRole('tab', { name: /Saved templates/i }));
     expect(within(filterDialog).getByLabelText('Search saved filter templates')).toBeInTheDocument();
     fireEvent.click(within(filterDialog).getByRole('tab', { name: /^Filters/i }));
-    fireEvent.click(within(filterDialog).getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(within(filterDialog).getAllByRole('button', { name: /^Add filter$/i })[0]);
     fireEvent.click(await within(filterDialog).findByRole('button', { name: 'Source' }));
     fireEvent.click(await within(filterDialog).findByRole('checkbox', { name: 'Organic' }));
     expect(within(filterDialog).getByRole('button', { name: 'Save as template' })).toBeEnabled();
@@ -4185,7 +4185,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     await screen.findByText('Alice Smith');
     fireEvent.click(screen.getByRole('button', { name: /^Filter by$/i }));
     const dialog = await screen.findByRole('dialog', { name: /^Filters$/i });
-    fireEvent.click(within(dialog).getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(within(dialog).getAllByRole('button', { name: /^Add filter$/i })[0]);
     fireEvent.change(within(dialog).getByPlaceholderText('Search fields'), { target: { value: 'lead' } });
     expect(within(dialog).getByRole('button', { name: 'Lead ID' })).toBeInTheDocument();
   });
@@ -4230,7 +4230,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     await screen.findByText('Alice Smith');
     fireEvent.click(screen.getByRole('button', { name: /^Filter by$/i }));
     const dialog = await screen.findByRole('dialog', { name: /Filters/i });
-    fireEvent.click(within(dialog).getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(within(dialog).getAllByRole('button', { name: /^Add filter$/i })[0]);
 
     expect(within(dialog).getByRole('button', { name: 'Status' })).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'CRM Status' })).toBeNull();
@@ -4293,7 +4293,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
 
     fireEvent.click(screen.getByRole('button', { name: /^Filter by$/i }));
     const dialog = await screen.findByRole('dialog', { name: /^Filters$/i });
-    fireEvent.click(within(dialog).getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(within(dialog).getAllByRole('button', { name: /^Add filter$/i })[0]);
 
     expect(await within(dialog).findByRole('button', { name: 'No Of Employee' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Note' })).toBeInTheDocument();
@@ -4336,7 +4336,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     expect(await within(dialog).findByText('Source')).toBeInTheDocument();
     expect(within(dialog).getByText('Assigned To')).toBeInTheDocument();
     expect(within(dialog).queryByText('Status')).toBeNull();
-    fireEvent.click(within(dialog).getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(within(dialog).getAllByRole('button', { name: /^Add filter$/i })[0]);
     expect(await within(dialog).findByRole('button', { name: 'Name' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Company' })).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Treatment Of Interest' })).toBeNull();
@@ -4382,7 +4382,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     await screen.findByText('Alice Smith');
     fireEvent.click(screen.getByRole('button', { name: /^Filter by$/i }));
     const dialog = await screen.findByRole('dialog', { name: /^Filters$/i });
-    fireEvent.click(within(dialog).getByRole('button', { name: /Add filter/i }));
+    fireEvent.click(within(dialog).getAllByRole('button', { name: /^Add filter$/i })[0]);
 
     expect(await within(dialog).findByRole('button', { name: 'School Name' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'School' })).toBeInTheDocument();
@@ -4427,7 +4427,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     expect(await screen.findByRole('listbox', picker)).toBeInTheDocument();
     expect(bar.getByText('2 selected')).toBeInTheDocument();
     expect(rows[1]).not.toBeChecked();
-    expect(bar.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+    expect(bar.getByRole('button', { name: 'Delete selected leads' })).toBeInTheDocument();
   });
 
   it('bulk delete action DELETEs the selected leads and clears the selection', async () => {
@@ -4436,7 +4436,7 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     renderLeads(ADMIN_AUTH);
     await screen.findByText('Alice Smith');
     const checks=screen.getAllByRole('checkbox'); fireEvent.click(checks[1]); fireEvent.click(checks[3]);
-    fireEvent.click(screen.getByRole('button',{name:'Delete',exact:true}));
+    fireEvent.click(screen.getByRole('button',{name:'Delete selected leads'}));
     await waitFor(()=>{const call=fetchApiMock.mock.calls.find(([url,opts])=>url==='/api/contacts/bulk-delete'&&opts?.method==='DELETE');expect(JSON.parse(call[1].body).contactIds).toEqual([11,13]);});
     await waitFor(()=>expect(notifySuccess).toHaveBeenCalledWith('Deleted 2 leads'));
     expect(screen.queryByRole('toolbar',{name:'Selected lead actions'})).toBeNull();
@@ -4998,8 +4998,9 @@ describe('Leads  table, search, bulk operations, row actions, drawer dismiss', (
     expect(automation).not.toBeVisible();
     expect(customize).not.toBeVisible();
     expect(screen.getByPlaceholderText('Search leads...')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Filter by' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Filter by' })).toBeNull();
     fireEvent.click(within(bar).getByRole('button',{name:'Clear lead selection'}));
+    expect(screen.getByRole('button', { name: 'Filter by' })).toBeVisible();
     expect(screen.queryByRole('toolbar',{name:'Selected lead actions'})).toBeNull();
     expect(refresh).toBeVisible();
     expect(automation).toBeVisible();
